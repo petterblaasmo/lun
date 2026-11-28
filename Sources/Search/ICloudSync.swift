@@ -678,7 +678,21 @@ final class ICloudSync: ObservableObject {
         } else {
             ledger = ledger.fresh()
         }
+        recoverPins()
         begin()
+    }
+
+    /// A launch that finds a space with no pins where the last list
+    /// written or read has some: pins.json didn't read, or was put back
+    /// empty. Nobody unpinned them (that is seen while Lun runs, and goes
+    /// up then), so they come back from that list, as a Mac joining takes
+    /// iCloud's, before a window reads its row or anything goes up
+    /// (SYNC.md, "No pins is never where a device starts").
+    private func recoverPins() {
+        guard ledger.joined else { return }
+        for space in local.spaces() where local.pins(space.id).isEmpty {
+            apply("pins." + space.id.uuidString, joining: true)
+        }
     }
 
     /// The switch turned on: always as a device joining.
@@ -970,7 +984,13 @@ final class ICloudSync: ObservableObject {
             let folders = local.pinFolders(space.id)
             let key = ICloudMerge.foldersKey(space.id)
             if !folders.isEmpty || ledger.values[key] != nil { put(key, folders.map(ICloudMerge.forCloud), .folders) }
-            put("pins." + space.id.uuidString, local.pins(space.id), .pins)
+            // Nor does a space with no pins and no pins record: "no pins"
+            // goes up only over a list this Mac has read or written, when
+            // the last pin is unpinned here. Sent as where a Mac starts
+            // (a new one, a space come before its pins), it would be the
+            // latest, and clear the pins of every other device (SYNC.md).
+            let pins = local.pins(space.id), pinsKey = "pins." + space.id.uuidString
+            if !pins.isEmpty || ledger.values[pinsKey] != nil { put(pinsKey, pins, .pins) }
         }
         put("bookmarks", local.bookmarks(), .bookmarks)
         put("settings", local.settings(), .settings)

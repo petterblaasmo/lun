@@ -663,6 +663,154 @@ final class ICloudSyncTests: XCTestCase {
         XCTAssertEqual(engine.saved, [])
     }
 
+    // MARK: - "no pins" is only ever the last pin unpinned (issue 284)
+
+    private func pinsKey(_ space: UUID) -> String { "pins.\(space.uuidString)" }
+
+    /// A Mac with no pins sends no pin list: stamped as it joins, an empty
+    /// one would be the latest, and win over pins another Mac made earlier
+    /// and hadn't sent yet.
+    func testAMacWithNoPinsWritesNoPinsRecord() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        let sync = await joined(mac, engine)
+        XCTAssertFalse(engine.saved.contains(pinsKey(first)), "no pins is not where a Mac starts")
+        XCTAssertNil(sync.outgoing(pinsKey(first)))
+
+        // Pinned on another Mac a minute before this one joined, in iCloud
+        // only now: taken, not answered with none.
+        engine.saved = []
+        let theirs = [pin("a", "https://a.example/")]
+        sync.arrived(pinsKey(first), data: json(theirs), at: Date(timeIntervalSinceNow: -60), fields: nil)
+        XCTAssertEqual(mac.pins(first), theirs)
+        XCTAssertEqual(engine.saved, [])
+    }
+
+    /// Two Macs turned on a moment apart, one with pins and one without
+    /// (a new Mac beside the old one; both again after Delete Lun's data
+    /// from iCloud): the one without reads iCloud before the other's pins
+    /// are there. Each a whole ICloudSync over one folder standing for
+    /// iCloud, where the latest stamp wins.
+    func testAMacWithNoPinsNeverClearsAnotherMacsPins() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var suites: [String] = []
+        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
+        func device(_ mac: FakeMac) -> (sync: ICloudSync, engine: ICloudFolderEngine) {
+            let suite = "icloud-tests-\(UUID().uuidString)"
+            suites.append(suite)
+            let engine = ICloudFolderEngine(folder: folder)
+            let sync = ICloudSync(local: mac, defaults: UserDefaults(suiteName: suite)!, file: nil, available: true) { owner, _ in
+                engine.owner = owner
+                return engine
+            }
+            return (sync, engine)
+        }
+        let old = FakeMac(), new = FakeMac()
+        let pins = [pin("a", "https://a.example/"), pin("b", "https://b.example/")]
+        old.pinList[first] = pins
+        let a = device(old), b = device(new)
+
+        a.sync.turnOn()
+        await a.sync.join()
+        // The new Mac joins before the old one's pins have reached iCloud,
+        // and what it sends gets there first.
+        b.sync.turnOn()
+        await b.sync.join()
+        b.engine.flush()
+        a.engine.flush()
+        for _ in 0..<2 {
+            try await b.engine.fetch()
+            b.engine.flush()
+            try await a.engine.fetch()
+            a.engine.flush()
+        }
+        XCTAssertEqual(old.pins(first), pins, "the Mac that had them still does")
+        XCTAssertEqual(new.pins(first), pins, "and the new one has them too")
+        a.sync.turnOff()
+        b.sync.turnOff()
+    }
+
+    /// iCloud may hand a new space over before its pins: until they come,
+    /// the space has none here, and that is not a list to send.
+    func testASpaceThatComesBeforeItsPinsSendsNone() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        let sync = await joined(mac, engine)
+        engine.saved = []
+        let work = Space(id: UUID(), name: "Work", colour: 2)
+        sync.arrived("spaces", data: json([Space.first(), work]), at: Date(), fields: nil)
+        XCTAssertTrue(mac.spaceList.contains { $0.id == work.id })
+        sync.publish()
+        XCTAssertFalse(engine.saved.contains(pinsKey(work.id)))
+
+        let theirs = [pin("w", "https://work.example/")]
+        sync.arrived(pinsKey(work.id), data: json(theirs), at: Date(timeIntervalSinceNow: -30), fields: nil)
+        XCTAssertEqual(mac.pins(work.id), theirs)
+        XCTAssertFalse(engine.saved.contains(pinsKey(work.id)))
+    }
+
+    /// A pin list a newer Lun wrote and this one can't read is left as it
+    /// is, not written over with none.
+    func testAPinListThisBuildCantReadIsNotWrittenOverWithNone() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        engine.cloud = [(pinsKey(first), Data(#"{"pins":"another shape"}"#.utf8), Date(timeIntervalSinceNow: -60))]
+        let sync = await joined(mac, engine)
+        XCTAssertFalse(engine.saved.contains(pinsKey(first)))
+        XCTAssertNil(sync.outgoing(pinsKey(first)))
+    }
+
+    /// A relaunch that finds no pins where the last list read has some:
+    /// pins.json didn't read, or was replaced by an empty one. Nobody
+    /// unpinned them, so they come back from that list rather than go up
+    /// as none, stamped now, over what another Mac pinned meanwhile.
+    func testPinsThatCouldNotBeReadComeBackAndNoneIsNotSent() async throws {
+        let kept = [pin("a", "https://a.example/"), pin("b", "https://b.example/")]
+        var saved = ICloudLedger()
+        saved.joined = true
+        saved.folders = true
+        saved.values[pinsKey(first)] = ICloudMerge.canonical(json(kept))
+        saved.at[pinsKey(first)] = Date(timeIntervalSinceNow: -3600)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try JSONEncoder().encode(saved).write(to: file)
+
+        let mac = FakeMac(), engine = FakeEngine()
+        // Pinned on another Mac while this one was quit.
+        let newer = kept + [pin("c", "https://c.example/")]
+        engine.cloud = [(pinsKey(first), json(newer), Date(timeIntervalSinceNow: -600))]
+        defaults.set(true, forKey: ICloudSync.onKey)
+        let sync = ICloudSync(local: mac, defaults: defaults, file: file, available: true) { owner, _ in
+            engine.sync = owner
+            return engine
+        }
+        sync.start()
+        XCTAssertEqual(mac.pins(first), kept, "back before a window is drawn or anything is sent")
+        await until { engine.fetches > 0 && mac.pins(first).count == 3 }
+        XCTAssertEqual(mac.pins(first), newer, "and what was pinned elsewhere meanwhile is taken")
+        XCTAssertFalse(engine.saved.contains(pinsKey(first)))
+        sync.turnOff()
+    }
+
+    /// The last pin unpinned here is the one "no pins" that goes up:
+    /// over a list this Mac wrote, and over one it read.
+    func testUnpinningTheLastPinGoesUp() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.pinList[first] = [pin("a", "https://a.example/")]
+        let sync = await joined(mac, engine)
+        engine.saved = []
+        mac.pinList[first] = []
+        sync.publish()
+        XCTAssertEqual(engine.saved, [pinsKey(first)])
+        XCTAssertEqual(text(sync.outgoing(pinsKey(first))?.data), "[]")
+
+        engine.saved = []
+        sync.arrived(pinsKey(first), data: json([pin("p", "https://phone.example/")]), at: Date(timeIntervalSinceNow: 5), fields: nil)
+        XCTAssertEqual(mac.pins(first).count, 1)
+        mac.pinList[first] = []
+        sync.publish()
+        XCTAssertEqual(engine.saved, [pinsKey(first)])
+        XCTAssertEqual(text(sync.outgoing(pinsKey(first))?.data), "[]")
+    }
+
     // MARK: - on and off
 
     func testOffByDefaultAndNothingRuns() {
