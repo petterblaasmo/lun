@@ -496,6 +496,49 @@ final class AgentControlTests: XCTestCase {
         }
     }
 
+    /// The observer that follows a swapped box looks at nothing until a
+    /// secret is kept on the page. A password box that came after the page
+    /// did, on a page that had none, is kept as it is typed in, and its
+    /// "show password" twin is followed all the same.
+    func testASecretThatCameLaterIsStillFollowedWhenSwapped() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: FormRelay.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Web.world))
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
+        PageRoom.shared.made().contentView?.addSubview(web)
+        defer { web.removeFromSuperview() }
+        web.loadHTMLString("<!doctype html><title>later</title><input id=name value=plain><div id=rows></div><span id=swap></span>",
+                           baseURL: URL(string: "https://agent-later.invalid/"))
+        for _ in 0..<100 where web.isLoading || web.url == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        // The page's own comings and goings, with nothing secret on it yet.
+        _ = try await web.evaluateJavaScript("""
+            var rows = document.getElementById('rows');
+            for (var i = 0; i < 20; i++) { var row = document.createElement('div'); row.innerHTML = '<input value=row' + i + '>'; rows.appendChild(row); }
+            while (rows.children.length > 5) rows.firstChild.remove();
+            true
+            """)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        _ = try await web.evaluateJavaScript("""
+            var pw = document.createElement('input'); pw.type = 'password'; pw.id = 'pw';
+            document.getElementById('swap').appendChild(pw);
+            pw.value = 'late-pw-5'; pw.dispatchEvent(new Event('input', { bubbles: true }));
+            true
+            """)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        _ = try await web.evaluateJavaScript("""
+            var shown = document.createElement('input'); shown.value = pw.value;
+            pw.replaceWith(shown);
+            true
+            """)
+        try await Task.sleep(nanoseconds: 200_000_000)
+        let read = try await run(web, PageScripts.read(key: "__test", snap: 1, most: 50, longest: 5000, text: true))
+        let all = String(data: try JSONSerialization.data(withJSONObject: read), encoding: .utf8) ?? ""
+        XCTAssertFalse(all.contains("late-pw-5"), "the password left the page")
+        XCTAssertTrue(all.contains("row19"), "what was never secret is read as before")
+    }
+
     // H2, tried for real: ctrl+k in a password box, ctrl+y in a text box.
     // Refused in `press` either way; this records what WebKit itself does.
     func testWhatEmacsKeysDoToAPassword() async throws {
