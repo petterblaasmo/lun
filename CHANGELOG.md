@@ -10,7 +10,7 @@
 - Swiping between spaces, the window's colour goes from one space's to the next with the tabs, and the ring on the space buttons moves with them.
 - Drag a space's button at the foot of the column to move the space. Swiping past the last space takes a longer stroke to bring the New space card, with a disc that fills in and a tap on the trackpad when you have gone far enough.
 - A new version first comes as a small bubble at the foot of the column, with Restart and ×, or in the page's bottom corner when the column is hidden or in icons.
-- The floating video can be sized from any of its four corners with a mouse.
+- The floating video can be sized from any of its four corners with a mouse, and it keeps its quality with players that match their picture to its size.
 - A downloaded file says that Lun downloaded it and where from, in Get Info and when macOS asks before it is first opened.
 - A site that is always allowed the camera or microphone finds them as it loads, so Google Meet no longer says they were not detected.
 - Open in Small Window is in the Tabs menu and a tab's menu again, and Print, Share, Save Page As and Export as PDF in a small window act on its own page.
