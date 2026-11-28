@@ -25,11 +25,19 @@ Checked with a local extension writing rules of the same shapes:
   the address it names;
 - a block rule of the "pattern beside a list" shape is left as it was.
 
+A rule whose filter ends in a separator, `^`, also acts on an address that
+ends there, as in Chrome: WebKit's `^` wants a character. uBOL's own rule
+for Amazon's apstag.js (`||amazon-adsystem.com/*apstag.js^`, ublock-filters
+4188, copied here as it ships) swapped `apstag.js?x` for its stand-in and
+left `apstag.js` itself to the list's block of the whole site. Search adds
+a twin ending in `|` beside such a rule as it prepares the package
+(ExtensionShims.closingTwins), so the stand-in loads.
+
 With SEARCH_UBOL=1 (needs the network), the real uBlock Origin Lite from
 the Chrome Web Store too: its session rules load, local pages still load
-at 20, 40 and 60 s, and its warning page (strictblock.html, exposed with
+at 20, 40 and 60 s, its warning page (strictblock.html, exposed with
 use_dynamic_url) shows for an address one of its precise rules names, as
-in Chrome. SEARCH_UBOL_ONLY=1 skips the local extension;
+in Chrome, and its stand-in for apstag.js loads. SEARCH_UBOL_ONLY=1 skips the local extension;
 SEARCH_UBOL_WEB=1 also opens example.com and Wikipedia.
 """
 import json
@@ -58,11 +66,24 @@ FILES = {
         "permissions": ["declarativeNetRequest", "storage"],
         "host_permissions": ["<all_urls>"],
         "background": {"service_worker": "sw.js"},
+        "declarative_net_request": {"rule_resources": [
+            {"id": "ublock-filters", "enabled": True, "path": "/rulesets/main/ublock-filters.json"}]},
         "web_accessible_resources": [
             {"resources": ["/strictblock.html"], "matches": ["<all_urls>"], "use_dynamic_url": True},
             {"resources": ["noop.js", "blocked.html"], "matches": ["<all_urls>"]},
+            {"resources": ["/web_accessible_resources/*"], "matches": ["<all_urls>"], "use_dynamic_url": True},
         ],
     }),
+    # Two of uBOL's static rules as they ship (2026.1127.1828): the list's
+    # block of a site, here with that one site, and the stand-in for its
+    # script, whose filter ends in a separator.
+    "rulesets/main/ublock-filters.json": json.dumps([
+        {"action": {"type": "block"}, "condition": {"requestDomains": ["amazon-adsystem.com"]}, "id": 1, "priority": 10},
+        {"action": {"redirect": {"extensionPath": "/web_accessible_resources/amazon_apstag.js"}, "type": "redirect"},
+         "condition": {"excludedInitiatorDomains": ["republicbharat.com", "thelallantop.com"],
+                       "urlFilter": "||amazon-adsystem.com/*apstag.js^"}, "id": 4188, "priority": 16},
+    ]),
+    "web_accessible_resources/amazon_apstag.js": "document.title = 'apstag stand-in';",
     "sw.js": """
 const page = chrome.runtime.getURL('/strictblock.html') + '#\\\\0';
 const blockedPage = chrome.runtime.getURL('/blocked.html') + '#\\\\0';
@@ -101,9 +122,16 @@ chrome.declarativeNetRequest.getSessionRules().then((old) => chrome.declarativeN
 
 class Pages(sv.H):
     """The harness's pages, and /ads-page: a page whose /ads/x.js script
-    says in the title that it ran."""
+    says in the title that it ran. /apstag-page and /apstag-page-query ask
+    for Amazon's apstag.js by its real address, the second with something
+    after it, and say what became of `apstag`."""
     def do_GET(self):
-        if self.path.startswith("/ads/"):
+        if self.path.startswith("/apstag-page"):
+            tail = "?x=1" if self.path.startswith("/apstag-page-query") else ""
+            body = (f"<!doctype html><title>apstag-page</title><script src='https://c.amazon-adsystem.com/aax2/apstag.js{tail}'></script>"
+                    "<script>if (document.title === 'apstag-page') document.title = 'apstag=' + typeof window.apstag;</script>").encode()
+            kind = "text/html"
+        elif self.path.startswith("/ads/"):
             body = b"document.title = 'real-ad-script';"
             kind = "text/javascript"
         elif self.path.startswith("/ads-page"):
@@ -180,6 +208,7 @@ def local_part(t):
     folder = work / "strict"
     folder.mkdir()
     for name, body in FILES.items():
+        (folder / name).parent.mkdir(parents=True, exist_ok=True)
         (folder / name).write_text(body)
     sv.cmd({"do": "ext-folder", "path": str(folder), "yes": True})
     ext = wait_for("StrictLike", 20)
@@ -211,6 +240,10 @@ def local_part(t):
         t.ok(f"a page on no list loads as itself (+{when}s)", loaded(tab, f"plain-{when}"), tab)
     tab = look(f"{BASE}/ads-page")
     t.ok("a script on no list isn't swapped for the stand-in", tab and tab["title"] == "real-ad-script", tab)
+    tab = look(f"{BASE}/apstag-page-query")
+    t.ok("uBOL's rule ending in ^ swaps a script with something after its name", tab and tab["title"] == "apstag stand-in", tab)
+    tab = look(f"{BASE}/apstag-page")
+    t.ok("… and one whose address ends there, as in Chrome", tab and tab["title"] == "apstag stand-in", tab)
     tab = look("https://norma.invalid/")
     t.ok("Norma's shape (a list, no pattern) still shows the extension's page",
          tab and tab["url"] == base + "blocked.html" and tab["title"] == "Blocked", tab)
@@ -269,6 +302,10 @@ def real_ubol(t):
     t.ok("its warning page shows for an address its precise rule names, as in Chrome",
          tab and tab["url"].startswith(ext["base"] + "strictblock.html#https://www.01net.com/")
          and tab["view"] == tab["url"] and isinstance(shown, str) and "strictblock.html" in shown and not shown.endswith("| 0"), (tab, shown))
+    # Its stand-in for Amazon's apstag.js: the rule ends in ^, the address
+    # where the rule does. Blocked, the page has no `apstag` at all.
+    tab = look(f"{BASE}/apstag-page")
+    t.ok("its stand-in for apstag.js loads in place of the blocked script", tab and tab["title"] == "apstag=object", tab)
     if os.environ.get("SEARCH_UBOL_WEB"):
         for url in ("https://example.com/", "https://en.wikipedia.org/wiki/Main_Page"):
             tab = look(url, within=15)
