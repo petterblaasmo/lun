@@ -1,8 +1,29 @@
 # Changelog
 
-## Unreleased
+## 0.1.3
 
+- Refuse cookie banners, a new switch in Settings › Privacy: a site's cookie pop-up is answered No and closed, with DuckDuckGo's autoconsent. Its rules come with Lun, and nothing is fetched for it.
+- The address bar can sit above the page with the tabs down the side, with back, forward, reload and the extensions beside it, and it stays when the sidebar is hidden.
+- Both are off to begin with.
+- Bring Things Over can bring a Chromium browser's sign-ins: tick Sign-ins and its cookies come too, so you don't sign in again on every site.
+- A pin kept in every space keeps one page as you change space, so music or a call in it plays on. A space with its own sign-ins keeps its own.
+- Swiping between spaces, the window's colour goes from one space's to the next with the tabs, and the ring on the space buttons moves with them.
+- Drag a space's button at the foot of the column to move the space. Swiping past the last space takes a longer stroke to bring the New space card, with a disc that fills in and a tap on the trackpad when you have gone far enough.
 - A new version first comes as a small bubble at the foot of the column, with Restart and ×, or in the page's bottom corner when the column is hidden or in icons.
+- The floating video can be sized from any of its four corners with a mouse.
+- A downloaded file says that Lun downloaded it and where from, in Get Info and when macOS asks before it is first opened.
+- A site that is always allowed the camera or microphone finds them as it loads, so Google Meet no longer says they were not detected.
+- Open in Small Window is in the Tabs menu and a tab's menu again, and Print, Share, Save Page As and Export as PDF in a small window act on its own page.
+- A link pasted into ⌘T or ⌘K finds the tab that already has the page, tracking tags or not.
+- Find's current match stays black on orange on links. With the column hidden and Split View on, opening Find no longer turns the column inside out.
+- Reading mode breaks its lines more evenly, with fewer short last lines.
+- With Pinned rows on and none yet, a tab dragged under the squares becomes the first pinned row.
+- The disc a back or forward swipe brings in grows from its own edge. The hidden column forgives a small overshoot past its edge.
+- With Glass on and the tabs on the right, pulling the column's edge no longer shows a strip of the page through the column.
+- A key of your own for New Tab or Open Address, held down, no longer raises and lowers the field over and over.
+- Extensions: FrankerFaceZ shows its styles and icons on Twitch, uBlock Origin Lite's stand-in scripts load in place of the ad scripts it blocks, and `chrome.sidePanel` has `getLayout`, `onOpened` and `onClosed`.
+- YouTube's "Ad blockers are not allowed" dialog comes up less: one of the tests it shows it by is passed.
+- The column as icons no longer draws every tab's tile again when something else in the window changes, and scrolling asks a little less of the page.
 
 ## 0.1.2
 
