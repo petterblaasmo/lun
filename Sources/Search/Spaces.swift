@@ -796,6 +796,68 @@ extension Browser {
         return index - at == comingSlot ? 1000 : index - at
     }
 
+    /// What a swipe draws `slot` pages along from the column's own: a
+    /// space, by its place among them, one past the last for the card for
+    /// a new one, nil where nothing is. In the column's map (mapSlot), here
+    /// worked out for one slot rather than asked of every space, as it is
+    /// at each step; in the bar only the one above or below, the space
+    /// sliding in from further along on its own side (TabBar.beside).
+    func pageDrawn(at slot: Int) -> Int? {
+        let at = makingSpace ? spaces.count : (spaces.firstIndex { $0.id == spaceID } ?? 0)
+        guard slot != 0 else { return at }
+        let coming = spaceComing.flatMap { id in spaces.firstIndex { $0.id == id } }
+        if !prefs.sidebar {
+            guard abs(slot) == 1 else { return nil }
+            if slot == spaceStep, let coming { return coming }
+        } else if let coming, comingSlot != coming - at {
+            if slot == comingSlot { return coming }
+            if at + slot == coming { return nil }
+        }
+        let index = at + slot
+        if spaces.indices.contains(index) { return index }
+        // The card, beside the last space alone (SwipeCard).
+        return index == spaces.count && slot == 1 && drawsPage(after: at) ? index : nil
+    }
+
+    /// The two pages a swipe has in sight, and how far it has carried the
+    /// rows from the one to the other, told to the washes (SwipeBlend) and
+    /// the mark (SwipeToward) as the rows move or the spaces under them
+    /// change. Nothing while they stand where they are, a hair off
+    /// included (SpaceSwipe.land): then the wash is the browser's own
+    /// (washSpace). Nor with Reduce Motion, or a Mac short of power
+    /// (Motion.light): there the colour comes once the fingers let go, as
+    /// it always did, in one change and not one a frame.
+    func swipeShown() {
+        let page = SpaceSwipe.page(self)
+        guard prefs.usesSpaces, page > 0, abs(spaceSwipe) > SpaceSwipe.hair || spaceComing != nil else {
+            swipeColours = nil
+            return swipeStill()
+        }
+        // Asked as the rows set off, not at every step of their way.
+        let colours = swipeColours ?? !(Motion.reduced || Motion.light)
+        swipeColours = colours
+        guard colours else { return swipeStill() }
+        let travelled = -spaceSwipe / page
+        let slot = Int(travelled.rounded(.down))
+        let toward = travelled - CGFloat(slot)
+        let near = pageDrawn(at: slot), far = pageDrawn(at: slot + 1)
+        guard let either = near ?? far else { return swipeStill() }
+        func space(_ at: Int) -> UUID? { spaces.indices.contains(at) ? spaces[at].id : nil }
+        let ends = SwipeEnds(near: space(near ?? either), far: space(far ?? either),
+                             nearAt: near ?? either - 1, farAt: far ?? either + 1)
+        // In steps, however slowly the fingers go: each one told is the
+        // washes drawn again, and a wash this faint has fewer shades to go
+        // through than that.
+        let step = (toward * SwipeToward.steps).rounded() / SwipeToward.steps
+        if swipeToward.value != step { swipeToward.value = step }
+        swipeBlend.show(ends, toward: toward)
+    }
+
+    private func swipeStill() {
+        swipeBlend.show(nil, toward: 0)
+        if swipeToward.value != 0 { swipeToward.value = 0 }
+    }
+
     /// The icon a new space gets unless told: the first no space wears yet.
     var freeIcon: String {
         let used = Set(spaces.map(\.symbol))
@@ -963,34 +1025,76 @@ extension Browser {
 /// the menu. When the space changes the icon turns over the way the spaces
 /// went — out on one side, the next one in from the other.
 /// A space's colour, or its gradient, laid faintly over the chrome's own
-/// ground. Handed the look rather than the browser, so it is drawn again
-/// only when the look changes, not on everything the browser announces. A
-/// change crossfades once and is done: nothing runs while it stays.
+/// ground. Handed the look rather than reading it off the browser, so it
+/// is drawn again only when the look changes, not on everything the
+/// browser announces; under a swipe, the two pages in sight, the one's
+/// colour going over into the other's as the rows go (SwipeBlend). A change
+/// crossfades once and is done: nothing runs while it stays.
 struct SpaceWash: View {
     let look: SpaceLook?
+    /// The spaces, for the looks of the two a swipe has in sight; none
+    /// where no swipe is followed.
+    private let spaces: [Space]
+    @ObservedObject private var blend: SwipeBlend
+    private let toward: SwipeToward
     @Environment(\.colorScheme) private var scheme
     /// Subtle, Rich or Vivid: set for the whole window (see washStrength).
     @Environment(\.washStrength) private var strength
 
+    /// One look alone, whatever a swipe does: the picker's preview.
+    init(look: SpaceLook?) {
+        self.look = look
+        spaces = []
+        blend = .still
+        toward = .still
+    }
+
+    init(_ browser: Browser) {
+        look = browser.wash
+        spaces = browser.spaces
+        blend = browser.swipeBlend
+        toward = browser.swipeToward
+    }
+
     var body: some View {
+        let dark = scheme == .dark
+        let ends = blend.ends
+        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? (look, strength)
+        // The same on both sides, as with no colours at all: nothing to
+        // fade, and nothing here drawn again as the rows go.
+        let far = ends.map { SwipeEnds.worn($0.far, in: spaces) }.flatMap { $0 == near ? nil : $0 }
         ZStack {
-            switch look {
-            case .colour(let colour)?:
-                if Spaces.wash(colour, dark: scheme == .dark) != nil {
-                    Spaces.toned(colour, strength, dark: scheme == .dark).opacity(strength.opacity(dark: scheme == .dark))
-                }
-            case .gradient(let gradient)?:
-                // One gradient for another crossfades, as a colour does.
-                GradientWash(gradient: gradient, strength: strength)
-                    .id(gradient)
-                    .transition(.opacity)
-            case nil:
-                EmptyView()
+            layer(near)
+                .modifier(SwipeWeight(toward: far == nil ? .still : toward, side: far == nil ? nil : .near,
+                                      under: far?.look == nil ? 0 : far?.strength.opacity(dark: dark) ?? 0))
+            if let far {
+                layer(far).modifier(SwipeWeight(toward: toward, side: .far))
             }
         }
         .allowsHitTesting(false)
+        // Inside the two below, so it has the last word: from one pair of
+        // pages to the next the rows have carried the colour there already,
+        // and crossfaded again, it came a beat after them.
+        .transaction(value: ends) { $0.animation = nil }
         .animation(Motion.quick, value: look)
         .animation(Motion.quick, value: strength)
+    }
+
+    @ViewBuilder private func layer(_ worn: (look: SpaceLook?, strength: SpaceStrength)) -> some View {
+        let dark = scheme == .dark
+        switch worn.look {
+        case .colour(let colour)?:
+            if Spaces.wash(colour, dark: dark) != nil {
+                Spaces.toned(colour, worn.strength, dark: dark).opacity(worn.strength.opacity(dark: dark))
+            }
+        case .gradient(let gradient)?:
+            // One gradient for another crossfades, as a colour does.
+            GradientWash(gradient: gradient, strength: worn.strength)
+                .id(gradient)
+                .transition(.opacity)
+        case nil:
+            EmptyView()
+        }
     }
 }
 
@@ -1150,11 +1254,24 @@ struct SpaceName: View {
 /// VoiceOver.
 struct SpaceButtons: View {
     @ObservedObject var browser: Browser
+    /// The pages a swipe has in sight: the button of the space more than
+    /// half in sight lit, the mark on its way between theirs (SwipeBlend).
+    @ObservedObject private var blend: SwipeBlend
     /// One above the other, in the column of icons.
     var vertical = false
     /// Narrower than 26 each, down to 20, where the row has less room than
     /// that: the column's foot, narrowed (idea 1010).
     var squeezes = false
+
+    /// Between one button and the next.
+    static let gap: CGFloat = 2
+
+    init(browser: Browser, vertical: Bool = false, squeezes: Bool = false) {
+        self.browser = browser
+        blend = browser.swipeBlend
+        self.vertical = vertical
+        self.squeezes = squeezes
+    }
 
     /// The button in hand, nil at rest.
     @State private var carry: SpaceCarry?
@@ -1179,13 +1296,18 @@ struct SpaceButtons: View {
 
     var body: some View {
         if SpaceButtons.count(browser.prefs, browser.spaces) > 0 {
-            let layout = vertical ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 2))
+            let layout = vertical ? AnyLayout(VStackLayout(spacing: SpaceButtons.gap)) : AnyLayout(HStackLayout(spacing: SpaceButtons.gap))
+            // The one a click is taking you to, or the one on screen, is the
+            // one chosen; under the fingers the lit one goes ahead of it.
+            let chosen = browser.spaceHeading ?? browser.spaceID
+            let ends = blend.ends
+            let lit = ends == nil ? chosen : blend.lit ?? chosen
             layout {
                 ForEach(Array(browser.spaces.enumerated()), id: \.element.id) { index, space in
                     let aside = carry?.offset(of: index) ?? 0
                     let held = carry?.id == space.id
-                    SpaceButton(browser: browser, space: space, index: index, current: space.id == (browser.spaceHeading ?? browser.spaceID),
-                                squeezes: squeezes)
+                    SpaceButton(browser: browser, space: space, index: index,
+                                lit: space.id == lit, current: space.id == chosen, squeezes: squeezes)
                         .offset(x: vertical ? 0 : aside, y: vertical ? aside : 0)
                         // Under the hand exactly; the others slide.
                         .transaction { if held, carry?.onRow == true { $0.animation = nil } }
@@ -1193,6 +1315,21 @@ struct SpaceButtons: View {
                         // Before the button's own press: once the pointer
                         // has moved, letting go is not a click on it.
                         .highPriorityGesture(drag(space, from: index))
+                }
+            }
+            // Under the buttons as they are laid out, squeezed or not: on
+            // its way it passes behind the dots, not across them.
+            .background(alignment: .topLeading) {
+                GeometryReader { row in
+                    let litAt = browser.spaces.firstIndex { $0.id == lit } ?? 0
+                    // With its button while that one is carried along the
+                    // row, or stands aside for another (#247).
+                    let markAside = carry?.offset(of: litAt) ?? 0
+                    SpaceMark(toward: browser.swipeToward, ends: ends, count: browser.spaces.count,
+                              at: litAt, vertical: vertical,
+                              length: vertical ? row.size.height : row.size.width)
+                        .offset(x: vertical ? 0 : markAside, y: vertical ? markAside : 0)
+                        .transaction { if carry?.id == lit, carry?.onRow == true { $0.animation = nil } }
                 }
             }
             .coordinateSpace(.named(SpaceButtons.row))
@@ -1313,11 +1450,52 @@ struct SpaceCarry: Equatable {
     }
 }
 
+/// The ring round the lit button's dot, carried from button to button with
+/// the rows as a swipe or a click moves them, where it was drawn round the
+/// next one once the rows had got there. On its own, as SwipeShift is: the
+/// one view drawn again at each step, the buttons left as they are.
+private struct SpaceMark: View {
+    @ObservedObject var toward: SwipeToward
+    /// The pages a swipe has in sight, if one is under way.
+    let ends: SwipeEnds?
+    let count: Int
+    /// The lit button, where the mark stands while nothing moves.
+    let at: Int
+    let vertical: Bool
+    /// The row's length along the buttons: each as long as the others, 26
+    /// or, squeezed, down to 20.
+    let length: CGFloat
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        let side = max(0, (length - SpaceButtons.gap * CGFloat(count - 1)) / CGFloat(max(count, 1)))
+        let place = ends?.place(toward.value, count: count) ?? CGFloat(at)
+        // On the screen's own pixels, as the rows are (SwipeShift).
+        let shift = (place * (side + SpaceButtons.gap) * scale).rounded() / scale
+        Circle()
+            .strokeBorder(Palette.ink, lineWidth: 1.5)
+            .frame(width: 17, height: 17)
+            .frame(width: vertical ? 26 : side, height: vertical ? side : 26)
+            .offset(x: vertical ? 0 : shift, y: vertical ? shift : 0)
+            // A switch the rows don't carry it through (a Mac short of
+            // power, Motion.light): over to the other button as the colour
+            // comes. Under a swipe the rows set its pace.
+            .animation(ends == nil ? Motion.quick : nil, value: at)
+            .accessibilityHidden(true)
+    }
+}
+
 private struct SpaceButton: View {
     @Environment(\.greys) private var greys
     let browser: Browser
     let space: Space
     let index: Int
+    /// Drawn as the one on screen: under a swipe, the one more than half
+    /// in sight, ahead of the switch.
+    let lit: Bool
+    /// The one on screen, or a click's on its way to: what a click on it,
+    /// its tip and VoiceOver go by, so none of them changes under the
+    /// fingers before the space does.
     let current: Bool
     var squeezes = false
     @State private var hovering = false
@@ -1327,17 +1505,11 @@ private struct SpaceButton: View {
             if current { SpaceMenu.show(for: browser) } else { browser.goToSpace(space.id) }
         } label: {
             // A dot of its colour, the one on screen a size up with a ring
-            // round it. Its icon is in the menu and its name in the tooltip.
+            // round it (SpaceMark). Its icon is in the menu and its name in
+            // the tooltip.
             Circle()
                 .fill(space.tint ?? greys.muted)
-                .frame(width: current ? 10 : 8, height: current ? 10 : 8)
-                .overlay {
-                    if current {
-                        Circle()
-                            .strokeBorder(Palette.ink, lineWidth: 1.5)
-                            .frame(width: 17, height: 17)
-                    }
-                }
+                .frame(width: lit ? 10 : 8, height: lit ? 10 : 8)
                 .frame(minWidth: squeezes ? 20 : 26, idealWidth: 26, maxWidth: 26, minHeight: 26, maxHeight: 26)
                 .background(
                     Circle().fill(hovering ? greys.hover : .clear)
@@ -1361,7 +1533,7 @@ private struct SpaceButton: View {
         }
         .onHover { hovering = $0 }
         .animation(Motion.quick, value: hovering)
-        .animation(Motion.quick, value: current)
+        .animation(Motion.quick, value: lit)
         // Its name and its key as it stands: ⌃N, ⌘N with ⌘1–⌘9 on spaces,
         // or one of yours. The one you're in says its click opens the menu.
         .shortcutHelp { keys in

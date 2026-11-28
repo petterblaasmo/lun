@@ -263,6 +263,7 @@ final class SpaceSwipe {
         let jumps = browser.spaces.firstIndex { $0.id == id } != taken(browser) + step
         if jumps { browser.mapDrawn.value += 1 }
         browser.showAhead(id)
+        browser.swipeShown()
         SwipeGlide.start(browser, to: -CGFloat(step) * width, speed: letGoSpeed, land: {
             if jumps { browser.mapDrawn.value += 1 }
             browser.spaceComing = nil
@@ -300,6 +301,9 @@ final class SpaceSwipe {
         browser.comingSlot = slot
         // Drawn out of its order: the map is drawn again, even mid-swipe.
         if moved, slot != to - here { browser.mapDrawn.value += 1 }
+        // The colours of the pages now in sight, the rows still where they
+        // are: told once all of the above is said.
+        browser.swipeShown()
         landing?.cancel()
         // Its page comes halfway: put in front as they set off, the
         // stage's work (and a page asleep woken) stalled the slide's first
@@ -924,6 +928,103 @@ final class SwipeOffset: ObservableObject {
 /// it, and the rows waited up to a tenth of a second to follow the fingers.
 final class SwipeSide: ObservableObject {
     @Published var value = 0
+}
+
+/// The two pages a swipe has in sight, side by side (`Browser.swipeBlend`):
+/// the window's colour goes from the one's to the other's as the rows do,
+/// where it waited for the fingers to let go and came a beat after them.
+/// Kept apart, as SwipeSide is, for the washes and the space buttons alone,
+/// and told again only as the rows pass from one pair to the next; how far
+/// along they are changes with every step, and is kept apart too
+/// (SwipeToward).
+final class SwipeBlend: ObservableObject {
+    @Published private(set) var ends: SwipeEnds?
+    /// The space more than half in sight: its button the one lit.
+    @Published private(set) var lit: UUID?
+
+    /// Nothing changes while a swipe isn't told (SpaceWash's preview).
+    static let still = SwipeBlend()
+
+    func show(_ ends: SwipeEnds?, toward: CGFloat) {
+        if ends != self.ends { self.ends = ends }
+        // The card for a new space has no button: the last space's stays lit.
+        let half = ends.flatMap { toward > 0.5 ? $0.far ?? $0.near : $0.near ?? $0.far }
+        if half != lit { lit = half }
+    }
+}
+
+/// Two pages a swipe has in sight: `near` the space the rows are leaving,
+/// `far` the one a page further along. Nil is the card for a new space,
+/// which has no colour. Where nothing is drawn — before the first space,
+/// past the last with another profile's next — the other one stands in, so
+/// the colour stays as it is. The spaces by their ids alone: made and
+/// compared at every step of a swipe, it holds nothing slow to compare.
+struct SwipeEnds: Equatable {
+    let near: UUID?
+    let far: UUID?
+    /// Where they sit among the spaces, for the mark on their buttons: one
+    /// past an end where nothing, or the card, is drawn.
+    let nearAt: Int
+    let farAt: Int
+
+    /// Where the mark on the space buttons stands, `toward` of the way from
+    /// the near one's button to the far one's (SpaceMark).
+    func place(_ toward: CGFloat, count: Int) -> CGFloat {
+        let place = CGFloat(nearAt) + CGFloat(farAt - nearAt) * toward
+        return min(max(place, 0), CGFloat(max(count - 1, 0)))
+    }
+
+    /// What a page washes the chrome with, as strongly as its space asks:
+    /// nothing, at Subtle, for a space with no colour and for the card
+    /// (Browser.washStrength).
+    static func worn(_ id: UUID?, in spaces: [Space]) -> (look: SpaceLook?, strength: SpaceStrength) {
+        guard let space = spaces.first(where: { $0.id == id }), let look = space.look else { return (nil, .subtle) }
+        return (look, space.washStrength)
+    }
+}
+
+/// How far a swipe has carried the rows from its near page to its far one,
+/// 0 to 1 (`Browser.swipeToward`): the one value the washes and the mark
+/// follow, the views that draw the spaces left alone.
+final class SwipeToward: ObservableObject {
+    @Published var value: CGFloat = 0
+
+    /// How many steps it is told in from one page to the next: more than
+    /// the shades between two washes at their strongest, or the pixels
+    /// from one space's button to the next, and a slow swipe's two hundred
+    /// events a page draw the colour again no more often than this.
+    static let steps: CGFloat = 64
+
+    static let still = SwipeToward()
+}
+
+/// How much of one of the two pages a swipe has in sight is drawn: all of
+/// the near one's colour at the start, all of the far one's a page along.
+/// On its own, as SwipeShift is, so that at each step only the fade is
+/// drawn again, not what it fades.
+struct SwipeWeight: ViewModifier {
+    enum Side { case near, far }
+    @ObservedObject var toward: SwipeToward
+    /// Nil when nothing is under way: drawn whole.
+    let side: Side?
+    /// How much of what is under it the far one hides once it is whole.
+    /// The near one, under it, is drawn a little stronger for that, so the
+    /// two together cover what one would: each simply faded against the
+    /// other, the colour thinned halfway between two spaces.
+    var under: Double = 0
+
+    func body(content: Content) -> some View {
+        content.opacity(SwipeWeight.weight(side, toward: toward.value, under: under))
+    }
+
+    static func weight(_ side: Side?, toward: CGFloat, under: Double) -> Double {
+        let toward = Double(min(max(toward, 0), 1))
+        switch side {
+        case .near?: return (1 - toward) / max(1 - under * toward, 0.001)
+        case .far?: return toward
+        case nil: return 1
+        }
+    }
 }
 
 /// How far a stroke toward the card for a new space has come, 0 to 1
