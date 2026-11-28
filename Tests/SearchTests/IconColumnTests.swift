@@ -1,4 +1,5 @@
 import AppKit
+import Network
 import SwiftUI
 import XCTest
 @testable import Search
@@ -191,6 +192,188 @@ final class IconColumnTests: XCTestCase {
         XCTAssertNil(browser.editingTab)
     }
 
+    // MARK: - a tile is drawn again only for what it shows
+
+    /// Something in the window no tile shows (the downloads card hung and
+    /// taken down): watching the whole window, every tile was built again.
+    func testAChangeNoTileShowsBuildsNone() async throws {
+        let browser = makeBrowser(count: 6)
+        _ = makeWindow(browser)
+        try await settle()
+        var announced = 0
+        let watch = browser.objectWillChange.sink { _ in announced += 1 }
+        defer { watch.cancel() }
+        let up = try await built { browser.downloadsHanging = true }
+        let down = try await built { browser.downloadsHanging = false }
+        XCTAssertGreaterThanOrEqual(announced, 2, "the window did change")
+        XCTAssertEqual(up, 0)
+        XCTAssertEqual(down, 0)
+    }
+
+    /// What a tile takes from the window is held in the tile and compared by
+    /// hand, which goes stale silently: each must still build it again.
+    func testTheTabYouAreOnAndThePickBuildTheirTiles() async throws {
+        let browser = makeBrowser(count: 6)
+        let t = browser.tabs
+        browser.select(t[0])
+        _ = makeWindow(browser)
+        try await settle()
+        // There and back: the first visit wakes the tab, which draws its
+        // tile for its own reasons; the way back is the window's alone.
+        browser.select(t[2])
+        try await rested(t[2])
+        let back = try await built { browser.select(t[0]) }
+        XCTAssertGreaterThan(back, 0, "the tab you're on")
+        let again = try await built { browser.select(t[2]) }
+        XCTAssertGreaterThan(again, 0, "and the one you go to")
+        let picked = try await built { browser.extendTabSelection(to: t[4], modifiers: .command) }
+        XCTAssertGreaterThan(picked, 0, "picked with ⌘")
+        XCTAssertTrue(browser.isPickedAmongOthers(t[4]))
+        // Left the only one picked, then let go: picked changes alone,
+        // picked along with others having ended a step before.
+        try await built { browser.extendTabSelection(to: t[2], modifiers: .command) }
+        XCTAssertEqual(browser.selectedTabIDs, [t[4].id])
+        XCTAssertFalse(browser.isPickedAmongOthers(t[4]))
+        let letGo = try await built { browser.clearTabSelection() }
+        XCTAssertGreaterThan(letGo, 0, "and let go")
+    }
+
+    /// As SidebarPressTests' row: picked along with the tab you're on, then
+    /// left the only one picked, its press is a plain press again. The tile
+    /// holds that apart from being picked, which did not change.
+    func testATileLeftPickedAloneSelectsOnPressAgain() async throws {
+        let browser = makeBrowser(count: 4)
+        let t = browser.tabs
+        browser.select(t[0])
+        let window = makeWindow(browser)
+        try await settle()
+        browser.extendTabSelection(to: t[2], modifiers: .command)
+        try await settle()
+        XCTAssertTrue(browser.isPickedAmongOthers(t[2]))
+        browser.extendTabSelection(to: t[0], modifiers: .command)
+        try await settle()
+        XCTAssertEqual(browser.selectedTabIDs, [t[2].id])
+        XCTAssertFalse(browser.isPickedAmongOthers(t[2]))
+        let frame = try XCTUnwrap(IconTiles.frames[t[2].id])
+        let centre = point(frame.midX, frame.midY, window)
+        try await send(.leftMouseDown, at: centre, in: window)
+        XCTAssertEqual(browser.activeID, t[2].id, "The page must change while the button is held")
+        try await send(.leftMouseUp, at: centre, in: window)
+    }
+
+    func testAPeekOpenedFromATileBuildsIt() async throws {
+        let browser = makeBrowser(count: 6)
+        let t = browser.tabs
+        _ = makeWindow(browser)
+        try await settle()
+        let page = Tab(bench: true)
+        let opened = try await built {
+            browser.peekTab = page
+            browser.peekFrom = t[1].id
+        }
+        XCTAssertGreaterThan(opened, 0, "its badge comes")
+        XCTAssertLessThan(opened, 6)
+        let closed = try await built {
+            browser.peekFrom = nil
+            browser.peekTab = nil
+        }
+        XCTAssertGreaterThan(closed, 0, "and goes")
+    }
+
+    func testATabJoiningAGroupBuildsItsTile() async throws {
+        let browser = makeBrowser(count: 6)
+        let t = browser.tabs
+        browser.prefs.usesTabGroups = true
+        _ = makeWindow(browser)
+        try await settle()
+        XCTAssertFalse(browser.putsAway(t[3]))
+        let joined = try await built { _ = browser.addTabGroup(containing: t[3]) }
+        XCTAssertNotNil(browser.group(of: t[3]))
+        XCTAssertGreaterThan(joined, 0, "its cross is a minus there")
+    }
+
+    /// The numbers under ⌘ come down the environment, as ContentView hands
+    /// them on.
+    func testTheShortcutNumbersBuildTheTiles() async throws {
+        let browser = makeBrowser(count: 6)
+        let shows = browser.prefs.showsTabShortcuts
+        browser.prefs.showsTabShortcuts = true
+        defer { browser.prefs.showsTabShortcuts = shows }
+        _ = makeWindow(browser, root: Numbered(browser: browser))
+        try await settle()
+        let shown = try await built { browser.commandHeld = true }
+        XCTAssertEqual(browser.tabShortcutNumbers.count, 6)
+        XCTAssertGreaterThanOrEqual(shown, 6, "every tile wears its number")
+        let hidden = try await built { browser.commandHeld = false }
+        XCTAssertGreaterThanOrEqual(hidden, 6, "and its mark again")
+    }
+
+    func testTheHalfOfAPairTheKeysGoToBuildsItsTiles() async throws {
+        let browser = makeBrowser(count: 4, split: true)
+        let left = browser.tabs[1], right = browser.tabs[2]
+        browser.pair(right, with: left, onLeft: false)
+        browser.select(left)
+        _ = makeWindow(browser)
+        try await Task.sleep(for: .milliseconds(800))
+        browser.focusPane(right)
+        try await rested(right)
+        try await rested(left)
+        XCTAssertEqual(browser.activeID, right.id)
+        // Both pages awake by now: the way back is the window's alone.
+        let back = try await built { browser.focusPane(left) }
+        XCTAssertEqual(browser.activeID, left.id)
+        XCTAssertGreaterThan(back, 0, "the ground moves to the other half")
+        let again = try await built { browser.focusPane(right) }
+        XCTAssertGreaterThan(again, 0, "and back")
+    }
+
+    /// The tab's own: still watched by its tile.
+    func testSoundAndLoadingBuildTheirTile() async throws {
+        let browser = makeBrowser(count: 6)
+        let t = browser.tabs
+        _ = makeWindow(browser)
+        try await settle()
+        let sound = try await built { t[1].noisy = true }
+        XCTAssertGreaterThan(sound, 0, "the speaker")
+        XCTAssertLessThan(sound, 6)
+        // A page that never answers: loading for as long as the test runs.
+        let listener = try NWListener(using: .tcp, on: .any)
+        var held: [NWConnection] = []
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .main)
+            MainActor.assumeIsolated { held.append(connection) }
+        }
+        listener.start(queue: .main)
+        defer { held.forEach { $0.cancel() }; listener.cancel() }
+        for _ in 0..<50 where listener.port == nil { try await Task.sleep(for: .milliseconds(20)) }
+        let port = try XCTUnwrap(listener.port?.rawValue)
+        try await settle()
+        Bench.bodies = [:]
+        t[4].go(to: try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/slow")))
+        for _ in 0..<150 where !t[4].loading { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(t[4].loading, "the page is loading")
+        try await settle()
+        XCTAssertGreaterThan(Bench.bodies["row"] ?? 0, 0, "the ring")
+    }
+
+    /// Until a tab just woken has its page, or has given up on it: what it
+    /// says of itself on the way draws its tile whatever the window does.
+    private func rested(_ tab: Search.Tab) async throws {
+        try await settle()
+        for _ in 0..<100 where tab.loading { try await Task.sleep(for: .milliseconds(100)) }
+        try await settle()
+    }
+
+    /// How many tiles `change` had built, once the column has drawn it.
+    @discardableResult
+    private func built(_ change: () -> Void) async throws -> Int {
+        try await settle()
+        Bench.bodies = [:]
+        change()
+        try await settle()
+        return Bench.bodies["row"] ?? 0
+    }
+
     // MARK: -
 
     /// The cross's middle, as a frame to click the middle of.
@@ -246,10 +429,14 @@ final class IconColumnTests: XCTestCase {
     }
 
     private func makeWindow(_ browser: Browser) -> NSWindow {
+        makeWindow(browser, root: SideBar(browser: browser, prefs: browser.prefs))
+    }
+
+    private func makeWindow<Root: View>(_ browser: Browser, root: Root) -> NSWindow {
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: browser.prefs.columnWidth, height: 600),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs))
+        window.contentView = NSHostingView(rootView: root)
         window.orderFrontRegardless()
         XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
         windows.append(window)
@@ -288,5 +475,15 @@ final class IconColumnTests: XCTestCase {
         let queued = try XCTUnwrap(NSApp.nextEvent(matching: .any, until: .distantPast, inMode: .default, dequeue: true))
         NSApp.sendEvent(queued)
         try await Task.sleep(for: .milliseconds(30))
+    }
+}
+
+/// The column with the shortcut numbers handed down, as ContentView does.
+private struct Numbered: View {
+    @ObservedObject var browser: Browser
+
+    var body: some View {
+        SideBar(browser: browser, prefs: browser.prefs)
+            .environment(\.tabShortcutNumbers, browser.tabShortcutNumbers)
     }
 }
