@@ -104,6 +104,16 @@ SharedSettings{ engine: String?, custom: String?, suggest: String?, look: String
   are added to what's in iCloud (matched by `id`, then by address) and the
   union goes up. Settings: iCloud's win. Nothing is written over before
   that first fetch.
+- **No pins is never where a device starts.** A device writes an empty
+  `pins.<space>` only when the person unpinned the last pin of that space
+  on it. A space with no pins and no record gets no record: a missing
+  record reads as no pins. A device that finds no pins of its own where
+  the record, as it last read or wrote it, has some (a new install's empty
+  store, a file it couldn't read) didn't unpin them: it takes the record's
+  pins before it sends anything, as a device joining does. An empty list
+  is stamped like any other, so one sent by mistake is the latest and
+  clears that space's pins everywhere; nothing in the record can tell the
+  devices that read it which kind it is.
 - **No echo.** Each app keeps the last JSON it wrote or read per record, in
   its own canonical encoding (sorted keys), and sends only when the new
   JSON differs.
