@@ -519,9 +519,15 @@ enum Browsers {
         if Front.shared.browser === browser {
             Front.shared.set(all.last { $0.isOpen && !$0.isPopup } ?? all.last { !$0.isPopup })
         }
-        if browser.inScene { SceneSlot.shared.refresh() }
         if owned, let heir = all.first(where: { $0.profileID == browser.profileID && !$0.isPopup }) { heir.takeFiles() }
         if wasPrimary, let next = primary { next.becomePrimary() }
+        // Only now, with the files taken: made first, the scene's next
+        // browser found them with no window to their name and took them for
+        // its own, came up with the closed window's row, and went on writing
+        // that row into the space's file, over the tabs of the window that
+        // stayed. A quit from another space then brought back the closed
+        // window's tabs there and lost the open one's.
+        if browser.inScene { SceneSlot.shared.refresh() }
         save(now: true)
     }
 
