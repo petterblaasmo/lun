@@ -345,6 +345,37 @@ final class Bench {
         }
 
         switch verb {
+        case "fullscreen":
+            // Where a tab's page is in WebKit's own full screen, and whether
+            // its window stayed on this desktop (FullScreenInPlace):
+            // Tests/fullscreen_in_place.py, where a hidden probe goes in for
+            // real, since nothing is sent to a Space.
+            guard let tab = request["id"] == nil ? browser.active : find(request, in: browser), let page = tab.built else { answer(missing(request)); return }
+            // "stage": the browser's window first staged off every screen
+            // (FoldFrames.stage): a page nobody could see is refused the
+            // screen. Hidden test runs only.
+            if request["stage"] as? Bool == true {
+                guard Store.testing, NSApp.isHidden, let window = browser.window, FoldFrames.stage(window)
+                else { answer(["error": "the window would have shown"]); return }
+                // A tab opened since the window was staged: seen too.
+                let occlusion = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+                if page.responds(to: occlusion) {
+                    typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+                    unsafeBitCast(page.method(for: occlusion), to: Setter.self)(page, occlusion, false)
+                    // WebKit looks again when the view is shown.
+                    page.isHidden = true
+                    page.isHidden = false
+                }
+            }
+            let window = page.window
+            answer(["state": page.fullscreenState.rawValue, "inPlace": FullScreenInPlace.filling, "immersed": tab.immersed,
+                    "lent": window != nil && window !== browser.window, "bare": window?.styleMask == [.borderless],
+                    "macFullScreen": window?.styleMask.contains(.fullScreen) ?? false,
+                    "fills": window.map { $0.frame.size == page.frame.size } ?? false,
+                    "width": Double(window?.frame.width ?? 0), "screenWidth": Double(window?.screen?.frame.width ?? 0),
+                    "barsAway": NSApp.presentationOptions.contains(.autoHideMenuBar),
+                    "first": window?.firstResponder === page, "front": tab === browser.active])
+
         case "layouts":
             // Test runs only: every frame the pages on screen take, looked at
             // every few milliseconds and after each pass of the run loop, for
@@ -1581,7 +1612,10 @@ final class Bench {
             // "window": "little", in the newest small window instead.
             // "sheet": to the question hanging from the window, as a key
             // typed while it is up goes to it.
-            let number = request["window"] as? String == "little" || request["little"] as? Bool == true
+            // "window": "page", in the window the page in front is in, WebKit's
+            // own while the page fills the screen.
+            let number = request["window"] as? String == "page" ? browser.active?.built?.window?.windowNumber ?? 0
+                : request["window"] as? String == "little" || request["little"] as? Bool == true
                 ? LittleWindow.all.last?.windowNumber ?? 0
                 : (request["sheet"] as? Bool == true ? browser.window?.attachedSheet : nil)?.windowNumber
                     ?? (browser.window ?? Links.window)?.windowNumber ?? 0
