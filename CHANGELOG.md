@@ -24,7 +24,7 @@
 - A key of your own for New Tab or Open Address, held down, no longer raises and lowers the field over and over.
 - Extensions: FrankerFaceZ shows its styles and icons on Twitch, uBlock Origin Lite's stand-in scripts load in place of the ad scripts it blocks, and `chrome.sidePanel` has `getLayout`, `onOpened` and `onClosed`.
 - YouTube's "Ad blockers are not allowed" dialog comes up less: one of the tests it shows it by is passed.
-- The column as icons no longer draws every tab's tile again when something else in the window changes, and scrolling asks a little less of the page.
+- The column as icons no longer draws every tab's tile again when something else in the window changes, and scrolling asks a little less of the page. The glow under an empty tab's field rests while its window can't be seen.
 
 ## 0.1.2
 
