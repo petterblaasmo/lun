@@ -62,4 +62,63 @@ final class SwipeWatchTests: XCTestCase {
         XCTAssertEqual(try said(overscrollX: "contain", overscrollY: "contain"), ["free"])
         XCTAssertEqual(try said(overscrollX: "none", overscrollY: "contain"), ["free"])
     }
+
+    /// What the watch asks of the page as it scrolls. The visual viewport's
+    /// place and the page's width make WebKit lay the page out before it
+    /// answers; `window.scrollX` at the left edge does not. Up and down at
+    /// the left edge, as nearly every scroll is, asks neither. What a swipe
+    /// is told is as it was: a page that has just moved sideways, or been
+    /// panned while pinched in, still keeps the swipe that follows.
+    func testScrollingUpAndDownAtTheLeftEdgeAsksNothingThatLaysThePageOut() throws {
+        let context = try XCTUnwrap(JSContext())
+        var trouble: String?
+        context.exceptionHandler = { _, error in trouble = error?.toString() }
+        context.evaluateScript("""
+        var heard = [], listeners = {}, panned = [], timers = [], asked = 0, now = 10000, left = 0;
+        var root = { nodeType: 1, parentElement: null, clientWidth: 800, scrollLeft: 0 };
+        Object.defineProperty(root, 'scrollWidth', { get: function () { asked++; return 1600; } });
+        var style = { overflowX: 'visible', overscrollBehaviorX: 'auto', overscrollBehaviorY: 'auto' };
+        var document = { documentElement: root, body: null };
+        var window = this;
+        window.innerWidth = 800;
+        window.scrollX = 0;
+        window.visualViewport = { scale: 1, width: 800, addEventListener: function (name, listener) { panned.push(listener); } };
+        Object.defineProperty(window.visualViewport, 'pageLeft', { get: function () { asked++; return left; } });
+        window.addEventListener = function (name, listener) { (listeners[name] = listeners[name] || []).push(listener); };
+        window.webkit = { messageHandlers: { officeScroll: { postMessage: function (message) { heard.push(message.side); } } } };
+        Date.now = function () { return now; };
+        function getComputedStyle() { return style; }
+        function setTimeout(run) { timers.push(run); }
+        function scrolled() { listeners.scroll.forEach(function (listener) { listener({ target: document }); }); }
+        // A swipe back at the left edge, and what the watch said of it.
+        function swiped() {
+          heard = []; timers = [];
+          var swipe = { deltaX: -40, deltaY: 0, target: root, defaultPrevented: false };
+          listeners.wheel.forEach(function (listener) { listener(swipe); });
+          timers.forEach(function (run) { run(); });
+          now += 1000;
+          return heard[0];
+        }
+        """)
+        context.evaluateScript(Swipe.watch)
+        func number(_ script: String) -> Int32 { context.evaluateScript(script)?.toInt32() ?? -1 }
+        func word(_ script: String) -> String { context.evaluateScript(script)?.toString() ?? "" }
+
+        // The first scroll places the page; the hundred after it ask nothing.
+        XCTAssertGreaterThan(number("scrolled(); asked"), 0)
+        XCTAssertEqual(number("asked = 0; for (var i = 0; i < 100; i++) scrolled(); asked"), 0)
+        XCTAssertEqual(word("now += 1000; asked = 0; swiped()"), "free", "at rest at its edge, the swipe goes back")
+
+        // Sideways and back to the edge, just now: it was moving, and keeps the swipe.
+        XCTAssertEqual(word("left = 300; window.scrollX = 300; scrolled(); left = 0; window.scrollX = 0; scrolled(); swiped()"), "taken")
+        XCTAssertEqual(word("swiped()"), "free", "and once it rests, lets it go")
+
+        // Pinched in, panned across and back: the page itself never left
+        // its left edge, and the viewport's own scroll says so.
+        XCTAssertEqual(word("""
+            now += 1000; left = 200; panned.forEach(function (listener) { listener({}); });
+            left = 0; panned.forEach(function (listener) { listener({}); }); swiped()
+            """), "taken")
+        XCTAssertNil(trouble)
+    }
 }
