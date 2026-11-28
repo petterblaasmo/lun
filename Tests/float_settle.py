@@ -7,9 +7,9 @@ YouTube's is: put back in its tab, the page first shows the video at the
 size it had in the little window, and only later at its own. The video is
 floated and landed with the bench's `film float|land` in a hidden probe
 (both windows off every screen), by ⇧⌘P, by switching tabs and by switching
-apps, the page laid out at the little window's size (`fit`), as one that
-can't keep its tab's size out there is; float_kept.py holds the page that
-can. The bench records every frame the page draws and, beside it, what
+apps, the page laid out in the little window's shape (`fit`), as one that
+can't keep its tab's size out there is (Float.laid); float_kept.py holds the
+page that can. The bench records every frame the page draws and, beside it, what
 WebKit has handed over to be drawn and when the covers are up: the video's
 frame over the little window, the page as it was left over the tab. Each
 must come off only once the page has reached the size it stays at, drawn,
@@ -30,7 +30,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 # Two columns, the player in the wider one at a size its script sets 0.4 s
-# after the last resize, and never at once.
+# after the last resize, and never at once: from the page's width and its
+# height, since out in the little window a page is as wide as its tab, or
+# as tall, and only the other way smaller.
 PAGE = """<!doctype html><meta charset=utf-8><title>late</title>
 <style>body{margin:0;display:flex;gap:16px;background:#fff}
 #player{background:#000;margin:16px}#side{flex:1;min-width:200px}#side div{height:90px;margin:8px;background:#ddd}
@@ -46,7 +48,7 @@ var v=document.querySelector('video'); v.srcObject=c.captureStream(25);
 // (Isolate.real), and a muted one is what WebKit stops out of sight.
 v.muted=false; v.play().then(function(){setTimeout(function(){v.muted=true},400);});
 var p=document.getElementById('player'), later=null;
-function fit(){var w=Math.round(innerWidth*0.6);p.style.width=w+'px';p.style.height=Math.round(w*9/16)+'px';}
+function fit(){var w=Math.round((innerWidth+innerHeight)*0.35);p.style.width=w+'px';p.style.height=Math.round(w*9/16)+'px';}
 fit();
 addEventListener('resize',function(){clearTimeout(later);later=setTimeout(fit,400);});
 </script>"""
@@ -56,6 +58,13 @@ LIMIT_OUT, LIMIT_LAND = 800, 1500
 
 def close(a, b, by=2):
     return all(abs(x - y) <= by for x, y in zip(a, b))
+
+
+def fills(video, view, by=2):
+    """Whether the video is as large as it goes whole in the view: all of
+    its width or all of its height, and no more of the other."""
+    return (video[0] <= view[0] + by and video[1] <= view[1] + by
+            and (abs(video[0] - view[0]) <= by or abs(video[1] - view[1]) <= by))
 
 
 def film(action, path, seconds, via="key"):
@@ -82,7 +91,7 @@ def round_trip(t, out, via):
     name = {"key": "⇧⌘P", "switch": "switching tabs", "app": "switching apps"}[via]
 
     # Out: the video's frame over the little window until the page is laid
-    # out at the window's size with the video alone in it, and WebKit has
+    # out in the window's shape with the video alone in it, and WebKit has
     # handed that over to be drawn.
     went = film("float", f"{out}/{via}-float", 1.5, via)
     shift, view = went["shift"], went["view"]
@@ -95,7 +104,7 @@ def round_trip(t, out, via):
     t.ok(f"{name}, out: the page is in a window all the way",
          not went["unwindowed"] and all(h["in"] != "none" for h in hosts), went["unwindowed"][:5])
     down = when(hosts, lambda h: up is not None and h["t"] > up and h["still"] == "none")
-    fits = when(frames, lambda f: f["isolated"] and close(f["page"], view) and close(f["video"], view))
+    fits = when(frames, lambda f: f["isolated"] and close(f["page"], view) and fills(f["video"], view))
     drawn = when(hosts, lambda h: h["in"] == "float" and close(h["drawn"]["page"] or [0, 0], view))
     t.ok(f"{name}, out: the frame comes off only once the page fills the window, drawn",
          None not in (down, fits, drawn) and fits < down and drawn <= down,
@@ -119,7 +128,7 @@ def round_trip(t, out, via):
     t.ok(f"{name}, back: the tab is covered as the page comes home", up is not None and up < 100, up)
     stale = [f for f in frames if not f["isolated"] and close(f["page"], final["page"])
              and not close(f["video"], final["video"])]
-    t.ok(f"{name}, back: the page shows the video at the little window's size first (the late player)",
+    t.ok(f"{name}, back: the page shows the video at the size it had in the little window first (the late player)",
          bool(stale), [f["video"] for f in frames[:5]])
     settled = when(frames, lambda f: not f["isolated"] and f["page"] == final["page"]
                    and close(f["video"], final["video"]))

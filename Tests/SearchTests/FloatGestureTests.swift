@@ -358,6 +358,20 @@ final class FloatGestureTests: XCTestCase {
         }
     }
 
+    /// Nor is one that can't keep its size laid out again by a pinch: it
+    /// is shown scaled too (Float.laid).
+    func testAPageLaidOutInTheWindowsShapeIsPinchedInFineStepsToo() throws {
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1200, height: 700))
+        try withFloat(flicks: false, page: web) { _, panel, controls in
+            let fingers = Fingers()
+            fingers.part = .began
+            fingers.pinch = 0.005
+            controls.magnify(with: fingers)
+            XCTAssertEqual(panel.frame.width, 442)
+            XCTAssertEqual(web.frame.size, NSSize(width: 1200, height: 674))
+        }
+    }
+
     func testADockedWindowTakesNoPinch() throws {
         try withFloat(flicks: true) { _, panel, controls in
             panel.setFrameOrigin(NSPoint(x: screen.maxX - 12 - panel.frame.width, y: screen.midY))

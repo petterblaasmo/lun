@@ -5018,9 +5018,9 @@ final class Bench {
             // another app coming forward and Search again ("app"). A page the
             // bench serves itself is taken for a player's, for those two.
             let via = request["via"] as? String ?? "key"
-            // "fit": the page laid out at the little window's size, as one
-            // that can't keep its own is (see Float.kept), for the still
-            // and the late player that only that way has.
+            // "fit": the page laid out in the little window's shape, as one
+            // that can't keep its own size is (see Float.kept), for the
+            // still and the late player that only that way has.
             Float.benchFits = request["fit"] as? Bool == true
             let other = browser.tabs.first { $0.id != tab.id && !$0.isBlank && !$0.asleep }
             if via == "switch", out, other == nil { answer(["error": "film float via switch needs another tab"]); return }

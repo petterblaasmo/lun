@@ -16,9 +16,10 @@ import WebKit
 //
 // And, wherever it can, the page keeps the size it had in its tab: the little
 // window shows the part of it the picture is in, scaled to the window by the
-// view around it (see `kept`). A page given the window's size instead is laid
-// out again by WebKit, and has to be covered with a still of the video until
-// that is done, going out and coming back.
+// view around it (see `kept`). A page that can't is given the window's shape
+// instead, about as large as it was (see `laid`), and scaled the same way: it
+// is laid out again by WebKit, and has to be covered with a still of the
+// video until that is done, going out and coming back.
 
 @MainActor
 final class Float {
@@ -65,13 +66,16 @@ final class Float {
     /// the page is drawn in it. For the bench.
     private(set) var keeps = false
     private(set) var unseen = false
+    /// Whether the page is shown scaled, behind a cutout, and keeps the size
+    /// it has whatever the window's.
+    private var scaled = false
     /// The window itself, for the bench and the tests.
     var benchWindow: NSWindow? { panel }
     /// How the page was sized by its superview before it came here.
     private var resizing: NSView.AutoresizingMask = []
 
-    /// A test run's bench has every page laid out at the window's size, as
-    /// one that can't keep its own is (see `film float` in Bench.swift).
+    /// A test run's bench has every page laid out in the window's shape, as
+    /// one that can't keep its own size is (see `film float` in Bench.swift).
     static var benchFits = false
 
     /// For the bench: the size of the page's view, and where the whole of
@@ -254,10 +258,10 @@ final class Float {
     }
 
     /// Where the video's picture is in its page's view, if the page can
-    /// stay the size it is while it floats; nil if it has to be laid out at
-    /// the window's size. `picture` and `page` are what the page said of
-    /// itself as it was isolated (Isolate.on), in its own pixels, `zoom`
-    /// points each. Only for the page as it is now: an answer can come
+    /// stay the size it is while it floats; nil if it has to be laid out in
+    /// the window's shape (see `laid`). `picture` and `page` are what the
+    /// page said of itself as it was isolated (Isolate.on), in its own
+    /// pixels, `zoom` points each. Only for the page as it is now: an answer can come
     /// after its view was resized. And not for a page pinched larger, whose
     /// view shows a part of the page and not all of it.
     nonisolated static func kept(picture: [Double], page: [Double], zoom: CGFloat, magnification: CGFloat, view: NSSize) -> NSRect? {
@@ -270,6 +274,19 @@ final class Float {
         guard rect.width >= 1, rect.height >= 1,
               NSRect(origin: .zero, size: view).insetBy(dx: -2, dy: -2).contains(rect) else { return nil }
         return rect
+    }
+
+    /// The size a page that can't keep its own is laid out at: the window's
+    /// `shape`, as large as it goes in the size the page had in its `tab`,
+    /// in whole points, and never smaller than the window. Laid out at the
+    /// window's own size, a player that fits its stream to its box measured
+    /// one of 440 by 247, and half a minute on had gone down to the smallest
+    /// picture it had, where in its tab, or keeping its size out here, it
+    /// stayed on the best.
+    nonisolated static func laid(shape: NSSize, within tab: NSSize) -> NSSize {
+        guard shape.width > 0, shape.height > 0 else { return shape }
+        let by = max(1, min(tab.width / shape.width, tab.height / shape.height))
+        return NSSize(width: (shape.width * by).rounded(), height: (shape.height * by).rounded())
     }
 
     /// The same, from the page's answer and its view.
@@ -349,6 +366,7 @@ final class Float {
         let crop = (page is WKWebView ? picture : nil).flatMap { Float.crop(around: $0, shape: spot.size) }
         keeps = crop != nil
         resizing = page.autoresizingMask
+        let home = page.frame.size
 
         let panel = Panel(
             contentRect: spot,
@@ -419,6 +437,7 @@ final class Float {
             page.setFrameOrigin(NSPoint(x: -crop.minX, y: crop.maxY - page.frame.height))
             cutout.addSubview(page)
             ground.addSubview(cutout)
+            scaled = true
             // The isolation was asked for a moment ago, and what the page's
             // view holds may still be the page as it was before: the window
             // waits unseen, a frame or two, until the video alone is drawn
@@ -428,9 +447,24 @@ final class Float {
             panel.alphaValue = 0.01
             unseen = true
         } else {
-            page.frame = ground.bounds
-            page.autoresizingMask = [.width, .height]
-            ground.addSubview(page)
+            if page is WKWebView {
+                // In the window's shape, at about the size it had in its
+                // tab (see `laid`), and all of it shown, scaled to the
+                // window as the part of a page that keeps its size is. Laid
+                // out once here, and not again as the window is resized.
+                let size = Float.laid(shape: spot.size, within: page.frame.size)
+                let cutout = Cutout(frame: ground.bounds, showing: size)
+                cutout.autoresizingMask = [.width, .height]
+                page.autoresizingMask = []
+                page.frame = NSRect(origin: .zero, size: size)
+                cutout.addSubview(page)
+                ground.addSubview(cutout)
+                scaled = true
+            } else {
+                page.frame = ground.bounds
+                page.autoresizingMask = [.width, .height]
+                ground.addSubview(page)
+            }
 
             // WebKit takes a moment to lay a page out at a new size, a third
             // of a second for YouTube's, and shows the layout it had
@@ -447,7 +481,7 @@ final class Float {
         }
 
         let controls = Controls(frame: ground.bounds)
-        controls.fine = keeps
+        controls.fine = scaled
         controls.autoresizingMask = [.width, .height]
         controls.onClose = { [weak self] in self?.onClose?() }
         controls.onReturn = { [weak self] in self?.onReturn?() }
@@ -470,7 +504,7 @@ final class Float {
         self.panel = panel
         Float.shown = self
 
-        // Off once the page has drawn a frame at the window's size with the
+        // Off once the page has drawn a frame at the size it has here with the
         // video alone in it, and never later than the limit: a page that
         // stops answering does not leave the window frozen. A page that
         // keeps its size has only to be drawn with the video alone, at the
@@ -479,8 +513,11 @@ final class Float {
         // of itself.
         if let web = page as? WKWebView {
             let zoom = max(web.pageZoom, 0.1)
-            let laid = keeps ? web.bounds.size : spot.size
-            web.evaluateInSearch(Isolate.fits(width: laid.width / zoom, height: laid.height / zoom, kept: keeps))
+            // Kept, as far as the page can tell, whenever it is the size
+            // it was: in a tab of the window's own shape, one laid out for
+            // the window is too.
+            let laid = web.bounds.size
+            web.evaluateInSearch(Isolate.fits(width: laid.width / zoom, height: laid.height / zoom, kept: laid == home))
             settling.watch(web, within: 0.8) { [weak self] in self?.uncover() }
         } else {
             uncover()
@@ -566,9 +603,10 @@ final class Float {
         if Float.shown === self { Float.shown = nil }
         (page as? WKWebView)?.allowsMagnification = true
         page?.removeFromSuperview()
-        // Sized by whoever takes it back as it was before it came here; its
-        // size is still the one it had there.
-        if keeps { page?.autoresizingMask = resizing }
+        // Sized by whoever takes it back as it was before it came here; one
+        // that kept its size is still the size it had there.
+        if scaled { page?.autoresizingMask = resizing }
+        scaled = false
         keeps = false
         unseen = false
         page = nil
@@ -1178,7 +1216,8 @@ final class Float {
         /// step was a whole point or nothing.
         private var pinchedTo: CGFloat = 0
         /// Whether the page in the window keeps its size whatever the
-        /// window's (see Float.kept): a pinch is then taken in fine steps.
+        /// window's (see Float.kept, Float.laid): a pinch is then taken in
+        /// fine steps.
         var fine = false
 
         override func magnify(with event: NSEvent) {
@@ -1383,10 +1422,10 @@ private final class Panel: NSPanel {
     var onPinch: ((NSEvent) -> Void)?
 }
 
-/// A part of a page, shown at whatever size this view is. The page inside
-/// keeps the size it had in its tab; this view's own points are the page's,
-/// `showing` of them across and down from its corner, however large it is
-/// in the window. Sizing the window changes how large a point of the page
+/// A part of a page, or all of it, shown at whatever size this view is. The
+/// page inside keeps the size it has; this view's own points are the
+/// page's, `showing` of them across and down from its corner, however large
+/// it is in the window. Sizing the window changes how large a point of the page
 /// is drawn and nothing else: WebKit is never asked to lay the page out
 /// again.
 private final class Cutout: NSView {
@@ -1915,7 +1954,7 @@ enum Isolate {
     static let settled = "!!(window.__officeFloatWait && window.__officeFloatWait.settled)"
 
     /// Out in the floating window: settled once the page is laid out at the
-    /// window's size, CSS pixels, with the video alone in it. Checked as
+    /// size it has there, CSS pixels, with the video alone in it. Checked as
     /// each frame is drawn, so the frame it answers for is drawn so too.
     /// `kept`: the page keeps the size it had in its tab, which is the size
     /// given here, and is told so for its way back (see off).

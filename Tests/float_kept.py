@@ -14,7 +14,7 @@ at its own size and resized: by where the views and the layers put it, and
 by the window read back from the window server, the video's own picture
 included, and nothing else: the page has a banner outside its body, over
 its lower part. A page pinched larger can't keep its size, and is laid out
-at the window's as before, under a still (float_settle.py holds that way).
+in the window's shape, under a still (float_settle.py holds that way).
 """
 import functools
 import json
@@ -241,11 +241,12 @@ def main():
             time.sleep(2)
 
         # Pinched larger, the view shows a part of the page: it can't keep
-        # its size, and goes out laid out at the window's, under the still.
+        # its size, and goes out laid out in the window's shape, under the
+        # still.
         sv.cmd({"do": "magnify", "id": tab, "scale": 1.5})
         went = film("float", f"{out}/pinched-float", 1.5)
         there = [h for h in went["hosts"] if h["in"] == "float"]
-        t.ok("pinched larger: the page is laid out at the little window's size, under the video's frame",
+        t.ok("pinched larger: the page is laid out in the little window's shape, under the video's frame",
              bool(there) and not any(h["kept"] or h["unseen"] for h in there) and there[0]["still"] == "frame"
              and any(close(s[1:], went["view"]) for s in went["sizes"]),
              {"first": there[:1], "sizes": went["sizes"], "view": went["view"]})
