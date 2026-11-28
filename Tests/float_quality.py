@@ -197,6 +197,8 @@ def stream(t, out, base, hold):
              there["playing"] and there["picture"] == home["picture"] and there["cap"] == home["cap"]
              and all(lines >= home["picture"] for _, lines in since),
              {"picture": there["picture"], "was": home["picture"], "cap": there["cap"], "turns since": since, "video": there["video"]})
+        print(f"  --   {name}: {home['picture']} lines in its tab, {there['picture']} after {hold:g} s out; "
+              f"the video measures {there['video'][0]} by {there['video'][1]} there, changes since {since}")
         film("land", f"{out}/stream{mode}-land", 2.5, True)
         sv.sp("close", id=tab); time.sleep(1)
 
