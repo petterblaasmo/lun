@@ -30,8 +30,9 @@ import WebKit
 // documented; no code is taken from another blocker.
 //
 // What the page-world script can reach, for Security: only the page's own
-// JSON.parse, Response.prototype.json, fetch, XMLHttpRequest's open and
-// send, navigator.sendBeacon and two window properties
+// JSON.parse, JSON.stringify, Response.prototype.json, fetch,
+// XMLHttpRequest's open and send, navigator.sendBeacon and two window
+// properties
 // (ytInitialPlayerResponse, ytInitialData), all of which the page itself can
 // already rewrite, and the player's own loadVideoById, which the page calls
 // itself whenever a video is opened. It carries no handler, no message, no
@@ -56,7 +57,10 @@ import WebKit
 // nothing: ad_status.js, one line setting a flag, is let through on
 // YouTube's pages; the ad id and ad reports that Shield blocks are answered
 // in the page with an empty 200 before they leave, so nothing is sent and
-// nothing fails. And an answer that carries the wall dormant
+// nothing fails. A fourth test is an answer of YouTube's own making, with an
+// ad schedule, that the page writes out and reads back, and fetches from a
+// data: address: it comes back whole, as only an answer from YouTube's
+// servers is cut. And an answer that carries the wall dormant
 // (auxiliaryUi.messageRenderers.bkaEnforcementMessageViewModel) keeps its
 // playabilityStatus and videoDetails when the wall is written over them:
 // the wall's fields are signed, so taking it out or changing it gives
@@ -116,12 +120,17 @@ enum YouTubeAds {
             for (var i = 0; i < marks.length; i++) if (apply(owns, o, [marks[i]])) return true;
             return false;
           }
+          // Whether it has an ad schedule at its top.
+          function scheduled(o) {
+            if (!plain(o) || !youtubes(o)) return false;
+            for (var i = 0; i < ads.length; i++) if (apply(owns, o, [ads[i]])) return true;
+            return false;
+          }
           // Whether it took anything out.
           function strip(o) {
-            if (!plain(o) || !youtubes(o)) return false;
-            var cut = false;
-            for (var i = 0; i < ads.length; i++) if (apply(owns, o, [ads[i]])) { delete o[ads[i]]; cut = true; }
-            return cut;
+            if (!scheduled(o)) return false;
+            for (var i = 0; i < ads.length; i++) delete o[ads[i]];
+            return true;
           }
           // The wall, written over an answer that said OK: the answer keeps
           // its status and its video. Any other status is taken as written.
@@ -164,11 +173,43 @@ enum YouTubeAds {
             } catch (e) {}
             return value;
           }
+          // One of YouTube's tests for a blocker is an answer of its own
+          // making, ad schedule and all: written out with JSON.stringify,
+          // read back with JSON.parse or fetched from a data: address, and
+          // compared with what it wrote. Cut, it counts as a blocker's
+          // doing. So the last few answers the page wrote out itself are
+          // handed back as written, and json() cuts only what was fetched
+          // over http: neither test's answer came from YouTube's servers.
+          var own = [], next = 0;
+          function written(text) {
+            for (var i = 0; i < own.length; i++) if (own[i] === text) return true;
+            return false;
+          }
+          try {
+            var stringify = JSON.stringify;
+            if (typeof stringify === 'function') {
+              define(JSON, 'stringify', {
+                value: ({ stringify(value, replacer, space) {
+                  var text = apply(stringify, JSON, arguments);
+                  try {
+                    if (typeof text === 'string' && (scheduled(value) || (plain(value) && scheduled(value.playerResponse)))) {
+                      own[next++ % 4] = text;
+                    }
+                  } catch (e) {}
+                  return text;
+                } }).stringify,
+                writable: true, enumerable: false, configurable: true
+              });
+            }
+          } catch (e) {}
           try {
             var parse = JSON.parse;
             if (typeof parse === 'function') {
               define(JSON, 'parse', {
-                value: ({ parse(text, reviver) { return prune(apply(parse, JSON, arguments)); } }).parse,
+                value: ({ parse(text, reviver) {
+                  var value = apply(parse, JSON, arguments);
+                  return written(text) ? value : prune(value);
+                } }).parse,
                 writable: true, enumerable: false, configurable: true
               });
             }
@@ -176,9 +217,14 @@ enum YouTubeAds {
           try {
             var json = typeof Response === 'function' && Response.prototype.json;
             var then = Promise.prototype.then;
-            if (typeof json === 'function') {
+            var address = (Object.getOwnPropertyDescriptor(Response.prototype, 'url') || {}).get;
+            if (typeof json === 'function' && typeof address === 'function') {
               define(Response.prototype, 'json', {
-                value: ({ json() { return apply(then, apply(json, this, []), [prune]); } }).json,
+                value: ({ json() {
+                  var answer = apply(json, this, []), fetched = false;
+                  try { fetched = /^https?:/i.test(apply(address, this, [])); } catch (e) {}
+                  return fetched ? apply(then, answer, [prune]) : answer;
+                } }).json,
                 writable: true, enumerable: true, configurable: true
               });
             }

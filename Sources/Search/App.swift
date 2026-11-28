@@ -661,14 +661,14 @@ struct ContentView: View {
             if fullscreenTab != nil {
                 Color.black
             } else if browser.glassy {
-                GlassGround(prefs: browser.prefs, look: browser.wash)
+                GlassGround(browser)
             } else {
                 cards || topCard ? Palette.frame : Palette.ground
             }
             // As cards, the column, the bookmarks bar and the gaps around the
             // page share that ground, so the space's colour washes all of it
             // alike. Edge to edge the column and the strip bring their own.
-            if (cards || topCard) && !browser.glassy { SpaceWash(look: browser.wash) }
+            if (cards || topCard) && !browser.glassy { SpaceWash(browser) }
 
             // One stage, always. It starts beside the column and under the
             // strip, not behind them — a page sliding beneath floating chrome
@@ -743,8 +743,14 @@ struct ContentView: View {
                 .modifier(CardEdge(on: (cards && !browser.prefs.splitView) || topCard || rowsInCard, insets: cardInsets,
                                    corner: cardCorner, scale: displayScale))
                 // The page's own view cut to the card, on the same frames.
+                // With no card too, while the edge of a column on the right
+                // is held on glass: the page stays where it is then (above)
+                // and the column comes over it, and a column on glass has
+                // no ground of its own, so its titles lay over the page's
+                // last points until the edge was let go (ColumnDragTests).
                 .modifier(CardClip(card: pageInsets, corner: cardCorner, scale: displayScale,
-                                   on: cards || topCard, squareTop: topCard || rowsInCard, centred: !edgeHeld))
+                                   on: cards || topCard || (edgeHeld && sideOnRight && browser.glassUnder),
+                                   squareTop: topCard || rowsInCard, centred: !edgeHeld))
 
             // An extension's side panel, on the side away from the column
             // (see SidePanel.swift); two pages in Split View share what's left.
@@ -2319,6 +2325,10 @@ struct ContentView: View {
                     }
                     return false
                 }
+                // Held down, the field stays as the press left it, on a key
+                // of your own as on ⌘T and ⌘L below. Taken all the same, or
+                // the menu, which wears the key too, would run it.
+                if event.isARepeat, Command.once.contains(command.id) { return true }
                 command.run(browser)
                 return true
             }

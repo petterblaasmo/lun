@@ -114,6 +114,8 @@ enum Web {
         // a private tab's is left without, and a page there is refused.
         if !shy { let kept = config.websiteDataStore; MainActor.assumeIsolated { SiteNotifications.shared.attach(kept) } }
         config.processPool = Web.pool
+        // A site always allowed the camera can list the cameras (see CaptureDevices).
+        CaptureDevices.apply(to: config.preferences)
         // A test run's pretend camera and microphone (see ExtensionCapture).
         if #available(macOS 15.4, *), Store.testing { ExtensionCapture.mockDevices(config.preferences) }
         // Chrome extensions see every page but a private one, unless Settings
@@ -1419,6 +1421,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // reaches it as chrome.runtime (see ExtensionExternal.swift).
         if let external = ExtensionExternal.script {
             add(external, .atDocumentStart, mainFrameOnly: false, in: .page)
+        }
+        // Every frame, in the page's own world and ahead of its scripts,
+        // wherever extensions' content scripts run: a script one of them
+        // puts in the page is told its own address there (see
+        // ExtensionPageScript.addresses).
+        if #available(macOS 15.4, *), carriesExtensions {
+            add(ExtensionPageScript.addresses, .atDocumentStart, mainFrameOnly: false, in: .page)
         }
         // Passkeys stand in the page's own world — they replace the page's
         // functions — and reach Search through a bridge in Search's, off or on:
