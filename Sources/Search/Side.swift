@@ -566,6 +566,12 @@ struct SideBar: View {
         .overlay(alignment: .topLeading) {
             SwipeCard(side: browser.swipeSide, browser: browser, at: spaceAt, width: width)
         }
+        // How far there is to go for it, at the edge it comes from: a disc
+        // that is all that draws again as the fingers go (CardDisc). Not
+        // in the column of icons, which is no wider than the disc.
+        .overlay(alignment: .trailing) {
+            if !icons { CardDisc(pull: browser.cardPull) }
+        }
             // The pages are the column's whole width, each with its own margin.
             .padding(.horizontal, -inset)
             // The room there is, and never more: another space's rows, drawn
@@ -1836,7 +1842,7 @@ struct SideBar: View {
         let listedShown = rowsOn && (!browser.listedPins.isEmpty || isListedGhost || browser.showsPinFolderRows)
         let zone = PinDrop.zone(point, width: width - 2 * inset,
                                 gridBottom: gridShown ? frames.grid?.maxY : nil,
-                                listed: listedShown ? frames.listed : nil)
+                                listed: listedShown ? frames.listed : (rowsOn ? firstRowBand : nil))
         switch zone {
         case .none:
             return nil
@@ -1869,6 +1875,24 @@ struct SideBar: View {
             let heights = loose.map { browser.split(for: $0) != nil ? rowHeight * 2 : rowHeight }
             return .loose(PinDrop.rowSlot(y: point.y - top, heights: heights, gap: SideBar.gap, ghost: ghost))
         }
+    }
+
+    /// With no pinned row yet, and no folder, their block is drawn at no
+    /// height, and the zone took nothing for it: a tab carried there went
+    /// among the tabs or the squares, never a row. The band between the
+    /// squares and the tabs stands in for it: from the top of the rows down
+    /// to the middle of the line over the tabs, when it is the first thing
+    /// there, or a few points in otherwise (a group's heading, the first
+    /// tab), so a tab nudged at the top of its rows stays one.
+    private var firstRowBand: CGRect? {
+        guard let listed = frames.listed else { return nil }
+        let first = columnPlan().units.first
+        let reach: CGFloat = if case .keep? = first?.kind {
+            frames.rows.minY - listed.minY + (first?.y ?? 0) + KeepLine.height / 2
+        } else {
+            PinDrop.gridSlack
+        }
+        return CGRect(x: listed.minX, y: listed.minY, width: listed.width, height: max(reach, PinDrop.gridSlack))
     }
 
     private var isListedGhost: Bool {
