@@ -20,6 +20,7 @@
 - With Pinned rows on and none yet, a tab dragged under the squares becomes the first pinned row.
 - The disc a back or forward swipe brings in grows from its own edge. The hidden column forgives a small overshoot past its edge.
 - With Glass on and the tabs on the right, pulling the column's edge no longer shows a strip of the page through the column.
+- The pointer that picks things to hide, the New space card and a tab's own field no longer stay up under ⌘K's field: one at a time, so Escape and ⌘Z act on the one you see.
 - A key of your own for New Tab or Open Address, held down, no longer raises and lowers the field over and over.
 - Extensions: FrankerFaceZ shows its styles and icons on Twitch, uBlock Origin Lite's stand-in scripts load in place of the ad scripts it blocks, and `chrome.sidePanel` has `getLayout`, `onOpened` and `onClosed`.
 - YouTube's "Ad blockers are not allowed" dialog comes up less: one of the tests it shows it by is passed.
