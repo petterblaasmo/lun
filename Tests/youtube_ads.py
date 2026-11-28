@@ -14,6 +14,10 @@ through fetch, read with json() and with text() + JSON.parse. Each carries
 adPlacements, playerAds, adSlots and adBreakHeartbeatParams beside the
 video's own data. Its #movie_player stand-in records each loadVideoById,
 the restart a held first video gets once its pre-roll is taken out.
+
+It also runs YouTube's own test for a blocker: an answer the page makes up
+itself, with an ad schedule, written out and read back, fetched from a
+data: address and read from a Response of its own, must come back whole.
 """
 import json
 import subprocess
@@ -51,12 +55,19 @@ fetch('/youtubei/v1/player', { method: 'POST', body: '{}' }).then(function (r) {
   .then(function (t) { window.__yt.text = keys(JSON.parse(t)); });
 // Somebody else's JSON with the same key names stays as it is.
 window.__yt.own = keys(JSON.parse('{"adSlots":[1],"mine":true}'));
+// YouTube's test for a blocker: an answer of the page's own making.
+var made = JSON.stringify(DECOY);
+window.__yt.made = keys(JSON.parse(made));
+var asked = new Request('data:application/json;base64,' + btoa(made));
+Object.defineProperty(asked, 'url', { get: function () { return location.origin + '/youtubei/v1/player'; } });
+fetch(asked).then(function (r) { return r.json(); }).then(function (o) { window.__yt.madeFetched = keys(o); });
+new Response(made, { status: 200 }).json().then(function (o) { window.__yt.madeResponse = keys(o); });
 // The player's own way to open a video, recorded.
 var player = document.createElement('div'); player.id = 'movie_player';
 player.loadVideoById = function (id, at) { (window.__yt.loads = window.__yt.loads || []).push([id, at]); };
 document.documentElement.appendChild(player);
 if (parent !== window) setTimeout(function () { parent.postMessage(window.__yt, '*'); }, 800);
-</script>"""
+</script>""".replace("DECOY", json.dumps(dict(PLAYER, videoDetails={"videoId": "made-up"})))
 
 
 # An answer YouTube sends an account it enforces on: OK, with the wall
@@ -128,7 +139,7 @@ def start(shield=True, paused=None):
     sv.launch()
 
 
-def visit(url, read="window.__yt", ready=lambda v: v and "json" in v and "text" in v):
+def visit(url, read="window.__yt", ready=lambda v: v and "json" in v and "text" in v and "madeFetched" in v and "madeResponse" in v):
     id = sv.cmd({"do": "open", "url": url})["id"]
     got = None
     for _ in range(30):
@@ -169,6 +180,9 @@ try:
     t.ok("/youtubei/v1/player read with text() + JSON.parse: ads out", yt.get("text") == CLEAN, yt)
     t.ok("the player's formats are intact", yt.get("itag") == 18, yt)
     t.ok("another shape with the same key names is left alone", yt.get("own") == "adSlots,mine", yt)
+    t.ok("an answer the page wrote out itself is read back whole", yt.get("made") == FULL, yt)
+    t.ok("…and fetched from a data: address, whatever its request says of itself", yt.get("madeFetched") == FULL, yt)
+    t.ok("…and read from a Response the page made", yt.get("madeResponse") == FULL, yt)
     t.ok("no video id: no restart", not yt.get("loads"), yt)
     held = settled(f"http://127.0.0.1:{PORT}/watch?v=fixture&t=1m5s")
     t.ok("pre-roll taken out: the video started again once, at its t", held.get("loads") == [["fixture", 65]], held)
