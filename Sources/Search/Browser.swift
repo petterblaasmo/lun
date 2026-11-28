@@ -5347,11 +5347,14 @@ final class Browser: NSObject, ObservableObject {
             newShyTab()
             return
         }
+        // Pressed on a pin: its tab closed goes back there (see close).
+        let pin = active.flatMap { $0.pin != nil ? $0.id : nil }
         // An extension's new tab page, if one asked and you said yes. One
         // added since that also asks is still asked, over the page it would
         // take the place of: which one has new tabs stays yours to say.
         if #available(macOS 15.4, *), let page = Extensions.shared.newTabPage {
             let tab = open(page, foreground: true)
+            tab.overPin = pin
             summoning = false
             // The keys go to the address field, empty, over the extension's
             // page, as Chrome and Safari give a new tab's to theirs (#1627).
@@ -5369,7 +5372,10 @@ final class Browser: NSObject, ObservableObject {
         if let blank = tabs.last(where: { $0.isBlank && !$0.bench && !$0.shy && split(for: $0) == nil
                                           && !(prefs.usesTabGroups && group(of: $0) != nil) }) {
             placeBlank(blank)
-            if activeID != blank.id { leaving() }
+            if activeID != blank.id {
+                leaving()
+                blank.overPin = pin
+            }
             activeID = blank.id
             summoning = false
             typed = ""
@@ -5383,6 +5389,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         let tab = Tab(configuration: Web.configuration(space: spaceID))
+        tab.overPin = pin
         prepare(tab)
         tabs.insert(tab, at: placeForFront())
         leaving()
@@ -5740,6 +5747,15 @@ final class Browser: NSObject, ObservableObject {
             return
         }
 
+        // ⌘T's tab, closed while the pin ⌘T was pressed on is still the tab
+        // viewed before it and still open, goes back to that pin, empty or
+        // not, whatever else is in the row: the pin is where you were, and
+        // the tab's neighbour, a new tab or another pin, woken for it, is
+        // not (#286). Never a pin put down since, which closing must not
+        // wake (see tabBefore), nor once another tab was looked at between.
+        let itsPin = activeID == tab.id
+            ? tabBefore(tab, awake: true).flatMap { $0.pin != nil && $0.id == tab.overPin ? $0 : nil } : nil
+
         // The last tab that isn't a pin, on screen, with only pins left
         // beside it: with Settings › Tabs › Leave a new tab when the last
         // tab closes, the same as the only tab. Landing on its neighbour
@@ -5766,7 +5782,7 @@ final class Browser: NSObject, ObservableObject {
             && tabs.contains { $0.id != tab.id && $0.pin != nil && !$0.asleep }
         let onlyPins = prefs.newTabAfterLast && !backToPin && onlyPinsBeside
         let onlyKept = besideGroups && !kept(tab) && !tabs.contains { $0.id != tab.id && !kept($0) }
-        if activeID == tab.id, onlyPins || onlyKept {
+        if activeID == tab.id, itsPin == nil, onlyPins || onlyKept {
             if tab.isBlank {
                 if besideGroups {
                     keepEmpty(tab)
@@ -5825,7 +5841,7 @@ final class Browser: NSObject, ObservableObject {
             let openPin = backToPin
                 ? (back.flatMap { $0.pin != nil && !$0.asleep ? $0 : nil } ?? tabs.first { $0.pin != nil && !$0.asleep })
                 : nil
-            select(partner ?? openPin ?? before ?? tabs[min(index, tabs.count - 1)])
+            select(partner ?? itsPin ?? openPin ?? before ?? tabs[min(index, tabs.count - 1)])
         }
         rememberSession()
     }
@@ -7100,6 +7116,9 @@ final class Browser: NSObject, ObservableObject {
             Tab(configuration: page ?? Web.configuration(space: spaceID))
         }
         prepare(tab)
+        // The floating field's tab is ⌘T's: raised over a pin, closed it
+        // goes back there, as an empty ⌘T's tab does (see close).
+        if loose, let source, source.pin != nil { tab.overPin = source.id }
         // A link opened from a grouped tab joins its group, only while groups
         // are on: turned off, they sleep, and nothing new goes into one.
         // `loose`: the floating new tab or ⌘K's, which is ⌘T's tab and came
@@ -7148,6 +7167,7 @@ final class Browser: NSObject, ObservableObject {
         // and, since a website can now start the swap, what you made of the
         // tab: a pinned one stays pinned, a named one keeps its name.
         fresh.opener = tab.opener
+        fresh.overPin = tab.overPin
         fresh.popup = tab.popup
         fresh.pin = tab.pin
         fresh.listed = tab.listed

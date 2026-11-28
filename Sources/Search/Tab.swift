@@ -873,6 +873,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// hand you back to it when they are done.
     var opener: Tab.ID?
 
+    /// The pin ⌘T was pressed on to make this tab, for closing it to go
+    /// back to (see Browser.close). Kept while the window is, not in the
+    /// session.
+    var overPin: Tab.ID?
+
     /// A window a page opened at a size of its own, or without a toolbar:
     /// a pop-up, not a link. It is named by its site, never by its title — a
     /// page that opens one can call it anything, "Sign in with Google" over
