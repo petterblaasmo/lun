@@ -13,6 +13,8 @@
 <p align="center">
   <a href="https://github.com/petterblaasmo/lun/releases/latest"><strong>Download for Mac</strong></a>
   &nbsp;·&nbsp;
+  <a href="https://lunbrowser.com">lunbrowser.com</a>
+  &nbsp;·&nbsp;
   <a href="#building-it">Build it yourself</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/petterblaasmo/lun/issues/new/choose">Say what you find</a>
@@ -92,6 +94,14 @@ That is all there is on screen. Lun runs on WebKit, the engine already in every 
 ## Download
 
 Get `Lun.dmg` from the [newest release](https://github.com/petterblaasmo/lun/releases/latest), open it, and drag Lun to Applications. It is signed and notarised, and keeps itself up to date from there.
+
+Or with [Homebrew](https://github.com/petterblaasmo/homebrew-tap):
+
+```sh
+brew install petterblaasmo/tap/lun
+```
+
+**Leaving Arc?** It closes on 22 December 2026. On first launch Lun offers to bring over Arc's spaces and pins, in Arc's order and with their folders, its open tabs, bookmarks, history and passwords, and Set up like Arc lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
 It is early: version 0.1.3. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
 
