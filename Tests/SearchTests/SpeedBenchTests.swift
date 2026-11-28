@@ -156,6 +156,39 @@ final class SpeedBenchTests: XCTestCase {
         _ = window
     }
 
+    /// The same two over the column as icons only, whose tiles (IconTile)
+    /// were the last to watch the whole window.
+    func testUnrelatedChangeIcons() async throws {
+        let browser = makeBrowser(tabs: 60)
+        let layout = browser.prefs.tabsLayout
+        browser.prefs.tabsLayout = .icons
+        defer { browser.prefs.tabsLayout = layout }
+        let window = host(browser)
+        try await settle()
+        let cost = try await measure(browser, steps: 60, label: "unrelatedIcons") { i in
+            browser.downloadsHanging = i.isMultiple(of: 2)
+        }
+        browser.downloadsHanging = false
+        record("unrelatedChangeIcons", cost)
+        _ = window
+    }
+
+    func testPickingIcons() async throws {
+        let browser = makeBrowser(tabs: 60)
+        let layout = browser.prefs.tabsLayout
+        browser.prefs.tabsLayout = .icons
+        defer { browser.prefs.tabsLayout = layout }
+        let window = host(browser)
+        try await settle()
+        let tab = browser.tabs[30]
+        let cost = try await measure(browser, steps: 60, label: "pickingIcons") { _ in
+            browser.extendTabSelection(to: tab, modifiers: .command)
+        }
+        browser.clearTabSelection()
+        record("pickingIcons", cost)
+        _ = window
+    }
+
     /// The column's edge pulled out and back in one of two whole windows of
     /// 60 tabs each, a mouse event a frame. Counted: the settings published
     /// and written while it is held, and the rows of both windows built.
