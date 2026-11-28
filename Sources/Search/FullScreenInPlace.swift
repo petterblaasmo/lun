@@ -28,11 +28,12 @@ import WebKit
 // Should WebKit stop making them, or rename its window, nothing here runs
 // and full screen is WebKit's again, as with the switch off.
 //
-// Measured in a bare WKWebView on macOS 26.6 (28 Nov 2026): the page and a
-// player in a frame from another site both go in and come back, by Escape
-// and by the page's own exitFullscreen, and a page closed while in it
-// closes the window. Not for a window that is itself in macOS full screen:
-// a second window can't join its Space this way, so WebKit's own is kept.
+// Gone through for real, unseen, in a hidden run (Tests/fullscreen_in_place.py,
+// macOS 26.6, 28 Nov 2026): the page and a player in a frame from another
+// site go in and come back, by Escape and by the page's own button, and a
+// tab closed while in it closes the window. Not for a window that is itself
+// in macOS full screen: a second window can't join its Space this way, so
+// WebKit's own is kept.
 @MainActor
 enum FullScreenInPlace {
     /// Settings › Browsing › Video › Full screen stays on this desktop, as
