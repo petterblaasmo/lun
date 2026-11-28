@@ -14,6 +14,8 @@
 - The floating video can be sized from any of its four corners with a mouse, and it keeps its quality with players that match their picture to its size.
 - A downloaded file says that Lun downloaded it and where from, in Get Info and when macOS asks before it is first opened.
 - A site that is always allowed the camera or microphone finds them as it loads, so Google Meet no longer says they were not detected.
+- Closing the first of two windows no longer writes its tabs over the other window's: a quit from another space brought back the closed window's tabs and lost the open one's.
+- A tab made with ⌘T from a pin, closed, puts you back on that pin, where it could leave an empty tab or land on another pin.
 - Open in Small Window is in the Tabs menu and a tab's menu again, and Print, Share, Save Page As and Export as PDF in a small window act on its own page.
 - A link pasted into ⌘T or ⌘K finds the tab that already has the page, tracking tags or not.
 - Find's current match stays black on orange on links. With the column hidden and Split View on, opening Find no longer turns the column inside out.
@@ -23,7 +25,8 @@
 - With Glass on and the tabs on the right, pulling the column's edge no longer shows a strip of the page through the column.
 - The pointer that picks things to hide, the New space card and a tab's own field no longer stay up under ⌘K's field: one at a time, so Escape and ⌘Z act on the one you see.
 - A key of your own for New Tab or Open Address, held down, no longer raises and lowers the field over and over.
-- Extensions: FrankerFaceZ shows its styles and icons on Twitch, uBlock Origin Lite's stand-in scripts load in place of the ad scripts it blocks, and `chrome.sidePanel` has `getLayout`, `onOpened` and `onClosed`.
+- Extensions: FrankerFaceZ shows its styles and icons on Twitch, uBlock Origin Lite's stand-in scripts load in place of the ad scripts it blocks, `chrome.sidePanel` has `getLayout`, `onOpened` and `onClosed`, and a page that was open before its extension loaded reaches it without a reload.
+- Sync with iCloud never sends "no pins" as where a Mac starts, so a Mac joining can't clear another's pins.
 - YouTube's "Ad blockers are not allowed" dialog comes up less: one of the tests it shows it by is passed.
 - The column as icons no longer draws every tab's tile again when something else in the window changes, and scrolling asks a little less of the page. The glow under an empty tab's field rests while its window can't be seen.
 
