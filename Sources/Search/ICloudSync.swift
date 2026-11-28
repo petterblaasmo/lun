@@ -26,6 +26,10 @@ import IOKit
 //     fetch comes before anything goes up, pins and bookmarks here are added
 //     to iCloud's, and iCloud's settings win. Nothing is sent that is the
 //     same JSON as the last one written or read (no echo).
+//   - A join is over, record by record, once iCloud has taken this Mac's
+//     first write of it. Until then another device's version is merged
+//     with ours as joining merges, whatever the stamps say: two Macs
+//     turned on at the same moment each keep what the other had.
 //   - "Nothing" (no pins, pin folders or bookmarks, the one space or the
 //     settings a new install has) goes up only when the last one is
 //     removed here: never as where a Mac starts, nor for a file it
@@ -140,6 +144,12 @@ struct ICloudLedger: Codable, Equatable {
     /// come before the engine has sent them or kept that it should.
     /// Optional, so a ledger from before it still reads.
     var unsent: Set<String>?
+    /// Records this Mac is still joining: its first write of each (the
+    /// join's own, or one with nothing read under it) is not yet taken by
+    /// iCloud, so another device's version has never met this Mac's list.
+    /// One that comes meanwhile is merged, not weighed by its stamp
+    /// (ICloudSync.arrived). Optional, so a ledger from before it reads.
+    var joining: Set<String>?
 
     var deviceKey: String { "device." + device }
 
@@ -971,7 +981,7 @@ final class ICloudSync: ObservableObject {
         problem = nil
         synced()
         save()
-        publish()
+        publish(joining: true)
     }
 
     /// Spaces first, so pins have their space; then the folders, so pins
@@ -994,9 +1004,12 @@ final class ICloudSync: ObservableObject {
 
     // MARK: what changes here
 
-    /// Everything this Mac has, offered: only what differs goes up.
-    func publish() {
-        guard engine != nil, ledger.joined else { return }
+    /// Everything this Mac has, offered: only what differs goes up, and
+    /// is returned. `joining`: the join's own, what was here merged with
+    /// what iCloud had.
+    @discardableResult
+    func publish(joining: Bool = false) -> [String] {
+        guard engine != nil, ledger.joined else { return [] }
         catchUp()
         let now = Date()
         var due: [String] = []
@@ -1020,10 +1033,14 @@ final class ICloudSync: ObservableObject {
         // pins), it would be the latest, and clear every other device's:
         // for spaces, their tabs and sign-ins too (SYNC.md).
         func put<T: Encodable>(_ key: String, _ value: T, _ shape: ICloudMerge.Shape, nothing: Bool) {
+            let first = joining || ledger.values[key] == nil
             guard !nothing || ledger.values[key] != nil,
                   let data = ICloudMerge.outgoing(value, over: ledger.values[key], shape: shape),
                   ledger.offer(key, data, now: now) else { return }
             due.append(key)
+            // Until iCloud takes it, no other device has seen what this
+            // Mac had (see ICloudLedger.joining).
+            if first { ledger.joining = (ledger.joining ?? []).union([key]) }
         }
         put("spaces", spaces.map(ICloudMerge.forCloud), .spaces, nothing: ICloudMerge.isStart(spaces: spaces))
         for space in spaces {
@@ -1035,10 +1052,11 @@ final class ICloudSync: ObservableObject {
         let marks = local.bookmarks(), settings = local.settings()
         put("bookmarks", marks, .bookmarks, nothing: marks.isEmpty)
         put("settings", settings, .settings, nothing: settings == ICloudMerge.startSettings)
-        guard !due.isEmpty else { return }
+        guard !due.isEmpty else { return [] }
         ledger.unsent = (ledger.unsent ?? []).union(due)
         save()
         engine?.save(due)
+        return due
     }
 
     // MARK: what comes in
@@ -1052,6 +1070,21 @@ final class ICloudSync: ObservableObject {
             ledger.values[key] = canonical
             ledger.at[key] = stamp
             raw[key] = data
+            save()
+            return
+        }
+        if ledger.joining?.contains(key) == true {
+            // Another device's list, and this Mac's own not yet taken by
+            // iCloud: the two have never met (both turned on at the same
+            // moment). Whichever stamp is later, taking one would lose
+            // the other, so they are merged as joining merges, and the
+            // two together go up. When that adds nothing to theirs there
+            // is nothing to send, and the join is over for this record.
+            ledger.values[key] = canonical
+            ledger.at[key] = stamp
+            raw[key] = data
+            apply(key, joining: true)
+            if !publish().contains(key) { ledger.joining?.remove(key) }
             save()
             return
         }
@@ -1158,13 +1191,16 @@ final class ICloudSync: ObservableObject {
     func saved(_ key: String, fields: Data?) {
         ledger.fields[key] = fields
         ledger.unsent?.remove(key)
+        ledger.joining?.remove(key)
         save()
     }
 
     /// A save refused for another version on the server: the newer stays.
     func conflict(_ key: String, serverData: Data?, serverAt: Date, fields: Data?) {
         ledger.fields[key] = fields
-        if ledger.oursWins(key, serverAt: serverAt) {
+        // Still joining for it: theirs is merged in, not weighed (`arrived`).
+        let merging = ledger.joining?.contains(key) == true && serverData != nil
+        if !merging, ledger.oursWins(key, serverAt: serverAt) {
             engine?.save([key])
             save()
         } else if let serverData {
