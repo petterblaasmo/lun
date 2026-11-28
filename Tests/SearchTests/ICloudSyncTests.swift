@@ -43,7 +43,13 @@ final class ICloudSyncTests: XCTestCase {
 
         private func check(_ name: String) { if Callback.inside { awaitedInside.append(name) } }
 
-        func save(_ keys: [String]) { saved += keys }
+        /// iCloud takes what is sent at once, as it nearly always does.
+        /// False: still on its way, or refused, as the test then says.
+        var accepts = true
+        func save(_ keys: [String]) {
+            saved += keys
+            if accepts { for key in keys { sync?.saved(key, fields: nil) } }
+        }
         func delete(_ keys: [String]) { deleted += keys }
         func fetch() async throws {
             check("fetch")
@@ -1070,6 +1076,8 @@ final class ICloudSyncTests: XCTestCase {
         mac.marks = [site("News")]
         do {
             let engine = FakeEngine()
+            // Lun is gone before iCloud has taken anything.
+            engine.accepts = false
             let sync = ICloudSync(local: mac, defaults: defaults, file: file, available: true) { owner, _ in
                 engine.sync = owner
                 return engine
@@ -1098,6 +1106,193 @@ final class ICloudSyncTests: XCTestCase {
         sync.saved("bookmarks", fields: nil)
         XCTAssertEqual(sync.ledger.unsent?.contains("bookmarks"), false)
         sync.turnOff()
+    }
+
+    // MARK: - two Macs that both have something, joining at the same moment (issue 130)
+
+    /// Another Mac's sync, with settings of its own.
+    private func another(_ mac: FakeMac, _ engine: FakeEngine, _ name: String = "b") -> ICloudSync {
+        let suite = "\(self.suite!)-\(name)"
+        addTeardownBlock { UserDefaults().removePersistentDomain(forName: suite) }
+        return make(mac, engine, defaults: UserDefaults(suiteName: suite))
+    }
+
+    private func unique(_ keys: [String]) -> [String] { Array(NSOrderedSet(array: keys)) as! [String] }
+    private func letters(_ mac: FakeMac) -> [String] { mac.pins(first).map(\.letter) }
+
+    /// Two Macs, each with pins, bookmarks, a space and a pin folder of
+    /// its own, turned on at the same moment: each reads iCloud before the
+    /// other's records are there, and sends its own. A's get there first;
+    /// B's are refused for them, as CloudKit refuses a save over a version
+    /// the sender hasn't read. B's stamps are the later ones, and latest
+    /// wins would put B's lists over A's on both.
+    func testTwoMacsJoiningAtTheSameMomentLoseNothing() async throws {
+        let a = FakeMac(), ea = FakeEngine(), b = FakeMac(), eb = FakeEngine()
+        ea.accepts = false
+        eb.accepts = false
+        // The same page pinned and bookmarked on both, under an id each.
+        a.pinList[first] = [pin("a", "https://a.example/"), pin("m", "https://mail.example/")]
+        b.pinList[first] = [pin("b", "https://b.example/"), pin("m", "https://mail.example/")]
+        a.marks = [site("News"), Bookmark.folder("Reading", [site("Docs")])]
+        b.marks = [site("Mine"), site("News")]
+        let work = Space(id: UUID(), name: "Work", colour: 2), play = Space(id: UUID(), name: "Play", colour: 4)
+        a.spaceList = [Space.first(), work]
+        b.spaceList = [Space.first(), play]
+        a.folderList[first] = [PinFolder(id: UUID(), name: "Daily")]
+        b.folderList[first] = [PinFolder(id: UUID(), name: "Later")]
+        let sa = make(a, ea), sb = another(b, eb)
+        sa.turnOn()
+        await sa.join()
+        sb.turnOn()
+        await sb.join()
+
+        let fromA = unique(ea.saved), fromB = unique(eb.saved)
+        ea.saved = []
+        eb.saved = []
+        for key in fromA { sa.saved(key, fields: nil) }
+        for key in fromB {
+            if fromA.contains(key), let theirs = sa.outgoing(key) {
+                sb.conflict(key, serverData: theirs.data, serverAt: theirs.at, fields: nil)
+            } else {
+                sb.saved(key, fields: nil)
+            }
+        }
+        // What B sends next reaches iCloud, and then A.
+        try await relay(sb, eb, to: ea)
+
+        for (mac, which) in [(a, "A"), (b, "B")] {
+            XCTAssertEqual(mac.pins(first).map(\.home), ["https://a.example/", "https://mail.example/", "https://b.example/"], which)
+            XCTAssertEqual(Bookmarks.urls(mac.marks).map(\.host), ["news.example", "docs.example", "mine.example"], which)
+            XCTAssertEqual(mac.spaceList.map(\.name), ["Personal", "Work", "Play"], which)
+            XCTAssertEqual(mac.pinFolders(first).map(\.name), ["Daily", "Later"], which)
+        }
+        XCTAssertEqual(a.pins(first), b.pins(first), "one list on both, ids and all")
+        XCTAssertEqual(a.marks, b.marks)
+    }
+
+    /// The other Mac's list can also come by itself (a push, the next
+    /// fetch) before iCloud has answered for this Mac's own, older than
+    /// it: merged, not answered with ours. Once ours is taken the join is
+    /// over, and the latest list is the list.
+    func testAListThatComesBeforeOursIsTakenIsMergedThenLatestWins() async {
+        let b = FakeMac(), eb = FakeEngine()
+        eb.accepts = false
+        b.pinList[first] = [pin("b", "https://b.example/")]
+        let sync = await joined(b, eb)
+        eb.saved = []
+        let theirs = [pin("a", "https://a.example/")]
+        sync.arrived(pinsKey(first), data: json(theirs), at: Date(timeIntervalSinceNow: -5), fields: nil)
+        XCTAssertEqual(letters(b), ["a", "b"])
+        XCTAssertEqual(eb.saved, [pinsKey(first)], "the two together go up")
+        XCTAssertEqual(sync.outgoing(pinsKey(first)).flatMap { ICloudMerge.decode([PinDef].self, $0.data) }?.map(\.letter), ["a", "b"])
+
+        sync.saved(pinsKey(first), fields: nil)
+        sync.arrived(pinsKey(first), data: json(theirs), at: Date(timeIntervalSinceNow: 5), fields: nil)
+        XCTAssertEqual(letters(b), ["a"], "unpinned on the other Mac after that: unpinned here")
+    }
+
+    /// A Mac that joined with no pins sent none. Its first pin, made
+    /// before it has read the other Mac's list, is a first write as well.
+    func testAFirstPinMadeBeforeTheOtherMacsListWasReadIsAddedToIt() async {
+        let b = FakeMac(), eb = FakeEngine()
+        eb.accepts = false
+        let sync = await joined(b, eb)
+        b.pinList[first] = [pin("b", "https://b.example/")]
+        sync.publish()
+        eb.saved = []
+        let theirs = [pin("a", "https://a.example/"), pin("c", "https://c.example/")]
+        sync.conflict(pinsKey(first), serverData: json(theirs), serverAt: Date(timeIntervalSinceNow: -60), fields: nil)
+        XCTAssertEqual(letters(b), ["a", "c", "b"])
+        XCTAssertEqual(eb.saved, [pinsKey(first)])
+    }
+
+    /// A third Mac at that moment: its list, merged with the first Mac's,
+    /// is refused again for the second Mac's merge, which got there
+    /// first. Still not taken, so merged again.
+    func testAThirdMacJoiningAtThatMomentLosesNothingEither() async {
+        let c = FakeMac(), ec = FakeEngine()
+        ec.accepts = false
+        c.pinList[first] = [pin("c", "https://c.example/")]
+        let sync = await joined(c, ec)
+        let a = pin("a", "https://a.example/"), b = pin("b", "https://b.example/")
+        sync.conflict(pinsKey(first), serverData: json([a]), serverAt: Date(timeIntervalSinceNow: -10), fields: nil)
+        XCTAssertEqual(letters(c), ["a", "c"])
+        sync.conflict(pinsKey(first), serverData: json([a, b]), serverAt: Date(timeIntervalSinceNow: -5), fields: nil)
+        XCTAssertEqual(letters(c), ["a", "b", "c"])
+        XCTAssertEqual(sync.outgoing(pinsKey(first)).flatMap { ICloudMerge.decode([PinDef].self, $0.data) }?.map(\.letter), ["a", "b", "c"])
+    }
+
+    /// A first write with nothing in it iCloud's list doesn't have is not
+    /// sent again, and the join is over for that record: a pin unpinned
+    /// on the other Mac after that doesn't come back from here.
+    func testAFirstWriteThatAddsNothingIsNotSentAndLatestWinsAfter() async {
+        let b = FakeMac(), eb = FakeEngine()
+        eb.accepts = false
+        let p = pin("p", "https://p.example/"), q = pin("q", "https://q.example/")
+        b.pinList[first] = [p]
+        let sync = await joined(b, eb)
+        eb.saved = []
+        sync.conflict(pinsKey(first), serverData: json([p, q]), serverAt: Date(timeIntervalSinceNow: -5), fields: nil)
+        XCTAssertEqual(letters(b), ["p", "q"])
+        XCTAssertEqual(eb.saved, [], "iCloud's list has all of ours")
+        sync.arrived(pinsKey(first), data: json([q]), at: Date(timeIntervalSinceNow: 5), fields: nil)
+        XCTAssertEqual(letters(b), ["q"])
+    }
+
+    /// The same moment, as two whole ICloudSyncs over one folder standing
+    /// for iCloud, which refuses a record written over one its sender
+    /// hasn't read: whichever Mac's records get there first.
+    func testTwoMacsWithDataJoiningOverTheStandInLoseNothing() async throws {
+        var suites: [String] = []
+        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
+        for bFirst in [false, true] {
+            let folder = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: folder) }
+            func device(_ mac: FakeMac) -> (sync: ICloudSync, engine: ICloudFolderEngine) {
+                let suite = "icloud-tests-\(UUID().uuidString)"
+                suites.append(suite)
+                let engine = ICloudFolderEngine(folder: folder)
+                let sync = ICloudSync(local: mac, defaults: UserDefaults(suiteName: suite)!, file: nil, available: true) { owner, _ in
+                    engine.owner = owner
+                    return engine
+                }
+                return (sync, engine)
+            }
+            let one = FakeMac(), two = FakeMac()
+            let work = Space(id: UUID(), name: "Work", colour: 2), play = Space(id: UUID(), name: "Play", colour: 4)
+            one.spaceList = [Space.first(), work]
+            two.spaceList = [Space.first(), play]
+            one.pinList[first] = [pin("a", "https://a.example/")]
+            two.pinList[first] = [pin("b", "https://b.example/")]
+            one.pinList[work.id] = [pin("w", "https://work.example/")]
+            two.pinList[play.id] = [pin("p", "https://play.example/")]
+            one.marks = [site("News")]
+            two.marks = [site("Mine")]
+            let a = device(one), b = device(two)
+            a.sync.turnOn()
+            await a.sync.join()
+            b.sync.turnOn()
+            await b.sync.join()
+            if bFirst { b.engine.flush(); a.engine.flush() } else { a.engine.flush(); b.engine.flush() }
+            for _ in 0..<3 {
+                try await b.engine.fetch()
+                b.engine.flush()
+                try await a.engine.fetch()
+                a.engine.flush()
+            }
+            for (mac, which) in [(one, "the first Mac"), (two, "the second Mac")] {
+                let order = "\(which), \(bFirst ? "second" : "first") Mac's records there first"
+                XCTAssertEqual(Set(letters(mac)), ["a", "b"], order)
+                XCTAssertEqual(Set(mac.spaceList.map(\.name)), ["Personal", "Work", "Play"], order)
+                XCTAssertEqual(mac.pins(work.id).map(\.letter), ["w"], order)
+                XCTAssertEqual(mac.pins(play.id).map(\.letter), ["p"], order)
+                XCTAssertEqual(Set(mac.marks.map(\.title)), ["News", "Mine"], order)
+            }
+            XCTAssertEqual(one.pins(first), two.pins(first), "one list on both")
+            XCTAssertEqual(one.spaceList.map(\.id), two.spaceList.map(\.id))
+            a.sync.turnOff()
+            b.sync.turnOff()
+        }
     }
 
     // MARK: - on and off
