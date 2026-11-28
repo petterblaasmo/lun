@@ -4,7 +4,8 @@
 
 - Refuse cookie banners, a new switch in Settings › Privacy: a site's cookie pop-up is answered No and closed, with DuckDuckGo's autoconsent. Its rules come with Lun, and nothing is fetched for it.
 - The address bar can sit above the page with the tabs down the side, with back, forward, reload and the extensions beside it, and it stays when the sidebar is hidden.
-- Both are off to begin with.
+- Full screen stays on this desktop, a new switch in Settings › Browsing: a video fills the screen where it is, without the slide to a desktop of its own.
+- All three are off to begin with.
 - Bring Things Over can bring a Chromium browser's sign-ins: tick Sign-ins and its cookies come too, so you don't sign in again on every site.
 - A pin kept in every space keeps one page as you change space, so music or a call in it plays on. A space with its own sign-ins keeps its own.
 - Swiping between spaces, the window's colour goes from one space's to the next with the tabs, and the ring on the space buttons moves with them.
