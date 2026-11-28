@@ -508,11 +508,16 @@ struct WallBacking<S: InsettableShape>: View {
 /// Core Animation, it is played in the render server and costs the app
 /// nothing; and it is a layer, not a second SwiftUI view to build before
 /// the first frame.
-private struct Breath: NSViewRepresentable {
+struct Breath: NSViewRepresentable {
     /// As dark as the shape it replaces, 5% ink blurred by 26: a shadow of
     /// the same radius comes out at 0.7 of the darkness at equal strength,
     /// measured on pictures of both (24 Sep 2026), so 7%.
     static let strength: Swift.Float = 0.07
+
+    /// Whether anybody can be looking at a window: it is on screen, not
+    /// covered, minimised or on another Space, and Lun is the app in use.
+    /// A test's window is never either, and says so for itself here.
+    @MainActor static var looked: (NSWindow) -> Bool = { NSApp.isActive && $0.occlusionState.contains(.visible) }
 
     func makeNSView(context: Context) -> NSView { Lung() }
     func updateNSView(_ view: NSView, context: Context) {}
@@ -520,6 +525,10 @@ private struct Breath: NSViewRepresentable {
     private final class Lung: NSView {
         private let glow = CALayer()
         private var breathed: CGSize = .zero
+        /// How far into its breath it was when it last rested, and when the
+        /// breath going now began.
+        private var phase: CFTimeInterval = 0
+        private var began: CFTimeInterval = 0
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -531,6 +540,9 @@ private struct Breath: NSViewRepresentable {
             NSWorkspace.shared.notificationCenter.addObserver(
                 self, selector: #selector(breathe),
                 name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+            for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+                NotificationCenter.default.addObserver(self, selector: #selector(breathe), name: name, object: nil)
+            }
         }
 
         @available(*, unavailable)
@@ -542,6 +554,18 @@ private struct Breath: NSViewRepresentable {
         override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
             effectiveAppearance.performAsCurrentDrawingAppearance { glow.shadowColor = Palette.NS.ink.cgColor }
+        }
+
+        /// Its window covered, minimised or shown again: it rests, or
+        /// breathes on.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            let seen = NSWindow.didChangeOcclusionStateNotification
+            NotificationCenter.default.removeObserver(self, name: seen, object: nil)
+            if let window {
+                NotificationCenter.default.addObserver(self, selector: #selector(breathe), name: seen, object: window)
+            }
+            breathe()
         }
 
         override func layout() {
@@ -559,12 +583,14 @@ private struct Breath: NSViewRepresentable {
         }
 
         /// From 0.97 to 1.03, from 0.65 to full, 2.6 s each way, for as
-        /// long as the field is there. It never stops on its own, so with
-        /// Reduce Motion on it doesn't start: the glow holds still, at its
-        /// full strength. Asked again when that setting changes, so turning
-        /// it on stills a breath already going.
+        /// long as the field is there and somebody can be looking at it
+        /// (Breath.looked): it never stops on its own, and went on in a
+        /// window behind another app's, covered or minimised. There it
+        /// rests where it is, and breathes on from there once it is looked
+        /// at again. With Reduce Motion on it doesn't start: the glow holds
+        /// still, at its full strength. Asked again when that setting
+        /// changes, so turning it on stills a breath already going.
         @objc private func breathe() {
-            glow.removeAnimation(forKey: "breath")
             let size = CABasicAnimation(keyPath: "transform.scale")
             size.fromValue = 0.97
             size.toValue = 1.03
@@ -573,7 +599,31 @@ private struct Breath: NSViewRepresentable {
             fade.toValue = 1.0
             let both = CAAnimationGroup()
             both.animations = [size, fade]
-            if let both = Motion.loop(.breathe, both) { glow.add(both, forKey: "breath") }
+            guard let breath = Motion.loop(.breathe, both) else { return hold(full: true) }
+            guard breathed.width > 0, let window, Breath.looked(window) else { return hold(full: false) }
+            guard glow.animation(forKey: "breath") == nil else { return }
+            breath.timeOffset = phase
+            began = CACurrentMediaTime()
+            glow.add(breath, forKey: "breath")
+        }
+
+        /// Still: at its `full` size and strength, or as it is this moment,
+        /// for the next breath to go on from.
+        private func hold(full: Bool) {
+            let running = glow.animation(forKey: "breath")
+            if full {
+                phase = 0
+            } else if let running {
+                phase = (phase + CACurrentMediaTime() - began).truncatingRemainder(dividingBy: 2 * running.duration)
+            }
+            guard running != nil || full else { return }
+            let shown = full ? nil : glow.presentation()
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            glow.opacity = shown?.opacity ?? 1
+            glow.transform = shown?.transform ?? CATransform3DIdentity
+            glow.removeAnimation(forKey: "breath")
+            CATransaction.commit()
         }
     }
 }
