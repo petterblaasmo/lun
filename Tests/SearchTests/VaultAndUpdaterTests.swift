@@ -134,19 +134,55 @@ final class VaultAndUpdaterTests: XCTestCase {
         XCTAssertNil(SettingsIndex.item("news.iphone"))
     }
 
+    /// Each kind of Mac has a feed of its own in the release, and the Apple
+    /// silicon one keeps the name and the identifier 0.1.3 and older read.
+    func testEachChipReadsAFeedOfItsOwn() {
+        let latest = "https://github.com/petterblaasmo/lun/releases/latest/download/"
+        XCTAssertEqual(Updater.address(for: "arm64")?.absoluteString, latest + "appcast.json")
+        XCTAssertEqual(Updater.address(for: "x86_64")?.absoluteString, latest + "appcast-intel.json")
+        XCTAssertEqual(Updater.feedIdentifier(for: "arm64"), "com.lunbrowser.lun.appcast")
+        XCTAssertEqual(Updater.feedIdentifier(for: "x86_64"), "com.lunbrowser.lun.appcast.intel")
+        #if arch(x86_64)
+        XCTAssertEqual(Updater.chip, "x86_64")
+        #else
+        XCTAssertEqual(Updater.chip, "arm64")
+        #endif
+    }
+
+    /// build.sh names and signs what the updater looks for: out of step, a
+    /// build would refuse its own feed and never update again.
+    func testBuildScriptWritesTheFeedTheUpdaterReads() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let build = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
+        for chip in ["arm64", "x86_64"] {
+            XCTAssertTrue(build.contains(#"FEED="\#(Updater.feedName(for: chip))"; FEEDID="\#(Updater.feedIdentifier(for: chip))""#), chip)
+        }
+        XCTAssertTrue(build.contains(#""arch": "$ARCH""#))
+    }
+
+    func testAFeedForTheOtherChipIsRefused() {
+        XCTAssertTrue(Updater.meant(["arch": "arm64"], for: "arm64"))
+        XCTAssertTrue(Updater.meant(["arch": "x86_64"], for: "x86_64"))
+        XCTAssertFalse(Updater.meant(["arch": "x86_64"], for: "arm64"))
+        XCTAssertFalse(Updater.meant(["arch": "arm64"], for: "x86_64"))
+        XCTAssertTrue(Updater.meant(["arch": Updater.chip]))
+        // Feeds up to 0.1.3 don't say.
+        XCTAssertTrue(Updater.meant(["version": "0.1.3"], for: "arm64"))
+    }
+
     func testGarbageIsNotAFeed() {
         XCTAssertNil(Updater.opened(Data("not a zip".utf8)))
         XCTAssertNil(Updater.opened(Data()))
     }
 
     func testAnUnsignedFeedInAValidZipIsRefused() throws {
-        // Zipped flat, so it unpacks to appcast.json: with a parent folder the
-        // feed would fail to be found, not to be signed.
+        // Zipped flat, so it unpacks to the feed's own name for this chip:
+        // with a parent folder the feed would fail to be found, not to be signed.
         let files = FileManager.default
         let folder = files.temporaryDirectory.appendingPathComponent("feed-test-\(UUID().uuidString)", isDirectory: true)
         try files.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? files.removeItem(at: folder) }
-        let json = folder.appendingPathComponent("appcast.json")
+        let json = folder.appendingPathComponent(Updater.feedName(for: Updater.chip))
         try Data(#"{"version":"9.9","build":9999}"#.utf8).write(to: json)
         let zip = folder.appendingPathComponent("appcast.json.zip")
 

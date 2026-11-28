@@ -15,7 +15,9 @@
 #   ./build.sh release ship    + both notarised, the DMG stapled
 #
 #   SEARCH_ARCH=x86_64 ./build.sh release ship
-#                              the same for Intel Macs, into build/intel/
+#                              the same for Intel Macs, into build/intel/,
+#                              as Lun-Intel.dmg, Lun-Intel.zip and
+#                              appcast-intel.json
 #
 # Same shape as the one next door: SwiftPM builds the executable, and a macOS
 # app bundle is just a folder with a plist and the binary in the right place.
@@ -24,11 +26,15 @@
 # updater reads one address forever. ./release.sh puts them in a release on
 # GitHub, as a draft.
 #
-# Two builds from 1.0.5, each for one kind of Mac: Apple Silicon, in build/,
-# and Intel, in build/intel/, served from the site's search/intel/ folder
-# with an appcast of its own. A single universal app would have weighed
-# twice as much for everyone (10.9 MB of binary instead of 5.4). The app's
-# updater reads the feed for the chip it was built for (Updater.feed).
+# Two builds, each for one kind of Mac: Apple Silicon, in build/, and Intel,
+# in build/intel/, with an appcast of its own. A single universal app would
+# have weighed twice as much for everyone (10.9 MB of binary instead of
+# 5.4). Both go in the one release on GitHub, which has no folders, so the
+# Intel files are named apart (Lun-Intel, appcast-intel.json; the developer
+# tools packages carry their chip already) and the Apple Silicon ones keep
+# the names every build up to 0.1.3 reads. The app's updater reads the feed
+# for the chip it was built for (Updater.feed), and the two feeds are signed
+# under different identifiers, so neither build takes the other's.
 # SEARCH_ARCH picks the chip; without it, the Mac's own.
 #
 # "dmg" lays the disk image's window out with dmgbuild, installed into .build
@@ -53,8 +59,8 @@ CONFIG="${1:-release}"
 STEP="${2:-app}"
 ARCH="${SEARCH_ARCH:-$(uname -m)}"
 case "$ARCH" in
-  arm64) OUT="build"; SUBFOLDER="" ;;
-  x86_64) OUT="build/intel"; SUBFOLDER="/intel" ;;
+  arm64) OUT="build"; PACK="Lun"; FEED="appcast.json"; FEEDID="com.lunbrowser.lun.appcast" ;;
+  x86_64) OUT="build/intel"; PACK="Lun-Intel"; FEED="appcast-intel.json"; FEEDID="com.lunbrowser.lun.appcast.intel" ;;
   *) echo "SEARCH_ARCH is arm64 or x86_64, not “$ARCH”" >&2; exit 1 ;;
 esac
 APP="$OUT/Lun.app"
@@ -93,8 +99,10 @@ if [ "$DEV" = 1 ]; then
 fi
 VERSION="$(tr -d '[:space:]' < VERSION)"
 # A build number that only ever goes up, so the updater can tell newer from
-# older without parsing version strings.
-BUILD="$(date +%Y%m%d%H%M)"
+# older without parsing version strings. SEARCH_BUILD hands one in:
+# release.sh's, so a release's two builds carry the same number.
+BUILD="${SEARCH_BUILD:-$(date +%Y%m%d%H%M)}"
+[[ "$BUILD" =~ ^[0-9]{12}$ ]] || { echo "SEARCH_BUILD is twelve digits, as date +%Y%m%d%H%M gives, not “$BUILD”" >&2; exit 1; }
 # The oldest macOS this runs on — in the plist, and in the appcast so an
 # older Mac is not handed a build it can't open.
 MINIMUM="14.0"
@@ -467,7 +475,7 @@ echo "built: $APP as $SHOWN ($VERSION, $ARCH, build $BUILD)"
 # layout file itself, so no Finder is scripted and no window opens mid-build.
 # dmgbuild is installed into .build the first time, and needs Python 3 and a
 # network then; without it the image is the plain one it always was.
-DMG="$OUT/$NAME.dmg"
+DMG="$OUT/$PACK.dmg"
 ART="build/installer"
 rm -rf "$ART" "$DMG"
 DMGBUILD=".build/dmgbuild/bin/dmgbuild"
@@ -497,7 +505,7 @@ echo "packed: $DMG"
 
 # The ZIP is what the updater fetches, and its hash is what the updater
 # checks before opening it.
-ZIP="$OUT/$NAME.zip"
+ZIP="$OUT/$PACK.zip"
 rm -f "$ZIP"
 ditto -c -k --keepParent "$APP" "$ZIP"
 SHA="$(shasum -a 256 "$ZIP" | cut -d' ' -f1)"
@@ -508,7 +516,7 @@ echo "packed: $ZIP"
 # Written last — after notarisation has stapled its ticket to the DMG, which
 # changes it — so the DMG's hash is the one people download.
 BASE="${SEARCH_DOWNLOAD_URL:?the https folder the files are served from; ./release.sh sets it}"
-BASE="${BASE%/}$SUBFOLDER"
+BASE="${BASE%/}"
 NOTES=""
 if [ -f NOTES.md ]; then
   NOTES="$(awk 'NF { printf "%s%s", (n++ ? " " : ""), $0; next } n { exit }' NOTES.md \
@@ -566,32 +574,35 @@ write_appcast() {
   DMGSHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
   write_engine
   write_devtools
-  cat > "$OUT/appcast.json" <<JSON
+  cat > "$OUT/$FEED" <<JSON
 {
   "version": "$VERSION",
   "build": $BUILD,
-  "url": "$BASE/$NAME.zip",
-  "dmg": "$BASE/$NAME.dmg",
+  "arch": "$ARCH",
+  "url": "$BASE/$PACK.zip",
+  "dmg": "$BASE/$PACK.dmg",
   "sha256": "$SHA",
   "dmgSha256": "$DMGSHA",
   "notes": "$NOTES",
   "minimumSystemVersion": "$MINIMUM"$AIBLOCK$DEVBLOCK
 }
 JSON
-  echo "wrote: $OUT/appcast.json ($VERSION, $ARCH, build $BUILD)"
+  echo "wrote: $OUT/$FEED ($VERSION, $ARCH, build $BUILD)"
   # The same file, signed with the Developer ID that signs the app (codesign
   # keeps the signature in the file's extended attributes, ditto carries them
   # in the ZIP). Builds from 1.0.4 read only this one; older ones read the
-  # plain file beside it. No key of its own to keep, or to lose.
-  rm -f "$OUT/appcast.json.zip"
+  # plain file beside it. No key of its own to keep, or to lose. Each chip's
+  # under its own identifier (Updater.feedIdentifier), which is what makes
+  # the other chip's build refuse it.
+  rm -f "$OUT/$FEED.zip"
   if [ -n "$IDENTITY" ]; then
     local SIGNED
     SIGNED="$(mktemp -d)"
-    cp "$OUT/appcast.json" "$SIGNED/appcast.json"
-    codesign --force --timestamp --sign "$IDENTITY" --identifier com.lunbrowser.lun.appcast "$SIGNED/appcast.json"
-    ditto -c -k --sequesterRsrc "$SIGNED/appcast.json" "$OUT/appcast.json.zip"
+    cp "$OUT/$FEED" "$SIGNED/$FEED"
+    codesign --force --timestamp --sign "$IDENTITY" --identifier "$FEEDID" "$SIGNED/$FEED"
+    ditto -c -k --sequesterRsrc "$SIGNED/$FEED" "$OUT/$FEED.zip"
     rm -rf "$SIGNED"
-    echo "signed: $OUT/appcast.json.zip"
+    echo "signed: $OUT/$FEED.zip"
   fi
 }
 if [ "$STEP" = "dmg" ]; then write_appcast; exit 0; fi
@@ -606,4 +617,4 @@ for FILE in "$DMG" "$ZIP" "$OUT"/devtools/*.zip; do
 done
 xcrun stapler staple "$DMG"
 write_appcast
-echo "shipped: $DMG, $ZIP, $OUT/appcast.json and its signed ZIP — ./release.sh drafts the release on GitHub"
+echo "shipped: $DMG, $ZIP, $OUT/$FEED and its signed ZIP — ./release.sh drafts the release on GitHub"
