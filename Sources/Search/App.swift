@@ -741,8 +741,14 @@ struct ContentView: View {
                 .modifier(CardEdge(on: (cards && !browser.prefs.splitView) || topCard, insets: cardInsets,
                                    corner: cardCorner, scale: displayScale))
                 // The page's own view cut to the card, on the same frames.
+                // With no card too, while the edge of a column on the right
+                // is held on glass: the page stays where it is then (above)
+                // and the column comes over it, and a column on glass has
+                // no ground of its own, so its titles lay over the page's
+                // last points until the edge was let go (ColumnDragTests).
                 .modifier(CardClip(card: pageInsets, corner: cardCorner, scale: displayScale,
-                                   on: cards || topCard, squareTop: topCard, centred: !edgeHeld))
+                                   on: cards || topCard || (edgeHeld && sideOnRight && browser.glassUnder),
+                                   squareTop: topCard, centred: !edgeHeld))
 
             // An extension's side panel, on the side away from the column
             // (see SidePanel.swift); two pages in Split View share what's left.
