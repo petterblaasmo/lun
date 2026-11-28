@@ -3118,6 +3118,14 @@ final class Browser: NSObject, ObservableObject {
     /// rows are drawn, is kept apart too (SwipeSide).
     let spaceSwipeOffset = SwipeOffset()
     let swipeSide = SwipeSide()
+    /// The two pages the swipe has in sight (SwipeBlend), and how far it is
+    /// from the one to the other (SwipeToward): the window's colour and the
+    /// mark on the space buttons go with the rows.
+    let swipeBlend = SwipeBlend()
+    let swipeToward = SwipeToward()
+    /// Whether the swipe under way carries the colour with it (swipeShown);
+    /// nil while the rows stand still.
+    var swipeColours: Bool?
     /// Told when a space is drawn out of its order in the map (comingSlot).
     let mapDrawn = SwipeSide()
     /// How far the column's rows are scrolled, in which space, and how far
@@ -3143,6 +3151,7 @@ final class Browser: NSObject, ObservableObject {
             spaceSwipeOffset.value = newValue
             let side = newValue > 0 ? 1 : newValue < 0 ? -1 : 0
             if side != swipeSide.value { swipeSide.value = side }
+            swipeShown()
         }
     }
     @Published var makingSpace = false
