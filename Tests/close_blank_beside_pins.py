@@ -8,9 +8,11 @@ down, so ⌘W went pin, new tab, pin, new tab for ever. Now it closes the
 window, as it does with Leave a new tab when the last tab closes on (a
 hidden probe has no key window, so the new tab is simply still there). With
 a pin still open, ⌘T then ⌘W goes back to that pin, as before, with Leave a
-new tab when the last tab closes on or off (#1577).
+new tab when the last tab closes on or off (#1577), and with an ordinary
+tab in the row too (#286).
 """
 import sys
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -58,6 +60,19 @@ def main():
         # empty tab isn't a page, and the window isn't closed under the open pin.
         t.ok("⌘W on it goes back to the open pin", st["activeID"] == a, st)
         t.ok("and the empty tab is gone", fresh not in [x["id"] for x in st["tabs"]], st["tabs"])
+
+        # An ordinary tab in the row too: still the pin ⌘T was pressed on,
+        # not that tab, ⌘T's tab empty or sent to a page (#286).
+        b = sv.page("b")
+        for loaded in (False, True):
+            sv.cmd({"do": "select", "id": a}); sv.sp("newTab")
+            fresh = sv.sp("state")["activeID"]
+            if loaded:
+                sv.cmd({"do": "go", "id": fresh, "url": f"{sv.BASE}/c"}); time.sleep(0.7)
+            st = sv.sp("closeTab", id=fresh)
+            what = "a page" if loaded else "an empty tab"
+            t.ok(f"beside an ordinary tab, ⌘W on {what} from ⌘T goes back to the pin", st["activeID"] == a, st)
+            t.ok("and the ordinary tab stays", b in loose(st) and fresh not in [x["id"] for x in st["tabs"]], st["tabs"])
     finally:
         t.done(); sv.finish()
     sys.exit(1 if t.failed else 0)
