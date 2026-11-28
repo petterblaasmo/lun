@@ -701,6 +701,9 @@ final class Extensions: NSObject, ObservableObject {
             Extensions.watchTouches()
             context.hasAccessToPrivateData = Extensions.mayGoPrivate(context)
             let undoRecovery = ExtensionWorkerRecovery.shared.register(context)
+            // A page already up that it lists gets its chrome.runtime now,
+            // ahead of the scripts WebKit runs there as it loads (#288).
+            ExtensionExternal.arriving(item.id, manifest: found.manifest)
             do { try controller.load(context) }
             catch { undoRecovery(); throw error }
             watch(context)
