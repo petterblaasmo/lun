@@ -1420,10 +1420,12 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             add(MeetPiP.page, .atDocumentStart, mainFrameOnly: true, in: .page)
             add(MeetPiP.bridge, .atDocumentStart, mainFrameOnly: true, in: Web.world)
         }
-        // Every frame, in the page's own world: a page an extension lists
-        // reaches it as chrome.runtime (see ExtensionExternal.swift).
-        if let external = ExtensionExternal.script {
-            add(external, .atDocumentStart, mainFrameOnly: false, in: .page)
+        // Every frame: a page an extension lists reaches it as
+        // chrome.runtime, made in the page's own world for the extensions
+        // matched in Search's (see ExtensionExternal.swift).
+        if let listed = ExtensionExternal.matcher {
+            add(ExtensionExternal.page, .atDocumentStart, mainFrameOnly: false, in: .page)
+            add(listed, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
         // Every frame, in the page's own world and ahead of its scripts,
         // wherever extensions' content scripts run: a script one of them

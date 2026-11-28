@@ -1,4 +1,4 @@
-import Foundation
+import WebKit
 
 // A website talking to an extension that lists it (#496).
 //
@@ -18,6 +18,20 @@ import Foundation
 // with Chrome's callbacks as well as promises — and only if it has no
 // `chrome` of its own. The list is read again for every page that loads.
 //
+// And a page that was up before its extension is told when it arrives (#288).
+// Extensions load after the window is up, so the tab in front at launch can
+// be loading, or loaded, before the one that lists it: with nothing listed
+// yet it got no `chrome`, the extension's script in the page found none
+// (FrankerFaceZ on Twitch fell back and never finished starting), and only
+// a reload put it right. So the work is in two parts. The page's world holds
+// what makes `chrome.runtime`, and no list; the list is matched in Search's
+// world, which no page can reach, and only the ids that list this page are
+// said across, in an event the first part hears first and stops. Both can be
+// put into a page that has long been running its own scripts, which may
+// have replaced anything by then: all it could overhear is which extensions
+// list it, what it can find by asking. It can say the event itself, and
+// only gets a `chrome` whose messages nothing answers.
+//
 // A message for an extension that isn't there, or doesn't list the page,
 // fails as in Chrome ("Receiving end does not exist") instead of going to
 // WebKit, which answers it with nothing. claude.ai's sign-in tries Anthropic's
@@ -31,11 +45,16 @@ enum ExtensionExternal {
         guard #available(macOS 15.4, *) else { return [:] }
         var found: [String: [String]] = [:]
         for (id, context) in Extensions.shared.contexts {
-            let listed = context.webExtension.manifest["externally_connectable"] as? [String: Any]
-            let patterns = ((listed?["matches"] as? [String]) ?? []).filter(allowed)
-            if !patterns.isEmpty { found[id] = Array(Set(patterns)).sorted() }
+            let patterns = patterns(in: context.webExtension.manifest)
+            if !patterns.isEmpty { found[id] = patterns }
         }
         return found
+    }
+
+    /// What one manifest lists, of the patterns Chrome would take.
+    nonisolated static func patterns(in manifest: [String: Any]) -> [String] {
+        let listed = manifest["externally_connectable"] as? [String: Any]
+        return Array(Set(((listed?["matches"] as? [String]) ?? []).filter(allowed))).sorted()
     }
 
     /// Chrome refuses a pattern for every site (`*://*/*`) and a wildcard
@@ -64,18 +83,58 @@ enum ExtensionExternal {
         return !labels.dropLast().contains("google")
     }
 
-    /// For the page about to load, in its own world before any of its
-    /// scripts; nil with nothing listed anywhere.
-    @MainActor static var script: String? {
-        let found = listings
-        guard !found.isEmpty,
-              let data = try? JSONSerialization.data(withJSONObject: found, options: .sortedKeys),
+    /// In the page's own world, in every frame: `chrome.runtime` for the
+    /// extensions it is told list the page, made when it is first told of
+    /// one and only if the page has no `chrome` of its own. It asks as it
+    /// starts, for a matcher that ran before it: WebKit runs a document's
+    /// scripts world by world, in no order it promises.
+    nonisolated static let page = """
+    (function () {
+      var made = window.browser, runtime = made && made.runtime;
+      if (!runtime || typeof runtime.sendMessage !== 'function') return;
+      // The extensions that list this page: the only ones it can reach.
+      var reached = [], named = false;
+      var chromeRuntime = {
+        sendMessage: function (id, message, options, callback) {
+          if (typeof options === 'function') { callback = options; options = undefined; }
+          var sent = reached.indexOf(id) < 0
+            ? Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'))
+            : options === undefined ? runtime.sendMessage(id, message) : runtime.sendMessage(id, message, options);
+          if (typeof callback !== 'function') return sent;
+          Promise.resolve(sent).then(function (reply) { callback(reply); }, function (error) {
+            chromeRuntime.lastError = { message: String(error && error.message || error) };
+            try { callback(); } finally { delete chromeRuntime.lastError; }
+          });
+        }
+      };
+      if (typeof runtime.connect === 'function') {
+        chromeRuntime.connect = function () { return runtime.connect.apply(runtime, arguments); };
+      }
+      addEventListener('search-external', function (event) {
+        event.stopImmediatePropagation();
+        String(event.detail).split(' ').forEach(function (id) { if (id && reached.indexOf(id) < 0) reached.push(id); });
+        if (named || typeof window.chrome !== 'undefined') return;
+        named = true;
+        try {
+          Object.defineProperty(window, 'chrome', {
+            value: { runtime: chromeRuntime }, configurable: true, writable: true, enumerable: false
+          });
+        } catch (e) {}
+      }, true);
+      dispatchEvent(new Event('search-external-ask'));
+    })();
+    """
+
+    /// In Search's world, in every frame: which of these extensions list the
+    /// page, said to the script above, now and whenever it asks. Nil with
+    /// nothing listed.
+    nonisolated static func matcher(for listings: [String: [String]]) -> String? {
+        guard !listings.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: listings, options: .sortedKeys),
               let list = String(data: data, encoding: .utf8)
         else { return nil }
         return """
         (function (listings) {
-          var made = window.browser, runtime = made && made.runtime;
-          if (typeof window.chrome !== 'undefined' || !runtime || typeof runtime.sendMessage !== 'function') return;
           // Chrome's match patterns: scheme, host, then path. A host with a
           // port matches that port only; one without, any.
           var glob = function (text) {
@@ -98,31 +157,46 @@ enum ExtensionExternal {
             } else if (host !== here) return false;
             return glob(parts[3]).test(location.pathname + location.search);
           };
-          // The extensions that list this page: the only ones it can reach.
           var reached = Object.keys(listings).filter(function (id) { return listings[id].some(listed); });
           if (!reached.length) return;
-          var chromeRuntime = {
-            sendMessage: function (id, message, options, callback) {
-              if (typeof options === 'function') { callback = options; options = undefined; }
-              var sent = reached.indexOf(id) < 0
-                ? Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'))
-                : options === undefined ? runtime.sendMessage(id, message) : runtime.sendMessage(id, message, options);
-              if (typeof callback !== 'function') return sent;
-              Promise.resolve(sent).then(function (reply) { callback(reply); }, function (error) {
-                chromeRuntime.lastError = { message: String(error && error.message || error) };
-                try { callback(); } finally { delete chromeRuntime.lastError; }
-              });
-            }
-          };
-          if (typeof runtime.connect === 'function') {
-            chromeRuntime.connect = function () { return runtime.connect.apply(runtime, arguments); };
-          }
-          try {
-            Object.defineProperty(window, 'chrome', {
-              value: { runtime: chromeRuntime }, configurable: true, writable: true, enumerable: false
-            });
-          } catch (e) {}
+          var tell = function () { dispatchEvent(new CustomEvent('search-external', { detail: reached.join(' ') })); };
+          addEventListener('search-external-ask', tell, true);
+          tell();
         })(\(list));
         """
     }
+
+    /// For the page about to load, every extension loaded now.
+    @MainActor static var matcher: String? { matcher(for: listings) }
+
+    /// An extension about to load, said to the pages already up, before
+    /// WebKit runs its scripts in them: one of those may put code in the
+    /// page that looks for `chrome.runtime` as it starts.
+    @MainActor static func arriving(_ id: String, manifest: [String: Any]) {
+        let patterns = patterns(in: manifest)
+        guard !patterns.isEmpty, let matcher = matcher(for: [id: patterns]) else { return }
+        let tabs = Browsers.all.flatMap { $0.tabs + $0.parkedTabs + [$0.peekTab].compactMap { $0 } } + LittleWindow.all.map(\.tab)
+        for tab in tabs {
+            guard let web = tab.built, let controller = tab.contentController else { continue }
+            give(matcher, to: web, controller)
+        }
+    }
+
+    /// Both scripts into every frame of the page that is up, and into the
+    /// document it may be on its way to (the next arming replaces them). A
+    /// page that had them only gains the ids. WebKit's own way of running a
+    /// content script in a page already open; without it, the top frame.
+    @MainActor static func give(_ matcher: String, to web: WKWebView, _ controller: WKUserContentController) {
+        for (source, world) in [(page, WKContentWorld.page), (matcher, Web.world)] {
+            let script = WKUserScript(source: source, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world)
+            if controller.responds(to: atOnce) {
+                controller.perform(atOnce, with: script)
+            } else {
+                controller.addUserScript(script)
+                web.evaluateJavaScript(source, in: nil, in: world)
+            }
+        }
+    }
+
+    private static let atOnce = NSSelectorFromString("_addUserScriptImmediately:")
 }
