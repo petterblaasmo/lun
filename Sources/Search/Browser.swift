@@ -251,14 +251,21 @@ final class Browser: NSObject, ObservableObject {
 
     /// What comes up over the page when asked for and holds the keyboard
     /// while it is up: Welcome, the list of what is hidden on a site, the
-    /// bookmarks' list off its button, and ⌘K's field.
-    enum Overlay { case welcome, hiddenList, bookmarks, switcher }
+    /// bookmarks' list off its button, ⌘K's field, the pointer picking
+    /// things to hide, the card for a new space, and a tab's own field
+    /// (its address or its name).
+    enum Overlay { case welcome, hiddenList, bookmarks, switcher, picker, newSpace, tabField }
 
     /// `overlay` is coming up: whichever of the others is up goes, as its
     /// own key would put it away. Each was a flag of its own, so two could
     /// be up together — the hidden list drawn over Welcome, ⌘K's field left
     /// under the bookmarks' list — one holding the keyboard under the
     /// other, and ⌃Tab's switcher refused until both had been put away.
+    /// The last three stacked the same way: with ⌘K's field over the picker
+    /// or the card, Escape put away the one underneath and left the field,
+    /// and ⌘Z in any field over the picker brought back what was hidden
+    /// instead of what was typed (OverlayOwnerTests). A peek is not one of
+    /// them: it is a page, and ⌘K is a way to leave it where it is.
     /// False while Welcome is up, which nothing comes over.
     @discardableResult
     private func sole(_ overlay: Overlay) -> Bool {
@@ -266,6 +273,12 @@ final class Browser: NSObject, ObservableObject {
         if overlay != .hiddenList, reviewing { reviewing = false }
         if overlay != .bookmarks, bookmarksOpen { bookmarksOpen = false }
         if overlay != .switcher, summoning { putAway() }
+        if overlay != .picker, veiling { stopHiding() }
+        if overlay != .newSpace, makingSpace {
+            cancelSpaceCreation()
+            makingSpace = false
+        }
+        if overlay != .tabField, editingTab != nil { cancelTabEdit() }
         return true
     }
     /// What's new, once after an update (see WhatsNew.swift).
@@ -946,7 +959,8 @@ final class Browser: NSObject, ObservableObject {
         if veiling { return stopHiding() }
         guard let tab = active, tab.isWeb else { return }
         if snapping { stopSnapping() }
-        reviewing = false
+        // One overlay at a time (see `sole`).
+        guard sole(.picker) else { return }
         veiling = true
         picking = tab
         tab.startPicking(shaping: prefs.hidingShapes)
@@ -2742,6 +2756,8 @@ final class Browser: NSObject, ObservableObject {
             edit()
             return
         }
+        // One overlay at a time (see `sole`).
+        guard sole(.tabField) else { return }
         renamingTab = false
         tabDraft = Address.editable(url)
         tabOriginal = tabDraft
@@ -2809,6 +2825,7 @@ final class Browser: NSObject, ObservableObject {
             }
             return
         }
+        guard sole(.tabField) else { return }
         renamingTab = true
         tabDraft = tab.label
         tabOriginal = tab.label
@@ -3160,7 +3177,11 @@ final class Browser: NSObject, ObservableObject {
             if side != swipeSide.value { swipeSide.value = side }
         }
     }
-    @Published var makingSpace = false
+    /// The card for a new space. One overlay at a time (see `sole`); under
+    /// Welcome it comes as it did, the swipe that brings it being over.
+    @Published var makingSpace = false {
+        didSet { if makingSpace, !oldValue { sole(.newSpace) } }
+    }
     /// A tab being sent into the Space being made from its context menu.
     var afterSpaceCreated: ((Space) -> Void)?
     /// A link's page, peeked at over this one (see Peek.swift).
