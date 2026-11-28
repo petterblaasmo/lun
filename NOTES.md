@@ -1,1 +1,1 @@
-Lun 0.1.2: lighter at rest, Export Spaces, Developer Mode for local sites, site chips on a new tab, pin previews, and a floating video for any player.
+Lun 0.1.3: refuse cookie banners, an address bar above the page, sign-ins brought over from Chromium browsers, one live page for a pin kept in every space, and a window colour that follows the swipe between spaces.
