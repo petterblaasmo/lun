@@ -130,18 +130,21 @@ struct SearchApp: App {
                 StopAgentMenuItem()
             }
             CommandGroup(replacing: .printItem) {
+                // A small window's own page while it has the keys, the tab
+                // in front otherwise (Browser.filed).
+                let page = browser.filed()?.isWeb ?? false
                 Button("Share…") { browser.share() }
                     .shortcut("file.share")
-                    .disabled(!(browser.active?.isWeb ?? false))
+                    .disabled(!page)
                 Button("Save Page As…") { browser.savePage() }
                     .shortcut("file.savePage")
-                    .disabled(!(browser.active?.isWeb ?? false))
+                    .disabled(!page)
                 Button("Export as PDF…") { browser.exportPDF() }
                     .shortcut("file.exportPDF")
-                    .disabled(!(browser.active?.isWeb ?? false))
+                    .disabled(!page)
                 Button("Print…") { browser.printPage() }
                     .shortcut("file.print")
-                    .disabled(!(browser.active?.isWeb ?? false))
+                    .disabled(!page)
             }
             CommandGroup(after: .pasteboard) {
                 // As Safari's: what ⇧⌘V already does while you type, said
@@ -409,14 +412,13 @@ struct SearchApp: App {
                 Button("Duplicate Tab") { browser.duplicate() }
                     .shortcut("tabs.duplicate")
                     .disabled(!(browser.active?.isWeb ?? false))
-                // Only with small windows turned on in Settings › General:
-                // someone who never asked for them never sees them.
-                if browser.prefs.littleLinks {
-                    Button("Open in Small Window") {
-                        if let tab = browser.active { browser.openInLittleWindow(tab) }
-                    }
-                        .disabled(!(browser.active.map(browser.liftable) ?? false))
+                // Always offered: the switch that sent links from other apps
+                // to a small window is gone (RetiredSettings), and this is
+                // how a page gets one now.
+                Button("Open in Small Window") {
+                    if let tab = browser.active { browser.openInLittleWindow(tab) }
                 }
+                    .disabled(!(browser.active.map(browser.liftable) ?? false))
                 Button("Copy Address") { browser.copyAddress() }
                     .shortcut("tabs.copyAddress")
                     .disabled(!(browser.active?.isWeb ?? false))
