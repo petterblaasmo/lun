@@ -33,7 +33,7 @@ The page states a few facts by hand. Update them when they change:
 - **The long list**: under Everything. The number beside the filter field counts the rows by itself.
 - **Screenshots**: copy `docs/images/*.png` over `site/images/` when they are retaken.
 
-The Download buttons need no change: they link to `releases/latest/download/Lun.dmg`, which always serves the newest release.
+The Download buttons need no change: they link to `releases/latest/download/Lun.dmg`, and the Intel links to `Lun-Intel.dmg` beside it, which always serve the newest release. The button is the Apple silicon download unless the browser says the Mac is Intel (only Chromium does); the link under it is the other one.
 
 ## Editing
 
