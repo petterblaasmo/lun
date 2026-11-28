@@ -20,7 +20,8 @@ import CryptoKit
 // extension it looks like Chrome. The files are changed after the store's
 // signature has been checked, and only by adding — but for request rules
 // WebKit would carry out beyond the sites they name, which are taken out
-// (see misreadByWebKit).
+// (see misreadByWebKit). Rules are added in one case only: beside a rule
+// WebKit stops short of the end of an address with (see closingTwins).
 
 @available(macOS 15.4, *)
 @MainActor
@@ -57,7 +58,7 @@ enum ExtensionShims {
     nonisolated static let stamp = ".search-shim"
     /// Raised when `prepare` changes what it does to a package, so that
     /// extensions prepared before are prepared again.
-    nonisolated private static let preparation = "8"
+    nonisolated private static let preparation = "9"
     nonisolated static let version: String = {
         SHA256.hash(data: Data((script + PasskeyRelay.page + preparation).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + (Store.testing ? "-test" : "")
     }()
@@ -283,6 +284,7 @@ enum ExtensionShims {
         try data.write(to: manifestURL, options: .atomic)
 
         dropMisreadRules(manifest, in: folder)
+        twinClosingSeparators(manifest, in: folder)
 
         // Every page it ships — popup, options, background page, side panel —
         // and scripts a content script may insert into a website. WebKit
@@ -412,6 +414,74 @@ enum ExtensionShims {
             let kept = rules.filter { !(($0 as? [String: Any]).map(misreadByWebKit) ?? false) }
             guard kept.count < rules.count,
                   let written = try? JSONSerialization.data(withJSONObject: kept, options: [.withoutEscapingSlashes])
+            else { continue }
+            try? written.write(to: url, options: .atomic)
+        }
+    }
+
+    /// A filter whose closing `^` can fall at the end of an address: any
+    /// but a bare host, `||example.com^`, after which an address always
+    /// goes on, with a `/` or a `:`.
+    nonisolated static func endsAtSeparator(_ filter: String) -> Bool {
+        guard filter.hasSuffix("^") else { return false }
+        let body = filter.dropLast()
+        let host = body.hasPrefix("||") ? body.dropFirst(2) : body.range(of: "://").map { body[$0.upperBound...] }
+        guard let host else { return true }
+        return host.contains { !($0.isASCII && ($0.isLetter || $0.isNumber)) && !".-_".contains($0) }
+    }
+
+    /// The twins a ruleset needs. A separator closing a filter,
+    /// `||amazon-adsystem.com/*apstag.js^`, is also the end of an address
+    /// in Chrome; WebKit wants a character there, so the rule never acts on
+    /// an address that ends where the filter does. Measured in the hidden
+    /// app on macOS 26.6.1 (28 Nov 2026) with that rule, uBlock Origin
+    /// Lite's own: `apstag.js?x` was swapped for its stand-in and
+    /// `apstag.js` was not, so the list's block of the whole site took it
+    /// and the page had neither script; a block rule ending in `^` let the
+    /// address through. Each such rule, whatever it does (an allow has to
+    /// keep beating the redirect it beat), gets the same rule ending the
+    /// address there, `…apstag.js|`, under an id past the ruleset's last.
+    /// A twin already in the ruleset is known by being the same rule but
+    /// for its id, so preparing again adds nothing.
+    nonisolated static func closingTwins(of rules: [Any]) -> [[String: Any]] {
+        let filter = { (rule: Any) in ((rule as? [String: Any])?["condition"] as? [String: Any])?["urlFilter"] as? String }
+        let shape = { (rule: [String: Any]) -> Data? in
+            var rule = rule
+            rule["id"] = nil
+            return try? JSONSerialization.data(withJSONObject: rule, options: [.sortedKeys])
+        }
+        var present = Set(rules.filter { filter($0)?.hasSuffix("|") == true }.compactMap { ($0 as? [String: Any]).flatMap(shape) })
+        var next = (rules.compactMap { ($0 as? [String: Any])?["id"] as? Int }.max() ?? 0) + 1
+        var twins: [[String: Any]] = []
+        for case var rule as [String: Any] in rules {
+            guard var condition = rule["condition"] as? [String: Any],
+                  let ends = condition["urlFilter"] as? String, endsAtSeparator(ends) else { continue }
+            condition["urlFilter"] = String(ends.dropLast()) + "|"
+            rule["condition"] = condition
+            guard let same = shape(rule), present.insert(same).inserted else { continue }
+            rule["id"] = next
+            next += 1
+            twins.append(rule)
+        }
+        return twins
+    }
+
+    /// The rulesets a manifest declares, each with its twins (closingTwins)
+    /// at its end. The one place rules are added to a package, and on disk,
+    /// in the copy Search prepared: WebKit reads a ruleset from its file and
+    /// nowhere else. A ruleset that needs none is left as it is.
+    nonisolated static func twinClosingSeparators(_ manifest: [String: Any], in folder: URL) {
+        guard let dnr = manifest["declarative_net_request"] as? [String: Any],
+              let resources = dnr["rule_resources"] as? [[String: Any]] else { return }
+        for resource in resources {
+            // As above, only a file that could hold one is read as rules.
+            guard let name = resource["path"] as? String, let url = inside(name, of: folder),
+                  let data = try? Data(contentsOf: url), data.range(of: Data("^\"".utf8)) != nil,
+                  let rules = (try? JSONSerialization.jsonObject(with: data)) as? [Any]
+            else { continue }
+            let twins = closingTwins(of: rules)
+            guard !twins.isEmpty,
+                  let written = try? JSONSerialization.data(withJSONObject: rules + twins, options: [.withoutEscapingSlashes])
             else { continue }
             try? written.write(to: url, options: .atomic)
         }
