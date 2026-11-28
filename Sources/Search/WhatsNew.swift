@@ -62,6 +62,9 @@ enum WhatsNew {
     ] : []) + [
         Toggle(title: "Full screen stays on this desktop", detail: "A video fills the screen where it is, without sliding to a desktop of its own.",
                since: "0.1.3", get: { $0.fullScreenInPlace }, set: { $0.fullScreenInPlace = $1 }),
+        Toggle(title: "Address bar above the page", detail: "Back, forward, reload and the address in a row over the page, also with the sidebar hidden.",
+               since: "0.1.3", get: { $0.addressPlace == .page }, set: { $0.addressPlace = $1 ? .page : .side },
+               shown: { $0.addressLine && $0.sidebar }),
         Toggle(title: "Refuse cookie banners", detail: "A site's cookie pop-up is answered No and closed, usually before you see it.",
                since: "0.1.3", get: { $0.refusesCookieBanners }, set: { $0.refusesCookieBanners = $1 }),
 

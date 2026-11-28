@@ -76,6 +76,44 @@ final class SpaceSwipe {
         browser.prefs.sidebar ? 50 : Metrics.strip * 0.6
     }
 
+    /// How much of the fingers' travel the rows take toward the card for a
+    /// new space: heavily, for the stroke that brings it to be one that was
+    /// meant (#246). 0.6 until then, and the card came at the end of a
+    /// stroke to the last space that was only a little long.
+    static let cardWeight: CGFloat = 0.45
+
+    /// How far the rows stand from their place where letting go brings the
+    /// card: 60 points in the column. It is where they stood before, when
+    /// they took 0.6 of a stroke twice `enough` long; the place is the
+    /// same and the way there a third longer, 133 points of the fingers'.
+    static func cardReach(_ enough: CGFloat) -> CGFloat {
+        2 * enough * 0.6
+    }
+
+    /// How far a stroke toward the card has come, for `travel` of the
+    /// fingers that way: 0 before it sets off, 1 where letting go brings
+    /// the card and from there on. One number for all of it, so they can't
+    /// disagree: whether the card comes (ended), the disc's ring and its
+    /// fill (CardDisc), and the tap as it closes (CardArming).
+    static func cardProgress(travel: CGFloat, enough: CGFloat) -> CGFloat {
+        guard enough > 0 else { return 0 }
+        return min(1, abs(travel) * cardWeight / cardReach(enough))
+    }
+
+    /// Whether the stroke toward the card has closed, for one tap as it does.
+    private var arming = CardArming()
+    /// The tap: the one a dragged tab gives as it crosses into place. A
+    /// test counts them here.
+    var tap: () -> Void = { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+
+    /// How far the stroke has come toward the card, told to the disc, with
+    /// a tap as it closes. Told only as it changes: nothing is drawn for a
+    /// stroke between two spaces.
+    private func pull(_ browser: Browser, _ progress: CGFloat) {
+        if browser.cardPull.progress != progress { browser.cardPull.progress = progress }
+        if arming.closes(at: progress) { tap() }
+    }
+
     /// A page of the spaces: the column's width, or the bar's height.
     static func page(_ browser: Browser) -> CGFloat {
         browser.prefs.sidebar ? browser.prefs.columnWidth : Metrics.strip
@@ -225,6 +263,7 @@ final class SpaceSwipe {
         let jumps = browser.spaces.firstIndex { $0.id == id } != taken(browser) + step
         if jumps { browser.mapDrawn.value += 1 }
         browser.showAhead(id)
+        browser.swipeShown()
         SwipeGlide.start(browser, to: -CGFloat(step) * width, speed: letGoSpeed, land: {
             if jumps { browser.mapDrawn.value += 1 }
             browser.spaceComing = nil
@@ -262,6 +301,9 @@ final class SpaceSwipe {
         browser.comingSlot = slot
         // Drawn out of its order: the map is drawn again, even mid-swipe.
         if moved, slot != to - here { browser.mapDrawn.value += 1 }
+        // The colours of the pages now in sight, the rows still where they
+        // are: told once all of the above is said.
+        browser.swipeShown()
         landing?.cancel()
         // Its page comes halfway: put in front as they set off, the
         // stage's work (and a page asleep woken) stalled the slide's first
@@ -488,6 +530,8 @@ final class SpaceSwipe {
         axis = .undecided
         gathered = .zero
         trail = []
+        // A stroke that never heard its end leaves no disc behind.
+        if let browser { pull(browser, 0) }
         // Just after a space came, the hand's next stroke is let go by if
         // it goes back the way it came (moved): that is the hand coming back.
         // On the same way it is the next space, quickly — every stroke let
@@ -536,6 +580,8 @@ final class SpaceSwipe {
             base = browser.spaceSwipe == 0 ? 0 : browser.spaceSwipe - resisted(gathered.width, in: browser)
         }
         browser.spaceSwipe = base + resisted(gathered.width, in: browser)
+        pull(browser, toCard(gathered.width, in: browser)
+             ? SpaceSwipe.cardProgress(travel: gathered.width, enough: SpaceSwipe.enough(for: browser)) : 0)
         let now = CACurrentMediaTime()
         trail.append((now, browser.spaceSwipe))
         trail.removeAll { now - $0.at > 0.08 }
@@ -559,6 +605,8 @@ final class SpaceSwipe {
         let held = holding
         tracking = false
         holding = false
+        // The disc goes as the fingers do, whatever comes of the stroke.
+        if let browser { pull(browser, 0) }
         guard let browser, axis == .across, held else { return }
         let travel = gathered.width
         let speed = fingerSpeed()
@@ -567,9 +615,10 @@ final class SpaceSwipe {
         // as the fingers let go. Only the distance counted, and a quick
         // stroke, over before it had gone far, snapped back as if not made.
         let flick = abs(travel) >= 12 && abs(speed) > 400 && (speed < 0) == (travel < 0)
-        // The card for a new space takes a longer stroke, and no flick.
+        // The card for a new space takes a longer stroke, and no flick: as
+        // far as closes the disc's ring (cardProgress).
         let far = toCard(travel, in: browser)
-            ? abs(travel) >= 2 * SpaceSwipe.enough(for: browser)
+            ? SpaceSwipe.cardProgress(travel: travel, enough: SpaceSwipe.enough(for: browser)) >= 1
             : abs(travel) >= SpaceSwipe.enough(for: browser) || flick
         // Fingers to the left, or up, bring what is next.
         let target = cancelled || !far ? here : here + (travel < 0 ? 1 : -1)
@@ -600,7 +649,7 @@ final class SpaceSwipe {
     private func resisted(_ travel: CGFloat, in browser: Browser) -> CGFloat {
         let here = shown(browser)
         let blocked = (travel > 0 && here == 0 && browser.profileBeyond(-1) == nil) || (travel < 0 && here >= furthest(browser))
-        return blocked ? travel / 4 : toCard(travel, in: browser) ? travel * 0.6 : travel
+        return blocked ? travel / 4 : toCard(travel, in: browser) ? travel * SpaceSwipe.cardWeight : travel
     }
 
     /// Fingers going from the last space toward the card for a new one.
@@ -879,6 +928,168 @@ final class SwipeOffset: ObservableObject {
 /// it, and the rows waited up to a tenth of a second to follow the fingers.
 final class SwipeSide: ObservableObject {
     @Published var value = 0
+}
+
+/// The two pages a swipe has in sight, side by side (`Browser.swipeBlend`):
+/// the window's colour goes from the one's to the other's as the rows do,
+/// where it waited for the fingers to let go and came a beat after them.
+/// Kept apart, as SwipeSide is, for the washes and the space buttons alone,
+/// and told again only as the rows pass from one pair to the next; how far
+/// along they are changes with every step, and is kept apart too
+/// (SwipeToward).
+final class SwipeBlend: ObservableObject {
+    @Published private(set) var ends: SwipeEnds?
+    /// The space more than half in sight: its button the one lit.
+    @Published private(set) var lit: UUID?
+
+    /// Nothing changes while a swipe isn't told (SpaceWash's preview).
+    static let still = SwipeBlend()
+
+    func show(_ ends: SwipeEnds?, toward: CGFloat) {
+        if ends != self.ends { self.ends = ends }
+        // The card for a new space has no button: the last space's stays lit.
+        let half = ends.flatMap { toward > 0.5 ? $0.far ?? $0.near : $0.near ?? $0.far }
+        if half != lit { lit = half }
+    }
+}
+
+/// Two pages a swipe has in sight: `near` the space the rows are leaving,
+/// `far` the one a page further along. Nil is the card for a new space,
+/// which has no colour. Where nothing is drawn — before the first space,
+/// past the last with another profile's next — the other one stands in, so
+/// the colour stays as it is. The spaces by their ids alone: made and
+/// compared at every step of a swipe, it holds nothing slow to compare.
+struct SwipeEnds: Equatable {
+    let near: UUID?
+    let far: UUID?
+    /// Where they sit among the spaces, for the mark on their buttons: one
+    /// past an end where nothing, or the card, is drawn.
+    let nearAt: Int
+    let farAt: Int
+
+    /// Where the mark on the space buttons stands, `toward` of the way from
+    /// the near one's button to the far one's (SpaceMark).
+    func place(_ toward: CGFloat, count: Int) -> CGFloat {
+        let place = CGFloat(nearAt) + CGFloat(farAt - nearAt) * toward
+        return min(max(place, 0), CGFloat(max(count - 1, 0)))
+    }
+
+    /// What a page washes the chrome with, as strongly as its space asks:
+    /// nothing, at Subtle, for a space with no colour and for the card
+    /// (Browser.washStrength).
+    static func worn(_ id: UUID?, in spaces: [Space]) -> (look: SpaceLook?, strength: SpaceStrength) {
+        guard let space = spaces.first(where: { $0.id == id }), let look = space.look else { return (nil, .subtle) }
+        return (look, space.washStrength)
+    }
+}
+
+/// How far a swipe has carried the rows from its near page to its far one,
+/// 0 to 1 (`Browser.swipeToward`): the one value the washes and the mark
+/// follow, the views that draw the spaces left alone.
+final class SwipeToward: ObservableObject {
+    @Published var value: CGFloat = 0
+
+    /// How many steps it is told in from one page to the next: more than
+    /// the shades between two washes at their strongest, or the pixels
+    /// from one space's button to the next, and a slow swipe's two hundred
+    /// events a page draw the colour again no more often than this.
+    static let steps: CGFloat = 64
+
+    static let still = SwipeToward()
+}
+
+/// How much of one of the two pages a swipe has in sight is drawn: all of
+/// the near one's colour at the start, all of the far one's a page along.
+/// On its own, as SwipeShift is, so that at each step only the fade is
+/// drawn again, not what it fades.
+struct SwipeWeight: ViewModifier {
+    enum Side { case near, far }
+    @ObservedObject var toward: SwipeToward
+    /// Nil when nothing is under way: drawn whole.
+    let side: Side?
+    /// How much of what is under it the far one hides once it is whole.
+    /// The near one, under it, is drawn a little stronger for that, so the
+    /// two together cover what one would: each simply faded against the
+    /// other, the colour thinned halfway between two spaces.
+    var under: Double = 0
+
+    func body(content: Content) -> some View {
+        content.opacity(SwipeWeight.weight(side, toward: toward.value, under: under))
+    }
+
+    static func weight(_ side: Side?, toward: CGFloat, under: Double) -> Double {
+        let toward = Double(min(max(toward, 0), 1))
+        switch side {
+        case .near?: return (1 - toward) / max(1 - under * toward, 0.001)
+        case .far?: return toward
+        case nil: return 1
+        }
+    }
+}
+
+/// How far a stroke toward the card for a new space has come, 0 to 1
+/// (`Browser.cardPull`, SpaceSwipe.cardProgress). Kept apart, for the disc
+/// alone (CardDisc): it changes with every event of that stroke, and the
+/// disc is all that is drawn again for it.
+final class CardPull: ObservableObject {
+    @Published var progress: CGFloat = 0
+}
+
+/// A stroke toward the card closing: true once each time it comes to where
+/// letting go brings the card, not again until it has turned back from
+/// there and closed anew. One tap per arming (SpaceSwipe.pull).
+struct CardArming {
+    private(set) var armed = false
+
+    mutating func closes(at progress: CGFloat) -> Bool {
+        let now = progress >= 1
+        defer { armed = now }
+        return now && !armed
+    }
+}
+
+/// The disc a stroke toward the card for a new space brings in, at the
+/// edge the card comes from: the back swipe's disc (Stage.swift), with a +.
+/// A line of ink winds round it as the fingers go and unwinds if they turn
+/// back; where it closes, letting go brings the card, and the disc says so
+/// by filling in, the + in the ground's colour on ink. Without it nothing
+/// said how far was far enough, and letting go was the only way to find out.
+///
+/// It follows the fingers directly, as that disc does, so with Reduce
+/// Motion on it still winds; the fill comes at once either way. Only this
+/// view watches the stroke (CardPull).
+struct CardDisc: View {
+    @ObservedObject var pull: CardPull
+
+    var body: some View {
+        let progress = pull.progress
+        let armed = progress >= 1
+        ZStack {
+            if progress > 0 {
+                ZStack {
+                    if armed { Circle().fill(Palette.ink) }
+                    Circle()
+                        .trim(from: 0, to: progress)
+                        .stroke(Palette.ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .padding(0.75)
+                    Image(systemName: "plus")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(armed ? Palette.ground : Palette.ink.opacity(0.4 + 0.6 * progress))
+                }
+                .frame(width: 52, height: 52)
+                .elevated(.float, in: Circle())
+                // A little way in from the edge, and further as it closes.
+                .scaleEffect(0.86 + 0.14 * progress)
+                .offset(x: -(10 + 14 * progress))
+                // Its frame is its own size, so it grows from where it is.
+                .transition(.pop)
+            }
+        }
+        .animation(Motion.dissolve, value: progress > 0)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 /// Out of sight while a swipe is under way.

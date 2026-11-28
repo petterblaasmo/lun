@@ -168,3 +168,74 @@ final class ExtensionMisreadRulesTests: XCTestCase {
         XCTAssertEqual(a.compactMap { $0["id"] as? Int }, [2])
     }
 }
+
+/// A rule whose filter ends in a separator gets a twin that ends the
+/// address there (ExtensionShims.closingTwins): WebKit's `^` wants a
+/// character, Chrome's is also the end of the address.
+@available(macOS 15.4, *)
+final class ExtensionClosingSeparatorTests: XCTestCase {
+    /// uBlock Origin Lite 2026.1127.1828, ublock-filters, as it ships.
+    private let apstag: [String: Any] = [
+        "action": ["redirect": ["extensionPath": "/web_accessible_resources/amazon_apstag.js"], "type": "redirect"],
+        "condition": ["excludedInitiatorDomains": ["republicbharat.com", "thelallantop.com"],
+                      "urlFilter": "||amazon-adsystem.com/*apstag.js^"],
+        "id": 4188, "priority": 16,
+    ]
+
+    private func filter(_ rule: [String: Any]) -> String? { (rule["condition"] as? [String: Any])?["urlFilter"] as? String }
+
+    func testASeparatorEndsAnAddressOnlyAfterMoreThanAHost() {
+        XCTAssertTrue(ExtensionShims.endsAtSeparator("||amazon-adsystem.com/*apstag.js^"))
+        XCTAssertTrue(ExtensionShims.endsAtSeparator("https://example.com/ad^"))
+        XCTAssertTrue(ExtensionShims.endsAtSeparator("/fbevents.js^"))
+        // No host named: the word can be the last of an address.
+        XCTAssertTrue(ExtensionShims.endsAtSeparator("adframe^"))
+        XCTAssertFalse(ExtensionShims.endsAtSeparator("||example.com^"))
+        XCTAssertFalse(ExtensionShims.endsAtSeparator("https://ads.example.co.uk^"))
+        XCTAssertFalse(ExtensionShims.endsAtSeparator("||example.com/ad|"))
+        XCTAssertFalse(ExtensionShims.endsAtSeparator("||example.com/ad"))
+    }
+
+    func testEachSuchRuleGetsOneTwinWhateverItDoes() throws {
+        let rules: [[String: Any]] = [
+            ["id": 1, "priority": 10, "action": ["type": "block"], "condition": ["requestDomains": ["amazon-adsystem.com"]]],
+            apstag,
+            ["id": 7, "priority": 30, "action": ["type": "allow"],
+             "condition": ["urlFilter": "||amazon-adsystem.com/aax2/apstag.js^", "initiatorDomains": ["index.hr"], "resourceTypes": ["script"]]],
+            ["id": 9, "action": ["type": "block"], "condition": ["urlFilter": "||ads.example^"]],
+            ["id": 12, "action": ["type": "block"], "condition": ["regexFilter": "/ads/.*\\.js^"]],
+        ]
+        let twins = ExtensionShims.closingTwins(of: rules)
+        XCTAssertEqual(twins.compactMap(filter), ["||amazon-adsystem.com/*apstag.js|", "||amazon-adsystem.com/aax2/apstag.js|"])
+        XCTAssertEqual(twins.compactMap { $0["id"] as? Int }, [4189, 4190], "past the ruleset's last id")
+        // The same rule in every other way.
+        XCTAssertEqual(twins[0]["priority"] as? Int, 16)
+        XCTAssertEqual((twins[0]["action"] as? [String: Any])?["type"] as? String, "redirect")
+        XCTAssertEqual((twins[0]["condition"] as? [String: Any])?["excludedInitiatorDomains"] as? [String], ["republicbharat.com", "thelallantop.com"])
+        XCTAssertEqual(twins[1]["priority"] as? Int, 30)
+        XCTAssertEqual((twins[1]["condition"] as? [String: Any])?["initiatorDomains"] as? [String], ["index.hr"])
+        // Prepared again: nothing more to add, and never a twin of a twin.
+        XCTAssertTrue(ExtensionShims.closingTwins(of: rules + twins).isEmpty)
+    }
+
+    func testRulesetsGainTheirTwinsOnce() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("search-twins-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try JSONSerialization.data(withJSONObject: [apstag]).write(to: folder.appendingPathComponent("a.json"))
+        let plain = try JSONSerialization.data(withJSONObject: [["id": 3, "action": ["type": "block"], "condition": ["urlFilter": "||ads.example^"]]])
+        try plain.write(to: folder.appendingPathComponent("b.json"))
+        let manifest: [String: Any] = ["declarative_net_request": ["rule_resources": [
+            ["id": "a", "enabled": true, "path": "/a.json"], ["id": "b", "enabled": false, "path": "b.json"],
+            ["id": "c", "enabled": true, "path": "../outside.json"],
+        ]]]
+        ExtensionShims.twinClosingSeparators(manifest, in: folder)
+        let read = { try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("a.json"))) as? [[String: Any]]) }
+        XCTAssertEqual(try read().compactMap(filter), ["||amazon-adsystem.com/*apstag.js^", "||amazon-adsystem.com/*apstag.js|"])
+        XCTAssertEqual(try read().compactMap { $0["id"] as? Int }, [4188, 4189])
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("b.json")), plain, "a ruleset that needs none is left as it is")
+        let once = try Data(contentsOf: folder.appendingPathComponent("a.json"))
+        ExtensionShims.twinClosingSeparators(manifest, in: folder)
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent("a.json")), once)
+    }
+}

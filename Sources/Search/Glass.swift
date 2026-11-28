@@ -83,6 +83,11 @@ struct GlassGround: View {
     let look: SpaceLook?
     /// The Mac's frosted blur whatever the style (see Browser.columnGlass).
     var frosted = false
+    /// The two pages a swipe has in sight, the one's tint going over into
+    /// the other's with the rows, as SpaceWash has them (SwipeBlend).
+    @ObservedObject private var blend: SwipeBlend
+    private let toward: SwipeToward
+    private let spaces: [Space]
     @Environment(\.washStrength) private var strength
     @Environment(\.washRoom) private var room
     @Environment(\.colorScheme) private var scheme
@@ -94,12 +99,42 @@ struct GlassGround: View {
     /// still reads as glass rather than as noise.
     static let mostGrain = 0.113
 
+    /// One look alone, whatever a swipe does.
+    init(prefs: Preferences, look: SpaceLook?) {
+        self.prefs = prefs
+        self.look = look
+        blend = .still
+        toward = .still
+        spaces = []
+    }
+
+    init(_ browser: Browser, frosted: Bool = false) {
+        prefs = browser.prefs
+        look = browser.wash
+        self.frosted = frosted
+        blend = browser.swipeBlend
+        toward = browser.swipeToward
+        spaces = browser.spaces
+    }
+
     var body: some View {
+        let ends = blend.ends
+        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? (look, strength)
+        // The same on both sides: nothing to fade (SpaceWash).
+        let far = ends.map { SwipeEnds.worn($0.far, in: spaces) }.flatMap { $0 == near ? nil : $0 }
+        let clear = (1 - prefs.glassClear) * Self.mostTint
         ZStack {
             // The blur is always whole; Transparency takes the colour off it,
             // down to the glass alone.
             material
-            tint.opacity((1 - prefs.glassClear) * Self.mostTint)
+            tint(near)
+                .opacity(clear)
+                .modifier(SwipeWeight(toward: far == nil ? .still : toward, side: far == nil ? nil : .near, under: clear))
+            if let far {
+                tint(far)
+                    .opacity(clear)
+                    .modifier(SwipeWeight(toward: toward, side: .far))
+            }
             if prefs.glassGrain > 0 {
                 Image(nsImage: Grain.tile)
                     .resizable(resizingMode: .tile)
@@ -107,6 +142,8 @@ struct GlassGround: View {
             }
         }
         .allowsHitTesting(false)
+        // From one pair of pages to the next with the rows, as SpaceWash.
+        .transaction(value: ends) { $0.animation = nil }
         .animation(Motion.quick, value: look)
     }
 
@@ -122,15 +159,15 @@ struct GlassGround: View {
     /// of it lies on the glass.
     /// Toned as the wash tones it (Subtle, Rich or Vivid), so a space keeps
     /// the hue it has without glass.
-    @ViewBuilder private var tint: some View {
+    @ViewBuilder private func tint(_ worn: (look: SpaceLook?, strength: SpaceStrength)) -> some View {
         let dark = scheme == .dark
-        switch look {
+        switch worn.look {
         case .colour(let colour)? where Spaces.wash(colour, dark: dark) != nil:
-            Spaces.toned(colour, strength, dark: dark)
+            Spaces.toned(colour, worn.strength, dark: dark)
         case .gradient(let gradient)?:
             GeometryReader { geo in
                 let ends = gradient.points(frame: geo.frame(in: .global), room: room)
-                LinearGradient(stops: gradient.stops(strength: strength, dark: dark), startPoint: ends.start, endPoint: ends.end)
+                LinearGradient(stops: gradient.stops(strength: worn.strength, dark: dark), startPoint: ends.start, endPoint: ends.end)
             }
             .id(gradient)
             .transition(.opacity)

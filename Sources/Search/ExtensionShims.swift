@@ -20,7 +20,8 @@ import CryptoKit
 // extension it looks like Chrome. The files are changed after the store's
 // signature has been checked, and only by adding — but for request rules
 // WebKit would carry out beyond the sites they name, which are taken out
-// (see misreadByWebKit).
+// (see misreadByWebKit). Rules are added in one case only: beside a rule
+// WebKit stops short of the end of an address with (see closingTwins).
 
 @available(macOS 15.4, *)
 @MainActor
@@ -57,7 +58,7 @@ enum ExtensionShims {
     nonisolated static let stamp = ".search-shim"
     /// Raised when `prepare` changes what it does to a package, so that
     /// extensions prepared before are prepared again.
-    nonisolated private static let preparation = "8"
+    nonisolated private static let preparation = "9"
     nonisolated static let version: String = {
         SHA256.hash(data: Data((script + PasskeyRelay.page + preparation).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + (Store.testing ? "-test" : "")
     }()
@@ -283,6 +284,7 @@ enum ExtensionShims {
         try data.write(to: manifestURL, options: .atomic)
 
         dropMisreadRules(manifest, in: folder)
+        twinClosingSeparators(manifest, in: folder)
 
         // Every page it ships — popup, options, background page, side panel —
         // and scripts a content script may insert into a website. WebKit
@@ -412,6 +414,74 @@ enum ExtensionShims {
             let kept = rules.filter { !(($0 as? [String: Any]).map(misreadByWebKit) ?? false) }
             guard kept.count < rules.count,
                   let written = try? JSONSerialization.data(withJSONObject: kept, options: [.withoutEscapingSlashes])
+            else { continue }
+            try? written.write(to: url, options: .atomic)
+        }
+    }
+
+    /// A filter whose closing `^` can fall at the end of an address: any
+    /// but a bare host, `||example.com^`, after which an address always
+    /// goes on, with a `/` or a `:`.
+    nonisolated static func endsAtSeparator(_ filter: String) -> Bool {
+        guard filter.hasSuffix("^") else { return false }
+        let body = filter.dropLast()
+        let host = body.hasPrefix("||") ? body.dropFirst(2) : body.range(of: "://").map { body[$0.upperBound...] }
+        guard let host else { return true }
+        return host.contains { !($0.isASCII && ($0.isLetter || $0.isNumber)) && !".-_".contains($0) }
+    }
+
+    /// The twins a ruleset needs. A separator closing a filter,
+    /// `||amazon-adsystem.com/*apstag.js^`, is also the end of an address
+    /// in Chrome; WebKit wants a character there, so the rule never acts on
+    /// an address that ends where the filter does. Measured in the hidden
+    /// app on macOS 26.6.1 (28 Nov 2026) with that rule, uBlock Origin
+    /// Lite's own: `apstag.js?x` was swapped for its stand-in and
+    /// `apstag.js` was not, so the list's block of the whole site took it
+    /// and the page had neither script; a block rule ending in `^` let the
+    /// address through. Each such rule, whatever it does (an allow has to
+    /// keep beating the redirect it beat), gets the same rule ending the
+    /// address there, `…apstag.js|`, under an id past the ruleset's last.
+    /// A twin already in the ruleset is known by being the same rule but
+    /// for its id, so preparing again adds nothing.
+    nonisolated static func closingTwins(of rules: [Any]) -> [[String: Any]] {
+        let filter = { (rule: Any) in ((rule as? [String: Any])?["condition"] as? [String: Any])?["urlFilter"] as? String }
+        let shape = { (rule: [String: Any]) -> Data? in
+            var rule = rule
+            rule["id"] = nil
+            return try? JSONSerialization.data(withJSONObject: rule, options: [.sortedKeys])
+        }
+        var present = Set(rules.filter { filter($0)?.hasSuffix("|") == true }.compactMap { ($0 as? [String: Any]).flatMap(shape) })
+        var next = (rules.compactMap { ($0 as? [String: Any])?["id"] as? Int }.max() ?? 0) + 1
+        var twins: [[String: Any]] = []
+        for case var rule as [String: Any] in rules {
+            guard var condition = rule["condition"] as? [String: Any],
+                  let ends = condition["urlFilter"] as? String, endsAtSeparator(ends) else { continue }
+            condition["urlFilter"] = String(ends.dropLast()) + "|"
+            rule["condition"] = condition
+            guard let same = shape(rule), present.insert(same).inserted else { continue }
+            rule["id"] = next
+            next += 1
+            twins.append(rule)
+        }
+        return twins
+    }
+
+    /// The rulesets a manifest declares, each with its twins (closingTwins)
+    /// at its end. The one place rules are added to a package, and on disk,
+    /// in the copy Search prepared: WebKit reads a ruleset from its file and
+    /// nowhere else. A ruleset that needs none is left as it is.
+    nonisolated static func twinClosingSeparators(_ manifest: [String: Any], in folder: URL) {
+        guard let dnr = manifest["declarative_net_request"] as? [String: Any],
+              let resources = dnr["rule_resources"] as? [[String: Any]] else { return }
+        for resource in resources {
+            // As above, only a file that could hold one is read as rules.
+            guard let name = resource["path"] as? String, let url = inside(name, of: folder),
+                  let data = try? Data(contentsOf: url), data.range(of: Data("^\"".utf8)) != nil,
+                  let rules = (try? JSONSerialization.jsonObject(with: data)) as? [Any]
+            else { continue }
+            let twins = closingTwins(of: rules)
+            guard !twins.isEmpty,
+                  let written = try? JSONSerialization.data(withJSONObject: rules + twins, options: [.withoutEscapingSlashes])
             else { continue }
             try? written.write(to: url, options: .atomic)
         }
@@ -775,24 +845,47 @@ enum ExtensionShims {
         const scriptSrc = Object.getOwnPropertyDescriptor(root.HTMLScriptElement.prototype, "src");
         if (scriptSrc && scriptSrc.set) {
           Object.defineProperty(root.HTMLScriptElement.prototype, "src", { ...scriptSrc, set(value) {
-            try { written.set(this, String(value)); } catch (e) {}
+            try { written.set(this, String(value)); tell(this); } catch (e) {}
             return scriptSrc.set.call(this, value);
           } });
         }
         const setAttribute = Element.prototype.setAttribute;
         Object.defineProperty(Element.prototype, "setAttribute", { configurable: true, writable: true, value: function (name, value) {
-          try { if (this instanceof root.HTMLScriptElement && String(name).toLowerCase() === "src") written.set(this, String(value)); } catch (e) {}
+          try { if (this instanceof root.HTMLScriptElement && String(name).toLowerCase() === "src") { written.set(this, String(value)); tell(this); } } catch (e) {}
           return setAttribute.apply(this, arguments);
         } });
         // Element → its address, while the page's policy may still refuse it.
         const ours = new Map();
+        const ownAddress = (node) => {
+          if (!(node instanceof root.HTMLScriptElement) || !written.has(node)) return null;
+          const address = new URL(written.get(node), document.baseURI).href;
+          return address.startsWith(own) ? address : null;
+        };
         const note = (node) => {
           try {
-            if (!(node instanceof root.HTMLScriptElement) || !written.has(node)) return;
-            const address = new URL(written.get(node), document.baseURI).href;
-            if (!address.startsWith(own)) return;
+            const address = ownAddress(node);
+            if (!address) return;
             ours.set(node, address);
             setTimeout(() => ours.delete(node), 30000);
+          } catch (e) {}
+        };
+        // Such a script finds its other files from document.currentScript.src
+        // (webpack's automatic public path does), and in the page's world
+        // WebKit gives it webkit-masked-url://hidden/ there too:
+        // FrankerFaceZ's styles, fonts and chunks pointed nowhere on Twitch.
+        // So the script is told its address: said here, once the element is
+        // in the document with it and before the file can have run, to the
+        // browser's own listener in the page's world, the first on the way
+        // and the last (ExtensionPageScript.addresses), which gives it to
+        // that element's src while it is the script running.
+        const told = new WeakSet();
+        const tell = (node) => {
+          try {
+            if (told.has(node) || !node.isConnected) return;
+            const address = ownAddress(node);
+            if (!address) return;
+            told.add(node);
+            node.dispatchEvent(new CustomEvent("search-script-address", { detail: address }));
           } catch (e) {}
         };
         const watch = (proto, name, all) => {
@@ -800,7 +893,9 @@ enum ExtensionShims {
           if (typeof f !== "function") return;
           Object.defineProperty(proto, name, { configurable: true, writable: true, value: function (...args) {
             if (all) args.forEach(note); else note(args[0]);
-            return f.apply(this, args);
+            const result = f.apply(this, args);
+            if (all) args.forEach(tell); else tell(args[0]);
+            return result;
           } });
         };
         watch(root.Node.prototype, "appendChild");
@@ -809,7 +904,12 @@ enum ExtensionShims {
         for (const name of ["append", "prepend", "after", "before", "replaceWith"]) watch(Element.prototype, name, true);
         if (Element.prototype.insertAdjacentElement) {
           const f = Element.prototype.insertAdjacentElement;
-          Object.defineProperty(Element.prototype, "insertAdjacentElement", { configurable: true, writable: true, value: function (where, node) { note(node); return f.call(this, where, node); } });
+          Object.defineProperty(Element.prototype, "insertAdjacentElement", { configurable: true, writable: true, value: function (where, node) {
+            note(node);
+            const result = f.call(this, where, node);
+            tell(node);
+            return result;
+          } });
         }
         // Taken now: the page can't reach this world, and WebKit gives the
         // browser the tab and frame a message comes from.
@@ -2962,7 +3062,8 @@ enum ExtensionShims {
         });
       }
       const ownPanel = !chrome.sidePanel;
-      define("sidePanel", ["open", "close", "setOptions", "getOptions", "setPanelBehavior", "getPanelBehavior"]);
+      define("sidePanel", ["open", "close", "setOptions", "getOptions", "setPanelBehavior", "getPanelBehavior", "getLayout"],
+        ["onOpened", "onClosed"]);
       // A tab's own panel options, and which of Search's tabs that is: the
       // button asks the tab in front, which has no number on Search's side.
       // Told after the options themselves, so a sidePanel.open right after
@@ -3092,6 +3193,51 @@ enum ExtensionShims {
           if (typeof callback !== "function") return p;
           p.then((g) => callback(g), (e) => withLastError(e, callback));
         });
+      }
+      // The side panel opens and closes in Lun's hands too: while an
+      // extension listens, the browser says when its panel has, and it is
+      // told as Chrome tells it (PanelOpenedInfo, PanelClosedInfo). The
+      // window's number is WebKit's, which the browser doesn't have: it
+      // comes from the tab, for a tab's own panel, else from the window's
+      // frame, which the browser sends as windows.getAll gives it.
+      if (ownPanel && chrome.sidePanel && chrome.sidePanel.onOpened) {
+        const panel = chrome.sidePanel, told = ["onOpened", "onClosed"];
+        const near = (a, b) => Math.abs(a - b) <= 2;
+        const windowOf = async (said) => {
+          if (typeof said.tabId === "number" && chrome.tabs && typeof chrome.tabs.get === "function") {
+            const tab = await Promise.resolve(chrome.tabs.get(said.tabId)).catch(() => null);
+            if (tab && typeof tab.windowId === "number") return tab.windowId;
+          }
+          const w = said.w || {};
+          const same = [...await frames()].filter(([, f]) =>
+            near(f.left, w.left) && near(f.top, w.top) && near(f.width, w.width) && near(f.height, w.height));
+          if (same.length === 1) return same[0][0];
+          // Two windows with one frame, or none it is shown: the one in front.
+          const front = chrome.windows && typeof chrome.windows.getLastFocused === "function"
+            ? await Promise.resolve(chrome.windows.getLastFocused()).catch(() => null) : null;
+          return front && typeof front.id === "number" ? front.id : -1;
+        };
+        // One after the other: a panel that gives way to another is closed
+        // before the other is opened, however long each window takes to find.
+        let last = Promise.resolve();
+        const line = watching("search.panel", () => ({ listen: true, worker }), (m) => {
+          const name = m.opened ? "onOpened" : m.closed ? "onClosed" : null;
+          if (!name) return;
+          const said = m.opened || m.closed;
+          last = last.then(() => windowOf(said)).then((windowId) => {
+            const info = { path: String(said.path || ""), windowId };
+            if (typeof said.tabId === "number") info.tabId = said.tabId;
+            for (const f of [...panel[name].listeners]) try { f(info); } catch (e) { setTimeout(() => { throw e; }); }
+          }, () => {});
+        });
+        for (const name of told) {
+          const { addListener: add, removeListener: remove } = panel[name];
+          panel[name].addListener = (f) => { add(f); line.start(); };
+          panel[name].removeListener = (f) => {
+            remove(f);
+            if (!told.some((n) => panel[n].listeners.size)) line.stop();
+          };
+        }
       }
       define("fontSettings",
         ["getFontList", "getFont", "setFont", "clearFont", "getDefaultFontSize", "setDefaultFontSize",
@@ -6275,6 +6421,8 @@ enum ExtensionShims {
             return nil
         case "sidePanel.getPanelBehavior":
             return ["openPanelOnActionClick": panelOnClick.contains(id)]
+        case "sidePanel.getLayout":
+            return ["side": browser.sidePanelSide]
         case "sidePanel.placed":
             if let number = first as? Int, let tab = located(args.dropFirst().first, context: context, owner: owner) {
                 panelTabIDs[id, default: [:]][number] = tab.id
@@ -7104,6 +7252,27 @@ enum ExtensionShims {
 
     static func defaultPanel(_ context: WKWebExtensionContext) -> String? {
         (context.webExtension.manifest["side_panel"] as? [String: Any])?["default_path"] as? String
+    }
+
+    /// What sidePanel.onOpened and onClosed say of a panel, less the
+    /// window's number, which is WebKit's: the shim finds it from the tab,
+    /// or from `w`, the window's frame as windows.getAll() gives it (turned
+    /// over, see Extensions.tab(windowFrame:)). `tabId` only for a tab's own
+    /// panel, as in Chrome. `path` as the extension gave it, when that is
+    /// the page shown; else the page's own place in the package.
+    static func panelInfo(_ id: String, url: URL, tab: Tab.ID?, in browser: Browser) -> [String: Any] {
+        let number = tab.flatMap { tab in panelTabIDs[id]?.filter { $0.value == tab }.map(\.key).max() }
+        let context = Extensions.shared.contexts[id]
+        let given = [number.flatMap { panelTabs[id]?[$0]?.path }, panelPath[id], context.flatMap(defaultPanel)].compactMap { $0 }
+        let path = given.first { path in context.flatMap { page(path, in: $0) } == url }
+            ?? String((url.path + (url.query.map { "?" + $0 } ?? "")).drop { $0 == "/" })
+        var info: [String: Any] = ["path": path]
+        if let number { info["tabId"] = number }
+        if let window = browser.window {
+            let frame = window.frame, height = (window.screen ?? NSScreen.main)?.frame.height ?? 0
+            info["w"] = ["left": frame.minX, "top": height - frame.maxY, "width": frame.width, "height": frame.height]
+        }
+        return info
     }
 
     /// One of the extension's own pages, from the path it gave: resolved

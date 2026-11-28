@@ -641,7 +641,16 @@ final class Browser: NSObject, ObservableObject {
     /// The side panel, beside the page (see SidePanel.swift): up or
     /// not, and what is in it.
     @Published var sidePanelShown = false
-    @Published var sidePanel: SidePanelContent?
+    @Published var sidePanel: SidePanelContent? {
+        // Every way the panel comes and goes passes here: an extension that
+        // listens is told its panel has opened or closed (ExtensionWatch).
+        didSet {
+            guard #available(macOS 15.4, *) else { return }
+            ExtensionWatch.panel.changed(from: oldValue, to: sidePanel) { id, url, tab in
+                ExtensionShims.panelInfo(id, url: url, tab: tab, in: self)
+            }
+        }
+    }
     /// What Find a setting held in each Settings tab, for the tab to have
     /// it again when it is gone back to (SettingsPanel.tabID). Not
     /// published: only the panel reads it, as it appears.
@@ -3138,6 +3147,17 @@ final class Browser: NSObject, ObservableObject {
     /// rows are drawn, is kept apart too (SwipeSide).
     let spaceSwipeOffset = SwipeOffset()
     let swipeSide = SwipeSide()
+    /// The two pages the swipe has in sight (SwipeBlend), and how far it is
+    /// from the one to the other (SwipeToward): the window's colour and the
+    /// mark on the space buttons go with the rows.
+    let swipeBlend = SwipeBlend()
+    let swipeToward = SwipeToward()
+    /// Whether the swipe under way carries the colour with it (swipeShown);
+    /// nil while the rows stand still.
+    var swipeColours: Bool?
+    /// How far a stroke past the last space has come toward the card for
+    /// a new one, for its disc alone (CardDisc).
+    let cardPull = CardPull()
     /// Told when a space is drawn out of its order in the map (comingSlot).
     let mapDrawn = SwipeSide()
     /// How far the column's rows are scrolled, in which space, and how far
@@ -3163,6 +3183,7 @@ final class Browser: NSObject, ObservableObject {
             spaceSwipeOffset.value = newValue
             let side = newValue > 0 ? 1 : newValue < 0 ? -1 : 0
             if side != swipeSide.value { swipeSide.value = side }
+            swipeShown()
         }
     }
     @Published var makingSpace = false
@@ -8493,8 +8514,10 @@ final class Browser: NSObject, ObservableObject {
         guard !words.isEmpty else { return [] }
         let front = activeID
         let candidates: [Tab] = tabs.filter { $0.id != front && !$0.isBlank && !$0.bench }
+        // A whole address names its tab as well as the start of one does.
+        let isPage = Browser.pageTyped(typed)
         let scored: [(tab: Tab, score: Int)] = candidates.map { tab in
-            (tab: tab, score: Browser.relevance(of: tab, to: words, whole: whole))
+            (tab: tab, score: isPage(tab) ? 3 : Browser.relevance(of: tab, to: words, whole: whole))
         }
         let ranked = scored.filter { $0.score > 0 }.sorted { a, b in
             if a.score != b.score { return a.score > b.score }
@@ -8781,10 +8804,12 @@ final class Browser: NSObject, ObservableObject {
     /// field raised from another app (Launcher.swift) is pressed over none.
     func openPages(matching typed: String, front: Bool = false) -> [Suggestion] {
         let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
+        let isPage = Browser.pageTyped(typed)
         return tabs
             .filter { (front || $0.id != activeID) && !$0.isBlank }
             .filter { tab in
                 guard !needle.isEmpty else { return true }
+                if isPage(tab) { return true }
                 let address = tab.address.map { Address.pretty($0) } ?? ""
                 return tab.label.lowercased().contains(needle) || address.contains(needle)
             }
@@ -8800,6 +8825,23 @@ final class Browser: NSObject, ObservableObject {
                     tab: tab.id
                 )
             }
+    }
+
+    /// Which tabs have the page whose address was typed or pasted whole.
+    /// The name and the pretty address that words are matched against have
+    /// no scheme and no query, so a pasted link found nothing and its page
+    /// was opened a second time. Compared without what only says where a
+    /// click came from (CleanLink), on both sides: a link pasted with its
+    /// utm_ tags is the page open without them. A link to a part of the
+    /// page (#section) is that page only in a tab at the same part, since
+    /// switching to the tab wouldn't go there.
+    static func pageTyped(_ typed: String) -> (Tab) -> Bool {
+        guard let url = Address.url(from: typed) else { return { _ in false } }
+        let page = History.identity(for: CleanLink.clean(url))
+        return { tab in
+            guard let open = tab.address, History.identity(for: CleanLink.clean(open)) == page else { return false }
+            return url.fragment == nil || url.fragment == open.fragment
+        }
     }
 
     /// A row clicked in the list, taken directly rather than through the
@@ -8887,9 +8929,12 @@ final class Browser: NSObject, ObservableObject {
         focusRequest += 1
     }
 
-    /// The address bar is on screen for the page in front, for ⌘L to open.
+    /// The address bar is on screen for the page in front, for ⌘L to open:
+    /// above the page (Toolbar) it is there with the column in icons or
+    /// folded away too, until a page fills the screen.
     private var editsInLine: Bool {
-        prefs.addressLine && !(prefs.sidebar && prefs.iconColumn) && !folded && active.map { !$0.isBlank } ?? false
+        guard prefs.addressLine, active.map({ !$0.isBlank }) ?? false else { return false }
+        return prefs.toolbar ? !frontFillsHere : !(prefs.sidebar && prefs.iconColumn) && !folded
     }
 
     func dismiss() {

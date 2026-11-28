@@ -14,16 +14,18 @@ final class YouTubeAdsTests: XCTestCase {
     }
 
     /// A context where `location.hostname` is `host`, `window` is the global
-    /// object, and Response.prototype.json parses a stored text.
+    /// object, and Response.prototype.json parses a stored text. A Response
+    /// has the address it was fetched from, or none when the page made it.
     private func context(host: String) -> JSContext {
         let context = JSContext()!
         context.exceptionHandler = { _, error in XCTFail("JS: \(error?.toString() ?? "?")") }
         context.evaluateScript("""
         var window = this;
         var location = { hostname: \(YouTubeAds.hostList([host]).dropFirst().dropLast()) };
-        function Response(text) { this.text_ = text; }
-        Response.prototype.json = function () { var t = this.text_; return Promise.resolve().then(function () { return JSON.parse.call(JSON, t); }); };
-        var nativeParse = JSON.parse;
+        var nativeParse = JSON.parse, nativeStringify = JSON.stringify;
+        function Response(text, from) { this.text_ = text; this.from_ = from || ''; }
+        Response.prototype.json = function () { var t = this.text_; return Promise.resolve().then(function () { return nativeParse.call(JSON, t); }); };
+        Object.defineProperty(Response.prototype, 'url', { get: function () { return this.from_; }, configurable: true });
         """)
         return context
     }
@@ -52,11 +54,59 @@ final class YouTubeAdsTests: XCTestCase {
         let c = context(host: "music.youtube.com")
         c.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
         c.setObject(answer, forKeyedSubscript: "answer" as NSString)
-        c.evaluateScript("var got; new Response(answer).json().then(function (v) { got = v; });")
+        c.evaluateScript("var got; new Response(answer, 'https://music.youtube.com/youtubei/v1/player?prettyPrint=false').json().then(function (v) { got = v; });")
         // JSC drains its microtasks once the evaluation returns.
         XCTAssertEqual(run(c, "typeof got").toString(), "object")
         XCTAssertEqual(run(c, "'adPlacements' in got || 'playerAds' in got").toBool(), false)
         XCTAssertEqual(run(c, "got.videoDetails.videoId").toString(), "x")
+    }
+
+    /// YouTube's own test for a blocker (#243): an answer it makes up
+    /// itself, with an ad schedule, written out and read back, must come
+    /// back as it was written. One from its servers is still cut.
+    func testAnAnswerThePageWroteOutItselfComesBackWhole() {
+        let c = context(host: "www.youtube.com")
+        c.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
+        c.setObject(answer, forKeyedSubscript: "answer" as NSString)
+        c.evaluateScript("""
+        var made = nativeParse(answer);
+        made.videoDetails.videoId = 'made-up';
+        var text = JSON.stringify(made);
+        var back = JSON.parse(text);
+        """)
+        XCTAssertEqual(run(c, "nativeStringify(back) === nativeStringify(made)").toBool(), true, "the page's own answer came back cut")
+        XCTAssertEqual(run(c, "back.adPlacements.length + back.playerAds.length + back.adSlots.length").toInt32(), 3)
+        XCTAssertEqual(run(c, "back.adBreakHeartbeatParams").toString(), "h")
+        // Written out inside another answer, as a page's navigation data
+        // carries it.
+        XCTAssertEqual(run(c, "'adPlacements' in JSON.parse(JSON.stringify({ playerResponse: made })).playerResponse").toBool(), true)
+        // The one from YouTube's servers, a different text, is cut as before:
+        // so is the made-up one's text once enough others have been written.
+        XCTAssertEqual(run(c, "'adPlacements' in JSON.parse(answer)").toBool(), false)
+        c.evaluateScript("for (var i = 0; i < 4; i++) { made.videoDetails.videoId = 'other' + i; JSON.stringify(made); }")
+        XCTAssertEqual(run(c, "'adPlacements' in JSON.parse(text)").toBool(), false, "only the last few are kept")
+        // Writing out is otherwise as it was, and keeps a native one's shape.
+        XCTAssertEqual(run(c, "JSON.stringify({ a: [1, 'b'] }, null, 1) === nativeStringify({ a: [1, 'b'] }, null, 1)").toBool(), true)
+        XCTAssertEqual(run(c, "JSON.stringify(undefined)").isUndefined, true)
+        XCTAssertEqual(run(c, "JSON.stringify.name + JSON.stringify.length").toString(), "stringify3")
+    }
+
+    /// The same test through fetch: the made-up answer is fetched from a
+    /// data: address, or read from a Response the page made itself.
+    func testOnlyAnAnswerFetchedOverHTTPIsCutByResponseJson() {
+        let c = context(host: "www.youtube.com")
+        c.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
+        c.setObject(answer, forKeyedSubscript: "answer" as NSString)
+        c.evaluateScript("""
+        var whole = {};
+        ['', 'data:application/json;base64,e30=', 'blob:https://www.youtube.com/1b2c'].forEach(function (from) {
+          new Response(answer, from).json().then(function (v) { whole[from] = 'adPlacements' in v && 'playerAds' in v; });
+        });
+        var cut;
+        new Response(answer, 'https://www.youtube.com/youtubei/v1/player?prettyPrint=false').json().then(function (v) { cut = !('adPlacements' in v); });
+        """)
+        XCTAssertEqual(run(c, "whole[''] && whole['data:application/json;base64,e30='] && whole['blob:https://www.youtube.com/1b2c']").toBool(), true)
+        XCTAssertEqual(run(c, "cut").toBool(), true)
     }
 
     func testNestedPlayerResponseAndArraysOfThem() {
@@ -94,7 +144,7 @@ final class YouTubeAdsTests: XCTestCase {
 
         let other = context(host: "example.com")
         other.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
-        XCTAssertEqual(run(other, "JSON.parse === nativeParse").toBool(), true)
+        XCTAssertEqual(run(other, "JSON.parse === nativeParse && JSON.stringify === nativeStringify").toBool(), true)
         XCTAssertEqual(run(other, "Object.getOwnPropertyDescriptor(window, 'ytInitialPlayerResponse') === undefined").toBool(), true)
         let lookalike = context(host: "accounts.youtube.com")
         lookalike.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
