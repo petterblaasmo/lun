@@ -86,11 +86,13 @@ enum IconTiles {
     }
 }
 
-/// One tab as a tile of the column of icons.
-struct IconTile: View {
+/// One tab as a tile of the column of icons. Drawn again only for what it
+/// shows, as a row is (SideRow): watching the whole window, every tile was
+/// built again for a change none of them showed.
+struct IconTile: View, Equatable {
     @Environment(\.greys) private var greys
     @Environment(\.tabShortcutNumbers) private var shortcutNumbers
-    @ObservedObject var browser: Browser
+    let browser: Browser
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
     let live: Bool
@@ -99,6 +101,39 @@ struct IconTile: View {
     var interactive = true
     /// Half of a pair: the pair's tile draws the ground and the edge.
     var half = false
+    /// Picked with ⌘ or ⇧.
+    private let selected: Bool
+    /// Picked along with others: its press leaves the pick be.
+    private let pickedAmongOthers: Bool
+    /// The peek opened from it, while it is up.
+    private let peek: Tab?
+    /// In a group, where its cross can be a minus (Browser.putsAway). The
+    /// rest of that is the tab's own, read as the tile is drawn.
+    private let grouped: Bool
+
+    init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
+         close: @escaping () -> Void, interactive: Bool = true, half: Bool = false) {
+        self.browser = browser
+        self.prefs = prefs
+        self.tab = tab
+        self.live = live
+        self.pill = pill
+        self.close = close
+        self.interactive = interactive
+        self.half = half
+        selected = browser.selectedTabIDs.contains(tab.id)
+        pickedAmongOthers = browser.isPickedAmongOthers(tab)
+        peek = browser.peekFrom == tab.id ? browser.peekTab : nil
+        grouped = browser.group(of: tab) != nil
+    }
+
+    /// The close action is left out: it closes the same tab every time.
+    static func == (a: IconTile, b: IconTile) -> Bool {
+        a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
+            && a.pill == b.pill && a.interactive == b.interactive && a.half == b.half
+            && a.selected == b.selected && a.pickedAmongOthers == b.pickedAmongOthers
+            && a.peek === b.peek && a.grouped == b.grouped
+    }
 
     @State private var hovering = false
     /// Over the cross itself, which reaches past the tile's corner.
@@ -158,7 +193,7 @@ struct IconTile: View {
                     .overlay(Circle().strokeBorder(Palette.ground, lineWidth: 1))
                     .padding(4)
                     .allowsHitTesting(false)
-            } else if browser.peekFrom == tab.id, let page = browser.peekTab {
+            } else if let page = peek {
                 PeekBadge(page: page, size: 12).padding(1)
             }
         }
@@ -167,7 +202,7 @@ struct IconTile: View {
         }
         .background { if !half { ground.animation(Motion.quick, value: live) } }
         .overlay {
-            if browser.selectedTabIDs.contains(tab.id) {
+            if selected {
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .strokeBorder(Palette.ring, lineWidth: 1)
                     .allowsHitTesting(false)
@@ -175,7 +210,7 @@ struct IconTile: View {
         }
         .modifier(Give(pressed: pressed && prefs.tabsGive))
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .modifier(TabPress(enabled: interactive && !browser.isPickedAmongOthers(tab), active: live, selected: $selectedOnPress, pressing: $pressed) {
+        .modifier(TabPress(enabled: interactive && !pickedAmongOthers, active: live, selected: $selectedOnPress, pressing: $pressed) {
             browser.clearTabSelection()
             browser.select(tab)
         })
@@ -265,7 +300,7 @@ struct IconTile: View {
         if live {
             LiveGround()
                 .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
-        } else if browser.selectedTabIDs.contains(tab.id) {
+        } else if selected {
             RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash)
         } else if hovering {
             RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.hover)
