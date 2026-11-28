@@ -9,6 +9,11 @@ are offered it (the Mac's What's New). Either way it's switched in
 Settings ("Sync with iCloud"). A device that has it off simply doesn't
 take part.
 
+For now (29 Nov 2026) the Mac starts it only where somebody turned the
+switch on, in a build that can sync: off on the welcome, not offered, and
+a choice made in a build that couldn't sync is not taken up
+(`SyncDefault.asksFirst`). Until two Macs have been tried against iCloud.
+
 ## Where
 
 - CloudKit container `iCloud.com.lunbrowser.lun`, the **private**
