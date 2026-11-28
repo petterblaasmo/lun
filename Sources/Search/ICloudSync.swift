@@ -26,6 +26,8 @@ import IOKit
 //     fetch comes before anything goes up, pins and bookmarks here are added
 //     to iCloud's, and iCloud's settings win. Nothing is sent that is the
 //     same JSON as the last one written or read (no echo).
+//   - "No pins" goes up only when the last pin is unpinned here: never as
+//     where a Mac starts, nor for pins it couldn't read.
 //   - A record is written again over the last version read: this Mac's own
 //     fields as it has them, anyone else's riding along untouched.
 //   - Search's zone deleted (Delete Search's data from iCloud, anywhere):
