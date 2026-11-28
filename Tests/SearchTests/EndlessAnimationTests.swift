@@ -16,6 +16,9 @@ final class EndlessAnimationTests: XCTestCase {
         try await super.setUp()
         _ = NSApplication.shared
         looked = Breath.looked
+        // CI's runners have Reduce Motion on, and under it there is no breath
+        // to look for (as PeekSkeletonTests' sweep, Tests/known-failures.txt).
+        Motion.testReduceMotion = false
     }
 
     override func tearDown() async throws {
