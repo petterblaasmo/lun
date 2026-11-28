@@ -118,13 +118,75 @@ final class FloatKeptTests: XCTestCase {
         }
     }
 
-    func testAPageLaidOutAtTheWindowsSizeIsCoveredAsBefore() async throws {
+    func testAPageThatCantKeepItsSizeIsLaidOutInTheWindowsShapeAtAboutItsOwn() {
+        let shape = NSSize(width: 440, height: 247)
+        // A tab taller than the window's shape: all of its width.
+        XCTAssertEqual(Float.laid(shape: shape, within: NSSize(width: 1164, height: 684)), NSSize(width: 1164, height: 653))
+        // One wider than it: all of its height.
+        XCTAssertEqual(Float.laid(shape: shape, within: NSSize(width: 1600, height: 500)), NSSize(width: 891, height: 500))
+        // Half of a split window, and a window remembered at another size.
+        XCTAssertEqual(Float.laid(shape: shape, within: NSSize(width: 580, height: 684)), NSSize(width: 580, height: 326))
+        XCTAssertEqual(Float.laid(shape: NSSize(width: 700, height: 393), within: NSSize(width: 1164, height: 684)),
+                       NSSize(width: 1164, height: 654))
+        // Never smaller than the window, as it was before: a tab smaller
+        // than it, a page in no view yet.
+        XCTAssertEqual(Float.laid(shape: shape, within: NSSize(width: 400, height: 300)), shape)
+        XCTAssertEqual(Float.laid(shape: shape, within: .zero), shape)
+        XCTAssertEqual(Float.laid(shape: .zero, within: NSSize(width: 1164, height: 684)), .zero)
+    }
+
+    func testAPageThatCantKeepItsSizeIsShownWholeScaledAndCovered() async throws {
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1200, height: 700))
+        web.autoresizingMask = [.height]
         try await withFloatUp(page: web, picture: nil) { floater, panel in
             XCTAssertFalse(floater.keeps)
-            XCTAssertTrue(floater.covered)
+            XCTAssertTrue(floater.covered, "laid out again, once: under a still")
             XCTAssertFalse(floater.unseen)
-            XCTAssertEqual(web.frame.size, panel.frame.size)
+            // The window's shape, as wide as the tab: a player in it has
+            // the room it had there, and not the window's 440 by 247.
+            let laid = NSSize(width: 1200, height: 674)
+            XCTAssertEqual(web.frame.size, laid)
+
+            // All of the page in the window, a point as wide as it is tall.
+            @MainActor func shown() throws -> NSRect {
+                let shows = try XCTUnwrap(floater.benchShows())
+                XCTAssertEqual(shows.page, laid)
+                XCTAssertEqual(shows.views.minX, shows.layers.minX, accuracy: 0.5, "the layers drawn are where the views say")
+                XCTAssertEqual(shows.views.minY, shows.layers.minY, accuracy: 0.5)
+                XCTAssertEqual(shows.views.width, shows.layers.width, accuracy: 0.5)
+                XCTAssertEqual(shows.views.height, shows.layers.height, accuracy: 0.5)
+                XCTAssertEqual(shows.views.width / laid.width, shows.views.height / laid.height, accuracy: 0.0001)
+                return shows.views
+            }
+            try await Task.sleep(nanoseconds: 100_000_000)
+            var seen = try shown()
+            XCTAssertEqual(seen.minX, 0, accuracy: 0.2)
+            XCTAssertEqual(seen.minY, 0, accuracy: 0.2)
+            XCTAssertEqual(seen.width, 440, accuracy: 0.4)
+            XCTAssertEqual(seen.height, 247, accuracy: 0.4)
+
+            // The window resized: the same page, larger, and not laid out
+            // again at every step of it.
+            let f = panel.frame
+            panel.setFrame(NSRect(x: f.minX, y: f.minY, width: 880, height: 494), display: false)
+            XCTAssertEqual(web.frame.size, laid)
+            try await Task.sleep(nanoseconds: 100_000_000)
+            seen = try shown()
+            XCTAssertEqual(seen.width, 880, accuracy: 0.8)
+            XCTAssertEqual(seen.height, 494, accuracy: 0.8)
+            XCTAssertEqual(seen.midX, 440, accuracy: 0.01)
+            XCTAssertEqual(seen.midY, 247, accuracy: 0.01)
+
+            floater.drop()
+            XCTAssertEqual(web.autoresizingMask, [.height], "sized by its own again, back in its tab")
+        }
+    }
+
+    func testAPageThatIsNoWebPageIsLaidOutAtTheWindowsSizeAsBefore() async throws {
+        let page = NSView(frame: NSRect(x: 0, y: 0, width: 1200, height: 700))
+        try await withFloatUp(page: page, picture: nil) { floater, panel in
+            XCTAssertFalse(floater.keeps)
+            XCTAssertEqual(page.frame.size, panel.frame.size)
         }
     }
 
