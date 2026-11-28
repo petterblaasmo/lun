@@ -42,6 +42,9 @@ final class VeilingTabSwitchTests: XCTestCase {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let browser = Browser(record: WindowRecord())
+        // A new world's window opens on Welcome, and nothing comes over that
+        // (Browser.sole): the picker would never start.
+        browser.welcoming = false
         let prefs = browser.prefs
         let saved = (prefs.usesTabGroups, prefs.splitView)
         defer {
