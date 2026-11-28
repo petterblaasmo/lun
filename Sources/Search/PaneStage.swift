@@ -110,7 +110,7 @@ final class PaneStage: NSView {
             let seen = slot.frame.intersection(card)
             let short = seen.isNull ? .zero
                 : CGSize(width: slot.frame.width - seen.width, height: slot.frame.height - seen.height)
-            slot.clip(short: short, corner: corner)
+            slot.clip(short: short, corner: corner, from: seen.isNull ? 0 : seen.minX - slot.frame.minX)
             // The edge would be cut on the card's far sides: none while
             // the card is short of the page.
             slot.layer?.borderWidth = corner > 0 && whole ? hairline : 0

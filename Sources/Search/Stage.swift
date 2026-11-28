@@ -405,6 +405,7 @@ final class StageView: NSView {
     func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true) {
         cardDriven = true
         cardCentred = centred
+        cardFrom = nil
         squaresTop = squareTop
         cardSize = card
         cardShort = .zero
@@ -415,11 +416,17 @@ final class StageView: NSView {
         needsLayout = true
     }
 
-    /// Cut by a stage of two pages, which works out each page's share.
-    func clip(short: CGSize, corner: CGFloat) {
+    /// Cut by a stage of two pages, which works out each page's share, and
+    /// how far `from` the page's leading edge what is left of it begins.
+    /// Left to lie in the page's middle, a page cut on one side alone — the
+    /// column's edge held, or the far page of two — lost half the cut from
+    /// each side: a strip of it stayed under the column, and on glass, with
+    /// the column on the right, showed through it (ColumnDragTests).
+    func clip(short: CGSize, corner: CGFloat, from leading: CGFloat) {
         cardDriven = true
         cardSize = nil
         cardShort = short
+        cardFrom = leading
         cardCorner = corner
         applyCard()
     }
@@ -429,6 +436,8 @@ final class StageView: NSView {
     /// The card in this view's middle across, or from its leading edge
     /// (CardClip.centred).
     private var cardCentred = true
+    /// Where the card begins across, said by a stage of two pages.
+    private var cardFrom: CGFloat?
     private var roundCorners: CACornerMask {
         guard squaresTop else { return [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner] }
         return isFlipped ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner] : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
@@ -458,7 +467,7 @@ final class StageView: NSView {
             // In the page's middle across: that is where the card is, the
             // page wider than it carried to stay centred in it (ContentView's
             // offsets). At its top down, as the page's top is the card's.
-            cardMask.frame = CGRect(x: cardCentred ? cardShort.width / 2 : 0, y: isFlipped ? 0 : bounds.height - size.height,
+            cardMask.frame = CGRect(x: cardFrom ?? (cardCentred ? cardShort.width / 2 : 0), y: isFlipped ? 0 : bounds.height - size.height,
                                     width: size.width, height: size.height)
             if layer.mask !== cardMask { layer.mask = cardMask }
         }

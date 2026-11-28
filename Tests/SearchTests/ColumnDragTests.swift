@@ -103,7 +103,124 @@ final class ColumnDragTests: XCTestCase {
         XCTAssertNil(live.last ?? nil, "and the window goes back to the setting")
     }
 
+    /// On glass a column has no ground of its own. On the right, pulled
+    /// wider, it comes over a page that stays where it is until the edge is
+    /// let go, and its titles lay over what of the page was left under it:
+    /// all of the pull with no card to cut the page to, half of it in Split
+    /// View's stage, which cut a page in its middle. Narrower, the same,
+    /// over the points the page is given to spare. The page is cut at the
+    /// column's edge now, and still not laid out again at each step.
+    func testNothingOfThePageShowsUnderAColumnOnTheRightHeldOnGlass() async throws {
+        for (cards, split, pages) in [(false, false, 1), (false, true, 1), (true, true, 1), (true, true, 2)] {
+            let layout = "cards \(cards), split \(split), \(pages) page(s)"
+            let browser = makeBrowser()
+            let prefs = browser.prefs
+            let before = (prefs.cards, prefs.glass, prefs.sidePosition, prefs.splitView)
+            defer { (prefs.cards, prefs.glass, prefs.sidePosition, prefs.splitView) = before }
+            prefs.cards = cards
+            prefs.glass = true
+            prefs.sidePosition = .right
+            prefs.splitView = split
+            prefs.sideWidth = Metrics.side
+            if pages == 2 {
+                browser.newTab()
+                browser.tabs.last?.restore(url: URL(string: "about:blank#two")!, title: "two")
+                browser.pair(browser.tabs[1], with: browser.tabs[0], onLeft: false)
+            }
+            let window = makeWindow(root: ContentView(browser: browser), width: 1000, height: 600)
+            browser.window = window
+            try await settle()
+            XCTAssertFalse(browser.columnGround, "on glass, the column lays no ground")
+            let start = prefs.sideWidth
+            let rest = stages(in: window).map(\.laid)
+            XCTAssertEqual(rest.count, pages, layout)
+            XCTAssertEqual(seenEnd(in: window), 1000 - start, accuracy: 1, "\(layout): at rest, as far as the column")
+
+            let y = window.frame.height / 2
+            let grab = NSPoint(x: 1000 - start + 3, y: y)
+            try await send(.leftMouseDown, at: grab, in: window)
+            for step in 1...12 {
+                try await send(.leftMouseDragged, at: NSPoint(x: grab.x - CGFloat(step) * 4, y: y), in: window)
+            }
+            try await settle()
+            XCTAssertEqual(stages(in: window).map(\.laid), rest, "\(layout): no page is laid out again as the edge goes")
+            XCTAssertEqual(seenEnd(in: window), 1000 - start - 48, accuracy: 1,
+                           "\(layout): wider, the page is seen as far as the column's edge")
+
+            // Back past where it began: narrower, the page has points to spare.
+            for step in 1...24 {
+                try await send(.leftMouseDragged, at: NSPoint(x: grab.x - 48 + CGFloat(step) * 4, y: y), in: window)
+            }
+            try await settle()
+            XCTAssertGreaterThan(stages(in: window).map(\.laid.maxX).max() ?? 0, 1000 - start + 48, "\(layout): to spare")
+            XCTAssertEqual(seenEnd(in: window), 1000 - start + 48, accuracy: 1, "\(layout): narrower, the same")
+
+            try await send(.leftMouseUp, at: NSPoint(x: grab.x + 48, y: y), in: window)
+            try await settle()
+            XCTAssertEqual(stages(in: window).map(\.laid.maxX).max() ?? 0, 1000 - start + 48, accuracy: 1,
+                           "\(layout): let go, the page has its room")
+            XCTAssertEqual(seenEnd(in: window), 1000 - start + 48, accuracy: 1, "\(layout): and all of it is seen")
+
+            window.contentView = nil
+            window.close()
+            windows.removeAll { $0 === window }
+            browser.closeAll()
+            browsers.removeAll { $0 === browser }
+            try await settle()
+        }
+    }
+
+    /// The same cut with the column on the left, as it is unless moved, in
+    /// Split View's stage: the page follows the edge, and lost half the pull
+    /// there, a strip of the card bare beside the column.
+    func testThePageKeepsToTheColumnsEdgeInSplitViewsStage() async throws {
+        let browser = makeBrowser()
+        let prefs = browser.prefs
+        let before = (prefs.cards, prefs.splitView)
+        defer { (prefs.cards, prefs.splitView) = before }
+        prefs.cards = true
+        prefs.splitView = true
+        prefs.sideWidth = Metrics.side
+        let window = makeWindow(root: ContentView(browser: browser), width: 1000, height: 600)
+        browser.window = window
+        try await settle()
+        let start = prefs.sideWidth
+        let y = window.frame.height / 2
+        let grab = NSPoint(x: start - 3, y: y)
+        try await send(.leftMouseDown, at: grab, in: window)
+        for step in 1...12 {
+            try await send(.leftMouseDragged, at: NSPoint(x: grab.x + CGFloat(step) * 4, y: y), in: window)
+        }
+        try await settle()
+        let page = try XCTUnwrap(stages(in: window).first)
+        XCTAssertEqual(page.laid.minX, start + 48, accuracy: 1, "The page follows the edge")
+        XCTAssertEqual(page.seen.minX, start + 48, accuracy: 1, "and is seen from the edge on")
+        XCTAssertEqual(page.seen.maxX, 1000 - Metrics.cardGap, accuracy: 1, "as far as the card goes")
+        try await send(.leftMouseUp, at: NSPoint(x: grab.x + 48, y: y), in: window)
+        try await settle()
+    }
+
     // MARK: - helpers
+
+    /// Each page's stage in the window: where it is laid out, and what is
+    /// seen of it, less what the stage cuts off it (StageView.applyCard).
+    private func stages(in window: NSWindow) -> [(laid: CGRect, seen: CGRect)] {
+        window.contentView?.layoutSubtreeIfNeeded()
+        var found: [NSView] = []
+        func walk(_ view: NSView) {
+            if view is StageView { found.append(view) }
+            view.subviews.forEach(walk)
+        }
+        window.contentView.map(walk)
+        return found.map { stage in
+            (stage.convert(stage.bounds, to: nil), stage.convert(stage.layer?.mask?.frame ?? stage.bounds, to: nil))
+        }
+    }
+
+    /// How far across the window anything of a page is seen.
+    private func seenEnd(in window: NSWindow) -> CGFloat {
+        stages(in: window).map(\.seen.maxX).max() ?? 0
+    }
 
     private func makeBrowser() -> Browser {
         _ = NSApplication.shared
