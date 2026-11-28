@@ -550,7 +550,7 @@ final class ICloudSyncTests: XCTestCase {
         XCTAssertTrue(engine.saved.contains("pins.\(first.uuidString)"))
         XCTAssertTrue(engine.saved.contains("bookmarks"))
         XCTAssertFalse(engine.saved.contains("settings"))
-        XCTAssertTrue(engine.saved.contains("spaces"), "nothing in iCloud yet: this Mac's go up")
+        XCTAssertFalse(engine.saved.contains("spaces"), "the first space alone, untouched, is no list to send")
         XCTAssertTrue(engine.saved.contains(sync.ledger.deviceKey))
     }
 
@@ -1056,6 +1056,48 @@ final class ICloudSyncTests: XCTestCase {
         XCTAssertEqual(text(sync.outgoing(ICloudMerge.foldersKey(first))?.data), "[]")
         let sent = try XCTUnwrap(sync.outgoing("spaces").flatMap { ICloudMerge.decode([Space].self, $0.data) })
         XCTAssertEqual(sent, [Space.first()])
+    }
+
+    /// The last pin unpinned and the last bookmark deleted, then Lun quit
+    /// inside the two seconds before they are offered. The quit stamps
+    /// them and keeps them, and the next launch sends them: it doesn't
+    /// read "none" as a store that didn't load, and bring them back.
+    func testARemovalStillWaitingAtQuitIsKeptAndSentAtTheNextLaunch() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString).json")
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        let mac = FakeMac()
+        mac.pinList[first] = [pin("a", "https://a.example/")]
+        mac.marks = [site("News")]
+        do {
+            let engine = FakeEngine()
+            let sync = ICloudSync(local: mac, defaults: defaults, file: file, available: true) { owner, _ in
+                engine.sync = owner
+                return engine
+            }
+            sync.turnOn()
+            await sync.join()
+            mac.pinList[first] = []
+            mac.marks = []
+            // As the list that changed says so (Bookmarks.save).
+            NotificationCenter.default.post(name: Bookmarks.saved, object: nil)
+            sync.flush()
+        }
+        let kept = try JSONDecoder().decode(ICloudLedger.self, from: Data(contentsOf: file))
+        XCTAssertEqual(text(kept.values[pinsKey(first)]), "[]")
+        XCTAssertEqual(text(kept.values["bookmarks"]), "[]")
+        XCTAssertEqual(kept.unsent?.isSuperset(of: [pinsKey(first), "bookmarks"]), true)
+
+        let engine = FakeEngine()
+        let sync = launched(mac, engine, ledger: file)
+        XCTAssertEqual(mac.pins(first), [], "what was unpinned stays unpinned")
+        XCTAssertEqual(mac.marks, [])
+        XCTAssertTrue(engine.saved.contains(pinsKey(first)), "and goes up now")
+        XCTAssertTrue(engine.saved.contains("bookmarks"))
+        XCTAssertEqual(text(sync.outgoing("bookmarks")?.data), "[]")
+        // Taken by iCloud: not handed over again at the launch after.
+        sync.saved("bookmarks", fields: nil)
+        XCTAssertEqual(sync.ledger.unsent?.contains("bookmarks"), false)
+        sync.turnOff()
     }
 
     // MARK: - on and off

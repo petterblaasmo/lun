@@ -88,6 +88,8 @@ final class Links: NSObject, NSApplicationDelegate {
         // And the bookmarks or downloads list saved a moment ago, still on
         // their way to the disk.
         Disk.drain()
+        // And a change iCloud hasn't been offered yet (see ICloudSync.flush).
+        ICloudSync.shared.flush()
     }
 
     /// The nearest thing to a crash reporter a browser with no server can
