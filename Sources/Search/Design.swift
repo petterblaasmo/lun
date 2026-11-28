@@ -912,6 +912,10 @@ enum Motion {
             animation.duration = 2.6
             animation.autoreverses = true
             animation.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            // A breath this slow looks no different at 30 frames a second.
+            // Asked for no more, a 120 Hz screen need not run at full pace
+            // while it is the only thing moving.
+            animation.preferredFrameRateRange = CAFrameRateRange(minimum: 15, maximum: 30, preferred: 30)
         }
         animation.repeatCount = .infinity
         return animation
