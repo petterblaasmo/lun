@@ -985,7 +985,7 @@ struct SideBar: View {
             } else {
                 SideRow(browser: browser, prefs: prefs, tab: tab, live: tab.id == row.active,
                         pill: pill, close: {}, interactive: false)
-                    .padding(.leading, CGFloat(depth) * PinFolderHeading.indent)
+                    .padding(.leading, Metrics.nestInset(depth))
             }
         case .heading(let group):
             GroupHeading(browser: browser, group: group, compact: icons)
@@ -1289,7 +1289,7 @@ struct SideBar: View {
                     // A split pinned whole as a split, as among the tabs.
                     rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
                             interactive: true, pill: pill, close: { browser.close(tab) })
-                        .padding(.leading, icons ? 0 : CGFloat(depth) * PinFolderHeading.indent)
+                        .padding(.leading, icons ? 0 : Metrics.nestInset(depth))
                     .overlay(alignment: drop?.after == true ? .bottom : .top) {
                         if let drop, drop.anchor == tab.id {
                             PinFolderMark().offset(y: (drop.after ? 1 : -1) * (SideBar.gap / 2 + 1))

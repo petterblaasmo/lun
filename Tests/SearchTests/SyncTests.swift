@@ -441,6 +441,19 @@ final class SyncTests: XCTestCase {
         return (a, b, old ? Rows(mac("O", scope: scope), space: s, old: true) : nil)
     }
 
+    /// A tree of folders eight deep goes and comes back whole, by the
+    /// folder sync and by iCloud, nothing in it moved up a level.
+    func testADeepTreeOfPinFoldersComesBackWhole() throws {
+        let s = UUID()
+        var deep: [PinFolder] = []
+        for level in 1...8 { deep.append(PinFolder(id: UUID(), name: "L\(level)", parent: deep.last?.id)) }
+        let items = SyncItems.pinFolders([s: deep])
+        XCTAssertEqual(PinTree.sanitized(SyncItems.applyPinFolders(items, space: s, local: [])), deep)
+        let record = try JSONEncoder().encode(deep)
+        let theirs = try XCTUnwrap(ICloudMerge.decode([PinFolder].self, record))
+        XCTAssertEqual(PinTree.sanitized(ICloudMerge.adopt(folders: theirs, local: [], joining: false)), deep)
+    }
+
     func testPinFoldersGoAndComeBackTheSame() {
         let s = UUID()
         let feed = URL(string: "https://blog.example/feed")!

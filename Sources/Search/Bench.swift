@@ -6122,7 +6122,7 @@ final class Bench {
                 guard let folder = named("name") else { answer(["error": "no folder “\(request["name"] as? String ?? "")”"]); return }
                 let parent = request["parent"] as? String == "none" ? nil : named("parent")?.id
                 guard request["parent"] as? String == "none" || parent != nil else { answer(["error": "no parent folder"]); return }
-                guard PinTree.canMove(folder.id, into: parent, in: folders) else { answer(["error": "too deep, or inside itself"]); return }
+                guard PinTree.canMove(folder.id, into: parent, in: folders) else { answer(["error": "inside itself, or into a live folder"]); return }
                 browser.movePinFolder(folder.id, into: parent)
             case "delete":
                 guard let folder = named("name") else { answer(["error": "no folder “\(request["name"] as? String ?? "")”"]); return }
