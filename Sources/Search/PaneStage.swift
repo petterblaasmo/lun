@@ -480,10 +480,11 @@ final class PaneStage: NSView {
             let frame = index < frames.count ? frames[index] : .zero
             let visible = index < tabs.count && shown(index) && frame.width > 0
             slot.isHidden = !visible
-            // Grown, by a page not already covered for it by ⌘S's cover.
+            // Grown, by a page not already covered for it by ⌘S's cover,
+            // nor by its stage as it slides with the column.
             if visible, slot.frame.width > 0,
                frame.width > slot.frame.width + 0.5 || frame.height > slot.frame.height + 0.5,
-               !((page(tabs[index]) as? WKWebView).map { FoldCover.coming.contains($0) } ?? false) {
+               !((page(tabs[index]) as? WKWebView).map { FoldCover.coming.contains($0) || FoldCover.sliding.contains($0) } ?? false) {
                 grew = true
             }
             if slot.frame != frame { slot.frame = frame }
@@ -647,8 +648,8 @@ final class PaneStage: NSView {
     /// instead, as Safari does. Nothing runs while nothing resizes.
     ///
     /// Only for a page that grows: one that shrinks has nothing undrawn. And
-    /// not for ⌘S, whose own cover lies over the room a page grows into
-    /// (Browser.cover). Switched off and on, the background had WebKit paint
+    /// not for ⌘S, whose own covers lie over the room a page grows into
+    /// (Browser.cover, PinnedDrawing). Switched off and on, the background had WebKit paint
     /// the whole page twice and the page drawn clear, blended over what is
     /// under it, all through the column's slide, and the window server
     /// stuttered over it (idea 847: 1.0.16).

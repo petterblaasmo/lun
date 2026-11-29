@@ -246,6 +246,23 @@ enum FoldFrames {
             [Double(r.minX), Double(height - r.maxY), Double(r.width), Double(r.height)].map { ($0 * 10).rounded() / 10 }
         }
         var out: [String: Any] = ["window": flip(top.bounds)]
+        // Where the card cuts what is under it: the page's own stage,
+        // which stays there while the page in it is kept from its place
+        // (PinnedDrawing).
+        if let web = browser.active?.built, var cut = web.superview?.layer {
+            var seen = cut.convert(cut.bounds, to: top)
+            while let up = cut.superlayer, up !== top {
+                if up.masksToBounds || up.mask != nil {
+                    let clip = up.convert(up.mask?.frame ?? up.bounds, to: top)
+                    if clip.width < 10_000 { seen = seen.intersection(clip) }
+                }
+                cut = up
+            }
+            if let own = web.superview?.layer, own.masksToBounds || own.mask != nil {
+                seen = seen.intersection(own.convert(own.mask?.frame ?? own.bounds, to: top))
+            }
+            out["slot"] = flip(seen)
+        }
         if let web = browser.active?.built, var layer = web.layer {
             var seen = layer.convert(layer.bounds, to: top)
             var radius: CGFloat = 0
@@ -263,6 +280,21 @@ enum FoldFrames {
             out["radius"] = Double(radius)
             out["page"] = flip(web.convert(web.bounds, to: nil).offsetBy(dx: 0, dy: 0))
             out["pageSize"] = [Double(web.frame.width), Double(web.frame.height)]
+            // WebKit's own layers as wide as the page and no taller than a
+            // bar: a fixed header, where WebKit last drew it (its width is
+            // the size it was drawn at), and how far the stage keeps the
+            // page from its place meanwhile (PinnedDrawing).
+            if let root = web.layer {
+                var bars: [[Double]] = []
+                func walk(_ layer: CALayer, _ depth: Int) {
+                    let r = layer.convert(layer.bounds, to: top)
+                    if depth > 1, r.width >= 300, r.height >= 20, r.height <= 120 { bars.append(flip(r)) }
+                    if depth < 16 { for sub in layer.sublayers ?? [] { walk(sub, depth + 1) } }
+                }
+                walk(root, 0)
+                out["bars"] = bars
+            }
+            if let stage = web.superview as? StageView { out["pinned"] = Double(stage.pinnedShift) }
         }
         func catches(in view: NSView) -> [NSView] {
             (String(describing: type(of: view)) == "Catch" ? [view] : []) + view.subviews.flatMap(catches)

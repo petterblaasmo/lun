@@ -52,6 +52,11 @@ final class Bench {
     /// How many covers the last ⌘S laid over what a page had yet to draw
     /// (see Browser.cover).
     static var foldCovers = 0
+    /// Covers over what a page has yet to draw: ⌘S's own on the page
+    /// (Browser.cover), and its stage's beside it (PinnedDrawing).
+    static func covers(_ web: WKWebView) -> Int {
+        (web.subviews + (web.superview?.subviews ?? [])).filter { $0 is FoldCover }.count
+    }
     /// "icloudpair": Sync with iCloud over a stand-in, test runs only.
     static var pair: (sync: ICloudSync, engine: ICloudFolderEngine)?
 
@@ -1856,7 +1861,10 @@ final class Bench {
                                "page": Double(web.frame.width), "rows": built - rows, "folded": browser.folded,
                                "away": browser.foldingAway, "peeking": browser.peeking, "column": columnX(), "held": browser.fadeHeld,
                                // Covers over what the page has yet to draw (Browser.cover).
-                               "covered": web.subviews.filter { $0 is FoldCover }.count])
+                               "covered": Self.covers(web),
+                               // Its own ground turned off (PaneStage.backPages).
+                               "clear": web.responds(to: NSSelectorFromString("_drawsBackground"))
+                                   && (web.value(forKey: "drawsBackground") as? Bool) == false])
                 rows = built
                 woke = 0
                 if lights == nil, let slide = Fold.titlebar?.layer?.animation(forKey: "fold") {
@@ -1879,7 +1887,7 @@ final class Bench {
                 for observer in [wake, sleep].compactMap({ $0 }) { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
                 answer(["folded": browser.folded, "pageBefore": before, "passes": passes, "lights": lights ?? NSNull(),
                         "slides": browser.prefs.slidesColumn, "covers": Bench.foldCovers,
-                        "coveredAfter": web.subviews.filter { $0 is FoldCover }.count])
+                        "coveredAfter": Self.covers(web)])
             }
 
         case "bodies":
