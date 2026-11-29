@@ -5,6 +5,8 @@
 - Lun runs on Intel Macs: every release has a second download, `Lun-Intel.dmg`, which keeps itself up to date with the Intel build.
 - Sync with iCloud, a new switch in Settings › General: open tabs, pins, spaces, bookmarks and a few settings, kept in your own iCloud between your Macs. It is off until you turn it on, and it is new: so far it has been tried on one Mac.
 - With Sync with iCloud on, a Mac that starts empty never clears the bookmarks, pin folders or spaces of the others, and two Macs turned on at the same moment keep the pins, bookmarks and spaces of both.
+- The downloads button is always there, at the foot of the sidebar or in the top bar, and opens the list even with nothing downloaded yet.
+- After an update, a small card lists the switches the new version added, each with its switch and a line of what it does, and the ones from earlier versions that are still off.
 
 ## 0.1.3
 
