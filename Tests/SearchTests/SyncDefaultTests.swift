@@ -271,7 +271,7 @@ final class SyncDefaultTests: XCTestCase {
         defer { prefs.handoff = handoff }
         prefs.handoff = false
         XCTAssertFalse(ICloudSync.shared.on)
-        for version in ["1.0.17", "1.0.18"] {
+        for version in ["0.1.3", "0.1.4"] {
             let rows = WhatsNew.rows(for: WhatsNew.Release(version: version), prefs: prefs)
             let first = (rows.leading + rows.own).map(\.title)
             XCTAssertEqual(Array(first.prefix(2)), ["Sync with iCloud", "Handoff to your iPhone"], version)
@@ -279,7 +279,7 @@ final class SyncDefaultTests: XCTestCase {
             XCTAssertFalse(rows.earlier.map(\.title).contains("Handoff to your iPhone"), version)
         }
         prefs.handoff = true
-        let rows = WhatsNew.rows(for: WhatsNew.Release(version: "1.0.18"), prefs: prefs)
+        let rows = WhatsNew.rows(for: WhatsNew.Release(version: "0.1.4"), prefs: prefs)
         XCTAssertEqual(rows.leading.map(\.title), ["Sync with iCloud"])
     }
 

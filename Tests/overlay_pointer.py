@@ -174,8 +174,8 @@ def main():
              lambda: sv.cmd({"do": "ui", "hidden": False}), field_up)
         over("Welcome", lambda: sv.cmd({"do": "ui", "welcome": True}),
              lambda: sv.cmd({"do": "ui", "welcome": False}), field_up)
-        # No What's New here: its card is for upstream's versions only
-        # (WhatsNew.current), so none comes up in Lun.
+        over("What's New", lambda: sv.cmd({"do": "news", "on": True}),
+             lambda: sv.cmd({"do": "news", "on": False}), field_up)
         # The Find bar is a pill along the page's top: a finer grid there.
         top = [(x, y) for x in range(40, 1600, 40) for y in range(50, 160, 10)]
         top = [p for p in top if hit(*p) == "PageView"]
