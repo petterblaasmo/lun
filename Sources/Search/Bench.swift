@@ -3132,6 +3132,29 @@ final class Bench {
             out["spaces"] = (try? JSONSerialization.jsonObject(with: SpacesExport.json(SpacesExport.gather()))) ?? [:]
             answer(out)
 
+        case "settings-file":
+            // File › Export Settings… and Import Settings… without their
+            // panels or the question: "export" writes the file to a path;
+            // "import" reads one and says what it would change, and takes
+            // it as Import would when "take" is true. Only on a SEARCH_PROBE run.
+            guard Store.testing else { answer(["error": "settings-file only works on a --test run"]); return }
+            var out: [String: Any] = [:]
+            if let path = request["export"] as? String { out["said"] = browser.exportSettings(to: URL(fileURLWithPath: path)) }
+            if let path = request["import"] as? String {
+                guard let reading = browser.readSettings(URL(fileURLWithPath: path)) else {
+                    answer(["error": "not a Lun settings file"]); return
+                }
+                out["changes"] = reading.changes.map(\.key)
+                out["shortcuts"] = reading.shortcutCount
+                out["ignored"] = reading.ignored
+                out["details"] = SettingsFile.details(reading)
+                if request["take"] as? Bool == true { out["said"] = browser.takeSettings(reading) }
+            }
+            out["sidebar"] = browser.prefs.sidebar
+            out["look"] = browser.prefs.look.rawValue
+            out["engine"] = browser.prefs.engine.rawValue
+            answer(out)
+
         case "import-spaces-file":
             // Bring Things Over › File… given a Search spaces file.
             guard Store.testing else { answer(["error": "import-spaces-file only works on a --test run"]); return }
