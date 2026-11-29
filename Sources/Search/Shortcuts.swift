@@ -221,6 +221,8 @@ struct Command: Identifiable {
         Command("file.closeWindow", "Close Window", .file, KeyCombo("w", shift: true)) { $0.closeWindow() },
         Command("file.import", "Bring Things Over…", .file, nil) { $0.bringingIn = "" },
         Command("file.exportSpaces", "Export Spaces…", .file, nil) { $0.exportSpaces() },
+        Command("file.exportSettings", "Export Settings…", .file, nil) { $0.exportSettings() },
+        Command("file.importSettings", "Import Settings…", .file, nil) { $0.importSettings() },
         Command("file.share", "Share…", .file, nil) { $0.share() },
         Command("file.savePage", "Save Page As…", .file, nil) { $0.savePage() },
         Command("file.exportPDF", "Export as PDF…", .file, nil) { $0.exportPDF() },
@@ -388,11 +390,15 @@ final class ShortcutStore: ObservableObject {
     private var manifest: [String: Override] = [:]
 
     init() {
-        // Read with the same rules the Settings box keeps: a key that isn't
-        // ours to give stays the Mac's, whatever the file says.
         let saved = Store.settings.data(forKey: "shortcuts")
             .flatMap { try? JSONDecoder().decode([String: Override].self, from: $0) } ?? [:]
-        changed = saved.filter { id, override in
+        changed = ShortcutStore.kept(saved)
+    }
+
+    /// Read with the same rules the Settings box keeps: a key that isn't
+    /// ours to give stays the Mac's, whatever the file says.
+    private static func kept(_ saved: [String: Override]) -> [String: Override] {
+        saved.filter { id, override in
             override.key.map { !KeyCombo.isReserved($0) && !(id.hasPrefix("ext:") && KeyCombo.isBrowserOnly($0)) } ?? true
         }
     }
@@ -541,6 +547,31 @@ final class ShortcutStore: ObservableObject {
         let combo = key(for: id)
         command.activationKey = combo?.key
         command.modifierFlags = combo?.flags ?? []
+    }
+
+    /// What you've changed, as a settings file carries it (SettingsFile):
+    /// each command's key, or an empty entry for one you took the key from.
+    var fileValue: Any { SettingsFile.Plist.encode(changed) ?? [String: Any]() }
+
+    /// A settings file's shortcuts in place of yours: how many would
+    /// change, and the change. Its entries are read as launch reads the
+    /// settings' own (`kept`); one that isn't an entry, or names a command
+    /// Lun doesn't have, is passed over. Nil when it isn't shortcuts at all.
+    func offer(_ value: Any) -> (count: Int, apply: @MainActor () -> Void)? {
+        guard let entries = value as? [String: Any] else { return nil }
+        var taken: [String: Override] = [:]
+        for (id, entry) in entries where Command.named(id) != nil || id.hasPrefix("ext:") {
+            if let override: Override = SettingsFile.Plist.decode(entry) { taken[id] = override }
+        }
+        let wanted = ShortcutStore.kept(taken)
+        let count = Set(wanted.keys).union(changed.keys).filter { wanted[$0] != changed[$0] }.count
+        return (count, { [weak self] in self?.take(wanted) })
+    }
+
+    private func take(_ wanted: [String: Override]) {
+        changed = wanted
+        save()
+        applyExtensions()
     }
 
     private func save() {
