@@ -311,3 +311,71 @@ final class FavoritesSharingTests: XCTestCase {
         }
     }
 }
+
+/// Favorites' tiles in the column (SideBar.pinCells): about half as tall
+/// again as a square, three to a row at the column's narrowest and four
+/// from its usual width on, wider rather than taller past that; the squares
+/// as they always were with it off.
+@MainActor
+final class FavoritesTileTests: XCTestCase {
+    private func room(_ column: CGFloat) -> CGFloat { column - 2 * Metrics.sideInset }
+    private func perRow(_ cells: [CGRect]) -> [Int] {
+        Dictionary(grouping: cells, by: \.minY).sorted { $0.key < $1.key }.map(\.value.count)
+    }
+
+    func testTheUsualColumnTakesFourTilesToARow() {
+        let cells = SideBar.pinCells(8, room: room(Metrics.side), tiles: true)
+        XCTAssertEqual(perRow(cells), [4, 4])
+        for cell in cells {
+            XCTAssertEqual(cell.height, Metrics.favoriteTile)
+            XCTAssertGreaterThanOrEqual(cell.width, Metrics.favoriteLeast)
+        }
+        XCTAssertGreaterThanOrEqual(Metrics.favoriteTile, 48)
+        XCTAssertLessThanOrEqual(Metrics.favoriteTile, 56)
+    }
+
+    func testTheNarrowestColumnTakesThree() {
+        let cells = SideBar.pinCells(7, room: room(Metrics.sideMin), tiles: true)
+        XCTAssertEqual(perRow(cells), [3, 2, 2])
+        let width = cells[0].width
+        XCTAssertGreaterThanOrEqual(width, Metrics.favoriteLeast)
+        XCTAssertEqual(cells[0].height, min(Metrics.favoriteTile, width), "never taller than wide")
+        XCTAssertGreaterThan(cells[0].height, 44, "…and still a tile, not a square")
+    }
+
+    func testTheWidestColumnHasWiderTilesNotMore() {
+        let cells = SideBar.pinCells(8, room: room(Metrics.sideMax), tiles: true)
+        XCTAssertEqual(perRow(cells), [4, 4])
+        XCTAssertEqual(cells[0].height, Metrics.favoriteTile)
+        XCTAssertGreaterThan(cells[0].width, 1.5 * Metrics.favoriteTile)
+    }
+
+    func testAFewTilesKeepThreePlacesAndEveryRowFillsTheColumn() {
+        let room = room(Metrics.side)
+        let two = SideBar.pinCells(2, room: room, tiles: true)
+        XCTAssertEqual(two.count, 2)
+        XCTAssertEqual(two[0].width * 3 + 6 * 2, room, accuracy: 0.5, "a lone row keeps three places")
+        for n in 1...12 {
+            let cells = SideBar.pinCells(n, room: room, tiles: true)
+            XCTAssertEqual(cells.count, n)
+            // Up to three are the one row of three places.
+            for row in Dictionary(grouping: cells, by: \.minY).values where n > 3 {
+                XCTAssertEqual(row.map(\.maxX).max() ?? 0, room, accuracy: 0.5, "\(n): a row runs edge to edge")
+            }
+        }
+    }
+
+    func testWithItOffTheSquaresAreAsTheyWere() {
+        let cells = SideBar.pinCells(8, room: room(Metrics.side), tiles: false)
+        XCTAssertEqual(perRow(cells), [4, 4])
+        XCTAssertTrue(cells.allSatisfy { $0.height == 32 }, "the classic square")
+        let tiles = SideBar.pinCells(8, room: room(Metrics.side), tiles: true)
+        XCTAssertGreaterThan(tiles[0].height, cells[0].height * 1.5)
+    }
+
+    func testTheColumnOfIconsKeepsItsOneWidthOfTile() {
+        let cells = SideBar.pinCells(3, room: Metrics.iconTile, tiles: false)
+        XCTAssertEqual(perRow(cells), [1, 1, 1])
+        XCTAssertTrue(cells.allSatisfy { $0.width == Metrics.iconTile && $0.height == Metrics.iconTile })
+    }
+}
