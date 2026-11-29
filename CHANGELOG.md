@@ -9,6 +9,12 @@
 - After an update, a small card lists the switches the new version added, each with its switch and a line of what it does, and the ones from earlier versions that are still off.
 - A copy of Lun that Apple's Passwords helper won't run for no longer offers to connect it under a sign-in box; Settings says what it needs.
 - A list under a sign-in box that only offered Apple Passwords no longer covers a password manager extension's own menu.
+- ⌘S: a site's header and menu move with the sidebar on every frame, instead of standing off to one side and snapping into place as the page settles.
+- With the column hidden and brought out by the pointer, back, forward and reload line up with the window's buttons again; the buttons move with the column.
+- Spaces and pins come over from Dia again: its copy was read as the wrong kind of database, and the error blamed the Keychain.
+- After a video has been in full screen, a new tab no longer shows a frozen frame of it until its page draws.
+- An extension's new tab page that puts the cursor in a box of its own no longer gets Lun's address field over it.
+- An extension's redirect rule with a choice in its pattern (Clickbait Remover for YouTube) works, where it was dropped without a word.
 
 ## 0.1.3
 
