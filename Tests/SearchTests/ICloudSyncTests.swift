@@ -318,6 +318,8 @@ final class ICloudSyncTests: XCTestCase {
         space.strength = .vivid
         space.dial = SpaceStrength(0.9)
         space.ownColour = "#336699"
+        space.grain = SpaceGrain(0.6)
+        space.appearance = .dark
         XCTAssertEqual(try keys(space), ICloudMerge.known[.spaces])
         XCTAssertEqual(try keys(SharedSettings(engine: "e", custom: "c", suggest: "s", look: "l")),
                        ICloudMerge.known[.settings])
