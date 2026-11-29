@@ -33,8 +33,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import blocker_bench as b  # noqa: E402
 
 b.W = "dnr-redirect-groups"
-b.SUPPORT = f"{b.HOME}/Library/Application Support/Search ({b.W})"
-b.SUITE = f"com.officecommun.search.test.{b.W}"
+b.SUPPORT = f"{b.HOME}/Library/Application Support/Lun ({b.W})"
+b.SUITE = f"com.lunbrowser.lun.test.{b.W}"
 b.SOCK = f"{b.SUPPORT}/bench.sock"
 
 
@@ -47,7 +47,7 @@ def fnv(name):
 H = fnv(b.W)
 # WebKit's own store for this world's extensions, rules included: emptied
 # first, so no rule from an earlier run is there.
-CONTROLLER = Path(os.path.expanduser(f"~/Library/WebKit/com.officecommun.search/WebExtensions/5E4C{H >> 16:04X}-{H & 0xFFFF:04X}-4000-8000-000000000002"))
+CONTROLLER = Path(os.path.expanduser(f"~/Library/WebKit/com.lunbrowser.lun/WebExtensions/5E4C{H >> 16:04X}-{H & 0xFFFF:04X}-4000-8000-000000000002"))
 
 
 class Server(BaseHTTPRequestHandler):
