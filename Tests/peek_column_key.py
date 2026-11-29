@@ -7,9 +7,9 @@ everything removed afterwards. Peek at Sidebar is given ⌃⌥⌘P in the saved
 shortcuts and pressed through the app's own key queue. With the column
 beside the page it does nothing. Folded, it brings the column out over the
 page, nothing docked, and it stays out until: the same key again, Esc, a
-click on the page (a click on the column keeps it), or a tab picked. The
-strip across the top does the same. ⌘S on a key-held peek docks it, and
-the hold is over.
+click on the page (a click on the column keeps it), or a tab picked; the
+View menu's line says which. The strip across the top does the same. ⌘S on
+a key-held peek docks it, and the hold is over.
 """
 import json
 import subprocess
@@ -39,6 +39,7 @@ def press(code, chars, mods):
 def peek_key(): return press(35, "p", ["ctrl", "opt", "cmd"])
 def escape(): return press(53, "\x1b", [])
 def fold(on): sv.cmd({"do": "ui", "folded": on}); time.sleep(0.6)
+def view_menu(): return sv.cmd({"do": "menus"})["menus"].get("View", [])
 def click(x, y): sv.sp("mouse", points=[[x, y], [x, y]]); time.sleep(0.6); return state()
 
 
@@ -54,14 +55,18 @@ try:
     a = sv.page("a")
     b = sv.page("b")
     sv.sp("select", id=a); time.sleep(0.6)
+    # The column down the side; a test world starts with the strip.
+    sv.cmd({"do": "ui", "sidebar": True, "folded": False}); time.sleep(0.6)
 
     s = peek_key()
     t.ok("column beside the page: the key does nothing", s == {"folded": False, "peeking": False, "held": False}, s)
 
     fold(True)
     t.ok("folded: away", state() == AWAY, state())
+    t.ok("View menu: Peek at Sidebar", "Peek at Sidebar" in view_menu(), view_menu())
     s = peek_key()
     t.ok("the key brings it out over the page, nothing docked", s == OUT, s)
+    t.ok("View menu, held out: Put Sidebar Away", "Put Sidebar Away" in view_menu(), view_menu())
     time.sleep(1.5)
     t.ok("and it stays out", state() == OUT, state())
     s = peek_key()
@@ -72,7 +77,7 @@ try:
     t.ok("Esc puts it away", s == AWAY, s)
 
     peek_key()
-    s = click(100, 300)
+    s = click(100, 600)
     t.ok("a click on the column keeps it out", s == OUT, s)
     s = click(700, 300)
     t.ok("a click on the page puts it away", s == AWAY, s)
@@ -89,6 +94,7 @@ try:
     # The strip across the top, the same.
     sv.cmd({"do": "ui", "sidebar": False}); time.sleep(0.6)
     fold(True)
+    t.ok("strip: View menu says Peek at Tab Bar", "Peek at Tab Bar" in view_menu(), view_menu())
     s = peek_key()
     t.ok("strip: the key brings it down over the page", s == OUT, s)
     s = click(400, 20)
