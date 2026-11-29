@@ -19,7 +19,7 @@ final class SpaceFieldDrawnTests: XCTestCase {
         host.layoutSubtreeIfNeeded()
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
         host.cacheDisplay(in: host.bounds, to: rep)
-        if let folder = ProcessInfo.processInfo.environment["LUN_PICTURES"],
+        if !name.isEmpty, !name.hasPrefix("-"), let folder = ProcessInfo.processInfo.environment["LUN_PICTURES"],
            let png = rep.representation(using: .png, properties: [:]) {
             try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
         }
@@ -29,7 +29,7 @@ final class SpaceFieldDrawnTests: XCTestCase {
     private func picture(_ view: some View, dark: Bool, name: String) throws -> NSBitmapImageRep {
         let host = NSHostingView(rootView: view)
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        return try picture(host, name: "\(name)-\(dark ? "dark" : "light")")
+        return try picture(host, name: name.isEmpty ? "" : "\(name)-\(dark ? "dark" : "light")")
     }
 
     private func grey(_ rep: NSBitmapImageRep, _ x: CGFloat, _ y: CGFloat) -> CGFloat {
