@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Sync with iCloud between two Macs, played by two hidden probes: pin folders
-(idea 903) made, renamed, nested, deleted, a pin moved in and out, and pins
-that arrive before their folder.
+(idea 903) made, renamed, nested, deleted, a pin moved in and out, pins
+that arrive before their folder, and two Macs that both have pins turned on
+at the same moment.
 
 Build first (`./build.sh`), then `python3 Tests/icloud_two_macs.py`. Two test
 worlds stand for two Macs, as in sync_two_macs.py (which plays the folder
@@ -13,6 +14,7 @@ removed afterwards with the shared folder.
 """
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -32,6 +34,7 @@ def harness(name):
 A, B = harness("icloud-a"), harness("icloud-b")
 t = A.T()
 shared = tempfile.mkdtemp(prefix="search-icloud-")
+again = tempfile.mkdtemp(prefix="search-icloud-")
 FIRST = "00000000-0000-0000-0000-000000000001"
 
 
@@ -118,6 +121,25 @@ try:
     pair(A, "fetch")
     t.ok("renamed on B, renamed on A", "Later on B" in folders(A), folders(A))
     t.ok("A's pin still in it", saved(A).get("b") == "Later on B", saved(A))
+
+    # Two Macs that both have pins, turned on at the same moment: sync off
+    # on both, a pin made on each, then both join an empty iCloud before
+    # either's records are there. A's get there first; B's stamps are the
+    # later ones, and latest wins would put B's pins over A's.
+    for sv in (A, B): pair(sv, "stop")
+    x, y = A.page("x"), B.page("y")
+    pf(A, action="pin", id=x); pf(B, action="pin", id=y)
+    pair(A, "start", folder=again, hold=True)
+    st = pair(B, "start", folder=again, hold=True)
+    t.ok("both join before anything is in iCloud", st["joined"] and os.listdir(again) == [], os.listdir(again))
+    pair(A, "sync")
+    st = pair(B, "sync")
+    t.ok("B, refused for A's pins, sends the two together", f"pins.{FIRST}" in st["sent"], st["sent"])
+    pair(A, "fetch")
+    t.ok("A keeps its pins and has B's", sorted(saved(A)) == ["a", "b", "x", "y"], saved(A))
+    t.ok("B keeps its pins and has A's", sorted(saved(B)) == ["a", "b", "x", "y"], saved(B))
+    t.ok("the folders both had are there once", sorted(folders(A)) == sorted(folders(B)) == ["Later on B", "Office"], (folders(A), folders(B)))
+    t.ok("…with its pin in it on both", saved(A).get("b") == "Later on B" and saved(B).get("b") == "Later on B", (saved(A), saved(B)))
 finally:
     t.done()
     for sv in (A, B):
@@ -127,4 +149,5 @@ finally:
         except Exception as e: print("finish:", e)
         subprocess.run(["defaults", "delete", sv.SUITE], capture_output=True)
     shutil.rmtree(shared, ignore_errors=True)
+    shutil.rmtree(again, ignore_errors=True)
 sys.exit(1 if t.failed else 0)

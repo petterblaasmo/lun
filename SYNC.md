@@ -97,13 +97,27 @@ SharedSettings{ engine: String?, custom: String?, suggest: String?, look: String
 - **Latest wins, per record.** A change sets `at` to now. A record that
   arrives with an older `at` than the local one is ignored and the local
   one is sent again. A `serverRecordChanged` conflict keeps whichever has
-  the newer `at`.
+  the newer `at`. Not while the device is still joining for that record
+  (below).
 - **Joining merges.** The first time a device turns sync on, it fetches
   everything first, and joins only once that fetch has succeeded: after a
   failed fetch it writes nothing and tries again later. Pins (per space) and bookmarks already on the device
   are added to what's in iCloud (matched by `id`, then by address) and the
   union goes up. Settings: iCloud's win. Nothing is written over before
   that first fetch.
+- **A join is over, record by record, when iCloud has taken the device's
+  first write of it.** That first write (the union a device sends on
+  joining, or a record it writes having read none, because iCloud had
+  none yet) may cross another device's: two devices turned on at the same
+  moment each read iCloud before the other's records are there. Until
+  the server accepts it, a version of that record from another device,
+  fetched or handed back with a `serverRecordChanged` conflict, is merged
+  with the device's own as joining merges, whatever the two stamps say,
+  and the union, stamped now, goes up over the version just read. When
+  the union is that version, nothing goes up and the join is over for the
+  record. From then on latest wins. Taking the later stamp here would
+  lose everything the other device had, which nobody removed. A device
+  keeps which records it is still joining for between launches.
 - **Nothing is never where a device starts.** "Nothing" is an empty
   `pins.<space>`, `pinfolders.<space>` or `bookmarks`; a `spaces` that is
   the first space alone, as a new install makes it (`name` "Personal",
