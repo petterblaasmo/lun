@@ -386,6 +386,10 @@ enum AppleCommand: Int {
     case handshake = 2
     case loginNames = 4
     case password = 5
+    /// A sign-in to keep: Apple's extension sends every save under this
+    /// one number, new account or changed password, and tells them apart
+    /// by the question's name (AppleSave.query).
+    case save = 6
     case tabEvent = 8
     case passwordsDisabled = 9
     case reloginNeeded = 10
@@ -470,13 +474,16 @@ enum AppleMessages {
         return ["cmd": AppleCommand.handshake.rawValue, "msg": json(["QID": "m2", "PAKE": pake])]
     }
 
-    /// A sealed question about one site.
-    static func ask(_ command: AppleCommand, query: String, body: [String: Any], host: String, tab: Int,
+    /// A sealed question about one site. `host` nil leaves the outer `url`
+    /// out, as Apple's extension does for a save.
+    static func ask(_ command: AppleCommand, query: String, body: [String: Any], host: String?, tab: Int,
                     client: SRPClient, key: SymmetricKey, iv: [UInt8]? = nil) throws -> [String: Any] {
         let sealed = try SecretChannel.seal(Data(json(body).utf8), key: key, iv: iv)
         let smsg = json(["TID": client.tid, "SDATA": client.serialize(sealed, prefix: false)])
-        return ["cmd": command.rawValue, "url": host, "tabId": tab, "frameId": 0,
-                "payload": json(["QID": query, "SMSG": smsg])]
+        var message: [String: Any] = ["cmd": command.rawValue, "tabId": tab, "frameId": 0,
+                                      "payload": json(["QID": query, "SMSG": smsg])]
+        if let host { message["url"] = host }
+        return message
     }
 
     static func loginNames(host: String, tab: Int, client: SRPClient, key: SymmetricKey) throws -> [String: Any] {
@@ -506,6 +513,28 @@ enum AppleMessages {
 
     private static func codeQuestion(action: Int, host: String) -> [String: Any] {
         ["ACT": action, "TYPE": "oneTimeCodes", "frameURLs": ["https://\(host)/"]]
+    }
+
+    /// A sign-in for the Passwords app to keep, in the shape Apple's
+    /// extension (3.4.0) sends it: action 4, which leaves the helper to ask
+    /// the person itself, the account as it stands in URL, USR and PWD, and
+    /// the account as it should be in NURL, NUSR and NPWD. A new account has
+    /// nothing as it stands. The outer message has no `url`, as Apple's has
+    /// none.
+    static func save(_ save: AppleSave, tab: Int, client: SRPClient, key: SymmetricKey,
+                     iv: [UInt8]? = nil) throws -> [String: Any] {
+        try ask(.save, query: save.query, body: saveQuestion(save), host: nil, tab: tab, client: client, key: key, iv: iv)
+    }
+
+    static func saveQuestion(_ save: AppleSave) -> [String: Any] {
+        // A change names the account it changes; its old password isn't
+        // known to Lun (it was filled and not kept), so it goes empty.
+        let was: (site: String, user: String) = switch save.kind {
+        case .new: ("", "")
+        case .change(let site): (site, save.user)
+        }
+        return ["ACT": 4, "URL": was.site, "USR": was.user, "PWD": "",
+                "NURL": save.site, "NUSR": save.user, "NPWD": save.password]
     }
 
     // Reading.
@@ -614,6 +643,16 @@ enum AppleMessages {
         case 3: return nil
         case let status: throw ApplePasswordsError.status(status ?? -1)
         }
+    }
+
+    /// Whether the Passwords app kept the sign-in sent: 0 is yes, as it is
+    /// for every other answer; anything else is a no, the number kept for
+    /// the log. Apple's own extension ignores this answer, so what a refusal
+    /// or a Not Now looks like is not known yet: anything but 0 counts as not
+    /// saved, which only ever means Lun's keychain is offered again.
+    static func readSave(_ answer: [String: Any]) throws {
+        let status = int(answer["STATUS"])
+        guard status == 0 else { throw ApplePasswordsError.status(status ?? -1) }
     }
 
     /// Accounts with a verification code in the Passwords app. A code that

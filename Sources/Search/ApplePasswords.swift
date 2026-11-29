@@ -421,6 +421,32 @@ final class ApplePasswords: ObservableObject {
         }
     }
 
+    /// Hands the Passwords app a sign-in to keep (ApplePasswordsSave.swift).
+    /// The helper asks the person itself before it keeps anything, and its
+    /// question waits for them, so no short timeout. Only from a Save of
+    /// yours on Lun's card.
+    func save(_ save: AppleSave, tab: UUID) async -> AppleSave.Outcome {
+        guard state == .paired else { return .notSaved(AppleSave.words(for: ApplePasswordsError.gone)) }
+        do {
+            try await exclusive {
+                guard let client, let key else { throw ApplePasswordsError.gone }
+                let reply = try await request(
+                    AppleMessages.save(save, tab: number(of: tab), client: client, key: key), timeout: 120)
+                // What the helper answers a save is not known yet (Apple's
+                // extension ignores it): its keys and status go to the log,
+                // never what is in them.
+                let answer = try AppleMessages.readSealed(reply, client, key: key)
+                Self.log.notice("A save was answered: keys \(reply.keys.sorted(), privacy: .public), answer keys \(answer.keys.sorted(), privacy: .public), status \(String(describing: answer["STATUS"]), privacy: .public)")
+                try AppleMessages.readSave(answer)
+            }
+            return .saved
+        } catch {
+            Self.log.notice("A save didn't take: \(String(describing: error), privacy: .public)")
+            dropIfSessionLost(error)
+            return .notSaved(AppleSave.words(for: error))
+        }
+    }
+
     // MARK: - the line
 
     /// One question at a time: the helper's answers carry no number to tell
@@ -653,5 +679,12 @@ struct AppleFill {
     func matches(host: String, user: String, password: String) -> Bool {
         guard user == self.user, ApplePasswords.belongs([host], to: self.host) else { return false }
         return HMAC<SHA256>.isValidAuthenticationCode(mark, authenticating: Data(password.utf8), using: key)
+    }
+
+    /// The same account, whatever its password: a sign-in sent with a new
+    /// one is a change to the Passwords app's account. A form for a new
+    /// password often has no name in it, and the name filled is the one.
+    func isAccount(host: String, user: String) -> Bool {
+        (user.isEmpty || user == self.user) && ApplePasswords.belongs([host], to: self.host)
     }
 }

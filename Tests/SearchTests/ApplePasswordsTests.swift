@@ -495,6 +495,39 @@ final class ApplePasswordsTests: XCTestCase {
         XCTAssertEqual(after, [])
     }
 
+    // MARK: - saving (#242)
+
+    func testASaveGoesToThePairedHelperAndSaysWhatItSaid() async throws {
+        let fake = FakeHelper(code: "246810")
+        let apple = ApplePasswords(makeLink: { fake })
+        let save = AppleSave(kind: .new, site: "accounts.example.test", user: "ada@example.test", password: "made-up-new-one")
+        // Unpaired: nothing sent, and nothing started.
+        let early = await apple.save(save, tab: UUID())
+        XCTAssertEqual(early, .notSaved("Apple Passwords was disconnected"))
+        XCTAssertEqual(fake.handshakes, 0)
+
+        await apple.connect()
+        await apple.enter("246810")
+        let saved = await apple.save(save, tab: UUID())
+        XCTAssertEqual(saved, .saved)
+        XCTAssertEqual(fake.commands, [6])
+        XCTAssertEqual(fake.asked.last?["ACT"] as? Int, 4)
+        XCTAssertEqual(fake.asked.last?["NURL"] as? String, "accounts.example.test")
+        XCTAssertEqual(fake.asked.last?["NUSR"] as? String, "ada@example.test")
+        XCTAssertEqual(fake.asked.last?["NPWD"] as? String, "made-up-new-one")
+
+        // Declined, or anything but a yes: said, and the pairing kept.
+        fake.saveStatus = 3
+        let declined = await apple.save(save, tab: UUID())
+        XCTAssertEqual(declined, .notSaved("Apple Passwords didn’t save this"))
+        XCTAssertEqual(apple.state, .paired)
+        // The session gone: said, and the pairing dropped with it.
+        fake.saveStatus = 9
+        let lost = await apple.save(save, tab: UUID())
+        XCTAssertEqual(lost, .notSaved("Apple Passwords was disconnected"))
+        XCTAssertEqual(apple.state, .idle)
+    }
+
     // MARK: - keeping the helper running (#1122)
 
     private func paired(_ fake: FakeHelper, keepAliveEvery: TimeInterval = 3600, made: (() -> Void)? = nil) async -> ApplePasswords {
@@ -927,6 +960,8 @@ private final class FakeHelper: AppleLink {
     private(set) var tabEvents: [[String: Any]] = []
     /// Answers every question with this status instead, if set.
     var status: Int?
+    /// What a save is answered, as a helper whose person pressed Save.
+    var saveStatus = 0
     /// Hears questions about a site and never answers them, as a helper
     /// slow to come back after the Mac wakes.
     var mute = false
@@ -1007,7 +1042,7 @@ private final class FakeHelper: AppleLink {
                 answer(["cmd": 2, "payload": ["QID": "m2", "PAKE": b64(["TID": tid, "MSG": 3, "ErrCode": 0,
                                                                     "HAMK": Data(hamk).hexString])]])
             }
-        case let command? where [4, 5, 16, 17].contains(command):
+        case let command? where [4, 5, 6, 16, 17].contains(command):
             guard let key else { return }
             commands.append(command)
             if mute { return }
@@ -1024,6 +1059,8 @@ private final class FakeHelper: AppleLink {
                 reply = ["STATUS": 0, "Entries": [account]]
             } else if command == 17, question["ACT"] as? Int == 2, question["TYPE"] as? String == "oneTimeCodes" {
                 reply = ["STATUS": 0, "Entries": [account.merging(["code": "135790"]) { $1 }]]
+            } else if command == 6 {
+                reply = ["STATUS": saveStatus]
             } else if command == 4 {
                 reply = ["STATUS": 0, "Entries": [["USR": "ada@example.test", "sites": ["example.test"]]]]
             } else if question["USR"] as? String == "ada@example.test" {
