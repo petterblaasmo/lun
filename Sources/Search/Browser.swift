@@ -1075,6 +1075,18 @@ final class Browser: NSObject, ObservableObject {
         let login: Login
         /// The same account is already kept, with a different password.
         let changed: Bool
+        /// The sign-in as the Passwords app would take it, when Lun is paired
+        /// with it (ApplePasswordsSave.swift). Nil: Lun's keychain is the
+        /// only place offered.
+        var apple: AppleSave? = nil
+        /// Where Save puts it: the Passwords app, first whenever it is
+        /// offered, or Lun's keychain.
+        var toApple = false
+        /// The tab it was sent from, which the helper is told.
+        var tab: Tab.ID? = nil
+        /// Why the Passwords app didn't keep it, said on the card that then
+        /// offers Lun's keychain instead.
+        var trouble: String? = nil
     }
 
     /// The accounts kept for the site whose sign-in box has the caret, and
@@ -1170,6 +1182,10 @@ final class Browser: NSObject, ObservableObject {
     func keepOffer() {
         guard let offer = offering else { return }
         offering = nil
+        if offer.toApple, let save = offer.apple {
+            keepInApple(offer, save)
+            return
+        }
         let login = offer.login
         guard Vault.save(host: login.host, user: login.user, password: login.password, used: Date(), clear: login.clear) else {
             announce("The keychain refused it")
@@ -1180,6 +1196,39 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func dropOffer() { offering = nil }
+
+    /// The card's choice between the Passwords app and Lun's keychain.
+    func offerTo(apple: Bool) {
+        guard var offer = offering, offer.apple != nil, offer.toApple != apple else { return }
+        offer.toApple = apple
+        offering = offer
+    }
+
+    /// Off to the Passwords app, whose helper asks the person itself. The
+    /// card goes meanwhile, so there is one question on screen at a time. A
+    /// save the helper doesn't confirm brings the card back for Lun's
+    /// keychain, saying why, unless another sign-in's card came up since.
+    private func keepInApple(_ offer: Offer, _ save: AppleSave) {
+        let tab = offer.tab ?? UUID()
+        Task { [weak self] in
+            guard let keeper = self?.applePasswords else { return }
+            let outcome = await keeper.save(save, tab: tab)
+            guard let self else { return }
+            switch outcome {
+            case .saved:
+                announce(offer.changed ? "Password updated in Apple Passwords" : "Password saved to Apple Passwords")
+            case .notSaved(let why):
+                guard offering == nil else {
+                    announce(why)
+                    return
+                }
+                // An Apple account's change falls back to a new account in
+                // Lun's keychain, unless Lun keeps that account too.
+                let kept = Vault.kept(for: offer.login.host).contains { $0.user == offer.login.user }
+                offering = Offer(login: offer.login, changed: kept, trouble: why)
+            }
+        }
+    }
 
     /// Never for this site. Some sites you sign into on purpose with nothing
     /// you want remembered.
@@ -8320,7 +8369,7 @@ final class Browser: NSObject, ObservableObject {
             self?.hang(from: tab, spot, passwords: passwords, name: name, wide: wide, code: code, fill: fill)
         }
 
-        tab.onCredentials = { [weak self] tab, host, user, password, clear in
+        tab.onCredentials = { [weak self] tab, host, user, password, clear, appleSite in
             // an extension's own page isn't a site: Bitwarden's unlock pin was offered as its password.
             // Nor a sign-in a coding agent sent: it is not yours to keep.
             guard let self, prefs.savesPasswords, !password.isEmpty, !tab.shy, !tab.agent,
@@ -8331,7 +8380,19 @@ final class Browser: NSObject, ObservableObject {
             if #available(macOS 15.4, *), Extensions.shared.passwordSavingTakenBy != nil { return }
             // Just filled from the Passwords app: it is kept there already.
             if tab.appleFill?.matches(host: host, user: user, password: password) == true { return }
+            let paired = applePasswords.entitled && prefs.applePasswords && applePasswords.state == .paired
             let known = Vault.kept(for: host)
+            let apple = AppleSave.offered(site: appleSite, host: host, user: user, password: password, paired: paired,
+                                          fill: tab.appleFill, keptByLun: known.contains { $0.user == user })
+            // A new password for the Passwords app's account goes back to
+            // it, whatever Lun's keychain keeps.
+            if let apple, case .change = apple.kind {
+                let offer = Offer(login: Login(host: host, user: apple.user, password: password, used: nil, clear: clear),
+                                  changed: true, apple: apple, toApple: true, tab: tab.id)
+                guard offering != offer else { return }
+                offering = offer
+                return
+            }
             // Nothing to ask about one that is already known. Only that
             // account's secret is read, not every one kept for the site.
             if var same = known.first(where: { $0.user == user }).flatMap(Vault.login), same.password == password {
@@ -8342,7 +8403,8 @@ final class Browser: NSObject, ObservableObject {
             }
             let offer = Offer(
                 login: Login(host: host, user: user, password: password, used: nil, clear: clear),
-                changed: known.contains { $0.user == user }
+                changed: known.contains { $0.user == user },
+                apple: apple, toApple: apple != nil, tab: tab.id
             )
             guard offering != offer else { return }
             offering = offer

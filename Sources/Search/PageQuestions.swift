@@ -104,12 +104,27 @@ struct PasswordOffer: View {
                     Text(offer.changed ? "Update your password?" : "Save your password?")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Palette.ink)
-                    Text("For \(offer.login.host), in your Mac’s keychain")
+                    Text("For \(offer.login.host), \(offer.toApple ? "in Apple Passwords" : "in your Mac’s keychain")")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
+                    // The Passwords app didn't keep it: said here, on the
+                    // card that offers the keychain instead.
+                    if let trouble = offer.trouble {
+                        Text(trouble)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(2)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
+            }
+            // Paired with Apple Passwords: where it goes, the Passwords app
+            // first (ApplePasswordsSave.swift).
+            if offer.apple != nil {
+                Segmented(options: [(true, "Apple Passwords"), (false, "Keychain")],
+                          selection: Binding(get: { offer.toApple }, set: { browser.offerTo(apple: $0) }), wide: true)
             }
             VStack(spacing: 0) {
                 if !offer.login.user.isEmpty {

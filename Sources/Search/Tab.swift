@@ -761,9 +761,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         case contact(String, box: Int)
     }
     /// The site the sign-in was sent from — not the one it landed on —
-    /// then the name and the password, and whether that page came over
-    /// plain http.
-    var onCredentials: ((Tab, String, String, String, Bool) -> Void)?
+    /// then the name and the password, whether that page came over plain
+    /// http, and the site as Apple Passwords would keep it (nil where it may
+    /// not be offered it, AppleSave.site).
+    var onCredentials: ((Tab, String, String, String, Bool, String?) -> Void)?
     var onPickEnd: ((Tab) -> Void)?
     var onPickTrouble: ((Tab, String) -> Void)?
     /// Right-click landed on an image. WebKit's own menu offers to copy or
@@ -1585,7 +1586,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// Whether the sign-in worked is only known afterwards: a page that
     /// comes back without a password box took it, one that still has the
     /// box refused it, and only the first is worth remembering.
-    private var sent: (host: String, user: String, password: String, clear: Bool, at: Date)?
+    private var sent: (host: String, user: String, password: String, clear: Bool, apple: String?, at: Date)?
 
     func sentSignIn(user: String, password: String) {
         // The host now, while the page is still the sign-in page: a moment
@@ -1596,7 +1597,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // A password page with no name on it: the name is the one the step
         // before was sent with.
         let user = user.isEmpty ? givenName() ?? "" : user
-        sent = (bare, user, password, pageAddress?.scheme?.lowercased() == "http", Date())
+        sent = (bare, user, password, pageAddress?.scheme?.lowercased() == "http",
+                AppleSave.site(of: pageAddress, privateTab: shy), Date())
     }
 
     /// A form of this page's on its way out, as the browser is asked
@@ -1641,7 +1643,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                 if (still as? Bool) == true { return }
                 self.sent = nil
                 self.named = nil
-                self.onCredentials?(self, sent.host, sent.user, sent.password, sent.clear)
+                self.onCredentials?(self, sent.host, sent.user, sent.password, sent.clear, sent.apple)
             }
         }
     }

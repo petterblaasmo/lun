@@ -926,6 +926,88 @@ final class ApplePairingTests: XCTestCase {
         XCTAssertEqual(fake.commands, [16], "plain http isn't even asked about")
     }
 
+    /// A sign-up on a paired page: the card offers the Passwords app first,
+    /// Save sends it there, and a refusal brings the card back for Lun's
+    /// keychain, saying why. Nothing is saved to the keychain here.
+    func testTheCardOffersThePasswordsAppFirstAndFallsBackToTheKeychain() async throws {
+        let fake = FakeHelper(code: "246810")
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll(); browser.prefs.applePasswords = false }
+        browser.applePasswords = ApplePasswords(makeLink: { fake }, entitled: true)
+        browser.prefs.applePasswords = true
+        let (tab, _) = try page(in: browser, "https://www.example.test/sign-up")
+        let host = "save-\(UUID().uuidString.prefix(8).lowercased()).example.test"
+
+        // Unpaired: Lun's keychain alone, as before.
+        tab.onCredentials?(tab, host, "ada@example.test", "made-up-new-one", false, host)
+        XCTAssertNil(browser.offering?.apple)
+        XCTAssertEqual(browser.offering?.toApple, false)
+        browser.dropOffer()
+
+        await browser.applePasswords.connect()
+        await browser.applePasswords.enter("246810")
+        // Plain http or a private tab has no site for it: the keychain alone.
+        tab.onCredentials?(tab, host, "ada@example.test", "made-up-new-one", false, nil)
+        XCTAssertNil(browser.offering?.apple)
+        browser.dropOffer()
+
+        tab.onCredentials?(tab, host, "ada@example.test", "made-up-new-one", false, host)
+        let offer = try XCTUnwrap(browser.offering)
+        XCTAssertEqual(offer.apple?.kind, .new)
+        XCTAssertTrue(offer.toApple, "paired: the Passwords app first")
+        XCTAssertFalse(offer.changed)
+        browser.offerTo(apple: false)
+        XCTAssertEqual(browser.offering?.toApple, false)
+        browser.offerTo(apple: true)
+
+        fake.saveStatus = 3
+        browser.keepOffer()
+        XCTAssertNil(browser.offering, "one question on screen at a time: the helper asks its own")
+        try await settle { browser.offering != nil }
+        XCTAssertEqual(fake.commands, [6])
+        XCTAssertEqual(browser.offering?.trouble, "Apple Passwords didn’t save this")
+        XCTAssertNil(browser.offering?.apple, "the keychain, offered instead")
+        XCTAssertEqual(browser.offering?.login.user, "ada@example.test")
+        browser.dropOffer()
+
+        // Said yes: no card again.
+        fake.saveStatus = 0
+        tab.onCredentials?(tab, host, "ada@example.test", "made-up-new-one", false, host)
+        browser.keepOffer()
+        try await settle { fake.commands == [6, 6] }
+        try await Task.sleep(nanoseconds: 50_000_000)
+        XCTAssertNil(browser.offering)
+    }
+
+    /// Filled from the Passwords app, then a new password sent: a change,
+    /// back to the Passwords app.
+    func testANewPasswordForAnAppleAccountIsAChange() async throws {
+        let fake = FakeHelper(code: "246810")
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll(); browser.prefs.applePasswords = false }
+        browser.applePasswords = ApplePasswords(makeLink: { fake }, entitled: true)
+        browser.prefs.applePasswords = true
+        await browser.applePasswords.connect()
+        await browser.applePasswords.enter("246810")
+        let (tab, _) = try page(in: browser, "https://www.example.test/password")
+        tab.appleFill = AppleFill(host: "www.example.test", user: "ada@example.test", password: "made-up-old-one")
+
+        // The same password back: kept there already, nothing offered.
+        tab.onCredentials?(tab, "example.test", "ada@example.test", "made-up-old-one", false, "www.example.test")
+        XCTAssertNil(browser.offering)
+
+        tab.onCredentials?(tab, "example.test", "", "made-up-new-one", false, "www.example.test")
+        let offer = try XCTUnwrap(browser.offering)
+        XCTAssertEqual(offer.apple?.kind, .change(site: "www.example.test"))
+        XCTAssertTrue(offer.changed)
+        XCTAssertTrue(offer.toApple)
+        XCTAssertEqual(offer.login.user, "ada@example.test")
+        browser.keepOffer()
+        try await settle { fake.commands == [6] }
+        XCTAssertEqual(fake.asked.last?["USR"] as? String, "ada@example.test")
+        XCTAssertEqual(fake.asked.last?["NPWD"] as? String, "made-up-new-one")
+    }
+
     private func page(in browser: Browser, _ address: String) throws -> (Tab, CGRect) {
         let url = try XCTUnwrap(URL(string: address))
         browser.newTab()
