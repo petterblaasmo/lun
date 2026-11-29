@@ -262,16 +262,26 @@ struct SpaceColourField: View {
         .allowsHitTesting(false)
     }
 
+    /// A point: its colour on a knob, ringed while it is the chosen one,
+    /// lifted while it is carried; the arrows move it and Delete takes it
+    /// away, and VoiceOver turns its hue. In three steps, each short, so
+    /// the type-checker has a small chain at a time.
     private func handle(_ at: Int, hex: String, of colours: [String]) -> some View {
         let lab = OKLab(hex: hex)?.held ?? OKLab(L: ColourField.lightness, a: 0, b: 0)
-        let spot = Self.spot(of: ColourField.place(of: lab))
+        let spot: CGPoint = Self.spot(of: ColourField.place(of: lab))
+        let face: AnyView = AnyView(handleFace(at, lab))
+        let keyed: AnyView = AnyView(handleKeys(face, at, of: colours))
+        return handleSpoken(keyed, at, lab, of: colours).position(spot)
+    }
+
+    private func handleFace(_ at: Int, _ lab: OKLab) -> some View {
         let (r, g, b) = lab.srgb
-        let chosen = at == selected
-        let held = dragging == at
-        let keyed = focused == at
-        let ring: Color = keyed ? Palette.ink : chosen ? Palette.soft : .clear
+        let held: Bool = dragging == at
+        let keyed: Bool = focused == at
+        let ring: Color = keyed ? Palette.ink : at == selected ? Palette.soft : .clear
+        let fill = Color(.sRGB, red: r, green: g, blue: b)
         return Circle()
-            .fill(Color(.sRGB, red: r, green: g, blue: b))
+            .fill(fill)
             .frame(width: Self.handle, height: Self.handle)
             .padding(3)
             .elevated(.lift, in: Circle(), fill: Palette.knob)
@@ -280,29 +290,41 @@ struct SpaceColourField: View {
             .carriedShadow(held)
             .scaleEffect(held ? 1.12 : 1)
             .animation(Motion.quick, value: held)
+    }
+
+    private func handleKeys(_ face: AnyView, _ at: Int, of colours: [String]) -> some View {
+        let arrows: Set<KeyEquivalent> = [.leftArrow, .rightArrow, .upArrow, .downArrow]
+        let deletes: Set<KeyEquivalent> = [.delete, .deleteForward]
+        return face
             .focusable()
             .focused($focused, equals: at)
             .focusEffectDisabled()
             .onChange(of: focused) { _, now in if now == at { selected = at } }
-            .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow]) { press in
+            .onKeyPress(keys: arrows) { press in
                 nudge(at, in: colours, by: Self.arrow(press.key))
                 return .handled
             }
-            .onKeyPress(keys: [.delete, .deleteForward]) { _ in
+            .onKeyPress(keys: deletes) { _ in
                 remove(at, from: colours)
                 return .handled
             }
+    }
+
+    private func handleSpoken(_ keyed: AnyView, _ at: Int, _ lab: OKLab, of colours: [String]) -> some View {
+        let name: String = "Colour \(at + 1) of \(colours.count)"
+        let traits: AccessibilityTraits = at == selected ? .isSelected : []
+        return keyed
             .accessibilityElement()
-            .accessibilityLabel("Colour \(at + 1) of \(colours.count)")
+            .accessibilityLabel(name)
             .accessibilityValue(ColourField.describe(lab))
-            .accessibilityAddTraits(chosen ? .isSelected : [])
+            .accessibilityAddTraits(traits)
             .accessibilityAdjustableAction { direction in
-                retint(at, in: colours, ColourField.turned(lab, by: direction == .increment ? 10 : -10))
+                let step: Double = direction == .increment ? 10 : -10
+                retint(at, in: colours, ColourField.turned(lab, by: step))
             }
             .accessibilityAction(named: "More colour") { retint(at, in: colours, ColourField.turned(lab, further: 0.1)) }
             .accessibilityAction(named: "Less colour") { retint(at, in: colours, ColourField.turned(lab, further: -0.1)) }
             .accessibilityAction(named: "Remove") { remove(at, from: colours) }
-            .position(spot)
     }
 
     /// The knob on the rim, where the gradient runs to, an arrow on it.
