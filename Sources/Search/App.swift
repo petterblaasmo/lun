@@ -433,6 +433,11 @@ struct SearchApp: App {
                     .disabled(browser.tabs.count < 2)
                 Button("Stop Sound in Tab") { browser.pauseMedia() }
                     .shortcut("tabs.mute")
+                // The tab in front can't sleep while it is looked at: this
+                // goes back to the tab before it first, as ⌃Tab would.
+                Button("Put to Sleep") { browser.sleepFront() }
+                    .shortcut("tabs.sleep")
+                    .disabled(browser.frontSleep == nil)
             }
             CommandMenu("Bookmarks") {
                 Button(browser.pageKept ? "Edit Bookmark\u{2026}" : "Add This Page") { browser.bookmarkCurrent() }
