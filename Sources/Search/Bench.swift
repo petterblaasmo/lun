@@ -3351,7 +3351,9 @@ final class Bench {
             // Sync with iCloud between two hidden probes (Tests/icloud_two_macs.py),
             // over a shared folder rather than CloudKit (ICloudStandIn.swift):
             // this Mac's real pins, folders and rows, a stand-in iCloud.
-            // "start" FOLDER joins, "sync" puts up what changed here, "fetch"
+            // "start" FOLDER joins (HOLD: and sends nothing yet, as a Mac whose
+            // records are still on their way; the next "sync" sends them),
+            // "sync" puts up what changed here, "fetch"
             // takes what the other wrote (ONLY: records whose names start
             // so), "stop". Test runs only.
             guard Store.testing else { answer(["error": "icloudpair only works on a --test run"]); return }
@@ -3390,7 +3392,7 @@ final class Bench {
                 sync.turnOn()
                 Task { @MainActor in
                     await sync.join()
-                    answer(state(["sent": engine.flush()]))
+                    answer(state(["sent": request["hold"] as? Bool == true ? [] : engine.flush()]))
                 }
             case "sync":
                 guard let pair = Bench.pair else { answer(["error": "not started"]); return }

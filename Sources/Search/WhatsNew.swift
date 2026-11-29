@@ -53,7 +53,9 @@ enum WhatsNew {
                since: "1.0.16", get: { _ in ICloudSync.shared.on },
                set: { _, on in on ? ICloudSync.shared.turnOnOrWait() : ICloudSync.shared.turnOff() },
                // Never beside the folder sync: the two would undo each other.
-               shown: { _ in ICloudSync.shared.on || !Sync.shared.on }, lead: true),
+               // Not offered while it starts only from its own switch
+               // (SyncDefault.asksFirst); still there to turn off.
+               shown: { _ in ICloudSync.shared.on || (!Sync.shared.on && !SyncDefault.asksFirst) }, lead: true),
         Toggle(title: "Handoff to your iPhone", detail: "The page in front comes up in your iPhone's and iPad's app switcher.",
                since: "1.0.16", get: { $0.handoff }, set: { $0.handoff = $1 }, lead: true),
     ] + (AI.shipped ? [

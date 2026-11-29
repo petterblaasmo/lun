@@ -73,10 +73,14 @@ enum Pins {
     static func load() {
         guard !loaded else { return }
         loaded = true
-        if let data = try? Data(contentsOf: file), let saved = decode(data) {
-            bySpace = saved.bySpace
-            sharedBy = sharedLists(data)
-            return
+        if let data = try? Data(contentsOf: file) {
+            if let saved = decode(data) {
+                bySpace = saved.bySpace
+                sharedBy = sharedLists(data)
+                return
+            }
+            // It didn't read: set aside before the save below writes over it.
+            Store.quarantine(file)
         }
         for space in Spaces.read() {
             let defs = Session.read(space: space.id).tabs.compactMap { entry -> PinDef? in
