@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Search
 
@@ -208,7 +209,7 @@ final class FavoritesSharingTests: XCTestCase {
     /// The switches' own observers run on the next turn of the run loop.
     private func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
 
-    private func open(_ word: String, in browser: Browser) throws -> Tab {
+    private func open(_ word: String, in browser: Browser) throws -> Search.Tab {
         if browser.active?.isBlank != true { browser.newTab() }
         let tab = try XCTUnwrap(browser.active)
         tab.setAddressOptimistically(page(word))
@@ -390,7 +391,7 @@ final class FavoritesNameTests: XCTestCase {
     }
 
     func testTheNameGivenIsSaidOverThePagesTitle() {
-        let tab = Tab()
+        let tab = Search.Tab()
         defer { tab.close() }
         tab.restore(url: URL(string: "about:blank#favourite-name")!, title: "Inbox (3) - Mail", name: nil)
         XCTAssertEqual(PinPreviewCard.heading(tab), "Inbox (3) - Mail", "no name: the page's title")
@@ -399,5 +400,155 @@ final class FavoritesNameTests: XCTestCase {
         XCTAssertEqual(tab.label, "Work mail", "the tooltip, with the glance off")
         tab.name = "  "
         XCTAssertEqual(PinPreviewCard.heading(tab), "Inbox (3) - Mail", "a blank name is none")
+    }
+}
+
+/// The top of the column drawn with Favorites off and on, in a borderless
+/// window far off every screen: the tiles stand taller than the squares,
+/// in light and in dark. LUN_PICTURES keeps the pictures.
+@MainActor
+final class FavoritesDrawnTests: XCTestCase {
+    private var browsers: [Browser] = []
+    private var windows: [NSWindow] = []
+    private var restore: (() -> Void)?
+
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    override func tearDown() async throws {
+        for window in windows { window.contentView = nil; window.close() }
+        for browser in browsers {
+            for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }
+            browser.closeAll()
+        }
+        restore?()
+        windows.removeAll()
+        browsers.removeAll()
+        try await Task.sleep(for: .milliseconds(200))
+        try await super.tearDown()
+    }
+
+    /// A site's icon as a favicon would be: a symbol on a colour.
+    private func icon(_ symbol: String, _ hue: CGFloat) -> NSImage {
+        NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+            NSColor(hue: hue, saturation: 0.62, brightness: 0.86, alpha: 1).setFill()
+            NSBezierPath(roundedRect: rect, xRadius: 7, yRadius: 7).fill()
+            let mark = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
+                .withSymbolConfiguration(.init(pointSize: 17, weight: .semibold))
+            if let mark {
+                let tinted = NSImage(size: mark.size, flipped: false) { inner in
+                    mark.draw(in: inner)
+                    NSColor.white.set()
+                    inner.fill(using: .sourceAtop)
+                    return true
+                }
+                tinted.draw(in: NSRect(x: (32 - mark.size.width) / 2, y: (32 - mark.size.height) / 2,
+                                       width: mark.size.width, height: mark.size.height))
+            }
+            return true
+        }
+    }
+
+    private func picture(_ host: NSView, name: String) async throws -> NSBitmapImageRep {
+        try await Task.sleep(for: .milliseconds(600))
+        host.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        host.cacheDisplay(in: host.bounds, to: rep)
+        if let folder = ProcessInfo.processInfo.environment["LUN_PICTURES"],
+           let png = rep.representation(using: .png, properties: [:]) {
+            try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name).png"))
+        }
+        return rep
+    }
+
+    /// How far down the column something other than its ground is drawn,
+    /// in points from the top, scanning the left half.
+    private func inkedRows(_ rep: NSBitmapImageRep) -> Set<Int> {
+        let scale = CGFloat(rep.pixelsWide) / rep.size.width
+        guard let ground = rep.colorAt(x: 2, y: rep.pixelsHigh - 2)?.usingColorSpace(.deviceRGB) else { return [] }
+        var rows = Set<Int>()
+        for y in 0..<rep.pixelsHigh {
+            for x in stride(from: 0, to: rep.pixelsWide / 2, by: 2) {
+                guard let p = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { continue }
+                if abs(p.redComponent - ground.redComponent) + abs(p.blueComponent - ground.blueComponent) > 0.02 {
+                    rows.insert(Int(CGFloat(y) / scale)); break
+                }
+            }
+        }
+        return rows
+    }
+
+    func testTheTilesStandTallerThanTheSquares() async throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let prefs = Shared.prefs
+        let was = (prefs.sidebar, prefs.sideIcons, prefs.favorites, prefs.listsPins, prefs.usesSpaces,
+                   prefs.usesTabGroups, prefs.pinPreviews, prefs.sideWidth)
+        restore = {
+            (prefs.sidebar, prefs.sideIcons, prefs.favorites, prefs.listsPins, prefs.usesSpaces,
+             prefs.usesTabGroups, prefs.pinPreviews, prefs.sideWidth) = was
+        }
+        prefs.sidebar = true
+        prefs.sideIcons = false
+        prefs.listsPins = true
+        prefs.usesSpaces = false
+        prefs.usesTabGroups = false
+        prefs.favorites = false
+        prefs.sideWidth = Metrics.side
+        let browser = Browser(record: WindowRecord())
+        browser.leaveFiles()
+        browsers.append(browser)
+
+        let sites: [(String, String, CGFloat)] = [
+            ("mail", "envelope.fill", 0.58), ("calendar", "calendar", 0.0), ("music", "music.note", 0.93),
+            ("maps", "map.fill", 0.36), ("chat", "bubble.left.fill", 0.75), ("notes", "note.text", 0.12),
+            ("photos", "photo.fill", 0.48),
+        ]
+        func open(_ word: String, title: String) -> Search.Tab {
+            if browser.tabs.last?.isBlank == false { browser.newTab() }
+            let tab = browser.tabs.last!
+            tab.restore(url: URL(string: "https://\(word).example/")!, title: title)
+            return tab
+        }
+        for (word, symbol, hue) in sites {
+            let tab = open(word, title: word.capitalized)
+            tab.icon = icon(symbol, hue)
+            browser.pin(tab)
+        }
+        for (word, title, symbol, hue) in [("docs", "Project plan", "doc.text.fill", 0.6), ("tasks", "This week", "checklist", 0.08)] {
+            let tab = open(word, title: title)
+            tab.icon = icon(symbol, hue)
+            browser.pin(tab, listed: true)
+        }
+        for (word, title, symbol, hue) in [("news", "Morning briefing", "newspaper.fill", 0.02),
+                                           ("recipes", "Fish soup, the west coast way", "fork.knife", 0.3)] {
+            open(word, title: title).icon = icon(symbol, hue)
+        }
+        if let first = browser.squarePins.first { browser.select(first) }
+
+        var heights: [Bool: Int] = [:]
+        for dark in [false, true] {
+            for on in [false, true] {
+                prefs.favorites = on
+                let host = NSHostingView(rootView: SideBar(browser: browser, prefs: prefs)
+                    .frame(width: Metrics.side, height: 460))
+                let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: Metrics.side, height: 460),
+                                      styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                window.contentView = host
+                window.orderFrontRegardless()
+                XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
+                windows.append(window)
+                let rep = try await picture(host, name: "favorites-\(on ? "on" : "off")-\(dark ? "dark" : "light")")
+                heights[on] = inkedRows(rep).count
+            }
+        }
+        // Seven squares are two rows either way; as tiles each row is 52
+        // points rather than 32, so the column's top is inked 40 more.
+        let off = try XCTUnwrap(heights[false]), on = try XCTUnwrap(heights[true])
+        XCTAssertGreaterThan(on - off, 30, "off \(off), on \(on)")
     }
 }
