@@ -7,7 +7,8 @@ import SwiftUI
 // Window › Address bar above the page). The column gives up its address,
 // its three buttons and the extensions while the row has them, so each is
 // in one place only: an extension's popup hangs from the one button there
-// is (ExtensionSlot).
+// is (ExtensionSlot). Downloads too: at the column's foot its button went
+// with the column, and the list had nothing in the window to hang from.
 //
 // With the page as a card, the row is the card's first row, as it is under
 // the tabs across the top: the card starts above it and the page's own edge
@@ -37,6 +38,7 @@ struct Toolbar: View {
             AddressRow(browser: browser)
                 // Its suggestions hang over the page below.
                 .zIndex(1)
+            FetchDoor(browser: browser, fetches: browser.fetches)
             ExtensionSlot(browser: browser, edge: .bottom, puzzle: !prefs.hidesExtensionsDoor)
         }
         .padding(.horizontal, 8)

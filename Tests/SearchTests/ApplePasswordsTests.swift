@@ -789,7 +789,7 @@ final class ApplePairingTests: XCTestCase {
         let fake = FakeHelper(code: "246810")
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll(); browser.prefs.applePasswords = false }
-        browser.applePasswords = ApplePasswords(makeLink: { fake })
+        browser.applePasswords = ApplePasswords(makeLink: { fake }, entitled: true)
         let (tab, spot) = try page(in: browser, "https://sso.example.test/otp")
 
         // Off: nothing asked, nothing up.
@@ -840,7 +840,7 @@ final class ApplePairingTests: XCTestCase {
         let fake = FakeHelper(code: "246810")
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll(); browser.prefs.applePasswords = false }
-        browser.applePasswords = ApplePasswords(makeLink: { fake })
+        browser.applePasswords = ApplePasswords(makeLink: { fake }, entitled: true)
         browser.prefs.applePasswords = true
         let (sub, spot) = try page(in: browser, "https://sso.example.test/otp")
 
@@ -874,7 +874,7 @@ final class ApplePairingTests: XCTestCase {
         let fake = FakeHelper(code: "246810")
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll(); browser.prefs.applePasswords = false }
-        browser.applePasswords = ApplePasswords(makeLink: { fake })
+        browser.applePasswords = ApplePasswords(makeLink: { fake }, entitled: true)
         browser.prefs.applePasswords = true
         await browser.applePasswords.connect()
         await browser.applePasswords.enter("246810")

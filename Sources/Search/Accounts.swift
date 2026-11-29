@@ -293,6 +293,20 @@ extension Browser.Suggesting {
             + (appleConnect ? [.connect] : []) + (appleOffer != nil ? [.offer] : []) + contacts.map(Choice.contact)
     }
 
+    /// Whether a list comes up under a box at all. `own`: it would hold
+    /// something of the person's for this box, an account kept for the
+    /// site, a passkey the page waits for, their card in Contacts.
+    /// `invites`: it would hold a row that only asks (Connect Apple
+    /// Passwords…, Use your Apple passwords?). `manager`: a password manager
+    /// extension runs on the page. Its menu hangs from the same box, drawn
+    /// in the page, and the list is drawn over the page: a list with nothing
+    /// in it but an invitation would cover the menu the person does use, so
+    /// it stays down, and the invitation is in Settings. A list with rows of
+    /// the person's own comes up as ever.
+    static func raised(own: Bool, invites: Bool, manager: Bool) -> Bool {
+        own || (invites && !manager)
+    }
+
     /// Where "Other accounts on …" goes, before the first of the rest of the
     /// site's accounts: only when this host has some of its own above them.
     var othersFrom: Int? {

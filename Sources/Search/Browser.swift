@@ -454,8 +454,9 @@ final class Browser: NSObject, ObservableObject {
     /// Back, forward and the address down from the top edge while the
     /// column is folded away (EdgeBar.swift).
     let edgeBar = EdgeBarState()
-    /// ⌘S on its way to folding the column: the page already has the room,
-    /// the column has not moved yet (see Browser.toggleFold).
+    /// ⌘S on its way to folding the column under Reduce Motion: the page
+    /// already has the room, the column has not moved yet (see
+    /// Browser.toggleFold).
     @Published var foldingAway = false
     /// ⌘S folding the column away on glass: the column keeps the glass it
     /// sat on until it has gone (see Browser.columnGlass, idea 1317).
@@ -1256,8 +1257,8 @@ final class Browser: NSObject, ObservableObject {
         // The Mac's Passwords app, when turned on: an https page of an
         // ordinary tab only, asked about by its own host. Paired, its names
         // join the list when the helper answers; not yet, a row offers to
-        // connect.
-        let appleHost = prefs.applePasswords && prefs.fillsPasswords && passwords
+        // connect. Not in a copy of Lun the helper never runs for.
+        let appleHost = applePasswords.entitled && prefs.applePasswords && prefs.fillsPasswords && passwords
             ? ApplePasswords.offers(on: tab.pageAddress, privateTab: tab.shy) : nil
         let apple = applePasswords
         let connect = appleHost != nil && apple.state == .idle && applePairing?.tab != tab.id
@@ -1269,7 +1270,7 @@ final class Browser: NSObject, ObservableObject {
                 for: .init(page: tab.pageAddress, privateTab: tab.shy, frameHost: tab.fieldFrameHost,
                            passwords: passwords, kept: known.count),
                 .init(appleOn: prefs.applePasswords, fills: prefs.fillsPasswords,
-                      helper: ApplePasswordsOffer.benchHelper ?? ApplePasswordsOffer.helperHere,
+                      helper: apple.entitled && (ApplePasswordsOffer.benchHelper ?? ApplePasswordsOffer.helperHere),
                       testRun: Store.testing, benchAsks: ApplePasswordsOffer.benchAsks))
         }()
         appleAsk += 1
@@ -1284,7 +1285,10 @@ final class Browser: NSObject, ObservableObject {
             guard case .contact(let kind, _) = fill, prefs.fillsContacts, MeCard.allowed else { return [] }
             return MeCard.shared.offers(for: kind)
         }()
-        guard !known.isEmpty || !passkeys.isEmpty || connect || offer != nil || !contacts.isEmpty else {
+        // Nothing of your own for this box, only a row that asks: not over
+        // a password manager extension's own menu (Suggesting.raised).
+        guard Suggesting.raised(own: !known.isEmpty || !passkeys.isEmpty || !contacts.isEmpty,
+                                invites: connect || offer != nil, manager: passwordManagerOn(tab)) else {
             suggesting = nil
             return
         }
@@ -1311,7 +1315,7 @@ final class Browser: NSObject, ObservableObject {
     /// row of its own for a box that may be something else.
     private func hangCodes(from tab: Tab, _ spot: CGRect, host: String, wide: Bool) {
         appleAsk += 1
-        guard prefs.applePasswords, prefs.fillsPasswords,
+        guard applePasswords.entitled, prefs.applePasswords, prefs.fillsPasswords,
               let appleHost = ApplePasswords.offers(on: tab.pageAddress, privateTab: tab.shy)
         else {
             suggesting = nil
@@ -1323,7 +1327,11 @@ final class Browser: NSObject, ObservableObject {
         if apple.state == .paired, tab.built?.window?.isKeyWindow == true || Store.testing {
             lookUpCodes(appleHost, in: tab, host: host, wide: wide)
         }
-        guard wide, apple.state == .idle, applePairing?.tab != tab.id else {
+        // The row to connect is all this list would hold: not over a
+        // password manager extension's own menu.
+        guard wide, apple.state == .idle, applePairing?.tab != tab.id,
+              Suggesting.raised(own: false, invites: true, manager: passwordManagerOn(tab))
+        else {
             suggesting = nil
             return
         }
@@ -1542,6 +1550,12 @@ final class Browser: NSObject, ObservableObject {
     /// The Passwords app's connection. One for the whole app; a test gives
     /// its own, with a made-up helper.
     var applePasswords = ApplePasswords.shared
+    /// Whether a password manager extension runs on the page of a tab. A
+    /// test gives its own answer.
+    var passwordManagerOn: (Tab) -> Bool = { tab in
+        guard #available(macOS 15.4, *) else { return false }
+        return Extensions.shared.passwordManager(on: tab.pageAddress, privateTab: tab.shy) != nil
+    }
     private var pairingWatch: AnyCancellable?
 
     func beginApplePairing(on tab: Tab.ID, at spot: CGRect) {
@@ -5361,6 +5375,7 @@ final class Browser: NSObject, ObservableObject {
             typed = ""
             editing = true
             focusRequest += 1
+            ownBoxWatch = tab.id
             rememberSession()
             Extensions.shared.offerNewTabPage(into: tab)
             return
@@ -5402,6 +5417,57 @@ final class Browser: NSObject, ObservableObject {
         if #available(macOS 15.4, *) { Extensions.shared.offerNewTabPage(into: tab) }
     }
 
+    /// The extension's new tab page ⌘T just opened under the field, until
+    /// it has loaded: if it puts the caret in a box of its own as it does,
+    /// the field goes away and the keys are the page's (#1714).
+    private var ownBoxWatch: Tab.ID?
+
+    /// An extension's new tab page with a search box of its own, focused as
+    /// it loads (`autofocus`, or `focus()` from its script): the field over
+    /// it is put away, so what you type goes into the page's box, as before
+    /// 1.0.22. A page that focuses nothing keeps the field (#1627). Only
+    /// while the field is still up, empty, over that same tab: a key already
+    /// typed into the field, or another tab, and nothing changes. Asked as
+    /// it finishes loading and twice more within a second, for a page whose
+    /// script focuses its box a moment later.
+    private func watchOwnBox(_ tab: Tab, tries: Int = 3) {
+        guard ownBoxWatch == tab.id, activeID == tab.id, editing, typed.isEmpty,
+              let web = tab.built
+        else { ownBoxWatch = nil; return }
+        web.evaluateInSearch(Browser.ownBox) { [weak self, weak tab] value in
+            MainActor.assumeIsolated {
+                guard let self, let tab else { return }
+                guard self.ownBoxWatch == tab.id, self.activeID == tab.id, self.editing, self.typed.isEmpty
+                else { return }
+                if value as? Bool == true {
+                    self.ownBoxWatch = nil
+                    self.editing = false
+                } else if tries > 1 {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self, weak tab] in
+                        guard let self, let tab else { return }
+                        self.watchOwnBox(tab, tries: tries - 1)
+                    }
+                } else {
+                    self.ownBoxWatch = nil
+                }
+            }
+        }
+    }
+
+    /// Whether the page's focus is in a box you type into: a text field,
+    /// a text area or an editable element, looked for through shadow roots.
+    static let ownBox = """
+    (function () {
+      var el = document.activeElement;
+      for (var i = 0; el && el.shadowRoot && el.shadowRoot.activeElement && i < 32; i++) el = el.shadowRoot.activeElement;
+      if (!el || el === document.body || el === document.documentElement) return false;
+      if (el.disabled || el.readOnly) return false;
+      if (el.isContentEditable || el.tagName === 'TEXTAREA') return true;
+      if (el.tagName !== 'INPUT') return false;
+      return ['', 'text', 'search', 'url', 'email', 'tel', 'number'].indexOf((el.getAttribute('type') || '').toLowerCase()) >= 0;
+    })()
+    """
+
     /// New Tab in Group, from a group's heading, as Chrome's: a new tab at
     /// the group's end, in front. With the floating field on, over a page,
     /// the field comes up instead and the tab Return makes goes there (see
@@ -5432,6 +5498,7 @@ final class Browser: NSObject, ObservableObject {
             tabs = placed
             // The field over the extension's page takes the keys (#1627).
             editing = true
+            ownBoxWatch = tab.id
         } else {
             tab = Tab(configuration: Web.configuration(space: spaceID))
             prepare(tab)
@@ -10583,6 +10650,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // done, and it is shown.
         (webView as? PageView)?.showFirstFrame()
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
+        if ownBoxWatch == tab.id { watchOwnBox(tab) }
         let typed = typedTo.removeValue(forKey: tab.id)
         tab.uncover()
         // And again once it has all come in, for a page that drew its look

@@ -33,8 +33,8 @@ final class Updater: ObservableObject {
     /// "latest" address always names it (release.sh puts it there, signed).
     /// The ZIP and the disk image it points at are that release's own files,
     /// on the same host, as `link` asks.
-    /// Apple silicon only: there is one build for now, and an Intel Mac
-    /// must not be handed it, so a build for Intel has no feed.
+    /// One feed for each kind of Mac, side by side in the release (see
+    /// `feedName`): a build only ever reads its own.
     /// SEARCH_FEED points a test run at a feed of its own, and is the only
     /// way plain http is accepted. Only a test run: the browser people use
     /// ignores it. A test run with none set has no feed: it asks nobody.
@@ -43,12 +43,34 @@ final class Updater: ObservableObject {
             return url
         }
         guard !Store.testing else { return nil }
-        #if arch(arm64)
-        return URL(string: "https://github.com/\(repository)/releases/latest/download/appcast.json")
+        return address(for: chip)
+    }()
+
+    /// The chip this build is for, as build.sh names it (SEARCH_ARCH) and
+    /// writes it in the feed. Not the Mac's: an Intel build translated on
+    /// Apple silicon is still the Intel build, and updates as one.
+    nonisolated static let chip: String = {
+        #if arch(x86_64)
+        return "x86_64"
         #else
-        return nil
+        return "arm64"
         #endif
     }()
+
+    /// The same, as a bundle's executable says it.
+    nonisolated static let architecture = chip == "x86_64" ? NSBundleExecutableArchitectureX86_64 : NSBundleExecutableArchitectureARM64
+
+    /// The feed's name among a release's files. A release on GitHub has no
+    /// folders, so the Intel build's files have names of their own beside
+    /// the Apple silicon ones (build.sh), which keep the names every build
+    /// up to 0.1.3 reads.
+    nonisolated static func feedName(for chip: String) -> String {
+        chip == "x86_64" ? "appcast-intel.json" : "appcast.json"
+    }
+
+    nonisolated static func address(for chip: String) -> URL? {
+        URL(string: "https://github.com/\(repository)/releases/latest/download/\(feedName(for: chip))")
+    }
 
     /// The repository whose releases are Lun's.
     nonisolated static let repository = "petterblaasmo/lun"
@@ -342,7 +364,7 @@ final class Updater: ObservableObject {
         // a feed a server or a hijacked answer made up is no feed at all.
         guard let feed, let packed = await get(feed.appendingPathExtension("zip"), limit: 1 << 20),
               let data = await Task.detached(priority: .utility, operation: { Updater.opened(packed) }).value,
-              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any], meant(json),
               let version = json["version"] as? String,
               let build = (json["build"] as? Int) ?? Int(json["build"] as? String ?? ""),
               let archive = link(json["url"]),
@@ -396,14 +418,27 @@ final class Updater: ObservableObject {
 
     /// The team that signs Search's releases, and with them its feed.
     nonisolated static let team = "VQL4SPXAL3"
-    nonisolated static let feedIdentifier = "com.lunbrowser.lun.appcast"
+    /// What the feed is signed as: each chip's under an identifier of its
+    /// own, so the other's feed, handed over whole and validly signed, fails
+    /// the same check a forged one does. That holds for the builds that came
+    /// before there were two as well.
+    nonisolated static func feedIdentifier(for chip: String) -> String {
+        "com.lunbrowser.lun.appcast" + (chip == "x86_64" ? ".intel" : "")
+    }
 
-    /// The feed inside `packed`, if it is Office Commun's: appcast.json with
+    /// Whether a feed is for this build's chip, where it says ("arch", from
+    /// build.sh). One that doesn't say is taken on its name and signature.
+    nonisolated static func meant(_ json: [String: Any], for chip: String = chip) -> Bool {
+        guard let arch = json["arch"] as? String else { return true }
+        return arch == chip
+    }
+
+    /// The feed inside `packed`, if it is Office Commun's: this chip's file with
     /// a code signature (codesign keeps it in the file's extended attributes,
     /// and ditto carries those in the ZIP) that holds up and meets the
     /// Developer ID requirement for the team and the feed's own identifier.
     /// No new key to keep: the one that signs the app signs its feed.
-    nonisolated static func opened(_ packed: Data) -> Data? {
+    nonisolated static func opened(_ packed: Data, for chip: String = chip) -> Data? {
         let files = FileManager.default
         let folder = files.temporaryDirectory.appendingPathComponent("search-feed-\(UUID().uuidString)", isDirectory: true)
         guard (try? files.createDirectory(at: folder, withIntermediateDirectories: true)) != nil else { return nil }
@@ -411,7 +446,7 @@ final class Updater: ObservableObject {
         let zip = folder.appendingPathComponent("appcast.json.zip")
         let out = folder.appendingPathComponent("out", isDirectory: true)
         guard (try? packed.write(to: zip)) != nil, (try? Swap.unzip(zip, into: out)) != nil else { return nil }
-        let file = out.appendingPathComponent("appcast.json")
+        let file = out.appendingPathComponent(feedName(for: chip))
         // The file itself, not a link to one somewhere else.
         guard let kind = try? file.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey]),
               kind.isRegularFile == true, kind.isSymbolicLink != true,
@@ -419,7 +454,7 @@ final class Updater: ObservableObject {
         else { return nil }
         var code: SecStaticCode?
         guard SecStaticCodeCreateWithPath(file as CFURL, [], &code) == errSecSuccess, let code,
-              let requirement = Swap.developerID(team: team, identifier: feedIdentifier),
+              let requirement = Swap.developerID(team: team, identifier: feedIdentifier(for: chip)),
               SecStaticCodeCheckValidity(code, [], requirement) == errSecSuccess
         else { return nil }
         return data
@@ -444,7 +479,7 @@ final class Updater: ObservableObject {
 /// scratch folder it made and the `.old` bundle it set aside.
 private enum Swap {
     enum Refused: Error {
-        case unsignedHere, readOnly, download, hash, archive, plist, wrongApp, notNewer, unsigned, wrongTeam, move
+        case unsignedHere, readOnly, download, hash, archive, plist, wrongApp, wrongChip, notNewer, unsigned, wrongTeam, move
     }
 
     /// Where the bundle lives, and so where the new one goes.
@@ -545,6 +580,11 @@ private enum Swap {
         else { throw Refused.plist }
         guard info["CFBundleIdentifier"] as? String == Bundle.main.bundleIdentifier else {
             throw Refused.wrongApp
+        }
+        // For this chip, whatever the feed said: the other's app is as well
+        // signed as this one, and on an Intel Mac it would not open at all.
+        guard Bundle(url: bundle)?.executableArchitectures?.contains(NSNumber(value: Updater.architecture)) == true else {
+            throw Refused.wrongChip
         }
         guard Int(info["CFBundleVersion"] as? String ?? "") ?? 0 > Updater.build else {
             throw Refused.notNewer

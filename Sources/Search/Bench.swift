@@ -52,6 +52,11 @@ final class Bench {
     /// How many covers the last ⌘S laid over what a page had yet to draw
     /// (see Browser.cover).
     static var foldCovers = 0
+    /// Covers over what a page has yet to draw: ⌘S's own on the page
+    /// (Browser.cover), and its stage's beside it (PinnedDrawing).
+    static func covers(_ web: WKWebView) -> Int {
+        (web.subviews + (web.superview?.subviews ?? [])).filter { $0 is FoldCover }.count
+    }
     /// "icloudpair": Sync with iCloud over a stand-in, test runs only.
     static var pair: (sync: ICloudSync, engine: ICloudFolderEngine)?
 
@@ -1856,7 +1861,10 @@ final class Bench {
                                "page": Double(web.frame.width), "rows": built - rows, "folded": browser.folded,
                                "away": browser.foldingAway, "peeking": browser.peeking, "column": columnX(), "held": browser.fadeHeld,
                                // Covers over what the page has yet to draw (Browser.cover).
-                               "covered": web.subviews.filter { $0 is FoldCover }.count])
+                               "covered": Self.covers(web),
+                               // Its own ground turned off (PaneStage.backPages).
+                               "clear": web.responds(to: NSSelectorFromString("_drawsBackground"))
+                                   && (web.value(forKey: "drawsBackground") as? Bool) == false])
                 rows = built
                 woke = 0
                 if lights == nil, let slide = Fold.titlebar?.layer?.animation(forKey: "fold") {
@@ -1879,7 +1887,7 @@ final class Bench {
                 for observer in [wake, sleep].compactMap({ $0 }) { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
                 answer(["folded": browser.folded, "pageBefore": before, "passes": passes, "lights": lights ?? NSNull(),
                         "slides": browser.prefs.slidesColumn, "covers": Bench.foldCovers,
-                        "coveredAfter": web.subviews.filter { $0 is FoldCover }.count])
+                        "coveredAfter": Self.covers(web)])
             }
 
         case "bodies":
@@ -3351,7 +3359,9 @@ final class Bench {
             // Sync with iCloud between two hidden probes (Tests/icloud_two_macs.py),
             // over a shared folder rather than CloudKit (ICloudStandIn.swift):
             // this Mac's real pins, folders and rows, a stand-in iCloud.
-            // "start" FOLDER joins, "sync" puts up what changed here, "fetch"
+            // "start" FOLDER joins (HOLD: and sends nothing yet, as a Mac whose
+            // records are still on their way; the next "sync" sends them),
+            // "sync" puts up what changed here, "fetch"
             // takes what the other wrote (ONLY: records whose names start
             // so), "stop". Test runs only.
             guard Store.testing else { answer(["error": "icloudpair only works on a --test run"]); return }
@@ -3390,7 +3400,7 @@ final class Bench {
                 sync.turnOn()
                 Task { @MainActor in
                     await sync.join()
-                    answer(state(["sent": engine.flush()]))
+                    answer(state(["sent": request["hold"] as? Bool == true ? [] : engine.flush()]))
                 }
             case "sync":
                 guard let pair = Bench.pair else { answer(["error": "not started"]); return }
@@ -3968,7 +3978,9 @@ final class Bench {
                 ApplePasswordsOffer.benchAsks = on
                 if on, browser.applePasswords.standIn == nil {
                     let link = StandInLink()
-                    browser.applePasswords = ApplePasswords(makeLink: { link })
+                    // The stand-in runs for any copy, as Apple's helper
+                    // does for one with the entitlement.
+                    browser.applePasswords = ApplePasswords(makeLink: { link }, entitled: true)
                     browser.applePasswords.standIn = link
                 }
             }

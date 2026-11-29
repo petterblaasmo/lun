@@ -91,6 +91,36 @@ final class ProfilesTests: XCTestCase {
         XCTAssertTrue(spaces.contains { $0.id == Space.firstID })
     }
 
+    /// spaces.json that doesn't decode reads as the first space alone. The
+    /// next list written doesn't take its place without a trace: the
+    /// other spaces' tabs, pins and sign-ins are still on this Mac, and
+    /// the file is the way back to them.
+    func testASpacesFileThatDoesNotReadIsSetAsideNotWrittenOver() throws {
+        let file = Store.file("spaces.json")
+        let before = try? Data(contentsOf: file)
+        let asides = { (try? FileManager.default.contentsOfDirectory(atPath: Store.folder.path))?
+            .filter { $0.hasPrefix("spaces.unreadable-") } ?? [] }
+        defer {
+            for name in asides() { try? FileManager.default.removeItem(at: Store.file(name)) }
+            if let before { try? before.write(to: file) } else { try? FileManager.default.removeItem(at: file) }
+        }
+        try FileManager.default.createDirectory(at: Store.folder, withIntermediateDirectories: true)
+        let bad = Data(#"[{"id":"not a space"#.utf8)
+        try bad.write(to: file)
+        XCTAssertEqual(Spaces.read(), [Space.first()])
+        XCTAssertEqual(try Data(contentsOf: file), bad, "reading it moves nothing")
+        XCTAssertEqual(asides(), [])
+
+        let work = Space(id: UUID(), name: "Work", colour: 0)
+        Spaces.write([Space.first(), work])
+        XCTAssertEqual(Spaces.read().map(\.id), [Space.firstID, work.id])
+        let aside = try XCTUnwrap(asides().first)
+        XCTAssertEqual(try Data(contentsOf: Store.file(aside)), bad)
+        // A list that reads is written over as always.
+        Spaces.write([Space.first()])
+        XCTAssertEqual(asides().count, 1)
+    }
+
     func testDuplicateHomeEntriesKeepOneHomeInItsChosenPlace() {
         let home = Space(id: Space.firstID, name: "Personal renamed", colour: 1)
         let duplicate = Space(id: Space.firstID, name: "Stray", colour: 2)

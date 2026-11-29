@@ -336,7 +336,7 @@ code{font-family:var(--mono);font-size:12.5px;padding:1px 5px;border-radius:5px;
 .close-card .cta{justify-content:center;margin-top:6px}
 .close-card .btn-s{background:var(--card)}
 .foot{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px 24px;padding-top:28px;padding-bottom:calc(112px + env(safe-area-inset-bottom,0px));font-size:12.5px;color:var(--ink-2)}
-.foot a{text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:3px}
+.foot a,.other,.faq-grid p a{text-decoration:underline;text-decoration-color:var(--hair);text-underline-offset:3px}
 .foot span+span{display:flex;flex-wrap:wrap;gap:6px 16px}
 
 /* The bar at the bottom */
@@ -454,7 +454,7 @@ code{font-family:var(--mono);font-size:12.5px;padding:1px 5px;border-radius:5px;
         <a class="btn btn-p" data-download href="https://github.com/petterblaasmo/lun/releases/latest/download/Lun.dmg"><svg width="14" height="14" aria-hidden="true"><use href="#dl"/></svg>Download for macOS</a>
         <a class="btn btn-s" href="https://github.com/petterblaasmo/lun">Read the code</a>
       </div>
-      <p class="fine num">8 MB · Apple silicon · macOS 14 or later · Free and open source</p>
+      <p class="fine num">8 MB · <span data-chip>Apple silicon</span> · macOS 14 or later · Free and open source<br><a class="other" data-other href="https://github.com/petterblaasmo/lun/releases/latest/download/Lun-Intel.dmg">Intel Mac? Get Lun-Intel.dmg</a></p>
     </div>
 
     <div class="hero-scene scene s-dusk" aria-hidden="true">
@@ -666,7 +666,7 @@ code{font-family:var(--mono);font-size:12.5px;padding:1px 5px;border-radius:5px;
     <div class="head">
       <span class="tag">Private</span>
       <h2 class="h-sec">Lun has no server of its own.</h2>
-      <p class="lead">No account, no telemetry and no sync. What you do in Lun stays on your Mac.</p>
+      <p class="lead">No account and no telemetry. What you do in Lun stays on your Mac, or in your own iCloud if you turn sync on.</p>
       <a class="arrow" href="https://github.com/petterblaasmo/lun#where-your-data-is">Where your data is</a>
     </div>
     <div class="quiet scene s-moss">
@@ -739,8 +739,8 @@ code{font-family:var(--mono);font-size:12.5px;padding:1px 5px;border-radius:5px;
     </div>
     <div class="faq-grid">
       <details><summary>Is Lun free?<svg width="16" height="16" aria-hidden="true"><use href="#chev"/></svg></summary><p>Yes. Lun is free and open source under the MIT licence. There is no account, no subscription and no telemetry.</p></details>
-      <details><summary>Which Macs does it run on?<svg width="16" height="16" aria-hidden="true"><use href="#chev"/></svg></summary><p>Apple silicon Macs on macOS 14 or later. There is no build for Intel Macs yet; for now you can build it yourself.</p></details>
-      <details><summary>How do I install it, and keep it up to date?<svg width="16" height="16" aria-hidden="true"><use href="#chev"/></svg></summary><p>Open <code>Lun.dmg</code> and drag Lun to Applications. It is signed and notarised, and keeps itself up to date from there.</p></details>
+      <details><summary>Which Macs does it run on?<svg width="16" height="16" aria-hidden="true"><use href="#chev"/></svg></summary><p>Apple silicon and Intel Macs, on macOS 14 or later. Each has a download of its own: <a href="https://github.com/petterblaasmo/lun/releases/latest/download/Lun.dmg"><code>Lun.dmg</code></a> for Apple silicon and <a href="https://github.com/petterblaasmo/lun/releases/latest/download/Lun-Intel.dmg"><code>Lun-Intel.dmg</code></a> for Intel. About This Mac, in the Apple menu, says which yours is.</p></details>
+      <details><summary>How do I install it, and keep it up to date?<svg width="16" height="16" aria-hidden="true"><use href="#chev"/></svg></summary><p>Open the disk image and drag Lun to Applications. It is signed and notarised, and keeps itself up to date from there, with the build for your Mac.</p></details>
       <details><summary>Do Chrome extensions work?<svg width="16" height="16" aria-hidden="true"><use href="#chev"/></svg></summary><p>Lun runs Chrome extensions on WebKit’s own extension engine, which needs macOS 15.4 or later. An extension that depends on Chrome-only features may not work.</p></details>
       <details><summary>Can I bring my things from another browser?<svg width="16" height="16" aria-hidden="true"><use href="#chev"/></svg></summary><p>Yes. Lun brings your tabs, bookmarks, history and passwords over from Arc, Chrome, Firefox and others.</p></details>
       <details><summary>Where is my data kept?<svg width="16" height="16" aria-hidden="true"><use href="#chev"/></svg></summary><p>On your Mac. Passwords are in the macOS keychain, tagged Lun. History, bookmarks and tabs are in <code>~/Library/Application Support/Lun/</code>. Cookies and site data are in WebKit’s store for the app.</p></details>
@@ -768,8 +768,7 @@ code{font-family:var(--mono);font-size:12.5px;padding:1px 5px;border-radius:5px;
         </ul>
         <p class="rel-label">Not yet</p>
         <ul class="rel">
-          <li><b>Intel Macs</b><span>Needs a second build. For now, build it yourself.</span></li>
-          <li><b>Passkeys, iCloud sync</b><span>Need an Apple provisioning profile.</span></li>
+          <li><b>Passkeys</b><span>Need an Apple provisioning profile.</span></li>
         </ul>
       </div>
     </div>
@@ -781,7 +780,7 @@ code{font-family:var(--mono);font-size:12.5px;padding:1px 5px;border-radius:5px;
       <div class="close-card">
         <div class="app-icon" role="img" aria-label="The Lun app icon"><svg viewBox="0 0 143 77" aria-hidden="true"><use href="#lun"/></svg></div>
         <h2>A warm, sheltered place to browse from.</h2>
-        <p class="fine num">Version 0.1.1 · 8 MB · Apple silicon · macOS 14 or later</p>
+        <p class="fine num">Version 0.1.1 · 8 MB · <span data-chip>Apple silicon</span> · macOS 14 or later<br><a class="other" data-other href="https://github.com/petterblaasmo/lun/releases/latest/download/Lun-Intel.dmg">Intel Mac? Get Lun-Intel.dmg</a></p>
         <div class="cta">
           <a class="btn btn-p" data-download href="https://github.com/petterblaasmo/lun/releases/latest/download/Lun.dmg"><svg width="14" height="14" aria-hidden="true"><use href="#dl"/></svg>Download for macOS</a>
           <a class="btn btn-s" href="https://github.com/petterblaasmo/lun">Read the code</a>
@@ -838,6 +837,17 @@ code{font-family:var(--mono);font-size:12.5px;padding:1px 5px;border-radius:5px;
     if (!IO) { on(); return; }
     new IntersectionObserver(function (es) { if (es[0].isIntersecting) on(); else off(); }, { threshold: t || 0.25 }).observe(el);
   }
+
+  // Which Mac. Only Chromium says: Safari and Firefox answer the same on
+  // both, so the Apple silicon download stays the button and the Intel one
+  // is the link under it. Where a browser does say Intel, the two change places.
+  var uad = navigator.userAgentData;
+  if (uad && uad.getHighEntropyValues) uad.getHighEntropyValues(['architecture']).then(function (ua) {
+    if (ua.platform !== 'macOS' || ua.architecture !== 'x86') return;
+    $$('[data-download]').forEach(function (a) { a.href = a.href.replace(/Lun\.dmg$/, 'Lun-Intel.dmg'); });
+    $$('[data-chip]').forEach(function (c) { c.textContent = 'Intel'; });
+    $$('[data-other]').forEach(function (a) { a.href = a.href.replace(/Lun-Intel\.dmg$/, 'Lun.dmg'); a.textContent = 'Apple silicon Mac? Get Lun.dmg'; });
+  }).catch(function () {});
 
   // The same column in every small window
   var col = $('#col');

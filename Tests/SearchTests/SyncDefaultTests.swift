@@ -15,13 +15,20 @@ final class SyncDefaultTests: XCTestCase {
     private var suite = ""
     private var store: UserDefaults!
 
+    private var asksFirst = SyncDefault.asksFirst
+
     override func setUp() {
         super.setUp()
         suite = "com.lunbrowser.lun.test.sync-default-\(getpid())-\(UUID().uuidString)"
         store = UserDefaults(suiteName: suite)
+        // As it is meant to be in the end, on for a new install; what holds
+        // while sync starts only from its own switch is under "asks first".
+        asksFirst = SyncDefault.asksFirst
+        SyncDefault.asksFirst = false
     }
 
     override func tearDown() {
+        SyncDefault.asksFirst = asksFirst
         store.removePersistentDomain(forName: suite)
         store = nil
         super.tearDown()
@@ -191,6 +198,71 @@ final class SyncDefaultTests: XCTestCase {
         XCTAssertEqual(icloud.summary(folderSyncOn: false, otherwise: "off"), "Sign in to iCloud in System Settings")
     }
 
+    // MARK: - asks first (SyncDefault.asksFirst, 29 Nov 2026)
+
+    func testItAsksFirstForNow() {
+        XCTAssertTrue(asksFirst, "Sync with iCloud starts only from its own switch until two Macs have been tried against iCloud")
+    }
+
+    func testAskingFirstAFreshInstallStartsWithSyncOffAndHandoffOn() {
+        SyncDefault.asksFirst = true
+        XCTAssertTrue(starts() == (false, true))
+    }
+
+    /// Everyone who left the welcome's switch on in a build that couldn't
+    /// sync: the first build that can doesn't start it for them.
+    func testAskingFirstAChoiceThatWaitedIsNotTakenUp() {
+        let waited = sync(available: false)
+        waited.turnOnOrWait()
+        XCTAssertEqual(store.object(forKey: ICloudSync.onKey) as? Bool, true)
+
+        SyncDefault.asksFirst = true
+        let engine = ICloudSyncTests.FakeEngine()
+        let icloud = sync(engine: engine)
+        XCTAssertTrue(icloud.on, "as the older build left it")
+        icloud.start()
+        XCTAssertFalse(icloud.on)
+        XCTAssertFalse(icloud.isScheduled)
+        XCTAssertNil(icloud.engine)
+        XCTAssertNil(store.object(forKey: ICloudSync.onKey))
+        XCTAssertTrue(engine.saved.isEmpty && engine.fetches == 0)
+        // And the switch in Settings turns it on.
+        icloud.turnOn()
+        defer { icloud.turnOff() }
+        XCTAssertTrue(icloud.on)
+        XCTAssertTrue(icloud.isScheduled)
+    }
+
+    /// Turned on in Settings, in a build that can sync: it carries on at the
+    /// next launch, joined yet or not.
+    func testAskingFirstASwitchTurnedOnCarriesOnAtTheNextLaunch() {
+        SyncDefault.asksFirst = true
+        let first = sync()
+        first.turnOn()
+        defer { first.turnOff() }
+        XCTAssertEqual(store.object(forKey: ICloudSync.askedKey) as? Bool, true)
+
+        let next = sync()
+        defer { next.turnOff() }
+        next.start()
+        XCTAssertTrue(next.on)
+        XCTAssertTrue(next.isScheduled)
+        // Turned off, a later choice that waits is a choice that waited.
+        next.turnOff()
+        XCTAssertNil(store.object(forKey: ICloudSync.askedKey))
+    }
+
+    func testAskingFirstTheCardDoesNotOfferSync() {
+        SyncDefault.asksFirst = true
+        let prefs = Shared.prefs
+        let handoff = prefs.handoff
+        defer { prefs.handoff = handoff }
+        prefs.handoff = false
+        let titles = WhatsNew.toggles.filter { $0.lead && !$0.get(prefs) && $0.shown(prefs) }.map(\.title)
+        XCTAssertFalse(titles.contains("Sync with iCloud"))
+        XCTAssertTrue(titles.contains("Handoff to your iPhone"))
+    }
+
     // MARK: - the What's New card
 
     func testTheCardOffersSyncFirstThenHandoffWhileTheyAreOff() {
@@ -199,7 +271,7 @@ final class SyncDefaultTests: XCTestCase {
         defer { prefs.handoff = handoff }
         prefs.handoff = false
         XCTAssertFalse(ICloudSync.shared.on)
-        for version in ["1.0.17", "1.0.18"] {
+        for version in ["0.1.3", "0.1.4"] {
             let rows = WhatsNew.rows(for: WhatsNew.Release(version: version), prefs: prefs)
             let first = (rows.leading + rows.own).map(\.title)
             XCTAssertEqual(Array(first.prefix(2)), ["Sync with iCloud", "Handoff to your iPhone"], version)
@@ -207,7 +279,7 @@ final class SyncDefaultTests: XCTestCase {
             XCTAssertFalse(rows.earlier.map(\.title).contains("Handoff to your iPhone"), version)
         }
         prefs.handoff = true
-        let rows = WhatsNew.rows(for: WhatsNew.Release(version: "1.0.18"), prefs: prefs)
+        let rows = WhatsNew.rows(for: WhatsNew.Release(version: "0.1.4"), prefs: prefs)
         XCTAssertEqual(rows.leading.map(\.title), ["Sync with iCloud"])
     }
 

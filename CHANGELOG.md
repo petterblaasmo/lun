@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.1.4
+
+- Lun runs on Intel Macs: every release has a second download, `Lun-Intel.dmg`, which keeps itself up to date with the Intel build.
+- Sync with iCloud, a new switch in Settings › General: open tabs, pins, spaces, bookmarks and a few settings, kept in your own iCloud between your Macs. It is off until you turn it on, and it is new: so far it has been tried on one Mac.
+- With Sync with iCloud on, a Mac that starts empty never clears the bookmarks, pin folders or spaces of the others, and two Macs turned on at the same moment keep the pins, bookmarks and spaces of both.
+- The downloads button is always there, at the foot of the sidebar or in the top bar, and opens the list even with nothing downloaded yet.
+- After an update, a small card lists the switches the new version added, each with its switch and a line of what it does, and the ones from earlier versions that are still off.
+- A copy of Lun that Apple's Passwords helper won't run for no longer offers to connect it under a sign-in box; Settings says what it needs.
+- A list under a sign-in box that only offered Apple Passwords no longer covers a password manager extension's own menu.
+- ⌘S: a site's header and menu move with the sidebar on every frame, instead of standing off to one side and snapping into place as the page settles.
+- With the column hidden and brought out by the pointer, back, forward and reload line up with the window's buttons again; the buttons move with the column.
+- Spaces and pins come over from Dia again: its copy was read as the wrong kind of database, and the error blamed the Keychain.
+- After a video has been in full screen, a new tab no longer shows a frozen frame of it until its page draws.
+- An extension's new tab page that puts the cursor in a box of its own no longer gets Lun's address field over it.
+- An extension's redirect rule with a choice in its pattern (Clickbait Remover for YouTube) works, where it was dropped without a word.
+
 ## 0.1.3
 
 - Refuse cookie banners, a new switch in Settings › Privacy: a site's cookie pop-up is answered No and closed, with DuckDuckGo's autoconsent. Its rules come with Lun, and nothing is fetched for it.

@@ -11,7 +11,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/petterblaasmo/lun/releases/latest"><strong>Download for Mac</strong></a>
+  <a href="https://github.com/petterblaasmo/lun/releases/latest/download/Lun.dmg"><strong>Download for Mac</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/petterblaasmo/lun/releases/latest/download/Lun-Intel.dmg">For Intel Macs</a>
   &nbsp;·&nbsp;
   <a href="https://lunbrowser.com">lunbrowser.com</a>
   &nbsp;·&nbsp;
@@ -20,7 +22,7 @@
   <a href="https://github.com/petterblaasmo/lun/issues/new/choose">Say what you find</a>
 </p>
 
-<p align="center"><sub>Apple silicon · macOS 14 or later · version 0.1.3 · MIT</sub></p>
+<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.1.4 · MIT</sub></p>
 
 <p align="center">
   <picture>
@@ -93,9 +95,16 @@ On screen there are the tabs and the page, and nothing else. Lun runs on WebKit,
 
 ## Download
 
-Get `Lun.dmg` from the [newest release](https://github.com/petterblaasmo/lun/releases/latest), open it, and drag Lun to Applications. It is signed and notarised, and keeps itself up to date from there.
+| Your Mac | Download |
+|---|---|
+| Apple silicon (M1 or later) | [`Lun.dmg`](https://github.com/petterblaasmo/lun/releases/latest/download/Lun.dmg) |
+| Intel | [`Lun-Intel.dmg`](https://github.com/petterblaasmo/lun/releases/latest/download/Lun-Intel.dmg) |
 
-Or with [Homebrew](https://github.com/petterblaasmo/homebrew-tap):
+Both are in the [newest release](https://github.com/petterblaasmo/lun/releases/latest); About This Mac, in the Apple menu, says which Mac yours is. Open the disk image and drag Lun to Applications. It is signed and notarised, and keeps itself up to date from there, with the build for your Mac.
+
+The Intel build is new, and so far it has only been run on an Apple silicon Mac, translated by Rosetta. If you have an Intel Mac, [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
+
+Or with [Homebrew](https://github.com/petterblaasmo/homebrew-tap), which picks the build for your Mac:
 
 ```sh
 brew install petterblaasmo/tap/lun
@@ -103,7 +112,7 @@ brew install petterblaasmo/tap/lun
 
 **Leaving Arc?** It closes on 22 December 2026. On first launch Lun offers to bring over Arc's spaces and pins, in Arc's order and with their folders, its open tabs, bookmarks, history and passwords, and Set up like Arc lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
-It is early: version 0.1.3. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
+It is early: version 0.1.4. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 ## A few keys
 
@@ -125,8 +134,7 @@ Every key can be changed in Settings › Shortcuts.
 
 | | Needs |
 |---|---|
-| Intel Macs | A second build; for now, build it yourself |
-| Passkeys and iCloud sync | An Apple provisioning profile ([#130](https://github.com/petterblaasmo/lun/issues/130)) |
+| Passkeys | An Apple provisioning profile ([#130](https://github.com/petterblaasmo/lun/issues/130)) |
 
 ## Building it
 
@@ -152,7 +160,7 @@ A build of your own is signed ad hoc, so passkeys and iCloud sync stay off.
 | History, bookmarks, tabs | `~/Library/Application Support/Lun/` |
 | Cookies and site data | WebKit's store for the app |
 
-Lun has no server of its own: no account, no telemetry, and no sync. By itself it only checks this repository's releases for a newer Lun, and the Chrome Web Store for newer versions of the extensions you installed.
+Lun has no server of its own: no account and no telemetry. Sync with iCloud is off until you turn it on, and then keeps tabs, pins, spaces and bookmarks in your own iCloud, where nobody else can read them. By itself it only checks this repository's releases for a newer Lun, and the Chrome Web Store for newer versions of the extensions you installed.
 
 ## Contributing
 

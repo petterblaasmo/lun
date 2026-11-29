@@ -8,11 +8,14 @@ moved or resized, everything removed afterwards.
 Hiding the column gives the page the column's room. Given it as the slide
 started, the page grew while it slid, and the part WebKit had not drawn yet
 at the new size came in from the far edge as a bar of the web view's own
-ground, black or white with the theme. The page now takes its new size
-before the column moves, and keeps it through the slide; showing the column
-slides over a page still at its size, which gives up the room only once the
-slide is over. Read through the bench's `foldtime`: the page's width and
-whether the column is folded at the end of each pass of the main run loop.
+ground, black or white with the theme. For a while the page took its new
+size before the column moved and kept it through the slide, a header's ends
+off the card until it stopped (fold_settle.py). The page now grows and
+shrinks with the slide, at every frame, and its stage covers what WebKit
+has yet to draw in the page's own colour, its own ground left on
+(PinnedDrawing). Read through the bench's `foldtime`: the page's width,
+whether the column is folded and what covers the page at the end of each
+pass of the main run loop.
 """
 import sys
 import time
@@ -36,23 +39,23 @@ def check(label):
     t.ok(f"{label} hide: folded", a["folded"], a)
     final = widths[-1] if widths else 0
     t.ok(f"{label} hide: the page is wider", final > a["pageBefore"], (a["pageBefore"], final))
-    sliding = [i for i, p in enumerate(passes) if p["folded"]]
-    grown = [i for i, p in enumerate(passes) if p["page"] == final]
-    start = sliding[0] if sliding else -1
-    if grown and sliding:
-        print(f"  {label}: page grown at {passes[grown[0]]['at']:.0f} ms, column moving at {passes[start]['at']:.0f} ms")
-    t.ok(f"{label} hide: the page has its new width a pass before the column moves",
-         bool(grown) and grown[0] < start, [(p["at"], p["page"], p["folded"]) for p in passes])
-    t.ok(f"{label} hide: …and keeps it through the slide",
-         all(passes[i]["page"] == final for i in sliding), [(p["at"], p["page"], p["folded"]) for p in passes])
+    def grows(seq, sign):
+        """Widths through the slide: several, each a step on from the last."""
+        steps = sorted(set(seq), reverse=sign < 0)
+        return len(steps) >= 4 and all((b - a) * sign >= -0.5 for a, b in zip(seq, seq[1:]))
+    widths = [p["page"] for p in passes]
+    t.ok(f"{label} hide: the page grows with the slide, a step at a time", grows(widths, 1),
+         [(p["at"], round(p["page"]), p["folded"]) for p in passes][:40])
+    t.ok(f"{label} hide: the page's own ground kept, never drawn clear",
+         not any(p.get("clear") for p in passes), [p for p in passes if p.get("clear")][:3])
     time.sleep(0.6)
     b = fold()
     passes = b["passes"]
     t.ok(f"{label} show: out", not b["folded"], b)
-    narrowed = [p for p in passes if p["page"] < b["pageBefore"]]
-    first = narrowed[0]["at"] if narrowed else 9999
-    t.ok(f"{label} show: the page keeps its width until the slide is over ({first} ms)", first >= 250,
-         [(p["at"], p["page"], p["folded"]) for p in passes])
+    widths = [p["page"] for p in passes]
+    t.ok(f"{label} show: the page narrows with the slide, a step at a time",
+         grows(widths, -1) and widths[-1] <= b["pageBefore"] - 100,
+         [(p["at"], round(p["page"]), p["folded"]) for p in passes][:40])
     time.sleep(0.6)
 
 

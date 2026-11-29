@@ -54,19 +54,31 @@ final class ICloudFolderEngine: ICloudEngine {
         }
     }
 
-    /// Everything due, written; the keys written, in order.
+    /// Everything due, written; the keys written, in order. A record
+    /// another device wrote since this one last read it is not written
+    /// over: it is handed back as CloudKit hands back a save it refuses
+    /// (serverRecordChanged), and what its owner saves in answer is
+    /// written in the same flush, as CKSyncEngine sends it again.
     @discardableResult
     func flush() -> [String] {
-        let keys = due
-        due = []
         var written: [String] = []
-        for key in keys {
-            guard let out = owner?.outgoing(key), let raw = try? JSONEncoder().encode(Stored(data: out.data, at: out.at)) else { continue }
-            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            guard (try? raw.write(to: file(key), options: .atomic)) != nil else { continue }
-            seen[key] = raw
-            owner?.saved(key, fields: nil)
-            written.append(key)
+        for _ in 0..<3 where !due.isEmpty {
+            let keys = due
+            due = []
+            for key in keys {
+                if let theirs = try? Data(contentsOf: file(key)), seen[key] != theirs,
+                   let stored = try? JSONDecoder().decode(Stored.self, from: theirs) {
+                    seen[key] = theirs
+                    owner?.conflict(key, serverData: stored.data, serverAt: stored.at, fields: nil)
+                    continue
+                }
+                guard let out = owner?.outgoing(key), let raw = try? JSONEncoder().encode(Stored(data: out.data, at: out.at)) else { continue }
+                try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                guard (try? raw.write(to: file(key), options: .atomic)) != nil else { continue }
+                seen[key] = raw
+                owner?.saved(key, fields: nil)
+                written.append(key)
+            }
         }
         return written
     }

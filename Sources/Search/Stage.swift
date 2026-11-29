@@ -277,6 +277,188 @@ struct WebStage: NSViewRepresentable {
     }
 }
 
+/// What WebKit last drew of a page, kept against the edge of the page that
+/// moved least since, until WebKit has drawn it at its new size.
+///
+/// ⌘S lays the page out again at every frame of the column's slide (see
+/// ContentView's stage), so that what is against the page's edges, a
+/// header's logo and links, goes with them, as what is in its middle does.
+/// WebKit draws each new size a frame or two late, and until then shows
+/// what it drew at the size before from the page's top left corner: the
+/// page's far edge, which stays where it is, was a frame or two behind the
+/// card's, a header's links going to and fro by as much as the card had
+/// moved meanwhile, cut by WebKit's own view where the page had shrunk.
+/// Kept against the edge that stayed, the drawing is where it belongs on
+/// that side, and what moves with the column is a frame behind, which
+/// moving it doesn't show. What it leaves bare is in the colour WebKit
+/// gives the page's surround, as Browser.cover does.
+///
+/// Laid out once instead, at the new size, and carried in the card's
+/// middle, what was against the page's edges was off the card while the
+/// column slid and snapped into place as it stopped (fold_settle.py).
+@MainActor
+final class PinnedDrawing {
+    /// How far across the page is put from its place.
+    private(set) var shift: CGFloat = 0
+    /// Lay the page out here again: WebKit has drawn something new.
+    var moved: () -> Void = {}
+    /// Where the page was in its window when WebKit last had it drawn at
+    /// its size, for which edge has moved least since.
+    private var rest: CGRect?
+    /// A page whose drawing stays at a size other than its own, after a
+    /// second of nothing changing: left as it is.
+    private var givenUp: (size: CGSize, drawn: CGSize)?
+    private var since = CACurrentMediaTime()
+    private var last: (size: CGSize, drawn: CGSize)?
+    private var watch: CFRunLoopObserver?
+    private var resized: NSKeyValueObservation?
+    private weak var watched: CALayer?
+    /// WebKit's own clip, round the view, lifted while the drawing is wider
+    /// than the view and kept against its trailing edge: the stage cuts it.
+    private weak var unclipped: CALayer?
+    private(set) var clipsStage = false
+    /// The bare side and foot, in the page's surround.
+    private(set) var covers: [FoldCover] = []
+
+    /// The layer WebKit clips `web`'s main frame to, which takes the view's
+    /// size in the same commit as WebKit's drawing at it.
+    static func frameClip(_ web: WKWebView) -> CALayer? {
+        func find(_ layer: CALayer, _ depth: Int) -> CALayer? {
+            if layer.name == "frame clipping" { return layer }
+            guard depth < 5 else { return nil }
+            for sub in layer.sublayers ?? [] { if let found = find(sub, depth + 1) { return found } }
+            return nil
+        }
+        return web.layer.flatMap { find($0, 0) }
+    }
+
+    /// The shift for `web` in `stage` as it is laid out now.
+    func place(_ web: WKWebView?, in stage: NSView) -> CGFloat {
+        guard let web, let window = stage.window, !window.inLiveResize, !Motion.reduced,
+              let root = web.layer, let clip = Self.frameClip(web) else { return letGo(rest: nil) }
+        // Where WebKit last drew the page, in the web view's own terms.
+        let drawn = root.convert(clip.bounds, from: clip).size
+        guard drawn.width > 0, drawn.height > 0 else { return letGo(rest: nil) }
+        let size = stage.bounds.size
+        let place = stage.convert(stage.bounds, to: nil)
+        func near(_ a: CGSize, _ b: CGSize) -> Bool { abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 }
+        if near(drawn, size) { givenUp = nil; return letGo(rest: place) }
+        if let givenUp, near(givenUp.size, size), near(givenUp.drawn, drawn) { return letGo(rest: nil) }
+        if last.map({ !near($0.size, size) || !near($0.drawn, drawn) }) ?? true {
+            last = (size, drawn)
+            since = CACurrentMediaTime()
+        } else if CACurrentMediaTime() - since > 1 {
+            givenUp = (size, drawn)
+            return letGo(rest: nil)
+        }
+        guard let rest else { return letGo(rest: nil) }
+        let trailing = abs(place.maxX - rest.maxX) < abs(place.minX - rest.minX)
+        let scale = window.backingScaleFactor
+        shift = trailing ? ((size.width - drawn.width) * scale).rounded() / scale : 0
+        // Wider than the view and kept against its trailing edge, it runs
+        // past the view's leading one, which WebKit's own layer cuts.
+        let lift = shift < 0
+        if lift, unclipped == nil, let clip = web.layer?.sublayers?.first(where: \.masksToBounds) {
+            clip.masksToBounds = false
+            unclipped = clip
+        } else if !lift {
+            unclip(false)
+        }
+        clipsStage = lift
+        cover(stage, web: web, drawn: drawn)
+        look(clip)
+        return shift
+    }
+
+    /// The parts of the stage the drawing leaves bare.
+    private func cover(_ stage: NSView, web: WKWebView, drawn: CGSize) {
+        let bounds = stage.bounds
+        let top = stage.isFlipped ? bounds.minY : bounds.maxY
+        let span = CGRect(x: bounds.minX + shift, y: stage.isFlipped ? top : top - drawn.height,
+                          width: drawn.width, height: drawn.height)
+        var bare: [CGRect] = []
+        if span.minX > bounds.minX + 0.25 {
+            bare.append(CGRect(x: bounds.minX, y: bounds.minY, width: span.minX - bounds.minX, height: bounds.height))
+        }
+        if span.maxX < bounds.maxX - 0.25 {
+            bare.append(CGRect(x: span.maxX, y: bounds.minY, width: bounds.maxX - span.maxX, height: bounds.height))
+        }
+        if drawn.height < bounds.height - 0.25 {
+            let foot = bounds.height - drawn.height
+            bare.append(CGRect(x: bounds.minX, y: stage.isFlipped ? bounds.maxY - foot : bounds.minY, width: bounds.width, height: foot))
+        }
+        while covers.count > bare.count { covers.removeLast().removeFromSuperview() }
+        while covers.count < bare.count {
+            let cover = FoldCover()
+            cover.wantsLayer = true
+            covers.append(cover)
+        }
+        let colour = web.underPageBackgroundColor.cgColor
+        for (cover, rect) in zip(covers, bare) {
+            // Over the page, where nothing of its drawing is: the web
+            // view's own ground there is black or white with the theme.
+            if cover.superview !== stage || stage.subviews.last !== cover {
+                stage.addSubview(cover, positioned: .above, relativeTo: nil)
+            }
+            if cover.frame != rect { cover.frame = rect }
+            cover.layer?.backgroundColor = colour
+        }
+    }
+
+    /// Looked at again as WebKit sizes its clip, and at the end of each
+    /// turn of the main run loop, while the page is out of its place: so
+    /// that the page goes to its place in the same frame as WebKit's new
+    /// drawing. WebKit's commit of its layers, between two turns, can be
+    /// sent on to the screen before the turn ends, and the page was a frame
+    /// late now and then, a header's far end half a column off.
+    private func look(_ clip: CALayer) {
+        if resized == nil || watched !== clip {
+            stopWatching()
+            watched = clip
+            resized = clip.observe(\.bounds) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.moved() }
+            }
+        }
+        guard watch == nil else { return }
+        watch = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_900_000) { [weak self] _, _ in
+            MainActor.assumeIsolated { self?.moved() }
+        }
+        if let watch { CFRunLoopAddObserver(CFRunLoopGetMain(), watch, .commonModes) }
+    }
+
+    /// Let go of from within its own call too: kept until that is over.
+    private func stopWatching() {
+        guard let old = resized else { return }
+        resized = nil
+        old.invalidate()
+        DispatchQueue.main.async { withExtendedLifetime(old) {} }
+    }
+
+    private func unclip(_ keep: Bool) {
+        guard !keep, let clip = unclipped else { return }
+        clip.masksToBounds = true
+        unclipped = nil
+    }
+
+    /// Drawn at its size, or nothing to keep: the page in its place.
+    @discardableResult
+    func letGo(rest place: CGRect?) -> CGFloat {
+        if let place { rest = place }
+        last = nil
+        shift = 0
+        clipsStage = false
+        unclip(false)
+        covers.forEach { $0.removeFromSuperview() }
+        covers.removeAll()
+        stopWatching()
+        if let watch {
+            CFRunLoopRemoveObserver(CFRunLoopGetMain(), watch, .commonModes)
+            self.watch = nil
+        }
+        return 0
+    }
+}
+
 final class StageView: NSView {
     /// What this stage has been told to show, and the only thing it keeps.
     ///
@@ -308,6 +490,20 @@ final class StageView: NSView {
     /// still full screen, it has only that placeholder here, which WebKit
     /// draws white: the stage was a white screen, the video gone from it.
     private weak var leftFullScreen: WKWebView?
+
+    /// A page WebKit has brought home from full screen while another tab is
+    /// on show (Preferences.keepsWindow, or ⌃Tab from the video). It lands
+    /// here under its placeholder, which WebKit takes away only once the
+    /// page has painted again. Taken out of the window at once, it never
+    /// painted, the placeholder stayed for good, and every blank tab showed
+    /// that picture under its wall until Search was quit. So it is kept,
+    /// unseen, until the placeholder goes, or for a moment at most.
+    private weak var landing: WKWebView?
+    /// The page lent to full screen from here while another tab was shown:
+    /// the only one WebKit brings home behind it.
+    private weak var awayFromHere: WKWebView?
+    private var landingSince: Date?
+    private static let landingLimit: TimeInterval = 2
 
     /// How a page is asked to end its full screen: as its own button does.
     /// Its own property for the tests, which can't go full screen.
@@ -459,7 +655,7 @@ final class StageView: NSView {
             layer.cornerRadius = cardCorner
             layer.maskedCorners = roundCorners
             layer.cornerCurve = .continuous
-            layer.masksToBounds = cardCorner > 0
+            layer.masksToBounds = cardCorner > 0 || pinned.clipsStage
         } else {
             layer.cornerRadius = 0
             layer.masksToBounds = false
@@ -502,6 +698,11 @@ final class StageView: NSView {
             parting = nil
             page.alphaValue = 1
         }
+        if let page, page === landing || page === awayFromHere {
+            landing = nil
+            landingSince = nil
+            awayFromHere = nil
+        }
         if let leaving = wanted, leaving !== page, let dock = subviews.first(where: Self.isInspector) {
             Self.docks.setObject(dock, forKey: leaving)
             dock.removeFromSuperview()
@@ -510,6 +711,7 @@ final class StageView: NSView {
         if chosen, let leaving = wanted as? WKWebView, leaving.fullscreenState != .notInFullscreen,
            subviews.contains(where: Self.isPlaceholder) {
             leftFullScreen = leaving
+            awayFromHere = leaving
         }
         if leftFullScreen?.fullscreenState == .notInFullscreen { leftFullScreen = nil }
         wanted = page
@@ -604,7 +806,19 @@ final class StageView: NSView {
     /// resize, it left the page shrunk beside nothing (#91).
     private func clearUnwanted() {
         let docked = inspecting
+        // A placeholder is only ever kept for a page still on its way into,
+        // in or out of full screen: where WebKit brings it home. With none
+        // such, nor a page just home that WebKit is still painting, it is a
+        // picture left behind, whatever path left it, and it goes.
+        let overdue = landingOverdue
+        let homeHere = awayFromHere.map { $0.superview === self } ?? false
+        let stale = !anyPageAway() && (!homeHere || overdue)
+        var landed = false
         for view in subviews where view !== wanted && !(docked && Self.isInspector(view)) {
+            if Self.isPlaceholder(view), stale {
+                view.removeFromSuperview()
+                continue
+            }
             // Another tab in front while this page fills the screen: WebKit
             // brings the page home to its placeholder, so that stays, under
             // the tab in front, and so does the page on its way back. Taken
@@ -614,6 +828,7 @@ final class StageView: NSView {
             // Once home it is put away as any tab behind is (see the
             // fullscreenState watch in Tab.build).
             if Self.isPlaceholder(view) { continue }
+            if let cover = view as? FoldCover, pinned.covers.contains(cover) { continue }
             if let page = view as? WKWebView, page.fullscreenState != .notInFullscreen { continue }
             // Unseen, and still drawn: WebKit asks whether its view is in a
             // window and not hidden, not whether anything shows of it.
@@ -625,7 +840,20 @@ final class StageView: NSView {
                 hold(view)
                 continue
             }
+            // Home from full screen behind the tab on show, its placeholder
+            // still here: left in the window, unseen, to paint (see landing).
+            if let page = view as? WKWebView, page === awayFromHere, subviews.contains(where: Self.isPlaceholder), !overdue {
+                land(page)
+                continue
+            }
+            if view === landing { landed = true; landing = nil; landingSince = nil }
+            if view === awayFromHere { awayFromHere = nil }
             view.removeFromSuperview()
+        }
+        // WebKit gave the keys back to the page that came home; gone again,
+        // they go to the page on show.
+        if landed, let window, let wanted, wanted.superview === self, window.firstResponder === window {
+            window.makeFirstResponder(wanted)
         }
         // Calls that ended, or pages that went elsewhere, are watched no more.
         for (key, watch) in calls {
@@ -679,9 +907,26 @@ final class StageView: NSView {
         // side as this view changes size; setting the page's frame here would
         // cover the inspector.
         if !(docked && subviews.contains(where: Self.isInspector)) {
-            wanted.frame = bounds
+            let clipped = pinned.clipsStage
+            let shift = pinned.place(wanted as? WKWebView, in: self)
+            wanted.frame = bounds.offsetBy(dx: shift, dy: 0)
+            if pinned.clipsStage != clipped { applyCard() }
+        } else {
+            pinned.letGo(rest: nil)
         }
     }
+
+    /// The page's last drawing where it belongs while WebKit draws it at
+    /// a new size (PinnedDrawing).
+    private lazy var pinned: PinnedDrawing = {
+        let pinned = PinnedDrawing()
+        // Through settle: a page lent to WebKit's full screen stays there.
+        pinned.moved = { [weak self] in self?.settle() }
+        return pinned
+    }()
+
+    /// How far across the page is kept from its place (PinnedDrawing).
+    var pinnedShift: CGFloat { pinned.shift }
 
     /// A page on a call, kept: unseen, at the stage's size, and never the
     /// one the keys go to. Out of the window, a page loses the keys by
@@ -700,11 +945,54 @@ final class StageView: NSView {
         calls[key] = CallWatch(web) { [weak self] in self?.settle() }
     }
 
+    /// A page come home from full screen, kept: unseen, and never the one
+    /// the keys or a click go to. Looked at again once its time is up.
+    private func land(_ page: WKWebView) {
+        page.alphaValue = 0
+        if let window, let responder = window.firstResponder as? NSView,
+           responder === page || responder.isDescendant(of: page) {
+            if let wanted, wanted.superview === self { window.makeFirstResponder(wanted) } else { window.makeFirstResponder(nil) }
+        }
+        guard landing !== page else { return }
+        landing = page
+        landingSince = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.landingLimit + 0.05) { [weak self] in
+            self?.needsLayout = true
+        }
+    }
+
+    /// Whether any tab's page is in, or on its way into or out of, WebKit's
+    /// full screen: the only time a placeholder stands for something. A
+    /// closed tab's page is no tab's: its placeholder stood for nothing, and
+    /// stayed under every blank tab until Search was quit. The tests' too.
+    var anyPageAway: () -> Bool = {
+        Browsers.all.contains { $0.tabs.contains { ($0.built?.fullscreenState ?? .notInFullscreen) != .notInFullscreen } }
+    }
+
+    /// Whether the page come home has waited too long for WebKit.
+    private var landingOverdue: Bool {
+        guard let landingSince else { return false }
+        return Date().timeIntervalSince(landingSince) >= Self.landingLimit
+    }
+
+    /// WebKit's placeholder gone: the page that came home is put away.
+    override func willRemoveSubview(_ subview: NSView) {
+        super.willRemoveSubview(subview)
+        // Not while this stage itself goes: a view being let go of takes its
+        // subviews out, and can't be referred to, even weakly, any more.
+        guard window != nil, Self.isPlaceholder(subview) else { return }
+        DispatchQueue.main.async { [weak self] in self?.needsLayout = true }
+    }
+
     /// Nothing reaches a page kept unseen: a click, a scroll or a drop
     /// there goes to the page on show.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let hit = super.hitTest(point)
         if let parting, let hit, hit === parting || hit.isDescendant(of: parting) { return nil }
+        if let landing, landing !== wanted, let hit, hit === landing || hit.isDescendant(of: landing) {
+            guard let wanted, wanted.superview === self else { return nil }
+            return wanted.hitTest(convert(point, from: superview))
+        }
         if let hit, let held = subviews.first(where: { holdsCall($0) && (hit === $0 || hit.isDescendant(of: $0)) }),
            held !== wanted {
             guard let wanted, wanted.superview === self else { return nil }
