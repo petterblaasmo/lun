@@ -22,12 +22,14 @@ final class ToolbarTests: XCTestCase {
         XCTAssertFalse(prefs.toolbar, "In the column: no row above the page")
         XCTAssertEqual(prefs.rowHelmDoors, prefs.helmDoors, "the lights' row keeps its doors")
         XCTAssertTrue(prefs.footPuzzle, "and the foot its puzzle")
+        XCTAssertTrue(prefs.footDownloads, "and downloads")
 
         prefs.addressPlace = .page
         XCTAssertTrue(prefs.toolbar, "Above the page with the tabs down a side")
         XCTAssertEqual(prefs.rowHelmDoors, 0, "back, forward and reload go up to the row")
         XCTAssertEqual(Metrics.helm(prefs), 0, "and the lights' row makes no room for them")
         XCTAssertFalse(prefs.footPuzzle, "the puzzle goes up to the row too")
+        XCTAssertFalse(prefs.footDownloads, "and downloads, there with the column folded away")
 
         prefs.sidebar = false
         XCTAssertFalse(prefs.toolbar, "Tabs across the top: the row under them has all of it")
@@ -36,6 +38,7 @@ final class ToolbarTests: XCTestCase {
         prefs.sidebar = true
         prefs.addressLine = false
         XCTAssertFalse(prefs.toolbar, "The address not shown: no row for it")
+        XCTAssertTrue(prefs.footDownloads, "downloads back at the column's foot")
     }
 
     /// Folded away, the card that comes down from the top edge has back,

@@ -45,6 +45,41 @@ final class DownloadsAnchorTests: XCTestCase {
                              "the doors are up in the lights' row: the card hangs from them")
     }
 
+    /// With the address above the page the button is in that row, not at the
+    /// column's foot: the row stays when the column is folded away, and the
+    /// card hangs under it, nothing downloaded yet or not.
+    func testCardHangsFromTheRowAboveThePageWithTheColumnFoldedAway() async throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let prefs = Shared.prefs
+        let before = (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.alwaysShowsDownloads, prefs.downloadsOpening)
+        restore = {
+            (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.alwaysShowsDownloads, prefs.downloadsOpening) = before
+        }
+        let browser = Browser(record: WindowRecord())
+        self.browser = browser
+        browser.prefs.sidebar = true
+        browser.prefs.addressLine = true
+        browser.prefs.addressPlace = .page
+        browser.prefs.alwaysShowsDownloads = true
+        browser.prefs.downloadsOpening = .popover
+        browser.folded = true
+        XCTAssertTrue(browser.fetches.entries.isEmpty)
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 900, height: 500),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: Toolbar(browser: browser, prefs: browser.prefs)
+            .frame(maxHeight: .infinity, alignment: .top))
+        window.orderFrontRegardless()
+        self.window = window
+        try await settle()
+        browser.showDownloads()
+        try await settle()
+        let panel = try XCTUnwrap(window.childWindows?.first, "the card must be showing")
+        XCTAssertLessThan(panel.frame.maxY, window.frame.maxY, "under the row")
+        XCTAssertGreaterThan(panel.frame.midX, window.frame.midX, "at the row's far end, where its button is")
+    }
+
     private func hang(columnWidth: CGFloat) async throws -> NSWindow {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
