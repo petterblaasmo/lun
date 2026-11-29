@@ -10,6 +10,8 @@ A question (how to do something, or whether Lun can) goes in [Discussions](https
 
 Security problems go through [SECURITY.md](SECURITY.md), not an issue.
 
+Everyone here keeps to the [code of conduct](CODE_OF_CONDUCT.md).
+
 ## Building and running
 
 macOS 14 or later, and Xcode with Swift 6.
