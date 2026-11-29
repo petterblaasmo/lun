@@ -1,1 +1,1 @@
-Lun 0.1.4: Lun for Intel Macs, Sync with iCloud in Settings › General (off until you turn it on), a downloads button that is always there, a card that shows what each update added, and fixes for ⌘S, Dia import, full-screen video and extensions.
+Lun 0.1.5: a key to peek at the hidden column, Put to Sleep from the keyboard, every profile's spaces on the space buttons, pinned extensions in your own order, one-click removal of a closed pin, and settings you can export and import.

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.5
+
+- Peek at Sidebar, in the View menu and Settings › Shortcuts: a key of your choosing brings the hidden column out over the page as the pointer does, and a click on the page, a tab, Esc or the key again puts it away.
+- Put to Sleep, in the Tabs menu and Settings › Shortcuts: goes back to the tab you were on before and puts the one you left to sleep.
+- With Profiles in one window on, the space buttons show every profile's spaces, in the order ⌃1 to ⌃9 counts them; a click on another profile's space goes to it.
+- Drag pinned extensions along the bottom row into an order of your own. It is kept across restarts and in every window.
+- A closed pinned row shows × under the pointer, which removes the pin in one click; ⌘Z right after brings it back where it was.
+- File › Export Settings… and Import Settings…: your settings and shortcuts in one file, for another Mac or a new start. Import says what will change and asks first.
+- With the tabs across the top, closing another tab while a video plays no longer sends the video into Picture in Picture.
+- The update bubble shows once when the hidden column is brought out, not twice, one over the other.
+
 ## 0.1.4
 
 - Lun runs on Intel Macs: every release has a second download, `Lun-Intel.dmg`, which keeps itself up to date with the Intel build.
