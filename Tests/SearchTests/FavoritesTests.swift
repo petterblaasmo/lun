@@ -93,3 +93,221 @@ final class FavoritesSettingTests: XCTestCase {
         XCTAssertEqual(row?.findOnly, false)
     }
 }
+
+/// Favorites turned on gathers the squares every space has (Pins.gather):
+/// only those, once each, rows and pairs left alone. In memory only.
+@MainActor
+final class FavoritesGatherTests: XCTestCase {
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    private func def(_ site: String, listed: Bool? = nil, pair: UUID? = nil, folder: UUID? = nil) -> PinDef {
+        PinDef(id: UUID(), letter: String(site.prefix(1)).uppercased(), home: "https://\(site).example/",
+               title: site, name: nil, listed: listed, folder: folder, pair: pair)
+    }
+
+    func testASquareEverySpaceHasIsOneFavouriteAsTheFirstSpaceHasIt() {
+        let (one, two, three) = (UUID(), UUID(), UUID())
+        let mail = def("mail"), mail2 = def("mail"), mail3 = def("mail")
+        let news = def("news"), news2 = def("news")
+        let only = def("only")
+        let gathered = Pins.gather([one: [mail, news, only], two: [news2, mail2], three: [mail3]],
+                                   spaces: [one, two, three], shared: [])
+        XCTAssertEqual(gathered.shared, [mail], "in every space: one favourite, the first space's")
+        XCTAssertEqual(gathered.bySpace[one], [news, only], "news is not in the third space: it stays")
+        XCTAssertEqual(gathered.bySpace[two], [news2])
+        XCTAssertEqual(gathered.bySpace[three], [])
+    }
+
+    func testTheSameSiteFarFromItsAddressIsTheSameSquare() {
+        let (one, two) = (UUID(), UUID())
+        let mail = PinDef(id: UUID(), letter: "M", home: "https://mail.google.com/", title: "Mail", name: nil)
+        let wandered = PinDef(id: UUID(), letter: "G", home: "https://mail.google.com/mail/u/0/", title: "Gmail", name: nil)
+        let gathered = Pins.gather([one: [mail], two: [wandered]], spaces: [one, two], shared: [])
+        XCTAssertEqual(gathered.shared, [mail])
+        XCTAssertEqual(gathered.bySpace[two], [])
+    }
+
+    func testRowsPairsAndWhatIsAlreadyAFavouriteAreLeftAlone() {
+        let (one, two) = (UUID(), UUID())
+        let pair = UUID()
+        let row = def("docs", listed: true), row2 = def("docs", listed: true)
+        let paired = def("chat", pair: pair), paired2 = def("chat", pair: pair)
+        let kept = def("mail"), copy = def("mail"), copy2 = def("mail")
+        let gathered = Pins.gather([one: [copy, row, paired], two: [row2, paired2, copy2]],
+                                   spaces: [one, two], shared: [kept])
+        XCTAssertEqual(gathered.shared, [kept], "the favourite there was stands for its site")
+        XCTAssertEqual(gathered.bySpace[one], [row, paired])
+        XCTAssertEqual(gathered.bySpace[two], [row2, paired2])
+    }
+
+    func testOneSpaceGathersEverySquareAndASecondGatheringFindsNothing() {
+        let one = UUID()
+        let a = def("a"), b = def("b", folder: UUID()), row = def("c", listed: true)
+        let gathered = Pins.gather([one: [a, b, row]], spaces: [one], shared: [])
+        XCTAssertEqual(gathered.shared.map(\.id), [a.id, b.id])
+        XCTAssertNil(gathered.shared[1].folder, "a favourite is in no folder")
+        XCTAssertEqual(gathered.bySpace[one], [row])
+        let again = Pins.gather(gathered.bySpace, spaces: [one], shared: gathered.shared)
+        XCTAssertEqual(again.shared, gathered.shared)
+        XCTAssertEqual(again.bySpace[one], [row])
+    }
+
+    func testNoSpacesNothingMoves() {
+        let one = UUID(), a = def("a")
+        let gathered = Pins.gather([one: [a]], spaces: [], shared: [])
+        XCTAssertEqual(gathered.bySpace[one], [a])
+        XCTAssertEqual(gathered.shared, [])
+    }
+}
+
+/// A window with Spaces on: with Favorites on, a square pinned in one space
+/// is in every space, and switched on, the squares every space has come
+/// together; with it off, a square is its space's own, as before. Without
+/// a window on screen, its rows written to no file.
+@MainActor
+final class FavoritesSharingTests: XCTestCase {
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    private func page(_ word: String) -> URL { URL(string: "about:blank#favourite-\(word)")! }
+
+    private func withSpaces(favorites: Bool, _ body: (Browser, Space) throws -> Void) throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let browser = Browser(record: WindowRecord())
+        browser.leaveFiles()
+        let prefs = browser.prefs
+        let saved = (prefs.usesSpaces, prefs.sharesPins, prefs.favorites, prefs.listsPins)
+        prefs.usesSpaces = true
+        prefs.sharesPins = true
+        prefs.listsPins = false
+        prefs.favorites = favorites
+        let first = browser.spaceID
+        let spaces = Set(browser.spaces.map(\.id))
+        let second = Space(id: UUID(), name: "Second", colour: 1, sharesSignIns: true)
+        Spaces.known[second.id] = second
+        browser.spaces.append(second)
+        defer {
+            if browser.spaces.contains(where: { $0.id == first }) { browser.switchSpace(to: first) }
+            for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }
+            browser.closeAll()
+            for space in [first, second.id] { Pins.set(space, [], from: browser) }
+            Pins.setShared([], from: browser)
+            for space in browser.spaces where !spaces.contains(space.id) { Spaces.known[space.id] = nil }
+            (prefs.usesSpaces, prefs.sharesPins, prefs.favorites, prefs.listsPins) = saved
+            settle()
+        }
+        try body(browser, second)
+    }
+
+    /// The switches' own observers run on the next turn of the run loop.
+    private func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+
+    private func open(_ word: String, in browser: Browser) throws -> Tab {
+        if browser.active?.isBlank != true { browser.newTab() }
+        let tab = try XCTUnwrap(browser.active)
+        tab.setAddressOptimistically(page(word))
+        return tab
+    }
+
+    func testWithFavoritesOnASquarePinnedInOneSpaceIsInEvery() throws {
+        try withSpaces(favorites: true) { browser, second in
+            let first = browser.spaceID
+            let mail = try open("mail", in: browser)
+            browser.pin(mail)
+            XCTAssertTrue(mail.everywhere, "a square is a favourite")
+            XCTAssertEqual(Pins.shared(browser.profileID).map(\.id), [mail.pinID].compactMap { $0 })
+            XCTAssertEqual(Pins.defs(first), [], "…and none of the space's own")
+
+            browser.switchSpace(to: second.id)
+            XCTAssertEqual(browser.squarePins.map(\.pinID), [mail.pinID], "the second space has it too")
+
+            // One pinned from there joins them, after the first.
+            let news = try open("news", in: browser)
+            browser.pin(news)
+            XCTAssertTrue(news.everywhere)
+            XCTAssertEqual(browser.squarePins.map(\.pinID), [mail.pinID, news.pinID])
+            browser.switchSpace(to: first)
+            XCTAssertEqual(browser.squarePins.map(\.pinID), [mail.pinID, news.pinID], "…in both")
+        }
+    }
+
+    func testWithFavoritesOnARowStaysTheSpacesOwnUntilItIsASquare() throws {
+        try withSpaces(favorites: true) { browser, second in
+            browser.prefs.listsPins = true
+            let docs = try open("docs", in: browser)
+            browser.pin(docs, listed: true)
+            XCTAssertFalse(docs.everywhere, "a row is the space's own, as Arc's pinned tabs are")
+            browser.setListed(docs, false)
+            XCTAssertTrue(docs.everywhere, "shown as a square, it is a favourite")
+            browser.switchSpace(to: second.id)
+            XCTAssertEqual(browser.squarePins.map(\.pinID), [docs.pinID])
+        }
+    }
+
+    func testWithFavoritesOffASquareIsTheSpacesOwn() throws {
+        try withSpaces(favorites: false) { browser, second in
+            let first = browser.spaceID
+            let mail = try open("mail", in: browser)
+            browser.pin(mail)
+            XCTAssertFalse(mail.everywhere)
+            XCTAssertEqual(Pins.shared(browser.profileID), [])
+            XCTAssertEqual(Pins.defs(first).map(\.id), [mail.pinID].compactMap { $0 })
+            browser.switchSpace(to: second.id)
+            XCTAssertTrue(browser.squarePins.isEmpty, "the second space doesn't have it")
+        }
+    }
+
+    func testTurnedOnTheSquaresEverySpaceHasComeTogether() throws {
+        try withSpaces(favorites: false) { browser, second in
+            let first = browser.spaceID
+            let mail = try open("mail", in: browser)
+            browser.pin(mail)
+            let only = try open("only", in: browser)
+            browser.pin(only)
+            browser.switchSpace(to: second.id)
+            let copy = try open("mail", in: browser)
+            browser.pin(copy)
+            XCTAssertEqual(browser.squarePins.count, 1)
+
+            browser.prefs.favorites = true
+            settle()
+            XCTAssertEqual(Pins.shared(browser.profileID).map(\.id), [mail.pinID].compactMap { $0 },
+                           "the site in both spaces is one favourite, as the first space had it")
+            XCTAssertEqual(browser.squarePins.map(\.pinID), [mail.pinID], "the second space shows the favourite")
+            XCTAssertFalse(browser.tabs.contains { $0 === copy }, "…in place of its own copy")
+            browser.switchSpace(to: first)
+            XCTAssertEqual(browser.squarePins.map(\.pinID), [mail.pinID, only.pinID])
+            XCTAssertTrue(mail.everywhere)
+            XCTAssertFalse(only.everywhere, "a square of one space stays its own")
+
+            // Off again, nothing moves: the favourite is a pin every space
+            // shows, as Keep in Every Space leaves one.
+            browser.prefs.favorites = false
+            settle()
+            XCTAssertEqual(browser.squarePins.map(\.pinID), [mail.pinID, only.pinID])
+            XCTAssertTrue(mail.everywhere)
+        }
+    }
+
+    func testTheSharedListGoesThroughICloudAndBack() throws {
+        try withSpaces(favorites: true) { browser, second in
+            let first = browser.spaceID
+            let mail = try open("mail", in: browser)
+            browser.pin(mail)
+            let shared = Pins.shared(browser.profileID)
+            let own = [first: Pins.defs(first), second.id: Pins.defs(second.id)]
+            let items = SyncItems.pins(bySpace: own, shared: shared, base: [:])
+            let back = SyncItems.applyPins(items, spaces: [first, second.id], local: [:], localShared: [])
+            XCTAssertEqual(back.shared.map(\.id), shared.map(\.id))
+            XCTAssertEqual(back.shared.first?.home, page("mail").absoluteString)
+            XCTAssertEqual(back.bySpace[first] ?? [], [])
+            XCTAssertEqual(back.bySpace[second.id] ?? [], [])
+        }
+    }
+}

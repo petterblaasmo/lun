@@ -2140,7 +2140,9 @@ struct TabMenu: View {
             // but the pair's partner wouldn't — one would stay here, breaking
             // the pair in every other space.
             if browser.prefs.showsSharedPins, browser.pinnedPair(of: tab) == nil {
-                Button(tab.everywhere ? "Only in This Space" : "Keep in Every Space") {
+                // With Favorites on, a square sharing is one of them.
+                let favourite = browser.prefs.sharesSquares && !(tab.listed && rows)
+                Button(tab.everywhere ? "Only in This Space" : favourite ? "Add to Favorites" : "Keep in Every Space") {
                     if tab.everywhere { browser.keepHere(tab) } else { browser.shareEverywhere(tab) }
                 }
             }
