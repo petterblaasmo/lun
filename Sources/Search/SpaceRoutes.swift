@@ -346,16 +346,18 @@ enum SpaceRoutes {
         let folders = [URL(fileURLWithPath: "/Applications"), URL(fileURLWithPath: "/Applications/Utilities"),
                        URL(fileURLWithPath: "/System/Applications"), URL(fileURLWithPath: "/System/Applications/Utilities"),
                        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications")]
-        let installed = folders
+        // In steps with their types said: as one chain, the CI's compiler
+        // gave up type-checking it.
+        let bundles: [URL] = folders
             .flatMap { (try? FileManager.default.contentsOfDirectory(at: $0, includingPropertiesForKeys: nil)) ?? [] }
             .filter { $0.pathExtension == "app" }
-            .compactMap { url in
-                Bundle(url: url)?.bundleIdentifier.map {
-                    App(id: $0, name: FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: ""))
-                }
-            }
-            .filter { $0.id != own && seen.insert($0.id.lowercased()).inserted }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        var installed: [App] = []
+        for url in bundles {
+            guard let id = Bundle(url: url)?.bundleIdentifier, id != own, seen.insert(id.lowercased()).inserted else { continue }
+            let name = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
+            installed.append(App(id: id, name: name))
+        }
+        installed.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         return (running, installed)
     }
 
