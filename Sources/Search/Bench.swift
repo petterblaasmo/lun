@@ -3970,7 +3970,9 @@ final class Bench {
                 ApplePasswordsOffer.benchAsks = on
                 if on, browser.applePasswords.standIn == nil {
                     let link = StandInLink()
-                    browser.applePasswords = ApplePasswords(makeLink: { link })
+                    // The stand-in runs for any copy, as Apple's helper
+                    // does for one with the entitlement.
+                    browser.applePasswords = ApplePasswords(makeLink: { link }, entitled: true)
                     browser.applePasswords.standIn = link
                 }
             }

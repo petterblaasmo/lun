@@ -157,8 +157,11 @@ final class ApplePasswords: ObservableObject {
     @Published private(set) var refused = false
     /// Whether this copy holds com.apple.developer.web-browser.public-key-credential,
     /// which the helper's parent launch constraint admits on macOS 26. A copy
-    /// built without it is refused by any macOS.
-    private let entitled: Bool
+    /// built without it is refused by any macOS: it offers none of this
+    /// under a box, and Settings says what it needs (#130).
+    let entitled: Bool
+    /// What Settings says, in place of the row's own line, in such a copy.
+    nonisolated static let needsEntitlement = "Needs an Apple entitlement this build doesn't have"
     /// Whether the helper has said anything since it was started.
     private var heard = false
     private var startingSince = 0

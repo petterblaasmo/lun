@@ -14,7 +14,8 @@ import Foundation
 ///   frame of its own site — never a private tab, never http, never a frame
 ///   of another site;
 /// - only where Apple's helper can be reached at all (macOS 15.4 or later,
-///   the helper on the system volume, signed by Apple);
+///   the helper on the system volume, signed by Apple, and a copy of Lun
+///   with the entitlement the helper runs for);
 /// - never in a test run, unless the bench asks for it (`appleoffer`).
 struct ApplePasswordsOffer {
     /// Where the answers are kept: the settings, or a test's own suite.

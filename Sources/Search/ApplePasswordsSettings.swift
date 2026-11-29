@@ -2,7 +2,10 @@ import SwiftUI
 
 /// Settings › Passwords: the switch for the Mac's Passwords app, and, once
 /// on, the pairing — Connect…, the code your Mac shows typed in here, and
-/// Disconnect. The code is typed into Search, never into a page.
+/// Disconnect. The code is typed into Search, never into a page. A copy of
+/// Lun without the entitlement Apple's helper runs for has no pairing to
+/// show: the switch's row says what it needs, and the switch keeps what it
+/// was set to for a copy that has it.
 struct ApplePasswordsCard: View {
     @ObservedObject var prefs: Preferences
     /// Under Settings' own row for the switch: only the pairing, once on.
@@ -14,17 +17,17 @@ struct ApplePasswordsCard: View {
     var body: some View {
         Group {
             if bare {
-                if prefs.applePasswords {
+                if prefs.applePasswords, apple.entitled {
                     Rule()
                     pairing
                 }
             } else {
                 Card {
                     Line("Passwords from Apple's Passwords app",
-                         "Accounts and verification codes saved in the Passwords app, under their box. Unofficial: Lun talks to the helper Apple made for its Chrome extension, as that extension. Never in private tabs.") {
+                         apple.entitled ? "Accounts and verification codes saved in the Passwords app, under their box. Unofficial: Lun talks to the helper Apple made for its Chrome extension, as that extension. Never in private tabs." : ApplePasswords.needsEntitlement) {
                         Switch(on: $prefs.applePasswords)
                     }
-                    if prefs.applePasswords {
+                    if prefs.applePasswords, apple.entitled {
                         Rule()
                         pairing
                     }

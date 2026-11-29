@@ -1256,8 +1256,8 @@ final class Browser: NSObject, ObservableObject {
         // The Mac's Passwords app, when turned on: an https page of an
         // ordinary tab only, asked about by its own host. Paired, its names
         // join the list when the helper answers; not yet, a row offers to
-        // connect.
-        let appleHost = prefs.applePasswords && prefs.fillsPasswords && passwords
+        // connect. Not in a copy of Lun the helper never runs for.
+        let appleHost = applePasswords.entitled && prefs.applePasswords && prefs.fillsPasswords && passwords
             ? ApplePasswords.offers(on: tab.pageAddress, privateTab: tab.shy) : nil
         let apple = applePasswords
         let connect = appleHost != nil && apple.state == .idle && applePairing?.tab != tab.id
@@ -1269,7 +1269,7 @@ final class Browser: NSObject, ObservableObject {
                 for: .init(page: tab.pageAddress, privateTab: tab.shy, frameHost: tab.fieldFrameHost,
                            passwords: passwords, kept: known.count),
                 .init(appleOn: prefs.applePasswords, fills: prefs.fillsPasswords,
-                      helper: ApplePasswordsOffer.benchHelper ?? ApplePasswordsOffer.helperHere,
+                      helper: apple.entitled && (ApplePasswordsOffer.benchHelper ?? ApplePasswordsOffer.helperHere),
                       testRun: Store.testing, benchAsks: ApplePasswordsOffer.benchAsks))
         }()
         appleAsk += 1
@@ -1311,7 +1311,7 @@ final class Browser: NSObject, ObservableObject {
     /// row of its own for a box that may be something else.
     private func hangCodes(from tab: Tab, _ spot: CGRect, host: String, wide: Bool) {
         appleAsk += 1
-        guard prefs.applePasswords, prefs.fillsPasswords,
+        guard applePasswords.entitled, prefs.applePasswords, prefs.fillsPasswords,
               let appleHost = ApplePasswords.offers(on: tab.pageAddress, privateTab: tab.shy)
         else {
             suggesting = nil
