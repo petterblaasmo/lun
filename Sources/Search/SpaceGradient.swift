@@ -254,17 +254,19 @@ struct SpaceStrength: Hashable, Codable {
 
     /// Past Vivid the wash stops being a tint: at the top the chrome is
     /// most of the way to the colour itself. The ground still stays on its
-    /// side of the appearance, as at Vivid, only further in: light in a
-    /// light window (no darker than 0.70, so black ink reads on it as on
-    /// paper) and deep in a dark one (0.36 to 0.46, where white ink does).
-    /// The bands close in as the opacity rises, so the ground's lightness
-    /// moves no further than the greys of the live tab and the pointer can
-    /// keep their step from it.
+    /// side of the appearance, as at Vivid, only further in: a light,
+    /// strong colour in a light window (no darker than 0.84) and a deep one
+    /// in a dark window (0.26 to 0.34). The more of the colour there is,
+    /// the further its lightness must be held: a tab's quiet title, the
+    /// live tab's grey and the pointer's are black or white over it at a
+    /// set alpha (Greys), and on a mid-tone ground they lose their step
+    /// from it. Those bands are as far as the colour can go and keep them
+    /// all along the dial (SpaceGradientTests).
     private static let marks: [Mark] = [
         Mark(level: 0, light: Spaces.washLight, dark: Spaces.washDark, boost: 1, lightBand: 0...1, darkBand: 0...1, grain: 1),
         Mark(level: 0.5, light: 0.18, dark: 0.22, boost: 1.15, lightBand: 0...1, darkBand: 0...0.72, grain: 1.25),
         Mark(level: 0.75, light: 0.30, dark: 0.40, boost: 1.3, lightBand: 0.62...1, darkBand: 0.48...0.58, grain: 1.5),
-        Mark(level: 1, light: 0.80, dark: 0.80, boost: 1.5, lightBand: 0.70...1, darkBand: 0.36...0.46, grain: 2),
+        Mark(level: 1, light: 0.80, dark: 0.72, boost: 1.5, lightBand: 0.84...1, darkBand: 0.26...0.34, grain: 2),
     ]
 
     /// An amount at this place on the dial: a mark's own exactly on it, so
