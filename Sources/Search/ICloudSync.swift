@@ -551,6 +551,10 @@ final class ICloudSync: ObservableObject {
     /// Why sync turned itself off, for the setting's line until it is
     /// turned on again.
     nonisolated static let offKey = "icloud.off"
+    /// Set when the switch was turned on in a build that could sync
+    /// (`turnOn`), and not by a choice that waited: what `start` goes by
+    /// while SyncDefault.asksFirst.
+    nonisolated static let askedKey = "icloud.sync.asked"
 
     enum Account: Equatable {
         /// Not asked yet.
@@ -699,7 +703,18 @@ final class ICloudSync: ObservableObject {
     /// At launch: carries on if it was on.
     func start() {
         guard on, available, engine == nil, !Sync.shared.on else { return }
-        if let saved = load() {
+        let saved = load()
+        // A choice that waited: made on the welcome, on by default there,
+        // in a build that couldn't sync. Not taken up by the first build
+        // that can (SyncDefault.asksFirst): the switch reads off, and on is
+        // a click in Settings. Not a Mac that has synced: its ledger says
+        // it joined, or its switch was turned on where it could.
+        if SyncDefault.asksFirst, !defaults.bool(forKey: ICloudSync.askedKey), saved?.joined != true {
+            on = false
+            defaults.removeObject(forKey: ICloudSync.onKey)
+            return
+        }
+        if let saved {
             ledger = saved.claimed(by: mac)
             if ledger != saved { save() }
         } else {
@@ -748,6 +763,7 @@ final class ICloudSync: ObservableObject {
         guard available, !on, !Sync.shared.on else { return }
         on = true
         defaults.set(true, forKey: ICloudSync.onKey)
+        defaults.set(true, forKey: ICloudSync.askedKey)
         defaults.removeObject(forKey: ICloudSync.offKey)
         // A new id each time: turning off took the old one's record away,
         // and two Macs cloned before ICloudLedger.mac part this way.
@@ -766,6 +782,7 @@ final class ICloudSync: ObservableObject {
         if available { turnOn(); return }
         on = true
         defaults.set(true, forKey: ICloudSync.onKey)
+        defaults.removeObject(forKey: ICloudSync.askedKey)
         defaults.removeObject(forKey: ICloudSync.offKey)
     }
 
@@ -775,6 +792,7 @@ final class ICloudSync: ObservableObject {
         guard on else { return }
         on = false
         defaults.removeObject(forKey: ICloudSync.onKey)
+        defaults.removeObject(forKey: ICloudSync.askedKey)
         let engine = self.engine
         stop()
         if let engine, ledger.joined {

@@ -15,6 +15,17 @@ import Foundation
 /// written down, so a new install's second launch (which finds the lines the
 /// first one left) isn't taken for one from before.
 enum SyncDefault {
+    /// For now (29 Nov 2026), Sync with iCloud starts only where somebody
+    /// turned its switch on in a build that can sync: the welcome's switch
+    /// starts off, a choice that waited in a build that couldn't sync is
+    /// not taken up (ICloudSync.start), and the What's New card doesn't
+    /// lead with it. The first builds signed for iCloud have had no test
+    /// between two Macs against the real thing, and what can go wrong
+    /// there is one Mac's pins or spaces replaced by another's, so nobody
+    /// meets it who didn't go looking for the switch. Back to false, and
+    /// all three are as described below.
+    nonisolated(unsafe) static var asksFirst = true
+
     static let key = "icloud.default"
     static let new = "new"
     static let existing = "existing"
@@ -40,7 +51,7 @@ enum SyncDefault {
     /// hasn't been through the welcome yet; otherwise as they are, so the
     /// welcome opened again from the menu changes nothing unless asked.
     static func starts(new: Bool, welcomed: Bool, syncOn: Bool, handoffOn: Bool) -> (sync: Bool, handoff: Bool) {
-        new && !welcomed ? (true, true) : (syncOn, handoffOn)
+        new && !welcomed ? (!asksFirst, true) : (syncOn, handoffOn)
     }
 
     /// The same, for this Mac as it stands.
