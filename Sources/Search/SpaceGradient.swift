@@ -822,18 +822,41 @@ struct SpaceLookPicker: View {
 
     /// Any colour at all, in the Mac's colour well beside the swatches: the
     /// space's own colour once picked, ringed as a swatch is while it is
-    /// the one worn. It shows the colour as picked; the window wears it
+    /// the one worn. The Mac's well, drawn as it is, was a pill twice a
+    /// swatch's width that ran out of the row; here it lies over a dot of
+    /// the swatches' size, a wheel of hues round the colour picked, and
+    /// takes the click. It shows the colour as picked; the window wears it
     /// held to the wash's band (Space.own).
     private var ownWell: some View {
-        ColorPicker("Any Colour", selection: Binding(
-            get: { space.ownColour.map(Color.init(hex:)) ?? colour(SpaceGradient.swatches[7].hex) },
-            set: { picked in atOnce { browser.setSpaceOwnColour(id, to: picked.hex) } }), supportsOpacity: false)
-            .labelsHidden()
-            .frame(width: ColourSwatches.dot + 6, height: ColourSwatches.dot + 6)
-            .overlay(Circle().strokeBorder(choice == .own ? Palette.soft : .clear, lineWidth: 1.5).allowsHitTesting(false))
-            .help("Any colour")
-            .accessibilityLabel("Any colour")
-            .accessibilityAddTraits(choice == .own ? .isSelected : [])
+        let chosen = choice == .own
+        return Hovered { hovering in
+            ZStack {
+                Circle().fill(AngularGradient(colors: Self.wheel, center: .center))
+                if let own = space.ownColour { Circle().fill(colour(own)).padding(4) }
+                ColorPicker("Any Colour", selection: Binding(
+                    get: { space.ownColour.map(colour) ?? colour(SpaceGradient.swatches[7].hex) },
+                    set: { picked in atOnce { browser.setSpaceOwnColour(id, to: picked.hex) } }), supportsOpacity: false)
+                    .labelsHidden()
+                    // Not seen, still clicked: the dot under it is what shows.
+                    .opacity(0.02)
+                    .frame(width: ColourSwatches.dot, height: ColourSwatches.dot)
+                    .clipShape(Circle())
+            }
+            .frame(width: ColourSwatches.dot, height: ColourSwatches.dot)
+            .padding(3)
+            .overlay(Circle().strokeBorder(chosen ? Palette.soft : hovering ? Palette.ring : .clear, lineWidth: 1.5)
+                .allowsHitTesting(false))
+        }
+        .help("Any colour")
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Any colour")
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+    }
+
+    /// The well's wheel: the hues round, back to where they start.
+    private static let wheel: [Color] = stride(from: 0.0, through: 360, by: 30).map { hue in
+        let (r, g, b) = OKLab(lightness: 0.72, chroma: 0.14, hue: hue).srgb
+        return Color(.sRGB, red: r, green: g, blue: b)
     }
 
     /// The dial, from the faintest wash to most of the colour on the
