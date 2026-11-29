@@ -2383,6 +2383,96 @@ final class Bench {
             walk(root)
             answer(["lines": lines, "folded": browser.folded, "sidebar": browser.prefs.sidebar])
 
+        case "cross":
+            // A tab's cross clicked as a hand clicks it (#308), the tab's own
+            // gestures watching: the tabs across the top ("where": "strip")
+            // or the column ("column"), drawn with what the browser has now
+            // in a window of their own far off every screen, and the left
+            // button pressed and let go through the app's event queue, as a
+            // hand's arrive. A hidden probe's window hands such events to no
+            // view, and `hit … click` hands the press to one view alone: the
+            // tab's tap answering it too was never seen. The pointer can't be
+            // brought there either, so the tab is told it is hovered, as its
+            // onHover would, and the top row's cross armed. "n": the nth tab
+            // from the left or the top; without it, where each tab is.
+            // With `pages on` only, and the page in front drawn as if seen,
+            // so its video plays on while its window is put away.
+            guard Store.testing, Bench.pagesShown else { answer(["error": "cross needs a test run with pages on"]); return }
+            let column = request["where"] as? String == "column"
+            let size = NSSize(width: column ? Double(browser.prefs.columnWidth) : 1100, height: column ? 600 : Double(Metrics.strip))
+            let host = column
+                ? NSHostingView(rootView: AnyView(SideBar(browser: browser, prefs: browser.prefs).frame(width: size.width, height: size.height)))
+                : NSHostingView(rootView: AnyView(TabBar(browser: browser).frame(width: size.width, height: size.height).background(Palette.ground)))
+            host.frame = NSRect(origin: .zero, size: size)
+            let stand = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20000, y: -20000), size: size),
+                                 styleMask: .borderless, backing: .buffered, defer: false)
+            stand.isReleasedWhenClosed = false
+            stand.contentView = host
+            stand.setFrameOrigin(NSPoint(x: -20000, y: -20000))
+            stand.orderFrontRegardless()
+            host.layoutSubtreeIfNeeded()
+            Float.benchAway = NSPoint(x: -20000, y: -20000)
+            if let tab = browser.active {
+                let occlusion = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+                if tab.web.responds(to: occlusion) {
+                    typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+                    unsafeBitCast(tab.web.method(for: occlusion), to: Setter.self)(tab.web, occlusion, false)
+                }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                // Across the top, the crosses themselves (CloseClick), left
+                // to right; down the column, each row's catcher for the
+                // middle button (MiddleClick), as tall as the row, top down,
+                // its cross at the row's right end.
+                func all<V: NSView>(_ kind: V.Type, in view: NSView) -> [V] {
+                    (view as? V).map { [$0] } ?? view.subviews.flatMap { all(kind, in: $0) }
+                }
+                let spots: [(view: NSView, at: NSPoint)] = column
+                    ? all(MiddleClick.Catch.self, in: host).map { row in
+                        let f = row.convert(row.bounds, to: nil)
+                        return (row, NSPoint(x: f.maxX - 14.5, y: f.midY))
+                    }.sorted { $0.at.y > $1.at.y }
+                    : all(CloseClick.Cross.self, in: host).map { cross in
+                        let f = cross.convert(cross.bounds, to: nil)
+                        return (cross, NSPoint(x: f.midX, y: f.midY))
+                    }.sorted { $0.at.x < $1.at.x }
+                func done(_ reply: [String: Any]) {
+                    stand.orderOut(nil)
+                    stand.contentView = nil
+                    answer(reply)
+                }
+                guard let n = request["n"] as? Int else {
+                    done(["spots": spots.map { [Double($0.at.x), Double(size.height - $0.at.y)] }])
+                    return
+                }
+                let shown = browser.displayedTabs
+                guard spots.indices.contains(n - 1), shown.indices.contains(n - 1) else {
+                    done(["error": "no tab \(n): \(spots.count) drawn, \(shown.count) in the row"])
+                    return
+                }
+                let spot = spots[n - 1], tab = shown[n - 1]
+                if column { Bench.hoverRows[tab.id]?(true) } else { (spot.view as? CloseClick.Cross)?.armed = true }
+                let before = browser.tabs.count, front = browser.active.map(Bench.short) ?? ""
+                // A turn for the row to draw its cross under the pointer.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                        guard let event = NSEvent.mouseEvent(
+                            with: type, location: spot.at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: stand.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
+                            pressure: type == .leftMouseDown ? 1 : 0
+                        ) else { continue }
+                        NSApp.postEvent(event, atStart: false)
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 1.5)) {
+                        done(["closed": Bench.short(tab), "tabsBefore": before, "tabsAfter": browser.tabs.count,
+                              "frontBefore": front, "front": browser.active.map(Bench.short) ?? "",
+                              "showing": browser.floater.showing,
+                              "floating": browser.tabs.first { $0.id == browser.floating }.map(Bench.short) ?? "",
+                              "pictured": browser.tabs.first { $0.id == browser.pictured }.map(Bench.short) ?? ""])
+                    }
+                }
+            }
+
         case "hit":
             // What a press at a point of the window lands on, and whether
             // AppKit would carry the window off on a drag from there — the
@@ -6663,7 +6753,7 @@ final class Bench {
             answer(["error": "unknown command “\(verb)”", "commands": [
                 "tabs", "open", "go", "openmark", "tiles", "close", "wait", "sleep", "select", "text", "nowplaying", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "ai", "notifications", "popups", "suggest", "translate", "profile", "settings",
 
-                "tabs", "open", "go", "openmark", "tiles", "close", "wait", "sleep", "select", "text", "nowplaying", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "ai", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "go", "openmark", "tiles", "close", "wait", "sleep", "select", "text", "nowplaying", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "ai", "notifications", "popups", "suggest", "translate", "profile", "settings",
             ]])
         }
     }

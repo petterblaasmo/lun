@@ -2540,7 +2540,7 @@ struct CloseClick: NSViewRepresentable {
         (view as? Cross)?.act = act
     }
 
-    private final class Cross: NSView {
+    final class Cross: NSView {
         var armed = false
         var act: () -> Void = {}
         private var pressed = false
