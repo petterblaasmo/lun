@@ -227,11 +227,20 @@ struct BookmarksBar: View {
 }
 
 /// What a right-click on a bookmark or a folder offers, on the bar above the
-/// page and in the column alike (SideBookmarks).
+/// page and in the column alike (SideBookmarks), and in the list under the
+/// bookmark button and the manager (BookmarkOutline, #1802).
 struct BookmarkActions: View {
     let browser: Browser
     let bookmarks: Bookmarks
     let node: Bookmark
+    /// A folder made inside `node`, for a list that opens `node` to show it.
+    var made: (Bookmark.ID) -> Void = { _ in }
+
+    /// Whether `node` sits in a folder rather than at the top level, so
+    /// Move to can take it out.
+    static func inFolder(_ node: Bookmark, _ roots: [Bookmark]) -> Bool {
+        !roots.contains { $0.id == node.id }
+    }
 
     var body: some View {
         if node.isFolder {
@@ -274,7 +283,7 @@ struct BookmarkActions: View {
         }
         Divider()
         Button("Rename…") { bookmarks.askRename(node) }
-        Button("New Folder Inside…") { bookmarks.askNewFolder(in: node.id) }
+        Button("New Folder Inside…") { bookmarks.askNewFolder(in: node.id, made: made) }
         Divider()
         moveMenu(node)
         Button("Remove", role: .destructive) { bookmarks.askRemove(node) }
@@ -283,8 +292,14 @@ struct BookmarkActions: View {
     @ViewBuilder
     func moveMenu(_ node: Bookmark) -> some View {
         let targets = Bookmarks.folders(bookmarks.roots).filter { !Bookmarks.holds($0.node.id, node) }
-        if !targets.isEmpty {
+        let inFolder = BookmarkActions.inFolder(node, bookmarks.roots)
+        if !targets.isEmpty || inFolder {
             Menu("Move to") {
+                // Out of its folder, as the manager's menu always offered.
+                if inFolder {
+                    Button("Top Level") { bookmarks.move(node.id, into: nil) }
+                    if !targets.isEmpty { Divider() }
+                }
                 ForEach(targets, id: \.node.id) { target in
                     Button(String(repeating: "   ", count: target.depth) + target.node.title) {
                         bookmarks.move(node.id, into: target.node.id)

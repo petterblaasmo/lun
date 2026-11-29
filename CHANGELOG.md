@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A right-click on a bookmark offers the bookmarks bar's menu wherever the bookmark shows: in the list under the bookmark button, on the Bookmarks page, and in a folder's menu or the bar's » menu.
+
 ## 0.1.5
 
 - Peek at Sidebar, in the View menu and Settings › Shortcuts: a key of your choosing brings the hidden column out over the page as the pointer does, and a click on the page, a tab, Esc or the key again puts it away.
