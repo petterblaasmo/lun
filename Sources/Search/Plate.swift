@@ -341,6 +341,11 @@ struct RowButton<Label: View, Trailing: View>: View {
     /// False where there is nothing to open (a file that has gone): no
     /// band, no press, and what is beside the button still answers.
     var works = true
+    /// The band's inset and corner: on a card that already keeps its rows
+    /// in from its edge (the downloads card, as the site card does), the
+    /// band reaches the card's padding, its corner concentric with the card.
+    var band: CGFloat = RowButton.inset
+    var corner: CGFloat = Radius.row
     let action: () -> Void
     @ViewBuilder let label: () -> Label
     @ViewBuilder let trailing: () -> Trailing
@@ -348,11 +353,14 @@ struct RowButton<Label: View, Trailing: View>: View {
     @State private var inside = false
     @State private var pressed = false
 
-    init(hovering: Binding<Bool>? = nil, selected: Bool = false, works: Bool = true, action: @escaping () -> Void,
+    init(hovering: Binding<Bool>? = nil, selected: Bool = false, works: Bool = true,
+         band: CGFloat = RowButton.inset, corner: CGFloat = Radius.row, action: @escaping () -> Void,
          @ViewBuilder label: @escaping () -> Label, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.hovering = hovering
         self.selected = selected
         self.works = works
+        self.band = band
+        self.corner = corner
         self.action = action
         self.label = label
         self.trailing = trailing
@@ -371,9 +379,9 @@ struct RowButton<Label: View, Trailing: View>: View {
             trailing()
         }
         .background {
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: corner, style: .continuous)
                 .fill(lit && works ? Palette.fillHover : Color.clear)
-                .padding(.horizontal, Self.inset)
+                .padding(.horizontal, band)
                 .padding(.vertical, 2)
         }
         .modifier(Give(pressed: pressed, to: 0.99))

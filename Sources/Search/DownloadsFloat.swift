@@ -262,14 +262,17 @@ enum DownloadsFloat {
         AnyView(Arrival(presence: presence, edge: edge) { card(browser) })
     }
 
-    /// The side panel's Downloads, as a card.
+    /// The side panel's Downloads, as a card of the site card's kind: its
+    /// raised ground, corner and hairline edge (SiteCard.swift).
     static func card(_ browser: Browser) -> some View {
-        DownloadsPanel(browser: browser, loot: browser.loot, compact: true,
-                       close: { browser.downloadsHanging = false })
+        let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+        return DownloadsPanel(browser: browser, loot: browser.loot, compact: true, floating: true,
+                              close: { browser.downloadsHanging = false })
             // As tall as the card, as the side panel's list is.
             .environment(\.asTab, true)
-            .background(Palette.ground)
-            .modifier(CardEdge(on: true))
+            .clipShape(shape)
+            .background(Palette.raised, in: shape)
+            .overlay(shape.strokeBorder(Palette.rule, lineWidth: 0.5))
     }
 
     /// Whether the card is in, for it to grow and fade by.
