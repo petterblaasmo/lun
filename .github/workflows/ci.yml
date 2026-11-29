@@ -1,7 +1,13 @@
 name: CI
 
-# Every pull request and every push to main: does it build, and do the unit
-# tests pass.
+# Every pull request: does everything build, and do the unit tests pass.
+# Every push to main: does it build (the pull request ran the tests); the
+# tests run on main once a night, and by hand.
+#
+# GitHub gives this account five Macs at a time, so a pull request asks for
+# five: one builds everything and packs the tests, four test from that. A
+# second build job, and full runs for every merge to main, queued behind
+# each other for half an hour.
 #
 # Built once, then tested on four Macs at a time from what was built: each
 # test class runs in a process of its own (scripts/ci/tests.py), so one class
@@ -10,21 +16,24 @@ name: CI
 # and the tests listed in Tests/known-failures.txt are warnings with their
 # reason. Red means a test failed twice, by itself.
 #
-# A change that only touches text (Markdown, pictures, the issue templates)
+# A change that only touches text (Markdown, pictures, the issue templates),
+# the old site, or the hidden probes (Tests/*.py, run by hand, not here)
 # runs nothing.
 on:
   pull_request:
-    paths-ignore: ["**/*.md", "docs/**", ".github/ISSUE_TEMPLATE/**", "LICENSE"]
+    paths-ignore: ["**/*.md", "docs/**", "site/**", "Tests/*.py", ".github/ISSUE_TEMPLATE/**", "LICENSE"]
   push:
     branches: [main]
-    paths-ignore: ["**/*.md", "docs/**", ".github/ISSUE_TEMPLATE/**", "LICENSE"]
+    paths-ignore: ["**/*.md", "docs/**", "site/**", "Tests/*.py", ".github/ISSUE_TEMPLATE/**", "LICENSE"]
+  schedule:
+    - cron: "41 3 * * *"
   workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
-  # A newer push to a pull request replaces the run on the older one. Every
-  # merge to main keeps its own run.
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
+  # A newer push replaces the run on the older one, on a pull request and on
+  # main alike: only the newest main needs to build.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 permissions:
   contents: read
@@ -32,7 +41,7 @@ permissions:
 jobs:
   build:
     # Everything compiles: the app, the developer tools packages, the tests.
-    # Alongside the tests, not before them.
+    # A push to main stops here.
     name: Build
     runs-on: macos-26
     timeout-minutes: 30
@@ -47,26 +56,11 @@ jobs:
             exit 1
           fi
           tail -1 build.log
-
-  bundle:
-    # Only what the tests need (not the developer tools packages, a third of
-    # the code), packed for the shards.
-    name: Build the tests
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build the tests
-        run: |
-          if ! swift build --product SearchPackageTests > build.log 2>&1; then
-            grep -E "error:" build.log | sort -u | head -50
-            tail -40 build.log
-            exit 1
-          fi
-          tail -1 build.log
       - name: List the tests
+        if: github.event_name != 'push'
         run: swift test list --skip-build > tests.txt && wc -l < tests.txt
       - name: Pack what the tests need
+        if: github.event_name != 'push'
         # The bundle's name is the toolchain's to choose (SearchTests or
         # SearchPackageTests): whichever was made, as tests.xctest.
         run: |
@@ -79,6 +73,7 @@ jobs:
           tar -czf products.tgz tests.txt "$bin/tests.xctest" "$bundle"
           ls -la products.tgz
       - uses: actions/upload-artifact@v4
+        if: github.event_name != 'push'
         with:
           name: products
           path: products.tgz
@@ -87,7 +82,8 @@ jobs:
 
   shard:
     name: Tests ${{ matrix.shard }}/4
-    needs: bundle
+    needs: build
+    if: github.event_name != 'push'
     runs-on: macos-26
     timeout-minutes: 30
     strategy:
@@ -113,7 +109,7 @@ jobs:
     # The one check to look at: green when every shard is.
     name: Unit tests
     needs: shard
-    if: always()
+    if: always() && github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
