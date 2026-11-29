@@ -3047,6 +3047,14 @@ final class Browser: NSObject, ObservableObject {
     /// ⌘Z, just after a close: what ⇧⌘T would bring back, once.
     func undoClose() {
         Browser.lastClose = nil
+        // A pin its row's cross took away comes back a pin, asleep where it
+        // stood, not a tab in front (RemovePin.swift).
+        if let removed = Browser.removedPin, let ghost = ghosts.last, ghost.id == removed.ghost {
+            Browser.removedPin = nil
+            ghosts.removeAll { $0.id == ghost.id }
+            putBack(removed, ghost: ghost)
+            return
+        }
         reopen()
     }
 

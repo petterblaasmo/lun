@@ -6862,6 +6862,24 @@ final class Bench {
             browser.closeTab(page)
             reply()
 
+        case "rowEnd":
+            // The button at the end of a row under the pointer (RowEnd), and
+            // with "press" what a click on it does there. Not drawn: a hidden
+            // window's rows take no pointer.
+            guard let page = tab() else { answer(["error": "split rowEnd needs id"]); return }
+            let end = RowEnd.of(pinned: page.pin != nil, asleep: page.asleep,
+                                paired: browser.pinnedPair(of: page) != nil, putsAway: browser.putsAway(page))
+            let names: [RowEnd: String] = [.none: "none", .close: "close", .putDown: "putDown", .removePin: "removePin"]
+            if request["press"] as? Bool == true {
+                switch end {
+                case .none: break
+                case .removePin: browser.removePin(page)
+                case .close, .putDown: browser.closeTab(page)
+                }
+            }
+            reply(["end": names[end] ?? "", "symbol": end == .none ? "" : end.symbol,
+                   "announcement": browser.announcement ?? "", "canUndo": browser.canUndoClose])
+
         case "newTab":
             browser.newTab()
             reply()
