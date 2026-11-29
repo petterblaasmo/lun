@@ -2489,6 +2489,12 @@ enum TabClick {
         return 1
     }
 
+    /// Whether the press just made went to a tab's cross (CloseClick).
+    static var onCross: Bool {
+        guard let down, let crossed = CloseClick.pressedAt else { return false }
+        return down.at == crossed
+    }
+
     /// For tests: no click remembered.
     static func forget() { last = nil; down = nil }
 }
@@ -2518,7 +2524,16 @@ struct OneClick: ViewModifier {
     /// one tap for the other then made the square anew under the hand, which
     /// dropped the drag that had picked it up.
     func body(content: Content) -> some View {
-        content.onTapGesture(count: double ? 2 : 1, perform: act)
+        _ = TabClick.watching
+        // A click on the tab's cross is the cross's alone. SwiftUI still
+        // hears the press the cross's own view took, and the tab came to
+        // the front first: the video playing in the tab you were on floated
+        // on leaving it, and closing the tab went back to that one before
+        // the video was out, so it stayed out (#308).
+        return content.onTapGesture(count: double ? 2 : 1) {
+            guard !TabClick.onCross else { return }
+            act()
+        }
     }
 }
 
@@ -2540,6 +2555,10 @@ struct CloseClick: NSViewRepresentable {
         (view as? Cross)?.act = act
     }
 
+    /// When the last press a cross took went down, as the event says, for
+    /// the tab under it to leave that click alone (TabClick.onCross).
+    private(set) static var pressedAt: TimeInterval?
+
     final class Cross: NSView {
         var armed = false
         var act: () -> Void = {}
@@ -2559,6 +2578,7 @@ struct CloseClick: NSViewRepresentable {
 
         override func mouseDown(with event: NSEvent) {
             pressed = true
+            CloseClick.pressedAt = event.timestamp
         }
 
         /// On the release, and only if it is still over the cross: a press
