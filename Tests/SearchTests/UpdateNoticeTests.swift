@@ -49,6 +49,18 @@ final class UpdateNoticeTests: XCTestCase {
         XCTAssertEqual(UpdateNotice.button(.waiting), "Install")
     }
 
+    func testOneBubbleWhereverTheColumnIs() {
+        // The column of words on screen holds the bubble; the corner has none.
+        XCTAssertTrue(UpdateNotice.inColumn(sidebar: true, icons: false, folded: false, peeking: false))
+        // Hidden and brought out by the pointer: still the column's, or two
+        // bubbles stood one over the other.
+        XCTAssertTrue(UpdateNotice.inColumn(sidebar: true, icons: false, folded: true, peeking: true))
+        // Hidden, icons only, or tabs across the top: the page's corner.
+        XCTAssertFalse(UpdateNotice.inColumn(sidebar: true, icons: false, folded: true, peeking: false))
+        XCTAssertFalse(UpdateNotice.inColumn(sidebar: true, icons: true, folded: false, peeking: false))
+        XCTAssertFalse(UpdateNotice.inColumn(sidebar: false, icons: false, folded: false, peeking: false))
+    }
+
     func testThePopupComesOnceABuild() {
         let next = release(500)
         XCTAssertEqual(UpdateNotice.popup(.ready(next), on: true, hidden: 0, answered: 0)?.kind, .ready)
