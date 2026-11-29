@@ -559,7 +559,7 @@ enum SettingsIndex {
         // Spaces & Pins
         .init(id: "arc.setup", group: "arc", icon: "wand.and.stars",
               title: "Set Up Like Arc", detail: "Tabs on the left, spaces, pinned rows, and Arc's habits, like closing tabs after 12 hours",
-              more: "Also turns on New tab in a floating field, Float the video on its own, and Peek at a link with a Shift-click. Only what is off changes. Undo puts back what you had.",
+              more: "Also turns on New tab in a floating field, Float the video on its own, Peek at a link with a Shift-click, and Send links to a space. Only what is off changes. Undo puts back what you had.",
               words: ["arc", "the browser company", "auto archive", "archive", "peek", "picture in picture", "swipe back"]),
         .init(id: "arc.import", group: "arc", icon: "square.and.arrow.down",
               title: "Bring Arc's spaces and pins over", detail: "Your spaces, pinned tabs and folders, read from Arc on this Mac",
@@ -1179,11 +1179,14 @@ extension Preferences {
         var float: (leave: Bool, away: Bool)
         var swipeCloses: Bool
         var peek: (on: Bool, click: PeekClick)
+        /// Air Traffic Control: links sent to their space by its rules.
+        var links: Bool
     }
 
     var arcSnapshot: ArcSetup {
         ArcSetup(side: (sidebar, sideIcons, sidePosition), spaces: usesSpaces, rows: listsPins, keep: (pinsGoHome, pinsPeek), floating: floatingNewTab,
-                 life: tabLife, float: (floatsOnLeave, floatsAway), swipeCloses: swipeBackCloses, peek: (peeksLinks, peekClick))
+                 life: tabLife, float: (floatsOnLeave, floatsAway), swipeCloses: swipeBackCloses, peek: (peeksLinks, peekClick),
+                 links: sendsLinksToSpaces)
     }
 
     /// Any duration, float or click someone chose counts: Set Up only
@@ -1191,7 +1194,7 @@ extension Preferences {
     /// Shift-click), and leaves a choice already made alone.
     var looksLikeArc: Bool {
         tabsLayout == .left && usesSpaces && listsPins && pinsGoHome && pinsPeek && floatingNewTab
-            && tabLife != .never && floatOwn != .never && swipeBackCloses && peeksLinks
+            && tabLife != .never && floatOwn != .never && swipeBackCloses && peeksLinks && sendsLinksToSpaces
     }
 
     /// Turns Arc's way on and says what changed.
@@ -1207,6 +1210,9 @@ extension Preferences {
         if floatOwn == .never { floatOwn = .tabs; changed.append("the video floats on its own") }
         if !swipeBackCloses { swipeBackCloses = true; changed.append("swipe back closes a link's tab") }
         if !peeksLinks { peekChoice = .shift; changed.append("Shift-click peeks at a link") }
+        // Rules of its own are yours to make; with none it sends nothing,
+        // until a moved tab offers one or Everything else is chosen.
+        if !sendsLinksToSpaces { sendsLinksToSpaces = true; changed.append("links sent to their space") }
         return changed
     }
 
@@ -1227,6 +1233,7 @@ extension Preferences {
         if swipeBackCloses != before.swipeCloses { swipeBackCloses = before.swipeCloses }
         if peekClick != before.peek.click { peekClick = before.peek.click }
         if peeksLinks != before.peek.on { peeksLinks = before.peek.on }
+        if sendsLinksToSpaces != before.links { sendsLinksToSpaces = before.links }
     }
 
 }
