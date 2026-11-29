@@ -1284,7 +1284,10 @@ final class Browser: NSObject, ObservableObject {
             guard case .contact(let kind, _) = fill, prefs.fillsContacts, MeCard.allowed else { return [] }
             return MeCard.shared.offers(for: kind)
         }()
-        guard !known.isEmpty || !passkeys.isEmpty || connect || offer != nil || !contacts.isEmpty else {
+        // Nothing of your own for this box, only a row that asks: not over
+        // a password manager extension's own menu (Suggesting.raised).
+        guard Suggesting.raised(own: !known.isEmpty || !passkeys.isEmpty || !contacts.isEmpty,
+                                invites: connect || offer != nil, manager: passwordManagerOn(tab)) else {
             suggesting = nil
             return
         }
@@ -1323,7 +1326,11 @@ final class Browser: NSObject, ObservableObject {
         if apple.state == .paired, tab.built?.window?.isKeyWindow == true || Store.testing {
             lookUpCodes(appleHost, in: tab, host: host, wide: wide)
         }
-        guard wide, apple.state == .idle, applePairing?.tab != tab.id else {
+        // The row to connect is all this list would hold: not over a
+        // password manager extension's own menu.
+        guard wide, apple.state == .idle, applePairing?.tab != tab.id,
+              Suggesting.raised(own: false, invites: true, manager: passwordManagerOn(tab))
+        else {
             suggesting = nil
             return
         }
@@ -1542,6 +1549,12 @@ final class Browser: NSObject, ObservableObject {
     /// The Passwords app's connection. One for the whole app; a test gives
     /// its own, with a made-up helper.
     var applePasswords = ApplePasswords.shared
+    /// Whether a password manager extension runs on the page of a tab. A
+    /// test gives its own answer.
+    var passwordManagerOn: (Tab) -> Bool = { tab in
+        guard #available(macOS 15.4, *) else { return false }
+        return Extensions.shared.passwordManager(on: tab.pageAddress, privateTab: tab.shy) != nil
+    }
     private var pairingWatch: AnyCancellable?
 
     func beginApplePairing(on tab: Tab.ID, at spot: CGRect) {
