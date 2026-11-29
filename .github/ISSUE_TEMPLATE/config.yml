@@ -1,5 +1,8 @@
 blank_issues_enabled: true
 contact_links:
+  - name: A question
+    url: https://github.com/petterblaasmo/lun/discussions/categories/q-a
+    about: How to do something in Lun, or whether it can. Ask in Discussions, where the answer helps the next person too.
   - name: A security problem
     url: https://github.com/petterblaasmo/lun/security/advisories/new
     about: Report it privately, not as an issue.

@@ -6,6 +6,8 @@ Thank you for looking. Lun is small on purpose, and most of the work is in keepi
 
 Open an [issue](https://github.com/petterblaasmo/lun/issues/new/choose). For a bug, say what you did, what you expected and what happened, with the version from Lun › About. Send Feedback in the app opens a draft with the version already filled in.
 
+A question (how to do something, or whether Lun can) goes in [Discussions](https://github.com/petterblaasmo/lun/discussions/categories/q-a) instead.
+
 Security problems go through [SECURITY.md](SECURITY.md), not an issue.
 
 ## Building and running
