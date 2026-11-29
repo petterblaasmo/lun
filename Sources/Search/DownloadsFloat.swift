@@ -263,7 +263,7 @@ enum DownloadsFloat {
     }
 
     /// The side panel's Downloads, as a card of the site card's kind: its
-    /// raised ground, corner and hairline edge (SiteCard.swift).
+    /// corner and hairline edge (SiteCard.swift), on the column's own ground.
     static func card(_ browser: Browser) -> some View {
         let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
         return DownloadsPanel(browser: browser, loot: browser.loot, compact: true, floating: true,
@@ -271,8 +271,31 @@ enum DownloadsFloat {
             // As tall as the card, as the side panel's list is.
             .environment(\.asTab, true)
             .clipShape(shape)
-            .background(Palette.raised, in: shape)
+            .background { Ground(browser: browser).clipShape(shape) }
             .overlay(shape.strokeBorder(Palette.rule, lineWidth: 0.5))
+    }
+
+    /// What the column is drawn on, the space's colour and all (Side.swift):
+    /// the card comes out of the column's button and wears what it wears.
+    /// The plain raised grey read as another app's beside a coloured column.
+    /// Its own window is outside the browser's, so the wash's strength is
+    /// handed down here as the window hands it to its own views (App.swift).
+    private struct Ground: View {
+        @ObservedObject var browser: Browser
+
+        var body: some View {
+            ZStack {
+                if browser.glassy {
+                    // The glass wears the colour itself, as the column's
+                    // folded out over the page does.
+                    GlassGround(browser, frosted: true)
+                } else {
+                    browser.asCards ? Palette.frame : Palette.ground
+                    SpaceWash(browser)
+                }
+            }
+            .environment(\.washStrength, browser.washStrength)
+        }
     }
 
     /// Whether the card is in, for it to grow and fade by.
