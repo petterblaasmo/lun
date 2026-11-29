@@ -1345,6 +1345,8 @@ struct ContentView: View {
             .environment(\.washRoom, CGSize(width: across, height: tall))
             // And as strongly, Subtle, Rich or Vivid, as the space on screen asks.
             .environment(\.washStrength, browser.washStrength)
+            // With as much grain as it asks for.
+            .environment(\.washGrain, browser.washGrain)
             // The live tab as a pane of Liquid Glass, where the Mac has it.
             .environment(\.liquidTabs, browser.prefs.liquidTabs && LiquidTab.available)
             // The field comes on its spring, and goes quickly: once Return
@@ -1356,6 +1358,9 @@ struct ContentView: View {
             .padding(.top, browser.revealInset)
             .ignoresSafeArea()
             .background(windowSetup)
+            // Spaces turned on or off: the window is as its space asks, or as
+            // the app is (the switch itself is heard where the space changes).
+            .onChange(of: browser.prefs.usesSpaces) { _, _ in browser.wearSpaceAppearance() }
             .onChange(of: browser.prefs.sidebar) { _, _ in
                 DispatchQueue.main.async { Lights.refresh(window); measureLights() }
             }

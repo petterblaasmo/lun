@@ -974,12 +974,12 @@ struct SwipeEnds: Equatable {
         return min(max(place, 0), CGFloat(max(count - 1, 0)))
     }
 
-    /// What a page washes the chrome with, as strongly as its space asks:
-    /// nothing, at Subtle, for a space with no colour and for the card
-    /// (Browser.washStrength).
-    static func worn(_ id: UUID?, in spaces: [Space]) -> (look: SpaceLook?, strength: SpaceStrength) {
-        guard let space = spaces.first(where: { $0.id == id }), let look = space.look else { return (nil, .subtle) }
-        return (look, space.washStrength)
+    /// What a page washes the chrome with, as strongly and as grained as
+    /// its space asks: nothing, at Subtle and with no grain, for a space
+    /// with no colour and for the card (Browser.washStrength, washGrain).
+    static func worn(_ id: UUID?, in spaces: [Space]) -> (look: SpaceLook?, strength: SpaceStrength, grain: Double) {
+        guard let space = spaces.first(where: { $0.id == id }), let look = space.look else { return (nil, .subtle, 0) }
+        return (look, space.washStrength, space.washGrain)
     }
 }
 

@@ -3155,11 +3155,15 @@ final class Browser: NSObject, ObservableObject {
     /// rows of tabs of the others.
     /// The window's profile's spaces only: another profile's never show
     /// here (see Profiles.swift).
-    @Published var spaces: [Space]
+    @Published var spaces: [Space] {
+        didSet { wearSpaceAppearance() }
+    }
     /// The profile this window is in, for its whole life: its spaces, its
     /// sign-ins, its history and bookmarks.
     let profileID: UUID
-    @Published var spaceID = Space.firstID
+    @Published var spaceID = Space.firstID {
+        didSet { wearSpaceAppearance() }
+    }
     /// The space on its way in while its rows slide into place, before the
     /// column takes it (SpaceSwipe.bring): drawn in the place beside this one.
     var spaceComing: UUID?
@@ -3168,7 +3172,12 @@ final class Browser: NSObject, ObservableObject {
     /// once, where spaceID comes only once the rows stand still, up to most
     /// of a second later. Published, unlike spaceComing, which a swipe sets
     /// at every step; this changes once a switch.
-    @Published var spaceHeading: UUID?
+    @Published var spaceHeading: UUID? {
+        didSet { wearSpaceAppearance() }
+    }
+    /// The appearance the window was last given for its space (see
+    /// wearSpaceAppearance): Auto until a space asks for another.
+    var woreAppearance = SpaceAppearance.auto
     /// The space this window was just brought to from another profile's
     /// window (OneWindow.join), and when: arriving there is a change of
     /// profile, not of space, so its name isn't put up as a switch's is —
@@ -3243,7 +3252,10 @@ final class Browser: NSObject, ObservableObject {
     /// The card for a new space. One overlay at a time (see `sole`); under
     /// Welcome it comes as it did, the swipe that brings it being over.
     @Published var makingSpace = false {
-        didSet { if makingSpace, !oldValue { sole(.newSpace) } }
+        didSet {
+            if makingSpace, !oldValue { sole(.newSpace) }
+            wearSpaceAppearance()
+        }
     }
     /// A tab being sent into the Space being made from its context menu.
     var afterSpaceCreated: ((Space) -> Void)?
@@ -3269,7 +3281,12 @@ final class Browser: NSObject, ObservableObject {
     var inScene = false
     /// Its window, once it has one.
     weak var window: NSWindow? {
-        didSet { if window != nil { shut = false } }
+        didSet {
+            if window != nil { shut = false }
+            // A window of its own: it has no appearance of its own yet.
+            if window !== oldValue { woreAppearance = .auto }
+            wearSpaceAppearance()
+        }
     }
     /// Its window closed and kept: the last one, closed with the app running.
     /// Its tabs sleep meanwhile (see sleepShut); back, the ones it shows wake.
@@ -4201,8 +4218,9 @@ final class Browser: NSObject, ObservableObject {
                 } else {
                     var space = Space(id: UUID(), name: arc.name, colour: arc.colour, icon: arc.symbol, sharesSignIns: true,
                                       profile: profile == Profile.personalID ? nil : profile, gradient: arc.gradient,
-                                      ownColour: arc.ownColour)
+                                      ownColour: arc.ownColour, appearance: arc.appearance)
                     space.wear(arc.strength)
+                    if let grain = arc.grain { space.wearGrain(grain.amount) }
                     all.append(space)
                     targets.append((space.id, arc, profile))
                     made += 1
@@ -4228,6 +4246,8 @@ final class Browser: NSObject, ObservableObject {
                 spaces[at].gradient = arc.gradient
                 spaces[at].ownColour = arc.ownColour
                 spaces[at].wear(arc.strength)
+                if let grain = arc.grain { spaces[at].wearGrain(grain.amount) }
+                spaces[at].appearance = arc.appearance
                 Spaces.write(spaces, profile: profileID)
             }
         }

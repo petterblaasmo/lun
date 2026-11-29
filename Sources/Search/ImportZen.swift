@@ -284,8 +284,11 @@ enum Zen {
         if let lead = rgb.first { space.colour = nearest(lead) }
         if rgb.count >= 2 {
             let angle = (theme?["rotation"] as? NSNumber)?.doubleValue
+            let texture = (theme?["texture"] as? NSNumber)?.doubleValue ?? 0
             space.gradient = SpaceGradient(colours: rgb.map(hex), angle: angle.flatMap { $0.isFinite ? $0 : nil } ?? SpaceGradient.defaultAngle,
-                                           grain: ((theme?["texture"] as? NSNumber)?.doubleValue ?? 0) > 0)
+                                           grain: texture > 0)
+            // Zen's texture is an amount from nought to one, as the grain is.
+            if texture > 0 { space.grain = SpaceGrain(texture) }
         }
         return space
     }

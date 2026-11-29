@@ -10,7 +10,8 @@ import UniformTypeIdentifiers
 //    open tabs in a folder of their own, their tab groups as folders in it.
 //    The pins every space shows go in a folder of their own, first.
 //  - Lun's own (.json): the same and what a bookmarks page can't hold —
-//    each space's colour (one of its own too), icon, gradient and strength,
+//    each space's colour (one of its own too), icon, gradient, strength,
+//    grain and appearance,
 //    which pins are rows and which
 //    are squares, its profile. File… in Bring Things Over reads it back
 //    (see SpacesExport.sidebar and Browser.takeArc).
@@ -53,6 +54,11 @@ enum SpacesExport {
         /// Its place on the strength's dial, 0 to 1; nil for Subtle, and
         /// in a file from before strengths.
         var strength: SpaceStrength?
+        /// How much grain lies over its colour, 0 to 1; nil for none, and
+        /// in a file from before the amount (the gradient's switch then).
+        var grain: SpaceGrain?
+        /// Light or dark; nil for as the app is, and in a file from before.
+        var appearance: SpaceAppearance?
         var pins: [Pin] = []
         var folders: [Folder] = []
         var tabs: [Tab] = []
@@ -140,6 +146,7 @@ enum SpacesExport {
         let strength = space.washStrength
         return Space(name: space.name, colour: space.colour, icon: space.icon, gradient: space.gradient,
                      ownColour: space.own == nil ? nil : space.ownColour, strength: strength == .subtle ? nil : strength,
+                     grain: space.washGrain > 0 ? SpaceGrain(space.washGrain) : nil, appearance: space.appearance,
                      pins: pins, folders: folders, tabs: tabs, groups: groups.filter { used.contains($0.id) })
     }
 
@@ -274,7 +281,7 @@ enum SpacesExport {
                     symbol: space.icon.flatMap { Spaces.icons.contains($0) ? $0 : nil } ?? Arc.symbol(emoji: nil, name: space.name),
                     profile: key, pinned: tree(space), colour: Spaces.colours.indices.contains(space.colour) ? space.colour : 0,
                     gradient: space.gradient, ownColour: space.ownColour.flatMap(OKLab.init(hex:))?.hex,
-                    strength: space.strength)
+                    strength: space.strength, grain: space.grain, appearance: space.appearance)
                 // Another profile's shared pins, as pins of each of its spaces.
                 made.favorites = (index == 0 ? [] : shared) + space.pins.filter { !$0.listed }.compactMap(item)
                 made.open = space.tabs.compactMap { tab in

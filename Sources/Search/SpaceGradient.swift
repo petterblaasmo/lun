@@ -334,6 +334,107 @@ extension Space {
     }
 }
 
+/// How much grain lies over a space's colour or gradient: 0, none, to 1,
+/// coarse and plain to see (the Colour… picker's Grain). Up to `legacy`
+/// the grain is the fine one there always was, fainter; past it, it grows
+/// coarser as well as stronger (Grain.share, Grain.scale).
+///
+/// A gradient kept the grain as on or off (SpaceGradient.grain), and still
+/// does, for a Search from before the amount: on is `legacy`, drawn
+/// exactly as it was. Read through Space.washGrain, which hears that
+/// switch turned by a Search from before.
+struct SpaceGrain: Hashable, Codable {
+    /// 0 to 1; anything else is brought inside, and what isn't a number is 0.
+    let amount: Double
+
+    init(_ amount: Double) {
+        self.amount = amount.isFinite ? min(max(amount, 0), 1) : 0
+    }
+
+    /// The grain a gradient's switch turned on: the one there was.
+    static let legacy = 0.3
+
+    /// Never fails: an amount that doesn't read is none, and then the
+    /// gradient's switch stands. Failing here would fail the whole list.
+    init(from decoder: Decoder) throws {
+        self.init((try? decoder.singleValueContainer().decode(Double.self)) ?? 0)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var one = encoder.singleValueContainer()
+        try one.encode(amount)
+    }
+}
+
+/// Whether a space's window is light, dark, or as the rest of the app is
+/// (Settings › Appearance, which follows the Mac unless told otherwise),
+/// as Arc lets a space be. Switching spaces switches the window: the
+/// window's own appearance is set while the space on screen asks for one,
+/// and given back to the app's when it doesn't (Browser.wearSpaceAppearance).
+enum SpaceAppearance: String, CaseIterable, Codable, Hashable {
+    case auto, light, dark
+
+    var name: String {
+        switch self {
+        case .auto: return "Auto"
+        case .light: return "Light"
+        case .dark: return "Dark"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .auto: return "circle.lefthalf.filled"
+        case .light: return "sun.max"
+        case .dark: return "moon"
+        }
+    }
+
+    /// What the window is told to be; nothing for Auto, which leaves it to
+    /// the app's (Look.apply).
+    var appearance: NSAppearance? {
+        switch self {
+        case .auto: return nil
+        case .light: return NSAppearance(named: .aqua)
+        case .dark: return NSAppearance(named: .darkAqua)
+        }
+    }
+
+    /// Never fails: one a newer Search writes, or one that doesn't read,
+    /// is Auto, the window as it always was. Failing here would fail the
+    /// whole list of spaces.
+    init(from decoder: Decoder) throws {
+        let text = try? decoder.singleValueContainer().decode(String.self)
+        self = text.flatMap(SpaceAppearance.init(rawValue:)) ?? .auto
+    }
+}
+
+extension Space {
+    /// How much grain lies over its colour or gradient: its amount, or,
+    /// for a space from before the amount, its gradient's switch's
+    /// (SpaceGrain.legacy when on). An amount the switch disagrees with
+    /// was left behind by a Search from before the amount turning the
+    /// switch, which it alone could see: the switch is the newer word then.
+    var washGrain: Double {
+        let switched = gradient.flatMap { $0.usable ? $0.grain : nil }
+        if let grain, switched == nil || switched == (grain.amount > 0) { return grain.amount }
+        return switched == true ? SpaceGrain.legacy : 0
+    }
+
+    /// Grained at AMOUNT from now on, the gradient's switch with it for a
+    /// Search from before the amount. None is kept as none, so a space
+    /// with no grain reads and writes as before.
+    mutating func wearGrain(_ amount: Double) {
+        let grain = SpaceGrain(amount)
+        self.grain = grain.amount > 0 ? grain : nil
+        if gradient != nil { gradient?.grain = grain.amount > 0 }
+    }
+
+    /// Light, dark, or as the app is: nil, as every space from before
+    /// has, is Auto.
+    var windowAppearance: SpaceAppearance { appearance ?? .auto }
+}
+
 /// What a space washes the chrome with: one of Spaces.colours, a colour
 /// of its own, or its gradient. Nil is nothing at all, the look every
 /// space had before.
@@ -487,7 +588,18 @@ private struct WashStrengthKey: EnvironmentKey {
     static let defaultValue = SpaceStrength.subtle
 }
 
+/// How much grain lies over the wash, the space on screen's (SpaceGrain),
+/// set for the whole window beside washStrength.
+private struct WashGrainKey: EnvironmentKey {
+    static let defaultValue = 0.0
+}
+
 extension EnvironmentValues {
+    var washGrain: Double {
+        get { self[WashGrainKey.self] }
+        set { self[WashGrainKey.self] = newValue }
+    }
+
     var washRoom: CGSize {
         get { self[WashRoomKey.self] }
         set { self[WashRoomKey.self] = newValue }
@@ -499,7 +611,8 @@ extension EnvironmentValues {
     }
 }
 
-/// A space's gradient, at the wash's strength, and its grain.
+/// A space's gradient, at the wash's strength. Its grain is laid over it
+/// with any colour's (SpaceWash, GrainLayer).
 struct GradientWash: View {
     let gradient: SpaceGradient
     let strength: SpaceStrength
@@ -510,16 +623,32 @@ struct GradientWash: View {
         GeometryReader { geo in
             let ends = gradient.points(frame: geo.frame(in: .global), room: room)
             let dark = scheme == .dark
-            ZStack {
-                LinearGradient(stops: gradient.stops(strength: strength, dark: dark), startPoint: ends.start, endPoint: ends.end)
-                    .opacity(strength.opacity(dark: dark))
-                if gradient.grain {
-                    Image(nsImage: Grain.tile)
-                        .resizable(resizingMode: .tile)
-                        .opacity(strength.grain(dark: dark))
-                }
-            }
+            LinearGradient(stops: gradient.stops(strength: strength, dark: dark), startPoint: ends.start, endPoint: ends.end)
+                .opacity(strength.opacity(dark: dark))
         }
+        .allowsHitTesting(false)
+    }
+}
+
+/// A space's grain at AMOUNT (SpaceGrain), over its colour or gradient at
+/// the wash's strength: the one tile, faint at first, then drawn larger,
+/// so each grain is coarser, and stronger, as the amount grows. At the
+/// gradient's old switch's amount it is the tile as that drew it.
+struct GrainLayer: View {
+    let amount: Double
+    let strength: SpaceStrength
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        let scale = Grain.scale(amount)
+        GeometryReader { geo in
+            Image(nsImage: Grain.tile)
+                .resizable(resizingMode: .tile)
+                .frame(width: geo.size.width / scale, height: geo.size.height / scale)
+                .scaleEffect(scale, anchor: .topLeading)
+        }
+        .clipped()
+        .opacity(strength.grain(dark: scheme == .dark) * Grain.share(amount))
         .allowsHitTesting(false)
     }
 }
@@ -530,6 +659,25 @@ enum Grain {
     /// How much of the tile shows. Faint enough to be felt, not seen as dots.
     static let light = 0.035
     static let dark = 0.04
+
+    /// How much of the tile shows at AMOUNT, as a share of the old
+    /// switch's: up to it, evenly from none; past it, up to four times as
+    /// much at the top, where the grains are three times as large and
+    /// would otherwise read paler, spread over more of the ground.
+    static func share(_ amount: Double) -> Double {
+        let amount = SpaceGrain(amount).amount, legacy = SpaceGrain.legacy
+        if amount <= legacy { return amount / legacy }
+        return 1 + 3 * (amount - legacy) / (1 - legacy)
+    }
+
+    /// How large each grain is drawn at AMOUNT, against the tile's one
+    /// pixel: one up to the old switch's amount, then growing evenly to
+    /// three at the top.
+    static func scale(_ amount: Double) -> CGFloat {
+        let amount = SpaceGrain(amount).amount, legacy = SpaceGrain.legacy
+        if amount <= legacy { return 1 }
+        return CGFloat(1 + 2 * (amount - legacy) / (1 - legacy))
+    }
 
     @MainActor static let tile: NSImage = {
         let side = 128
@@ -598,7 +746,10 @@ extension Browser {
     /// preview. A colour (or none) takes the gradient away; a ready-made
     /// gradient keeps the direction and grain the space's gradient had.
     func chooseLook(_ id: UUID, _ choice: SpaceLookChoice) {
-        guard let space = spaces.first(where: { $0.id == id }) else { return }
+        guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
+        // The grain is the space's, whatever it wears (keepGrain).
+        keepGrain(at)
+        let space = spaces[at]
         let current = space.gradient.flatMap { $0.usable ? $0 : nil }
         switch choice {
         case .none: setSpaceColour(id, to: 0)
@@ -608,7 +759,7 @@ extension Browser {
             guard SpaceGradient.presets.indices.contains(at) else { return }
             setSpaceGradient(id, to: SpaceGradient(colours: SpaceGradient.presets[at].gradient.colours,
                                                    angle: current?.angle ?? SpaceGradient.defaultAngle,
-                                                   grain: current?.grain ?? false))
+                                                   grain: space.washGrain > 0))
         case .custom:
             setSpaceGradient(id, to: current ?? SpaceGradient.starting(from: space.colour))
         }
@@ -623,12 +774,19 @@ extension Browser {
         setSpaceGradient(id, to: gradient)
     }
 
-    /// Back to a look as it was: Escape in the picker.
-    func restoreLook(_ id: UUID, colour: Int, gradient: SpaceGradient?, own: String? = nil, strength: SpaceStrength = .subtle) {
+    /// Back to a look as it was: Escape in the picker. The grain and the
+    /// appearance as the space kept them, its gradient's switch with it.
+    func restoreLook(_ id: UUID, colour: Int, gradient: SpaceGradient?, own: String? = nil, strength: SpaceStrength = .subtle,
+                     grain: SpaceGrain? = nil, appearance: SpaceAppearance? = nil) {
         setSpaceColour(id, to: colour)
         if let own, colour > 0 { setSpaceOwnColour(id, to: own) }
         if gradient != nil { setSpaceGradient(id, to: gradient) }
         setSpaceStrength(id, to: strength)
+        guard let at = spaces.firstIndex(where: { $0.id == id }),
+              spaces[at].grain != grain || spaces[at].appearance != appearance else { return }
+        spaces[at].grain = grain
+        spaces[at].appearance = appearance
+        writeSpaces()
     }
 }
 
