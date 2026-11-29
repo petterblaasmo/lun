@@ -288,10 +288,11 @@ extension Browser {
     var merges: Bool { OneWindow.on && !isPopup }
 
     /// Every space this window can go to, in order: its profile's, and with
-    /// profiles in one window every profile's, profile by profile.
+    /// profiles in one window every profile's, profile by profile. The
+    /// space buttons draw these, and ⌃1–⌃9 count through them.
     var everySpace: [Space] {
         guard merges else { return spaces }
-        return Profiles.shared.list.flatMap { $0.id == profileID ? spaces : Spaces.read(profile: $0.id) }
+        return Profiles.shared.list.flatMap { $0.id == profileID ? spaces : Spaces.listed(profile: $0.id) }
     }
 
     /// With profiles in one window, the profile before this window's (-1) or

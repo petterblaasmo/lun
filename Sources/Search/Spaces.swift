@@ -193,7 +193,10 @@ enum Spaces {
         }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)
-        MainActor.assumeIsolated { known = Dictionary(spaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+        MainActor.assumeIsolated {
+            known = Dictionary(spaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            lastRead = [:]
+        }
         // Every window's list follows (see Browser.init).
         NotificationCenter.default.post(name: changed, object: spaces)
     }
@@ -221,6 +224,19 @@ enum Spaces {
     /// Every space of every profile by its id, as the file last had them:
     /// which profile each is in, and whether it shares that profile's store.
     @MainActor static var known: [UUID: Space] = Dictionary(read().map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
+    /// Each profile's spaces as read(profile:) last had them. With profiles
+    /// in one window the space buttons list every profile's on each redraw,
+    /// and read from the files that was a dozen reads a frame. Dropped
+    /// whenever the list is written, the one way it changes.
+    @MainActor private static var lastRead: [UUID: [Space]] = [:]
+
+    @MainActor static func listed(profile: UUID) -> [Space] {
+        if let kept = lastRead[profile] { return kept }
+        let spaces = read(profile: profile)
+        lastRead[profile] = spaces
+        return spaces
+    }
 
     /// The profile a space is in: Personal for one that isn't known.
     @MainActor static func profile(of id: UUID) -> UUID { known[id]?.profileID ?? Profile.personalID }
@@ -584,7 +600,7 @@ extension Browser {
         // folded away, or with the icon up beside the helm, at the bottom.
         // With a button per space there is no dot to say it: at the bottom.
         if !arrivedQuietly(at: id), prefs.showsSpaceButtons || folded && !peeking
-            || SideBar.doorsUp(prefs, width: prefs.columnWidth, fullScreen: fullScreen, spaces: SpaceButtons.count(prefs, spaces)) {
+            || SideBar.doorsUp(prefs, width: prefs.columnWidth, fullScreen: fullScreen, spaces: SpaceButtons.count(prefs, everySpace)) {
             announce(space.name)
         }
     }
@@ -1302,7 +1318,13 @@ struct SpaceButtons: View {
     }
 
     var body: some View {
-        if SpaceButtons.count(browser.prefs, browser.spaces) > 0 {
+        // With profiles in one window, every profile's spaces, in the order
+        // ⌃1–⌃9 count through them: a click on another profile's does what
+        // its ⌃N does, that profile's window taking this one's place. This
+        // window's own begin at `first`; only they are carried and moved.
+        let row = browser.everySpace
+        if SpaceButtons.count(browser.prefs, row) > 0 {
+            let first = row.firstIndex { $0.id == browser.spaces.first?.id } ?? 0
             let layout = vertical ? AnyLayout(VStackLayout(spacing: SpaceButtons.gap)) : AnyLayout(HStackLayout(spacing: SpaceButtons.gap))
             // The one a click is taking you to, or the one on screen, is the
             // one chosen; under the fingers the lit one goes ahead of it.
@@ -1310,10 +1332,11 @@ struct SpaceButtons: View {
             let ends = blend.ends
             let lit = ends == nil ? chosen : blend.lit ?? chosen
             layout {
-                ForEach(Array(browser.spaces.enumerated()), id: \.element.id) { index, space in
-                    let aside = carry?.offset(of: index) ?? 0
+                ForEach(Array(row.enumerated()), id: \.element.id) { index, space in
+                    let own = browser.spaces.indices.contains(index - first)
+                    let aside = own ? carry?.offset(of: index - first) ?? 0 : 0
                     let held = carry?.id == space.id
-                    SpaceButton(browser: browser, space: space, index: index,
+                    SpaceButton(browser: browser, space: space, index: index, own: own,
                                 lit: space.id == lit, current: space.id == chosen, squeezes: squeezes)
                         .offset(x: vertical ? 0 : aside, y: vertical ? aside : 0)
                         // Under the hand exactly; the others slide.
@@ -1321,20 +1344,21 @@ struct SpaceButtons: View {
                         .zIndex(held ? 1 : 0)
                         // Before the button's own press: once the pointer
                         // has moved, letting go is not a click on it.
-                        .highPriorityGesture(drag(space, from: index))
+                        // Another profile's spaces are moved in its window.
+                        .highPriorityGesture(drag(space, from: index - first, along: row.count), including: own ? .all : .subviews)
                 }
             }
             // Under the buttons as they are laid out, squeezed or not: on
             // its way it passes behind the dots, not across them.
             .background(alignment: .topLeading) {
-                GeometryReader { row in
-                    let litAt = browser.spaces.firstIndex { $0.id == lit } ?? 0
+                GeometryReader { size in
+                    let litAt = row.firstIndex { $0.id == lit } ?? 0
                     // With its button while that one is carried along the
                     // row, or stands aside for another (#247).
-                    let markAside = carry?.offset(of: litAt) ?? 0
-                    SpaceMark(toward: browser.swipeToward, ends: ends, count: browser.spaces.count,
-                              at: litAt, vertical: vertical,
-                              length: vertical ? row.size.height : row.size.width)
+                    let markAside = carry?.offset(of: litAt - first) ?? 0
+                    SpaceMark(toward: browser.swipeToward, ends: ends, count: row.count,
+                              first: first, own: browser.spaces.count, at: litAt, vertical: vertical,
+                              length: vertical ? size.size.height : size.size.width)
                         .offset(x: vertical ? 0 : markAside, y: vertical ? markAside : 0)
                         .transaction { if carry?.id == lit, carry?.onRow == true { $0.animation = nil } }
                 }
@@ -1351,14 +1375,14 @@ struct SpaceButtons: View {
 
     /// Measured along the row itself, not from the button: the button in
     /// hand moves under the pointer, and would report no travel at all.
-    private func drag(_ space: Space, from index: Int) -> some Gesture {
+    /// `index` among this window's own spaces, `buttons` on the whole row.
+    private func drag(_ space: Space, from index: Int, along buttons: Int) -> some Gesture {
         DragGesture(minimumDistance: SpaceCarry.slop, coordinateSpace: .named(SpaceButtons.row))
             .updating($carrying) { _, carrying, _ in carrying = true }
             .onChanged { value in
                 guard !calledOff else { return }
-                let count = browser.spaces.count
-                var next = carry ?? SpaceCarry(id: space.id, from: index, count: count,
-                                               step: SpaceCarry.step(length: length, count: count))
+                var next = carry ?? SpaceCarry(id: space.id, from: index, count: browser.spaces.count,
+                                               step: SpaceCarry.step(length: length, count: buttons))
                 if carry == nil {
                     CarryGuard.open(ticket) { putDown(moving: false) }
                     watchEscape()
@@ -1408,7 +1432,8 @@ struct SpaceCarry: Equatable {
     /// The space in hand, and the place it was picked up from.
     let id: UUID
     let from: Int
-    /// The row: how many buttons, and how far one is from the next.
+    /// The row: how many buttons it can go among (this window's own, with
+    /// other profiles' beside them), and how far one is from the next.
     let count: Int
     let step: CGFloat
     /// How far the hand has taken it: along the row, and off its line.
@@ -1466,6 +1491,10 @@ private struct SpaceMark: View {
     /// The pages a swipe has in sight, if one is under way.
     let ends: SwipeEnds?
     let count: Int
+    /// Where this window's own spaces begin on the row, and how many: a
+    /// swipe goes among them, and SwipeEnds counts from the first.
+    let first: Int
+    let own: Int
     /// The lit button, where the mark stands while nothing moves.
     let at: Int
     let vertical: Bool
@@ -1476,7 +1505,7 @@ private struct SpaceMark: View {
 
     var body: some View {
         let side = max(0, (length - SpaceButtons.gap * CGFloat(count - 1)) / CGFloat(max(count, 1)))
-        let place = ends?.place(toward.value, count: count) ?? CGFloat(at)
+        let place = ends.map { CGFloat(first) + $0.place(toward.value, count: own) } ?? CGFloat(at)
         // On the screen's own pixels, as the rows are (SwipeShift).
         let shift = (place * (side + SpaceButtons.gap) * scale).rounded() / scale
         Circle()
@@ -1496,7 +1525,10 @@ private struct SpaceButton: View {
     @Environment(\.greys) private var greys
     let browser: Browser
     let space: Space
+    /// Its place on the row, the N of its ⌃N.
     let index: Int
+    /// This window's profile's, not another's beside them.
+    var own = true
     /// Drawn as the one on screen: under a swipe, the one more than half
     /// in sight, ahead of the switch.
     let lit: Bool
@@ -1534,6 +1566,9 @@ private struct SpaceButton: View {
                     SpaceSwipe.shared.land(browser)
                     browser.switchSpace(to: space.id)
                 }
+                // Another profile's: its window has taken this one's place,
+                // and this one's menu would be about a window out of sight.
+                guard own else { return nil }
                 SpaceLookPopover.anchor = NSEvent.mouseLocation
                 return SpaceMenu.menu(for: browser)
             }
@@ -1545,6 +1580,7 @@ private struct SpaceButton: View {
         // or one of yours. The one you're in says its click opens the menu.
         .shortcutHelp { keys in
             let named = keys.tip(space.name, index < 9 ? "spaces.\(index + 1)" : nil)
+            guard own else { return named + " — " + Profiles.shared.profile(space.profileID).name }
             return current ? named + " — click for the space’s menu" : named + " — right-click for its menu"
         }
         .accessibilityLabel(space.name)
