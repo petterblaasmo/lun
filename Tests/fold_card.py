@@ -58,7 +58,10 @@ try:
         # In Lun: the page is carried in the middle of what is seen of it,
         # at every frame, so nothing in its middle goes off to one side
         # with the column and jumps back when the page is laid out again.
-        off = max(abs((f["page"][0] + f["page"][2] / 2) - (f["card"][0] + f["card"][2] / 2)) for f in tr if "page" in f)
+        # Not while the page is held where WebKit's last drawing of it
+        # belongs, which is what stays in the middle then (fold_settle.py).
+        off = max(abs((f["page"][0] + f["page"][2] / 2) - (f["card"][0] + f["card"][2] / 2))
+                  for f in tr if "page" in f and not f.get("held"))
         t.ok(f"{name}: the page's middle stays in the card's middle", off <= 1.5, off)
         rest = max(f["column"] for f in tr)
         lag = max(abs(f["lights"] - (f["column"] - rest)) for f in tr if not f["lightsHidden"])
