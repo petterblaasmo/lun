@@ -454,8 +454,9 @@ final class Browser: NSObject, ObservableObject {
     /// Back, forward and the address down from the top edge while the
     /// column is folded away (EdgeBar.swift).
     let edgeBar = EdgeBarState()
-    /// ⌘S on its way to folding the column: the page already has the room,
-    /// the column has not moved yet (see Browser.toggleFold).
+    /// ⌘S on its way to folding the column under Reduce Motion: the page
+    /// already has the room, the column has not moved yet (see
+    /// Browser.toggleFold).
     @Published var foldingAway = false
     /// ⌘S folding the column away on glass: the column keeps the glass it
     /// sat on until it has gone (see Browser.columnGlass, idea 1317).

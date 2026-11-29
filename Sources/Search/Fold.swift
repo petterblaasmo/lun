@@ -98,6 +98,13 @@ extension Browser {
         // grows into is in its own colour until WebKit has drawn it there
         // (see cover). Called off, it shrinks back and the cover goes.
         if !folded, !foldingAway { Browser.cover(shownPages) }
+        let sliding = shownPages
+        sliding.forEach { FoldCover.sliding.add($0) }
+        let slid = foldTicket
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.glideRested) { [weak self] in
+            guard self?.foldTicket == slid else { return }
+            sliding.forEach { FoldCover.sliding.remove($0) }
+        }
         // Pressed again before the column went: it stays.
         if foldingAway {
             foldingAway = false
@@ -106,20 +113,17 @@ extension Browser {
         }
         // On glass, the column keeps it until it has gone (columnGlass).
         if prefs.sidebar, glassy { leaveOnGlass(!folded) }
-        // Going away, the page is given the column's room first, and the
-        // column slides only once WebKit has drawn the page at that size.
-        // Given it as the slide started, the page grew while it slid, and
-        // what WebKit hadn't drawn yet came in from the far edge as a bar
-        // of the web view's own ground, black or white with the theme. Out
-        // over the far edge, where the room goes, nothing of it shows.
-        // Under Reduce Motion or Reduce animations too, where the column
-        // then goes at once: gone before the page was drawn, its place was
-        // a flat band of the page's ground until WebKit caught up (idea
-        // 1254). It now goes the moment the page is there, still in a
-        // single step. Not when it fades instead (Motion.fadesColumn),
-        // which gives the page its room at once and fades over it.
+        // Going away, the page grows with the column's slide, laid out
+        // again at every frame (see ContentView's stage). Under Reduce
+        // Motion or Reduce animations, where the column goes at once, the
+        // page is given the column's room first, and the column goes only
+        // once WebKit has drawn the page at that size: gone before the page
+        // was drawn, its place was a flat band of the page's ground until
+        // WebKit caught up (idea 1254). Not when it fades instead
+        // (Motion.fadesColumn), which gives the page its room at once and
+        // fades over it.
         let pages = shownPages
-        if !folded, prefs.sidebar, !Motion.fadesColumn, !pages.isEmpty {
+        if !folded, prefs.sidebar, Motion.reduced, !Motion.fadesColumn, !pages.isEmpty {
             let ticket = foldTicket
             foldingAway = true
             Browser.drawn(pages, within: 0.12) { [weak self] in
@@ -280,7 +284,7 @@ extension Browser {
         return rects
     }
 
-    static func presented(_ pages: [WKWebView], _ finish: @escaping @MainActor () -> Void) {
+    private static func presented(_ pages: [WKWebView], _ finish: @escaping @MainActor () -> Void) {
         var left = pages.count
         let ask = NSSelectorFromString("_doAfterNextPresentationUpdate:")
         for page in pages {
@@ -1283,6 +1287,10 @@ final class FoldCover: NSView {
     /// the stage doesn't clear their ground for it as well (see
     /// PaneStage.backPages).
     @MainActor static let coming = NSHashTable<WKWebView>.weakObjects()
+    /// Pages laid out again at every frame of ⌘S's slide, what they have
+    /// yet to draw covered by their stage meanwhile (PinnedDrawing): their
+    /// own ground isn't turned off for it either (see PaneStage.backPages).
+    @MainActor static let sliding = NSHashTable<WKWebView>.weakObjects()
 
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override var isOpaque: Bool { true }

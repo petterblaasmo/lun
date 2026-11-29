@@ -1398,11 +1398,6 @@ struct CardClip: ViewModifier, Animatable {
     /// The card in the page's middle across (⌘S), or from its leading edge
     /// (the column's edge held): where the page is carried decides.
     var centred = true
-    /// Where the page is laid out across, apart from the card's own motion:
-    /// it changes only as the page is laid out again at a new size, the
-    /// page moving at once by half that change (see CarryHold). Nil while
-    /// a page fills the screen.
-    var laid: CGFloat?
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGFloat>> {
         get { .init(.init(card.top, card.leading), .init(.init(card.bottom, card.trailing), corner)) }
@@ -1417,7 +1412,7 @@ struct CardClip: ViewModifier, Animatable {
         func pixel(_ x: CGFloat) -> CGFloat { scale > 0 ? (x * scale).rounded() / scale : x }
         let across = CGSize(width: pixel(card.leading + card.trailing), height: pixel(card.top + card.bottom))
         return content.background(Rider(across: on ? across : nil, corner: on ? max(0, corner) : 0, squareTop: squareTop,
-                                        centred: centred, laid: laid))
+                                        centred: centred))
     }
 
     /// The card, measured in the window: the room it leaves across and
@@ -1429,7 +1424,6 @@ struct CardClip: ViewModifier, Animatable {
         let corner: CGFloat
         let squareTop: Bool
         let centred: Bool
-        let laid: CGFloat?
 
         func makeNSView(context: Context) -> NSView { Unseen() }
 
@@ -1446,8 +1440,8 @@ struct CardClip: ViewModifier, Animatable {
                 }
             }
             switch unseen.stage {
-            case let panes as PaneStage: panes.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, laid: laid)
-            case let one as StageView: one.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, laid: laid)
+            case let panes as PaneStage: panes.clip(card: card, corner: corner, squareTop: squareTop, centred: centred)
+            case let one as StageView: one.clip(card: card, corner: corner, squareTop: squareTop, centred: centred)
             default: break
             }
         }

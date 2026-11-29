@@ -82,36 +82,14 @@ final class PaneStage: NSView {
     /// (CardClip.centred).
     private var cardCentred = true
 
-    func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true,
-              laid: CGFloat? = nil) {
+    func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true) {
         cardCentred = centred
         cardSize = card
-        // Where each slot starts as the pages are first held: two side by
-        // side don't move alike as the stage grows (see layout).
-        if carried.shift == 0 { heldFrom = Dictionary(uniqueKeysWithValues: slots.map { (ObjectIdentifier($0), $0.frame.minX) }) }
-        carried.laid(laid, centred: centred, pages: shownPages, scale: window?.backingScaleFactor ?? 2)
         for slot in slots { slot.squaresTop = squareTop }
         cardCorner = corner
         // In this pass's layout, once the stage is where this frame has it
         // (see StageView.clip).
         needsLayout = true
-    }
-
-    /// The pages left where WebKit's last drawing of them belongs while ⌘S
-    /// lays them out again (see CarryHold), each in its slot: the slots
-    /// stay where the card cuts them.
-    private lazy var carried: CarryHold = {
-        let hold = CarryHold()
-        hold.moved = { [weak self] in self?.slots.forEach { $0.pageShift = 0 } }
-        return hold
-    }()
-
-    /// How far across the pages are held from their places (CarryHold).
-    var carriedShift: CGFloat { carried.shift }
-    private var heldFrom: [ObjectIdentifier: CGFloat] = [:]
-
-    private var shownPages: [WKWebView] {
-        tabs.indices.filter(shown).compactMap { page(tabs[$0]) as? WKWebView }
     }
 
     /// Each page cut to the card, and its ground, edge and corners with it.
@@ -502,10 +480,11 @@ final class PaneStage: NSView {
             let frame = index < frames.count ? frames[index] : .zero
             let visible = index < tabs.count && shown(index) && frame.width > 0
             slot.isHidden = !visible
-            // Grown, by a page not already covered for it by ⌘S's cover.
+            // Grown, by a page not already covered for it by ⌘S's cover,
+            // nor by its stage as it slides with the column.
             if visible, slot.frame.width > 0,
                frame.width > slot.frame.width + 0.5 || frame.height > slot.frame.height + 0.5,
-               !((page(tabs[index]) as? WKWebView).map { FoldCover.coming.contains($0) } ?? false) {
+               !((page(tabs[index]) as? WKWebView).map { FoldCover.coming.contains($0) || FoldCover.sliding.contains($0) } ?? false) {
                 grew = true
             }
             if slot.frame != frame { slot.frame = frame }
@@ -520,13 +499,6 @@ final class PaneStage: NSView {
             // 18 Nov 2026). The page clicked last is the one they go to.
         }
         applyCard()
-        // Each page where its old drawing was: the stage's hold, less what
-        // its slot has moved within the stage since (the second of two
-        // pages moves along with the first one's growth).
-        for slot in slots {
-            let moved = slot.frame.minX - (heldFrom[ObjectIdentifier(slot)] ?? slot.frame.minX)
-            slot.pageShift = carried.shift == 0 ? 0 : carried.shift - moved
-        }
         // A window made too narrow for two takes the other page off, and
         // gives it back once there is room.
         feed()
@@ -676,8 +648,8 @@ final class PaneStage: NSView {
     /// instead, as Safari does. Nothing runs while nothing resizes.
     ///
     /// Only for a page that grows: one that shrinks has nothing undrawn. And
-    /// not for ⌘S, whose own cover lies over the room a page grows into
-    /// (Browser.cover). Switched off and on, the background had WebKit paint
+    /// not for ⌘S, whose own covers lie over the room a page grows into
+    /// (Browser.cover, PinnedDrawing). Switched off and on, the background had WebKit paint
     /// the whole page twice and the page drawn clear, blended over what is
     /// under it, all through the column's slide, and the window server
     /// stuttered over it (idea 847: 1.0.16).

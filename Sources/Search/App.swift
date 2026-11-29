@@ -632,14 +632,15 @@ struct ContentView: View {
     private var window: NSWindow? { held.window }
     @State private var resting: RestingLights?
     @State private var reveal: FullScreenReveal?
-    /// The room the page leaves for the column and the strip, set without
-    /// animation (see `make(room:after:)`); nil only before the window is up.
+    /// The room the page leaves for the column and the strip when it isn't
+    /// the chrome's own, set without animation: while the column's edge is
+    /// held, and as ⌘S folds the column away under Reduce Motion (see
+    /// `make(room:after:)`). Nil otherwise: the page is laid out with the
+    /// chrome, at every frame as it moves.
     @State private var room: CGSize?
     /// The card's gap on the far side and along the bottom the page is laid
-    /// out to leave, set with `room` and like it never animated; nil
-    /// follows `farGap`.
+    /// out to leave, set with `room`; nil follows `farGap`.
     @State private var farRoom: CGFloat?
-    @State private var roomTicket = 0
     @Environment(\.displayScale) private var displayScale
     @State private var immersionRevision = 0
     /// The window's width, for a side panel that leaves the page some room.
@@ -674,10 +675,13 @@ struct ContentView: View {
             // strip, not behind them — a page sliding beneath floating chrome
             // is a browser showing off, and it costs a compositing pass.
             //
-            // When the column or the strip comes or goes, the page slides with
-            // it and is resized once, not on every frame of the slide: laid out
-            // again thirty times a second, the page juddered along its right
-            // edge and overshot the window with the spring (see `room`).
+            // When the column or the strip comes or goes, the page is laid
+            // out again at every frame of the slide, with the card: what is
+            // against its edges, a header's logo and links, goes with them
+            // as what is in its middle does. WebKit draws each size a frame
+            // or two late, and the stage keeps that drawing against the
+            // edge that stays meanwhile (PinnedDrawing): without, the page
+            // juddered along its far edge.
             //
             // With the tabs down the side the page is a card on the window's
             // ground: a gap on the far side and along the bottom here, at the
@@ -685,11 +689,11 @@ struct ContentView: View {
             // side by side are a card each (see PaneStage).
             //
             // The card itself — its clip, ground and edge — is drawn where
-            // the column and the gaps leave it at every frame of a ⌘S, the
-            // page inside laid out once at its new size: a page given its
-            // room before the column slides away reached past the window's
-            // far edge with the card's own round corners, and the card's
-            // edge was seen to grow out of the window and come back. Folded
+            // the column and the gaps leave it at every frame of a ⌘S: a
+            // page given its room before the column slides away reached
+            // past the window's far edge with the card's own round corners,
+            // and the card's edge was seen to grow out of the window and
+            // come back. Folded
             // away, the card is the whole window, edge to edge, its corners
             // square; it grows into that and back with the column's slide.
             stage
@@ -712,15 +716,13 @@ struct ContentView: View {
                 .padding(.leading, sideOnRight ? 0 : roomed.width)
                 .padding(.trailing, sideOnRight ? roomed.width : 0)
                 .padding(.top, roomed.height)
-                // The page is laid out once for each ⌘S (make(room:)), wider
-                // or narrower than the card while the column moves, and
-                // carried so that it stays in the middle of the card across,
-                // at every frame: what is in the middle of a page stays in
-                // the middle of what is seen of it, as it would were the page
-                // resized all the way. It was kept at the column's edge
-                // instead: what was on it went off to one side with the
-                // column, and jumped back when the page was laid out again.
-                // Down, its top stays at the card's top, as before.
+                // The page laid out at a room of its own (`room`), wider or
+                // narrower than the card, is carried so that it stays in the
+                // middle of the card across: what is in the middle of a page
+                // stays in the middle of what is seen of it. Laid out with
+                // the card, as it is unless the column's edge is held, the
+                // two offsets are the same and cancel out. Down, its top
+                // stays at the card's top.
                 //
                 // In two: where the card is now, which moves with the column,
                 // and where the page was laid out, which changes at once and
@@ -750,8 +752,7 @@ struct ContentView: View {
                 // last points until the edge was let go (ColumnDragTests).
                 .modifier(CardClip(card: pageInsets, corner: cardCorner, scale: displayScale,
                                    on: cards || topCard || (edgeHeld && sideOnRight && browser.glassUnder),
-                                   squareTop: topCard || rowsInCard, centred: !edgeHeld,
-                                   laid: fullscreenTab == nil ? (roomed.width + laidFar) / 2 : nil))
+                                   squareTop: topCard || rowsInCard, centred: !edgeHeld))
 
             // An extension's side panel, on the side away from the column
             // (see SidePanel.swift); two pages in Split View share what's left.
@@ -818,27 +819,22 @@ struct ContentView: View {
             .onChange(of: geo.size.height) { _, height in tall = height } } }
         .animation(Motion.glide, value: browser.prefs.sidebar)
         .animation(Motion.glide, value: browser.prefs.sidePosition)
-        .onAppear {
-            if room == nil { room = chrome }
-            if farRoom == nil { farRoom = farGap }
-        }
         .onChange(of: chrome) { old, new in make(room: new, after: old) }
         // The column's edge let go where it was: the page its room at last.
         .onChange(of: edges.side == nil) { _, free in
-            guard free, roomed != chrome else { return }
-            roomTicket += 1
+            guard free, room != nil || farRoom != nil else { return }
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) {
-                room = chrome
-                farRoom = farGap
+                room = nil
+                farRoom = nil
             }
         }
-        // ⌘S folding the column: the page its room now, the column still
-        // out over it, its far side past the window's edge; called off, the
-        // column's room back. Never slid: what moves is the column, after.
+        // ⌘S folding the column under Reduce Motion: the page its room
+        // now, the column still out over it, its far side past the window's
+        // edge, until WebKit has drawn it there (Browser.toggleFold);
+        // called off, the column's room back.
         .onChange(of: browser.foldingAway) { _, away in
-            roomTicket += 1
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) {
@@ -847,8 +843,8 @@ struct ContentView: View {
                     room = CGSize(width: foldedWidth, height: cards && !barShown && !toolbarShown ? 0 : roomed.height)
                     farRoom = 0
                 } else {
-                    room = chrome
-                    farRoom = farGap
+                    room = nil
+                    farRoom = nil
                 }
             }
         }
@@ -1064,69 +1060,26 @@ struct ContentView: View {
         browser.prefs.sidebar && browser.prefs.sidePosition == .right
     }
 
-    /// Chrome going away gives the page its room at once, before it moves.
-    /// Chrome arriving slides over a page still at its old size, which gives
-    /// up the room once the slide is over: laid out again while it slid,
-    /// WebKit drew the page late and its bare ground showed (fold_flash.py).
-    /// Either way the page is carried in the middle of the card meanwhile
-    /// (see the stage's offsets), so what is in its middle stays there when
-    /// it is laid out again, where it used to jump back from one side.
-    /// A column being dragged wider or narrower is followed as it goes.
+    /// The page laid out with the chrome, at every frame as it comes or
+    /// goes (see the stage), unless the column's edge is held.
     private func make(room new: CGSize, after old: CGSize) {
-        let now = roomed
+        var still = Transaction()
+        still.disablesAnimations = true
         // The column's edge held: the page slides with it rather than being
         // laid out again at every width it goes through. Wider, it runs on
         // past the window's far edge; narrower, it is resized only every 40
         // points, each time with that much to spare. Let go, it is resized
-        // once, to its room (below).
-        if edges.side != nil, new.height == now.height, new.width > Metrics.cardGap {
-            roomTicket += 1
-            guard new.width < now.width else { return }
-            var still = Transaction()
-            still.disablesAnimations = true
+        // once, to its room (above).
+        if edges.side != nil, new.height == (room ?? old).height, new.width > Metrics.cardGap {
+            if room == nil { withTransaction(still) { room = old } }
+            guard new.width < roomed.width else { return }
             withTransaction(still) { room = CGSize(width: max(Metrics.sideMin, new.width - 40), height: new.height) }
             return
         }
-        // The card's far gap coming back as the column does (see
-        // `edgeToEdge`): the page keeps the whole window until the slide is
-        // over, the card closing in over it.
-        let far = farGap
-        let farComing = far > laidFar
-        // Given already, with the chrome itself (see `immersing`).
-        if now == new, !farComing {
-            roomTicket += 1
-            if farRoom != far {
-                var still = Transaction()
-                still.disablesAnimations = true
-                withTransaction(still) { farRoom = far }
-            }
-            return
-        }
-        // Out of nothing, or out of the card's gap (see chrome): never more
-        // than that unless something is there. Edge to edge, the gap is
-        // what arrives.
-        let floor = Metrics.cardGap
-        let arriving = (old.width <= floor && new.width > old.width, old.height <= floor && new.height > old.height)
-        var at = now
-        if !arriving.0 { at.width = new.width }
-        if !arriving.1 { at.height = new.height }
-        roomTicket += 1
-        var still = Transaction()
-        still.disablesAnimations = true
-        // With Reduce Motion on, nothing slides: the page takes its new room
-        // with the chrome, not after a slide that isn't there.
+        guard room != nil || farRoom != nil else { return }
         withTransaction(still) {
-            room = Motion.reduced ? new : at
-            farRoom = Motion.reduced || !farComing ? far : laidFar
-        }
-        guard !Motion.reduced, arriving.0 || arriving.1 || farComing else { return }
-        let ticket = roomTicket
-        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.glideLanded) {
-            guard ticket == roomTicket else { return }
-            withTransaction(still) {
-                room = chrome
-                farRoom = farGap
-            }
+            room = nil
+            farRoom = nil
         }
     }
 
@@ -1631,9 +1584,8 @@ struct ContentView: View {
             // The folded column reads this too (Browser.fillsHere).
             browser.objectWillChange.send()
             immersionRevision += 1
-            roomTicket += 1
-            room = chrome
-            farRoom = farGap
+            room = nil
+            farRoom = nil
         }
     }
 

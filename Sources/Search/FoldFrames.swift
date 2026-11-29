@@ -247,7 +247,8 @@ enum FoldFrames {
         }
         var out: [String: Any] = ["window": flip(top.bounds)]
         // Where the card cuts what is under it: the page's own stage,
-        // which stays there while the page in it is held (CarryHold).
+        // which stays there while the page in it is kept from its place
+        // (PinnedDrawing).
         if let web = browser.active?.built, var cut = web.superview?.layer {
             var seen = cut.convert(cut.bounds, to: top)
             while let up = cut.superlayer, up !== top {
@@ -281,8 +282,8 @@ enum FoldFrames {
             out["pageSize"] = [Double(web.frame.width), Double(web.frame.height)]
             // WebKit's own layers as wide as the page and no taller than a
             // bar: a fixed header, where WebKit last drew it (its width is
-            // the size it was drawn at), and how far the stage holds the
-            // page from its place meanwhile (CarryHold).
+            // the size it was drawn at), and how far the stage keeps the
+            // page from its place meanwhile (PinnedDrawing).
             if let root = web.layer {
                 var bars: [[Double]] = []
                 func walk(_ layer: CALayer, _ depth: Int) {
@@ -293,8 +294,7 @@ enum FoldFrames {
                 walk(root, 0)
                 out["bars"] = bars
             }
-            if let panes = web.superview?.superview as? PaneStage { out["held"] = Double(panes.carriedShift) }
-            else if let stage = web.superview as? StageView { out["held"] = Double(stage.carriedShift) }
+            if let stage = web.superview as? StageView { out["pinned"] = Double(stage.pinnedShift) }
         }
         func catches(in view: NSView) -> [NSView] {
             (String(describing: type(of: view)) == "Catch" ? [view] : []) + view.subviews.flatMap(catches)
