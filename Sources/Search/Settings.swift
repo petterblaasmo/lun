@@ -744,6 +744,11 @@ struct SettingsPanel: View {
             Pill("Bring Things Over…") { browser.lead(to: InternalPage(.importing)) }
         case "general.exportSpaces":
             Pill("Export Spaces…") { browser.exportSpaces() }
+        case "general.settingsFile":
+            HStack(spacing: 6) {
+                Pill("Import…") { browser.importSettings() }
+                Pill("Export…") { browser.exportSettings() }
+            }
         case "sync":
             // On asks for the folder first; cancelled, it stays off.
             // Never with Sync with iCloud: the two would undo each other.

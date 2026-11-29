@@ -154,6 +154,14 @@ enum SettingsIndex {
               title: "Export spaces", detail: "Every space, its pins, folders and open tabs, to a file",
               more: "A bookmarks file any browser imports, a folder per space with its pins and folders and its open tabs in a folder of their own; or Lun's own spaces file, which keeps colours and icons and comes back in through Bring Things Over › File…. Also in File › Export Spaces….",
               words: ["export", "backup", "spaces", "pins", "bookmarks", "html", "save", "leave", "moving"], parent: "general.import"),
+        // In the File menu, as Bring Things Over and Export Spaces are; a
+        // row of its own would be one past the rows Settings has room for,
+        // so only the find field shows it, with its buttons.
+        .init(id: "general.settingsFile", group: "browser", icon: "gearshape.2",
+              title: "Export or import settings", detail: "In File › Export Settings… and Import Settings…",
+              more: "Your settings and shortcuts, in a property list any text editor opens, each setting under its name in Lun's settings; read back by Lun on another Mac. Import says how many settings and shortcuts it would change before it changes any, and leaves out what isn't a choice: the widths you dragged, what this Mac alone has, and the switches that let scripts and agents drive Lun.",
+              words: ["export", "import", "backup", "settings", "preferences", "shortcuts", "config", "plist", "file", "moving", "another mac", "reinstall"],
+              findOnly: true),
         .init(id: "icloud", group: "devices", icon: "icloud",
               title: "Sync with iCloud", detail: "With your iPhone and other Macs: open tabs, pins, spaces, bookmarks, a few settings",
               more: "Through your own iCloud, end to end encrypted: Lun on your iPhone and your other Macs see this Mac's open tabs (under History and in the address field, as Tabs on Your Other Devices) and share its pins, spaces, bookmarks, search engine and look. Private tabs never go, nor your history, passwords, cookies or sign-ins. On for a new Lun once you leave the welcome, where its switch is, so it can be turned off first; off for a Lun you had before until you turn it on. Nothing leaves this Mac while it's off. The way to sync with your iPhone.",

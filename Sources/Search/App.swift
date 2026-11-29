@@ -121,6 +121,12 @@ struct SearchApp: App {
                 // imports, or Search's own (SpacesExport.swift).
                 Button("Export Spaces…") { browser.exportSpaces() }
                     .shortcut("file.exportSpaces")
+                // Every setting and your shortcuts, to a file, and back in
+                // on another Mac (SettingsFile.swift).
+                Button("Export Settings…") { browser.exportSettings() }
+                    .shortcut("file.exportSettings")
+                Button("Import Settings…") { browser.importSettings() }
+                    .shortcut("file.importSettings")
                 Divider()
                 Button("Close Tab") { browser.closeFront() }
                     .shortcut("file.closeTab")
