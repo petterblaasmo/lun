@@ -180,9 +180,10 @@ final class DownloadsPageDrawnTests: XCTestCase {
     }
 }
 
-/// The card under the downloads button, drawn as the site card is: on the
-/// raised ground, its rows straight on it rather than in a card of their
-/// own. Far off every screen; LUN_PICTURES keeps the pictures.
+/// The card under the downloads button, drawn as the site card is but on
+/// the column's own ground: a space's colour washes it as it washes the
+/// column, and with none it is the column's grey. Its rows lie straight on
+/// it. Far off every screen; LUN_PICTURES keeps the pictures.
 @MainActor
 final class DownloadsCardDrawnTests: XCTestCase {
     private var browsers: [Browser] = []
@@ -207,13 +208,22 @@ final class DownloadsCardDrawnTests: XCTestCase {
         try await super.tearDown()
     }
 
-    func testTheCardIsOnTheRaisedGroundWithItsRowsStraightOnIt() async throws {
+    func testTheCardWearsTheColumnsGroundAndTheSpacesColour() async throws {
         _ = NSApplication.shared
         let folder = TestWorld.home.appendingPathComponent("downloads-card-\(UUID())", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         self.folder = folder
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
+        let prefs = browser.prefs
+        let was = (spaces: prefs.usesSpaces, glass: prefs.glass, list: browser.spaces)
+        defer {
+            prefs.usesSpaces = was.spaces
+            prefs.glass = was.glass
+            browser.spaces = was.list
+        }
+        prefs.usesSpaces = true
+        prefs.glass = false
         let loot = browser.loot
         for (name, from, there) in [("Lun_iOS_App_Store.mobileprovision", "developer.apple.com", true),
                                     ("distribution.cer", "developer.apple.com", true),
@@ -229,41 +239,53 @@ final class DownloadsCardDrawnTests: XCTestCase {
 
         let width: CGFloat = 380, margin: CGFloat = 24
         let height = DownloadsFloat.height(of: browser, width: width)
+        let orange = 3
         for dark in [false, true] {
-            let view = DownloadsFloat.card(browser)
-                .frame(width: width, height: height)
-                .padding(margin)
-                .background(Color(white: dark ? 0.2 : 0.85))
-            let host = NSHostingView(rootView: view)
-            let size = NSSize(width: width + 2 * margin, height: height + 2 * margin)
-            let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size),
-                                  styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            window.contentView = host
-            window.orderFrontRegardless()
-            windows.append(window)
+            let look = dark ? "dark" : "light"
+            var grounds: [Int: NSColor] = [:]
+            var space = NSColorSpace.sRGB
+            for colour in [0, orange] {
+                browser.spaces = [Space(id: browser.spaceID, name: "Here", colour: colour)]
+                let view = DownloadsFloat.card(browser)
+                    .frame(width: width, height: height)
+                    .padding(margin)
+                    .background(Color(white: dark ? 0.2 : 0.85))
+                let host = NSHostingView(rootView: view)
+                let size = NSSize(width: width + 2 * margin, height: height + 2 * margin)
+                let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: size),
+                                      styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+                window.contentView = host
+                window.orderFrontRegardless()
+                windows.append(window)
 
-            try await Task.sleep(for: .milliseconds(700))
-            host.layoutSubtreeIfNeeded()
-            let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
-            host.cacheDisplay(in: host.bounds, to: rep)
-            if let pictures = ProcessInfo.processInfo.environment["LUN_PICTURES"],
-               let png = rep.representation(using: .png, properties: [:]) {
-                try png.write(to: URL(fileURLWithPath: pictures).appendingPathComponent("downloads-card-\(dark ? "dark" : "light").png"))
+                try await Task.sleep(for: .milliseconds(700))
+                host.layoutSubtreeIfNeeded()
+                let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+                host.cacheDisplay(in: host.bounds, to: rep)
+                if colour == orange, let pictures = ProcessInfo.processInfo.environment["LUN_PICTURES"],
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    try png.write(to: URL(fileURLWithPath: pictures).appendingPathComponent("downloads-card-\(look).png"))
+                }
+                // Between the title line and the first row, at the card's
+                // middle: the ground, where there used to be the grouped
+                // list's own card.
+                let scale = CGFloat(rep.pixelsWide) / rep.size.width
+                grounds[colour] = try XCTUnwrap(rep.colorAt(x: Int((margin + width / 2) * scale), y: Int((margin + 6 + 36 + 4) * scale)))
+                space = rep.colorSpace
+                window.contentView = nil
             }
 
-            // Between the title line and the first row, at the card's
-            // middle: the raised ground, as the site card's is, where there
-            // used to be the grouped list's own card.
-            let scale = CGFloat(rep.pixelsWide) / rep.size.width
-            var raised = Palette.NS.raised
-            window.appearance?.performAsCurrentDrawingAppearance {
-                raised = Palette.NS.raised.usingColorSpace(rep.colorSpace) ?? raised
+            // No colour: the column's grey, as the window draws it.
+            var plain = browser.asCards ? Palette.NS.frame : Palette.NS.ground
+            NSAppearance(named: dark ? .darkAqua : .aqua)?.performAsCurrentDrawingAppearance {
+                plain = (browser.asCards ? Palette.NS.frame : Palette.NS.ground).usingColorSpace(space) ?? plain
             }
-            let spot = try XCTUnwrap(rep.colorAt(x: Int((margin + width / 2) * scale), y: Int((margin + 6 + 36 + 4) * scale)))
-            XCTAssertEqual(spot.redComponent, raised.redComponent, accuracy: 0.02, "\(dark ? "dark" : "light"): the raised ground")
-            window.contentView = nil
+            let none = try XCTUnwrap(grounds[0]), washed = try XCTUnwrap(grounds[orange])
+            XCTAssertEqual(none.redComponent, plain.redComponent, accuracy: 0.02, "\(look): no colour, the column's grey")
+            XCTAssertEqual(none.redComponent, none.blueComponent, accuracy: 0.01, "\(look): no colour, no tint")
+            XCTAssertGreaterThan(washed.redComponent - washed.blueComponent, 0.02, "\(look): an orange space washes the card")
         }
     }
 }
