@@ -316,6 +316,42 @@ extension Browser {
         moveColumn(out: out) { self.peeking = out }
     }
 
+    /// View › Peek at Sidebar: the folded column out over the page from the
+    /// keyboard, as the pointer at the edge brings it, nothing docked — for
+    /// a hand on the keys, or a Dock on the same edge (#301). The pointer
+    /// leaving it is no reason for it to go, or it went at the first move
+    /// of a hand that had not been near it: a click on the page, a tab
+    /// picked, Esc or the key again puts it away.
+    func peekColumn() {
+        if peekHeld { return putPeekAway() }
+        guard canPeekColumn else { return }
+        peekHeld = true
+        if !peeking { peek(true) }
+    }
+
+    /// The column its key brought out, back in.
+    func putPeekAway() {
+        guard peekHeld else { return }
+        peekHeld = false
+        peek(false)
+    }
+
+    /// Whether the key has a column to bring out, or one of its own to put
+    /// away: folded, and not taken over by a page filling the screen.
+    var canPeekColumn: Bool {
+        peekHeld || (folded && !frontFillsHere)
+    }
+
+    /// Whether `point`, in the window's own coordinates, is where the folded
+    /// column or strip lies once it is out over the page.
+    func columnLies(at point: NSPoint) -> Bool {
+        guard let size = window?.contentView?.bounds.size else { return false }
+        if !prefs.sidebar { return point.y >= size.height - Metrics.strip }
+        // A floating card stands a gap in, its edge to pull just past it.
+        let reach = prefs.columnWidth + (asCards ? Metrics.cardGap + 5 : 0)
+        return prefs.sidePosition == .right ? point.x >= size.width - reach : point.x <= reach
+    }
+
     /// A page filling the screen in front of this window. With
     /// Preferences.keepsWindow, one settled in a Space of its own isn't, once
     /// this window's Space is the one in view: the window is whole again, to
@@ -360,15 +396,9 @@ extension Browser {
         if edgeBar.shown, EdgeBar.frame(in: size).contains(CGPoint(x: point.x, y: size.height - point.y)) { return true }
         let right = prefs.sidebar && prefs.sidePosition == .right
         // Out, or still sliding back in: where it lies.
-        func lies() -> Bool {
-            if !prefs.sidebar { return point.y >= size.height - Metrics.strip }
-            // A floating card stands a gap in, its edge to pull just past it.
-            let reach = prefs.columnWidth + (asCards ? Metrics.cardGap + 5 : 0)
-            return right ? point.x >= size.width - reach : point.x <= reach
-        }
-        if peeking { return lies() }
+        if peeking { return columnLies(at: point) }
         guard !press else { return false }
-        if ProcessInfo.processInfo.systemUptime < columnGoneAt { return lies() }
+        if ProcessInfo.processInfo.systemUptime < columnGoneAt { return columnLies(at: point) }
         // Away: the edge that brings it out. The pointer waits there for
         // the column, and a page's own menu along that edge (Gmail's rail
         // opens on hover) is not to stir for a column on its way (idea
@@ -723,7 +753,7 @@ struct Fold: View {
     /// on the way to a bookmark over the page included (#88). The address
     /// bar being typed in is the same: it stays until it is closed.
     private var holding: Bool {
-        if browser.bookmarksOpen || browser.editingInline { return true }
+        if browser.bookmarksOpen || browser.editingInline || browser.peekHeld { return true }
         if #available(macOS 15.4, *), Extensions.shared.menuOpen { return true }
         return false
     }
