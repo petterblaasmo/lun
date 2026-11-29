@@ -1026,6 +1026,11 @@ final class Preferences: ObservableObject {
     @Published var spaceRoutes: [SpaceRoute] {
         didSet { store.set(spaceRoutes.map(\.plist), forKey: SpaceRoutes.rulesKey) }
     }
+    /// The sites a moved tab's offer of a rule was answered Not Now for:
+    /// never offered again (see SpaceRoutes.offer).
+    @Published var declinedRuleSites: Set<String> {
+        didSet { store.set(Array(declinedRuleSites).sorted(), forKey: SpaceRoutes.declinedKey) }
+    }
     /// The space a link from another app opens in when no rule names its
     /// site. Nil, as before, for the current space.
     @Published var spaceForOtherLinks: UUID? {
@@ -1685,6 +1690,7 @@ final class Preferences: ObservableObject {
         spaceButtons = store.object(forKey: Preferences.spaceButtonsKey) as? Bool ?? true
         spaceRoutes = (store.array(forKey: SpaceRoutes.rulesKey) ?? []).compactMap(SpaceRoute.init(plist:))
         spaceForOtherLinks = store.string(forKey: SpaceRoutes.otherKey).flatMap(UUID.init)
+        declinedRuleSites = Set(store.stringArray(forKey: SpaceRoutes.declinedKey) ?? [])
         asksSpaceForLinks = store.bool(forKey: "links.ask")
         linkChoices = (store.array(forKey: "links.ask.last") ?? []).compactMap(LinkChooser.Choice.init(plist:))
         bookmarksBar = store.bool(forKey: "bookmarks.bar")

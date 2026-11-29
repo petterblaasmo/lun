@@ -1208,9 +1208,9 @@ final class Bench {
                 Browsers.becameKey(Browsers.all[n])
             case "link":
                 // A link from another app, the way macOS hands it over, and
-                // "sender" the app's name, as its event says.
+                // "sender" the app's name, "app" its bundle id, as its event says.
                 guard let text = request["url"] as? String, let url = URL(string: text) else { answer(["error": "link needs a url"]); return }
-                Links.arrived(url, sender: request["sender"] as? String)
+                Links.arrived(url, sender: request["sender"] as? String, app: request["app"] as? String)
             case "link-in":
                 // One opened in the space chosen for it, as the chooser opens it.
                 guard let text = request["url"] as? String, let url = URL(string: text),

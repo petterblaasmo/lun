@@ -181,6 +181,7 @@ enum KeptSettings {
         keep("spaceButtons", \.spaceButtons)
         keep("spaceRoutes", \.spaceRoutes)
         keep("spaceForOtherLinks", \.spaceForOtherLinks)
+        keep("declinedRuleSites", \.declinedRuleSites)
         keep("asksSpaceForLinks", \.asksSpaceForLinks)
         keep("linkChoices", \.linkChoices)
         keep("alwaysShowsDownloads", \.alwaysShowsDownloads)

@@ -2953,6 +2953,9 @@ final class Browser: NSObject, ObservableObject {
     /// The file a "Saved …" line is about: clicked, the line shows it in
     /// the Finder, and it stays long enough to be clicked.
     @Published private(set) var announcedFile: URL?
+    /// "Always open notion.so in Work?", after a tab was moved there (see
+    /// SpaceRoutes.offer).
+    @Published var ruleOffer: RuleOffer?
     /// Downloads while they happen (see Fetching.swift).
     let fetches = Shared.fetches
     /// Where and when the pointer last went down in this window, in the
@@ -6292,6 +6295,7 @@ final class Browser: NSObject, ObservableObject {
         let complete: () -> Void = { [weak self, weak tab] in
             guard let self, let tab, self.finishMove(tab, toSpace: id) else { return }
             then?()
+            self.offerRule(after: [tab], to: id)
         }
         guard !tab.shy, tab.store !== Spaces.store(for: id) else {
             complete()
@@ -6370,6 +6374,7 @@ final class Browser: NSObject, ObservableObject {
         writeSession(now: true)
         if let row = parked[destination.id] { writeSession(now: true, space: destination.id, row: row) }
         announce("Moved \(group.name) to \(destination.name)")
+        offerRule(after: members, to: destination.id)
     }
 
     /// Move to Space with several tabs picked: each goes as Move to Space
@@ -6403,6 +6408,7 @@ final class Browser: NSObject, ObservableObject {
             if let row = self.parked[id] { self.writeSession(now: true, space: id, row: row) }
             self.announce("Moved \(going.count) tabs to \(destination.name)")
             then?()
+            self.offerRule(after: going, to: id)
         }
         let store = Spaces.store(for: id)
         guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }

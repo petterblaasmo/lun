@@ -1113,6 +1113,9 @@ struct ContentView: View {
                     .transition(.bar(.bottom))
             }
             StoreOffer(browser: browser)
+            // After a tab was moved to another space: a rule to send its
+            // site there (SpaceRoutes.offer).
+            RuleOfferBar(browser: browser)
             if browser.veiling {
                 hint("Click anything to hide it   ⌥-click all like it   ↑↓ wider, narrower   ⌘Z undo   esc done")
                     .transition(.bar(.bottom))
@@ -1122,6 +1125,7 @@ struct ContentView: View {
         .animation(Motion.settle, value: browser.veiling)
         .animation(Motion.settle, value: browser.asking)
         .animation(Motion.settle, value: browser.offering)
+        .animation(Motion.settle, value: browser.ruleOffer)
     }
 
     /// What the site asks, and the password to save: under its address, where
