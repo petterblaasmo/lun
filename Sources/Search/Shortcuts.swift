@@ -344,6 +344,9 @@ struct Command: Identifiable {
             if let tab = browser.active { browser.closeOthers(but: tab) }
         },
         Command("tabs.mute", "Stop Sound in Tab", .tabs, KeyCombo("m", shift: true)) { $0.pauseMedia() },
+        // The tab in front, after going back to the one before it (#312).
+        // No key until you give one.
+        Command("tabs.sleep", "Put to Sleep", .tabs, nil) { $0.sleepFront() },
 
         Command("bookmarks.add", "Add This Page", .bookmarks, KeyCombo("b", shift: true)) { $0.bookmarkCurrent() },
         Command("bookmarks.show", "Show Bookmarks…", .bookmarks, nil) { $0.bookmarking = true },

@@ -171,10 +171,11 @@ extension Browser {
     }
 
     /// Why a tab has to stay awake — nil when nothing keeps it. The clock is
-    /// the caller's business; this is everything else.
-    func awake(because tab: Tab) -> String? {
+    /// the caller's business; this is everything else. `leaving`: the tab is
+    /// about to be gone from, and being on screen doesn't count.
+    func awake(because tab: Tab, leaving: Bool = false) -> String? {
         // With the last window closed (`shut`) nothing is on screen.
-        if !shut, visibleTabIDs.contains(tab.id) { return "on screen" }
+        if !shut, !leaving, visibleTabIDs.contains(tab.id) { return "on screen" }
         if tab.pin != nil, let kept = pinKept(tab) { return kept }
         if tab.bench { return "a bench tab" }
         if tab.isBlank { return "blank" }
@@ -182,6 +183,30 @@ extension Browser {
         guard tab.built != nil else { return "no page" }
         if tab.loading { return "still loading" }
         return busy(tab)
+    }
+
+    /// Tabs › Put to Sleep: the tab in front let go of, as its own menu's
+    /// Put to Sleep does for a tab out of sight (#312). The tab on screen
+    /// never sleeps, so this goes first to the tab you were on before, as a
+    /// quick ⌃Tab does, and then lets the one left go.
+    func sleepFront() {
+        guard let (tab, back) = frontSleep else { return }
+        select(back)
+        sleep(tab) { [weak self] outcome in
+            if outcome != "asleep" { self?.announce("Stays awake: \(outcome)") }
+        }
+    }
+
+    /// The tab in front and the one Put to Sleep goes to first: the second
+    /// of ⌃Tab's cards, or the first after a pair on screen. Nil with no
+    /// other tab to go to, or with something besides being looked at that
+    /// keeps the tab in front awake — gone from for nothing, otherwise.
+    var frontSleep: (tab: Tab, back: Tab)? {
+        guard let tab = active, awake(because: tab, leaving: true) == nil else { return nil }
+        let shown = visibleTabIDs
+        guard let id = switcherPlanet.first(where: { !shown.contains($0) }),
+              let back = tabs.first(where: { $0.id == id }) else { return nil }
+        return (tab, back)
     }
 
     /// Reasons that need no saying in a tab's menu: the tab is the one
