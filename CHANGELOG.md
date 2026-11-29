@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.1.4
+
+- Lun runs on Intel Macs: every release has a second download, `Lun-Intel.dmg`, which keeps itself up to date with the Intel build.
+- Sync with iCloud, a new switch in Settings › General: open tabs, pins, spaces, bookmarks and a few settings, kept in your own iCloud between your Macs. It is off until you turn it on, and it is new: so far it has been tried on one Mac.
+- With Sync with iCloud on, a Mac that starts empty never clears the bookmarks, pin folders or spaces of the others, and two Macs turned on at the same moment keep the pins, bookmarks and spaces of both.
+
 ## 0.1.3
 
 - Refuse cookie banners, a new switch in Settings › Privacy: a site's cookie pop-up is answered No and closed, with DuckDuckGo's autoconsent. Its rules come with Lun, and nothing is fetched for it.
