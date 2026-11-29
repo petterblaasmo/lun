@@ -91,6 +91,10 @@ final class Browser: NSObject, ObservableObject {
             MeetPiP.switched(from: oldValue.flatMap { id in tabs.first { $0.id == id } },
                              to: activeID.flatMap { id in tabs.first { $0.id == id } })
             followPeek()
+            // A tab picked, from the column or from the keys, puts away the
+            // column its key brought out (peekColumn); the pointer's own
+            // stays while the pointer is on it, as it always did.
+            putPeekAway()
             // Going to another tab ends a page's run of links (see
             // placeForLink) — but with links opened in front beside their
             // page, not going between the page and the tabs it opened: each
@@ -446,8 +450,19 @@ final class Browser: NSObject, ObservableObject {
         // Going back in, the column still lies over the page while it
         // slides, and the page under it hears nothing until it has gone
         // (see covers).
-        didSet { if oldValue, !peeking { columnGoneAt = ProcessInfo.processInfo.systemUptime + Motion.columnAway } }
+        // Gone in however it went, it no longer waits for its key: docked
+        // by ⌘S, or put back by a change of layout, a key-held peek is over.
+        didSet {
+            if oldValue, !peeking {
+                columnGoneAt = ProcessInfo.processInfo.systemUptime + Motion.columnAway
+                peekHeld = false
+            }
+        }
     }
+    /// The folded column brought out by its key rather than by the pointer
+    /// (Browser.peekColumn): out until a click on the page, a tab picked,
+    /// Esc or the key again, wherever the pointer goes meanwhile.
+    @Published var peekHeld = false
     /// When the folded column last put back in is off the page: the end of
     /// its slide, on the system's uptime clock.
     var columnGoneAt: TimeInterval = 0

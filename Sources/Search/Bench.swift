@@ -1552,6 +1552,8 @@ final class Bench {
             }
             out["folded"] = browser.folded
             out["peeking"] = browser.peeking
+            // Brought out by its key rather than the pointer (Browser.peekColumn).
+            out["peekHeld"] = browser.peekHeld
             out["sideHides"] = browser.prefs.sideHides
             // The page as a card (see Browser.asCards), and what it is made of.
             out["cards"] = ["switch": browser.prefs.cards, "fullScreen": browser.fullScreen, "on": browser.asCards,

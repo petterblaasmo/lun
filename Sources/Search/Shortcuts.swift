@@ -242,6 +242,9 @@ struct Command: Identifiable {
 
         Command("view.sidebar", "Show Tabs in Sidebar", .view, KeyCombo("s", shift: true)) { $0.toggleSidebar() },
         Command("view.fold", "Hide Sidebar or Tab Bar", .view, KeyCombo("s")) { $0.toggleFold() },
+        // Out over the page as the pointer at the edge brings it, nothing
+        // docked (#301). No key until you give one: ⌘S is the fold's.
+        Command("view.peekColumn", "Peek at Sidebar or Tab Bar", .view, nil) { $0.peekColumn() },
         // Every tab group of the space at once, as Arc's folders (⌥⌘[ and ⌥⌘],
         // beside ⌘[ and ⌘], which go back and forward).
         Command("view.foldGroups", "Fold All Groups", .view, KeyCombo("[", option: true)) { $0.foldAllGroups(true) },
