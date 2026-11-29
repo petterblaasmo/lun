@@ -11,14 +11,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/petterblaasmo/lun/releases/latest"><strong>Download for Mac</strong></a>
+  <a href="https://github.com/petterblaasmo/lun/releases/latest/download/Lun.dmg"><strong>Download for Mac</strong></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/petterblaasmo/lun/releases/latest/download/Lun-Intel.dmg">For Intel Macs</a>
   &nbsp;·&nbsp;
   <a href="#building-it">Build it yourself</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/petterblaasmo/lun/issues/new/choose">Say what you find</a>
 </p>
 
-<p align="center"><sub>Apple silicon · macOS 14 or later · version 0.1.3 · MIT</sub></p>
+<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.1.3 · MIT</sub></p>
 
 <p align="center">
   <picture>
@@ -91,7 +93,14 @@ That is all there is on screen. Lun runs on WebKit, the engine already in every 
 
 ## Download
 
-Get `Lun.dmg` from the [newest release](https://github.com/petterblaasmo/lun/releases/latest), open it, and drag Lun to Applications. It is signed and notarised, and keeps itself up to date from there.
+| Your Mac | Download |
+|---|---|
+| Apple silicon (M1 or later) | [`Lun.dmg`](https://github.com/petterblaasmo/lun/releases/latest/download/Lun.dmg) |
+| Intel | [`Lun-Intel.dmg`](https://github.com/petterblaasmo/lun/releases/latest/download/Lun-Intel.dmg) |
+
+Both are in the [newest release](https://github.com/petterblaasmo/lun/releases/latest); About This Mac, in the Apple menu, says which Mac yours is. Open the disk image and drag Lun to Applications. It is signed and notarised, and keeps itself up to date from there, with the build for your Mac.
+
+The Intel build is new, and so far it has only been run on an Apple silicon Mac, translated by Rosetta. If you have an Intel Mac, [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 It is early: version 0.1.3. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
 
@@ -115,7 +124,6 @@ Every key can be changed in Settings › Shortcuts.
 
 | | Needs |
 |---|---|
-| Intel Macs | A second build; for now, build it yourself |
 | Passkeys and iCloud sync | An Apple provisioning profile ([#130](https://github.com/petterblaasmo/lun/issues/130)) |
 
 ## Building it

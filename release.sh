@@ -5,12 +5,18 @@
 #   ./release.sh --try      the same files, unnotarised, and nothing uploaded
 #
 # What it does:
-#   1. ./build.sh release ship — the app signed with the Developer ID, the
-#      disk image and the ZIP notarised, and the feed (appcast.json) written
-#      and signed, naming this release's own files.
-#   2. gh release create v<version> --draft, with its files: Lun.dmg for
-#      people; Lun.zip, appcast.json and appcast.json.zip for the updater;
-#      and the developer tools packages the feed offers.
+#   1. ./build.sh release ship, twice: for Apple silicon, then for Intel
+#      (SEARCH_ARCH=x86_64). Each time the app signed with the Developer ID,
+#      the disk image and the ZIP notarised, and the feed written and signed,
+#      naming this release's own files.
+#   2. gh release create v<version> --draft, with both builds' files.
+#      Apple silicon: Lun.dmg for people; Lun.zip, appcast.json and
+#      appcast.json.zip for the updater. Intel: Lun-Intel.dmg, Lun-Intel.zip,
+#      appcast-intel.json and appcast-intel.json.zip. And the developer tools
+#      packages each feed offers, named for their chip.
+#
+# A release is both builds or neither: nothing is uploaded until both are
+# made, so a failure in the second leaves GitHub as it was.
 #
 # A draft is seen by nobody and changes nothing: the updater reads the
 # newest *published* release (Updater.feed), so publishing the draft on
@@ -21,7 +27,8 @@
 #   xcrun notarytool store-credentials "search"
 # and the GitHub CLI signed in: gh auth status.
 #
-# Apple silicon only for now: an Intel build has no feed (Updater.feed).
+# Run on Apple silicon, which builds both: Swift builds for Intel from
+# there, and Rosetta can try the result.
 set -euo pipefail
 
 cd "$(dirname "$0")"
@@ -31,7 +38,7 @@ TAG="v$VERSION"
 STEP="ship"
 [ "${1:-}" = "--try" ] && STEP="dmg"
 
-[ "$(uname -m)" = "arm64" ] || { echo "release.sh builds the Apple silicon release; run it on one" >&2; exit 1; }
+[ "$(uname -m)" = "arm64" ] || { echo "release.sh builds both releases from an Apple silicon Mac; run it on one" >&2; exit 1; }
 if [ "$STEP" = "ship" ]; then
   [ -z "$(git status --porcelain)" ] || { echo "uncommitted changes: a release is what is committed" >&2; exit 1; }
   [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || { echo "a release is cut from main" >&2; exit 1; }
@@ -63,12 +70,20 @@ fi
 export SEARCH_DOWNLOAD_URL="https://github.com/$REPO/releases/download/$TAG"
 # The developer tools packages beside them: a release has no folders.
 export SEARCH_DEVTOOLS_URL="$SEARCH_DOWNLOAD_URL"
+# One build number for both, so a release is the same build on either chip.
+export SEARCH_BUILD="$(date +%Y%m%d%H%M)"
 ./build.sh release "$STEP"
+SEARCH_ARCH=x86_64 ./build.sh release "$STEP"
 
-FILES=(build/Lun.dmg build/Lun.zip build/appcast.json build/appcast.json.zip build/devtools/*.zip)
+FILES=(build/Lun.dmg build/Lun.zip build/appcast.json build/appcast.json.zip build/devtools/*.zip
+       build/intel/Lun-Intel.dmg build/intel/Lun-Intel.zip build/intel/appcast-intel.json build/intel/appcast-intel.json.zip
+       build/intel/devtools/*.zip)
 for FILE in "${FILES[@]}"; do
   [ -f "$FILE" ] || { echo "$FILE is missing" >&2; exit 1; }
 done
+# A release has no folders: two files of one name would be one file there.
+SAME="$(printf '%s\n' "${FILES[@]##*/}" | sort | uniq -d)"
+[ -z "$SAME" ] || { echo "two files to upload share a name: $SAME" >&2; exit 1; }
 
 if [ "$STEP" = "dmg" ]; then
   echo "tried: ${FILES[*]} — unnotarised, nothing uploaded"
