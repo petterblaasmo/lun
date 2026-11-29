@@ -184,6 +184,13 @@ enum Spaces {
     /// The whole list, every profile's spaces.
     static func write(_ spaces: [Space]) {
         guard let data = try? JSONEncoder().encode(spaces) else { return }
+        // A list that didn't read was read as the first space alone. It is
+        // set aside before this one takes its place: the other spaces'
+        // tabs, pins and sign-ins are still on this Mac, and that list is
+        // the way back to them.
+        if let old = try? Data(contentsOf: file), (try? JSONDecoder().decode([Space].self, from: old)) == nil {
+            Store.quarantine(file)
+        }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)
         MainActor.assumeIsolated { known = Dictionary(spaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }

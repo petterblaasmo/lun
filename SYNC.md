@@ -104,16 +104,25 @@ SharedSettings{ engine: String?, custom: String?, suggest: String?, look: String
   are added to what's in iCloud (matched by `id`, then by address) and the
   union goes up. Settings: iCloud's win. Nothing is written over before
   that first fetch.
-- **No pins is never where a device starts.** A device writes an empty
-  `pins.<space>` only when the person unpinned the last pin of that space
-  on it. A space with no pins and no record gets no record: a missing
-  record reads as no pins. A device that finds no pins of its own where
-  the record, as it last read or wrote it, has some (a new install's empty
-  store, a file it couldn't read) didn't unpin them: it takes the record's
-  pins before it sends anything, as a device joining does. An empty list
-  is stamped like any other, so one sent by mistake is the latest and
-  clears that space's pins everywhere; nothing in the record can tell the
-  devices that read it which kind it is.
+- **Nothing is never where a device starts.** "Nothing" is an empty
+  `pins.<space>`, `pinfolders.<space>` or `bookmarks`; a `spaces` that is
+  the first space alone, as a new install makes it (`name` "Personal",
+  `colour` 0, no other field); and `settings` as a new install has them. A
+  device writes nothing only over a record it has read or written, and
+  only when the person removed the last one on it while the app was
+  running: unpinned the last pin, deleted the last bookmark or folder,
+  closed the last other space, put the settings back. With nothing and no
+  record it writes no record: a missing record reads as nothing. A device
+  that finds nothing of its own where the record, as it last read or wrote
+  it, has something (a new install's empty store, a file it couldn't read)
+  didn't remove it: it takes the record's before it sends anything, as a
+  device joining does. Nothing is stamped like anything else, so sent by
+  mistake it is the latest and clears that record everywhere, and for
+  `spaces` every Mac then deletes the spaces it no longer lists, their tabs
+  and sign-ins with them; nothing in the record can tell the devices that
+  read it which kind it is. So a removal made just before the app quits is
+  stamped and kept then, and sent when it next runs: unsent, it would read
+  at that launch as a store that didn't load.
 - **No echo.** Each app keeps the last JSON it wrote or read per record, in
   its own canonical encoding (sorted keys), and sends only when the new
   JSON differs.

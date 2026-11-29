@@ -60,6 +60,30 @@ final class PinFoldersTests: XCTestCase {
         XCTAssertEqual(read, [good: [work]])
     }
 
+    /// pin-folders.json that isn't a list by space at all reads as no
+    /// folders, and is set aside, not left for the next folder made to
+    /// write over. One bad space in it is no reason to move the file.
+    func testAFoldersFileThatDoesNotReadIsSetAside() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("pin-folders-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("pin-folders.json")
+        let bad = Data("[1, 2".utf8)
+        try bad.write(to: file)
+        XCTAssertEqual(PinFolders.read(file), [:])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        let aside = try XCTUnwrap(FileManager.default.contentsOfDirectory(atPath: folder.path)
+            .first { $0.hasPrefix("pin-folders.unreadable-") })
+        XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent(aside)), bad)
+
+        let space = UUID(), work = self.folder("Work")
+        var top = try XCTUnwrap(JSONSerialization.jsonObject(with: try XCTUnwrap(PinFolders.encode([space: [work]]))) as? [String: Any])
+        top[UUID().uuidString] = [["name": 3]]
+        try JSONSerialization.data(withJSONObject: top).write(to: file)
+        XCTAssertEqual(PinFolders.read(file), [space: [work]])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: file.path), "a file that reads stays where it is")
+    }
+
     func testSharingAPinTakesItOutOfItsFolder() {
         let a = def("A", folder: UUID())
         let moved = Pins.share(a.id, own: [a], shared: [])
