@@ -1,1 +1,1 @@
-Lun 0.1.3: refuse cookie banners, an address bar above the page, sign-ins brought over from Chromium browsers, one live page for a pin kept in every space, and a window colour that follows the swipe between spaces.
+Lun 0.1.4: Lun for Intel Macs, Sync with iCloud in Settings › General (off until you turn it on), a downloads button that is always there, a card that shows what each update added, and fixes for ⌘S, Dia import, full-screen video and extensions.
