@@ -282,7 +282,7 @@ enum SettingsIndex {
               keys: ["window.glass"], words: ["glass", "translucent", "transparent", "blur", "frosted", "vibrancy", "see through", "arc", "zen"]),
         .init(id: "space.colour", group: "theme", icon: "paintpalette",
               title: "This space's colour", detail: "One colour, any colour, or a gradient, worn by the window while you're in this space",
-              more: "The same picker as the space's menu › Colour…. Each space keeps its own colour and how strongly it shows, from a faint wash to the colour all but whole.",
+              more: "The same picker as the space's menu › Colour…. Each space keeps its own colour and how strongly it shows, from a faint wash to most of the colour.",
               words: ["theme", "colour", "color", "gradient", "tint", "space", "arc", "strength", "dial", "intensity",
                       "saturation", "vivid", "custom colour", "custom color", "colour picker", "color picker", "any colour"],
               parent: "spaces"),

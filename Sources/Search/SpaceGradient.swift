@@ -175,8 +175,8 @@ enum StrengthStep: String, CaseIterable, Codable, Hashable {
 }
 
 /// How strongly a space's colour or gradient washes the chrome: a place on
-/// a dial from 0, the faint wash every space had, to 1, the colour all but
-/// whole on the chrome, as Arc's dial goes "all the way up to eleven" (the
+/// a dial from 0, the faint wash every space had, to 1, most of the colour
+/// on the chrome, as Arc's dial goes "all the way up to eleven" (the
 /// Colour… picker's Strength). The three steps the picker had before sit on
 /// it at 0, 0.5 and 0.75 (StrengthStep.level) and draw there exactly as
 /// they did; between and past them every amount follows from theirs, so
@@ -252,21 +252,25 @@ struct SpaceStrength: Hashable, Codable {
         let grain: Double
     }
 
-    /// Past Vivid the wash stops being a tint: at the top the chrome is
-    /// most of the way to the colour itself. The ground still stays on its
-    /// side of the appearance, as at Vivid, only further in: a light,
-    /// strong colour in a light window (no darker than 0.84) and a deep one
-    /// in a dark window (0.26 to 0.34). The more of the colour there is,
-    /// the further its lightness must be held: a tab's quiet title, the
-    /// live tab's grey and the pointer's are black or white over it at a
-    /// set alpha (Greys), and on a mid-tone ground they lose their step
-    /// from it. Those bands are as far as the colour can go and keep them
-    /// all along the dial (SpaceGradientTests).
+    /// Past Vivid the chrome wears more of the colour, still on its side
+    /// of the appearance: a light colour in a light window (no darker than
+    /// 0.72) and a deep one in a dark window (0.42 to 0.51). The top is as
+    /// far as that goes with the column's ink as it is: a tab's quiet
+    /// title, the live tab's grey and the pointer's are black or white
+    /// over the ground at a set alpha (Greys), and on a ground any nearer
+    /// the middle they lose their step from it. Held any lighter or deeper
+    /// instead, sRGB has less chroma to give, and a stronger place came out
+    /// paler than the one before it. So in a light window the ground moves
+    /// about two thirds again as far from the bare column as at Vivid; in a
+    /// dark one, already at the quiet title's 4:1 at Vivid, the colour
+    /// grows richer at about the same distance (SpaceGradientTests,
+    /// SpaceDialDrawnTests). Further would take greys that deepen with the
+    /// dial.
     private static let marks: [Mark] = [
         Mark(level: 0, light: Spaces.washLight, dark: Spaces.washDark, boost: 1, lightBand: 0...1, darkBand: 0...1, grain: 1),
         Mark(level: 0.5, light: 0.18, dark: 0.22, boost: 1.15, lightBand: 0...1, darkBand: 0...0.72, grain: 1.25),
         Mark(level: 0.75, light: 0.30, dark: 0.40, boost: 1.3, lightBand: 0.62...1, darkBand: 0.48...0.58, grain: 1.5),
-        Mark(level: 1, light: 0.80, dark: 0.72, boost: 1.5, lightBand: 0.84...1, darkBand: 0.26...0.34, grain: 2),
+        Mark(level: 1, light: 0.54, dark: 0.50, boost: 1.45, lightBand: 0.72...1, darkBand: 0.42...0.51, grain: 2),
     ]
 
     /// An amount at this place on the dial: a mark's own exactly on it, so
@@ -832,7 +836,7 @@ struct SpaceLookPicker: View {
             .accessibilityAddTraits(choice == .own ? .isSelected : [])
     }
 
-    /// The dial, from the faintest wash to the colour all but whole on the
+    /// The dial, from the faintest wash to most of the colour on the
     /// chrome, for the colour and the gradient alike. With no colour there
     /// is nothing to strengthen: shown, but not to be had. The window
     /// follows the knob as it goes, and a knob let go near one of the steps

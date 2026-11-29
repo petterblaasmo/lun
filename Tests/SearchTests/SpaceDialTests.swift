@@ -118,8 +118,7 @@ final class SpaceDialTests: XCTestCase {
                 last = now
                 lastTone = tone
             }
-            XCTAssertGreaterThan(SpaceStrength.most.opacity(dark: dark), SpaceStrength.vivid.opacity(dark: dark) * 1.75)
-            XCTAssertGreaterThanOrEqual(SpaceStrength.most.opacity(dark: dark), 0.7, "all but the colour whole")
+            XCTAssertGreaterThan(SpaceStrength.most.opacity(dark: dark), SpaceStrength.vivid.opacity(dark: dark) * 1.2)
         }
     }
 
