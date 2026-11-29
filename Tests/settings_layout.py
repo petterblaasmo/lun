@@ -63,11 +63,11 @@ ALWAYS = {"splitView", "tabs.groups", "panel.sites", "translate.pages", "tabs.ke
 
 # Taken out of Settings in Lun and fixed at their default: no row, and the
 # words that found them find some other row or nothing.
-RETIRED = {"downloads.button", "toolbar.left", "glyph", "tabs.reading", "tabs.newAfterLast", "tabs.lazy",
+RETIRED = {"toolbar.left", "glyph", "tabs.reading", "tabs.newAfterLast", "tabs.lazy",
            "tabs.shortcuts", "tabs.address", "reader.twins", "float.style", "fullscreen.escapeTwice",
            "fullscreen.keepsWindow", "pages.120.mode", "pins.home", "pins.peek", "passkeys", "swipe.history",
            # Fixed on (RetiredSettings.fixed).
-           "tabs.give", "motion.light", "tabs.popupWindows", "reader.follows", "commandbar",
+           "tabs.give", "motion.light", "tabs.popupWindows", "reader.follows", "commandbar", "downloads.button",
            # Links from other apps open in a tab.
            "links.little",
            # One row height (51c2b6db).

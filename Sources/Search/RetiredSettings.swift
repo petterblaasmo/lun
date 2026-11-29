@@ -21,7 +21,7 @@ enum RetiredSettings {
     /// Rows of SettingsIndex that are no longer drawn or found.
     static let rows: Set<String> = [
         // Fixed at their default.
-        "downloads.button", "sidebar.foldIcons", "layout.cardsFullScreen", "toolbar.left", "tabs.compact",
+        "sidebar.foldIcons", "layout.cardsFullScreen", "toolbar.left", "tabs.compact",
         "window.glass.style", "tabs.liquid", "sidebar.doorsUp", "helm.shown", "foot.shown", "sidebar.foldButton",
         "tabs.reading", "bookmarks.newTabOnly", "tabs.newAfterLast", "tabs.keepWindow",
         "tabs.closeGoesBack", "tabs.switcherBehindFirst", "tabs.switcherLeavesOutPins", "tabs.lazy",
@@ -52,6 +52,10 @@ enum RetiredSettings {
         "tabs.undoReopens", "tabs.popupWindows", "links.little.tabs", "reader.follows", "video.keys",
         "pins.folders", "field.window", "newtab.arc", "commandbar", "privacy.httpsFirst",
         "links.peek.stays", "links.optionSplit", "wheel.smooth", "pages.bounce",
+        // The downloads button, always there (29 Nov 2026): off, it showed
+        // only while a file came in, and with no row to turn it on the list
+        // was behind ⇧⌘J, the History menu and a typed command alone.
+        "downloads.button",
     ]
 
     /// The switches fixed at something other than their default, with what
@@ -67,6 +71,7 @@ enum RetiredSettings {
         ("video.keys", true), ("pins.folders", true), ("field.window", true),
         ("newtab.arc", true), ("commandbar", true),
         ("links.peek.stays", true), ("links.optionSplit", true), ("wheel.smooth", true), ("pages.bounce", true),
+        ("downloads.button", true),
     ]
 
     /// The defaults keys those switches wrote. Put aside at launch, so each
@@ -74,7 +79,7 @@ enum RetiredSettings {
     /// all says this install is one from before the welcome (Preferences),
     /// so it is left and only its value is no longer read.
     static let keys: [String] = [
-        "downloads.button", "sidebar.foldIcons", "layout.cardsFullScreen", "toolbar.left", "tabs.compact",
+        "sidebar.foldIcons", "layout.cardsFullScreen", "toolbar.left", "tabs.compact",
         "window.glass.style", "tabs.liquid", "sidebar.doorsUp",
         "helm.back.hidden", "helm.forward.hidden", "helm.reload.hidden",
         "foot.extensions.hidden", "foot.bookmarks.hidden", "foot.profile.hidden",
@@ -113,14 +118,14 @@ enum RetiredSettings {
         "One button per space", "Buttons at the top", "Dim sleeping tabs", "High contrast tab text",
         "Keep the card in full screen", "⌘-click on a pin opens a new tab", "Close goes back",
         "Tab numbers while ⌘ is held", "Escape twice to leave full screen", "Pins keep their site",
-        "Always show the downloads button", "Pages at 120 Hz", "Roomier tabs",
+        "Pages at 120 Hz", "Roomier tabs",
         // Always on.
         "Space and arrow keys control videos", "The field in the middle of the window",
         "Smooth scrolling with a mouse wheel",
         "Unread counts on pinned tabs", "Narrow to icons", "Swipe back closes a link's tab",
         "⌘T finds your open tabs", "Try HTTPS first", "⌥-click a link opens it in Split View",
         "Bounce at the top and bottom", "Slide the column in and out", "Commands in the address field",
-        "Folders in pinned rows",
+        "Folders in pinned rows", "Always show the downloads button",
     ]
 
     /// Where a put-aside choice is kept, should its switch ever come back.

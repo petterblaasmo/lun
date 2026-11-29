@@ -55,7 +55,7 @@ final class RetiredSettingsTests: XCTestCase {
         store.set(false, forKey: "tabs.give")
 
         RetiredSettings.settle(store)
-        XCTAssertEqual(RetiredSettings.fixed.count, 21)
+        XCTAssertEqual(RetiredSettings.fixed.count, 22)
         // Not HTTPS first: sites without HTTPS stayed blank while it was on.
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "privacy.httpsFirst" })
         XCTAssertTrue(RetiredSettings.keys.contains("privacy.httpsFirst"))
@@ -85,6 +85,40 @@ final class RetiredSettingsTests: XCTestCase {
         // Again: already as fixed, nothing more is put aside.
         RetiredSettings.settle(store)
         XCTAssertEqual(store.string(forKey: RetiredSettings.aside("downloads.open")), "tab")
+    }
+
+    /// The downloads button is always there (29 Nov 2026): fixed on, where
+    /// it was retired at off with no row to turn it on. Still no row and no
+    /// offer; an "off" from before is put aside, and with it on the button
+    /// has its place with nothing coming in.
+    func testTheDownloadsButtonIsFixedOn() throws {
+        XCTAssertNil(SettingsIndex.item("downloads.button"))
+        XCTAssertTrue(RetiredSettings.rows.contains("downloads.button"))
+        XCTAssertFalse(WhatsNew.toggles.contains { $0.title == "Always show the downloads button" })
+        XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "downloads.button" && $0.value as? Bool == true })
+        XCTAssertFalse(RetiredSettings.keys.contains("downloads.button"))
+
+        let name = "downloads-\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        // Nothing stored, as it is for whoever updates: retiring it at off
+        // cleared the key.
+        RetiredSettings.settle(store)
+        XCTAssertEqual(store.object(forKey: "downloads.button") as? Bool, true)
+        XCTAssertNil(store.object(forKey: RetiredSettings.aside("downloads.button")))
+        store.set(false, forKey: "downloads.button")
+        RetiredSettings.settle(store)
+        XCTAssertEqual(store.object(forKey: "downloads.button") as? Bool, true)
+        XCTAssertEqual(store.object(forKey: RetiredSettings.aside("downloads.button")) as? Bool, false)
+
+        let prefs = Preferences()
+        let was = prefs.alwaysShowsDownloads
+        defer { prefs.alwaysShowsDownloads = was }
+        let fetches = Fetches()
+        prefs.alwaysShowsDownloads = false
+        XCTAssertFalse(FetchDoor.shows(fetches, prefs), "as it was: only while a file comes in")
+        prefs.alwaysShowsDownloads = true
+        XCTAssertTrue(FetchDoor.shows(fetches, prefs), "nothing coming in, and the button is there")
     }
 
     /// Roomier tabs is retired at off: no row, nothing found, a stored "on"
