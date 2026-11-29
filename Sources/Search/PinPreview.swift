@@ -204,6 +204,14 @@ struct PinPreviewCard: View {
     let picture: NSImage?
 
     static let width: CGFloat = 260
+
+    /// The name it was given (Rename) over its page's title: a square, and
+    /// a favourite's tile above all, shows no title of its own, and the
+    /// card is where its name is seen.
+    static func heading(_ tab: Tab) -> String {
+        if let name = tab.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { return name }
+        return tab.title.isEmpty ? tab.label : tab.title
+    }
     /// Room round the card in its panel for the .float elevation's shadow,
     /// as the launcher has (LauncherPanel.margin).
     static let margin: CGFloat = 32
@@ -218,7 +226,7 @@ struct PinPreviewCard: View {
                     .clipped()
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(tab.title.isEmpty ? tab.label : tab.title)
+                Text(Self.heading(tab))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)

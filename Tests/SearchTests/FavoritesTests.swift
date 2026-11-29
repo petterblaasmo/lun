@@ -379,3 +379,25 @@ final class FavoritesTileTests: XCTestCase {
         XCTAssertTrue(cells.allSatisfy { $0.width == Metrics.iconTile && $0.height == Metrics.iconTile })
     }
 }
+
+/// A favourite's tile shows no title: its name is said where you point at
+/// it, by the glance's card or the tooltip, and at the head of its menu.
+@MainActor
+final class FavoritesNameTests: XCTestCase {
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    func testTheNameGivenIsSaidOverThePagesTitle() {
+        let tab = Tab()
+        defer { tab.close() }
+        tab.restore(url: URL(string: "about:blank#favourite-name")!, title: "Inbox (3) - Mail", name: nil)
+        XCTAssertEqual(PinPreviewCard.heading(tab), "Inbox (3) - Mail", "no name: the page's title")
+        tab.name = "Work mail"
+        XCTAssertEqual(PinPreviewCard.heading(tab), "Work mail")
+        XCTAssertEqual(tab.label, "Work mail", "the tooltip, with the glance off")
+        tab.name = "  "
+        XCTAssertEqual(PinPreviewCard.heading(tab), "Inbox (3) - Mail", "a blank name is none")
+    }
+}

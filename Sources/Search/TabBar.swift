@@ -2081,8 +2081,14 @@ struct TabMenu: View {
 
     @ViewBuilder
     private var singleMenu: some View {
-        groupMenu
         let rows = browser.prefs.showsPinRows
+        // A favourite's tile has no title: its menu starts with its name,
+        // the one it was given or its page's.
+        if tab.pin != nil, browser.prefs.showsFavoriteTiles, !(tab.listed && rows) {
+            Text(PinPreviewCard.heading(tab))
+            Divider()
+        }
+        groupMenu
         if tab.pin == nil {
             // A page in Split View pins the whole split, kept together, as
             // rows (see Browser.pin).
