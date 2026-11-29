@@ -750,7 +750,8 @@ struct ContentView: View {
                 // last points until the edge was let go (ColumnDragTests).
                 .modifier(CardClip(card: pageInsets, corner: cardCorner, scale: displayScale,
                                    on: cards || topCard || (edgeHeld && sideOnRight && browser.glassUnder),
-                                   squareTop: topCard || rowsInCard, centred: !edgeHeld))
+                                   squareTop: topCard || rowsInCard, centred: !edgeHeld,
+                                   laid: fullscreenTab == nil ? (roomed.width + laidFar) / 2 : nil))
 
             // An extension's side panel, on the side away from the column
             // (see SidePanel.swift); two pages in Split View share what's left.

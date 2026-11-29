@@ -280,7 +280,7 @@ extension Browser {
         return rects
     }
 
-    private static func presented(_ pages: [WKWebView], _ finish: @escaping @MainActor () -> Void) {
+    static func presented(_ pages: [WKWebView], _ finish: @escaping @MainActor () -> Void) {
         var left = pages.count
         let ask = NSSelectorFromString("_doAfterNextPresentationUpdate:")
         for page in pages {
