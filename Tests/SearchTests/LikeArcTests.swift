@@ -22,6 +22,7 @@ final class LikeArcTests: XCTestCase {
         prefs.sidebar = false
         prefs.usesSpaces = false
         prefs.listsPins = false
+        prefs.favorites = false
         prefs.pinsGoHome = false
         prefs.pinsPeek = true
         prefs.floatingNewTab = false
@@ -37,7 +38,7 @@ final class LikeArcTests: XCTestCase {
     private func assertArc(_ prefs: Preferences, _ line: UInt = #line) {
         XCTAssertTrue(prefs.looksLikeArc, line: line)
         XCTAssertEqual(prefs.tabsLayout, .left, line: line)
-        XCTAssertTrue(prefs.usesSpaces && prefs.listsPins && prefs.pinsGoHome && prefs.pinsPeek && prefs.floatingNewTab, line: line)
+        XCTAssertTrue(prefs.usesSpaces && prefs.listsPins && prefs.favorites && prefs.pinsGoHome && prefs.pinsPeek && prefs.floatingNewTab, line: line)
         XCTAssertEqual(prefs.tabLife, .halfDay, "Arc's 12 hours", line: line)
         XCTAssertEqual(prefs.floatOwn, .tabs, "out when you leave its tab", line: line)
         XCTAssertTrue(prefs.swipeBackCloses, line: line)
@@ -48,7 +49,7 @@ final class LikeArcTests: XCTestCase {
         XCTAssertFalse(prefs.looksLikeArc, line: line)
         XCTAssertEqual(prefs.tabsLayout, .top, line: line)
         XCTAssertEqual(prefs.sidePosition, .right, "the side kept under the top layout", line: line)
-        XCTAssertFalse(prefs.usesSpaces || prefs.listsPins || prefs.pinsGoHome || prefs.floatingNewTab, line: line)
+        XCTAssertFalse(prefs.usesSpaces || prefs.listsPins || prefs.favorites || prefs.pinsGoHome || prefs.floatingNewTab, line: line)
         XCTAssertTrue(prefs.pinsPeek, line: line)
         XCTAssertEqual(prefs.tabLife, .never, line: line)
         XCTAssertFalse(prefs.floatsOnLeave || prefs.floatsAway, line: line)
@@ -64,7 +65,7 @@ final class LikeArcTests: XCTestCase {
         unlike(prefs)
         let changed = LikeArc.shared.setUp(prefs)
         assertArc(prefs)
-        XCTAssertEqual(changed, ["tabs on the left", "Spaces", "pinned rows", "pins keep their site", "the floating new tab",
+        XCTAssertEqual(changed, ["tabs on the left", "Spaces", "pinned rows", "Favorites", "pins keep their site", "the floating new tab",
                                  "tabs close after 12 hours", "the video floats on its own",
                                  "swipe back closes a link's tab", "Shift-click peeks at a link"])
         XCTAssertTrue(LikeArc.shared.undoable(prefs))

@@ -559,7 +559,7 @@ enum SettingsIndex {
         // Spaces & Pins
         .init(id: "arc.setup", group: "arc", icon: "wand.and.stars",
               title: "Set Up Like Arc", detail: "Tabs on the left, spaces, pinned rows, and Arc's habits, like closing tabs after 12 hours",
-              more: "Also turns on New tab in a floating field, Float the video on its own, and Peek at a link with a Shift-click. Only what is off changes. Undo puts back what you had.",
+              more: "Also turns on Favorites, New tab in a floating field, Float the video on its own, and Peek at a link with a Shift-click. Only what is off changes. Undo puts back what you had.",
               words: ["arc", "the browser company", "auto archive", "archive", "peek", "picture in picture", "swipe back"]),
         .init(id: "arc.import", group: "arc", icon: "square.and.arrow.down",
               title: "Bring Arc's spaces and pins over", detail: "Your spaces, pinned tabs and folders, read from Arc on this Mac",
@@ -609,6 +609,12 @@ enum SettingsIndex {
               title: "Pinned rows", detail: "Pins as rows under the squares, and Clear over the rest",
               more: "As in Arc: squares for the sites you live in, rows for pages you keep, and a line over the rest with Clear. Right-click a tab to pin it as a row. A row taken away from its page goes back with a click on its icon.",
               keys: ["pins.list"], words: ["arc", "pinned", "back to pinned page", "reset pin", "favicon", "go home"], parent: "tabs.layout"),
+        .init(id: "pins.favorites", group: "pins", icon: "star.square.on.square",
+              title: "Favorites", detail: "The squares at the top are large tiles, the same in every space",
+              more: "As in Arc: the sites you live in sit above every space as large icons, and a click goes back to the one you have open. A square pinned in any space is in all of them; squares every space already has become favorites when this is turned on, and the rest stay their space's own until Keep in Every Space. Rename one to give it a name, shown when you point at it. Turned off, they are squares in every space again. Takes Spaces to be in every space.",
+              keys: ["pins.favorites"],
+              words: ["favorites", "favourites", "favorite", "favourite", "arc", "tiles", "large icons", "big icons", "every space",
+                      "shared pins", "top of sidebar", "pinned"]),
         .init(id: "pins.preview", group: "pins", icon: "rectangle.on.rectangle",
               title: "Preview pins on hover", detail: "Rest the pointer on a pin for a picture of its page and its unread count",
               more: "After a moment, a small card beside the pin shows its page as it is, or as it was left if it's asleep, with its title and, for Gmail and other webmail, how many messages are unread. Nothing is loaded or woken to show it, and a private tab's page is never pictured.",
@@ -1169,6 +1175,9 @@ extension Preferences {
         var side: (shown: Bool, icons: Bool, position: SidebarPosition)
         var spaces: Bool
         var rows: Bool
+        /// Favorites, added after 0.1.5: kept apart from the rows, as
+        /// someone may have had either before.
+        var favorites: Bool
         var keep: (home: Bool, peek: Bool)
         var floating: Bool
         /// Arc's habits, added after 1.0.7: tabs that close themselves,
@@ -1181,7 +1190,7 @@ extension Preferences {
     }
 
     var arcSnapshot: ArcSetup {
-        ArcSetup(side: (sidebar, sideIcons, sidePosition), spaces: usesSpaces, rows: listsPins, keep: (pinsGoHome, pinsPeek), floating: floatingNewTab,
+        ArcSetup(side: (sidebar, sideIcons, sidePosition), spaces: usesSpaces, rows: listsPins, favorites: favorites, keep: (pinsGoHome, pinsPeek), floating: floatingNewTab,
                  life: tabLife, float: (floatsOnLeave, floatsAway), swipeCloses: swipeBackCloses, peek: (peeksLinks, peekClick))
     }
 
@@ -1189,7 +1198,7 @@ extension Preferences {
     /// turns on what is off, with Arc's own (12 hours, on leaving a tab,
     /// Shift-click), and leaves a choice already made alone.
     var looksLikeArc: Bool {
-        tabsLayout == .left && usesSpaces && listsPins && pinsGoHome && pinsPeek && floatingNewTab
+        tabsLayout == .left && usesSpaces && listsPins && favorites && pinsGoHome && pinsPeek && floatingNewTab
             && tabLife != .never && floatOwn != .never && swipeBackCloses && peeksLinks
     }
 
@@ -1200,6 +1209,7 @@ extension Preferences {
         if tabsLayout != .left { tabsLayout = .left; changed.append("tabs on the left") }
         if !usesSpaces { usesSpaces = true; changed.append("Spaces") }
         if !listsPins { listsPins = true; changed.append("pinned rows") }
+        if !favorites { favorites = true; changed.append("Favorites") }
         if !(pinsGoHome && pinsPeek) { pinsKeepSite = true; changed.append("pins keep their site") }
         if !floatingNewTab { floatingNewTab = true; changed.append("the floating new tab") }
         if tabLife == .never { tabLife = .halfDay; changed.append("tabs close after 12 hours") }
@@ -1217,6 +1227,7 @@ extension Preferences {
         if sidebar != before.side.shown { sidebar = before.side.shown }
         if usesSpaces != before.spaces { usesSpaces = before.spaces }
         if listsPins != before.rows { listsPins = before.rows }
+        if favorites != before.favorites { favorites = before.favorites }
         if pinsGoHome != before.keep.home { pinsGoHome = before.keep.home }
         if pinsPeek != before.keep.peek { pinsPeek = before.keep.peek }
         if floatingNewTab != before.floating { floatingNewTab = before.floating }

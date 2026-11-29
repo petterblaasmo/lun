@@ -1277,6 +1277,23 @@ final class Preferences: ObservableObject {
     /// Whether the shared pins are in the rows: asked for, and with Spaces
     /// on. Off, they wait in pins.json for the switch to come back.
     var showsSharedPins: Bool { sharesPins && usesSpaces }
+    /// Arc's Favorites: the squares at the top of the column are the ones
+    /// every space of the profile shows (see Pins.shared), drawn as large
+    /// tiles. A square pinned in any space joins them; turned on, the
+    /// squares every space already has become them (see Pins.gather).
+    /// Off unless asked for, as the pinned rows are, so nobody's column
+    /// changes under them; Set Up Like Arc turns it on.
+    @Published var favorites: Bool {
+        didSet { store.set(favorites, forKey: "pins.favorites") }
+    }
+    /// Whether the squares are favourites: asked for, and with the shared
+    /// pins showing, which takes Spaces. Without Spaces there is one space,
+    /// and its squares are its own as they always were.
+    var sharesSquares: Bool { favorites && showsSharedPins }
+    /// Whether the squares are drawn as Favorites' large tiles: asked for,
+    /// in the column with its titles. The column of icons keeps its tiles
+    /// one width, and across the top a pin is a tab the strip's height.
+    var showsFavoriteTiles: Bool { favorites && sidebar && !iconColumn }
     /// The AI add-on: summaries of the page and questions about it (see
     /// AIAssist). Off unless asked for; nothing is sent until you ask.
     @Published var ai: Bool {
@@ -1612,6 +1629,7 @@ final class Preferences: ObservableObject {
         spacesOnCommand = store.bool(forKey: Preferences.spacesOnCommandKey)
         profilesInOneWindow = store.bool(forKey: "profiles.oneWindow")
         listsPins = store.bool(forKey: "pins.list")
+        favorites = store.bool(forKey: "pins.favorites")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         pinFolders = store.object(forKey: "pins.folders") as? Bool ?? true
         pinCommandOpensTab = store.bool(forKey: "pins.commandNewTab")
