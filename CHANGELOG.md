@@ -7,6 +7,8 @@
 - With Sync with iCloud on, a Mac that starts empty never clears the bookmarks, pin folders or spaces of the others, and two Macs turned on at the same moment keep the pins, bookmarks and spaces of both.
 - The downloads button is always there, at the foot of the sidebar or in the top bar, and opens the list even with nothing downloaded yet.
 - After an update, a small card lists the switches the new version added, each with its switch and a line of what it does, and the ones from earlier versions that are still off.
+- A copy of Lun that Apple's Passwords helper won't run for no longer offers to connect it under a sign-in box; Settings says what it needs.
+- A list under a sign-in box that only offered Apple Passwords no longer covers a password manager extension's own menu.
 
 ## 0.1.3
 
