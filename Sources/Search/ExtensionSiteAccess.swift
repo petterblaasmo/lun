@@ -314,6 +314,20 @@ extension Extensions {
         return context.hasAccess(to: url)
     }
 
+    /// The password manager extension that runs on `url` now, by name: on,
+    /// let onto the site by "Runs on" or a click, and into a private tab
+    /// only if let into those. It hangs a menu of its own from a sign-in
+    /// box, drawn in the page, so whatever Lun draws over the page there
+    /// covers it (Browser.Suggesting.raised).
+    func passwordManager(on url: URL?, privateTab: Bool) -> String? {
+        guard let url else { return nil }
+        return installed.first { item in
+            guard item.enabled, let context = contexts[item.id], context.hasAccess(to: url),
+                  !privateTab || Extensions.mayGoPrivate(context) else { return false }
+            return SiteAccess.needsEverySite(name: item.name, said: Extensions.settings(for: item.id))
+        }?.name
+    }
+
     /// A tab went somewhere (or closed, `to` nil): a click's grant goes once
     /// the tab is off the site it was given for — unless another tab
     /// still holds it, or "Runs on" gives it anyway.
