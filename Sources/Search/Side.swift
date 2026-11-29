@@ -2418,6 +2418,8 @@ private struct SideRow: View, Equatable {
     private let putsAway: Bool
     /// In a group, with groups on: a page put away from it stays a row there.
     private let grouped: Bool
+    /// Pinned with its pair: put down, it has no cross to be taken away by (RowEnd).
+    private let paired: Bool
 
     init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
          close: @escaping () -> Void, interactive: Bool = true, grouped: Bool? = nil) {
@@ -2437,6 +2439,7 @@ private struct SideRow: View, Equatable {
         peek = browser.peekFrom == tab.id ? browser.peekTab : nil
         refusals = browser.refusals
         putsAway = browser.putsAway(tab)
+        paired = browser.pinnedPair(of: tab) != nil
         // Another space's row in the map says itself: the browser knows
         // only this space's groups.
         self.grouped = prefs.usesTabGroups && (grouped ?? (browser.group(of: tab) != nil))
@@ -2448,7 +2451,7 @@ private struct SideRow: View, Equatable {
             && a.pill == b.pill && a.interactive == b.interactive && a.editing == b.editing
             && a.selected == b.selected && a.pickedAmongOthers == b.pickedAmongOthers
             && a.peek === b.peek && a.refusals == b.refusals && a.putsAway == b.putsAway
-            && a.grouped == b.grouped
+            && a.grouped == b.grouped && a.paired == b.paired
     }
 
     @State private var hovering = false
@@ -2470,8 +2473,12 @@ private struct SideRow: View, Equatable {
     /// the address on the tab you're on).
     private var rest: AtRest? { live && !editing ? AtRest.said(tab.restAddress, always: prefs.saysAddressOnTab) : nil }
     private var atRest: Bool { rest != nil }
-    /// A pin already put down has nothing left to put down: no minus (#1050).
-    private var closable: Bool { tab.pin == nil || !tab.asleep }
+    /// A pin already put down has nothing left to put down: no minus
+    /// (#1050), but a cross that takes the pin away (#302).
+    private var end: RowEnd {
+        RowEnd.of(pinned: tab.pin != nil, asleep: tab.asleep, paired: paired, putsAway: putsAway)
+    }
+    private var closable: Bool { end != .none }
     /// A grouped tab holding no page — put away with its minus (Browser.putAway),
     /// put to sleep, or not opened since launch: the row stays, dimmed as a
     /// pin put down is, so the minus is seen to have done something.
@@ -2594,7 +2601,8 @@ private struct SideRow: View, Equatable {
                         // A pinned row is put down, not closed (see
                         // Browser.close), and says so, as Arc's does; so is
                         // a grouped tab's page while it is open (closeTab).
-                        Image(systemName: tab.pin != nil || (putsAway && !tab.asleep) ? "minus" : "xmark")
+                        // Put down, its cross takes the pin away.
+                        Image(systemName: end.symbol)
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(Palette.ink)
                             .frame(width: 15, height: 15)
@@ -2606,7 +2614,10 @@ private struct SideRow: View, Equatable {
                     Color.clear
                         .frame(width: 30, height: prefs.sideRow)
                         .contentShape(Rectangle())
-                        .onTapGesture { if hovering && closable { close() } }
+                        .onTapGesture {
+                            guard hovering && closable else { return }
+                            if end == .removePin { browser.removePin(tab) } else { close() }
+                        }
                 }
                 .padding(.trailing, 7)
             }
