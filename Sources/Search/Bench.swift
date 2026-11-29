@@ -1552,6 +1552,8 @@ final class Bench {
             }
             out["folded"] = browser.folded
             out["peeking"] = browser.peeking
+            // Brought out by its key rather than the pointer (Browser.peekColumn).
+            out["peekHeld"] = browser.peekHeld
             out["sideHides"] = browser.prefs.sideHides
             // The page as a card (see Browser.asCards), and what it is made of.
             out["cards"] = ["switch": browser.prefs.cards, "fullScreen": browser.fullScreen, "on": browser.asCards,
@@ -3130,6 +3132,29 @@ final class Bench {
             var out: [String: Any] = [:]
             if let path = request["path"] as? String { out["said"] = browser.exportSpaces(to: URL(fileURLWithPath: path)) }
             out["spaces"] = (try? JSONSerialization.jsonObject(with: SpacesExport.json(SpacesExport.gather()))) ?? [:]
+            answer(out)
+
+        case "settings-file":
+            // File › Export Settings… and Import Settings… without their
+            // panels or the question: "export" writes the file to a path;
+            // "import" reads one and says what it would change, and takes
+            // it as Import would when "take" is true. Only on a SEARCH_PROBE run.
+            guard Store.testing else { answer(["error": "settings-file only works on a --test run"]); return }
+            var out: [String: Any] = [:]
+            if let path = request["export"] as? String { out["said"] = browser.exportSettings(to: URL(fileURLWithPath: path)) }
+            if let path = request["import"] as? String {
+                guard let reading = browser.readSettings(URL(fileURLWithPath: path)) else {
+                    answer(["error": "not a Lun settings file"]); return
+                }
+                out["changes"] = reading.changes.map(\.key)
+                out["shortcuts"] = reading.shortcutCount
+                out["ignored"] = reading.ignored
+                out["details"] = SettingsFile.details(reading)
+                if request["take"] as? Bool == true { out["said"] = browser.takeSettings(reading) }
+            }
+            out["sidebar"] = browser.prefs.sidebar
+            out["look"] = browser.prefs.look.rawValue
+            out["engine"] = browser.prefs.engine.rawValue
             answer(out)
 
         case "import-spaces-file":
@@ -6861,6 +6886,24 @@ final class Bench {
             guard let page = tab() else { answer(["error": "split closeTab needs id"]); return }
             browser.closeTab(page)
             reply()
+
+        case "rowEnd":
+            // The button at the end of a row under the pointer (RowEnd), and
+            // with "press" what a click on it does there. Not drawn: a hidden
+            // window's rows take no pointer.
+            guard let page = tab() else { answer(["error": "split rowEnd needs id"]); return }
+            let end = RowEnd.of(pinned: page.pin != nil, asleep: page.asleep,
+                                paired: browser.pinnedPair(of: page) != nil, putsAway: browser.putsAway(page))
+            let names: [RowEnd: String] = [.none: "none", .close: "close", .putDown: "putDown", .removePin: "removePin"]
+            if request["press"] as? Bool == true {
+                switch end {
+                case .none: break
+                case .removePin: browser.removePin(page)
+                case .close, .putDown: browser.closeTab(page)
+                }
+            }
+            reply(["end": names[end] ?? "", "symbol": end == .none ? "" : end.symbol,
+                   "announcement": browser.announcement ?? "", "canUndo": browser.canUndoClose])
 
         case "newTab":
             browser.newTab()

@@ -155,6 +155,55 @@ final class SpaceButtonDragTests: XCTestCase {
         XCTAssertEqual(browser.spaceID, order[0])
     }
 
+    /// With profiles in one window, every profile's spaces have a button,
+    /// in the order ⌃1–⌃9 count through them (#316). This window's own are
+    /// still carried and moved among themselves; another profile's button
+    /// moves nothing. Turned off, the row is this window's spaces again.
+    func testWithProfilesInOneWindowEveryProfilesSpacesAreOnTheRow() async throws {
+        let prefs = Shared.prefs
+        let oneWindow = prefs.profilesInOneWindow
+        defer { prefs.profilesInOneWindow = oneWindow }
+        let beside = Profiles.shared.add(named: "Beside")
+        defer { Profiles.shared.delete(beside.id) }
+        let second = Space(id: UUID(), name: "Beside two", colour: 2, profile: beside.id)
+        Spaces.write(Spaces.read() + [second])
+        prefs.profilesInOneWindow = true
+        let (browser, window) = try await row()
+        defer { browser.closeAll() }
+        XCTAssertTrue(browser.merges)
+
+        let every = Profiles.shared.list.flatMap { $0.id == browser.profileID ? browser.spaces : Spaces.read(profile: $0.id) }
+        XCTAssertEqual(browser.everySpace.map(\.id), every.map(\.id), "the order of the menu and ⌃1–⌃9")
+        XCTAssertTrue(every.contains { $0.id == second.id })
+        XCTAssertEqual(SpaceButtons.count(browser.prefs, browser.everySpace), every.count)
+        XCTAssertEqual(try catchers(in: window).count, every.count, "a button for each")
+
+        // A space added to the other profile is listed at once: what was
+        // kept of its list goes with the write.
+        let third = Space(id: UUID(), name: "Beside three", colour: 3, profile: beside.id)
+        Spaces.write(Spaces.read() + [third])
+        XCTAssertEqual(browser.everySpace.filter { $0.profileID == beside.id }.map(\.id).suffix(2), [second.id, third.id])
+
+        // This window's last to its first, past nothing of the other profile's.
+        let first = try XCTUnwrap(browser.everySpace.firstIndex { $0.id == browser.spaces[0].id })
+        let order = browser.spaces.map(\.id)
+        let last = order.count - 1
+        try await drag(from: try centre(first + last, in: window), to: try centre(first, in: window), in: window)
+        let wanted = moved(order, from: last, to: 0)
+        XCTAssertEqual(browser.spaces.map(\.id), wanted)
+        // Another profile's button dragged onto this window's moves nothing,
+        // and goes nowhere.
+        let theirs = try XCTUnwrap(browser.everySpace.firstIndex { $0.id == second.id })
+        try await drag(from: try centre(theirs, in: window), to: try centre(first, in: window), in: window)
+        XCTAssertEqual(browser.spaces.map(\.id), wanted)
+        XCTAssertEqual(browser.spaceID, order[0])
+        XCTAssertEqual(CarryGuard.count, 0)
+
+        prefs.profilesInOneWindow = false
+        XCTAssertEqual(browser.everySpace.map(\.id), browser.spaces.map(\.id))
+        XCTAssertEqual(SpaceButtons.count(browser.prefs, browser.everySpace), browser.spaces.count)
+    }
+
     // MARK: - helpers
 
     /// The order with one of them taken to another place.
@@ -190,14 +239,19 @@ final class SpaceButtonDragTests: XCTestCase {
     /// The middle of the button now in place `index`, in the window: found
     /// by the right-click catcher each button has over it.
     private func centre(_ index: Int, in window: NSWindow, vertical: Bool = false) throws -> NSPoint {
-        func catchers(in view: NSView) -> [RightClick.Catcher] {
-            (view as? RightClick.Catcher).map { [$0] } ?? [] + view.subviews.flatMap(catchers(in:))
-        }
-        let frames = catchers(in: try XCTUnwrap(window.contentView)).map { $0.convert($0.bounds, to: nil) }
+        let frames = try catchers(in: window).map { $0.convert($0.bounds, to: nil) }
             // From the top down, the window's coordinates running up.
             .sorted { vertical ? $0.midY > $1.midY : $0.midX < $1.midX }
         XCTAssertGreaterThanOrEqual(frames.count, 4)
         return NSPoint(x: frames[index].midX, y: frames[index].midY)
+    }
+
+    /// The right-click catcher over each button, one a button.
+    private func catchers(in window: NSWindow) throws -> [RightClick.Catcher] {
+        func catchers(in view: NSView) -> [RightClick.Catcher] {
+            (view as? RightClick.Catcher).map { [$0] } ?? [] + view.subviews.flatMap(catchers(in:))
+        }
+        return catchers(in: try XCTUnwrap(window.contentView))
     }
 
     private func settle() async throws {

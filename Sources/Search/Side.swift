@@ -112,7 +112,7 @@ struct SideBar: View {
     private var stripUp: Bool { strip && prefs.doorsUp }
     /// The foot's doors one above the other, and the margin under them.
     private var stackedDoors: CGFloat {
-        CGFloat(SideFoot.doors(prefs, browser.fetches, hanging: browser.downloadsHanging, spaces: SpaceButtons.count(prefs, browser.spaces))) * 28 + 8
+        CGFloat(SideFoot.doors(prefs, browser.fetches, hanging: browser.downloadsHanging, spaces: SpaceButtons.count(prefs, browser.everySpace))) * 28 + 8
     }
     /// With icons only, the band the stacked lights take: gone in full
     /// screen, with them.
@@ -140,9 +140,9 @@ struct SideBar: View {
     /// there: how many pinned extensions show, not changing under the pointer.
     private var upRoom: CGFloat {
         max(SideBar.beyondHelm(prefs.columnWidth, fullScreen: browser.fullScreen,
-                               fold: SideBar.folds(prefs, width: prefs.columnWidth, fullScreen: browser.fullScreen), prefs: prefs), SideFoot.keptWidth(prefs, spaces: SpaceButtons.count(prefs, browser.spaces)))
+                               fold: SideBar.folds(prefs, width: prefs.columnWidth, fullScreen: browser.fullScreen), prefs: prefs), SideFoot.keptWidth(prefs, spaces: SpaceButtons.count(prefs, browser.everySpace)))
     }
-    private var doorsUp: Bool { SideBar.doorsUp(prefs, width: width, fullScreen: browser.fullScreen, spaces: SpaceButtons.count(prefs, browser.spaces)) }
+    private var doorsUp: Bool { SideBar.doorsUp(prefs, width: width, fullScreen: browser.fullScreen, spaces: SpaceButtons.count(prefs, browser.everySpace)) }
     /// Where the doors are: up in the lights' row or down at the foot. Not
     /// doorsUp itself: while the edge is held, the doors up there stay up as
     /// it pushes them under the helm, and only go once they are under it
@@ -2013,7 +2013,7 @@ struct SideBar: View {
         guard !icons else { return }
         guard prefs.doorsUp, prefs.sidebar else { drawnUp = nil; return }
         let up: Bool
-        let kept = SideFoot.keptWidth(prefs, spaces: SpaceButtons.count(prefs, browser.spaces))
+        let kept = SideFoot.keptWidth(prefs, spaces: SpaceButtons.count(prefs, browser.everySpace))
         if doorsTop || live == nil {
             up = doorsUp
         } else {
@@ -2130,7 +2130,7 @@ private struct SideFoot: View {
     /// is 26 points, with 2 between them.
     private var room: Int {
         let door: CGFloat = 26 + 2
-        var kept = SpaceButtons.count(prefs, browser.spaces)  // the spaces' buttons
+        var kept = SpaceButtons.count(prefs, browser.everySpace)  // the spaces' buttons
         if prefs.footPuzzle { kept += 1 }  // the puzzle
         if !prefs.hidesBookmarksDoor { kept += 1 }
         if prefs.usesSpaces && !prefs.showsSpaceButtons { kept += 1 }  // the dot
@@ -2418,6 +2418,8 @@ private struct SideRow: View, Equatable {
     private let putsAway: Bool
     /// In a group, with groups on: a page put away from it stays a row there.
     private let grouped: Bool
+    /// Pinned with its pair: put down, it has no cross to be taken away by (RowEnd).
+    private let paired: Bool
 
     init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
          close: @escaping () -> Void, interactive: Bool = true, grouped: Bool? = nil) {
@@ -2437,6 +2439,7 @@ private struct SideRow: View, Equatable {
         peek = browser.peekFrom == tab.id ? browser.peekTab : nil
         refusals = browser.refusals
         putsAway = browser.putsAway(tab)
+        paired = browser.pinnedPair(of: tab) != nil
         // Another space's row in the map says itself: the browser knows
         // only this space's groups.
         self.grouped = prefs.usesTabGroups && (grouped ?? (browser.group(of: tab) != nil))
@@ -2448,7 +2451,7 @@ private struct SideRow: View, Equatable {
             && a.pill == b.pill && a.interactive == b.interactive && a.editing == b.editing
             && a.selected == b.selected && a.pickedAmongOthers == b.pickedAmongOthers
             && a.peek === b.peek && a.refusals == b.refusals && a.putsAway == b.putsAway
-            && a.grouped == b.grouped
+            && a.grouped == b.grouped && a.paired == b.paired
     }
 
     @State private var hovering = false
@@ -2470,8 +2473,12 @@ private struct SideRow: View, Equatable {
     /// the address on the tab you're on).
     private var rest: AtRest? { live && !editing ? AtRest.said(tab.restAddress, always: prefs.saysAddressOnTab) : nil }
     private var atRest: Bool { rest != nil }
-    /// A pin already put down has nothing left to put down: no minus (#1050).
-    private var closable: Bool { tab.pin == nil || !tab.asleep }
+    /// A pin already put down has nothing left to put down: no minus
+    /// (#1050), but a cross that takes the pin away (#302).
+    private var end: RowEnd {
+        RowEnd.of(pinned: tab.pin != nil, asleep: tab.asleep, paired: paired, putsAway: putsAway)
+    }
+    private var closable: Bool { end != .none }
     /// A grouped tab holding no page — put away with its minus (Browser.putAway),
     /// put to sleep, or not opened since launch: the row stays, dimmed as a
     /// pin put down is, so the minus is seen to have done something.
@@ -2594,7 +2601,8 @@ private struct SideRow: View, Equatable {
                         // A pinned row is put down, not closed (see
                         // Browser.close), and says so, as Arc's does; so is
                         // a grouped tab's page while it is open (closeTab).
-                        Image(systemName: tab.pin != nil || (putsAway && !tab.asleep) ? "minus" : "xmark")
+                        // Put down, its cross takes the pin away.
+                        Image(systemName: end.symbol)
                             .font(.system(size: 9.5, weight: .semibold))
                             .foregroundStyle(Palette.ink)
                             .frame(width: 15, height: 15)
@@ -2606,7 +2614,10 @@ private struct SideRow: View, Equatable {
                     Color.clear
                         .frame(width: 30, height: prefs.sideRow)
                         .contentShape(Rectangle())
-                        .onTapGesture { if hovering && closable { close() } }
+                        .onTapGesture {
+                            guard hovering && closable else { return }
+                            if end == .removePin { browser.removePin(tab) } else { close() }
+                        }
                 }
                 .padding(.trailing, 7)
             }
@@ -2940,6 +2951,8 @@ struct PinCarried: ViewModifier {
     var cross: ((CGPoint) -> Bool)? = nil
     /// Let go: true when the tabs took it.
     var land: ((CGPoint?) -> Bool)? = nil
+    /// A Button also fires its press when a carry is let go over it.
+    var button = false
     let move: (Int) -> Void
 
     @State private var held = false
@@ -2965,35 +2978,38 @@ struct PinCarried: ViewModifier {
             .transaction { if held { $0.animation = nil } }
             .zIndex(held ? 1 : 0)
             .carriedShadow(held)
-            // Measured in the grid's own space, not the square's: a square
-            // that has just been moved to a new cell would otherwise report
-            // the drag from where it now is, and shuttle between two cells.
-            .gesture(
-                DragGesture(minimumDistance: 5, coordinateSpace: .named("pins"))
-                    .updating($carrying) { _, carrying, _ in carrying = true }
-                    .onChanged { value in
-                        if !held {
-                            held = true
-                            from = index
-                            CarryGuard.open(ticket, end: callOff)
-                        }
-                        travel = value.translation
-                        if cross?(value.location) == true { return }
-                        let target = PinCarried.target(travel: travel, from: from, cells: cells)
-                        if target != index {
-                            withAnimation(Motion.settle) { move(target) }
-                        }
-                    }
-                    .onEnded { value in
-                        guard CarryGuard.close(ticket) else { return }
-                        _ = land?(value.location)
-                        withAnimation(Motion.settle) {
-                            held = false
-                            travel = .zero
-                        }
-                    }
-            )
+            .gesture(carry, including: button ? .subviews : .all)
+            .highPriorityGesture(carry, including: button ? .all : .subviews)
             .onChange(of: carrying) { _, now in if !now { callOff() } }
+    }
+
+    /// Measured in the grid's own space, not the square's: a square that
+    /// has just been moved to a new cell would otherwise report the drag
+    /// from where it now is, and shuttle between two cells.
+    private var carry: some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .named("pins"))
+            .updating($carrying) { _, carrying, _ in carrying = true }
+            .onChanged { value in
+                if !held {
+                    held = true
+                    from = index
+                    CarryGuard.open(ticket, end: callOff)
+                }
+                travel = value.translation
+                if cross?(value.location) == true { return }
+                let target = PinCarried.target(travel: travel, from: from, cells: cells)
+                if target != index {
+                    withAnimation(Motion.settle) { move(target) }
+                }
+            }
+            .onEnded { value in
+                guard CarryGuard.close(ticket) else { return }
+                _ = land?(value.location)
+                withAnimation(Motion.settle) {
+                    held = false
+                    travel = .zero
+                }
+            }
     }
 
     /// Called off rather than let go: it stays in the cell it was last

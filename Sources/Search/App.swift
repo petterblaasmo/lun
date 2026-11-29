@@ -121,6 +121,12 @@ struct SearchApp: App {
                 // imports, or Search's own (SpacesExport.swift).
                 Button("Export Spaces…") { browser.exportSpaces() }
                     .shortcut("file.exportSpaces")
+                // Every setting and your shortcuts, to a file, and back in
+                // on another Mac (SettingsFile.swift).
+                Button("Export Settings…") { browser.exportSettings() }
+                    .shortcut("file.exportSettings")
+                Button("Import Settings…") { browser.importSettings() }
+                    .shortcut("file.importSettings")
                 Divider()
                 Button("Close Tab") { browser.closeFront() }
                     .shortcut("file.closeTab")
@@ -206,6 +212,13 @@ struct SearchApp: App {
                        ? (browser.folded ? "Show Sidebar" : "Hide Sidebar")
                        : (browser.folded ? "Show Tab Bar" : "Hide Tab Bar")) { browser.toggleFold() }
                     .shortcut("view.fold")
+                // Folded, a look at it over the page from the keyboard,
+                // put away by a click on the page, a tab, Esc or this again.
+                Button(browser.peekHeld
+                       ? (browser.prefs.sidebar ? "Put Sidebar Away" : "Put Tab Bar Away")
+                       : (browser.prefs.sidebar ? "Peek at Sidebar" : "Peek at Tab Bar")) { browser.peekColumn() }
+                    .shortcut("view.peekColumn")
+                    .disabled(!browser.canPeekColumn)
                 Picker("Tabs Wear", selection: Binding(
                     get: { browser.prefs.glyph },
                     set: { browser.prefs.glyph = $0 }
@@ -1747,6 +1760,9 @@ struct ContentView: View {
                     let at = event.locationInWindow
                     browser.lastPress = (CGPoint(x: at.x, y: height - at.y), CACurrentMediaTime())
                 }
+                // A press on the page puts away the column its key brought
+                // out (Browser.peekColumn); one on the column is the column's.
+                if browser.peekHeld, !browser.columnLies(at: event.locationInWindow) { browser.putPeekAway() }
                 // A press on the tab switcher, in this window only (see
                 // Browser.pressTabSwitcher), turned into the top-left
                 // coordinates SwiftUI's frames are in.
@@ -2110,6 +2126,12 @@ struct ContentView: View {
             }
             if browser.peekInFront {
                 browser.closePeek()
+                return true
+            }
+            // The column its key brought out, unless its address field is
+            // being typed in: that goes first, as it would anywhere else.
+            if browser.peekHeld, !browser.editingInline {
+                browser.putPeekAway()
                 return true
             }
             if browser.makingSpace {

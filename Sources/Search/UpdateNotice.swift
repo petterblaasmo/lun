@@ -62,6 +62,14 @@ enum UpdateNotice {
         popup(updater.stage, on: prefs.showsUpdateReady, hidden: prefs.updateHiddenBuild, answered: updater.poppedBuild)
     }
 
+    /// Whether the column of words is on screen to hold the bubble, so the
+    /// page's corner shows none. A hidden column brought out by the pointer
+    /// counts: it shows its own bubble, and the corner's sat under it, two
+    /// of the same notice one over the other.
+    static func inColumn(sidebar: Bool, icons: Bool, folded: Bool, peeking: Bool) -> Bool {
+        sidebar && !icons && (!folded || peeking)
+    }
+
     static func popupTitle(_ kind: Kind, version: String) -> String {
         kind == .ready ? "Lun \(version) is ready" : "Lun \(version) is out"
     }
@@ -310,7 +318,9 @@ struct UpdatePopup: View {
     }
 
     /// The column of words, on screen: the bubble is in it (UpdateNoticeRow).
-    private var inColumn: Bool { prefs.sidebar && !prefs.iconColumn && !browser.folded }
+    private var inColumn: Bool {
+        UpdateNotice.inColumn(sidebar: prefs.sidebar, icons: prefs.iconColumn, folded: browser.folded, peeking: browser.peeking)
+    }
     private var right: Bool { prefs.sidebar && prefs.sidePosition == .right }
     private var corner: Alignment { right ? .bottomTrailing : .bottomLeading }
 }
