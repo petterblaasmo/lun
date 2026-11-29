@@ -15,6 +15,8 @@
   &nbsp;·&nbsp;
   <a href="https://github.com/petterblaasmo/lun/releases/latest/download/Lun-Intel.dmg">For Intel Macs</a>
   &nbsp;·&nbsp;
+  <a href="https://lunbrowser.com">lunbrowser.com</a>
+  &nbsp;·&nbsp;
   <a href="#building-it">Build it yourself</a>
   &nbsp;·&nbsp;
   <a href="https://github.com/petterblaasmo/lun/issues/new/choose">Say what you find</a>
@@ -29,9 +31,9 @@
   </picture>
 </p>
 
-## The tabs, and the page
+## A quieter way to browse
 
-That is all there is on screen. Lun runs on WebKit, the engine already in every Mac, so it stays small (an 8 MB download) and opens fast. There is no account to make and no telemetry.
+On screen there are the tabs and the page, and nothing else. Lun runs on WebKit, the engine already in every Mac, so it stays small (an 8 MB download) and opens fast. There is no account to make and no telemetry.
 
 <table>
   <tr>
@@ -101,6 +103,14 @@ That is all there is on screen. Lun runs on WebKit, the engine already in every 
 Both are in the [newest release](https://github.com/petterblaasmo/lun/releases/latest); About This Mac, in the Apple menu, says which Mac yours is. Open the disk image and drag Lun to Applications. It is signed and notarised, and keeps itself up to date from there, with the build for your Mac.
 
 The Intel build is new, and so far it has only been run on an Apple silicon Mac, translated by Rosetta. If you have an Intel Mac, [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
+
+Or with [Homebrew](https://github.com/petterblaasmo/homebrew-tap), which picks the build for your Mac:
+
+```sh
+brew install petterblaasmo/tap/lun
+```
+
+**Leaving Arc?** It closes on 22 December 2026. On first launch Lun offers to bring over Arc's spaces and pins, in Arc's order and with their folders, its open tabs, bookmarks, history and passwords, and Set up like Arc lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
 It is early: version 0.1.4. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
 
