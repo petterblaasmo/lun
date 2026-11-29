@@ -454,6 +454,9 @@ final class Preferences: ObservableObject {
     /// The puzzle at the column's foot: not hidden, and not gone up to the
     /// row above the page with the pinned extensions.
     var footPuzzle: Bool { !hidesExtensionsDoor && !toolbar }
+    /// Downloads at the column's foot: gone up to the row above the page
+    /// too, which is still there with the column folded away.
+    var footDownloads: Bool { !toolbar }
     /// The buttons at the column's foot (and the strip's end), each hidden on
     /// its own: the extensions' puzzle, bookmarks and the profile (idea 426).
     /// Shown unless hidden. A pinned extension keeps its button.
