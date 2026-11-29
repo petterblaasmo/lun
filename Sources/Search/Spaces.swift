@@ -422,7 +422,7 @@ struct Parked {
             !splitView || !splits.contains { $0.tabs.contains(tab.id) && $0.left != tab.id }
         }
         let front = splits.first { pair in active.map(pair.tabs.contains) ?? false }?.left ?? active
-        let kept = groupsOn ? (groups ?? []) : []
+        let kept = groupsOn ? GroupTree.ordered(groups ?? []) : []
         // One walk of the row, each tab into its group or among the loose:
         // walked once for each group, a long row in many groups was walked
         // a dozen times every time the map was drawn.
@@ -436,19 +436,29 @@ struct Parked {
                 loose.append(tab)
             }
         }
+        // A group lasts as long as its tabs, or a group inside it has some
+        // (see removeEmptyGroup); one inside a folded group isn't drawn, and
+        // a folded group shows the tab in front if it is anywhere inside it.
+        let holding = Set(GroupTree.holding(kept, named: Set(members.keys)).map(\.id))
         var shown: [DrawnGroup] = []
-        for group in kept {
-            // A group lasts as long as its tabs (see removeEmptyGroup).
-            guard let inside = members[group.id], !inside.isEmpty else { continue }
-            shown.append(DrawnGroup(group: group, tabs: group.collapsed ? inside.filter { $0.id == front } : inside))
+        for group in kept where holding.contains(group.id) && !GroupTree.hidden(group.id, in: kept) {
+            let inside = members[group.id] ?? []
+            var tabs = inside
+            if group.collapsed {
+                let all = Set(GroupTree.subtree(of: group.id, in: kept))
+                tabs = all.flatMap { members[$0] ?? [] }.filter { $0.id == front }
+            }
+            shown.append(DrawnGroup(group: group, tabs: tabs, depth: GroupTree.depth(of: group.id, in: kept)))
         }
         return (shown, loose)
     }
 
-    /// One group of a row drawn off screen, and the tabs it shows.
+    /// One group of a row drawn off screen, the tabs it shows, and how far
+    /// in it is set (0 at the top).
     struct DrawnGroup: Identifiable {
         let group: TabGroup
         let tabs: [Tab]
+        var depth = 0
         var id: UUID { group.id }
     }
 }
