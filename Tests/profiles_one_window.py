@@ -15,6 +15,8 @@ Checked here, with Settings › Profiles in one window on:
   first one's place — same frame, the column folded as it was — and tucks
   the first out of the Window menu; its sign-ins stay its own;
 - back from the menu: the first window again, its page never reloaded;
+- a space added in the other profile's window is on this one's list, and
+  so its space buttons, at once;
 - a swipe past the last space goes on to the next profile, and back;
 - the profile badge's choice does the same;
 - a relaunch brings the merged window back as one, the profile you were in
@@ -154,6 +156,13 @@ def main():
         open_tab(f"{SITE}/echo?p1")
         t.ok("Personal still sent Personal's cookie", cookie_sent("/echo?p1") == "who=personal", seen.get("/echo?p1"))
 
+        print("— a space added to the other profile")
+        space("new", window=2, name="Raycast two")
+        time.sleep(0.6)
+        s = space("list", window=1)
+        t.ok("on Personal's list, and its buttons, at once", s["every"] == ["Personal", "Raycast", "Raycast two"], s["every"])
+        off_screen(t, "a space added to the other profile")
+
         print("— swipes")
         c({"do": "ui", "folded": False})
         time.sleep(0.3)
@@ -245,7 +254,8 @@ def main():
         ws = windows()
         t.ok("nothing tucked, nothing merged", all(not w["tucked"] and not w["merge"] and w["inWindowMenu"] for w in ws), [(w["profile"], w["tucked"], w["merge"]) for w in ws])
         s = space("list")
-        t.ok("the menu lists this window's profile's spaces only", not any(m["header"] for m in s["menu"]) and s["every"] == [s["current"]], s["every"])
+        t.ok("the menu lists this window's profile's spaces only", not any(m["header"] for m in s["menu"])
+             and s["every"] == [x["name"] for x in s["spaces"]], s["every"])
     except Exception as error:
         t.ok("profiles in one window ran to the end", False, repr(error))
     finally:
