@@ -67,6 +67,10 @@ final class DeepFoldersDrawnTests: XCTestCase {
     /// Arc's tree filed as pin folders, a pinned row for each page in its
     /// folder, and an open tab in front.
     private func fillDeepTree(_ browser: Browser) throws {
+        // The test world's space is shared: start from no folders and no
+        // rows, whatever a test before left.
+        PinFolders.set(browser.spaceID, [], from: nil)
+        for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }
         var node: ArcSidebar.Node?
         for (name, page) in zip(Self.levels, Self.pages).reversed() {
             let item = ArcSidebar.Node.item(.init(title: page, url: try XCTUnwrap(URL(string: "https://\(page.filter(\.isLetter).lowercased()).example/"))))
