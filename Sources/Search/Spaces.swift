@@ -40,9 +40,20 @@ struct Space: Codable, Identifiable, Equatable {
     /// nil, as every space from before has, for the colour alone. Its
     /// colour is kept beside it, and comes back when it is removed.
     var gradient: SpaceGradient? = nil
-    /// How strongly its colour or gradient washes the chrome (see
-    /// SpaceStrength); nil, as every space from before has, for Subtle.
-    var strength: SpaceStrength? = nil
+    /// How strongly its colour or gradient washes the chrome, as the step
+    /// nearest its dial (see StrengthStep): what a Search from before the
+    /// dial reads. Nil, as every space from before has, for Subtle.
+    var strength: StrengthStep? = nil
+    /// Its place on the dial (see SpaceStrength), when that is not exactly
+    /// on its step; nil, as every space from before has, for the step's.
+    /// Read through washStrength, which hears a step changed without it.
+    var dial: SpaceStrength? = nil
+    /// A colour of its own, "#RRGGBB" in sRGB, picked in the colour well
+    /// rather than among Spaces.colours. `colour` is kept beside it as the
+    /// nearest of those, so a Search from before has the space look about
+    /// the same; the own colour stands only while that is so (see
+    /// Space.own). Nil, as every space from before has, for none.
+    var ownColour: String? = nil
 
     var profileID: UUID { profile ?? Profile.personalID }
 
@@ -59,6 +70,7 @@ struct Space: Codable, Identifiable, Equatable {
     /// Search included. With a gradient, the gradient's first colour.
     var tint: Color? {
         if let gradient, gradient.usable { return gradient.lead }
+        if let own { let (r, g, b) = own.srgb; return Color(.sRGB, red: r, green: g, blue: b) }
         return colour > 0 && Spaces.colours.indices.contains(colour) ? Spaces.colours[colour] : nil
     }
 }
@@ -98,8 +110,29 @@ enum Spaces {
     static func toned(_ colour: Int, _ strength: SpaceStrength, dark: Bool) -> Color {
         guard strength != .subtle, colours.indices.contains(colour),
               let c = NSColor(colours[colour]).usingColorSpace(.sRGB) else { return colours.indices.contains(colour) ? colours[colour] : .clear }
-        let (r, g, b) = strength.tone(OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent), dark: dark).srgb
+        return toned(OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent), strength, dark: dark)
+    }
+
+    /// A colour of a space's own as STRENGTH washes with it, the same way.
+    static func toned(_ lab: OKLab, _ strength: SpaceStrength, dark: Bool) -> Color {
+        let (r, g, b) = (strength == .subtle ? lab : strength.tone(lab, dark: dark)).srgb
         return Color(.sRGB, red: r, green: g, blue: b)
+    }
+
+    /// The one of `colours` nearest a colour of a space's own, in OKLab:
+    /// never none, which washes nothing. What a Search from before own
+    /// colours shows for it, and how this one knows that the colour was
+    /// changed there (Space.own).
+    static func nearest(_ lab: OKLab) -> Int {
+        let plain = colours.indices.dropFirst().compactMap { index -> (Int, OKLab)? in
+            guard let c = NSColor(colours[index]).usingColorSpace(.sRGB) else { return nil }
+            return (index, OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent))
+        }
+        func distance(_ other: OKLab) -> Double {
+            let dL = lab.L - other.L, da = lab.a - other.a, db = lab.b - other.b
+            return dL * dL + da * da + db * db
+        }
+        return plain.min { distance($0.1) < distance($1.1) }?.0 ?? 1
     }
 
     /// The icons a space can wear: Apple's own symbols, drawn in one weight
@@ -950,7 +983,23 @@ extension Browser {
     func setSpaceColour(_ id: UUID, to colour: Int) {
         guard let at = spaces.firstIndex(where: { $0.id == id }), Spaces.colours.indices.contains(colour) else { return }
         spaces[at].colour = colour
-        // A colour picked is the colour wanted: the gradient goes.
+        // A colour picked is the colour wanted: the gradient and the
+        // colour of its own go.
+        spaces[at].gradient = nil
+        spaces[at].ownColour = nil
+        Spaces.write(spaces, profile: profileID)
+    }
+
+    /// A colour of the space's own, from the colour well: in place of its
+    /// colour and gradient, with the nearest of the colours kept beside it
+    /// for a Search from before (Space.ownColour). One that doesn't read
+    /// changes nothing.
+    func setSpaceOwnColour(_ id: UUID, to hex: String) {
+        guard let at = spaces.firstIndex(where: { $0.id == id }), let lab = OKLab(hex: hex) else { return }
+        let kept = lab.hex, nearest = Spaces.nearest(lab.held)
+        guard spaces[at].ownColour != kept || spaces[at].colour != nearest || spaces[at].gradient != nil else { return }
+        spaces[at].ownColour = kept
+        spaces[at].colour = nearest
         spaces[at].gradient = nil
         Spaces.write(spaces, profile: profileID)
     }
@@ -965,13 +1014,21 @@ extension Browser {
         Spaces.write(spaces, profile: profileID)
     }
 
-    /// How strongly the space's colour or gradient washes the chrome.
-    /// Subtle is kept as none, so the space reads and writes as before.
-    func setSpaceStrength(_ id: UUID, to strength: SpaceStrength) {
+    /// How strongly the space's colour or gradient washes the chrome (see
+    /// Space.wear). `writes` false, while the dial is being pulled: the
+    /// window follows every move, and the list is written once, when it is
+    /// let go.
+    func setSpaceStrength(_ id: UUID, to strength: SpaceStrength, writes: Bool = true) {
         guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
-        let kept: SpaceStrength? = strength == .subtle ? nil : strength
-        guard spaces[at].strength != kept else { return }
-        spaces[at].strength = kept
+        var space = spaces[at]
+        space.wear(strength)
+        guard space != spaces[at] else { return }
+        spaces[at] = space
+        if writes { Spaces.write(spaces, profile: profileID) }
+    }
+
+    /// The spaces as the window has them, written: the dial let go.
+    func writeSpaces() {
         Spaces.write(spaces, profile: profileID)
     }
 
@@ -1061,7 +1118,7 @@ struct SpaceWash: View {
     @ObservedObject private var blend: SwipeBlend
     private let toward: SwipeToward
     @Environment(\.colorScheme) private var scheme
-    /// Subtle, Rich or Vivid: set for the whole window (see washStrength).
+    /// Its place on the dial: set for the whole window (see washStrength).
     @Environment(\.washStrength) private var strength
 
     /// One look alone, whatever a swipe does: the picker's preview.
@@ -1110,6 +1167,8 @@ struct SpaceWash: View {
             if Spaces.wash(colour, dark: dark) != nil {
                 Spaces.toned(colour, worn.strength, dark: dark).opacity(worn.strength.opacity(dark: dark))
             }
+        case .own(let lab)?:
+            Spaces.toned(lab, worn.strength, dark: dark).opacity(worn.strength.opacity(dark: dark))
         case .gradient(let gradient)?:
             // One gradient for another crossfades, as a colour does.
             GradientWash(gradient: gradient, strength: worn.strength)

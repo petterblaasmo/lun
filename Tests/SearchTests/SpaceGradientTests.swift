@@ -245,7 +245,7 @@ final class SpaceGradientTests: XCTestCase {
         browser.setSpaceStrength(second, to: .subtle)
         XCTAssertNil(browser.space.strength, "Subtle is kept as none")
         browser.setSpaceStrength(second, to: .rich)
-        browser.restoreLook(second, colour: 3, gradient: nil, strength: nil)
+        browser.restoreLook(second, colour: 3, gradient: nil)
         XCTAssertEqual(browser.washStrength, .subtle, "Escape puts back what it had")
         browser.prefs.usesSpaces = false
         XCTAssertEqual(browser.washStrength, .subtle, "no wash, nothing to strengthen")

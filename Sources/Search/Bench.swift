@@ -6353,12 +6353,25 @@ final class Bench {
                 let colours = request["colours"] as? [String] ?? []
                 browser.restoreLook(browser.spaceID, colour: request["colour"] as? Int ?? 0,
                                     gradient: colours.isEmpty ? nil : SpaceGradient(colours: colours),
-                                    strength: (request["strength"] as? String).flatMap(SpaceStrength.init(rawValue:)))
+                                    own: request["own"] as? String,
+                                    strength: (request["level"] as? Double).map { SpaceStrength($0) }
+                                        ?? (request["strength"] as? String).flatMap(StrengthStep.init(rawValue:)).map { SpaceStrength($0) } ?? .subtle)
             case "strength":
-                // The picker's Strength: subtle, rich or vivid.
-                let name = request["strength"] as? String ?? ""
-                guard let strength = SpaceStrength(rawValue: name) else { answer(["error": "no strength “\(name)”"]); return }
-                browser.setSpaceStrength(browser.spaceID, to: strength)
+                // The picker's Strength: a place on the dial (level, 0 to 1),
+                // or one of its steps by name: subtle, rich or vivid.
+                if let level = request["level"] as? Double {
+                    guard (0...1).contains(level) else { answer(["error": "no strength \(level)"]); return }
+                    browser.setSpaceStrength(browser.spaceID, to: SpaceStrength(level))
+                } else {
+                    let name = request["strength"] as? String ?? ""
+                    guard let step = StrengthStep(rawValue: name) else { answer(["error": "no strength “\(name)”"]); return }
+                    browser.setSpaceStrength(browser.spaceID, to: SpaceStrength(step))
+                }
+            case "own":
+                // A colour of the space's own, as the picker's well sets it.
+                let hex = request["hex"] as? String ?? ""
+                guard OKLab(hex: hex) != nil else { answer(["error": "no colour “\(hex)”"]); return }
+                browser.setSpaceOwnColour(browser.spaceID, to: hex)
             case "gradient":
                 // The space on screen's gradient, as the editor sets it:
                 // colours ("#RRGGBB"), angle and grain; no colours removes it.
@@ -6390,7 +6403,13 @@ final class Bench {
                 "tabs": browser.tabs.count,
                 "making": browser.makingSpace,
                 // The colour the chrome is washed with, by name; "" for none.
-                "wash": browser.washColour.map { Spaces.colourNames[$0] } ?? (browser.wash == nil ? "" : "Gradient"),
+                "wash": browser.washColour.map { Spaces.colourNames[$0] } ?? {
+                    switch browser.wash {
+                    case nil: return ""
+                    case .own?: return "Own"
+                    default: return "Gradient"
+                    }
+                }(),
                 // The gradient the chrome is washed with, as drawn: its
                 // colours held to the wash's band, its angle and grain.
                 "gradient": { () -> Any in
@@ -6401,7 +6420,8 @@ final class Bench {
                 // How strongly the chrome is washed, and with what, as drawn
                 // in a light and a dark window: the opacity and the colours
                 // toned for it (a gradient's ends, or the one colour).
-                "strength": browser.washStrength.rawValue,
+                "strength": browser.washStrength.step.rawValue,
+                "dial": browser.washStrength.level,
                 "toned": { () -> Any in
                     let strength = browser.washStrength, look = browser.wash
                     func toned(_ dark: Bool) -> [String] {
@@ -6410,6 +6430,7 @@ final class Bench {
                         case .colour(let colour)?:
                             guard let c = NSColor(Spaces.colours[colour]).usingColorSpace(.sRGB) else { return [] }
                             return [strength.tone(OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent), dark: dark).hex]
+                        case .own(let lab)?: return [strength.tone(lab, dark: dark).hex]
                         case nil: return []
                         }
                     }
@@ -6420,7 +6441,8 @@ final class Bench {
                 // Each space's own colour and gradient, as kept.
                 "looks": browser.spaces.map { space -> [String: Any] in
                     ["name": space.name, "colour": space.colour, "gradient": space.gradient?.colours ?? [],
-                     "strength": space.washStrength.rawValue]
+                     "strength": space.washStrength.step.rawValue, "dial": space.washStrength.level,
+                     "own": space.ownColour ?? ""]
                 },
                 // The Colour… picker as it would open on the space on screen
                 // (SpaceLookPicker): what is ringed and the preview's name.
@@ -6429,11 +6451,12 @@ final class Bench {
                     switch browser.space.lookChoice {
                     case .none: (kind, ringed) = ("none", "None")
                     case .colour(let colour): (kind, ringed) = ("colour", Spaces.colourNames[colour])
+                    case .own: (kind, ringed) = ("own", browser.space.ownColour ?? "")
                     case .preset(let at): (kind, ringed) = ("gradient", SpaceGradient.presets[at].name)
                     case .custom: (kind, ringed) = ("custom", "")
                     }
                     return ["kind": kind, "ringed": ringed, "preview": browser.space.lookName,
-                            "strength": browser.space.washStrength.name, "strengths": SpaceStrength.allCases.map(\.name),
+                            "strength": browser.space.washStrength.name, "strengths": StrengthStep.allCases.map(\.name),
                             "colours": ["None"] + Spaces.colourNames.dropFirst(), "presets": SpaceGradient.presets.map(\.name)]
                 }(),
                 "swipe": Double(browser.spaceSwipe),

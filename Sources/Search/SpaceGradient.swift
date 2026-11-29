@@ -135,20 +135,13 @@ struct SpaceGradient: Codable, Equatable, Hashable {
     }
 }
 
-/// How strongly a space's colour or gradient washes the chrome. Subtle is
-/// the faint wash every space had; Rich and Vivid are for whoever wants the
-/// colour seen, closer to Arc's saturated themes (the Colour… picker's
-/// Strength). Nil in spaces.json is Subtle, so a list from before reads
-/// and writes as it did.
-///
-/// Stronger, the wash stays on its side of the window's appearance: in a
-/// light window a deeper tint the ink still reads on, in a dark one a deep
-/// colour the light ink reads on. So the column's ink never has to turn
-/// over; the colour's lightness is held further for that (`tone`), and the
-/// greys and the tab titles are black or white with alpha (see Greys),
-/// keeping their step from whatever ground they land on. Checked against
-/// the worst colours in SpaceGradientTests.
-enum SpaceStrength: String, CaseIterable, Codable, Hashable {
+/// The three strengths the picker had before the dial (see SpaceStrength),
+/// as spaces.json and sync kept them: "subtle", "rich", "vivid". Still
+/// written beside the dial, as its nearest step, so a Search from before
+/// the dial washes a space about as strongly as this one does, and one
+/// that changes it is heard (see Space.washStrength). Nil in spaces.json
+/// is Subtle, so a list from before reads and writes as it did.
+enum StrengthStep: String, CaseIterable, Codable, Hashable {
     case subtle, rich, vivid
 
     var name: String {
@@ -159,21 +152,136 @@ enum SpaceStrength: String, CaseIterable, Codable, Hashable {
         }
     }
 
-    /// Never fails: a strength a newer Search writes, or one that doesn't
+    /// Never fails: a step a newer Search writes, or one that doesn't
     /// read, is Subtle. Failing here would fail the whole list of spaces.
     init(from decoder: Decoder) throws {
         let text = try? decoder.singleValueContainer().decode(String.self)
-        self = text.flatMap(SpaceStrength.init(rawValue:)) ?? .subtle
+        self = text.flatMap(StrengthStep.init(rawValue:)) ?? .subtle
+    }
+
+    /// Where the step stands on the dial: its look exactly, there.
+    var level: Double {
+        switch self {
+        case .subtle: return 0
+        case .rich: return 0.5
+        case .vivid: return 0.75
+        }
+    }
+
+    /// The step a place on the dial is nearest; halfway, the stronger.
+    static func nearest(_ level: Double) -> StrengthStep {
+        level < 0.25 ? .subtle : level < 0.625 ? .rich : .vivid
+    }
+}
+
+/// How strongly a space's colour or gradient washes the chrome: a place on
+/// a dial from 0, the faint wash every space had, to 1, the colour all but
+/// whole on the chrome, as Arc's dial goes "all the way up to eleven" (the
+/// Colour… picker's Strength). The three steps the picker had before sit on
+/// it at 0, 0.5 and 0.75 (StrengthStep.level) and draw there exactly as
+/// they did; between and past them every amount follows from theirs, so
+/// turning it is one smooth run with no step to see.
+///
+/// Stronger, the wash stays on its side of the window's appearance: in a
+/// light window a deeper tint the ink still reads on, in a dark one a deep
+/// colour the light ink reads on. So the column's ink never has to turn
+/// over; the colour's lightness is held further for that (`tone`), and the
+/// greys and the tab titles are black or white with alpha (see Greys),
+/// keeping their step from whatever ground they land on. Checked against
+/// the worst colours, all along the dial, in SpaceGradientTests.
+struct SpaceStrength: Hashable, Codable {
+    /// 0 to 1; anything else is brought inside, and what isn't a number is 0.
+    let level: Double
+
+    init(_ level: Double) {
+        self.level = level.isFinite ? min(max(level, 0), 1) : 0
+    }
+
+    init(_ step: StrengthStep) { self.init(step.level) }
+
+    static let subtle = SpaceStrength(.subtle)
+    static let rich = SpaceStrength(.rich)
+    static let vivid = SpaceStrength(.vivid)
+    /// The dial's top.
+    static let most = SpaceStrength(1)
+
+    /// A place the dial's knob was pulled to: on a step when it is within
+    /// a hair of one, so Subtle, Rich and Vivid are each to be had exactly.
+    init(snapping level: Double) {
+        let step = StrengthStep.allCases.first { abs($0.level - level) <= Self.snap }
+        self.init(step?.level ?? level)
+    }
+
+    /// How near a step the knob lands on it: about two points of the
+    /// picker's dial.
+    static let snap = 0.015
+
+    /// The step a Search from before the dial is told (StrengthStep).
+    var step: StrengthStep { .nearest(level) }
+
+    /// The step's name exactly on one, a percentage between.
+    var name: String {
+        if level == step.level { return step.name }
+        return "\(Int((level * 100).rounded()))%"
+    }
+
+    /// Never fails: a dial that doesn't read is 0, and then the space's
+    /// step stands (Space.washStrength). Failing here would fail the
+    /// whole list of spaces.
+    init(from decoder: Decoder) throws {
+        self.init((try? decoder.singleValueContainer().decode(Double.self)) ?? 0)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var one = encoder.singleValueContainer()
+        try one.encode(level)
+    }
+
+    /// What the dial sets at each of its marks: the three steps as they
+    /// always were, and the top. Between two marks each amount runs evenly
+    /// from the one's to the other's.
+    private struct Mark {
+        let level: Double
+        /// How much of the colour the chrome wears, light and dark.
+        let light: Double, dark: Double
+        /// How much more chroma the colour takes.
+        let boost: Double
+        /// The lightness the colour is held to, light and dark.
+        let lightBand: ClosedRange<Double>, darkBand: ClosedRange<Double>
+        /// The grain, as a share of its own.
+        let grain: Double
+    }
+
+    /// Past Vivid the wash stops being a tint: at the top the chrome is
+    /// most of the way to the colour itself. The ground still stays on its
+    /// side of the appearance, as at Vivid, only further in: light in a
+    /// light window (no darker than 0.70, so black ink reads on it as on
+    /// paper) and deep in a dark one (0.36 to 0.46, where white ink does).
+    /// The bands close in as the opacity rises, so the ground's lightness
+    /// moves no further than the greys of the live tab and the pointer can
+    /// keep their step from it.
+    private static let marks: [Mark] = [
+        Mark(level: 0, light: Spaces.washLight, dark: Spaces.washDark, boost: 1, lightBand: 0...1, darkBand: 0...1, grain: 1),
+        Mark(level: 0.5, light: 0.18, dark: 0.22, boost: 1.15, lightBand: 0...1, darkBand: 0...0.72, grain: 1.25),
+        Mark(level: 0.75, light: 0.30, dark: 0.40, boost: 1.3, lightBand: 0.62...1, darkBand: 0.48...0.58, grain: 1.5),
+        Mark(level: 1, light: 0.80, dark: 0.80, boost: 1.5, lightBand: 0.70...1, darkBand: 0.36...0.46, grain: 2),
+    ]
+
+    /// An amount at this place on the dial: a mark's own exactly on it, so
+    /// the three steps draw as they did, and evenly between.
+    private func along(_ value: (Mark) -> Double) -> Double {
+        let marks = Self.marks
+        if let on = marks.first(where: { $0.level == level }) { return value(on) }
+        guard let after = marks.firstIndex(where: { $0.level > level }), after > 0 else { return value(marks[marks.count - 1]) }
+        let a = marks[after - 1], b = marks[after]
+        let t = (level - a.level) / (b.level - a.level)
+        return value(a) + (value(b) - value(a)) * t
     }
 
     /// How much of the colour the chrome wears. Subtle is the colour's
     /// wash as it always was (Spaces.washLight, washDark).
     func opacity(dark: Bool) -> Double {
-        switch self {
-        case .subtle: return dark ? Spaces.washDark : Spaces.washLight
-        case .rich: return dark ? 0.22 : 0.18
-        case .vivid: return dark ? 0.40 : 0.30
-        }
+        along { dark ? $0.dark : $0.light }
     }
 
     /// The colour as this strength washes with it: more chroma, and its
@@ -181,47 +289,70 @@ enum SpaceStrength: String, CaseIterable, Codable, Hashable {
     /// (Vivid: no darker than 0.62) and deep in a dark one (Rich: no
     /// lighter than 0.72, Vivid: 0.48 to 0.58). Subtle is the colour as held.
     func tone(_ colour: OKLab, dark: Bool) -> OKLab {
-        let (boost, band): (Double, ClosedRange<Double>) = {
-            switch self {
-            case .subtle: return (1, 0...1)
-            case .rich: return (1.15, dark ? 0...0.72 : 0...1)
-            case .vivid: return (1.3, dark ? 0.48...0.58 : 0.62...1)
-            }
-        }()
+        let boost = along(\.boost)
+        let low = along { dark ? $0.darkBand.lowerBound : $0.lightBand.lowerBound }
+        let high = along { dark ? $0.darkBand.upperBound : $0.lightBand.upperBound }
         // No more chroma than the band allows a colour, however strong: a
         // blue already near it would otherwise wash the column royal blue.
         let chroma = colour.chroma, wanted = min(chroma * boost, max(chroma, OKLab.mostChroma))
         let scale = chroma > 1e-9 ? wanted / chroma : 1
-        return OKLab(L: min(max(colour.L, band.lowerBound), band.upperBound), a: colour.a * scale, b: colour.b * scale)
+        return OKLab(L: min(max(colour.L, low), high), a: colour.a * scale, b: colour.b * scale)
     }
 
     /// The grain, a touch stronger on a stronger colour, or it is lost in it.
     func grain(dark: Bool) -> Double {
-        let base = dark ? Grain.dark : Grain.light
-        switch self {
-        case .subtle: return base
-        case .rich: return base * 1.25
-        case .vivid: return base * 1.5
-        }
+        (dark ? Grain.dark : Grain.light) * along(\.grain)
     }
 }
 
 extension Space {
-    /// How strongly it washes the chrome: Subtle unless chosen.
-    var washStrength: SpaceStrength { strength ?? .subtle }
+    /// How strongly it washes the chrome: its place on the dial, or, for a
+    /// space from before the dial, its step's (Subtle unless chosen). A
+    /// dial whose nearest step isn't the space's step was left behind by a
+    /// Search from before the dial changing the step, which it alone could
+    /// see: the step is the newer word then.
+    var washStrength: SpaceStrength {
+        let step = strength ?? .subtle
+        if let dial, dial.step == step { return dial }
+        return SpaceStrength(step)
+    }
+
+    /// Washed at STRENGTH from now on: its nearest step, which a Search
+    /// from before the dial reads, and the dial itself only when it is off
+    /// that step. Subtle is kept as none, so a space on one of the steps
+    /// reads and writes as before. Nil is Subtle.
+    mutating func wear(_ strength: SpaceStrength?) {
+        let strength = strength ?? .subtle, step = strength.step
+        self.strength = step == .subtle ? nil : step
+        dial = strength.level == step.level ? nil : strength
+    }
 }
 
-/// What a space washes the chrome with: one of Spaces.colours, or its
-/// gradient. Nil is nothing at all, the look every space had before.
+/// What a space washes the chrome with: one of Spaces.colours, a colour
+/// of its own, or its gradient. Nil is nothing at all, the look every
+/// space had before.
 enum SpaceLook: Equatable {
     case colour(Int)
+    /// As drawn: held to the wash's band, as a gradient's colours are.
+    case own(OKLab)
     case gradient(SpaceGradient)
 }
 
 extension Space {
     var look: SpaceLook? {
         if let gradient, gradient.usable { return .gradient(gradient) }
+        if let own { return .own(own) }
         return colour > 0 && Spaces.colours.indices.contains(colour) ? .colour(colour) : nil
+    }
+
+    /// Its colour of its own as drawn, held to the wash's band so any
+    /// colour picked washes no further than the plain ones do; nil for
+    /// none, for one that doesn't read, and for one whose nearest colour
+    /// is no longer the space's: a Search from before own colours picked
+    /// another there, and that is the newer choice.
+    var own: OKLab? {
+        guard let lab = ownColour.flatMap(OKLab.init(hex:))?.held, Spaces.nearest(lab) == colour else { return nil }
+        return lab
     }
 }
 
@@ -343,8 +474,9 @@ private struct WashRoomKey: EnvironmentKey {
     static let defaultValue = CGSize.zero
 }
 
-/// How strongly the space on screen washes the chrome, set once for the
-/// whole window beside washRoom, so every SpaceWash draws alike.
+/// How strongly the space on screen washes the chrome, its place on the
+/// dial, set once for the whole window beside washRoom, so every SpaceWash
+/// draws alike.
 private struct WashStrengthKey: EnvironmentKey {
     static let defaultValue = SpaceStrength.subtle
 }
@@ -427,6 +559,8 @@ enum Grain {
 enum SpaceLookChoice: Equatable {
     case none
     case colour(Int)
+    /// A colour of its own, from the well.
+    case own
     case preset(Int)
     case custom
 }
@@ -437,6 +571,7 @@ extension Space {
             let at = SpaceGradient.presets.firstIndex { $0.gradient.colours == gradient.colours }
             return at.map(SpaceLookChoice.preset) ?? .custom
         }
+        if own != nil { return .own }
         return colour > 0 && Spaces.colours.indices.contains(colour) ? .colour(colour) : .none
     }
 
@@ -445,6 +580,7 @@ extension Space {
         switch lookChoice {
         case .none: return "No colour"
         case .colour(let colour): return Spaces.colourNames[colour]
+        case .own: return "Custom colour"
         case .preset(let at): return SpaceGradient.presets[at].name
         case .custom: return "Custom gradient"
         }
@@ -461,6 +597,7 @@ extension Browser {
         switch choice {
         case .none: setSpaceColour(id, to: 0)
         case .colour(let colour): setSpaceColour(id, to: colour)
+        case .own: setSpaceOwnColour(id, to: space.ownColour ?? SpaceGradient.swatches[7].hex)
         case .preset(let at):
             guard SpaceGradient.presets.indices.contains(at) else { return }
             setSpaceGradient(id, to: SpaceGradient(colours: SpaceGradient.presets[at].gradient.colours,
@@ -481,10 +618,11 @@ extension Browser {
     }
 
     /// Back to a look as it was: Escape in the picker.
-    func restoreLook(_ id: UUID, colour: Int, gradient: SpaceGradient?, strength: SpaceStrength? = nil) {
+    func restoreLook(_ id: UUID, colour: Int, gradient: SpaceGradient?, own: String? = nil, strength: SpaceStrength = .subtle) {
         setSpaceColour(id, to: colour)
+        if let own, colour > 0 { setSpaceOwnColour(id, to: own) }
         if gradient != nil { setSpaceGradient(id, to: gradient) }
-        setSpaceStrength(id, to: strength ?? .subtle)
+        setSpaceStrength(id, to: strength)
     }
 }
 
@@ -538,8 +676,9 @@ struct ColourSwatches: View {
 
 /// Colour…: everything a space can wear, in one popover by its icon. At the
 /// top, the space's icon on its look and the look's name; under it the
-/// colours with None, then the ready-made gradients, then a gradient of
-/// one's own, folded until wanted. The ring is on what the space has. Every
+/// colours with None and a well for any colour at all, then the ready-made
+/// gradients, the strength's dial, then a gradient of one's own, folded
+/// until wanted. The ring is on what the space has. Every
 /// pick is made to the space at once, so the window is the preview too; a
 /// click elsewhere keeps it, Escape puts back what was there.
 struct SpaceLookPicker: View {
@@ -548,6 +687,9 @@ struct SpaceLookPicker: View {
     @State private var customOpen: Bool
     /// The colour the swatches below the wells set.
     @State private var well = 0
+    /// The dial held: the window follows it, and the list is written once
+    /// it is let go (Browser.setSpaceStrength).
+    @State private var pulling = false
 
     static let width: CGFloat = 288
 
@@ -584,8 +726,11 @@ struct SpaceLookPicker: View {
             preview
 
             section("Colour") {
-                ColourSwatches(selected: solidColour) { index in
-                    browser.chooseLook(id, index == 0 ? .none : .colour(index))
+                HStack(spacing: 10) {
+                    ColourSwatches(selected: solidColour) { index in
+                        browser.chooseLook(id, index == 0 ? .none : .colour(index))
+                    }
+                    ownWell
                 }
             }
 
@@ -602,7 +747,7 @@ struct SpaceLookPicker: View {
                 }
             }
 
-            section("Strength") { strengthControl }
+            section("Strength", value: choice == .none ? nil : space.washStrength.name) { strengthControl }
 
             // With the window as glass (Settings › Appearance › Window ›
             // Glass): how much of the colour lies over it, and its grain.
@@ -669,17 +814,39 @@ struct SpaceLookPicker: View {
         .accessibilityLabel("\(space.name): \(space.lookName)")
     }
 
-    /// Subtle, Rich or Vivid, for the colour and the gradient alike, in
-    /// the same track as the gradient's directions. With no colour there is
-    /// nothing to strengthen: shown, but not to be had. Set at once: the
-    /// window takes the strength as it did, and only the track's white
-    /// slides.
+    /// Any colour at all, in the Mac's colour well beside the swatches: the
+    /// space's own colour once picked, ringed as a swatch is while it is
+    /// the one worn. It shows the colour as picked; the window wears it
+    /// held to the wash's band (Space.own).
+    private var ownWell: some View {
+        ColorPicker("Any Colour", selection: Binding(
+            get: { space.ownColour.map(Color.init(hex:)) ?? colour(SpaceGradient.swatches[7].hex) },
+            set: { picked in atOnce { browser.setSpaceOwnColour(id, to: picked.hex) } }), supportsOpacity: false)
+            .labelsHidden()
+            .frame(width: ColourSwatches.dot + 6, height: ColourSwatches.dot + 6)
+            .overlay(Circle().strokeBorder(choice == .own ? Palette.soft : .clear, lineWidth: 1.5).allowsHitTesting(false))
+            .help("Any colour")
+            .accessibilityLabel("Any colour")
+            .accessibilityAddTraits(choice == .own ? .isSelected : [])
+    }
+
+    /// The dial, from the faintest wash to the colour all but whole on the
+    /// chrome, for the colour and the gradient alike. With no colour there
+    /// is nothing to strengthen: shown, but not to be had. The window
+    /// follows the knob as it goes, and a knob let go near one of the steps
+    /// it had (Subtle, Rich, Vivid) lands on it, so each is still to be had
+    /// exactly.
     private var strengthControl: some View {
         let off = choice == .none
-        return Segmented(options: SpaceStrength.allCases.map { ($0, $0.name) },
-                         selection: Binding(get: { space.washStrength },
-                                            set: { strength in atOnce { browser.setSpaceStrength(id, to: strength) } }),
-                         wide: true)
+        return Slide(value: Binding(get: { space.washStrength.level },
+                                    set: { level in
+                                        browser.setSpaceStrength(id, to: SpaceStrength(snapping: level), writes: !pulling)
+                                    }),
+                     editing: { held in
+                         pulling = held
+                         if !held { browser.writeSpaces() }
+                     })
+            .accessibilityLabel("Strength")
             .opacity(off ? 0.45 : 1)
             .disabled(off)
             .help(off ? "Choose a colour or a gradient first" : "How strongly the space's colour shows")
@@ -746,11 +913,17 @@ struct SpaceLookPicker: View {
         }
     }
 
-    private func section(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+    private func section(_ title: String, value: String? = nil, @ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Palette.muted)
+            HStack {
+                Text(title)
+                if let value {
+                    Spacer()
+                    Text(value).monospacedDigit()
+                }
+            }
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(Palette.muted)
             content()
         }
     }
@@ -795,6 +968,8 @@ private struct PickerGlassTint: View {
             switch look {
             case .colour(let colour)?:
                 Spaces.toned(colour, strength, dark: dark)
+            case .own(let lab)?:
+                Spaces.toned(lab, strength, dark: dark)
             case .gradient(let gradient)?:
                 let ends = gradient.points(frame: CGRect(x: 0, y: 0, width: 1, height: 1), room: .zero)
                 LinearGradient(stops: gradient.stops(strength: strength, dark: dark), startPoint: ends.start, endPoint: ends.end)
@@ -830,7 +1005,8 @@ enum SpaceLookPopover {
               let window = browser.window, window.isVisible, let content = window.contentView else { return }
         shown?.close()
         let space = browser.space
-        let before = (colour: space.colour, gradient: space.gradient, strength: space.strength)
+        let before = (colour: space.colour, gradient: space.gradient, own: space.own == nil ? nil : space.ownColour,
+                      strength: space.washStrength)
         let host = NSHostingController(rootView: SpaceLookPicker(browser: browser, id: space.id))
         host.sizingOptions = .preferredContentSize
         let popover = NSPopover()
@@ -842,7 +1018,7 @@ enum SpaceLookPopover {
         // Escape puts back what the space had; a click elsewhere keeps it.
         watch.keys = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak browser, weak popover] event in
             guard event.keyCode == 53, let popover, event.window === popover.contentViewController?.view.window else { return event }
-            browser?.restoreLook(space.id, colour: before.colour, gradient: before.gradient, strength: before.strength)
+            browser?.restoreLook(space.id, colour: before.colour, gradient: before.gradient, own: before.own, strength: before.strength)
             popover.close()
             return nil
         }

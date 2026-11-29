@@ -238,6 +238,18 @@ enum SyncItems {
     /// it along untouched. Only a space that isn't Subtle has one.
     static func strengthKey(_ id: UUID) -> String { "strength:" + id.uuidString }
 
+    /// Its place on the strength's dial, beside the strength item, which
+    /// keeps the nearest step for a Search from before the dial: that one
+    /// carries this along untouched, and when it changes the step, the
+    /// dial left behind gives way to it (Space.washStrength). Only a space
+    /// off its step has one.
+    static func dialKey(_ id: UUID) -> String { "dial:" + id.uuidString }
+
+    /// A colour of a space's own (Space.ownColour), the same way: the space
+    /// item's colour is the nearest of the plain ones, for a Search from
+    /// before own colours. Only a space with one has one.
+    static func ownColourKey(_ id: UUID) -> String { "owncolour:" + id.uuidString }
+
     /// One profile's spaces, as items. Whether a space has sign-ins of its
     /// own is what was agreed when it was first synced (`base`), never
     /// changed after: a store can't change under a space's open tabs.
@@ -250,6 +262,8 @@ enum SyncItems {
             out[spaceKey(space.id)] = SyncMerge.text(synced)
             if let gradient = space.gradient, gradient.usable { out[gradientKey(space.id)] = SyncMerge.text(gradient) }
             if let strength = space.strength, strength != .subtle { out[strengthKey(space.id)] = SyncMerge.text(strength) }
+            if let dial = space.dial { out[dialKey(space.id)] = SyncMerge.text(dial) }
+            if let own = space.ownColour.flatMap(OKLab.init(hex:)) { out[ownColourKey(space.id)] = SyncMerge.text(own.hex) }
         }
         if !list.isEmpty { out[spacesOrder] = SyncMerge.text(list.map(\.id.uuidString)) }
         return out
@@ -284,6 +298,8 @@ enum SyncItems {
                 if !local.contains(where: { $0.id == id }) { space.sharesSignIns = synced.sharesSignIns }
                 space.gradient = live[gradientKey(id)].flatMap { SyncMerge.value(SpaceGradient.self, $0) }.flatMap { $0.usable ? $0 : nil }
                 space.strength = live[strengthKey(id)].flatMap(SyncItems.strength).flatMap { $0 == .subtle ? nil : $0 }
+                space.dial = live[dialKey(id)].flatMap(SyncItems.dial)
+                space.ownColour = live[ownColourKey(id)].flatMap(SyncItems.ownColour)
             }
             if space.name.isEmpty { space.name = "Space" }
             return space
@@ -292,8 +308,18 @@ enum SyncItems {
 
     /// A strength item's text as one this build knows; nil for one it
     /// doesn't (a newer Search's), which it then carries along untouched.
-    static func strength(_ text: String) -> SpaceStrength? {
-        SyncMerge.value(String.self, text).flatMap(SpaceStrength.init(rawValue:))
+    static func strength(_ text: String) -> StrengthStep? {
+        SyncMerge.value(String.self, text).flatMap(StrengthStep.init(rawValue:))
+    }
+
+    /// A dial item's text as a place on it, 0 to 1; nil for anything else.
+    static func dial(_ text: String) -> SpaceStrength? {
+        SyncMerge.value(Double.self, text).flatMap { (0...1).contains($0) ? SpaceStrength($0) : nil }
+    }
+
+    /// An own colour item's text as "#RRGGBB"; nil for anything else.
+    static func ownColour(_ text: String) -> String? {
+        SyncMerge.value(String.self, text).flatMap(OKLab.init(hex:)).map(\.hex)
     }
 
     // MARK: pins
@@ -482,6 +508,8 @@ enum SyncItems {
         if key.hasPrefix("space:") { return SyncMerge.value(SyncedSpace.self, text) != nil }
         if key.hasPrefix("gradient:") { return SyncMerge.value(SpaceGradient.self, text)?.usable == true }
         if key.hasPrefix("strength:") { return strength(text) != nil }
+        if key.hasPrefix("dial:") { return dial(text) != nil }
+        if key.hasPrefix("owncolour:") { return ownColour(text) != nil }
         if key.hasPrefix("pin:") { return SyncMerge.value(SyncedPin.self, text) != nil }
         if key.hasPrefix("bm:") { return SyncMerge.value(SyncedBookmark.self, text) != nil }
         if key.hasPrefix("order:") || key.hasPrefix("kids:") { return SyncMerge.value([String].self, text) != nil }
