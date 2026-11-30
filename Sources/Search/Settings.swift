@@ -1034,6 +1034,7 @@ struct SettingsPanel: View {
         case "links.ask": Switch(on: $prefs.asksSpaceForLinks)
         case "pins.keep": Switch(on: $prefs.pinsKeepSite)
         case "pins.list": Switch(on: $prefs.listsPins)
+        case "pins.favorites": Switch(on: $prefs.favorites)
         case "pins.preview": Switch(on: $prefs.pinPreviews)
         case "pins.colour": Switch(on: $prefs.pinColours)
         case "pins.folders": Switch(on: $prefs.pinFolders)

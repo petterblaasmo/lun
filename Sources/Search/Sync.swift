@@ -69,6 +69,7 @@ enum SyncSettings {
         coded("search.keywords", \.keywords),
         coded("spaces", \.usesSpaces),
         coded("pins.list", \.listsPins),
+        coded("pins.favorites", \.favorites),
         coded("pins.home", \.pinsGoHome),
         raw("tabs.close.after", \.tabLife),
         raw("tabs.newPlace", \.newTabPlace),
@@ -85,7 +86,7 @@ enum SyncSettings {
     static let known: Set<String> = [
         "look", "glyph", "search.engine", "search.custom", "search.customSuggest", "search.suggest",
         "search.keywords", "spaces",
-        "pins.list", "pins.home", "tabs.close.after", "tabs.newPlace", "tabs.shortcuts", "shield",
+        "pins.list", "pins.favorites", "pins.home", "tabs.close.after", "tabs.newPlace", "tabs.shortcuts", "shield",
         "privacy.clickIDs", "privacy.gpc", "bookmarks.bar", "bookmarks.side", "quit.confirm",
     ]
 

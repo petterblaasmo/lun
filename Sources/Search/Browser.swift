@@ -2437,6 +2437,32 @@ final class Browser: NSObject, ObservableObject {
         // address and applied. Changing it is a separate act, for the day it
         // matters — which is why it is not folded into this one.
         writeSession(now: true)
+        favour(tab)
+    }
+
+    /// With Favorites on, a square pinned in any space is one of them (see
+    /// Preferences.favorites): in every space from now on, at the end of
+    /// the favourites, as Keep in Every Space puts it. Written as the
+    /// space's own first, so the other windows never find it in neither
+    /// list and close their tab for it (see shareEverywhere).
+    private func favour(_ tab: Tab) {
+        guard prefs.sharesSquares, tab.pin != nil, !tab.listed else { return }
+        shareEverywhere(tab)
+    }
+
+    /// Favorites turned on, or Spaces with it on: the squares every space
+    /// of this profile already has become favourites (Pins.gather), and
+    /// every row, in every window, follows. Run by each window; the first
+    /// does it, and the others find nothing left to gather.
+    func gatherFavourites() {
+        guard prefs.sharesSquares, !isPopup, !retired else { return }
+        // This window's rows as they are, so the gathering starts from them.
+        writeSession(now: true)
+        let ids = spaces.map(\.id)
+        var own: [UUID: [PinDef]] = [:]
+        for id in ids { own[id] = Pins.defs(id) }
+        let gathered = Pins.gather(own, spaces: ids, shared: Pins.shared(profileID))
+        Pins.adopt(gathered.bySpace, in: ids, shared: gathered.shared, profile: profileID)
     }
 
     /// The pages of the tab's Split View, when every one of them could be a
@@ -2473,6 +2499,7 @@ final class Browser: NSObject, ObservableObject {
         if !listed { tab.pinFolder = nil }
         settlePin(tab, first: listed)
         writeSession(now: true)
+        favour(tab)
     }
 
     /// A pin put in its place: the squares, then the rows, then everything
@@ -3755,7 +3782,23 @@ final class Browser: NSObject, ObservableObject {
         prefs.$sharesPins.dropFirst().map { _ in () }
             .merge(with: prefs.$usesSpaces.dropFirst().map { _ in () })
             .receive(on: RunLoop.main)
-            .sink { [weak self] in self?.sharedPinsChanged() }
+            .sink { [weak self] in
+                self?.sharedPinsChanged()
+                // Spaces on with Favorites on: the squares are gathered
+                // now, as turning Favorites on gathers them.
+                self?.gatherFavourites()
+            }
+            .store(in: &bag)
+        // Favorites switched: turned on, the squares every space has become
+        // favourites; either way the column draws its squares again, as
+        // tiles or as squares.
+        prefs.$favorites.dropFirst()
+            .receive(on: RunLoop.main)
+            .sink { [weak self] on in
+                guard let self, !isPopup, !retired else { return }
+                if on { gatherFavourites() }
+                objectWillChange.send()
+            }
             .store(in: &bag)
         // Peek stays with its tab turned off: a peek hidden behind another
         // tab goes at once, as that tab would have put it away. Left, it
@@ -4383,6 +4426,9 @@ final class Browser: NSObject, ObservableObject {
             }
             if Pins.setShared(shared, from: self) { sharedPinsChanged() }
         }
+        // With Favorites on, Arc's favourites, just given to every space,
+        // are favourites here too.
+        gatherFavourites()
         if prefs.usesSpaces { preloadSpaces() }
         adoptIcons(for: brought, from: source, profile: profile)
         return (made, pins, added)

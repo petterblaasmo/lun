@@ -102,6 +102,7 @@ enum SettingsFile {
         bool(SpaceRoutes.key, \.sendsLinksToSpaces),
         bool("links.ask", \.asksSpaceForLinks),
         bool("pins.list", \.listsPins),
+        bool("pins.favorites", \.favorites),
         bool("pins.preview", \.pinPreviews),
         bool("pins.colour", \.pinColours),
         // Search.

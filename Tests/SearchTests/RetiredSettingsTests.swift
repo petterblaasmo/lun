@@ -214,7 +214,12 @@ final class RetiredSettingsTests: XCTestCase {
             let first = rows.filter { essential.contains($0.id) }
             XCTAssertTrue((3...7).contains(first.count), "\(page.rawValue): \(first.count)")
             // Appearance has one more: the New Tab row's switch (#359).
-            XCTAssertLessThanOrEqual(rows.count - first.count, page == .appearance ? 15 : 14, page.rawValue)
+            // Tabs has three more, from the switches that came in together:
+            // ⌘W on the last page and under the field (#354, #355), the tab
+            // keys leaving out pins (#348), Pinned squares in colour (#380)
+            // and Favorites. Worth thinning again.
+            let most = page == .appearance ? 15 : page == .tabs ? 17 : 14
+            XCTAssertLessThanOrEqual(rows.count - first.count, most, page.rawValue)
         }
     }
 
@@ -269,6 +274,7 @@ final class RetiredSettingsTests: XCTestCase {
         // 93: switching tabs by key leaves out pinned tabs, back (#348).
         // 94: the New Tab row's switch (#359).
         // 95: Pinned squares in colour (issue 380), as people coming from Arc find pins by their colours.
-        XCTAssertLessThanOrEqual(drawn.count, 95)
+        // 96: Favorites, the large tiles every space shares.
+        XCTAssertLessThanOrEqual(drawn.count, 96)
     }
 }

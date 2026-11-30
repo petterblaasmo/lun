@@ -378,6 +378,14 @@ enum Metrics {
     /// of icons (Preferences.narrowStrip).
     static let narrowLine: CGFloat = 200
     static let sideMax: CGFloat = 440
+    /// Favorites' tiles at the top of the column (Preferences.favorites):
+    /// as tall as this where the column has the width, a tile never
+    /// narrower than favoriteLeast, so the column's narrowest takes three
+    /// to a row and the usual width four, with a site's icon this big in
+    /// each: Arc's, about half as tall again as a classic square.
+    static let favoriteTile: CGFloat = 52
+    static let favoriteLeast: CGFloat = 48
+    static let favoriteIcon: CGFloat = 22
 }
 
 /// The house's corners, all continuous: a control inside a control (a

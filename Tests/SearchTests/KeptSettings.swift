@@ -223,6 +223,7 @@ enum KeptSettings {
         keep("pinLinksOpenTabs", \.pinLinksOpenTabs)
         keep("pinNumberGoesBack", \.pinNumberGoesBack)
         keep("sharesPins", \.sharesPins)
+        keep("favorites", \.favorites)
         keep("ai", \.ai)
         keep("aiProvider", \.aiProvider)
         keep("showsLoadingLine", \.showsLoadingLine)

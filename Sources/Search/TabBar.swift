@@ -2090,8 +2090,14 @@ struct TabMenu: View {
 
     @ViewBuilder
     private var singleMenu: some View {
-        groupMenu
         let rows = browser.prefs.showsPinRows
+        // A favourite's tile has no title: its menu starts with its name,
+        // the one it was given or its page's.
+        if tab.pin != nil, browser.prefs.showsFavoriteTiles, !(tab.listed && rows) {
+            Text(PinPreviewCard.heading(tab))
+            Divider()
+        }
+        groupMenu
         if tab.pin == nil {
             // A page in Split View pins the whole split, kept together, as
             // rows (see Browser.pin).
@@ -2149,7 +2155,9 @@ struct TabMenu: View {
             // but the pair's partner wouldn't — one would stay here, breaking
             // the pair in every other space.
             if browser.prefs.showsSharedPins, browser.pinnedPair(of: tab) == nil {
-                Button(tab.everywhere ? "Only in This Space" : "Keep in Every Space") {
+                // With Favorites on, a square sharing is one of them.
+                let favourite = browser.prefs.sharesSquares && !(tab.listed && rows)
+                Button(tab.everywhere ? "Only in This Space" : favourite ? "Add to Favorites" : "Keep in Every Space") {
                     if tab.everywhere { browser.keepHere(tab) } else { browser.shareEverywhere(tab) }
                 }
             }

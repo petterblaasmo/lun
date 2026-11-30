@@ -177,6 +177,40 @@ enum Pins {
         return ([pin] + own, shared.filter { $0.id != id })
     }
 
+    /// Favorites turned on (see Preferences.favorites): a square every one
+    /// of `spaces` has, the same site in each (Browser.samePin), is one
+    /// favourite from now on, as the first space has it, at the end of the
+    /// shared ones, and its copies in the others go. That is what Arc's
+    /// favourites brought over look like, each space given its own. A
+    /// square only some spaces have stays theirs, until Keep in Every
+    /// Space; a site already among the favourites only loses its copies.
+    /// Rows stay as they are, and so does a split pinned whole.
+    static func gather(_ bySpace: [UUID: [PinDef]], spaces: [UUID], shared: [PinDef])
+        -> (bySpace: [UUID: [PinDef]], shared: [PinDef]) {
+        guard let first = spaces.first else { return (bySpace, shared) }
+        func square(_ pin: PinDef) -> Bool { pin.listed != true && pin.pair == nil }
+        func same(_ one: PinDef, _ other: PinDef) -> Bool {
+            URL(string: other.home).map { Browser.samePin(one, $0) } ?? (one.home == other.home)
+        }
+        var own = bySpace
+        var out = shared
+        for pin in (bySpace[first] ?? []).filter(square) {
+            var copies: [UUID: UUID] = [first: pin.id]
+            for space in spaces.dropFirst() {
+                guard let copy = (own[space] ?? []).first(where: { square($0) && same($0, pin) }) else { break }
+                copies[space] = copy.id
+            }
+            guard copies.count == spaces.count else { continue }
+            for (space, id) in copies { own[space]?.removeAll { $0.id == id } }
+            if !out.contains(where: { same($0, pin) }) {
+                var favourite = pin
+                favourite.folder = nil
+                out.append(favourite)
+            }
+        }
+        return (own, out)
+    }
+
     /// A row's pins, as the row has them, into the space's own and the
     /// shared ones, each in the row's order.
     nonisolated static func split(_ defs: [PinDef], shared ids: Set<UUID>) -> (own: [PinDef], shared: [PinDef]) {
