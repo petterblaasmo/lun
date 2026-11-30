@@ -17,6 +17,9 @@ struct SettingsGroup: Identifiable {
     let page: SettingsPanel.Page
     let title: String
     let icon: String
+    /// Its card without the heading over it, as the first card of a page
+    /// that is one card of choices (Appearance). Found rows still name it.
+    var untitled = false
 }
 
 /// One row of Settings.
@@ -66,7 +69,7 @@ enum SettingsIndex {
         // Everything that changes how Lun looks is on this one page: light
         // and dark, the glass and the space's colour, the window, and what
         // a new tab wears (once a page of its own, Themes).
-        .init(id: "theme", page: .appearance, title: "Look", icon: "circle.lefthalf.filled"),
+        .init(id: "theme", page: .appearance, title: "Look", icon: "circle.lefthalf.filled", untitled: true),
         .init(id: "window", page: .appearance, title: "Window", icon: "macwindow"),
         .init(id: "tablook", page: .appearance, title: "Tabs", icon: "textformat.size"),
         .init(id: "motion", page: .appearance, title: "Motion", icon: "wind"),
@@ -224,8 +227,8 @@ enum SettingsIndex {
               title: "Keep the Web Inspector dark", detail: "The tools stay dark while Lun is light",
               more: "Off, it follows Appearance. Chrome's colors, when they're on, follow this too.",
               keys: ["inspector.dark"], words: ["devtools", "inspect", "console", "dark"], parent: "look"),
-        .init(id: "tabs.layout", group: "window", icon: "sidebar.left",
-              title: "Tabs", detail: "Across the top of the window, down a side as a column, or as icons only",
+        .init(id: "tabs.layout", group: "theme", icon: "sidebar.left",
+              title: "Tabs", detail: "Down a side, or across the top",
               more: "Icons only is a narrow column of each tab's icon, the title in a tooltip. Nothing grows under the pointer.",
               keys: ["sidebar", "sidebar.position", "sidebar.icons"],
               words: ["sidebar", "vertical tabs", "column", "left", "right", "top", "tab bar", "position",
@@ -261,9 +264,11 @@ enum SettingsIndex {
               title: "Shorter tab bar", detail: "Only a few points above and below the tabs, for more of the page",
               keys: ["tabs.compact"], words: ["compact", "slim", "thin", "height", "padding", "tab bar", "toolbar"],
               parent: "tabs.layout"),
-        .init(id: "address.shown", group: "window", icon: "link",
-              title: "Always show the address bar", detail: "The page's full address, to type in",
-              keys: ["address.shown"], words: ["address bar", "url", "location", "url bar", "omnibox", "full address"]),
+        .init(id: "address.shown", group: "theme", icon: "link",
+              title: "Address bar", detail: "Where the page's full address sits",
+              more: "Hidden, the address comes up as you type, from ⌘L or a click on the tab you're on. Above the page, it has a row of its own across the top of the page, with back, forward and reload before it.",
+              keys: ["address.shown", "address.place"],
+              words: ["address bar", "url", "location", "url bar", "omnibox", "full address", "above the page", "row", "hidden", "always show"]),
         .init(id: "address.width", group: "window", icon: "arrow.left.and.right",
               title: "Address width", detail: "Before the tabs across the top",
               keys: ["address.width"], words: ["address bar", "url", "width", "wide"], parent: "address.shown"),
@@ -277,10 +282,6 @@ enum SettingsIndex {
               title: "Fade scroll bars when scrolling stops", detail: "Thin bars over the page that come up only as it scrolls, even with a mouse",
               more: "As macOS draws them with a trackpad, whatever System Settings › Appearance › Show scroll bars says. Off, Lun follows that setting.",
               keys: ["scrollbars.fade"], words: ["scroll bar", "scrollbar", "scrollbars", "overlay", "fade", "hide", "auto hide", "when scrolling"]),
-        .init(id: "window.glass", group: "theme", icon: "square.on.square.intersection.dashed",
-              title: "Glass", detail: "What is behind the window shows through the tabs and the frame, blurred",
-              more: "As in Arc and Zen. The glass takes the space's colour; how see-through it is, and its grain, are under This space's colour. Not in full screen.",
-              keys: ["window.glass"], words: ["glass", "translucent", "transparent", "blur", "frosted", "vibrancy", "see through", "arc", "zen"]),
         .init(id: "space.colour", group: "theme", icon: "paintpalette",
               title: "This space's colour", detail: "One colour, any colour, or a gradient, worn by the window while you're in this space",
               more: "The same picker as the space's menu › Colour…. Drag up to three points on its colour field, and the knob on its rim to turn the gradient. Each space keeps its own colour, how strongly it shows, its grain, and whether its window is light, dark or as the app is.",
@@ -351,10 +352,14 @@ enum SettingsIndex {
         .init(id: "tabs.give", group: "tablook", icon: "hand.point.up.left",
               title: "Tabs give when pressed", detail: "A tab sinks a little under the pointer, as in Arc",
               keys: ["tabs.give"], words: ["press", "animation", "bounce"]),
-        .init(id: "bookmarks.bar", group: "window", icon: "bookmark",
-              title: "Show the bookmarks bar", detail: "Your bookmarks in a row above the page, or at the top of the sidebar",
-              more: "In the sidebar: a row for each bookmark and folder on the bar, before your pinned rows, in every space. A folder opens as a menu, as on the bar.",
-              keys: ["bookmarks.bar", "bookmarks.side"], words: ["favorites bar", "bookmarks toolbar", "sidebar", "column", "folders"]),
+        .init(id: "bookmarks.bar", group: "theme", icon: "bookmark",
+              title: "Bookmarks bar", detail: "Your bookmarks in a row, always in sight",
+              more: "In the column: a row for each bookmark and folder on the bar, before your pinned rows, in every space. A folder opens as a menu, as on the bar.",
+              keys: ["bookmarks.bar", "bookmarks.side"], words: ["favorites bar", "bookmarks toolbar", "sidebar", "column", "folders", "show the bookmarks bar"]),
+        .init(id: "window.glass", group: "theme", icon: "square.on.square.intersection.dashed",
+              title: "Glass", detail: "What's behind the window shows through, blurred",
+              more: "As in Arc and Zen. The glass takes the space's colour; how see-through it is, and its grain, are under This space's colour. Not in full screen.",
+              keys: ["window.glass"], words: ["glass", "translucent", "transparent", "blur", "frosted", "vibrancy", "see through", "arc", "zen"]),
         .init(id: "bookmarks.side", group: "window", icon: "list.bullet.rectangle",
               title: "Show the bookmarks bar in the sidebar", detail: "At the top of the sidebar in every space, instead of above the page",
               more: "A row for each bookmark and folder on the bar, before your pinned rows. A folder opens as a menu, as on the bar.",
@@ -1098,7 +1103,7 @@ enum BookmarksPlace: String, CaseIterable, Identifiable {
         switch self {
         case .off: return "Off"
         case .above: return "Above the page"
-        case .side: return "In the sidebar"
+        case .side: return "In the column"
         }
     }
     static func choices(sidebar: Bool) -> [BookmarksPlace] { sidebar ? allCases : [.off, .above] }
@@ -1119,6 +1124,23 @@ enum DownloadsSaving: Hashable {
         case .other: if choosing() { prefs.asksWhereToSave = false }
         }
     }
+}
+
+/// The address bar: hidden, in the column, or above the page. Reads and
+/// writes `address.shown` and `address.place`, as the two switches did, so
+/// whatever they held is the same choice here. With the tabs across the
+/// top there is no column: shown, it is above the page.
+enum AddressBar: String, CaseIterable, Identifiable {
+    case hidden, column, above
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .hidden: return "Hidden"
+        case .column: return "In the column"
+        case .above: return "Above the page"
+        }
+    }
+    static func choices(sidebar: Bool) -> [AddressBar] { sidebar ? allCases : [.hidden, .above] }
 }
 
 /// Sleep tabs: Never, or how soon. `tabs.sleep` and `tabs.sleep.pace`.
@@ -1169,6 +1191,22 @@ extension Preferences {
                 sidePosition = newValue == .right ? .right : .left
                 sideIcons = false
                 sidebar = true
+            }
+        }
+    }
+
+    var addressBar: AddressBar {
+        get { !addressLine ? .hidden : (!sidebar || addressPlace == .page ? .above : .column) }
+        set {
+            switch newValue {
+            case .hidden:
+                addressLine = false
+            case .column:
+                addressPlace = .side
+                addressLine = true
+            case .above:
+                if sidebar { addressPlace = .page }
+                addressLine = true
             }
         }
     }
@@ -1344,6 +1382,7 @@ extension SettingsIndex {
             "tabs.layout": prefs.tabsLayout.rawValue,
             "tabs.sleep": prefs.sleepChoice.rawValue,
             "bookmarks.bar": prefs.bookmarksPlace.rawValue,
+            "address.bar": prefs.addressBar.rawValue,
             "float.own": prefs.floatOwn.rawValue,
             "pins.keep": prefs.pinsKeepSite,
             "pins.home": prefs.pinsGoHome,
@@ -1383,6 +1422,9 @@ extension SettingsIndex {
         case "bookmarks.bar":
             guard let place = (value as? String).flatMap(BookmarksPlace.init) else { return false }
             prefs.bookmarksPlace = place
+        case "address.bar":
+            guard let bar = (value as? String).flatMap(AddressBar.init) else { return false }
+            prefs.addressBar = bar
         case "float.own":
             guard let choice = (value as? String).flatMap(FloatOwn.init) else { return false }
             prefs.floatOwn = choice

@@ -96,8 +96,9 @@ final class SideBookmarksTests: XCTestCase {
         prefs.bookmarksIconsOnly = true
         XCTAssertTrue(SideBookmarks.tiles(prefs, compact: false), "the bar's own switch, in the column too")
         XCTAssertFalse(SideBookmarks.tiles(prefs, compact: true), "the column icons only: every bookmark a tile already")
-        let item = try XCTUnwrap(SettingsIndex.item("bookmarks.iconsOnly"))
-        XCTAssertTrue(SettingsIndex.applies(item, prefs), "the switch applies with the bookmarks in the sidebar")
-        XCTAssertTrue(WhatsNew.toggles.contains { $0.title == "Icons only on the bookmarks bar" && $0.shown(prefs) })
+        // Lun's call now, titles: no row, and not offered.
+        XCTAssertNil(SettingsIndex.item("bookmarks.iconsOnly"))
+        XCTAssertTrue(RetiredSettings.keys.contains("bookmarks.iconsOnly"))
+        XCTAssertFalse(WhatsNew.toggles.contains { $0.title == "Icons only on the bookmarks bar" })
     }
 }

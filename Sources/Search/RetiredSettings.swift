@@ -67,6 +67,17 @@ enum RetiredSettings {
         // under Email links open in, Delete Lun's data from iCloud under
         // Sync with iCloud, Ask each time in Save downloads to.
         "mail.default", "icloud.erase", "downloads.ask",
+        // Appearance, cut to its six choices (1 Dec 2026). At their
+        // default: pages left as they are, the page as a card, the New Tab
+        // row, a new tab's background following the space's colour (no
+        // Home background), titles only on the bookmarks bar.
+        "pages.dusk", "layout.cards", "sidebar.newTabRow", "home.theme", "bookmarks.iconsOnly",
+        // Fixed (see `fixed`): the loading line and animated downloads on,
+        // the Home bookmarks on a new tab off.
+        "fold.loadingLine", "motion.downloads", "home.grid",
+        // Drawn inside another choice: Address bar above the page in Address
+        // bar, Transparency and Grain in the space's colour field.
+        "address.place", "window.glass.clear", "window.glass.grain",
     ]
 
     /// The switches fixed at something other than their default, with what
@@ -83,6 +94,11 @@ enum RetiredSettings {
         ("newtab.arc", true), ("commandbar", true),
         ("links.peek.stays", true), ("links.optionSplit", true), ("wheel.smooth", true), ("pages.bounce", true),
         ("downloads.button", true),
+        // Appearance (1 Dec 2026): the loading line, animated downloads and
+        // the Liquid Glass tab wherever the Mac has it on; the sidebar
+        // button and the Home bookmarks on a new tab off.
+        ("fold.loadingLine", true), ("motion.downloads", true), ("tabs.liquid", true),
+        ("sidebar.foldButton", false), ("home.grid", false),
     ]
 
     /// The defaults keys those switches wrote. Put aside at launch, so each
@@ -91,10 +107,10 @@ enum RetiredSettings {
     /// so it is left and only its value is no longer read.
     static let keys: [String] = [
         "sidebar.foldIcons", "layout.cardsFullScreen", "toolbar.left", "tabs.compact",
-        "window.glass.style", "tabs.liquid", "sidebar.doorsUp",
+        "window.glass.style", "sidebar.doorsUp",
         "helm.back.hidden", "helm.forward.hidden", "helm.reload.hidden",
         "foot.extensions.hidden", "foot.bookmarks.hidden", "foot.profile.hidden",
-        "sidebar.foldButton", "tabs.reading", "bookmarks.newTabOnly",
+        "tabs.reading", "bookmarks.newTabOnly",
         "tabs.newAfterLast", "tabs.keepWindow", "tabs.closeGoesBack", "tabs.switcherBehindFirst",
         "tabs.lazy", "tabs.sleep.dim", "tabs.shortcuts", "tabs.address",
         "tabs.clickAddressOnly", "tabs.clickKeepsName", "search.shift", "search.shiftCustom",
@@ -119,6 +135,9 @@ enum RetiredSettings {
         "sidebar.roomy",
         // General (see `rows`).
         "quit.confirm", "downloads.screenshots", "start.fresh", "sync.folder",
+        // Appearance (see `rows`).
+        "pages.dusk", "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
+        "home.theme", "home.theme.image", "home.tuning", "home.shuffle",
     ]
 
     /// What's New's switches for the same things, by the title its card
@@ -140,7 +159,8 @@ enum RetiredSettings {
         "Bounce at the top and bottom", "Slide the column in and out", "Commands in the address field",
         "Folders in pinned rows", "Always show the downloads button",
         // Cut to the choices (1 Dec 2026).
-        "Show screenshots in Downloads",
+        "Show screenshots in Downloads", "Address bar above the page", "Loading line along the page's top",
+        "Animate downloads", "Icons only on the bookmarks bar",
     ]
 
     /// Where a put-aside choice is kept, should its switch ever come back.
@@ -153,14 +173,8 @@ enum RetiredSettings {
         // Return takes the top suggestion: the field from any app follows
         // it too now.
         ("field.top", false),
-        // Icons only on the bookmarks bar: it tiles the bookmarks in the
-        // column too now.
-        ("bookmarks.iconsOnly", false),
         // Capture pages: Copy captures only sits under it.
         ("pages.capture", true),
-        // The loading line: off unless turned on, as upstream has it again
-        // (221e0ba7): fixed on, it showed by itself and couldn't be turned off.
-        ("fold.loadingLine", true),
         // The ⌃Tab switcher leaves out pinned tabs: Next and Previous Tab
         // and ⌘1–8 follow it too now (#348).
         ("tabs.switcherLeavesOutPins", false),

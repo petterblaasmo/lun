@@ -89,16 +89,15 @@ final class SettingsFileTests: XCTestCase {
     func testAFileBringsBackWhatItSays() throws {
         let prefs = Preferences()
         let shortcuts = ShortcutStore()
-        let was = (prefs.engine, prefs.sidebar, prefs.homeShuffle, prefs.awakeSites, prefs.keywords, prefs.tabLife,
+        let was = (prefs.engine, prefs.sidebar, prefs.awakeSites, prefs.keywords, prefs.tabLife,
                    prefs.glassGrain, prefs.launcherKey, prefs.translateTarget)
         defer {
-            (prefs.engine, prefs.sidebar, prefs.homeShuffle, prefs.awakeSites, prefs.keywords, prefs.tabLife,
+            (prefs.engine, prefs.sidebar, prefs.awakeSites, prefs.keywords, prefs.tabLife,
              prefs.glassGrain, prefs.launcherKey, prefs.translateTarget) = was
             shortcuts.resetAll()
         }
         prefs.engine = .kagi
         prefs.sidebar = true
-        prefs.homeShuffle = true
         prefs.awakeSites = ["music.example.com", "calls.example.com"]
         prefs.keywords = [Keyword(keyword: "w", template: "https://en.wikipedia.org/wiki/%s")]
         prefs.tabLife = .week
@@ -110,7 +109,6 @@ final class SettingsFileTests: XCTestCase {
 
         prefs.engine = .bing
         prefs.sidebar = false
-        prefs.homeShuffle = false
         prefs.awakeSites = []
         prefs.keywords = []
         prefs.tabLife = .never
@@ -120,18 +118,17 @@ final class SettingsFileTests: XCTestCase {
         shortcuts.resetAll()
 
         let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
-        XCTAssertEqual(Set(reading.changes.map(\.key)), ["search.engine", "sidebar", "home.shuffle", "tabs.awakeSites",
+        XCTAssertEqual(Set(reading.changes.map(\.key)), ["search.engine", "sidebar", "tabs.awakeSites",
                                                          "search.keywords", "tabs.close.after", "window.glass.grain",
                                                          "launcher.key", "translate.target"])
         XCTAssertEqual(reading.shortcutCount, 1)
         XCTAssertEqual(reading.ignored, [])
-        XCTAssertEqual(SettingsFile.said(reading), "9 settings and 1 shortcut")
+        XCTAssertEqual(SettingsFile.said(reading), "8 settings and 1 shortcut")
         // Nothing moves until it is taken.
         XCTAssertEqual(prefs.engine, .bing)
         reading.apply()
         XCTAssertEqual(prefs.engine, .kagi)
         XCTAssertTrue(prefs.sidebar)
-        XCTAssertTrue(prefs.homeShuffle)
         XCTAssertEqual(prefs.awakeSites, ["music.example.com", "calls.example.com"])
         XCTAssertEqual(prefs.keywords.map(\.template), ["https://en.wikipedia.org/wiki/%s"])
         XCTAssertEqual(prefs.tabLife, .week)
@@ -187,6 +184,40 @@ final class SettingsFileTests: XCTestCase {
         XCTAssertNil(Store.settings.object(forKey: "made.up"))
         XCTAssertFalse(shortcuts.anyChanged)
         XCTAssertTrue(SettingsFile.details(reading).contains("9 lines this Lun doesn't take are left out"))
+    }
+
+    /// A file from before the cut (1 Dec 2026): the old switches' keys land
+    /// on the choice that holds them now, and a key Lun decides is passed
+    /// over, its setting left as Lun has it.
+    func testAFileFromBeforeTheCutStillReads() throws {
+        let prefs = Preferences()
+        let shortcuts = ShortcutStore()
+        let was = (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
+                   prefs.homeGrid, prefs.darkensPages)
+        defer {
+            (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
+             prefs.homeGrid, prefs.darkensPages) = was
+        }
+        prefs.sidebar = true
+        prefs.addressBar = .hidden
+        prefs.bookmarksPlace = .off
+        let grid = prefs.homeGrid
+        let dusk = prefs.darkensPages
+        let data = try file([
+            // Appearance's: Always show the address bar and Address bar
+            // above the page; Show the bookmarks bar and …in the sidebar.
+            "address.shown": true, "address.place": "page",
+            "bookmarks.bar": true, "bookmarks.side": true,
+            // Lun's call now.
+            "home.grid": !grid, "pages.dusk": !dusk, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
+        ])
+        let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
+        XCTAssertEqual(Set(reading.ignored), ["home.grid", "pages.dusk", "bookmarks.iconsOnly", "fold.loadingLine"])
+        reading.apply()
+        XCTAssertEqual(prefs.addressBar, .above)
+        XCTAssertEqual(prefs.bookmarksPlace, .side)
+        XCTAssertEqual(prefs.homeGrid, grid)
+        XCTAssertEqual(prefs.darkensPages, dusk)
     }
 
     func testOnlyALunSettingsFileIsRead() throws {

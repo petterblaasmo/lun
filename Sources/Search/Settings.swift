@@ -503,7 +503,7 @@ struct SettingsPanel: View {
         ForEach(groups) { group in
             let items = SettingsIndex.items(in: group.id).filter(shown).filter(listed).filter(keep)
             if !items.isEmpty {
-                GroupBlock(title: group.title, icon: group.icon) {
+                GroupBlock(title: group.untitled ? "" : group.title, icon: group.icon) {
                     Card { rows(items, searched: false) }
                 }
             }
@@ -836,7 +836,9 @@ struct SettingsPanel: View {
         case "inspector.chrome": Switch(on: $prefs.inspectorChrome)
         case "inspector.dark": Switch(on: $prefs.inspectorDark)
         case "tabs.layout":
-            Segmented(options: TabsLayout.allCases.map { ($0, $0.title) },
+            // Left, Right or Top. Icons only stays for whoever has it, until
+            // they choose another.
+            Segmented(options: TabsLayout.allCases.filter { $0 != .icons || prefs.tabsLayout == .icons }.map { ($0, $0.title) },
                       selection: Binding(
                         get: { prefs.tabsLayout },
                         set: { layout in withAnimation(Motion.glide) { prefs.tabsLayout = layout } }
@@ -850,7 +852,14 @@ struct SettingsPanel: View {
                 set: { on in withAnimation(Motion.glide) { prefs.cards = on } }
             ))
         case "layout.cardsFullScreen": Switch(on: $prefs.cardsInFullScreen)
-        case "address.shown": Switch(on: $prefs.addressLine)
+        case "address.shown":
+            // Hidden, in the column or above the page: one choice where there
+            // were a switch for each.
+            Segmented(options: AddressBar.choices(sidebar: prefs.sidebar).map { ($0, $0.title) },
+                      selection: Binding(
+                        get: { prefs.addressBar },
+                        set: { bar in withAnimation(Motion.glide) { prefs.addressBar = bar } }
+                      ))
         case "scrollbars.fade": Switch(on: $prefs.scrollbarsFade)
         case "address.width": Segmented(options: AddressWidth.allCases.map { ($0, $0.title) }, selection: $prefs.addressWidth)
         case "address.place":
@@ -1630,11 +1639,13 @@ struct GroupBlock<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Palette.muted)
-                .padding(.leading, 16)
-                .accessibilityAddTraits(.isHeader)
+            if !title.isEmpty {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.leading, 16)
+                    .accessibilityAddTraits(.isHeader)
+            }
             content()
         }
     }

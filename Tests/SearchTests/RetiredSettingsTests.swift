@@ -55,12 +55,12 @@ final class RetiredSettingsTests: XCTestCase {
         store.set(false, forKey: "tabs.give")
 
         RetiredSettings.settle(store)
-        XCTAssertEqual(RetiredSettings.fixed.count, 22)
+        XCTAssertEqual(RetiredSettings.fixed.count, 27)
         // Not HTTPS first: sites without HTTPS stayed blank while it was on.
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "privacy.httpsFirst" })
         XCTAssertTrue(RetiredSettings.keys.contains("privacy.httpsFirst"))
-        for (key, _) in RetiredSettings.fixed where key != "downloads.open" {
-            XCTAssertEqual(store.object(forKey: key) as? Bool, true, key)
+        for (key, value) in RetiredSettings.fixed {
+            XCTAssertEqual(store.object(forKey: key) as? NSObject, value as? NSObject, key)
         }
         XCTAssertEqual(store.string(forKey: "downloads.open").flatMap(DownloadsOpening.init), .popover)
         // What was chosen before is kept aside; what was never set has nothing to keep.
@@ -200,7 +200,7 @@ final class RetiredSettingsTests: XCTestCase {
     }
 
     func testThemingIsAllOnAppearance() {
-        for id in ["look", "pages.dusk", "window.glass", "window.glass.clear", "window.glass.grain", "space.colour", "home.theme", "home.grid"] {
+        for id in ["look", "window.glass", "space.colour", "tabs.layout", "address.shown", "bookmarks.bar"] {
             XCTAssertEqual(SettingsIndex.item(id)?.page, .appearance, id)
         }
     }
