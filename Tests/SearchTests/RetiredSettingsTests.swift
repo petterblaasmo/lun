@@ -225,7 +225,7 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testDeveloperRowsAreBehindTheirOwnLine() {
         let developer = Set(SettingsIndex.items(in: SettingsIndex.developer).map(\.id))
-        XCTAssertEqual(developer, ["inspector.chrome", "inspector.dark", "sites.styles", "devtools", "bench", "agents", "developer.local"])
+        XCTAssertEqual(developer, ["devtools", "bench", "agents"])
         XCTAssertTrue(developer.isDisjoint(with: SettingsIndex.essential))
         XCTAssertEqual(SettingsIndex.group(SettingsIndex.developer)?.page, .about)
     }

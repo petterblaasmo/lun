@@ -108,6 +108,11 @@ enum RetiredSettings {
         // Drawn inside Save and fill passwords now, Touch ID always asked
         // (see `fixed`).
         "passwords.fill", "passwords.fill.prove",
+        // About, cut to its choice, its links and Developer (1 Dec 2026).
+        // At their default: the Web Inspector in Lun's look, Developer Mode
+        // for local sites on, and your own style for a site, which stays
+        // in the View menu.
+        "inspector.chrome", "inspector.dark", "developer.local", "sites.styles",
     ]
 
     /// The switches fixed at something other than their default, with what
@@ -191,6 +196,9 @@ enum RetiredSettings {
         "pages.capture", "pages.capture.copyOnly", "autoscroll",
         // Privacy (see `rows`).
         "sites.keep", "notifications.ask",
+        // About (see `rows`). Developer Mode's own sites are kept: they are
+        // a list, not a choice.
+        "inspector.chrome", "inspector.dark", DevMode.localKey, "sites.styles",
     ]
 
     /// What's New's switches for the same things, by the title its card

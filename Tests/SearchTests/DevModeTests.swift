@@ -91,6 +91,9 @@ final class DevModeTests: XCTestCase {
         let command = Command.named("view.developerMode")
         XCTAssertNotNil(command)
         XCTAssertEqual(ShortcutStore.shared.display("view.developerMode"), "⌥⇧⌘I")
-        XCTAssertNotNil(SettingsIndex.items.first { $0.id == "developer.local" })
+        // Lun's call: on for local sites, with no row (RetiredSettings).
+        XCTAssertNil(SettingsIndex.items.first { $0.id == "developer.local" })
+        XCTAssertTrue(RetiredSettings.keys.contains(DevMode.localKey))
+        XCTAssertFalse(RetiredSettings.keys.contains(DevMode.sitesKey), "the sites marked are a list, kept")
     }
 }

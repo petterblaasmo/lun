@@ -103,11 +103,6 @@ enum SettingsFile {
         bool("passwords.fill", \.fillsPasswords),
         bool("passwords.apple", \.applePasswords),
         bool("contacts.fill", \.fillsContacts),
-        // For developers.
-        bool("inspector.chrome", \.inspectorChrome),
-        bool("inspector.dark", \.inspectorDark),
-        bool("sites.styles", \.sitesStyles),
-        bool(DevMode.localKey, \.developerLocal),
     ]
 
     static let keys = Set(lines.map(\.key))
