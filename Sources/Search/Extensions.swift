@@ -1191,7 +1191,12 @@ final class Extensions: NSObject, ObservableObject {
         Extensions.ordered(installed.filter { $0.pinned == true }.map(\.id), by: pinnedOrder)
     }
 
+    /// Pinned buttons a test draws the column with, where no extension is
+    /// running to give it any (its pictures).
+    var drawnPins: [Button]?
+
     var pinnedButtons: [Button] {
+        if let drawnPins { return drawnPins }
         let pressable = Dictionary(buttons.filter(\.pinned).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         return pinnedIDs.compactMap { pressable[$0] }
     }
@@ -2688,6 +2693,86 @@ struct ExtensionSlot: View {
     }
 }
 
+/// The pinned extensions and the puzzle at the address in the column, as
+/// Arc has them, rather than at the column's foot: the foot keeps only
+/// Bookmarks, the spaces and Downloads. Beside the address, inside its
+/// field, while they leave the address room to be read; the pinned ones in
+/// rows under it when they don't, each row filling the line. The puzzle
+/// stays beside the address either way: it is the way to the list.
+struct ExtensionsAtAddress: View {
+    var browser: Browser?
+    /// The address field's width.
+    let width: CGFloat
+    /// The copy inside the field; else the rows under it.
+    let beside: Bool
+    var puzzle = true
+    /// See ExtensionSlot.live.
+    var live = true
+
+    var body: some View {
+        if #available(macOS 15.4, *) {
+            Placed(browser: browser, extensions: .shared, width: width, beside: beside, puzzle: puzzle, live: live)
+        }
+    }
+
+    static let height: CGFloat = 28
+    static let gap: CGFloat = 8
+    /// The narrowest a button in the rows is: an icon and air either side.
+    static let narrowest: CGFloat = 40
+    static let most = 5
+    /// 96 points of address text, its padding, the gaps between its parts
+    /// and the site card's button.
+    static let addressRoom: CGFloat = 96 + 10 + 4 + 3 * 6 + 22
+
+    /// How many buttons the field has room for beside the address.
+    static func beside(width: CGFloat) -> Int {
+        max(0, Int(((width - addressRoom + ExtensionSlot.step - 26) / ExtensionSlot.step).rounded(.down)))
+    }
+
+    /// Whether `pinned` extensions go beside the address with the puzzle,
+    /// rather than in rows under it.
+    static func fits(_ pinned: Int, puzzle: Bool, width: CGFloat) -> Bool {
+        pinned + (puzzle ? 1 : 0) <= beside(width: width)
+    }
+
+    /// The rows under the address: as few as five to a row allow, evened
+    /// out, each filling the field's width, none narrower than `narrowest`.
+    static func cells(_ count: Int, width: CGFloat) -> [CGRect] {
+        let fits = min(most, max(1, Int(((width + gap) / (narrowest + gap)).rounded(.down))))
+        return SideBar.pinRows(count, most: fits).enumerated().flatMap { row, n in
+            let cell = (width - CGFloat(n - 1) * gap) / CGFloat(n)
+            return (0..<n).map { CGRect(x: CGFloat($0) * (cell + gap), y: CGFloat(row) * (height + gap), width: cell, height: height) }
+        }
+    }
+
+    @available(macOS 15.4, *)
+    private struct Placed: View {
+        var browser: Browser?
+        @ObservedObject var extensions: Extensions
+        let width: CGFloat
+        let beside: Bool
+        let puzzle: Bool
+        let live: Bool
+
+        var body: some View {
+            let pinned = extensions.pinnedButtons
+            let fit = ExtensionsAtAddress.fits(pinned.count, puzzle: puzzle, width: width)
+            if beside {
+                // Down from the top of the column, the list and the popups
+                // hang under their button.
+                ExtensionButtons(browser: browser, extensions: extensions, edge: .bottom,
+                                 room: fit ? nil : 0, puzzle: puzzle, live: live)
+            } else if !fit, !pinned.isEmpty {
+                ExtensionButtons.PinnedExtensions(browser: browser, extensions: extensions, buttons: pinned,
+                                                  cells: ExtensionsAtAddress.cells(pinned.count, width: width), plated: true)
+                    .padding(.bottom, ExtensionsAtAddress.gap)
+            } else {
+                Color.clear.frame(height: 0)
+            }
+        }
+    }
+}
+
 /// Whether one copy of a window's puzzle has its list open. The window's
 /// flag (Extensions.menuOwner) says that its list is open; only the copy
 /// in sight holds it. Both copies of the doors' row were bound to the flag
@@ -2726,17 +2811,7 @@ private struct ExtensionButtons: View {
             HStack(spacing: 2) {
                 let pinned = Array(extensions.pinnedButtons.prefix(room ?? .max))
                 if !pinned.isEmpty {
-                    HStack(spacing: ExtensionSlot.step - 26) {
-                        ForEach(Array(pinned.enumerated()), id: \.element.id) { index, button in
-                            ActionButton(button: button) { extensions.press(button.id, in: browser) }
-                                .background(Anchor(id: button.id, browser: browser))
-                                .contextMenu { ExtensionActions(id: button.id, name: button.name, browser: browser, extensions: extensions) }
-                                .modifier(PinCarried(index: index, cells: ExtensionSlot.cells(pinned.count), button: true) {
-                                    extensions.movePinned(button.id, to: $0)
-                                })
-                        }
-                    }
-                    .coordinateSpace(name: "pins")
+                    PinnedExtensions(browser: browser, extensions: extensions, buttons: pinned, cells: ExtensionSlot.cells(pinned.count))
                 }
                 let key = Extensions.menuKey(browser)
                 Door(icon: "puzzlepiece.extension", on: PuzzleList.open(owner: extensions.menuOwner, key: key, live: live),
@@ -2760,20 +2835,50 @@ private struct ExtensionButtons: View {
         }
     }
 
+    /// The pinned ones, each carried along to another place: in a row
+    /// beside the puzzle, or in the rows under the address, on tiles.
+    struct PinnedExtensions: View {
+        var browser: Browser?
+        @ObservedObject var extensions: Extensions
+        let buttons: [Extensions.Button]
+        let cells: [CGRect]
+        var plated = false
+
+        var body: some View {
+            PinGrid(cells: cells) {
+                ForEach(Array(buttons.enumerated()), id: \.element.id) { index, button in
+                    let size = cells.indices.contains(index) ? cells[index].size : CGSize(width: 26, height: 26)
+                    ActionButton(button: button, size: size, plated: plated) { extensions.press(button.id, in: browser) }
+                        .background(Anchor(id: button.id, browser: browser))
+                        .contextMenu { ExtensionActions(id: button.id, name: button.name, browser: browser, extensions: extensions) }
+                        .modifier(PinCarried(index: index, cells: cells, button: true) { extensions.movePinned(button.id, to: $0) })
+                }
+            }
+            .coordinateSpace(name: "pins")
+        }
+    }
+
     private struct ActionButton: View {
         let button: Extensions.Button
+        var size = CGSize(width: 26, height: 26)
+        /// On a tile of its own, as a pinned tab's square is: in the rows
+        /// under the address, where a bare icon would float in its cell.
+        var plated = false
         let press: () -> Void
+        @Environment(\.greys) private var greys
         @State private var hovering = false
+
+        private var corner: CGFloat { plated ? 10 : 8 }
+        private var ground: Color {
+            plated ? (hovering ? greys.pinLive : greys.tile) : hovering ? Palette.hover : .clear
+        }
 
         var body: some View {
             SwiftUI.Button(action: press) {
                 ExtensionIcon(button: button, size: 15)
-                    .frame(width: 26, height: 26)
-                    .background(
-                        RoundedRectangle(cornerRadius: 8, style: .continuous)
-                            .fill(hovering ? Palette.hover : .clear)
-                    )
-                    .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .frame(width: size.width, height: size.height)
+                    .background(RoundedRectangle(cornerRadius: corner, style: .continuous).fill(ground))
+                    .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             }
             .buttonStyle(.plain)
             .hovers($hovering)

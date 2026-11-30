@@ -69,6 +69,9 @@ struct SideBar: View {
     /// only when the answer changes, from the room under the pins and what
     /// the rows add up to, which are kept where changing them draws nothing.
     @State private var fits = true
+    /// The pinned extensions' rows under the address, as laid out: what
+    /// the rows below it start after (rowsEnd).
+    @State private var extensionRows: CGFloat = 0
     /// The space whose row the scroll last went to: another one is a space
     /// coming in, not a tab picked (see the rows' onChange).
     @State private var scrolledSpace: UUID?
@@ -143,6 +146,22 @@ struct SideBar: View {
                                fold: SideBar.folds(prefs, width: prefs.columnWidth, fullScreen: browser.fullScreen), prefs: prefs), SideFoot.keptWidth(prefs, spaces: SpaceButtons.count(prefs, browser.everySpace)))
     }
     private var doorsUp: Bool { SideBar.doorsUp(prefs, width: width, fullScreen: browser.fullScreen, spaces: SpaceButtons.count(prefs, browser.everySpace)) }
+    /// Where the extensions are, with the foot in use; up with the doors
+    /// otherwise.
+    private var extensionsPlace: ExtensionsPlace {
+        doorsFoot ? SideBar.extensionsPlace(prefs, width: width, fullScreen: browser.fullScreen) : .elsewhere
+    }
+    /// The extensions right of reload: the room they have there.
+    private var extensionsTop: Int? {
+        if case .top(let room) = extensionsPlace { return room }
+        return nil
+    }
+    /// The run right of reload the extensions may take, for the title bar
+    /// to leave to their clicks.
+    private var extensionsTopWidth: CGFloat {
+        guard let room = extensionsTop else { return 0 }
+        return CGFloat(room + (prefs.hidesExtensionsDoor ? 0 : 1)) * ExtensionSlot.step + 2
+    }
     /// Where the doors are: up in the lights' row or down at the foot. Not
     /// doorsUp itself: while the edge is held, the doors up there stay up as
     /// it pushes them under the helm, and only go once they are under it
@@ -214,6 +233,33 @@ struct SideBar: View {
             && beyondHelm(width, fullScreen: fullScreen, fold: folds(prefs, width: width, fullScreen: fullScreen), prefs: prefs) >= SideFoot.keptWidth(prefs, spaces: spaces)
     }
 
+    /// Where the pinned extensions and the puzzle are while the foot is in
+    /// use (with Buttons at the top and room up there, they are up with the
+    /// doors). Out of the foot, as Arc has them, so the foot is Bookmarks,
+    /// the spaces and Downloads: by the address in the column, or, with no
+    /// address there, at the far end of the top row, right of reload. Where
+    /// that row has no room even for the puzzle, at the foot as before.
+    enum ExtensionsPlace: Equatable {
+        /// In the row above the page (Toolbar), which has them already.
+        case elsewhere
+        case address
+        /// Right of reload: this many pinned ones beside the puzzle, the
+        /// rest in its list.
+        case top(room: Int)
+        case foot
+    }
+
+    @MainActor static func extensionsPlace(_ prefs: Preferences, width: CGFloat, fullScreen: Bool) -> ExtensionsPlace {
+        if prefs.toolbar { return .elsewhere }
+        // The column of icons has no room beside anything: its foot keeps them.
+        if !prefs.sidebar || prefs.iconColumn { return .foot }
+        if prefs.addressLine { return .address }
+        let free = beyondHelm(width, fullScreen: fullScreen, fold: folds(prefs, width: width, fullScreen: fullScreen), prefs: prefs)
+        let doors = Int(((free + 2) / ExtensionSlot.step).rounded(.down))
+        let puzzle = prefs.hidesExtensionsDoor ? 0 : 1
+        return doors >= 1 ? .top(room: max(0, doors - puzzle)) : .foot
+    }
+
     var body: some View {
         let _ = Bench.count("sidebar")
         ZStack(alignment: .top) {
@@ -242,7 +288,7 @@ struct SideBar: View {
                         .frame(width: SideBar.foldDoor(fold) + (doorsTop ? Metrics.helm(prefs) : 0))
                     // The doors, when they are up here, at its far end; back,
                     // forward and reload otherwise.
-                    DragStrip(trailing: doorsTop ? upRoom + Metrics.sideInset : Metrics.helm(prefs) + Metrics.sideInset, menu: columnMenu)
+                    DragStrip(trailing: doorsTop ? upRoom + Metrics.sideInset : Metrics.helm(prefs) + extensionsTopWidth + Metrics.sideInset, menu: columnMenu)
                 }
                 .frame(height: Metrics.strip)
             }
@@ -274,6 +320,12 @@ struct SideBar: View {
                         if !doorsTop { Spacer(minLength: 0) }
                         // Gone up to the row above the page, with the address.
                         if !prefs.toolbar { Helm(browser: browser) }
+                        // With no address in the column to stand by. The
+                        // air Metrics.helm counts after reload, then them.
+                        if let room = extensionsTop {
+                            ExtensionSlot(browser: browser, edge: .bottom, room: room, puzzle: !prefs.hidesExtensionsDoor)
+                                .padding(.leading, 4)
+                        }
                         if doorsTop { Spacer(minLength: 0) }
                     }
                     .frame(height: Metrics.strip)
@@ -296,10 +348,18 @@ struct SideBar: View {
                     // it says what to type, so the rows under it stay where
                     // they are.
                     if prefs.addressLine && !prefs.toolbar {
-                        AddressLine(browser: browser, height: prefs.sideRow, inColumn: true)
+                        let atAddress = extensionsPlace == .address
+                        let field = width - 2 * Metrics.sideInset
+                        AddressLine(browser: browser, height: prefs.sideRow, inColumn: true,
+                                    trailing: atAddress ? AnyView(ExtensionsAtAddress(browser: browser, width: field, beside: true,
+                                                                                     puzzle: !prefs.hidesExtensionsDoor)) : nil)
                             .padding(.bottom, 12)
                             // Its suggestions hang over the rows below.
                             .zIndex(1)
+                        if atAddress {
+                            ExtensionsAtAddress(browser: browser, width: field, beside: false, puzzle: !prefs.hidesExtensionsDoor)
+                                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { extensionRows = $0 }
+                        }
                     }
                 }
 
@@ -1017,7 +1077,7 @@ struct SideBar: View {
     private var rowsEnd: CGFloat {
         let pins = browser.squarePins.count
         let pinBlock = pins == 0 ? 0 : (pinCells(pins).map(\.maxY).max() ?? 0) + SideBar.underPins
-        return top + pinBlock + marksHeight + rowsHeight
+        return top + (extensionsPlace == .address ? extensionRows : 0) + pinBlock + marksHeight + rowsHeight
     }
 
     /// The bookmarks bar in the column (SideBookmarks), when it is there.
@@ -2060,9 +2120,10 @@ struct SideBar: View {
 
 /// The row at the bottom of the column. Never wider than the column: wider,
 /// the column took its width, and centred in its own frame it slid half the
-/// overflow off each side (#535). The space's door, the puzzle, bookmarks and
-/// downloads stay put; the pinned extensions that don't fit give way, from
-/// the last, and are still in the puzzle's list.
+/// overflow off each side (#535). Up in the lights' row, or at the foot
+/// where the top row has no room for them, the space's door, the puzzle,
+/// bookmarks and downloads stay put; the pinned extensions that don't fit
+/// give way, from the last, and are still in the puzzle's list.
 private struct SideFoot: View {
     @ObservedObject var browser: Browser
     @ObservedObject var prefs: Preferences
@@ -2107,18 +2168,18 @@ private struct SideFoot: View {
                 if !prefs.toolbar { ExtensionSlot(browser: browser, edge: .bottom, room: room, puzzle: !prefs.hidesExtensionsDoor, live: live) }
             }
         } else {
-            HStack(spacing: 2) {
-                if prefs.showsProfileDoor { ProfileBadge(browser: browser) }
-                if browser.isPrivate { PrivateMark() } else if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser) }
-                if !prefs.toolbar { ExtensionSlot(browser: browser, edge: prefs.sidePosition == .right ? .leading : .trailing, room: room, puzzle: !prefs.hidesExtensionsDoor, live: live) }
-                if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing) }
-                SpaceButtons(browser: browser, squeezes: true)
-                // Only while a download is running, and a moment after.
-                if prefs.footDownloads { FetchDoor(browser: browser, fetches: fetches, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing, live: live) }
-                // With a button per space the row is centred under the
-                // column: at one side, a row of spaces read as a toolbar
-                // that had slid off. Otherwise at the side, as it always was.
-                if !prefs.showsSpaceButtons { Spacer(minLength: 0) }
+            // Three parts, as Arc's foot: Bookmarks at one end, the spaces
+            // in the middle of the column, Downloads at the other end. The
+            // two ends share what the middle leaves equally, so the middle
+            // stays centred whatever each end holds. The extensions are by
+            // the address or right of reload (SideBar.extensionsPlace).
+            let row = SideFoot.row(prefs, isPrivate: browser.isPrivate, extensions: extensionsHere)
+            HStack(spacing: 0) {
+                doors(row.lead)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                doors(row.middle)
+                doors(row.end)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
             }
             // The column's width and never more: wider, with a button per
             // space, the column took the row's width, and centred slid its
@@ -2126,6 +2187,57 @@ private struct SideFoot: View {
             .frame(width: max(0, width - 2 * Metrics.sideInset))
             .padding(.horizontal, Metrics.sideInset)
             .padding(.bottom, 10)
+        }
+    }
+
+    /// The side of the foot the doors' lists open toward: out over the page.
+    private var outward: Edge { prefs.sidePosition == .right ? .leading : .trailing }
+
+    /// The extensions at the foot in a row: only where the top row has no
+    /// room for them and no address to stand by (SideBar.extensionsPlace).
+    private var extensionsHere: Bool {
+        SideBar.extensionsPlace(prefs, width: width, fullScreen: browser.fullScreen) == .foot
+    }
+
+    /// One of the foot's doors, in a row.
+    enum Part: Hashable {
+        case profile, bookmarks
+        /// The private window's mark, the space's dot or a button per space.
+        case privateMark, spaceDot, spaces
+        case extensions
+        /// Only while a download is running, and a moment after, unless
+        /// Settings says always (FetchDoor.shows).
+        case downloads
+    }
+
+    /// The row's three parts: the leading end, the middle, the trailing end.
+    @MainActor static func row(_ prefs: Preferences, isPrivate: Bool, extensions: Bool) -> (lead: [Part], middle: [Part], end: [Part]) {
+        var lead: [Part] = [], middle: [Part] = [], end: [Part] = []
+        if prefs.showsProfileDoor { lead.append(.profile) }
+        if !prefs.hidesBookmarksDoor { lead.append(.bookmarks) }
+        if isPrivate { middle.append(.privateMark) } else if prefs.usesSpaces && !prefs.showsSpaceButtons { middle.append(.spaceDot) }
+        if prefs.showsSpaceButtons { middle.append(.spaces) }
+        if extensions { end.append(.extensions) }
+        if prefs.footDownloads { end.append(.downloads) }
+        return (lead, middle, end)
+    }
+
+    private func doors(_ parts: [Part]) -> some View {
+        HStack(spacing: 2) {
+            ForEach(parts, id: \.self) { door($0) }
+        }
+    }
+
+    @ViewBuilder
+    private func door(_ part: Part) -> some View {
+        switch part {
+        case .profile: ProfileBadge(browser: browser)
+        case .bookmarks: BookmarkDoor(browser: browser, arrowEdge: outward)
+        case .privateMark: PrivateMark()
+        case .spaceDot: SpaceDot(browser: browser)
+        case .spaces: SpaceButtons(browser: browser, squeezes: true)
+        case .extensions: ExtensionSlot(browser: browser, edge: outward, room: room, puzzle: !prefs.hidesExtensionsDoor, live: live)
+        case .downloads: FetchDoor(browser: browser, fetches: fetches, arrowEdge: outward, live: live)
         }
     }
 
@@ -2172,7 +2284,7 @@ private struct SideFoot: View {
 /// can't take them along: folded with ⌘S and brought back, the squares stood
 /// in place while the column came in beneath them. A dozen squares need no
 /// laziness.
-private struct PinGrid: Layout {
+struct PinGrid: Layout {
     /// Each square's place, worked out by the column (see pinCells).
     let cells: [CGRect]
 
