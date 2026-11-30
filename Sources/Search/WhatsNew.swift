@@ -63,6 +63,17 @@ enum WhatsNew {
         Toggle(title: "Handoff to your iPhone", detail: "The page in front comes up in your iPhone's and iPad's app switcher.",
                since: "0.1.0", get: { $0.handoff }, set: { $0.handoff = $1 }, lead: true),
 
+        Toggle(title: "Favorites", detail: "The squares at the top are large tiles, the same in every space.",
+               since: "0.1.6", get: { $0.favorites }, set: { $0.favorites = $1 }),
+        Toggle(title: "Pinned squares in colour", detail: "Sleeping pins stay bright, and the one you're on is edged in its icon's colours.",
+               since: "0.1.6", get: { $0.pinColours }, set: { $0.pinColours = $1 },
+               shown: { $0.sidebar && !$0.sideIcons }),
+        Toggle(title: "Switching tabs by key leaves out pinned tabs", detail: "⌃Tab, Next and Previous Tab, and ⌘1 to ⌘8 move among regular tabs only.",
+               since: "0.1.6", get: { $0.switcherLeavesOutPins }, set: { $0.switcherLeavesOutPins = $1 }),
+        Toggle(title: "Close the window with its last page", detail: "⌘W on the only page closes the window instead of leaving an empty tab.",
+               since: "0.1.6", get: { $0.closesWindowWithLast }, set: { $0.closesWindowWithLast = $1 }),
+        Toggle(title: "⌘W closes the tab under the address field", detail: "Otherwise it puts the field away first.",
+               since: "0.1.6", get: { $0.closesTabUnderField }, set: { $0.closesTabUnderField = $1 }),
         Toggle(title: "Full screen stays on this desktop", detail: "A video fills the screen where it is, without sliding to a desktop of its own.",
                since: "0.1.3", get: { $0.fullScreenInPlace }, set: { $0.fullScreenInPlace = $1 }),
         Toggle(title: "Address bar above the page", detail: "Back, forward, reload and the address in a row over the page, also with the sidebar hidden.",
@@ -107,6 +118,7 @@ enum WhatsNew {
     .filter { !RetiredSettings.offers.contains($0.title) }
 
     static let releases: [Release] = [
+        Release(version: "0.1.6"),
         Release(version: "0.1.4"),
         Release(version: "0.1.3"),
         Release(version: "0.1.2"),
