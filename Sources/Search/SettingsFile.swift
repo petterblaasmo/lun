@@ -76,6 +76,7 @@ enum SettingsFile {
         choice("sidebar.position", \.sidePosition),
         bool("sidebar.icons", \.sideIcons),
         bool("sidebar.hides", \.sideHides),
+        bool("sidebar.newTabRow", \.showsNewTabRow),
         bool("layout.cards", \.cards),
         bool("address.shown", \.addressLine),
         choice("address.place", \.addressPlace),

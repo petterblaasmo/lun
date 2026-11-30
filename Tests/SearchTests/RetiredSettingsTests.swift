@@ -213,7 +213,8 @@ final class RetiredSettingsTests: XCTestCase {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             let first = rows.filter { essential.contains($0.id) }
             XCTAssertTrue((3...7).contains(first.count), "\(page.rawValue): \(first.count)")
-            XCTAssertLessThanOrEqual(rows.count - first.count, 14, page.rawValue)
+            // Appearance has one more: the New Tab row's switch (#359).
+            XCTAssertLessThanOrEqual(rows.count - first.count, page == .appearance ? 15 : 14, page.rawValue)
         }
     }
 
@@ -266,6 +267,7 @@ final class RetiredSettingsTests: XCTestCase {
         // 91: Close the window with its last page (#354).
         // 92: ⌘W closes the tab under the address field (#355).
         // 93: switching tabs by key leaves out pinned tabs, back (#348).
-        XCTAssertLessThanOrEqual(drawn.count, 93)
+        // 94: the New Tab row's switch (#359).
+        XCTAssertLessThanOrEqual(drawn.count, 94)
     }
 }

@@ -79,6 +79,7 @@ enum KeptSettings {
         keep("narrowsToIcons", \.narrowsToIcons)
         keep("narrowed", \.narrowed)
         keep("showsPlayer", \.showsPlayer)
+        keep("showsNewTabRow", \.showsNewTabRow)
         keep("sideWidth", \.sideWidth)
         keep("cards", \.cards)
         keep("cardsInFullScreen", \.cardsInFullScreen)
