@@ -39,7 +39,7 @@ enum AddressCommand: Equatable {
         switch self {
         case .settings: return ["settings", "preferences"]
         case .newTab: return ["new tab"]
-        case .newPrivateTab: return ["new private tab", "private tab"]
+        case .newPrivateTab: return ["new private window", "private window", "new private tab", "private tab"]
         case .newSpace: return ["new space"]
         case .bookmarks: return ["bookmarks"]
         case .history: return ["history"]
@@ -81,7 +81,7 @@ enum AddressCommand: Equatable {
     /// Some only mean something once the feature behind them is even on.
     func available(in browser: Browser) -> Bool {
         switch self {
-        case .newSpace: return browser.prefs.usesSpaces
+        case .newSpace: return browser.showsSpaces
         case .menu(let id): return Self.offers(id, in: browser)
         case .page(let page): return page != .ai || AI.shipped
         default: return true
@@ -92,7 +92,7 @@ enum AddressCommand: Equatable {
         switch self {
         case .settings: browser.tuning = true
         case .newTab: browser.newTab()
-        case .newPrivateTab: browser.newShyTab()
+        case .newPrivateTab: Browsers.newPrivateWindow()
         case .newSpace: browser.askForSpace()
         case .bookmarks: browser.bookmarking = true
         case .history: browser.recalling = true
@@ -149,13 +149,15 @@ enum AddressCommand: Equatable {
         "view.reader": "reader view", "tabs.mute": "mute", "view.float": "picture in picture pip",
         "view.inspector": "devtools developer tools", "bookmarks.add": "bookmark", "view.hide": "zapper",
         "view.style": "boost css", "view.developerMode": "dev localhost cache inspector",
+        // Its name until it opened a window (#352).
+        "file.newPrivateTab": "tab incognito",
     ]
 
     /// A menu command, offered only where the menu has it, and enabled.
     private static func offers(_ id: String, in browser: Browser) -> Bool {
         guard let command = Command.named(id), !unoffered.contains(id) else { return false }
         let prefs = browser.prefs
-        if command.section == .spaces, !prefs.usesSpaces { return false }
+        if command.section == .spaces, !browser.showsSpaces { return false }
         if command.section == .profiles, !Profiles.shared.several { return false }
         if Command.split.contains(id) {
             guard prefs.splitView else { return false }

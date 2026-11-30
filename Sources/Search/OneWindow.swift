@@ -285,12 +285,14 @@ private final class FullScreenTurn {
 
 extension Browser {
     /// Profiles in one window, in a window it applies to.
-    var merges: Bool { OneWindow.on && !isPopup }
+    var merges: Bool { OneWindow.on && !isPopup && !isPrivate }
 
     /// Every space this window can go to, in order: its profile's, and with
     /// profiles in one window every profile's, profile by profile. The
     /// space buttons draw these, and ⌃1–⌃9 count through them.
     var everySpace: [Space] {
+        // A private window has none of the spaces, nor their buttons.
+        if isPrivate { return [] }
         guard merges else { return spaces }
         return Profiles.shared.list.flatMap { $0.id == profileID ? spaces : Spaces.listed(profile: $0.id) }
     }

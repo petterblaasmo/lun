@@ -2088,7 +2088,7 @@ private struct SideFoot: View {
                 if !prefs.toolbar { ExtensionSlot(browser: browser, edge: prefs.sidePosition == .right ? .leading : .trailing, room: 0, puzzle: !prefs.hidesExtensionsDoor, live: live) }
                 if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing) }
                 SpaceButtons(browser: browser, vertical: true)
-                if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser) }
+                if browser.isPrivate { PrivateMark() } else if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser) }
                 if prefs.showsProfileDoor { ProfileBadge(browser: browser) }
             }
             .frame(maxWidth: .infinity)
@@ -2100,7 +2100,7 @@ private struct SideFoot: View {
             // over the helm.
             HStack(spacing: 2) {
                 if prefs.showsProfileDoor { ProfileBadge(browser: browser) }
-                if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser, names: false) }
+                if browser.isPrivate { PrivateMark() } else if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser, names: false) }
                 if prefs.footDownloads { FetchDoor(browser: browser, fetches: fetches, arrowEdge: .bottom, live: live) }
                 if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: .bottom) }
                 SpaceButtons(browser: browser)
@@ -2109,7 +2109,7 @@ private struct SideFoot: View {
         } else {
             HStack(spacing: 2) {
                 if prefs.showsProfileDoor { ProfileBadge(browser: browser) }
-                if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser) }
+                if browser.isPrivate { PrivateMark() } else if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser) }
                 if !prefs.toolbar { ExtensionSlot(browser: browser, edge: prefs.sidePosition == .right ? .leading : .trailing, room: room, puzzle: !prefs.hidesExtensionsDoor, live: live) }
                 if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing) }
                 SpaceButtons(browser: browser, squeezes: true)

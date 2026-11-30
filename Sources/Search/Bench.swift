@@ -1260,7 +1260,7 @@ final class Bench {
                         // behind another profile's, and in the Window menu or not.
                         "tucked": b.tucked, "merge": b.mergeID?.uuidString ?? "",
                         "inWindowMenu": !(b.window?.isExcludedFromWindowsMenu ?? true),
-                        "folded": b.folded, "open": b.isOpen, "shut": b.shut,
+                        "folded": b.folded, "open": b.isOpen, "shut": b.shut, "private": b.isPrivate,
                     ]
                 }, "closedWindows": Browsers.lastClosedAt != nil, "keptAway": Browsers.keptAway,
                    "littles": LittleWindow.all.map { $0.tab.address?.absoluteString ?? "" }])

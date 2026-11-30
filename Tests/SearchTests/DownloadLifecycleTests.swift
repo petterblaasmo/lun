@@ -270,8 +270,7 @@ final class DownloadLifecycleTests: XCTestCase {
     }
 
     func testAPrivateDownloadIsCountedThoughItHasNoRow() async throws {
-        let privateSource = Tab(shy: true)
-        let tab = browser.open(URL(string: "about:blank")!, foreground: true, from: privateSource)
+        let tab = try privateTab()
         page = tab
         window.contentView = tab.web
         tab.go(to: fixture.url("/page"))
@@ -318,8 +317,7 @@ final class DownloadLifecycleTests: XCTestCase {
     }
 
     func testPrivateDownloadNeverEntersSharedEntriesHistoryOrCompletedList() async throws {
-        let privateSource = Tab(shy: true)
-        let tab = browser.open(URL(string: "about:blank")!, foreground: true, from: privateSource)
+        let tab = try privateTab()
         page = tab
         window.contentView = tab.web
         tab.go(to: fixture.url("/page"))
@@ -349,7 +347,7 @@ final class DownloadLifecycleTests: XCTestCase {
         XCTAssertEqual(browser.loot.kept.map(\.name), ["kept.pdf"])
         browser.loot.forgetAll()
 
-        let shy = browser.open(URL(string: "about:blank")!, foreground: true, from: Tab(shy: true))
+        let shy = try privateTab()
         browser.webView(shy.web, saveDataToFile: pdf, suggestedFilename: "shy.pdf",
                         mimeType: "application/pdf", originatingURL: address)
         XCTAssertEqual(browser.announcement, "Saved shy.pdf")
@@ -411,7 +409,7 @@ final class DownloadLifecycleTests: XCTestCase {
     }
 
     func testAPrivateDownloadSaysLunDownloadedItButNotFromWhere() async throws {
-        let tab = browser.open(URL(string: "about:blank")!, foreground: true, from: Tab(shy: true))
+        let tab = try privateTab()
         page = tab
         window.contentView = tab.web
         tab.go(to: fixture.url("/page"))
@@ -478,6 +476,16 @@ final class DownloadLifecycleTests: XCTestCase {
         browser.webView(tab.web, saveDataToFile: Data("%PDF".utf8), suggestedFilename: "paper.pdf",
                         mimeType: "application/pdf", originatingURL: address)
         XCTAssertEqual(browser.loot.kept.first?.address, address?.absoluteString)
+    }
+
+    /// A private tab in the browser's own column, whose downloads it counts.
+    /// Not open(_:from:) a private tab, which now puts it in a private
+    /// window of its own, shown (#352).
+    private func privateTab() throws -> BrowserTab {
+        browser.openShy(URL(string: "about:blank")!)
+        let tab = try XCTUnwrap(browser.active)
+        XCTAssertTrue(tab.shy)
+        return tab
     }
 
     private func openFixturePage() async throws -> BrowserTab {

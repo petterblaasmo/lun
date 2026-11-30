@@ -57,7 +57,7 @@ final class PageSaveTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: kept) }
         XCTAssertEqual(MarkDownloadedTests.whereFrom(kept), ["https://example.invalid/"])
 
-        let shy = try await page("A private page", in: browser, from: Tab(shy: true))
+        let shy = try await page("A private page", in: browser, privately: true)
         let unkept = try await save(shy, in: browser)
         defer { try? FileManager.default.removeItem(at: unkept) }
         XCTAssertNil(MarkDownloadedTests.whereFrom(unkept), "a private tab's saved page said where it was from")
@@ -74,8 +74,18 @@ final class PageSaveTests: XCTestCase {
         return file
     }
 
-    private func page(_ text: String, in browser: Browser, from source: Search.Tab? = nil) async throws -> Search.Tab {
-        let tab = browser.open(try XCTUnwrap(URL(string: "about:blank")), foreground: true, from: source)
+    /// `privately`: a private tab in this window's column, as a private
+    /// window's own are. Not open(_:from:) a private tab, which now puts it
+    /// in a private window of its own, shown (#352).
+    private func page(_ text: String, in browser: Browser, privately: Bool = false) async throws -> Search.Tab {
+        let blank = try XCTUnwrap(URL(string: "about:blank"))
+        let tab: Search.Tab
+        if privately {
+            browser.openShy(blank)
+            tab = try XCTUnwrap(browser.active)
+        } else {
+            tab = browser.open(blank, foreground: true)
+        }
         tab.web.frame = NSRect(x: 0, y: 0, width: 700, height: 500)
         tab.web.loadHTMLString("<html><body><h1>\(text)</h1></body></html>", baseURL: URL(string: "https://example.invalid/"))
         try await waitFor(text, in: tab.web)

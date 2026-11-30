@@ -56,7 +56,7 @@ final class BookmarkMenuEverywhereTests: XCTestCase {
             XCTAssertFalse(menu.autoenablesItems, "an entry says itself whether it can be picked")
         }
         let bookmark = lines(BookmarkActions(browser: browser, bookmarks: list, node: site).entries)
-        for title in ["Open in New Tab", "Open in Private Tab", "Rename…", "Edit Address…", "Copy Link", "Move to", "Remove"] {
+        for title in ["Open in New Tab", "Open in Private Window", "Rename…", "Edit Address…", "Copy Link", "Move to", "Remove"] {
             XCTAssertTrue(bookmark.contains(title), title)
         }
     }

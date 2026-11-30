@@ -3400,6 +3400,10 @@ final class Browser: NSObject, ObservableObject {
     /// A sized website pop-up, kept separately from an extension's identity.
     let websitePopup: Bool
     var isPopup: Bool { websitePopup || extensionPopup != nil }
+    /// A private window, ⇧⌘N's (#352): every tab in it private, no space's
+    /// rows or pins, and nothing of it written down — not its tabs, not its
+    /// place in windows.json, not a line for ⇧⌘T. Closed, it is gone.
+    let isPrivate: Bool
     /// Its saved state, for a window other than the oldest (see Windows.swift).
     var record = WindowRecord()
     /// Whether its rows are the session files' — the oldest window's — or
@@ -3417,8 +3421,9 @@ final class Browser: NSObject, ObservableObject {
 
     /// `record`: another window's, from windows.json or ⇧⌘T, or a new
     /// window's, empty.
-    init(record: WindowRecord?, websitePopup: Bool = false) {
+    init(record: WindowRecord?, websitePopup: Bool = false, privately: Bool = false) {
         self.websitePopup = websitePopup
+        isPrivate = privately
         // The profile of the space the window shows: the one it was in, or
         // the space the app was last in, for the first window.
         let shown = record?.space ?? Store.settings.string(forKey: "space.current").flatMap(UUID.init) ?? Space.firstID
@@ -3440,7 +3445,8 @@ final class Browser: NSObject, ObservableObject {
         // The session files of a profile are its oldest window's: the first
         // window's, and a window of a profile no open window is in.
         // A pop-up window never holds a profile's session files.
-        usesFiles = !websitePopup && (record == nil || !Browsers.all.contains { $0.profileID == profile && $0.usesFiles && !$0.isPopup })
+        usesFiles = !websitePopup && !privately
+            && (record == nil || !Browsers.all.contains { $0.profileID == profile && $0.usesFiles && !$0.isPopup })
         if first {
             Spaces.seedHistories()
             Shield.shared.enabled = prefs.shielded
@@ -3486,7 +3492,7 @@ final class Browser: NSObject, ObservableObject {
         // Otherwise as it was left: folded with ⌘S when the window was last
         // open, it is folded again (idea 738). The first window's line is
         // the first in windows.json; another's, or a new one's, is its record.
-        if !folded, !websitePopup {
+        if !folded, !websitePopup, !privately {
             folded = (record ?? Browsers.read().first)?.folded == true
         }
 
@@ -3515,7 +3521,7 @@ final class Browser: NSObject, ObservableObject {
         // So are the pins.
         NotificationCenter.default.publisher(for: Pins.changed)
             .sink { [weak self] note in
-                guard let self, !isPopup, (note.object as? Browser) !== self else { return }
+                guard let self, !isPopup, !isPrivate, (note.object as? Browser) !== self else { return }
                 if note.userInfo?["shared"] as? Bool == true {
                     // Another profile's are nothing to this window.
                     guard (note.userInfo?["profile"] as? UUID) == profileID else { return }
@@ -3549,6 +3555,12 @@ final class Browser: NSObject, ObservableObject {
                 let list = Spaces.read(profile: profileID)
                 guard list != spaces, !list.isEmpty, all.contains(where: { $0.id == list[0].id }) else { return }
                 spaces = list
+                // A private window shows no space: entering one would park
+                // its private tabs and bring that space's rows in.
+                if isPrivate {
+                    if !list.contains(where: { $0.id == self.spaceID }) { spaceID = list[0].id }
+                    return
+                }
                 if !list.contains(where: { $0.id == self.spaceID }) { enter(list[0].id) }
             }
             .store(in: &bag)
@@ -3584,6 +3596,12 @@ final class Browser: NSObject, ObservableObject {
             spaceID = shown
         }
         if record == nil { Spaces.current = spaceID }
+        // A private window starts with one private tab and nothing else:
+        // no space's rows, no pins, no tabs of other windows.
+        if privately {
+            frontBlank()
+            return
+        }
         if sharesPinPages(in: spaceID) { sharedPinOwner = spaceID }
         // A website pop-up holds only the page WebKit hands over: no pins,
         // restored tabs or warm pages from other spaces.
@@ -3725,7 +3743,7 @@ final class Browser: NSObject, ObservableObject {
         // not a moment after launch. Made then, it started WebKit's GPU
         // process at once, 4.5 MB and a process more for a browser at rest
         // that may never be given an address.
-        let tab = Tab(configuration: Web.configuration(space: spaceID))
+        let tab = isPrivate ? Tab(shy: true) : Tab(configuration: Web.configuration(space: spaceID))
         adopt(tab)
         activeID = tab.id
     }
@@ -3753,7 +3771,7 @@ final class Browser: NSObject, ObservableObject {
                     if !on, spaceID != homeSpaceID { window?.close() }
                     return
                 }
-                guard !isPopup else { return }
+                guard !isPopup, !isPrivate else { return }
                 if on { preloadSpaces() } else { leaveSpaces() }
             }
             .store(in: &bag)
@@ -4053,7 +4071,7 @@ final class Browser: NSObject, ObservableObject {
 
     /// `held`: on the calling thread, for the way out (see writeRow).
     func writeSession(now: Bool = false, held: Bool = false) {
-        guard !isPopup, !retired else { return }
+        guard !isPopup, !isPrivate, !retired else { return }
         // The pins as they are here, for the other windows (see Pins.swift):
         // the space's own, and the ones every space shows (only from a row
         // that holds them: see Pins.sharedToWrite).
@@ -4174,7 +4192,7 @@ final class Browser: NSObject, ObservableObject {
 
     /// Another window changed a space's pins: this window's row there follows.
     func pinsChanged(in space: UUID) {
-        guard !isPopup, !retired else { return }
+        guard !isPopup, !isPrivate, !retired else { return }
         if space == spaceID {
             // Drawn again even when only a pin's letter or name changed.
             objectWillChange.send()
@@ -4859,6 +4877,7 @@ final class Browser: NSObject, ObservableObject {
     /// only place a space off screen keeps them: written without them, the
     /// space would lose every group it had.
     func writeSession(now: Bool, space: UUID, row: Parked) {
+        guard !isPrivate else { return }
         let groups = row.groups ?? readRow(space).groups
         writeRow(space, session(row.tabs, active: row.active, groups: groups, splits: row.splits,
                                 aside: lifted(from: space, besides: row.tabs)), now: now)
@@ -5480,13 +5499,13 @@ final class Browser: NSObject, ObservableObject {
 
     func newTab() {
         if websitePopup {
-            if active?.shy == true { tabDestination.newShyTab() } else { tabDestination.newTab() }
+            if active?.shy == true { Browsers.newPrivateWindow() } else { tabDestination.newTab() }
             return
         }
         // On a private tab, a new one is private too: ⌘T from a page that
         // keeps nothing and landing on one that keeps everything is how a
-        // private search ends up in the history.
-        if active?.shy == true {
+        // private search ends up in the history. In a private window, always.
+        if isPrivate || active?.shy == true {
             newShyTab()
             return
         }
@@ -5602,7 +5621,7 @@ final class Browser: NSObject, ObservableObject {
     /// the field comes up instead and the tab Return makes goes there (see
     /// open's `loose`). Never private: a private tab is in no group.
     func newTab(inGroup id: UUID) {
-        guard prefs.usesTabGroups, !websitePopup, tabGroups.contains(where: { $0.id == id }) else { return }
+        guard prefs.usesTabGroups, !websitePopup, !isPrivate, tabGroups.contains(where: { $0.id == id }) else { return }
         if let here = active, !here.shy, prefs.floatingNewTab, !here.isBlank, !peekInFront {
             var extensionPage = false
             if #available(macOS 15.4, *) {
@@ -6638,9 +6657,12 @@ final class Browser: NSObject, ObservableObject {
         guard tab.pin == nil, !tab.bench, target !== self, tabs.contains(where: { $0.id == tab.id }),
               target != nil || tabs.count > 1 || !tab.isBlank,
               // A window of another profile is another browser: never there.
-              target.map({ $0.profileID == profileID }) ?? true
+              target.map({ $0.profileID == profileID }) ?? true,
+              // A private tab only ever into a private window, and the
+              // other way round (#352).
+              target.map({ $0.isPrivate == isPrivate }) ?? true
         else { return }
-        let destination = target ?? Browser(record: WindowRecord(space: spaceID))
+        let destination = target ?? Browser(record: WindowRecord(space: spaceID), privately: isPrivate)
         // With Same tabs in every window, it is there already: that window
         // goes to it, and this one keeps it (see Twins.swift).
         if !showTwin(tab, in: destination) {
@@ -6666,11 +6688,17 @@ final class Browser: NSObject, ObservableObject {
     /// keeps its meaning, or can't leave (a pin).
     func dragOut(_ tab: Tab, at point: NSPoint = NSEvent.mouseLocation) -> Bool {
         guard tab.pin == nil, !tab.bench, isPastEdge(point) else { return false }
-        let over = Browsers.all.first { $0 !== self && $0.isOpen && !$0.isPopup && $0.profileID == profileID && $0.window?.frame.contains(point) == true }
+        let over = movesTo.first { $0.window?.frame.contains(point) == true }
         guard over != nil || tabs.count > 1 else { return false }
         // After the drag has let go, not inside it.
         DispatchQueue.main.async { [weak self] in self?.moveToWindow(tab, over, at: point) }
         return true
+    }
+
+    /// The other windows a tab of this one can move to: open, of its
+    /// profile, and private as this one is or isn't.
+    var movesTo: [Browser] {
+        Browsers.all.filter { $0 !== self && $0.isOpen && !$0.isPopup && $0.profileID == profileID && $0.isPrivate == isPrivate }
     }
 
     /// Out of this window, with a little slack: a tab let go there leaves it.
@@ -7413,6 +7441,14 @@ final class Browser: NSObject, ObservableObject {
 
     /// A popup has one page; links that need tabs return to its Space.
     private var tabDestination: Browser {
+        // A private window's pages that can't be private (Settings, an
+        // extension's page): the window behind's, brought forward, as
+        // Chrome's settings never open in an incognito window.
+        if isPrivate {
+            let destination = Browsers.ensureWindow()
+            Browsers.show(destination)
+            return destination
+        }
         guard websitePopup else { return self }
         let destination = Browsers.ensureWindow()
         destination.switchSpace(to: spaceID)
@@ -7442,6 +7478,13 @@ final class Browser: NSObject, ObservableObject {
             return tabDestination.open(url, foreground: foreground, atEnd: atEnd, from: source ?? active, mayWait: mayWait, link: link,
                                        loose: loose)
         }
+        // A private tab's link, asked of a window that isn't private (a
+        // pop-up's, a script's): into a private window, as every private
+        // tab is (#352).
+        if let source, source.shy, !isPrivate, !source.bench {
+            return Browsers.privateWindow(holding: source).open(url, foreground: foreground, atEnd: atEnd, from: source,
+                                                                mayWait: mayWait, link: link, loose: loose)
+        }
         // One of Search's own pages, from a link, a script or another app:
         // its own tab, one of each (see InternalPages.swift).
         if let own = InternalPage(url: url) { return show(own) }
@@ -7449,10 +7492,18 @@ final class Browser: NSObject, ObservableObject {
         // extension's configuration.
         let url = Browser.page(url)
         let page = Browser.extensionConfiguration(for: url)
+        // Not private, and so never in a private window: the window behind's.
+        if isPrivate, page != nil {
+            return tabDestination.open(url, foreground: foreground, atEnd: atEnd, mayWait: mayWait, loose: loose)
+        }
         // A new tab is in this window's space, with its sign-ins — not the
         // space of whichever window is in front, when this one is behind it.
+        // In a private window, private: with the store of the tab it came
+        // from, as a link from a private tab always has, or one of its own.
         let tab = if let source, source.shy, page == nil {
             Tab(shy: true, configuration: Web.configuration(shy: true, store: source.store))
+        } else if isPrivate {
+            Tab(shy: true)
         } else {
             Tab(configuration: page ?? Web.configuration(space: spaceID))
         }
@@ -7702,10 +7753,11 @@ final class Browser: NSObject, ObservableObject {
         pair(tab, with: opener, onLeft: false)
     }
 
-    /// A page in a tab that keeps nothing, as ⌘⇧N makes one, already on its
+    /// A page in a tab that keeps nothing, in this window, already on its
     /// way there. Not `open(_:foreground:)`, whose tab is private only when
-    /// the one it comes from is. Used, for one, by the bookmarks bar's Open
-    /// in Private Tab.
+    /// the one it comes from is. What a private window's own ⌘T and links
+    /// make; the bookmarks bar and a link's menu go through
+    /// Browsers.newPrivateWindow(opening:), into a window of their own.
     func openShy(_ url: URL) {
         let tab = Tab(shy: true)
         adopt(tab)
@@ -7733,10 +7785,13 @@ final class Browser: NSObject, ObservableObject {
         return id
     }
 
-    /// ⌘⇧N. A tab that keeps nothing — its own cookies, its own sign-ins, no
-    /// history, and no place in tomorrow's session.
+    /// A tab that keeps nothing — its own cookies, its own sign-ins, no
+    /// history, and no place in tomorrow's session — in this window: a
+    /// private window's ⌘T. ⇧⌘N opens a private window instead
+    /// (Browsers.newPrivateWindow).
     func newShyTab() {
-        if websitePopup { tabDestination.newShyTab(); return }
+        // From a pop-up, ⇧⌘N's: in a private window, never the window behind.
+        if websitePopup { Browsers.newPrivateWindow(); return }
         comeBackIfShut()
         // Never two empty private tabs, as ⌘T never makes two empty ones:
         // one already open is moved to the chosen position.
@@ -10053,7 +10108,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // page's reaches it.
         if (webView as? PageView)?.takePrivate() == true {
             if let url = action.request.url {
-                DispatchQueue.main.async { [weak self] in self?.openShy(url) }
+                DispatchQueue.main.async { Browsers.newPrivateWindow(opening: url) }
             }
             return nil
         }
@@ -11527,7 +11582,8 @@ extension Browser {
     @discardableResult
     func show(_ page: InternalPage) -> Tab {
         // A pop-up window holds its one page: Search's own open beside it.
-        if websitePopup { return tabDestination.show(page) }
+        // A private window holds private tabs alone: they open behind it.
+        if websitePopup || isPrivate { return tabDestination.show(page) }
         if page.kind == .settings, let detail = page.detail, let section = SettingsPanel.Page.named( detail) {
             settingsPage = section
         }

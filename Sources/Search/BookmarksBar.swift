@@ -277,7 +277,7 @@ struct BookmarkActions: View {
             out.append(.button("Open in Split View") { browser.openInSplit(url) })
         }
         out += [
-            .button("Open in Private Tab") { browser.openShy(url) },
+            .button("Open in Private Window") { Browsers.newPrivateWindow(opening: url) },
             .line,
             .button("Rename…") { bookmarks.askRename(node) },
             .button("Edit Address…") { bookmarks.askAddress(node) },
