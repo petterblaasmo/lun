@@ -213,7 +213,8 @@ final class RetiredSettingsTests: XCTestCase {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             let first = rows.filter { essential.contains($0.id) }
             XCTAssertTrue((3...7).contains(first.count), "\(page.rawValue): \(first.count)")
-            XCTAssertLessThanOrEqual(rows.count - first.count, 14, page.rawValue)
+            // Appearance has one more: the New Tab row's switch (#359).
+            XCTAssertLessThanOrEqual(rows.count - first.count, page == .appearance ? 15 : 14, page.rawValue)
         }
     }
 
@@ -263,6 +264,7 @@ final class RetiredSettingsTests: XCTestCase {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")
         }
-        XCTAssertLessThanOrEqual(drawn.count, 90)
+        // 91: the New Tab row's switch (#359).
+        XCTAssertLessThanOrEqual(drawn.count, 91)
     }
 }

@@ -313,6 +313,11 @@ enum SettingsIndex {
               more: "Across the top, the same buttons at the row's end. A pinned extension keeps its own button, and Bookmarks and Extensions… are still in the menus.",
               keys: ["foot.extensions.hidden", "foot.bookmarks.hidden", "foot.profile.hidden"],
               words: ["toolbar", "buttons", "footer", "bottom", "hide", "extensions", "puzzle", "bookmarks", "profile", "customise", "customize", "minimal", "clean"], kind: .wide),
+        .init(id: "sidebar.newTabRow", group: "tablook", icon: "plus",
+              title: "New Tab row under the tabs", detail: "Off, the column is only tabs: ⌘T or a double-click below them opens one",
+              more: "In the column with titles and with icons only. The column's right-click menu has New Tab too.",
+              keys: ["sidebar.newTabRow"], words: ["new tab", "plus", "button", "hide", "row", "minimal", "clean", "sidebar", "column"],
+              parent: "tabs.layout"),
         .init(id: "sidebar.foldButton", group: "tablook", icon: "sidebar.left",
               title: "Sidebar button", detail: "Beside the window's buttons, to hide the sidebar as ⌘S does",
               more: "With the sidebar hidden, ⌘S or the pointer at the window's edge brings it back; the button then keeps it out.",
@@ -959,7 +964,7 @@ enum SettingsIndex {
         case "pages.dusk": return prefs.look != .light || prefs.darkensPages
         case "inspector.dark": return prefs.look != .dark
         case "sidebar.roomy", "sidebar.player", "sidebar.doorsUp", "sidebar.foldButton", "sidebar.narrowIcons": return prefs.sidebar && !prefs.sideIcons
-        case "sidebar.hides", "sidebar.slides", "pins.list": return prefs.sidebar
+        case "sidebar.hides", "sidebar.slides", "pins.list", "sidebar.newTabRow": return prefs.sidebar
         case "layout.cardsFullScreen": return prefs.sidebar && prefs.cards
         // The address has the row under the tabs to itself (AddressRow).
         case "address.width": return false

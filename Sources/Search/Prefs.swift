@@ -304,6 +304,12 @@ final class Preferences: ObservableObject {
     @Published var showsPlayer: Bool {
         didSet { store.set(showsPlayer, forKey: "sidebar.player") }
     }
+    /// The "+ New Tab" row under the tabs in the column (SideBar.newTab).
+    /// ⌘T, a double-click under the tabs and the column's menu open one
+    /// without it. On unless turned off (#359).
+    @Published var showsNewTabRow: Bool {
+        didSet { store.set(showsNewTabRow, forKey: "sidebar.newTabRow") }
+    }
     /// One tab's line in the column, and the size its title is set in.
     var sideRow: CGFloat { iconColumn ? Metrics.iconTile : roomyTabs ? 40 : 32 }
     var sideTitle: CGFloat { roomyTabs ? 14 : 13 }
@@ -1462,6 +1468,7 @@ final class Preferences: ObservableObject {
         narrowed = store.bool(forKey: "sidebar.narrowed")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         showsPlayer = store.object(forKey: "sidebar.player") as? Bool ?? true
+        showsNewTabRow = store.object(forKey: "sidebar.newTabRow") as? Bool ?? true
         let width = store.object(forKey: "sidebar.width") as? Double ?? Double(Metrics.side)
         sideWidth = min(Metrics.sideMax, max(Metrics.sideMin, CGFloat(width)))
         cards = store.object(forKey: "layout.cards") as? Bool ?? true
@@ -1830,6 +1837,7 @@ final class Preferences: ObservableObject {
         take(\.roomyTabs, store.bool(forKey: "sidebar.roomy"))
         take(\.doorsUp, store.bool(forKey: "sidebar.doorsUp"))
         take(\.foldButton, store.object(forKey: "sidebar.foldButton") as? Bool ?? true)
+        take(\.showsNewTabRow, store.object(forKey: "sidebar.newTabRow") as? Bool ?? true)
         take(\.sideIcons, store.bool(forKey: "sidebar.icons"))
         take(\.foldsToIcons, store.bool(forKey: "sidebar.foldIcons"))
         take(\.narrowsToIcons, store.bool(forKey: "sidebar.narrowIcons"))
