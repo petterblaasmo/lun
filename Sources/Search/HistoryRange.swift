@@ -65,6 +65,16 @@ enum HistoryClearing {
     /// at once, as Settings' other asks do.
     static func ask(in browser: Browser) {
         guard !Store.testing else { return browser.clearHistory(range: .all) }
+        let (alert, popup) = made()
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let range = HistoryRange.allCases[max(0, popup.indexOfSelectedItem)]
+        lastChosen = range
+        browser.clearHistory(range: range)
+    }
+
+    /// The alert, with the popup under its words on the last range chosen;
+    /// apart from `ask` so a test can draw it without anyone to answer.
+    static func made() -> (alert: NSAlert, popup: NSPopUpButton) {
         let alert = NSAlert()
         let wiping = SettingsPanel.Wiping.history
         alert.messageText = wiping.question
@@ -75,10 +85,7 @@ enum HistoryClearing {
         popup.addItems(withTitles: HistoryRange.allCases.map(\.title))
         popup.selectItem(at: HistoryRange.allCases.firstIndex(of: lastChosen) ?? 0)
         alert.accessoryView = labelled(popup)
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let range = HistoryRange.allCases[max(0, popup.indexOfSelectedItem)]
-        lastChosen = range
-        browser.clearHistory(range: range)
+        return (alert, popup)
     }
 
     /// "Clear:" and the popup on one line, as Safari's alert has them.
