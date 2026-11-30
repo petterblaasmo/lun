@@ -363,18 +363,95 @@ struct DownloadsPanel: View {
     /// Downloads › Open Downloads): the same list in a narrower place, with
     /// its own title line and cross instead of the plate's.
     let compact: Bool
+    /// Under the downloads button, over the page: drawn as the site card
+    /// is (SiteCard.swift) rather than as a page of Settings.
+    let floating: Bool
     let close: (() -> Void)?
 
-    init(browser: Browser, loot: Loot, compact: Bool = false, close: (() -> Void)? = nil) {
+    init(browser: Browser, loot: Loot, compact: Bool = false, floating: Bool = false, close: (() -> Void)? = nil) {
         self.browser = browser
         self.loot = loot
         self.fetches = browser.fetches
         self.compact = compact
+        self.floating = floating
         self.close = close
     }
 
     var body: some View {
-        if compact { small } else { plate }
+        if floating { card } else if compact { small } else { plate }
+    }
+
+    /// The card under the downloads button, a menu of the files: the title
+    /// line, then the downloads straight on the card, each with its file's
+    /// own icon and a wash under the pointer, and Clear List as the card's
+    /// last row. No captions, no card within the card.
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text("Downloads")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                Spacer(minLength: 0)
+                Door(icon: "arrow.up.forward.square", help: "Show All in a Tab") {
+                    close?()
+                    browser.hoarding = true
+                }
+                Door(icon: "folder", help: "Open the Downloads Folder") {
+                    NSWorkspace.shared.open(browser.downloadsFolder)
+                }
+                if let close { Door(icon: "xmark", help: "Close", act: close) }
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
+            .frame(height: 36)
+            if fetches.entries.isEmpty && loot.kept.isEmpty {
+                Text("Nothing downloaded yet.")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+            } else {
+                FadingScroll {
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(fetches.entries) { entry in
+                            FetchRow(
+                                entry: entry,
+                                side: 12,
+                                pause: { browser.pauseDownload(entry) },
+                                resume: { browser.resumeDownload(entry) },
+                                retry: { browser.retryDownload(entry) },
+                                cancel: { browser.cancelDownload(entry) }
+                            )
+                        }
+                        if !fetches.entries.isEmpty && !loot.kept.isEmpty { cardRule }
+                        ForEach(loot.kept) { keep in
+                            KeptRow(
+                                keep: keep,
+                                onCard: true,
+                                open: { loot.open(keep) },
+                                reveal: { loot.reveal(keep) },
+                                forget: { loot.forget(keep) }
+                            )
+                        }
+                    }
+                }
+                .listHeight(420)
+            }
+            if !loot.kept.isEmpty {
+                Spacer(minLength: 0)
+                cardRule
+                SiteCard.Row("Clear List") { loot.forgetAll() }
+            }
+        }
+        .padding(6)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    /// A rule across the card, in from its sides as the site card's are.
+    private var cardRule: some View {
+        Rectangle().fill(Palette.rule).frame(height: 1)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 4)
     }
 
     private var small: some View {
@@ -730,6 +807,9 @@ struct DownloadsPanel: View {
 
     private struct FetchRow: View {
         @ObservedObject var entry: FetchEntry
+        /// How far in from its sides: less on the downloads card, whose own
+        /// padding makes up the rest.
+        var side: CGFloat = 14
         let pause: () -> Void
         let resume: () -> Void
         let retry: () -> Void
@@ -818,7 +898,7 @@ struct DownloadsPanel: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, side)
             .padding(.vertical, 10)
             .contentShape(Rectangle())
             .contextMenu { if let address = entry.address { CopyAddress(address: address) } }
@@ -875,6 +955,9 @@ struct DownloadsPanel: View {
         let keep: Keep
         /// On the page, in columns, rather than in a panel's few words.
         var wide = false
+        /// On the downloads card: the file's own icon, and the wash out to
+        /// the card's padding with its corner, as the site card's rows have.
+        var onCard = false
         let open: () -> Void
         let reveal: () -> Void
         let forget: () -> Void
@@ -891,14 +974,25 @@ struct DownloadsPanel: View {
             // is one; Show in Finder and Remove stand beside it. One whose
             // file has gone can only be removed, and doesn't light as if it
             // opened.
-            RowButton(hovering: $hovering, works: keep.stillThere, action: open) {
-                HStack(spacing: 12) {
-                    Text((keep.name as NSString).pathExtension.prefix(4).uppercased())
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(Palette.muted)
-                        .frame(width: 26, height: 32)
-                        .elevated(.lift, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
-                        .opacity(keep.stillThere ? 1 : 0.5)
+            RowButton(hovering: $hovering, works: keep.stillThere,
+                      band: onCard ? 0 : RowButton<EmptyView, EmptyView>.inset,
+                      corner: onCard ? Radius.card : Radius.row, action: open) {
+                HStack(spacing: onCard ? 10 : 12) {
+                    if onCard {
+                        // By its kind, not its path: one that has gone has
+                        // an icon too.
+                        Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: (keep.name as NSString).pathExtension) ?? .data))
+                            .resizable()
+                            .frame(width: 28, height: 28)
+                            .opacity(keep.stillThere ? 1 : 0.5)
+                    } else {
+                        Text((keep.name as NSString).pathExtension.prefix(4).uppercased())
+                            .font(.system(size: 8, weight: .semibold))
+                            .foregroundStyle(Palette.muted)
+                            .frame(width: 26, height: 32)
+                            .elevated(.lift, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                            .opacity(keep.stillThere ? 1 : 0.5)
+                    }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(keep.name)
                             .font(.system(size: 13))
@@ -934,9 +1028,9 @@ struct DownloadsPanel: View {
                             .frame(width: Self.added, alignment: .trailing)
                     }
                 }
-                .padding(.leading, 14)
-                .padding(.trailing, hovering ? 0 : 14)
-                .frame(minHeight: 46)
+                .padding(.leading, onCard ? 10 : 14)
+                .padding(.trailing, hovering ? 0 : (onCard ? 12 : 14))
+                .frame(minHeight: onCard ? 44 : 46)
             } trailing: {
                 if hovering {
                     HStack(spacing: 12) {
@@ -944,7 +1038,7 @@ struct DownloadsPanel: View {
                         Quick("Remove", tint: Palette.danger, act: forget)
                     }
                     .padding(.leading, 12)
-                    .padding(.trailing, 14)
+                    .padding(.trailing, onCard ? 12 : 14)
                 }
             }
             .font(.system(size: 12))
