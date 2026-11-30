@@ -157,13 +157,15 @@ struct GlassGround: View {
 
     /// The colour itself, at its full strength: Transparency says how much
     /// of it lies on the glass.
-    /// Toned as the wash tones it (Subtle, Rich or Vivid), so a space keeps
+    /// Toned as the wash tones it, at the dial's place, so a space keeps
     /// the hue it has without glass.
     @ViewBuilder private func tint(_ worn: (look: SpaceLook?, strength: SpaceStrength)) -> some View {
         let dark = scheme == .dark
         switch worn.look {
         case .colour(let colour)? where Spaces.wash(colour, dark: dark) != nil:
             Spaces.toned(colour, worn.strength, dark: dark)
+        case .own(let lab)?:
+            Spaces.toned(lab, worn.strength, dark: dark)
         case .gradient(let gradient)?:
             GeometryReader { geo in
                 let ends = gradient.points(frame: geo.frame(in: .global), room: room)

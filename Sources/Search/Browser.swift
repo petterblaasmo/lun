@@ -4204,8 +4204,10 @@ final class Browser: NSObject, ObservableObject {
                 if let same = mine.first(where: { $0.name.localizedCaseInsensitiveCompare(arc.name) == .orderedSame }) {
                     targets.append((same.id, arc, profile))
                 } else {
-                    let space = Space(id: UUID(), name: arc.name, colour: arc.colour, icon: arc.symbol, sharesSignIns: true,
-                                      profile: profile == Profile.personalID ? nil : profile, gradient: arc.gradient)
+                    var space = Space(id: UUID(), name: arc.name, colour: arc.colour, icon: arc.symbol, sharesSignIns: true,
+                                      profile: profile == Profile.personalID ? nil : profile, gradient: arc.gradient,
+                                      ownColour: arc.ownColour)
+                    space.wear(arc.strength)
                     all.append(space)
                     targets.append((space.id, arc, profile))
                     made += 1
@@ -4229,6 +4231,8 @@ final class Browser: NSObject, ObservableObject {
                 spaces[at].icon = arc.symbol
                 spaces[at].colour = arc.colour
                 spaces[at].gradient = arc.gradient
+                spaces[at].ownColour = arc.ownColour
+                spaces[at].wear(arc.strength)
                 Spaces.write(spaces, profile: profileID)
             }
         }
