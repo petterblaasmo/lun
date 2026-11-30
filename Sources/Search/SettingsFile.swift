@@ -54,10 +54,7 @@ enum SettingsFile {
         // General.
         choice("mail.webmail", \.webmail),
         bool("handoff", \.handoff),
-        bool(Preferences.confirmQuitKey, \.confirmsQuit),
-        bool(Preferences.freshKey, \.startsFresh),
         bool("downloads.ask", \.asksWhereToSave),
-        bool(Screenshots.key, \.screenshotsInDownloads),
         bool(Updater.installKey, \.installsUpdates),
         // Appearance.
         choice("look", \.look),

@@ -197,11 +197,7 @@ struct SettingsPanel: View {
 
     // MARK: - the rail
 
-    /// The folder sync is only for whoever has it on (SettingsIndex.applies):
-    /// not found by anyone else either.
-    private var hits: [SettingsItem] {
-        SettingsIndex.find(query).filter { $0.id != "sync" || SettingsIndex.applies($0, prefs) }
-    }
+    private var hits: [SettingsItem] { SettingsIndex.find(query) }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private var pages: some View {
@@ -671,7 +667,8 @@ struct SettingsPanel: View {
             if mailDefault { return "Email links from other apps open here" }
             return mailHandler.map { "Email links from other apps go to \($0) now" } ?? item.detail
         case "downloads.folder":
-            return prefs.downloads.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+            return prefs.asksWhereToSave ? "Lun asks where each file goes, starting in \(prefs.downloads.lastPathComponent)"
+                : prefs.downloads.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         case "sync": return icloud.on && !sync.on ? "Off while Sync with iCloud is on" : sync.on ? sync.summary : item.detail
         case "icloud":
             // Which profile goes up, with more than one (idea 1330): only
@@ -809,7 +806,16 @@ struct SettingsPanel: View {
                 if alert.runModal() == .alertFirstButtonReturn { icloud.erase() }
             }
         case "quit.confirm": Switch(on: $prefs.confirmsQuit)
-        case "downloads.folder": Pill("Change…") { chooseFolder() }
+        case "downloads.folder":
+            // A folder, or Ask each time: one choice where there were a
+            // folder and a switch.
+            PopUp("Save downloads to", shows: prefs.asksWhereToSave ? "Ask each time" : prefs.downloads.lastPathComponent,
+                  selection: Binding(get: { DownloadsSaving.of(prefs) }, set: { $0.apply(to: prefs, choosing: chooseFolder) })) {
+                Text(prefs.downloads.lastPathComponent).tag(DownloadsSaving.folder)
+                Text("Ask each time").tag(DownloadsSaving.ask)
+                Divider()
+                Text("Other Folder…").tag(DownloadsSaving.other)
+            }
         case "downloads.ask": Switch(on: $prefs.asksWhereToSave)
         case "downloads.button": Switch(on: $prefs.alwaysShowsDownloads)
         case "downloads.screenshots": ScreenshotsSwitch(prefs: prefs)
@@ -1178,6 +1184,24 @@ struct SettingsPanel: View {
     @ViewBuilder
     private func after(_ item: SettingsItem, searched: Bool) -> some View {
         switch item.id {
+        case "mail.webmail":
+            // Make Lun open email links, folded in: only with a webmail.
+            if prefs.webmail != .none {
+                Rule()
+                Line("Make Lun open email links", mailDefault ? "Email links from other apps open here" : "So links from other apps open your webmail too") {
+                    generalControl("mail.default")
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
+            }
+        case "icloud":
+            // Delete Lun's data from iCloud: an action under Sync.
+            if icloud.on {
+                Rule()
+                Line("Delete Lun's data from iCloud", "For every device. What is on each one stays, and sync turns off here") {
+                    generalControl("icloud.erase")
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
+            }
         case SettingsPanel.spaceColour:
             // The space menu's Colour…, in the card rather than behind a
             // button: the same picker on the same space, so a change made
@@ -1521,15 +1545,17 @@ struct SettingsPanel: View {
 
     // MARK: - doing
 
-    private func chooseFolder() {
+    /// Whether a folder was chosen.
+    private func chooseFolder() -> Bool {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.directoryURL = prefs.downloads
         panel.prompt = "Use this folder"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
         prefs.downloads = url
+        return true
     }
 }
 

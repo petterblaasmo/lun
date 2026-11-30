@@ -56,6 +56,17 @@ enum RetiredSettings {
         // only while a file came in, and with no row to turn it on the list
         // was behind ⇧⌘J, the History menu and a typed command alone.
         "downloads.button",
+        // General, cut to its choices (1 Dec 2026). Asked before quitting
+        // only while a download comes in (Links.shouldQuit); screenshots
+        // left where the Mac puts them; the last session back at launch.
+        "quit.confirm", "downloads.screenshots", "start.fresh",
+        // Sync Macs through a folder: Sync with iCloud does it. The code
+        // stays; the folder chosen is put aside, so it no longer runs.
+        "sync",
+        // Drawn inside the row above them now: Make Lun open email links
+        // under Email links open in, Delete Lun's data from iCloud under
+        // Sync with iCloud, Ask each time in Save downloads to.
+        "mail.default", "icloud.erase", "downloads.ask",
     ]
 
     /// The switches fixed at something other than their default, with what
@@ -106,6 +117,8 @@ enum RetiredSettings {
         "links.little",
         // Roomier tabs: the one height (see `rows`).
         "sidebar.roomy",
+        // General (see `rows`).
+        "quit.confirm", "downloads.screenshots", "start.fresh", "sync.folder",
     ]
 
     /// What's New's switches for the same things, by the title its card
@@ -126,6 +139,8 @@ enum RetiredSettings {
         "⌘T finds your open tabs", "Try HTTPS first", "⌥-click a link opens it in Split View",
         "Bounce at the top and bottom", "Slide the column in and out", "Commands in the address field",
         "Folders in pinned rows", "Always show the downloads button",
+        // Cut to the choices (1 Dec 2026).
+        "Show screenshots in Downloads",
     ]
 
     /// Where a put-aside choice is kept, should its switch ever come back.

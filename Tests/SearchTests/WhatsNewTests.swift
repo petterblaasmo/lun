@@ -56,7 +56,7 @@ final class WhatsNewTests: XCTestCase {
         "Refuse cookie banners": "privacy.cookieBanners",
         "Site tiles on a new tab": "home.tiles", "Loading line along the page's top": "fold.loadingLine",
         "Double click to rename": "tabs.clickRenames", "Return takes the top suggestion": "field.top",
-        "Show screenshots in Downloads": "downloads.screenshots", "Animate downloads": "motion.downloads",
+        "Animate downloads": "motion.downloads",
         "Copy captures only": "pages.capture.copyOnly", "Move and resize with Hide Elements": "hiding.shapes",
         "Controls over a page in Split View": "split.controls", "Icons only on the bookmarks bar": "bookmarks.iconsOnly",
         "Favorites": "pins.favorites", "Pinned squares in colour": "pins.colour",
