@@ -212,7 +212,11 @@ struct AddressLine: View {
             }
             .shortcutHelp("Type an address or a search", "file.openAddress")
             // The button is only there under the pointer.
-            .contextMenu { if tab.isWeb { Button("Site Settings") { siteCard() } } }
+            .contextMenu {
+                if tab.isWeb { Button("Site Settings") { siteCard() } }
+                // The page's link to another device or app, as from its tab (Sharing.swift).
+                if let link = tab.shareLink { ShareLink(item: link) { Text("Share…") } }
+            }
             // Where the column is to draw the card.
             .anchorPreference(key: AddressCard.Place.self, value: .bounds) { editing && inColumn ? $0 : nil }
             // Across the top nothing cuts it off: it opens where it is.

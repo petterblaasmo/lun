@@ -77,9 +77,19 @@ final class PinFolderColumnTests: XCTestCase {
         XCTAssertEqual(described(browser), ["folder 0 Work", "pin 0 one"])
         browser.setPinFolderFolded(work, false)
 
-        // Three deep and no deeper.
+        // As deep as asked: a fifth level, a pin in it, and Docs can't go inside its own.
         let third = try XCTUnwrap(browser.newPinFolder(named: "Third", in: docs, rename: false))
-        XCTAssertNil(browser.newPinFolder(named: "Fourth", in: third, rename: false), "nothing four deep")
+        let fourth = try XCTUnwrap(browser.newPinFolder(named: "Fourth", in: third, rename: false))
+        let fifth = try XCTUnwrap(browser.newPinFolder(named: "Fifth", in: fourth, rename: false))
+        browser.movePin(one, into: fifth)
+        XCTAssertEqual(described(browser).prefix(7), ["folder 0 Work", "folder 1 Docs", "folder 2 Third", "folder 3 Fourth",
+                                                     "folder 4 Fifth", "pin 5 one", "pin 2 four"])
+        browser.movePinFolder(docs, into: fifth)
+        XCTAssertEqual(browser.pinFolders.first { $0.id == docs }?.parent, work, "never into a folder inside it")
+        browser.movePinFolder(fifth, into: nil)
+        browser.movePin(one, into: nil)
+        browser.deletePinFolder(fifth)
+        browser.deletePinFolder(fourth)
 
         // Delete: what it held goes up.
         browser.deletePinFolder(docs)

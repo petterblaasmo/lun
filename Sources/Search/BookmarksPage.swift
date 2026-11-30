@@ -233,7 +233,6 @@ struct BookmarksPanel: View {
     private var tree: some View {
         var showing: [Branch] = []
         Self.branches(bookmarks.roots, expanded: expanded, into: &showing)
-        let folders = Bookmarks.folders(bookmarks.roots)
         let here = folder?.id
         return ScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
@@ -248,7 +247,7 @@ struct BookmarksPanel: View {
                             isOpen: branch.isOpen, on: here == node.id,
                             aimed: aimed == Aim(id: node.id, zone: .into, tree: true), dragging: dragging == node.id,
                             toggle: { withAnimation(Motion.quick) { toggle(node.id) } }, pick: { pick(node.id) })
-                        .contextMenu { menu(for: node, folders: folders) }
+                        .contextMenu { menu(for: node) }
                         .onDrag { carry(node) }
                         .modifier(landing(over: node.id, tree: true, edges: false))
                 }
@@ -329,7 +328,6 @@ struct BookmarksPanel: View {
         let here = folder
         let kids = here.map { $0.children ?? [] } ?? bookmarks.roots
         let inside = kids.filter(\.isFolder), sites = kids.filter { !$0.isFolder }
-        let folders = Bookmarks.folders(bookmarks.roots)
         let above = here.flatMap { bookmarks.path(to: $0.id) } ?? []
         let summary = Self.summary(folders: inside.count, sites: sites.count)
         if Store.testing {
@@ -360,13 +358,13 @@ struct BookmarksPanel: View {
             ScrollViewReader { scroller in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
-                        if !inside.isEmpty { tiles(inside, folders: folders) }
+                        if !inside.isEmpty { tiles(inside) }
                         if sites.isEmpty {
                             if inside.isEmpty { Card { Nothing("Nothing in this folder yet.") } }
                         } else if layout == .list {
-                            table(sites, folders: folders)
+                            table(sites)
                         } else {
-                            grid(sites, folders: folders)
+                            grid(sites)
                         }
                     }
                     .padding(.bottom, 2)
@@ -396,18 +394,18 @@ struct BookmarksPanel: View {
             .accessibilityHidden(true)
     }
 
-    private func tiles(_ inside: [Bookmark], folders: [(node: Bookmark, depth: Int)]) -> some View {
+    private func tiles(_ inside: [Bookmark]) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 10)], alignment: .leading, spacing: 10) {
             ForEach(inside) { node in
                 FolderTile(node: node, dragging: dragging == node.id, aim: aim(on: node.id)) { pick(node.id) }
-                    .contextMenu { menu(for: node, folders: folders) }
+                    .contextMenu { menu(for: node) }
                     .onDrag { carry(node) }
                     .modifier(landing(over: node.id, tree: false, across: true, folder: true))
             }
         }
     }
 
-    private func table(_ sites: [Bookmark], folders: [(node: Bookmark, depth: Int)]) -> some View {
+    private func table(_ sites: [Bookmark]) -> some View {
         // The address has a column of its own where there is room for one.
         let room = width - (wide ? 232 : 0)
         let address: CGFloat? = room >= 520 ? min(280, room * 0.36) : nil
@@ -429,7 +427,7 @@ struct BookmarksPanel: View {
                     BookmarkLine(node: node, address: address, dragging: dragging == node.id, aim: aim(on: node.id),
                                  shown: shown == node.id, open: { open(node) })
                         .id(node.id)
-                        .modifier(carried(node, folders: folders, across: false))
+                        .modifier(carried(node, across: false))
                 }
             }
         }
@@ -438,22 +436,22 @@ struct BookmarksPanel: View {
         .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
     }
 
-    private func grid(_ sites: [Bookmark], folders: [(node: Bookmark, depth: Int)]) -> some View {
+    private func grid(_ sites: [Bookmark]) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 10)], alignment: .leading, spacing: 10) {
             ForEach(sites) { node in
                 BookmarkTile(node: node, dragging: dragging == node.id, aim: aim(on: node.id), shown: shown == node.id,
                              open: { open(node) })
                     .id(node.id)
-                    .modifier(carried(node, folders: folders, across: true))
+                    .modifier(carried(node, across: true))
             }
         }
     }
 
     /// What every bookmark has, as a row or as a tile: the middle button
     /// for a new tab, its menu, and that it is carried and takes a drop.
-    private func carried(_ node: Bookmark, folders: [(node: Bookmark, depth: Int)], across: Bool) -> Carried {
+    private func carried(_ node: Bookmark, across: Bool) -> Carried {
         Carried(newTab: node.address.map { url in { browser.pickBookmark(url, inNewTab: true) } },
-                menu: AnyView(menu(for: node, folders: folders)),
+                menu: AnyView(menu(for: node)),
                 carry: { carry(node) },
                 landing: landing(over: node.id, tree: false, across: across, folder: false))
     }
@@ -473,36 +471,11 @@ struct BookmarksPanel: View {
         }
     }
 
-    /// The same things the button's list offers on a right-click. Remove
-    /// asks first for a folder with anything in it (Bookmarks.askRemove),
-    /// and is here only, never a button on the row.
-    @ViewBuilder
-    private func menu(for node: Bookmark, folders: [(node: Bookmark, depth: Int)]) -> some View {
-        if !node.isFolder {
-            Button("Open") { open(node) }
-            Divider()
-        }
-        Button("Rename…") { bookmarks.askRename(node) }
-        if node.isFolder {
-            Button("New Folder Inside…") {
-                bookmarks.askNewFolder(in: node.id) { _ in expanded.insert(node.id) }
-            }
-        }
-        Menu("Move to") {
-            Button("Top Level") { bookmarks.move(node.id, into: nil) }
-            // A folder is kept out of itself and what is inside it.
-            let targets = node.isFolder ? folders.filter { !Bookmarks.holds($0.node.id, node) } : folders
-            if !targets.isEmpty {
-                Divider()
-                ForEach(targets, id: \.node.id) { target in
-                    Button(String(repeating: "   ", count: target.depth) + target.node.title) {
-                        bookmarks.move(node.id, into: target.node.id)
-                    }
-                }
-            }
-        }
-        Divider()
-        Button("Remove", role: .destructive) { bookmarks.askRemove(node) }
+    /// What a right-click offers on the bookmarks bar (BookmarkActions,
+    /// #1802), here too: one menu wherever a bookmark shows. A folder made
+    /// inside another opens it in the tree, to show where it went.
+    private func menu(for node: Bookmark) -> some View {
+        BookmarkActions(browser: browser, bookmarks: bookmarks, node: node) { _ in expanded.insert(node.id) }
     }
 
     /// An extension can write an address that does not parse.

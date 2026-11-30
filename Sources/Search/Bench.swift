@@ -100,6 +100,9 @@ final class Bench {
     /// since a row built anew can appear before the one it replaces has
     /// gone: the last to appear answers, until the last one goes.
     static var hoverRows: [Tab.ID: (Bool) -> Void] = [:]
+    /// Page views the bench keeps hold of after their tab let them go, for
+    /// "holdpage" (Tests/closed_process.py).
+    static var heldPages: [PageView] = []
     private static var hoverRowsShown: [Tab.ID: Int] = [:]
     static func rowAppeared(_ id: Tab.ID, hover: @escaping (Bool) -> Void) {
         guard counting else { return }
@@ -1190,6 +1193,23 @@ final class Bench {
                 ])
             }
 
+        case "holdpage":
+            // Holds a tab's page view, as a call still waiting on the page
+            // does, so a test can close or sleep the tab and see whether the
+            // page and its process go anyway (#1806). "release": true lets
+            // go of every one held. Only on a SEARCH_PROBE run.
+            guard Store.testing else { answer(["error": "holdpage only works on a --test run"]); return }
+            if request["release"] as? Bool == true {
+                Bench.heldPages = []
+                answer(["held": 0])
+                return
+            }
+            if request["id"] != nil {
+                guard let tab = find(request, in: browser), let web = tab.built else { answer(["error": "no page to hold"]); return }
+                Bench.heldPages.append(web)
+            }
+            answer(["held": Bench.heldPages.count, "closed": Bench.heldPages.map { Web.closed($0) }])
+
         case "windows":
             // The windows, oldest first, and what the tests do to them. Only
             // on a SEARCH_PROBE run: it opens and closes windows.
@@ -1208,9 +1228,9 @@ final class Bench {
                 Browsers.becameKey(Browsers.all[n])
             case "link":
                 // A link from another app, the way macOS hands it over, and
-                // "sender" the app's name, as its event says.
+                // "sender" the app's name, "app" its bundle id, as its event says.
                 guard let text = request["url"] as? String, let url = URL(string: text) else { answer(["error": "link needs a url"]); return }
-                Links.arrived(url, sender: request["sender"] as? String)
+                Links.arrived(url, sender: request["sender"] as? String, app: request["app"] as? String)
             case "link-in":
                 // One opened in the space chosen for it, as the chooser opens it.
                 guard let text = request["url"] as? String, let url = URL(string: text),
@@ -3683,7 +3703,7 @@ final class Bench {
             if let folder { folder.delegate?.menuNeedsUpdate?(folder) }
             // "open": the first bookmark in that folder picked, as a click would.
             if request["open"] as? Bool == true, let folder,
-               let index = folder.items.firstIndex(where: { $0.representedObject is URL }) {
+               let index = folder.items.firstIndex(where: { $0.representedObject is Bookmark }) {
                 folder.performActionForItem(at: index)
             }
             answer(["delegate": wrapped, "before": before, "after": menu.items.count, "ours": BookmarkMenu.shared.count, "fillMs": filled,
@@ -6122,7 +6142,7 @@ final class Bench {
                 guard let folder = named("name") else { answer(["error": "no folder “\(request["name"] as? String ?? "")”"]); return }
                 let parent = request["parent"] as? String == "none" ? nil : named("parent")?.id
                 guard request["parent"] as? String == "none" || parent != nil else { answer(["error": "no parent folder"]); return }
-                guard PinTree.canMove(folder.id, into: parent, in: folders) else { answer(["error": "too deep, or inside itself"]); return }
+                guard PinTree.canMove(folder.id, into: parent, in: folders) else { answer(["error": "inside itself, or into a live folder"]); return }
                 browser.movePinFolder(folder.id, into: parent)
             case "delete":
                 guard let folder = named("name") else { answer(["error": "no folder “\(request["name"] as? String ?? "")”"]); return }
@@ -6353,12 +6373,25 @@ final class Bench {
                 let colours = request["colours"] as? [String] ?? []
                 browser.restoreLook(browser.spaceID, colour: request["colour"] as? Int ?? 0,
                                     gradient: colours.isEmpty ? nil : SpaceGradient(colours: colours),
-                                    strength: (request["strength"] as? String).flatMap(SpaceStrength.init(rawValue:)))
+                                    own: request["own"] as? String,
+                                    strength: (request["level"] as? Double).map { SpaceStrength($0) }
+                                        ?? (request["strength"] as? String).flatMap(StrengthStep.init(rawValue:)).map { SpaceStrength($0) } ?? .subtle)
             case "strength":
-                // The picker's Strength: subtle, rich or vivid.
-                let name = request["strength"] as? String ?? ""
-                guard let strength = SpaceStrength(rawValue: name) else { answer(["error": "no strength “\(name)”"]); return }
-                browser.setSpaceStrength(browser.spaceID, to: strength)
+                // The picker's Strength: a place on the dial (level, 0 to 1),
+                // or one of its steps by name: subtle, rich or vivid.
+                if let level = request["level"] as? Double {
+                    guard (0...1).contains(level) else { answer(["error": "no strength \(level)"]); return }
+                    browser.setSpaceStrength(browser.spaceID, to: SpaceStrength(level))
+                } else {
+                    let name = request["strength"] as? String ?? ""
+                    guard let step = StrengthStep(rawValue: name) else { answer(["error": "no strength “\(name)”"]); return }
+                    browser.setSpaceStrength(browser.spaceID, to: SpaceStrength(step))
+                }
+            case "own":
+                // A colour of the space's own, as the picker's well sets it.
+                let hex = request["hex"] as? String ?? ""
+                guard OKLab(hex: hex) != nil else { answer(["error": "no colour “\(hex)”"]); return }
+                browser.setSpaceOwnColour(browser.spaceID, to: hex)
             case "gradient":
                 // The space on screen's gradient, as the editor sets it:
                 // colours ("#RRGGBB"), angle and grain; no colours removes it.
@@ -6390,7 +6423,13 @@ final class Bench {
                 "tabs": browser.tabs.count,
                 "making": browser.makingSpace,
                 // The colour the chrome is washed with, by name; "" for none.
-                "wash": browser.washColour.map { Spaces.colourNames[$0] } ?? (browser.wash == nil ? "" : "Gradient"),
+                "wash": browser.washColour.map { Spaces.colourNames[$0] } ?? {
+                    switch browser.wash {
+                    case nil: return ""
+                    case .own?: return "Own"
+                    default: return "Gradient"
+                    }
+                }(),
                 // The gradient the chrome is washed with, as drawn: its
                 // colours held to the wash's band, its angle and grain.
                 "gradient": { () -> Any in
@@ -6401,7 +6440,8 @@ final class Bench {
                 // How strongly the chrome is washed, and with what, as drawn
                 // in a light and a dark window: the opacity and the colours
                 // toned for it (a gradient's ends, or the one colour).
-                "strength": browser.washStrength.rawValue,
+                "strength": browser.washStrength.step.rawValue,
+                "dial": browser.washStrength.level,
                 "toned": { () -> Any in
                     let strength = browser.washStrength, look = browser.wash
                     func toned(_ dark: Bool) -> [String] {
@@ -6410,6 +6450,7 @@ final class Bench {
                         case .colour(let colour)?:
                             guard let c = NSColor(Spaces.colours[colour]).usingColorSpace(.sRGB) else { return [] }
                             return [strength.tone(OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent), dark: dark).hex]
+                        case .own(let lab)?: return [strength.tone(lab, dark: dark).hex]
                         case nil: return []
                         }
                     }
@@ -6420,7 +6461,9 @@ final class Bench {
                 // Each space's own colour and gradient, as kept.
                 "looks": browser.spaces.map { space -> [String: Any] in
                     ["name": space.name, "colour": space.colour, "gradient": space.gradient?.colours ?? [],
-                     "strength": space.washStrength.rawValue]
+                     "strength": space.washStrength.step.rawValue, "dial": space.washStrength.level,
+                     "own": space.ownColour ?? "", "grainAmount": space.washGrain,
+                     "appearance": space.windowAppearance.rawValue]
                 },
                 // The Colour… picker as it would open on the space on screen
                 // (SpaceLookPicker): what is ringed and the preview's name.
@@ -6429,11 +6472,12 @@ final class Bench {
                     switch browser.space.lookChoice {
                     case .none: (kind, ringed) = ("none", "None")
                     case .colour(let colour): (kind, ringed) = ("colour", Spaces.colourNames[colour])
+                    case .own: (kind, ringed) = ("own", browser.space.ownColour ?? "")
                     case .preset(let at): (kind, ringed) = ("gradient", SpaceGradient.presets[at].name)
                     case .custom: (kind, ringed) = ("custom", "")
                     }
                     return ["kind": kind, "ringed": ringed, "preview": browser.space.lookName,
-                            "strength": browser.space.washStrength.name, "strengths": SpaceStrength.allCases.map(\.name),
+                            "strength": browser.space.washStrength.name, "strengths": StrengthStep.allCases.map(\.name),
                             "colours": ["None"] + Spaces.colourNames.dropFirst(), "presets": SpaceGradient.presets.map(\.name)]
                 }(),
                 "swipe": Double(browser.spaceSwipe),

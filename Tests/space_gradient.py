@@ -53,8 +53,8 @@ def main():
         t.ok("one space, no wash", st["wash"] == "" and st["gradient"] == "", st)
         t.ok("one Colour… item in the space's menu, no submenu", "Colour…" in menu(st) and "Colour" not in menu(st) and "Gradient…" not in menu(st), menu(st))
         t.ok("picker: None ringed, the preview says no colour", ringed(st) == ("none", "None", "No colour"), st["picker"])
-        t.ok("picker: None and five colours, six ready-made gradients",
-             st["picker"]["colours"] == ["None", "Blue", "Green", "Orange", "Red", "Violet"] and len(st["picker"]["presets"]) == 6, st["picker"])
+        t.ok("picker: None and five colours, twelve ready-made gradients",
+             st["picker"]["colours"] == ["None", "Blue", "Green", "Orange", "Red", "Violet"] and len(st["picker"]["presets"]) == 12, st["picker"])
         space(action="new", name="Two"); time.sleep(0.8)
         space(action="colour", colour=1)
         st = space(action="gradient", colours=DUSK, angle=90.0, grain=True)

@@ -368,6 +368,21 @@ enum Metrics {
     /// stands as far from the column as from the window (cardGap).
     static let sideInset: CGFloat = 8
     static let sideMin: CGFloat = 176
+    /// How far a line inside folders is set in, `depth` levels down: a
+    /// whole step for each of the first few, as a group's tabs are under
+    /// its name, then a small one, and no further past nestDeepest. Folders
+    /// nest as deep as anyone likes (PinTree); set in a whole step each, a
+    /// row eight down in the narrowest column had no room left for its
+    /// title, so the levels past the first few read by their order and
+    /// their fold marks more than by their distance from the edge.
+    static let nestStep: CGFloat = 14
+    static let nestStepDeep: CGFloat = 4
+    static let nestWhole = 3
+    static let nestDeepest = 6
+    static func nestInset(_ depth: Int) -> CGFloat {
+        let depth = max(0, min(depth, nestDeepest))
+        return CGFloat(min(depth, nestWhole)) * nestStep + CGFloat(max(0, depth - nestWhole)) * nestStepDeep
+    }
     /// How far past its edge the pointer may go and still be on a column
     /// out over the page (Fold.onColumn): a hand aiming at a row's close
     /// button, at the column's very edge, overshoots it by a few points.
@@ -376,6 +391,14 @@ enum Metrics {
     /// of icons (Preferences.narrowStrip).
     static let narrowLine: CGFloat = 200
     static let sideMax: CGFloat = 440
+    /// Favorites' tiles at the top of the column (Preferences.favorites):
+    /// as tall as this where the column has the width, a tile never
+    /// narrower than favoriteLeast, so the column's narrowest takes three
+    /// to a row and the usual width four, with a site's icon this big in
+    /// each: Arc's, about half as tall again as a classic square.
+    static let favoriteTile: CGFloat = 52
+    static let favoriteLeast: CGFloat = 48
+    static let favoriteIcon: CGFloat = 22
 }
 
 /// The house's corners, all continuous: a control inside a control (a
@@ -466,13 +489,17 @@ private struct CarriedShadow: ViewModifier {
 struct LiveGround: View {
     @Environment(\.greys) private var greys
     var radius: CGFloat = 10
+    /// A solid card in place of the raised grey: a pinned square in colour
+    /// (PinColour), which the space's colour doesn't show through.
+    var solid = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let fill = solid ? Palette.raised : greys.raised
         if greys.lifts {
-            Color.clear.elevated(.lift, in: shape, fill: greys.raised)
+            Color.clear.elevated(.lift, in: shape, fill: fill)
         } else {
-            shape.fill(greys.raised)
+            shape.fill(fill)
         }
     }
 }
@@ -670,9 +697,9 @@ enum Motion {
         reduced ? nil : .easeInOut(duration: 0.9)
     }
 
-    /// What a swipe between spaces lets go of, carried the rest of the way:
-    /// the rows, and the space's sign with them. A length of its own, and
-    /// no spring, since something is waiting for it to finish.
+    /// The space's sign at the column's foot, turning over as a space comes.
+    /// Not the rows: those go a frame at a time (SwipeGlide), since an
+    /// animation took a page of the map from where it was parked (#340).
     static var carry: Animation? {
         reduced ? nil : .easeOut(duration: 0.22)
     }

@@ -304,6 +304,12 @@ final class Preferences: ObservableObject {
     @Published var showsPlayer: Bool {
         didSet { store.set(showsPlayer, forKey: "sidebar.player") }
     }
+    /// The "+ New Tab" row under the tabs in the column (SideBar.newTab).
+    /// ⌘T, a double-click under the tabs and the column's menu open one
+    /// without it. On unless turned off (#359).
+    @Published var showsNewTabRow: Bool {
+        didSet { store.set(showsNewTabRow, forKey: "sidebar.newTabRow") }
+    }
     /// One tab's line in the column, and the size its title is set in.
     var sideRow: CGFloat { iconColumn ? Metrics.iconTile : roomyTabs ? 40 : 32 }
     var sideTitle: CGFloat { roomyTabs ? 14 : 13 }
@@ -498,10 +504,22 @@ final class Preferences: ObservableObject {
     @Published var keepWindowAfterLast: Bool {
         didSet { store.set(keepWindowAfterLast, forKey: "tabs.keepWindow") }
     }
+    /// ⌘W on the window's only tab, a page with no pins or groups beside it,
+    /// closes the window rather than leaving an empty tab, as Safari and
+    /// Chrome do (see Browser.close, #354). Off unless asked for.
+    @Published var closesWindowWithLast: Bool {
+        didSet { store.set(closesWindowWithLast, forKey: "tabs.closeWindow") }
+    }
     /// Closing the tab on screen goes back to the one viewed before it
     /// rather than the neighbour (see Browser.close). Off unless asked for.
     @Published var closeGoesBack: Bool {
         didSet { store.set(closeGoesBack, forKey: "tabs.closeGoesBack") }
+    }
+    /// ⌘W with the address field raised over a page by ⌘L or ⌘K closes the
+    /// tab, as in Safari and Chrome, rather than putting the field away
+    /// first (see Browser.closeFront, #355). Off unless asked for.
+    @Published var closesTabUnderField: Bool {
+        didSet { store.set(closesTabUnderField, forKey: "field.closesTab") }
     }
     /// A blank tab shows the sites of the bookmark folder called Home
     /// (HomeGrid.swift). On unless turned off.
@@ -595,11 +613,18 @@ final class Preferences: ObservableObject {
     @Published var developerLocal: Bool {
         didSet { store.set(developerLocal, forKey: DevMode.localKey) }
     }
-    /// A card with a picture of a pin's page, and what it says is waiting,
-    /// when the pointer rests on the pin (PinPreview.swift). On unless
-    /// turned off.
+    /// A card with a picture of a tab's page, and what it says is waiting,
+    /// when the pointer rests on its pin or row (PinPreview.swift). On
+    /// unless turned off.
     @Published var pinPreviews: Bool {
         didSet { store.set(pinPreviews, forKey: "pins.preview") }
+    }
+    /// The pinned squares at the top of the column as in Arc (issue 380):
+    /// a sleeping one keeps its icon at full strength, and the live one is
+    /// a solid card edged in its icon's colours (PinColour.swift). Off
+    /// unless turned on.
+    @Published var pinColours: Bool {
+        didSet { store.set(pinColours, forKey: "pins.colour") }
     }
     /// The Mac's screenshots listed in Downloads as they are taken
     /// (Screenshots.swift). Off unless turned on: it reads a folder of yours.
@@ -1026,6 +1051,11 @@ final class Preferences: ObservableObject {
     @Published var spaceRoutes: [SpaceRoute] {
         didSet { store.set(spaceRoutes.map(\.plist), forKey: SpaceRoutes.rulesKey) }
     }
+    /// The sites a moved tab's offer of a rule was answered Not Now for:
+    /// never offered again (see SpaceRoutes.offer).
+    @Published var declinedRuleSites: Set<String> {
+        didSet { store.set(Array(declinedRuleSites).sorted(), forKey: SpaceRoutes.declinedKey) }
+    }
     /// The space a link from another app opens in when no rule names its
     /// site. Nil, as before, for the current space.
     @Published var spaceForOtherLinks: UUID? {
@@ -1277,6 +1307,23 @@ final class Preferences: ObservableObject {
     /// Whether the shared pins are in the rows: asked for, and with Spaces
     /// on. Off, they wait in pins.json for the switch to come back.
     var showsSharedPins: Bool { sharesPins && usesSpaces }
+    /// Arc's Favorites: the squares at the top of the column are the ones
+    /// every space of the profile shows (see Pins.shared), drawn as large
+    /// tiles. A square pinned in any space joins them; turned on, the
+    /// squares every space already has become them (see Pins.gather).
+    /// Off unless asked for, as the pinned rows are, so nobody's column
+    /// changes under them; Set Up Like Arc turns it on.
+    @Published var favorites: Bool {
+        didSet { store.set(favorites, forKey: "pins.favorites") }
+    }
+    /// Whether the squares are favourites: asked for, and with the shared
+    /// pins showing, which takes Spaces. Without Spaces there is one space,
+    /// and its squares are its own as they always were.
+    var sharesSquares: Bool { favorites && showsSharedPins }
+    /// Whether the squares are drawn as Favorites' large tiles: asked for,
+    /// in the column with its titles. The column of icons keeps its tiles
+    /// one width, and across the top a pin is a tab the strip's height.
+    var showsFavoriteTiles: Bool { favorites && sidebar && !iconColumn }
     /// The AI add-on: summaries of the page and questions about it (see
     /// AIAssist). Off unless asked for; nothing is sent until you ask.
     @Published var ai: Bool {
@@ -1462,6 +1509,7 @@ final class Preferences: ObservableObject {
         narrowed = store.bool(forKey: "sidebar.narrowed")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         showsPlayer = store.object(forKey: "sidebar.player") as? Bool ?? true
+        showsNewTabRow = store.object(forKey: "sidebar.newTabRow") as? Bool ?? true
         let width = store.object(forKey: "sidebar.width") as? Double ?? Double(Metrics.side)
         sideWidth = min(Metrics.sideMax, max(Metrics.sideMin, CGFloat(width)))
         cards = store.object(forKey: "layout.cards") as? Bool ?? true
@@ -1507,7 +1555,9 @@ final class Preferences: ObservableObject {
         lazyTabs = store.bool(forKey: "tabs.lazy")
         newTabAfterLast = store.bool(forKey: "tabs.newAfterLast")
         keepWindowAfterLast = store.bool(forKey: "tabs.keepWindow")
+        closesWindowWithLast = store.bool(forKey: "tabs.closeWindow")
         closeGoesBack = store.bool(forKey: "tabs.closeGoesBack")
+        closesTabUnderField = store.bool(forKey: "field.closesTab")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         undoReopensTab = store.object(forKey: "tabs.undoReopens") as? Bool ?? true
         // On for everyone who never touched it (Drice, 25 Nov 2026).
@@ -1533,6 +1583,7 @@ final class Preferences: ObservableObject {
         // other probe's pages on 127.0.0.1 wear the bar.
         developerLocal = store.object(forKey: DevMode.localKey) as? Bool ?? !Store.testing
         pinPreviews = store.object(forKey: "pins.preview") as? Bool ?? true
+        pinColours = store.bool(forKey: "pins.colour")
         screenshotsInDownloads = store.bool(forKey: Screenshots.key)
         // The Mac's own Increase Contrast decides, where a switch of Lun's
         // did (RetiredSettings); followContrast keeps it in step.
@@ -1612,6 +1663,7 @@ final class Preferences: ObservableObject {
         spacesOnCommand = store.bool(forKey: Preferences.spacesOnCommandKey)
         profilesInOneWindow = store.bool(forKey: "profiles.oneWindow")
         listsPins = store.bool(forKey: "pins.list")
+        favorites = store.bool(forKey: "pins.favorites")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         pinFolders = store.object(forKey: "pins.folders") as? Bool ?? true
         pinCommandOpensTab = store.bool(forKey: "pins.commandNewTab")
@@ -1685,6 +1737,7 @@ final class Preferences: ObservableObject {
         spaceButtons = store.object(forKey: Preferences.spaceButtonsKey) as? Bool ?? true
         spaceRoutes = (store.array(forKey: SpaceRoutes.rulesKey) ?? []).compactMap(SpaceRoute.init(plist:))
         spaceForOtherLinks = store.string(forKey: SpaceRoutes.otherKey).flatMap(UUID.init)
+        declinedRuleSites = Set(store.stringArray(forKey: SpaceRoutes.declinedKey) ?? [])
         asksSpaceForLinks = store.bool(forKey: "links.ask")
         linkChoices = (store.array(forKey: "links.ask.last") ?? []).compactMap(LinkChooser.Choice.init(plist:))
         bookmarksBar = store.bool(forKey: "bookmarks.bar")
@@ -1830,6 +1883,7 @@ final class Preferences: ObservableObject {
         take(\.roomyTabs, store.bool(forKey: "sidebar.roomy"))
         take(\.doorsUp, store.bool(forKey: "sidebar.doorsUp"))
         take(\.foldButton, store.object(forKey: "sidebar.foldButton") as? Bool ?? true)
+        take(\.showsNewTabRow, store.object(forKey: "sidebar.newTabRow") as? Bool ?? true)
         take(\.sideIcons, store.bool(forKey: "sidebar.icons"))
         take(\.foldsToIcons, store.bool(forKey: "sidebar.foldIcons"))
         take(\.narrowsToIcons, store.bool(forKey: "sidebar.narrowIcons"))

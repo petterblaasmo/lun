@@ -138,25 +138,53 @@ final class PinFoldersTests: XCTestCase {
         XCTAssertEqual(PinTree.lines(pins: [], folders: [x, y, lost]).count, 3)
     }
 
-    func testAFolderTooDeepGoesUpToTheDeepestThatMayHoldIt() {
-        let one = folder("1"), two = folder("2", in: one.id), three = folder("3", in: two.id)
-        let four = folder("4", in: three.id)
-        let clean = PinTree.sanitized([one, two, three, four])
-        XCTAssertEqual(clean.first { $0.id == four.id }?.parent, two.id)
-        XCTAssertTrue(clean.allSatisfy { PinTree.depth(of: $0.id, in: clean) <= PinTree.maxDepth })
+    /// Folders `count` deep, each inside the one before: 1 › 2 › 3 › …
+    private func chain(_ count: Int) -> [PinFolder] {
+        var out: [PinFolder] = []
+        for level in 1...count { out.append(folder("\(level)", in: out.last?.id)) }
+        return out
     }
 
-    func testNestingStaysWithinTheLimitAndNeverInsideItself() {
-        let one = folder("1"), two = folder("2", in: one.id), three = folder("3", in: two.id)
+    func testFoldersNestDeeperThanThreeAndStayWhereTheyAre() {
+        let deep = chain(9)
+        let clean = PinTree.sanitized(deep)
+        XCTAssertEqual(clean, deep)
+        XCTAssertEqual(PinTree.depth(of: deep[8].id, in: clean), 9)
+        XCTAssertEqual(PinTree.lines(pins: [], folders: deep).map { line -> Int in
+            if case .folder(_, let depth) = line { return depth }; return -1
+        }, Array(0..<9))
+    }
+
+    func testNestingGoesOnAndNeverInsideItself() {
+        let deep = chain(5)
         let other = folder("Other"), inner = folder("Inner", in: other.id)
-        let all = [one, two, three, other, inner]
-        XCTAssertTrue(PinTree.canMake(in: two.id, in: all))
-        XCTAssertFalse(PinTree.canMake(in: three.id, in: all))
-        XCTAssertFalse(PinTree.canMove(one.id, into: three.id, in: all))
-        XCTAssertFalse(PinTree.canMove(one.id, into: one.id, in: all))
-        XCTAssertTrue(PinTree.canMove(other.id, into: one.id, in: all))
-        XCTAssertFalse(PinTree.canMove(other.id, into: two.id, in: all))
-        XCTAssertTrue(PinTree.canMove(three.id, into: nil, in: all))
+        let all = deep + [other, inner]
+        XCTAssertTrue(PinTree.canMake(in: deep[4].id, in: all))
+        XCTAssertTrue(PinTree.canMove(other.id, into: deep[4].id, in: all))
+        XCTAssertFalse(PinTree.canMove(deep[0].id, into: deep[4].id, in: all), "into a folder inside it")
+        XCTAssertFalse(PinTree.canMove(deep[1].id, into: deep[3].id, in: all), "into a folder inside it")
+        XCTAssertFalse(PinTree.canMove(deep[0].id, into: deep[0].id, in: all), "into itself")
+        XCTAssertTrue(PinTree.canMove(deep[4].id, into: nil, in: all))
+        XCTAssertTrue(PinTree.canMove(deep[4].id, into: inner.id, in: all))
+    }
+
+    func testAMenuSetsADeepFolderInNoFurtherThanTheColumnDoes() {
+        let titles = PinFolderMenu.entries(chain(9)).map(\.title)
+        XCTAssertEqual(titles[3], String(repeating: " ", count: 12) + "4")
+        XCTAssertEqual(titles[8], String(repeating: " ", count: 4 * Metrics.nestDeepest) + "9")
+    }
+
+    func testTheInsetGrowsByLessPastTheFirstLevelsAndStops() {
+        let insets = (0...12).map(Metrics.nestInset)
+        XCTAssertEqual(insets[0], 0)
+        XCTAssertEqual(insets[3], 3 * Metrics.nestStep)
+        XCTAssertEqual(insets[4] - insets[3], Metrics.nestStepDeep)
+        XCTAssertEqual(insets[12], insets[Metrics.nestDeepest])
+        XCTAssertEqual(insets, insets.sorted(), "never less in for a deeper line")
+        // The narrowest column still leaves a title its room at any depth:
+        // the column's insets, the row's own air, the fold mark, the icon.
+        let left = Metrics.sideMin - 2 * Metrics.sideInset - 2 * 10 - insets[12] - 10 - 6 - 17 - 8
+        XCTAssertGreaterThanOrEqual(left, Metrics.tabTitleRoom)
     }
 
     func testRemovingAFolderHandsWhatItHeldToItsParent() {
@@ -266,7 +294,7 @@ final class PinFoldersTests: XCTestCase {
                        PinTree.FolderPlace(parent: docs.id))
     }
 
-    func testAFolderNeverGoesIntoItselfOrTooDeep() {
+    func testAFolderNeverGoesIntoItself() {
         let work = folder("Work"), docs = folder("Docs", in: work.id), home = folder("Home")
         let b = def("B", folder: docs.id), a = def("A")
         let lines = carried(work, docs, home, b, a)
@@ -278,9 +306,12 @@ final class PinFoldersTests: XCTestCase {
         let still = PinTree.folderPlace(y: 10, lines: lines, folders: [work, docs, home], pinFolder: owners, carrying: work.id)
         let kept = still.map { PinTree.moving(work.id, to: $0, in: [work, docs, home]) } ?? [work, docs, home]
         XCTAssertEqual(PinTree.lines(pins: [], folders: kept), PinTree.lines(pins: [], folders: [work, docs, home]))
-        // Home holding two levels can't go into Docs (2 deep): 2 + 2 > 3.
+        // Home holding a level of its own goes into Docs (2 deep), 4 deep at its foot.
         let inner = folder("Inner", in: home.id)
-        XCTAssertNil(PinTree.folderPlace(y: 50, lines: lines, folders: [work, docs, home, inner], pinFolder: owners, carrying: home.id))
+        XCTAssertEqual(PinTree.folderPlace(y: 50, lines: lines, folders: [work, docs, home, inner], pinFolder: owners, carrying: home.id),
+                       PinTree.FolderPlace(parent: docs.id))
+        // Docs carried over B, in itself: nothing.
+        XCTAssertNil(PinTree.folderPlace(y: 70, lines: lines, folders: [work, docs, home], pinFolder: owners, carrying: docs.id))
         // Between lines: nothing.
         XCTAssertNil(PinTree.folderPlace(y: 31, lines: lines, folders: [work, docs, home], pinFolder: owners, carrying: home.id))
     }
@@ -318,8 +349,8 @@ final class PinFoldersTests: XCTestCase {
     // MARK: - Arc
 
     /// A StorableSidebar.json with one space whose pinned list is a page and
-    /// a folder four deep, each level holding a page.
-    private func arcFile() throws -> Data {
+    /// a folder `deep` levels down, each level holding a page.
+    private func arcFile(deep: Int = 4) throws -> Data {
         var items: [[String: Any]] = []
         func tab(_ id: String, _ url: String) -> [String: Any] {
             ["id": id, "title": id, "data": ["tab": ["savedURL": url, "savedTitle": id]]]
@@ -329,14 +360,10 @@ final class PinFoldersTests: XCTestCase {
         }
         items.append(["id": "pinned", "childrenIds": ["top", "L1"], "data": [:] as [String: Any]])
         items.append(tab("top", "https://top.example/"))
-        items.append(list("L1", ["p1", "L2"]))
-        items.append(tab("p1", "https://one.example/"))
-        items.append(list("L2", ["p2", "L3"]))
-        items.append(tab("p2", "https://two.example/"))
-        items.append(list("L3", ["p3", "L4"]))
-        items.append(tab("p3", "https://three.example/"))
-        items.append(list("L4", ["p4"]))
-        items.append(tab("p4", "https://four.example/"))
+        for level in 1...deep {
+            items.append(list("L\(level)", ["p\(level)"] + (level < deep ? ["L\(level + 1)"] : [])))
+            items.append(tab("p\(level)", "https://p\(level).example/"))
+        }
         let space: [String: Any] = ["id": "s", "title": "Work", "containerIDs": ["pinned", "pinned"]]
         let main: [String: Any] = ["spaces": ["s", space], "items": items, "topAppsContainerIDs": [] as [Any]]
         return try JSONSerialization.data(withJSONObject: ["sidebar": ["containers": [["global": [:] as [String: Any]], main]]])
@@ -353,22 +380,24 @@ final class PinFoldersTests: XCTestCase {
         XCTAssertEqual(sidebar.pinnedCount, 5)
     }
 
-    func testArcsFoldersComeInNestedToTheLimit() throws {
-        let sidebar = try XCTUnwrap(Arc.parse(arcFile(), profile: nil))
+    func testArcsFoldersComeInWithTheWholeTree() throws {
+        let sidebar = try XCTUnwrap(Arc.parse(arcFile(deep: 5), profile: nil))
         let filed = PinTree.fromArc(try XCTUnwrap(sidebar.spaces.first?.pinned), into: [])
-        // L1 › L2 › L3; L4 is one too deep, its page goes into L3.
-        XCTAssertEqual(filed.folders.map(\.name), ["L1", "L2", "L3"])
+        // L1 › L2 › L3 › L4 › L5, each page in its own level.
+        XCTAssertEqual(filed.folders.map(\.name), ["L1", "L2", "L3", "L4", "L5"])
         let byName = Dictionary(uniqueKeysWithValues: filed.folders.map { ($0.name, $0) })
         XCTAssertNil(byName["L1"]?.parent)
-        XCTAssertEqual(byName["L2"]?.parent, byName["L1"]?.id)
-        XCTAssertEqual(byName["L3"]?.parent, byName["L2"]?.id)
+        for level in 2...5 { XCTAssertEqual(byName["L\(level)"]?.parent, byName["L\(level - 1)"]?.id) }
+        XCTAssertEqual(PinTree.depth(of: try XCTUnwrap(byName["L5"]).id, in: filed.folders), 5)
         let where_ = Dictionary(uniqueKeysWithValues: filed.pages.map { ($0.item.url.host() ?? "", $0.folder) })
         XCTAssertEqual(where_["top.example"], .some(nil))
-        XCTAssertEqual(where_["one.example"], byName["L1"]?.id)
-        XCTAssertEqual(where_["two.example"], byName["L2"]?.id)
-        XCTAssertEqual(where_["three.example"], byName["L3"]?.id)
-        XCTAssertEqual(where_["four.example"], byName["L3"]?.id)
+        for level in 1...5 { XCTAssertEqual(where_["p\(level).example"], byName["L\(level)"]?.id) }
         XCTAssertEqual(filed.pages.map(\.item.url.absoluteString).first, "https://top.example/")
+        // As written and read again: the same tree.
+        let space = UUID()
+        let back = PinFolders.decode(try XCTUnwrap(PinFolders.encode([space: filed.folders])))
+        XCTAssertEqual(back[space], filed.folders)
+        XCTAssertEqual(PinTree.sanitized(filed.folders), filed.folders)
     }
 
     func testBringingArcInAgainFillsTheFoldersThereAre() throws {
@@ -380,14 +409,18 @@ final class PinFoldersTests: XCTestCase {
         XCTAssertEqual(again.pages.map(\.folder), first.pages.map(\.folder))
     }
 
-    func testArcsFoldersInsideAFolderCountItsDepth() {
-        let deep = folder("Deep"), deeper = folder("Deeper", in: deep.id)
+    func testArcsFoldersGoInsideADeepFolderWhole() {
+        let deep = chain(4)
         let nodes: [ArcSidebar.Node] = [.folder(.init(title: "Arc", items: [
-            .item(.init(title: "x", url: URL(string: "https://x.example/")!)),
+            .folder(.init(title: "Inner", items: [.item(.init(title: "x", url: URL(string: "https://x.example/")!))])),
         ]))]
-        let filed = PinTree.fromArc(nodes, into: [deep, deeper], parent: deeper.id)
-        // Deeper is at depth 2: Arc's folder can go in at 3, no further.
-        XCTAssertEqual(filed.folders.last?.parent, deeper.id)
-        XCTAssertEqual(filed.pages.first?.folder, filed.folders.last?.id)
+        let filed = PinTree.fromArc(nodes, into: deep, parent: deep[3].id)
+        // 4 deep already: Arc's folder at 5, its own inside at 6.
+        let arc = try? XCTUnwrap(filed.folders.first { $0.name == "Arc" })
+        let inner = try? XCTUnwrap(filed.folders.first { $0.name == "Inner" })
+        XCTAssertEqual(arc?.parent, deep[3].id)
+        XCTAssertEqual(inner?.parent, arc?.id)
+        XCTAssertEqual(PinTree.depth(of: inner?.id ?? UUID(), in: filed.folders), 6)
+        XCTAssertEqual(filed.pages.first?.folder, inner?.id)
     }
 }

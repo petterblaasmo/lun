@@ -216,13 +216,20 @@ final class SpaceSwipe {
     /// Off to another profile's space: this window's rows go the way the
     /// fingers went, and that profile's window takes this one's place, its
     /// rows coming in from the other side (see OneWindow.swift).
+    ///
+    /// Carried a frame at a time, as a space's rows are (bring): handed to
+    /// one SwiftUI animation, the rows were taken from where they were drawn
+    /// to where they would be drawn at its end, and a page of the map is
+    /// drawn parked, four pages to the right, wherever SwipeShift parks it.
+    /// From rest (a notch of the wheel) they came from there, and toward the
+    /// profile before went right to left, against the wheel (#340).
     private func leave(_ browser: Browser, for space: UUID, step: Int) {
         let width = SpaceSwipe.page(browser)
         land(browser)
         browser.spaceStep = step
         resting = Date().addingTimeInterval(SpaceSwipe.rest)
         lastStep = step
-        carry(browser, to: CGFloat(-step) * width) {
+        let arrived = {
             var still = Transaction()
             still.disablesAnimations = true
             withTransaction(still) {
@@ -236,6 +243,14 @@ final class SpaceSwipe {
             next.spaceSwipe = CGFloat(step) * width
             SwipeGlide.start(next, to: 0)
         }
+        if Motion.reduced { return arrived() }
+        SwipeGlide.start(browser, to: SpaceSwipe.away(step: step, width: width), speed: letGoSpeed, done: arrived)
+    }
+
+    /// Where the rows stop as a step of `step` carries them off: a page
+    /// the way the fingers went, left for the next, right for the one before.
+    static func away(step: Int, width: CGFloat) -> CGFloat {
+        CGFloat(-step) * width
     }
 
     /// Space `id` brought in from the side `step` says: its page in front at
@@ -393,19 +408,6 @@ final class SpaceSwipe {
     /// For the bench: ⌃1–⌃9 slide in a hidden window too, where they'd
     /// otherwise switch at once (Browser.goToSpace).
     static var glidesHidden = false
-
-    /// The rows carried on to `offset`, where the next space's lie, and then
-    /// `arrived`. With Reduce Motion on nothing travels: `arrived` at once,
-    /// and the space is simply there, as a swipe let go short already
-    /// snaps back without moving (Motion.settle).
-    private func carry(_ browser: Browser, to offset: CGFloat, then arrived: @escaping () -> Void) {
-        guard !Motion.reduced else { return arrived() }
-        withAnimation(Motion.carry, completionCriteria: .removed) {
-            browser.spaceSwipe = offset
-        } completion: {
-            arrived()
-        }
-    }
 
     /// Where the tabs are: the column, or the bar across the top.
     private func overTabs(_ event: NSEvent, in browser: Browser) -> Bool {
@@ -623,7 +625,10 @@ final class SpaceSwipe {
         // Fingers to the left, or up, bring what is next.
         let target = cancelled || !far ? here : here + (travel < 0 ? 1 : -1)
         if target != here, let other = beyond(browser, target) {
+            // On at the fingers' own speed, as within the profile (slide).
+            letGoSpeed = speed
             leave(browser, for: other, step: target - here)
+            letGoSpeed = nil
             return
         }
         guard target != here, target >= 0, target <= furthest(browser) else {
@@ -930,6 +935,29 @@ final class SwipeSide: ObservableObject {
     @Published var value = 0
 }
 
+/// The page or pair of the space on its way in, on the stage ahead of the
+/// space (`Browser.ahead`), for SplitStage alone. Told again only as it
+/// changes: the slide's halfway point sets it once, and every way of taking
+/// the space clears it, most of them when it is already clear.
+final class PageAhead: ObservableObject {
+    struct Shown {
+        /// The page in front: the one focused, for a pair.
+        let front: Tab
+        /// Every page on the stage, in the pair's order.
+        let tabs: [Tab]
+        /// The pair, as that space's row has it.
+        let split: TabSplit?
+    }
+
+    @Published private(set) var shown: Shown?
+
+    func show(_ next: Shown?) {
+        guard next?.front !== shown?.front || next?.split != shown?.split
+                || next?.tabs.map(ObjectIdentifier.init) != shown?.tabs.map(ObjectIdentifier.init) else { return }
+        shown = next
+    }
+}
+
 /// The two pages a swipe has in sight, side by side (`Browser.swipeBlend`):
 /// the window's colour goes from the one's to the other's as the rows do,
 /// where it waited for the fingers to let go and came a beat after them.
@@ -974,12 +1002,12 @@ struct SwipeEnds: Equatable {
         return min(max(place, 0), CGFloat(max(count - 1, 0)))
     }
 
-    /// What a page washes the chrome with, as strongly as its space asks:
-    /// nothing, at Subtle, for a space with no colour and for the card
-    /// (Browser.washStrength).
-    static func worn(_ id: UUID?, in spaces: [Space]) -> (look: SpaceLook?, strength: SpaceStrength) {
-        guard let space = spaces.first(where: { $0.id == id }), let look = space.look else { return (nil, .subtle) }
-        return (look, space.washStrength)
+    /// What a page washes the chrome with, as strongly and as grained as
+    /// its space asks: nothing, at Subtle and with no grain, for a space
+    /// with no colour and for the card (Browser.washStrength, washGrain).
+    static func worn(_ id: UUID?, in spaces: [Space]) -> (look: SpaceLook?, strength: SpaceStrength, grain: Double) {
+        guard let space = spaces.first(where: { $0.id == id }), let look = space.look else { return (nil, .subtle, 0) }
+        return (look, space.washStrength, space.washGrain)
     }
 }
 
@@ -1168,17 +1196,25 @@ struct SwipeShift: ViewModifier {
 
     /// Whether a page of the map stands out of the way: while nothing
     /// moves, or while it is more than a page off. Not at exactly a page
-    /// off: that is where the rows end as they are carried to the card for
-    /// a new space, in an animation of SwiftUI's (SpaceSwipe.carry), which
-    /// went from where they were to where they would be parked, far off to
-    /// the right, so they left that way while the card came from it.
+    /// off: that is where the rows end as they are carried off, and where
+    /// another profile's window sets its own to come in from (SpaceSwipe.leave).
     static func parks(offset: CGFloat, by: CGFloat, park: CGFloat) -> Bool {
         offset == 0 || abs(offset + by) > park
     }
 
+    /// Where a page is drawn along the swipe's axis, `offset` along it:
+    /// parked, four pages to the right whichever way the swipe goes. So
+    /// nothing may animate the rows from or to a parked place, or they
+    /// cross the column from the right; they are moved a frame at a time
+    /// (SwipeGlide) instead.
+    static func place(offset: CGFloat, by: CGFloat, park: CGFloat?) -> CGFloat {
+        if let park, parks(offset: offset, by: by, park: park) { return 4 * park }
+        return offset + by
+    }
+
     private var place: CGFloat {
-        let shift = offset.value + by
-        if let park, parked { return 4 * park }
+        let shift = SwipeShift.place(offset: offset.value, by: by, park: park)
+        if parked { return shift }
         // On the screen's own pixels: moved by fractions of one, the titles
         // were drawn afresh at each frame, a little further between two
         // pixels, and flickered as the rows went slowly by.
@@ -1324,19 +1360,8 @@ final class SwipeGlide: NSObject {
         let began = self.began ?? now
         self.began = began
         let t = now - began
-        // How far from its place, and how fast it closes in: x(t) =
-        // (x0 + (v0 + ωx0)t)e^(−ωt), its speed (v0 − ω(v0 + ωx0)t)e^(−ωt).
-        // Not set off by the fingers (⌃1–⌃9, the menu, the mouse's
-        // buttons): under way at once, gently. From rest, the first moment
-        // barely moved and the key seemed not to have been taken; at the
-        // spring's whole pace, the rows whipped off.
-        let w = Self.pull, x0 = Double(from - to), v0 = speed.map(Double.init) ?? -0.5 * w * x0
-        let fade = exp(-w * t)
-        var x = (x0 + (v0 + w * x0) * t) * fade
-        let v = (v0 - w * (v0 + w * x0) * t) * fade
-        // A flick faster than the spring would have it goes all the way and
-        // stops there, rather than past its place and back.
-        if x * x0 < 0 { x = 0 }
+        let x0 = Double(from - to)
+        let (x, v) = Self.travel(from: from - to, speed: speed, at: t)
         if abs(x) <= abs(x0) / 2, let halfway {
             self.halfway = nil
             halfway()
@@ -1346,9 +1371,32 @@ final class SwipeGlide: NSObject {
             to = land()
         }
         browser.spaceSwipe = to + CGFloat(x)
-        guard x == 0 || (abs(x) < 1 && abs(v) < 30) || t > 0.8 else { return }
+        guard Self.settled(x: x, v: v, at: t) else { return }
         end()
         if Self.current === self { Self.current = nil }
         finish()
+    }
+
+    /// How far from its place the rows are `t` seconds in, having set off
+    /// `from` it at `speed`, and how fast they close in.
+    static func travel(from: CGFloat, speed: CGFloat?, at t: Double) -> (x: Double, v: Double) {
+        // x(t) = (x0 + (v0 + ωx0)t)e^(−ωt), its speed (v0 − ω(v0 + ωx0)t)e^(−ωt).
+        // Not set off by the fingers (⌃1–⌃9, the menu, the mouse's
+        // buttons): under way at once, gently. From rest, the first moment
+        // barely moved and the key seemed not to have been taken; at the
+        // spring's whole pace, the rows whipped off.
+        let w = pull, x0 = Double(from), v0 = speed.map(Double.init) ?? -0.5 * w * x0
+        let fade = exp(-w * t)
+        var x = (x0 + (v0 + w * x0) * t) * fade
+        let v = (v0 - w * (v0 + w * x0) * t) * fade
+        // A flick faster than the spring would have it goes all the way and
+        // stops there, rather than past its place and back.
+        if x * x0 < 0 { x = 0 }
+        return (x, v)
+    }
+
+    /// Close enough to stand in its place.
+    static func settled(x: Double, v: Double, at t: Double) -> Bool {
+        x == 0 || (abs(x) < 1 && abs(v) < 30) || t > 0.8
     }
 }

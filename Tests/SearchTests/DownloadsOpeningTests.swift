@@ -163,7 +163,8 @@ final class DownloadsOpeningTests: XCTestCase {
         let three = DownloadsFloat.height(of: browser, width: 380)
         XCTAssertGreaterThan(empty, 60)
         XCTAssertLessThan(empty, 170, "an empty list is a short card")
-        XCTAssertGreaterThan(three, empty + 150, "three downloads, three rows taller")
+        // A row on the card is 44 points at least, as the site card's are.
+        XCTAssertGreaterThanOrEqual(three, empty + 3 * 44, "three downloads, three rows taller")
     }
 
     /// The card's shadow fades out inside its window on every side, the

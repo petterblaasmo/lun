@@ -62,6 +62,11 @@ struct Toolbar: View {
                     // across this line and on down over the page.
                     Rectangle().fill(Palette.hairline).frame(height: 1)
                 }
+                // The whole row's height, ground or none: on glass the line
+                // is all the stack holds, and a background centres what it
+                // is given, so a stack one point tall drew it across the
+                // middle of the row (#357).
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
         }
         .environment(\.greys, .white)

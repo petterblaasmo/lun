@@ -85,13 +85,12 @@ enum Twins {
         NotificationCenter.default.post(name: changed, object: browser, userInfo: ["space": space])
     }
 
-    /// The groups that hold a twin, in the order given, each open; one
-    /// not given, as it was before.
+    /// The groups that hold a twin, directly or through a group inside
+    /// them, in the order given, each open; one not given, as it was before.
     nonisolated static func sharedGroups(_ defs: [TwinDef], given: [TabGroup], before: [TabGroup]) -> [TabGroup] {
         let used = Set(defs.compactMap(\.group))
         let givenIDs = Set(given.map(\.id))
-        return (given + before.filter { !givenIDs.contains($0.id) })
-            .filter { used.contains($0.id) }
+        return GroupTree.holding(given + before.filter { !givenIDs.contains($0.id) }, named: used)
             .map { group -> TabGroup in
                 var open = group
                 open.collapsed = false
@@ -147,7 +146,8 @@ enum Twins {
     }
 
     /// The twins' groups, each folded as this window had it, then the
-    /// window's own groups that still hold a tab of its own.
+    /// window's own groups that still hold a tab of its own, or a group
+    /// that does.
     nonisolated static func merge(_ theirs: [TabGroup], into ours: [TabGroup], holding local: Set<UUID>) -> [TabGroup] {
         let mine = Dictionary(ours.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var out = theirs.map { group -> TabGroup in
@@ -156,7 +156,7 @@ enum Twins {
             return kept
         }
         let shared = Set(out.map(\.id))
-        out += ours.filter { !shared.contains($0.id) && local.contains($0.id) }
+        out += GroupTree.holding(ours, named: local).filter { !shared.contains($0.id) }
         return out
     }
 

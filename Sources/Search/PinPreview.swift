@@ -6,6 +6,7 @@ import SwiftUI
 // shows a picture of its page, its title and, for a mailbox, how many are
 // unread — the way Chrome's tab hover cards and Arc's previews do, without
 // going to it. Moving along the pins while one is up shows the next at once.
+// A row, pinned or loose, gives the same card, beside the row (#350).
 //
 // Only what is already there is shown: a page that is loaded is pictured as
 // it is, one asleep by the picture kept for its waking, and one never opened
@@ -13,7 +14,7 @@ import SwiftUI
 //
 // The card is drawn only: clicks go through it, and it goes as the pointer
 // leaves the pin, at a click, or as Lun goes to the back. Settings ›
-// Tabs › Pins › Preview pins on hover; on unless turned off.
+// Tabs › Pins › Preview tabs on hover; on unless turned off.
 
 /// What a page's title says is waiting, beyond the "(3) …" at its front
 /// that Unread reads: a mailbox's own way of saying it, "Inbox (3) – … –
@@ -57,7 +58,7 @@ enum PinPreview {
 
     static var isShown: Bool { panel != nil }
 
-    /// The pointer onto a pin's square (`on`) or off it.
+    /// The pointer onto a pin's square or a row (`on`), or off it.
     static func hover(_ on: Bool, tab: Tab, in browser: Browser) {
         waiting?.cancel()
         waiting = nil
@@ -86,15 +87,61 @@ enum PinPreview {
     /// Why a card for `tab` would not be shown now, nil when it would.
     static func refusal(_ tab: Tab, in browser: Browser) -> String? {
         if !browser.prefs.pinPreviews { return "off" }
-        if tab.pin == nil { return "not a pin" }
-        if browser.active === tab { return "the pin in front" }
-        if browser.editingPin == tab.id { return "being renamed" }
+        // Another space's page, drawn in a swipe, or a tab of another window.
+        if !browser.tabs.contains(where: { $0 === tab }) { return "not in this space" }
+        if browser.active === tab { return "the tab in front" }
+        if browser.editingPin == tab.id || browser.editingTab == tab.id { return "being edited" }
+        // Held down is a drag of a tab, or a press about to be one.
         if NSEvent.pressedMouseButtons != 0 { return "a button is down" }
         guard let window = browser.window, window.isVisible, window.isKeyWindow, NSApp.isActive else {
             return "window not in front"
         }
-        if SiteCardPanel.square(for: tab.id, in: window) == nil { return "no square" }
+        if spot(for: tab.id, in: window) == nil { return "nowhere drawn" }
         return nil
+    }
+
+    // MARK: - a row
+
+    /// Where the row under the pointer is in its window, from the top left,
+    /// as it last measured itself. A row hangs no site card, so it isn't
+    /// kept among the squares (SiteCardPanel); and only the row under the
+    /// pointer measures itself, so a scroll of a long list asks nothing of
+    /// the others.
+    private static var rows: [Tab.ID: (frame: CGRect, owner: UUID)] = [:]
+
+    /// On a row of the column: says where it is while the pointer is on it.
+    struct Row: ViewModifier {
+        let id: Tab.ID
+        let on: Bool
+        func body(content: Content) -> some View {
+            content.background {
+                // A new view for another tab come into the row
+                // (Browser.rowKey), which lets go of the last one's place.
+                if on { Measure(id: id).id(id) }
+            }
+        }
+    }
+
+    private struct Measure: View {
+        let id: Tab.ID
+        @State private var me = UUID()
+        var body: some View {
+            Color.clear
+                .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { rows[id] = ($0, me) }
+                .onDisappear { if rows[id]?.owner == me { rows[id] = nil } }
+        }
+    }
+
+    /// The square's or the row's place in `window`'s own coordinates; nil
+    /// when neither is drawn there.
+    static func spot(for id: Tab.ID, in window: NSWindow?) -> NSRect? {
+        if let square = SiteCardPanel.square(for: id, in: window) { return square.convert(square.bounds, to: nil) }
+        guard let window, let content = window.contentView, let frame = rows[id]?.frame,
+              frame.width > 0, frame.height > 0 else { return nil }
+        let rect = content.isFlipped ? frame
+            : CGRect(x: frame.minX, y: content.bounds.height - frame.maxY, width: frame.width, height: frame.height)
+        guard content.bounds.intersects(rect) else { return nil }
+        return content.convert(rect, to: nil)
     }
 
     private static func show(_ tab: Tab, in browser: Browser) {
@@ -122,7 +169,7 @@ enum PinPreview {
     private static func present(_ tab: Tab, picture: NSImage?, in browser: Browser) {
         // Still on it, and still nothing in the way.
         guard refusal(tab, in: browser) == nil, let window = browser.window,
-              let square = SiteCardPanel.square(for: tab.id, in: window) else { return }
+              let rect = spot(for: tab.id, in: window) else { return }
         hide()
         shownTab = tab
         last["pictured"] = picture != nil
@@ -142,20 +189,12 @@ enum PinPreview {
         panel.hidesOnDeactivate = true
         panel.appearance = window.appearance
 
-        // Beside the square, a card's gap from it on the page's side, its
-        // top in line with the square's; kept on the screen. The panel is
-        // the card and its margin.
+        // Beside the square or the row, a card's gap from it on the page's
+        // side, its top in line with the square's; kept on the screen. The
+        // panel is the card and its margin.
         let margin = PinPreviewCard.margin
         let drawn = NSSize(width: size.width - margin * 2, height: size.height - margin * 2)
-        let rect = square.window.map { _ in square.convert(square.bounds, to: nil) } ?? .zero
-        let onScreen = window.convertToScreen(rect)
-        let pageOnRight = onScreen.midX < window.frame.midX
-        var origin = NSPoint(x: pageOnRight ? onScreen.maxX + Metrics.cardGap : onScreen.minX - Metrics.cardGap - drawn.width,
-                             y: onScreen.maxY - drawn.height)
-        if let visible = window.screen?.visibleFrame {
-            origin.y = max(visible.minY + 4, min(origin.y, visible.maxY - drawn.height - 4))
-            origin.x = max(visible.minX + 4, min(origin.x, visible.maxX - drawn.width - 4))
-        }
+        let origin = place(drawn, beside: window.convertToScreen(rect), in: window.frame, visible: window.screen?.visibleFrame)
         panel.setFrameOrigin(NSPoint(x: origin.x - margin, y: origin.y - margin))
         panel.alphaValue = 0
         window.addChildWindow(panel, ordered: .above)
@@ -172,6 +211,20 @@ enum PinPreview {
         }
         resign = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification, object: nil,
                                                         queue: .main) { _ in MainActor.assumeIsolated { hide() } }
+    }
+
+    /// Where a card of `size` goes beside `spot`, all on the screen: on
+    /// the side of the window the page is, its top in line with the
+    /// spot's, kept on the screen.
+    static func place(_ size: NSSize, beside spot: NSRect, in window: NSRect, visible: NSRect?) -> NSPoint {
+        let pageOnRight = spot.midX < window.midX
+        let x = pageOnRight ? spot.maxX + Metrics.cardGap : spot.minX - Metrics.cardGap - size.width
+        var origin = NSPoint(x: x, y: spot.maxY - size.height)
+        if let visible {
+            origin.y = max(visible.minY + 4, min(origin.y, visible.maxY - size.height - 4))
+            origin.x = max(visible.minX + 4, min(origin.x, visible.maxX - size.width - 4))
+        }
+        return origin
     }
 
     static func hide() {
@@ -204,6 +257,14 @@ struct PinPreviewCard: View {
     let picture: NSImage?
 
     static let width: CGFloat = 260
+
+    /// The name it was given (Rename) over its page's title: a square, and
+    /// a favourite's tile above all, shows no title of its own, and the
+    /// card is where its name is seen.
+    static func heading(_ tab: Tab) -> String {
+        if let name = tab.name?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty { return name }
+        return tab.title.isEmpty ? tab.label : tab.title
+    }
     /// Room round the card in its panel for the .float elevation's shadow,
     /// as the launcher has (LauncherPanel.margin).
     static let margin: CGFloat = 32
@@ -218,7 +279,7 @@ struct PinPreviewCard: View {
                     .clipped()
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text(tab.title.isEmpty ? tab.label : tab.title)
+                Text(Self.heading(tab))
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(2)

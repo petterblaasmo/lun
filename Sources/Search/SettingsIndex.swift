@@ -281,9 +281,13 @@ enum SettingsIndex {
               more: "As in Arc and Zen. The glass takes the space's colour; how see-through it is, and its grain, are under This space's colour. Not in full screen.",
               keys: ["window.glass"], words: ["glass", "translucent", "transparent", "blur", "frosted", "vibrancy", "see through", "arc", "zen"]),
         .init(id: "space.colour", group: "theme", icon: "paintpalette",
-              title: "This space's colour", detail: "One colour or a gradient, worn by the window while you're in this space",
-              more: "The same picker as the space's menu › Colour…. Each space keeps its own.",
-              words: ["theme", "colour", "color", "gradient", "tint", "space", "arc"], parent: "spaces"),
+              title: "This space's colour", detail: "One colour, any colour, or a gradient, worn by the window while you're in this space",
+              more: "The same picker as the space's menu › Colour…. Drag up to three points on its colour field, and the knob on its rim to turn the gradient. Each space keeps its own colour, how strongly it shows, its grain, and whether its window is light, dark or as the app is.",
+              words: ["theme", "colour", "color", "gradient", "tint", "space", "arc", "strength", "dial", "intensity",
+                      "saturation", "vivid", "custom colour", "custom color", "colour picker", "color picker", "any colour",
+                      "colour wheel", "color wheel", "colour field", "color field", "grain", "noise", "texture",
+                      "light", "dark", "appearance", "direction", "angle"],
+              parent: "spaces"),
         .init(id: "window.glass.style", group: "theme", icon: "drop",
               title: "Glass style", detail: "Frosted, or the Mac's Liquid Glass",
               keys: ["window.glass.style"], words: ["liquid glass", "liquid", "frosted", "glass", "tahoe"], parent: "window.glass"),
@@ -313,6 +317,11 @@ enum SettingsIndex {
               more: "Across the top, the same buttons at the row's end. A pinned extension keeps its own button, and Bookmarks and Extensions… are still in the menus.",
               keys: ["foot.extensions.hidden", "foot.bookmarks.hidden", "foot.profile.hidden"],
               words: ["toolbar", "buttons", "footer", "bottom", "hide", "extensions", "puzzle", "bookmarks", "profile", "customise", "customize", "minimal", "clean"], kind: .wide),
+        .init(id: "sidebar.newTabRow", group: "tablook", icon: "plus",
+              title: "New Tab row under the tabs", detail: "Off, the column is only tabs: ⌘T or a double-click below them opens one",
+              more: "In the column with titles and with icons only. The column's right-click menu has New Tab too.",
+              keys: ["sidebar.newTabRow"], words: ["new tab", "plus", "button", "hide", "row", "minimal", "clean", "sidebar", "column"],
+              parent: "tabs.layout"),
         .init(id: "sidebar.foldButton", group: "tablook", icon: "sidebar.left",
               title: "Sidebar button", detail: "Beside the window's buttons, to hide the sidebar as ⌘S does",
               more: "With the sidebar hidden, ⌘S or the pointer at the window's edge brings it back; the button then keeps it out.",
@@ -389,10 +398,18 @@ enum SettingsIndex {
               title: "Keep the window when its last tab closes", detail: "⌘W on the last, empty tab leaves it; ⇧⌘W closes the window",
               more: "As in Arc: closing the last page leaves an empty tab, and closing that one does nothing more, so a window isn't closed by a ⌘W too many.",
               keys: ["tabs.keepWindow"], words: ["last tab", "close window", "keep window", "cmd w"]),
+        .init(id: "tabs.closeWindow", group: "closing", icon: "macwindow",
+              title: "Close the window with its last page", detail: "⌘W on the only page closes the window instead of leaving an empty tab",
+              more: "As in Safari and Chrome. Only when the page is the window's only tab: with pinned tabs or groups beside it, an empty tab is left as before. ⇧⌘T brings the window back with its page.",
+              keys: ["tabs.closeWindow"], words: ["last tab", "close window", "cmd w", "empty tab", "safari", "chrome"]),
         .init(id: "tabs.closeGoesBack", group: "closing", icon: "arrow.uturn.backward",
               title: "Closing a tab goes back to the one before", detail: "Otherwise you land on the tab beside it",
               more: "The tab you viewed last in this space, as ⌃Tab would take you. The other half of a Split View stays first.",
               keys: ["tabs.closeGoesBack"], words: ["close", "previous tab", "recent"]),
+        .init(id: "field.closesTab", group: "closing", icon: "xmark.rectangle",
+              title: "⌘W closes the tab under the address field", detail: "Otherwise it puts the field away first",
+              more: "With the field raised over a page by ⌘L or ⌘K, as in Safari and Chrome. ⌘T's new tab is still only put away, and Escape puts the field away as before.",
+              keys: ["field.closesTab"], words: ["cmd w", "cmd l", "close tab", "address field", "address bar", "safari", "chrome"]),
         .init(id: "tabs.swipeBackCloses", group: "closing", icon: "xmark.circle",
               title: "Swipe back closes a tab a link opened", detail: "Back to the tab you were on, as Safari and Arc do",
               more: "On the page a link opened in a new tab, with nothing before it, a swipe back shows a cross and closes the tab, then goes to the tab you viewed last. Pages you clicked through in the tab go back as usual first. Only the swipe: a mouse's back button does nothing there, as before.",
@@ -414,9 +431,10 @@ enum SettingsIndex {
               more: "A link you ⌘-click, middle-click or open with Open Link in New Tab comes right after the page in the ⌃Tab switcher, the newest first. Off, it comes after the tab you were on before.",
               keys: ["tabs.switcherBehindFirst"], words: ["ctrl tab", "switcher", "background", "recent", "new tab"]),
         .init(id: "tabs.switcherLeavesOutPins", group: "closing", icon: "pin.slash",
-              title: "The ⌃Tab switcher leaves out pinned tabs", detail: "Otherwise pinned tabs appear alongside regular tabs",
-              more: "When on, pinned tabs stay in their places and do not appear in the ⌃Tab switcher grid. Off, the switcher includes pinned tabs that are awake or in front.",
-              keys: ["tabs.switcherLeavesOutPins"], words: ["ctrl tab", "switcher", "pins", "pinned", "exclude"]),
+              title: "Switching tabs by key leaves out pinned tabs", detail: "⌃Tab, Next and Previous Tab, and ⌘1 to ⌘8 move among regular tabs only",
+              more: "Pinned tabs stay in their places, a click away. From a pinned tab, Next Tab goes to the first regular tab and Previous Tab to the last. Off, pinned tabs come first, alongside regular tabs.",
+              keys: ["tabs.switcherLeavesOutPins"],
+              words: ["ctrl tab", "switcher", "pins", "pinned", "exclude", "next tab", "previous tab", "cmd 1", "numbers", "skip"]),
         .init(id: "tabs.lazy", group: "newtabs", icon: "hourglass",
               title: "Load background tabs when you go to them", detail: "A link opened behind the page waits until you go to its tab",
               more: "With ⌘-click, the middle button, or a batch of links from another app. ⇧⌘-click still takes you there at once.",
@@ -559,7 +577,7 @@ enum SettingsIndex {
         // Spaces & Pins
         .init(id: "arc.setup", group: "arc", icon: "wand.and.stars",
               title: "Set Up Like Arc", detail: "Tabs on the left, spaces, pinned rows, and Arc's habits, like closing tabs after 12 hours",
-              more: "Also turns on New tab in a floating field, Float the video on its own, and Peek at a link with a Shift-click. Only what is off changes. Undo puts back what you had.",
+              more: "Also turns on Favorites, New tab in a floating field, Float the video on its own, Peek at a link with a Shift-click, and Send links to a space. Only what is off changes. Undo puts back what you had.",
               words: ["arc", "the browser company", "auto archive", "archive", "peek", "picture in picture", "swipe back"]),
         .init(id: "arc.import", group: "arc", icon: "square.and.arrow.down",
               title: "Bring Arc's spaces and pins over", detail: "Your spaces, pinned tabs and folders, read from Arc on this Mac",
@@ -590,9 +608,10 @@ enum SettingsIndex {
               keys: ["profiles.oneWindow"], words: ["arc", "profiles", "single window", "merge"], parent: "profiles"),
         .init(id: "spaces.links", group: "spaces", icon: "arrow.triangle.branch",
               title: "Send links to a space", detail: "Links to sites you choose open in their space, with its sign-ins",
-              more: "Links from other apps, and links a page in another space opens in a new tab. A site includes its subdomains. Typed addresses, links followed in their own tab and private tabs stay where they are. Right-click a tab to send its site to the space it is in. Everything else sends links from other apps that no site matches to one space.",
+              more: "Links from other apps, and links a page in another space opens in a new tab. A rule names the app a link came from, what its address starts with, a word its domain contains, or a site with its subdomains, and is tried in that order; within one kind the longest wins. Typed addresses, links followed in their own tab and private tabs stay where they are. Right-click a tab to send its site to the space it is in, or move a tab and Add Rule. Everything else sends links from other apps that no rule matches to one space.",
               keys: [SpaceRoutes.key, SpaceRoutes.rulesKey, SpaceRoutes.otherKey],
-              words: ["arc", "air traffic control", "route", "routing", "rules", "domain", "site", "open in space", "default space", "default profile", "everything else", "links from other apps"],
+              words: ["arc", "air traffic control", "route", "routing", "rules", "domain", "site", "open in space", "default space", "default profile", "everything else", "links from other apps",
+                      "domain contains", "starts with", "from app", "slack", "mail", "url"],
               parent: "spaces"),
         .init(id: "links.ask", group: "spaces", icon: "questionmark.square.dashed",
               title: "Ask which space for links from other apps",
@@ -609,11 +628,23 @@ enum SettingsIndex {
               title: "Pinned rows", detail: "Pins as rows under the squares, and Clear over the rest",
               more: "As in Arc: squares for the sites you live in, rows for pages you keep, and a line over the rest with Clear. Right-click a tab to pin it as a row. A row taken away from its page goes back with a click on its icon.",
               keys: ["pins.list"], words: ["arc", "pinned", "back to pinned page", "reset pin", "favicon", "go home"], parent: "tabs.layout"),
+        .init(id: "pins.favorites", group: "pins", icon: "star.square.on.square",
+              title: "Favorites", detail: "The squares at the top are large tiles, the same in every space",
+              more: "As in Arc: the sites you live in sit above every space as large icons, and a click goes back to the one you have open. A square pinned in any space is in all of them; squares every space already has become favorites when this is turned on, and the rest stay their space's own until Keep in Every Space. Rename one to give it a name, shown when you point at it. Turned off, they are squares in every space again. Takes Spaces to be in every space.",
+              keys: ["pins.favorites"],
+              words: ["favorites", "favourites", "favorite", "favourite", "arc", "tiles", "large icons", "big icons", "every space",
+                      "shared pins", "top of sidebar", "pinned"]),
         .init(id: "pins.preview", group: "pins", icon: "rectangle.on.rectangle",
-              title: "Preview pins on hover", detail: "Rest the pointer on a pin for a picture of its page and its unread count",
-              more: "After a moment, a small card beside the pin shows its page as it is, or as it was left if it's asleep, with its title and, for Gmail and other webmail, how many messages are unread. Nothing is loaded or woken to show it, and a private tab's page is never pictured.",
+              title: "Preview tabs on hover", detail: "Rest the pointer on a pin or a row for a picture of its page and its unread count",
+              more: "After a moment, a small card beside the pin or the row shows its page as it is, or as it was left if it's asleep, with its title and, for Gmail and other webmail, how many messages are unread. Nothing is loaded or woken to show it, and a private tab's page is never pictured.",
               keys: ["pins.preview"],
-              words: ["preview", "hover", "hover card", "glance", "peek", "thumbnail", "pinned", "gmail", "unread", "calendar", "arc"]),
+              words: ["preview", "hover", "hover card", "tab preview", "glance", "peek", "thumbnail", "pinned", "gmail", "unread", "calendar", "arc"]),
+        .init(id: "pins.colour", group: "pins", icon: "paintpalette",
+              title: "Pinned squares in colour", detail: "Sleeping pins stay bright; the one you're on is edged in its icon's colours",
+              more: "As in Arc: the square you're on is solid, edged in the colours at its icon's rim, red for a red icon; a letter or a symbol gets a grey edge. Only the squares at the top of the column change.",
+              keys: ["pins.colour"],
+              words: ["arc", "colour", "color", "border", "outline", "favicon", "pinned", "sleeping", "dim", "bright"],
+              parent: "tabs.layout"),
         .init(id: "pins.folders", group: "pins", icon: "folder",
               title: "Folders in pinned rows", detail: "Pinned rows in folders, folders in folders, as in Arc",
               more: "Right-click a pinned row and choose New Folder, or drag a row onto a folder. A folder folds with a click and holds up to three levels. Bringing Arc over keeps its folders as folders here. New Live Folder… fills one from a site's RSS or Atom feed, kept fresh every half hour.",
@@ -865,6 +896,23 @@ enum SettingsIndex {
         .init(id: "note.spaceGradient", group: "spaces", icon: "paintpalette",
               title: "A space's colour or gradient", detail: "Always there with Spaces: the space's menu › Colour…, one colour or a gradient",
               keys: ["spaces.gradient"], words: ["gradient", "theme", "colour", "color", "tint", "grain", "arc"], kind: .note, findOnly: true),
+        .init(id: "note.spaceStrength", group: "spaces", icon: "dial.medium",
+              title: "How strongly a space's colour shows", detail: "Always there with Spaces: the space's menu › Colour… › Strength, faint to full",
+              keys: ["spaces.strength"], words: ["strength", "dial", "intensity", "saturation", "stronger", "subtle", "rich", "vivid", "eleven", "theme", "arc"],
+              kind: .note, findOnly: true),
+        .init(id: "note.spaceOwnColour", group: "spaces", icon: "eyedropper",
+              title: "Any colour for a space", detail: "Always there with Spaces: the space's menu › Colour…, the colour well after the swatches",
+              keys: ["spaces.ownColour"], words: ["custom colour", "custom color", "own colour", "any colour", "any color", "colour picker",
+                                                  "color picker", "colour well", "color well", "hex", "theme", "tint"],
+              kind: .note, findOnly: true),
+        .init(id: "note.spaceGrain", group: "spaces", icon: "circle.dotted",
+              title: "Grain on a space's colour", detail: "Always there with Spaces: the space's menu › Colour… › Grain, fine to coarse",
+              keys: ["spaces.grain"], words: ["grain", "noise", "texture", "film", "grainy", "coarse", "theme", "arc"],
+              kind: .note, findOnly: true),
+        .init(id: "note.spaceAppearance", group: "spaces", icon: "circle.lefthalf.filled",
+              title: "A light or dark space", detail: "Always there with Spaces: the space's menu › Colour…, Auto, Light or Dark",
+              keys: ["spaces.appearance"], words: ["light", "dark", "dark mode", "light mode", "appearance", "auto", "theme", "space", "arc"],
+              kind: .note, findOnly: true),
         .init(id: "note.sharedpins", group: "pins", icon: "pin",
               title: "Pins in every space", detail: "Always there with Spaces: right-click a pin › Keep in Every Space",
               keys: ["pins.shared"], words: ["favorites", "shared pins"], kind: .note, findOnly: true),
@@ -958,8 +1006,9 @@ enum SettingsIndex {
         // Shown while on whatever the look, so it can always be turned off.
         case "pages.dusk": return prefs.look != .light || prefs.darkensPages
         case "inspector.dark": return prefs.look != .dark
-        case "sidebar.roomy", "sidebar.player", "sidebar.doorsUp", "sidebar.foldButton", "sidebar.narrowIcons": return prefs.sidebar && !prefs.sideIcons
-        case "sidebar.hides", "sidebar.slides", "pins.list": return prefs.sidebar
+        case "sidebar.roomy", "sidebar.player", "sidebar.doorsUp", "sidebar.foldButton", "sidebar.narrowIcons",
+             "pins.colour": return prefs.sidebar && !prefs.sideIcons
+        case "sidebar.hides", "sidebar.slides", "pins.list", "sidebar.newTabRow": return prefs.sidebar
         case "layout.cardsFullScreen": return prefs.sidebar && prefs.cards
         // The address has the row under the tabs to itself (AddressRow).
         case "address.width": return false
@@ -1169,6 +1218,9 @@ extension Preferences {
         var side: (shown: Bool, icons: Bool, position: SidebarPosition)
         var spaces: Bool
         var rows: Bool
+        /// Favorites, added after 0.1.5: kept apart from the rows, as
+        /// someone may have had either before.
+        var favorites: Bool
         var keep: (home: Bool, peek: Bool)
         var floating: Bool
         /// Arc's habits, added after 1.0.7: tabs that close themselves,
@@ -1178,19 +1230,22 @@ extension Preferences {
         var float: (leave: Bool, away: Bool)
         var swipeCloses: Bool
         var peek: (on: Bool, click: PeekClick)
+        /// Air Traffic Control: links sent to their space by its rules.
+        var links: Bool
     }
 
     var arcSnapshot: ArcSetup {
-        ArcSetup(side: (sidebar, sideIcons, sidePosition), spaces: usesSpaces, rows: listsPins, keep: (pinsGoHome, pinsPeek), floating: floatingNewTab,
-                 life: tabLife, float: (floatsOnLeave, floatsAway), swipeCloses: swipeBackCloses, peek: (peeksLinks, peekClick))
+        ArcSetup(side: (sidebar, sideIcons, sidePosition), spaces: usesSpaces, rows: listsPins, favorites: favorites, keep: (pinsGoHome, pinsPeek), floating: floatingNewTab,
+                 life: tabLife, float: (floatsOnLeave, floatsAway), swipeCloses: swipeBackCloses, peek: (peeksLinks, peekClick),
+                 links: sendsLinksToSpaces)
     }
 
     /// Any duration, float or click someone chose counts: Set Up only
     /// turns on what is off, with Arc's own (12 hours, on leaving a tab,
     /// Shift-click), and leaves a choice already made alone.
     var looksLikeArc: Bool {
-        tabsLayout == .left && usesSpaces && listsPins && pinsGoHome && pinsPeek && floatingNewTab
-            && tabLife != .never && floatOwn != .never && swipeBackCloses && peeksLinks
+        tabsLayout == .left && usesSpaces && listsPins && favorites && pinsGoHome && pinsPeek && floatingNewTab
+            && tabLife != .never && floatOwn != .never && swipeBackCloses && peeksLinks && sendsLinksToSpaces
     }
 
     /// Turns Arc's way on and says what changed.
@@ -1200,12 +1255,16 @@ extension Preferences {
         if tabsLayout != .left { tabsLayout = .left; changed.append("tabs on the left") }
         if !usesSpaces { usesSpaces = true; changed.append("Spaces") }
         if !listsPins { listsPins = true; changed.append("pinned rows") }
+        if !favorites { favorites = true; changed.append("Favorites") }
         if !(pinsGoHome && pinsPeek) { pinsKeepSite = true; changed.append("pins keep their site") }
         if !floatingNewTab { floatingNewTab = true; changed.append("the floating new tab") }
         if tabLife == .never { tabLife = .halfDay; changed.append("tabs close after 12 hours") }
         if floatOwn == .never { floatOwn = .tabs; changed.append("the video floats on its own") }
         if !swipeBackCloses { swipeBackCloses = true; changed.append("swipe back closes a link's tab") }
         if !peeksLinks { peekChoice = .shift; changed.append("Shift-click peeks at a link") }
+        // Rules of its own are yours to make; with none it sends nothing,
+        // until a moved tab offers one or Everything else is chosen.
+        if !sendsLinksToSpaces { sendsLinksToSpaces = true; changed.append("links sent to their space") }
         return changed
     }
 
@@ -1217,6 +1276,7 @@ extension Preferences {
         if sidebar != before.side.shown { sidebar = before.side.shown }
         if usesSpaces != before.spaces { usesSpaces = before.spaces }
         if listsPins != before.rows { listsPins = before.rows }
+        if favorites != before.favorites { favorites = before.favorites }
         if pinsGoHome != before.keep.home { pinsGoHome = before.keep.home }
         if pinsPeek != before.keep.peek { pinsPeek = before.keep.peek }
         if floatingNewTab != before.floating { floatingNewTab = before.floating }
@@ -1226,6 +1286,7 @@ extension Preferences {
         if swipeBackCloses != before.swipeCloses { swipeBackCloses = before.swipeCloses }
         if peekClick != before.peek.click { peekClick = before.peek.click }
         if peeksLinks != before.peek.on { peeksLinks = before.peek.on }
+        if sendsLinksToSpaces != before.links { sendsLinksToSpaces = before.links }
     }
 
 }

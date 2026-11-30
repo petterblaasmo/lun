@@ -853,7 +853,8 @@ struct SideBar: View {
                     PinGrid(cells: cells) {
                         ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in
                             PinSquare(browser: browser, prefs: prefs, tab: tab, live: tab.id == row.active,
-                                      pill: pill, width: cells[index].width, height: cells[index].height)
+                                      pill: pill, width: cells[index].width, height: cells[index].height,
+                                      tile: prefs.showsFavoriteTiles)
                         }
                     }
                 }
@@ -963,6 +964,7 @@ struct SideBar: View {
         if keeps { add("keep", .keep, KeepLine.height) }
         for tab in rest { add(tab.id, .tab(tab), lines(tab) * rowHeight, front: tab.id == front) }
         // The row that makes another, with its gap above it (newTab).
+        guard prefs.showsNewTabRow else { return (out, tints) }
         if let last = out.last {
             out[out.count - 1] = PreviewLine(id: last.id, kind: last.kind, y: last.y, height: last.height, after: 0, front: last.front)
             y -= last.after
@@ -985,10 +987,11 @@ struct SideBar: View {
             } else {
                 SideRow(browser: browser, prefs: prefs, tab: tab, live: tab.id == row.active,
                         pill: pill, close: {}, interactive: false)
-                    .padding(.leading, CGFloat(depth) * PinFolderHeading.indent)
+                    .padding(.leading, Metrics.nestInset(depth))
             }
         case .heading(let group):
             GroupHeading(browser: browser, group: group, compact: icons)
+                .padding(.leading, icons ? 0 : Metrics.nestInset(GroupTree.depth(of: group.id, in: row.groups ?? [])))
         case .tab(let tab, let group):
             // Set in under its heading and dimmed when it holds no page, as
             // the column's own rows are (groupRows, SideRow.putAway), so
@@ -1000,6 +1003,7 @@ struct SideBar: View {
                     interactive: false, pill: pill, close: {}, grouped: group != nil)
                 .padding(.leading, group != nil && !icons ? 14 : 0)
                 .padding(.trailing, group.map(groupRowInset) ?? 0)
+                .padding(.leading, icons ? 0 : group.map { Metrics.nestInset(GroupTree.depth(of: $0.id, in: row.groups ?? [])) } ?? 0)
         case .keep:
             KeepLine(clears: false) {}
         case .newTab:
@@ -1046,7 +1050,7 @@ struct SideBar: View {
         let ungrouped = browser.looseRow.count
         let listBlock = listedHeight(listed)
             + (showsLine(kept: keptCount, listed: listed, loose: ungrouped) ? KeepLine.height + SideBar.gap : 0)
-        let grouped = prefs.usesTabGroups ? browser.tabGroups.map { browser.visibleTabs(in: $0) } : []
+        let grouped = prefs.usesTabGroups ? browser.shownTabGroups.map { browser.visibleTabs(in: $0) } : []
         let rows = prefs.usesTabGroups
             ? displayed.filter { $0.pin == nil && browser.group(of: $0) == nil } + grouped.flatMap { $0 }
             : displayed.filter { $0.pin == nil }
@@ -1059,7 +1063,10 @@ struct SideBar: View {
         let headings = CGFloat(grouped.count) * (heading + SideBar.gap)
             + CGFloat(grouped.filter(\.isEmpty).count) * SideBar.gap
         let loose = CGFloat(rows.count) * (rowHeight + SideBar.gap) + CGFloat(pairs) * rowHeight + headings
-        return listBlock + loose + rowHeight + 8
+        // Without the New Tab row, a double-click where it was opens one
+        // (DragStrip), as under it.
+        let newTabRow = prefs.showsNewTabRow ? rowHeight : 0
+        return listBlock + loose + newTabRow + 8
     }
 
     /// The pinned rows' height: each row, or with pin folders each line,
@@ -1165,15 +1172,25 @@ struct SideBar: View {
     /// not each cell on its own — and every row is as tall as the narrowest
     /// cell allows, never taller than the classic square: past that a cell
     /// turns into a wide, short button rather than a bigger icon.
+    /// Favorites' tiles have the same rule at their own sizes.
     private func pinCells(_ count: Int) -> [CGRect] {
-        let room = width - 2 * inset
+        SideBar.pinCells(count, room: width - 2 * inset, tiles: prefs.showsFavoriteTiles)
+    }
+
+    /// The cells for `count` squares across `room`. As Favorites' tiles
+    /// (Metrics.favoriteTile), each cell is wider at its least and taller
+    /// at its most, so the same width takes fewer to a row: three at the
+    /// column's narrowest, four from about its usual width.
+    static func pinCells(_ count: Int, room: CGFloat, tiles: Bool) -> [CGRect] {
         let gap = SideBar.pinGap
-        let fits = Int((room + gap) / (SideBar.square + gap))
+        let least = tiles ? Metrics.favoriteLeast : SideBar.square
+        let tallest = tiles ? Metrics.favoriteTile : SideBar.square
+        let fits = Int((room + gap) / (least + gap))
         let rows = SideBar.pinRows(count, most: min(4, max(1, fits)))
         // A row of fewer than three keeps three places.
         let slots = rows.map { rows.count == 1 ? max($0, min(3, fits)) : $0 }
         let widths = slots.map { max(20, (room - CGFloat($0 - 1) * gap) / CGFloat($0)) }
-        let height = min(SideBar.square, widths.min() ?? SideBar.square)
+        let height = min(tallest, widths.min() ?? tallest)
         var cells: [CGRect] = []
         for (row, n) in rows.enumerated() {
             for col in 0..<n {
@@ -1208,7 +1225,8 @@ struct SideBar: View {
                     live: tab.id == browser.activeID,
                     pill: pill,
                     width: cells[index].width,
-                    height: cells[index].height
+                    height: cells[index].height,
+                    tile: prefs.showsFavoriteTiles
                 )
                 // The hand's travel is the square's own, as a row's is
                 // (Carried): a move redraws the one square being carried,
@@ -1289,7 +1307,7 @@ struct SideBar: View {
                     // A split pinned whole as a split, as among the tabs.
                     rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
                             interactive: true, pill: pill, close: { browser.close(tab) })
-                        .padding(.leading, icons ? 0 : CGFloat(depth) * PinFolderHeading.indent)
+                        .padding(.leading, icons ? 0 : Metrics.nestInset(depth))
                     .overlay(alignment: drop?.after == true ? .bottom : .top) {
                         if let drop, drop.anchor == tab.id {
                             PinFolderMark().offset(y: (drop.after ? 1 : -1) * (SideBar.gap / 2 + 1))
@@ -1467,7 +1485,9 @@ struct SideBar: View {
         }
         if prefs.usesTabGroups {
             let heading = icons ? GroupHeading.compactHeight : GroupHeading.height
-            for group in browser.tabGroups {
+            // A group inside a folded one isn't drawn (shownTabGroups); the
+            // folded one shows the tab in front if it is anywhere inside it.
+            for group in browser.shownTabGroups {
                 let members = browser.visibleTabs(in: group)
                 let ghost = crossing?.target == .group(group.id) ? crossingTab : nil
                 let lines = steps(members) + (ghost != nil ? [rowHeight + SideBar.gap] : [])
@@ -1686,7 +1706,11 @@ struct SideBar: View {
         }
     }
 
-    /// A group of the column: its heading and its tabs, on its wash.
+    /// A group of the column: its heading and its tabs, on its wash. A
+    /// group inside another is set in as a folder inside a folder is
+    /// (Metrics.nestInset): its heading under the outer group's tabs. With
+    /// icons only there is no room to set it in: each group is its own
+    /// bracket, one after another.
     private func groupBlock(_ group: TabGroup, members: [Tab], ghost: Tab?) -> some View {
         VStack(spacing: SideBar.gap) {
             // Its drop frame worked out from the plan (dropFrames), not read.
@@ -1698,6 +1722,7 @@ struct SideBar: View {
                 .frame(height: members.isEmpty && ghost == nil
                        ? (icons ? GroupHeading.compactHeight : GroupHeading.height) : nil)
         }
+        .padding(.leading, icons ? 0 : Metrics.nestInset(browser.groupDepth(group.id)))
     }
 
     private func looseRow(_ row: LooseRow, steps looseSteps: [CGFloat], loose: [Tab], place: CGFloat) -> some View {
@@ -1962,7 +1987,7 @@ struct SideBar: View {
         VStack(alignment: .leading, spacing: 0) {
             listed
             loose
-            newTab
+            if prefs.showsNewTabRow { newTab }
         }
     }
 
@@ -2218,6 +2243,7 @@ extension EnvironmentValues {
 /// A pinned tab as a cell in the block at the top of the column — as wide as
 /// its row asks for, but never taller than the classic square, so a row with
 /// room to spare turns into a wide, short button rather than a bigger icon.
+/// With Favorites on, a larger tile of the same greys (Metrics.favoriteTile).
 private struct PinSquare: View, Equatable {
     @Environment(\.greys) private var greys
     @Environment(\.tabShortcutNumbers) private var shortcutNumbers
@@ -2231,6 +2257,9 @@ private struct PinSquare: View, Equatable {
     let pill: Namespace.ID
     var width: CGFloat = 32
     var height: CGFloat = 32
+    /// One of Favorites' tiles (Preferences.showsFavoriteTiles): its icon
+    /// and its corner the tile's own, not grown with the cell.
+    var tile = false
     /// Its letter being changed.
     private let lettering: Bool
     private let selected: Bool
@@ -2240,7 +2269,7 @@ private struct PinSquare: View, Equatable {
     private let peek: Tab?
 
     init(browser: Browser, prefs: Preferences, tab: Tab, live: Bool, pill: Namespace.ID,
-         width: CGFloat = 32, height: CGFloat = 32) {
+         width: CGFloat = 32, height: CGFloat = 32, tile: Bool = false) {
         self.browser = browser
         self.prefs = prefs
         self.tab = tab
@@ -2248,6 +2277,7 @@ private struct PinSquare: View, Equatable {
         self.pill = pill
         self.width = width
         self.height = height
+        self.tile = tile
         lettering = browser.editingPin == tab.id
         selected = browser.selectedTabIDs.contains(tab.id)
         pickedAmongOthers = browser.isPickedAmongOthers(tab)
@@ -2256,7 +2286,7 @@ private struct PinSquare: View, Equatable {
 
     static func == (a: PinSquare, b: PinSquare) -> Bool {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
-            && a.pill == b.pill && a.width == b.width && a.height == b.height
+            && a.pill == b.pill && a.width == b.width && a.height == b.height && a.tile == b.tile
             && a.lettering == b.lettering && a.selected == b.selected
             && a.pickedAmongOthers == b.pickedAmongOthers && a.peek === b.peek
     }
@@ -2268,11 +2298,18 @@ private struct PinSquare: View, Equatable {
     /// stays put — so the glyph sits at its usual size, centred, rather than
     /// stretching to chase the width.
     private var scale: CGFloat { min(width, height) }
+    /// The icon's box, which the letter and the ring scale from too.
+    private var glyph: CGFloat { tile ? Metrics.favoriteIcon : scale * 16 / 32 }
+    private var corner: CGFloat { tile ? Radius.card : scale * 10 / 32 }
 
     /// The square's grey, as `background` paints it: the unread badge's ring.
     private var squareGround: Color {
-        live ? greys.raised : selected ? greys.wash : hovering ? greys.hover : greys.tile
+        if live { return prefs.pinColours ? Palette.raised : greys.raised }
+        return selected ? greys.wash : hovering ? greys.hover : greys.tile
     }
+
+    /// Faded while asleep, unless the squares are in colour (PinColour).
+    private var dim: Bool { PinColour.dims(asleep: tab.asleep, inColour: prefs.pinColours) }
 
     /// The pin's letter: full ink with High contrast text, otherwise the
     /// ground's soft grey (see Door) until the square is live or under the
@@ -2290,21 +2327,21 @@ private struct PinSquare: View, Equatable {
                 TabShortcutNumber(number: number)
             } else if tab.loading {
                 // Its page on the way, as a row's ring says.
-                Ring(size: scale * 11 / 32)
+                Ring(size: glyph * 11 / 16)
             } else if prefs.glyph == .icons, let icon = tab.icon {
-                Mark(icon: icon, letter: tab.pin ?? "", size: scale * 16 / 32, dim: tab.asleep,
+                Mark(icon: icon, letter: tab.pin ?? "", size: glyph, dim: dim,
                      contrast: prefs.highContrastText)
             } else {
                 Text(tab.pin ?? "")
-                    .font(.system(size: scale * 12 / 32, weight: .medium))
-                    .foregroundStyle(pinLetter.opacity(tab.asleep ? 0.45 : 1))
+                    .font(.system(size: glyph * 12 / 16, weight: .medium))
+                    .foregroundStyle(pinLetter.opacity(dim ? 0.45 : 1))
             }
         }
-        .frame(width: scale * 16 / 32, height: scale * 16 / 32)
+        .frame(width: glyph, height: glyph)
         // What its page counts as waiting, as a row's title would have said
         // it: from the icon, not the square (UnreadBadge).
         .unreadBadge(prefs.showsPinCounts && peek == nil && !lettering && shortcutNumbers[tab.id] == nil ? tab.unread : nil,
-                     icon: scale * 16 / 32, ring: squareGround)
+                     icon: glyph, ring: squareGround)
         .frame(width: width, height: height)
         .background {
             Group {
@@ -2312,10 +2349,17 @@ private struct PinSquare: View, Equatable {
                     // Darker than the resting squares' grey by as much as a live
                     // row is darker than the white it sits on (Drice: the live
                     // pin barely showed among the others).
-                    LiveGround(radius: scale * 10 / 32)
-                        .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
+                    ZStack {
+                        LiveGround(radius: corner, solid: prefs.pinColours)
+                        // Its icon's colours round it, or grey for a letter
+                        // or a symbol (PinColour).
+                        if prefs.pinColours {
+                            PinRim(icon: prefs.glyph == .icons ? tab.icon : nil, radius: corner)
+                        }
+                    }
+                    .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
                 } else {
-                    RoundedRectangle(cornerRadius: scale * 10 / 32, style: .continuous)
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
                         .fill(selected ? greys.wash :
                               hovering ? greys.hover : greys.tile)
                 }
@@ -2324,7 +2368,7 @@ private struct PinSquare: View, Equatable {
         }
         .overlay {
             if selected {
-                RoundedRectangle(cornerRadius: scale * 10 / 32, style: .continuous)
+                RoundedRectangle(cornerRadius: corner, style: .continuous)
                     .strokeBorder(Palette.ring, lineWidth: 1)
                     .allowsHitTesting(false)
             }
@@ -2332,7 +2376,7 @@ private struct PinSquare: View, Equatable {
         .overlay(alignment: .topTrailing) {
             // The peek opened from it, while it is up.
             if let page = peek {
-                PeekBadge(page: page, size: scale * 16 / 32)
+                PeekBadge(page: page, size: glyph)
                     .offset(x: scale * 4 / 34, y: -scale * 4 / 34)
             }
         }
@@ -2343,7 +2387,7 @@ private struct PinSquare: View, Equatable {
             if CornerSpeaker.shows(for: tab), !lettering { CornerSpeaker(tab: tab) }
         }
         .animation(Motion.quick, value: CornerSpeaker.shows(for: tab))
-        .contentShape(RoundedRectangle(cornerRadius: scale * 10 / 32, style: .continuous))
+        .contentShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         .modifier(TabPress(enabled: !lettering && !pickedAmongOthers, active: live, selected: $selectedOnPress, again: { opened in
             // A double-click: home, from this square or another (PinDouble).
             guard PinDouble.goesHome(clicks: 2, live: live, opened: opened, wandered: PinDouble.wandered(tab)) else { return }
@@ -2647,6 +2691,7 @@ private struct SideRow: View, Equatable {
         .modifier(OptionClick { if interactive && !editing { browser.optionClick(tab) } })
         .overlay { if interactive { MiddleClick(act: close) } }
         .onHover(perform: hover)
+        .modifier(PinPreview.Row(id: tab.id, on: interactive && hovering))
         .onAppear { if interactive { Bench.rowAppeared(tab.id, hover: hover) } }
         .onDisappear { if interactive { Bench.rowDisappeared(tab.id) } }
         // Another space's tab come into this row (Browser.rowKey).
@@ -2672,7 +2717,11 @@ private struct SideRow: View, Equatable {
         .transition(.row(from: .leading))
     }
 
-    private func hover(_ over: Bool) { hovering = over }
+    private func hover(_ over: Bool) {
+        hovering = over
+        // A glance at its page, as a pin's square gives (PinPreview.swift).
+        if interactive { PinPreview.hover(over, tab: tab, in: browser) }
+    }
 
     @ViewBuilder
     private var ground: some View {

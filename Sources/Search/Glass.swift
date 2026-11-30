@@ -119,7 +119,9 @@ struct GlassGround: View {
 
     var body: some View {
         let ends = blend.ends
-        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? (look, strength)
+        // The glass has a grain of its own, for every space alike: the
+        // space's isn't laid on it.
+        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? (look, strength, 0)
         // The same on both sides: nothing to fade (SpaceWash).
         let far = ends.map { SwipeEnds.worn($0.far, in: spaces) }.flatMap { $0 == near ? nil : $0 }
         let clear = (1 - prefs.glassClear) * Self.mostTint
@@ -157,13 +159,15 @@ struct GlassGround: View {
 
     /// The colour itself, at its full strength: Transparency says how much
     /// of it lies on the glass.
-    /// Toned as the wash tones it (Subtle, Rich or Vivid), so a space keeps
+    /// Toned as the wash tones it, at the dial's place, so a space keeps
     /// the hue it has without glass.
-    @ViewBuilder private func tint(_ worn: (look: SpaceLook?, strength: SpaceStrength)) -> some View {
+    @ViewBuilder private func tint(_ worn: (look: SpaceLook?, strength: SpaceStrength, grain: Double)) -> some View {
         let dark = scheme == .dark
         switch worn.look {
         case .colour(let colour)? where Spaces.wash(colour, dark: dark) != nil:
             Spaces.toned(colour, worn.strength, dark: dark)
+        case .own(let lab)?:
+            Spaces.toned(lab, worn.strength, dark: dark)
         case .gradient(let gradient)?:
             GeometryReader { geo in
                 let ends = gradient.points(frame: geo.frame(in: .global), room: room)
