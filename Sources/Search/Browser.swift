@@ -6908,8 +6908,11 @@ final class Browser: NSObject, ObservableObject {
 
     /// Number shortcuts count a folded group once, even while its active tab
     /// is shown below its heading. Other tab navigation keeps using shownTabs.
+    /// With `tabs.switcherLeavesOutPins` on, pinned tabs are left out, as the
+    /// switcher leaves them, and ⌘1 is the first regular tab (#348).
     var tabShortcutTargets: [(id: UUID, tab: Tab)] {
-        let row = displayedTabs
+        let leavesOutPins = prefs.switcherLeavesOutPins
+        let row = leavesOutPins ? displayedTabs.filter { $0.pin == nil } : displayedTabs
         guard prefs.usesTabGroups else { return row.map { ($0.id, $0) } }
         let off = pairedOff
         let buckets = grouping(tabs)
@@ -7008,9 +7011,19 @@ final class Browser: NSObject, ObservableObject {
 
     /// ⌃Tab, ⌃⇧Tab: the next tab on screen, round to the first again. It
     /// walks the whole row from the tab you are on, so it finds its way out
-    /// even when that tab is one the row doesn't show.
+    /// even when that tab is one the row doesn't show. With
+    /// `tabs.switcherLeavesOutPins` on, pinned tabs are left out, as the
+    /// switcher leaves them: from a pin, Next goes to the first regular tab
+    /// and Previous to the last (#348).
     func step(_ direction: Int) {
-        let shown = Set(shownTabs.map(\.id))
+        let leavesOutPins = prefs.switcherLeavesOutPins
+        let row = leavesOutPins ? shownTabs.filter { $0.pin == nil } : shownTabs
+        if leavesOutPins, let anchor = activeSplit?.left ?? activeID,
+           tabs.first(where: { $0.id == anchor })?.pin != nil {
+            if let to = direction > 0 ? row.first : row.last { select(entry(to)) }
+            return
+        }
+        let shown = Set(row.map(\.id))
         guard let anchor = activeSplit?.left ?? activeID,
               shown.count > 1 || (shown.count == 1 && !shown.contains(anchor)),
               let here = tabs.firstIndex(where: { $0.id == anchor }) else { return }
