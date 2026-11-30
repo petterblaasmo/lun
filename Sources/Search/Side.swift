@@ -2124,7 +2124,7 @@ struct SideBar: View {
 /// where the top row has no room for them, the space's door, the puzzle,
 /// bookmarks and downloads stay put; the pinned extensions that don't fit
 /// give way, from the last, and are still in the puzzle's list.
-private struct SideFoot: View {
+struct SideFoot: View {
     @ObservedObject var browser: Browser
     @ObservedObject var prefs: Preferences
     @ObservedObject var fetches: Fetches

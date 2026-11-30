@@ -2730,9 +2730,10 @@ struct ExtensionsAtAddress: View {
     }
 
     /// Whether `pinned` extensions go beside the address with the puzzle,
-    /// rather than in rows under it.
+    /// rather than in rows under it. The puzzle itself stays beside it at
+    /// any width.
     static func fits(_ pinned: Int, puzzle: Bool, width: CGFloat) -> Bool {
-        pinned + (puzzle ? 1 : 0) <= beside(width: width)
+        pinned == 0 || pinned + (puzzle ? 1 : 0) <= beside(width: width)
     }
 
     /// The rows under the address: as few as five to a row allow, evened
