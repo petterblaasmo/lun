@@ -141,7 +141,7 @@ struct SearchApp: App {
                 let page = browser.filed()?.isWeb ?? false
                 Button("Share…") { browser.share() }
                     .shortcut("file.share")
-                    .disabled(!page)
+                    .disabled(browser.filed()?.shareLink == nil)
                 Button("Save Page As…") { browser.savePage() }
                     .shortcut("file.savePage")
                     .disabled(!page)
