@@ -31,9 +31,15 @@ PICTURE = """(function () {{
 }})()"""
 
 
-def menu(tab, pick):
-    sv.ev(tab, LINK.format(f"{sv.BASE}/{pick[1]}")); time.sleep(0.3)
-    return sv.cmd({"do": "linkmenu", "id": tab, "x": 60, "y": 60, "pick": pick[0]})
+def menu(tab, pick, window=None):
+    """`window`: the Nth window's tab, oldest first; the first window's
+    otherwise."""
+    at = {"window": window} if window else {}
+    sv.cmd({"do": "eval", "id": tab, "js": LINK.format(f"{sv.BASE}/{pick[1]}"), **at}); time.sleep(0.3)
+    return sv.cmd({"do": "linkmenu", "id": tab, "x": 60, "y": 60, "pick": pick[0], **at})
+
+
+def windows(action="list", **f): return sv.cmd({"do": "windows", "action": action, **f})["windows"]
 
 
 def spot(tab, selector):
@@ -93,19 +99,29 @@ def main():
         t.ok("with ⌥, Open Link in New Tab and Go to It: the new tab is in front",
              len(new) == 1 and r["active"] == new[0], r)
         t.ok("b is untouched", b in r["tabs"], r["tabs"])
-        # Open Link in Private Tab (#902): a private tab for the link, in front.
+        # Open Link in Private Window (#902, #352): a private window of its
+        # own, holding one private tab for the link; nothing in this one.
         sv.sp("select", id=a); time.sleep(0.4)
-        menu(a, ("Open Link in Private Tab", "shy")); time.sleep(0.5)
-        st = sv.sp("state")
+        before = windows()
+        r = menu(a, ("Open Link in Private Window", "shy")); time.sleep(0.5)
+        made = windows()[len(before):]
+        t.ok("Open Link in Private Window: one new window, a private one",
+             len(made) == 1 and made[0]["private"], made)
+        t.ok("…and nothing of the link in this window", not any(u.endswith("/shy") for u in r["urls"]), r["urls"])
+        n = made[0]["n"] if made else None
+        st = sv.cmd({"do": "split", "action": "state", "window": n}) if n else {"tabs": [], "activeID": ""}
         shy = [x for x in st["tabs"] if x["url"].endswith("/shy")]
-        t.ok("Open Link in Private Tab: one private tab for the link",
-             len(shy) == 1 and shy[0]["shy"], shy)
-        t.ok("…and it is in front", bool(shy) and st["activeID"] == shy[0]["id"], st["activeID"])
-        # On a private page Open Link in New Tab is private already: no item.
-        sv.sp("select", id=shy[0]["id"] if shy else a); time.sleep(0.4)
-        r = menu(shy[0]["id"] if shy else a, ("Open Link in Private Tab", "again"))
-        t.ok("on a private page: no Open Link in Private Tab",
-             not any(u.endswith("/again") for u in r["urls"]), r["urls"])
+        t.ok("…holding one private tab for the link", len(st["tabs"]) == 1 and len(shy) == 1 and shy[0]["shy"], st["tabs"])
+        t.ok("…in front there", bool(shy) and st["activeID"] == shy[0]["id"], st["activeID"])
+        # On a private page Open Link in New Tab is private already: no item,
+        # and no window more.
+        if shy:
+            r = menu(shy[0]["id"], ("Open Link in Private Window", "again"), window=n)
+            t.ok("on a private page: no Open Link in Private Window",
+                 not any(u.endswith("/again") for u in r["urls"]) and len(windows()) == len(before) + 1, r["urls"])
+            # Closed, it is gone, and the rest goes on in the first window.
+            windows("close", n=n)
+            t.ok("the private window closed is gone", len(windows()) == len(before), windows())
         # No Open Link: a click does that. Picking it chooses nothing, so the
         # page stays where it is.
         sv.sp("select", id=a); time.sleep(0.4)
