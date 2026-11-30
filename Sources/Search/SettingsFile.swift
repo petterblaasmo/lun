@@ -91,6 +91,7 @@ enum SettingsFile {
         bool("tabs.clickRenames", \.tabClickRenames),
         bool("tabs.mirror", \.mirrorsTabs),
         bool("newtab.floating", \.floatingNewTab),
+        bool("tabs.switcherLeavesOutPins", \.switcherLeavesOutPins),
         // Spaces, profiles and pins.
         bool("spaces", \.usesSpaces),
         bool(Preferences.spacesOnCommandKey, \.spacesOnCommand),
