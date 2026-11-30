@@ -5,8 +5,9 @@ import XCTest
 
 /// The look picker's preview shows the space's colour as the window will
 /// wear it (idea 1040): the colour at full read far brighter than the
-/// column turned out, in dark mode above all. For every colour and
-/// strength, in light and dark, the preview's ground is the column's.
+/// column turned out, in dark mode above all. For every colour, at the
+/// dial's steps and past them to its top, in light and dark, the preview's
+/// ground is the column's.
 /// Rendered offscreen in an NSHostingView that is never put in a window.
 @MainActor
 final class SpaceLookPreviewTests: XCTestCase {
@@ -44,10 +45,10 @@ final class SpaceLookPreviewTests: XCTestCase {
         // only after a test that had left the column on (issue 98).
         browser.prefs.sidebar = true
         let id = browser.space.id
-        let was = (browser.space.colour, browser.space.strength)
+        let was = (browser.space.colour, browser.space.washStrength)
         defer { browser.restoreLook(id, colour: was.0, gradient: nil, strength: was.1) }
         for dark in [true, false] {
-            for strength in SpaceStrength.allCases {
+            for strength in [SpaceStrength.subtle, .rich, .vivid, SpaceStrength(0.9), .most] {
                 for index in 1..<Spaces.colours.count {
                     browser.chooseLook(id, .colour(index))
                     browser.setSpaceStrength(id, to: strength)

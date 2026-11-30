@@ -96,6 +96,14 @@ final class Archive: ObservableObject {
         save()
     }
 
+    /// The tabs put away at `since` or after, with the history of that
+    /// time (Browser.clearHistory).
+    func clear(since: Date) {
+        guard tabs.contains(where: { $0.closed >= since }) else { return }
+        tabs.removeAll { $0.closed >= since }
+        save()
+    }
+
     /// What the list shows: past the month, nothing, even before anything
     /// is next added; and, with words typed, what has all of them in its
     /// title or address.

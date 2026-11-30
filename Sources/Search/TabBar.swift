@@ -130,8 +130,12 @@ struct TabBar: View {
                                             }
                                             if pinLine { PinLine() }
                                             let ungrouped = browser.displayedTabs.filter { $0.pin == nil && browser.group(of: $0) == nil }
-                                            let spaced = GroupBand.spaced(browser.tabGroups, looseAfter: !ungrouped.isEmpty)
-                                            ForEach(browser.tabGroups) { group in
+                                            // Groups inside groups are drawn flat across the
+                                            // top, each its own band in the row's order; one
+                                            // inside a folded group isn't drawn (shownTabGroups).
+                                            let shownGroups = browser.shownTabGroups
+                                            let spaced = GroupBand.spaced(shownGroups, looseAfter: !ungrouped.isEmpty)
+                                            ForEach(shownGroups) { group in
                                                 let members = browser.visibleTabs(in: group)
                                                 // An open group's band, its name
                                                 // to its last tab (GroupBand); a
@@ -631,13 +635,13 @@ struct TabBar: View {
     private var bandAir: CGFloat {
         guard browser.prefs.usesTabGroups else { return 0 }
         let loose = browser.displayedTabs.contains { $0.pin == nil && browser.group(of: $0) == nil }
-        return CGFloat(GroupBand.spaced(browser.tabGroups, looseAfter: loose).count) * GroupBand.Air.space
+        return CGFloat(GroupBand.spaced(browser.shownTabGroups, looseAfter: loose).count) * GroupBand.Air.space
     }
 
     /// Whether this window's own run carries the line.
     private var pinLine: Bool {
         TabBar.showsPinLine(browser.displayedTabs,
-                            groups: browser.prefs.usesTabGroups ? browser.tabGroups.count : 0)
+                            groups: browser.prefs.usesTabGroups ? browser.shownTabGroups.count : 0)
     }
 
     private func overflowing(in strip: CGFloat) -> Bool {
@@ -650,13 +654,14 @@ struct TabBar: View {
         let displayed = browser.displayedTabs
         let pinned = CGFloat(displayed.filter { $0.pin != nil }.count)
         let ungrouped = displayed.filter { $0.pin == nil && browser.group(of: $0) == nil }
-        let grouped = browser.tabGroups.flatMap { browser.visibleTabs(in: $0) }
+        let shownGroups = browser.shownTabGroups
+        let grouped = shownGroups.flatMap { browser.visibleTabs(in: $0) }
         let looseTabs = browser.prefs.usesTabGroups ? ungrouped + grouped : displayed.filter { $0.pin == nil }
         let loose = CGFloat(looseTabs.count)
         let extra = pairWidthExtra(in: looseTabs, base: each, splits: browser.splits)
-        let headers = browser.prefs.usesTabGroups ? CGFloat(browser.tabGroups.count) : 0
+        let headers = browser.prefs.usesTabGroups ? CGFloat(shownGroups.count) : 0
         let headingWidth = browser.prefs.usesTabGroups
-            ? browser.tabGroups.reduce(CGFloat.zero) { $0 + GroupHeading.width(for: $1.name, numbered: browser.prefs.showsTabShortcuts && $1.collapsed) } : 0
+            ? shownGroups.reduce(CGFloat.zero) { $0 + GroupHeading.width(for: $1.name, numbered: browser.prefs.showsTabShortcuts && $1.collapsed) } : 0
         let shown = Int(pinned + loose + headers)
         var total = pinned * Metrics.pinWidth + loose * each + extra
             + headingWidth + CGFloat(max(0, shown - 1)) * Metrics.tabGap
@@ -692,7 +697,8 @@ struct TabBar: View {
     private func width(in strip: CGFloat) -> CGFloat {
         let displayed = browser.displayedTabs
         let ungrouped = displayed.filter { $0.pin == nil && browser.group(of: $0) == nil }
-        let grouped = browser.prefs.usesTabGroups ? browser.tabGroups.flatMap { browser.visibleTabs(in: $0) } : []
+        let shownGroups = browser.shownTabGroups
+        let grouped = browser.prefs.usesTabGroups ? shownGroups.flatMap { browser.visibleTabs(in: $0) } : []
         let items = browser.prefs.usesTabGroups ? ungrouped + grouped : displayed
         let pins = displayed.filter { $0.pin != nil }.count
         if browser.prefs.usesTabGroups {
@@ -700,8 +706,8 @@ struct TabBar: View {
             guard count > 0 else { return Metrics.tabWidth }
             let extra = pairWidthExtra(in: items, base: Metrics.tabMinWidth, splits: browser.splits)
             let spent = CGFloat(pins) * Metrics.pinWidth + extra
-                + browser.tabGroups.reduce(CGFloat.zero) { $0 + GroupHeading.width(for: $1.name, numbered: browser.prefs.showsTabShortcuts && $1.collapsed) }
-                + CGFloat(max(0, pins + count + browser.tabGroups.count - 1)) * Metrics.tabGap
+                + shownGroups.reduce(CGFloat.zero) { $0 + GroupHeading.width(for: $1.name, numbered: browser.prefs.showsTabShortcuts && $1.collapsed) }
+                + CGFloat(max(0, pins + count + shownGroups.count - 1)) * Metrics.tabGap
                 + (pinLine ? PinLine.space : 0) + bandAir
             return max(Metrics.tabMinWidth, min(Metrics.tabWidth, (room(in: strip) - spent) / CGFloat(count)))
         }
@@ -1971,8 +1977,11 @@ struct TabMenu: View {
                 // All of them at once, in their order: one step for ⌘Z.
                 Button("New Group") { browser.addTabGroup(containing: [tab] + moving.filter { $0 !== tab }) }
                 if !browser.tabGroups.isEmpty { Divider() }
+                // Set in under the group holding it, as Move Folder To has it.
                 ForEach(browser.tabGroups) { group in
-                    Button(group.name) { browser.move(moving, toGroup: group.id) }
+                    Button(String(repeating: "    ", count: min(browser.groupDepth(group.id), Metrics.nestDeepest)) + group.name) {
+                        browser.move(moving, toGroup: group.id)
+                    }
                         .disabled(moving.allSatisfy { $0.groupID == group.id })
                 }
                 if moving.contains(where: { $0.groupID != nil }) {
@@ -2272,6 +2281,12 @@ struct TabMenu: View {
             browser.copyCleanLink()
         }
         .disabled(!tab.isWeb)
+        // The Mac's own share picker, AirDrop in it (Sharing.swift).
+        if let link = tab.shareLink {
+            ShareLink(item: link) { Text("Share…") }
+        } else {
+            Button("Share…") {}.disabled(true)
+        }
         if browser.prefs.sitesInPanel {
             Button("Open in Side Panel") { browser.openInSidePanel(tab) }
                 .disabled(!tab.isWeb || tab.shy)
