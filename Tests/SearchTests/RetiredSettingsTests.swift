@@ -145,6 +145,27 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(prefs.sideTitle, 13)
     }
 
+    /// Hiding the column at the edge and asking which space are Lun's call,
+    /// off: no row, nothing found, a stored "on" put aside.
+    func testHidingAtTheEdgeAndAskingWhichSpaceAreOff() throws {
+        let name = "edge-\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        for key in ["sidebar.hides", "links.ask"] {
+            XCTAssertNil(SettingsIndex.item(key), key)
+            XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == key }, key)
+            store.set(true, forKey: key)
+        }
+        XCTAssertTrue(SettingsIndex.find("hide the column").allSatisfy { $0.id != "sidebar.hides" })
+        XCTAssertTrue(SettingsIndex.find("which space").allSatisfy { $0.id != "links.ask" })
+        RetiredSettings.settle(store)
+        for key in ["sidebar.hides", "links.ask"] {
+            XCTAssertNil(store.object(forKey: key), key)
+            XCTAssertEqual(store.object(forKey: RetiredSettings.aside(key)) as? Bool, true, key)
+            XCTAssertFalse(store.bool(forKey: key), "read as off: \(key)")
+        }
+    }
+
     /// Switches that came back: their row again, and the choice put aside
     /// when they were retired put back, once.
     func testReturnedSwitchesGetTheirChoiceBack() throws {
@@ -213,14 +234,14 @@ final class RetiredSettingsTests: XCTestCase {
         })
         XCTAssertEqual(rows[.general], ["general.default", "mail.webmail", "general.import", "general.exportSpaces",
                                         "icloud", "handoff", "downloads.folder"])
-        // The six of the mockup, and the column hiding at the edge, which
-        // the approved list doesn't name.
+        // The six of the mockup. Hiding the column at the edge is Lun's
+        // call: off.
         XCTAssertEqual(Set(rows[.appearance] ?? []), ["space.colour", "look", "tabs.layout", "address.shown", "bookmarks.bar",
-                                                       "window.glass", "sidebar.hides"])
-        // The six, and asking which space for links from other apps, which
-        // the approved list doesn't name.
+                                                       "window.glass"])
+        // The six. Asking which space for links from other apps is Lun's
+        // call: off.
         XCTAssertEqual(Set(rows[.tabs] ?? []), ["tabs.close.after", "newtab.floating", "spaces", "profiles", "spaces.links",
-                                                 "links.ask", "pins.favorites"])
+                                                 "pins.favorites"])
         XCTAssertEqual(rows[.browsing], ["search.engine", "search.keywords", "media.click", "launcher.on"])
         // Four choices and five actions, and filling in your contact
         // details, which can't be fixed on without macOS's question.
@@ -316,10 +337,10 @@ final class RetiredSettingsTests: XCTestCase {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")
         }
-        // 43 since the cut of 1 Dec 2026, from 96: about thirty choices,
+        // 41 since the cut of 1 Dec 2026, from 96: about thirty choices,
         // the actions beside them (Bring Things Over, Clear History…, Your
         // passwords and the rest) and Developer's three. A row added takes
         // one of Lun's calls back, so it is counted here.
-        XCTAssertLessThanOrEqual(drawn.count, 43)
+        XCTAssertLessThanOrEqual(drawn.count, 41)
     }
 }

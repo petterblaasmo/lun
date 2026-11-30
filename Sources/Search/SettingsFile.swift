@@ -65,7 +65,6 @@ enum SettingsFile {
         bool("sidebar", \.sidebar),
         choice("sidebar.position", \.sidePosition),
         bool("sidebar.icons", \.sideIcons),
-        bool("sidebar.hides", \.sideHides),
         bool("address.shown", \.addressLine),
         choice("address.place", \.addressPlace),
         bool("bookmarks.bar", \.bookmarksBar),
@@ -77,7 +76,6 @@ enum SettingsFile {
         bool("spaces", \.usesSpaces),
         bool("profiles.oneWindow", \.profilesInOneWindow),
         bool(SpaceRoutes.key, \.sendsLinksToSpaces),
-        bool("links.ask", \.asksSpaceForLinks),
         bool("pins.favorites", \.favorites),
         // Search.
         choice("search.engine", \.engine),

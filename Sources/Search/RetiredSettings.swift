@@ -113,6 +113,10 @@ enum RetiredSettings {
         // for local sites on, and your own style for a site, which stays
         // in the View menu.
         "inspector.chrome", "inspector.dark", "developer.local", "sites.styles",
+        // Off, both of them (1 Dec 2026): the column stays out until ⌘S puts
+        // it away, and a link from another app opens in a tab of the space
+        // it is sent to, with no panel asking first.
+        "sidebar.hides", "links.ask",
     ]
 
     /// The switches fixed at something other than their default, with what
@@ -199,6 +203,10 @@ enum RetiredSettings {
         // About (see `rows`). Developer Mode's own sites are kept: they are
         // a list, not a choice.
         "inspector.chrome", "inspector.dark", DevMode.localKey, "sites.styles",
+        // Hiding the column at the edge, and asking which space (see
+        // `rows`). The last answers to Which Space are kept: a note of
+        // where things were left, not a choice.
+        "sidebar.hides", "links.ask",
     ]
 
     /// What's New's switches for the same things, by the title its card
