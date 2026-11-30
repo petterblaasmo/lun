@@ -1,1 +1,1 @@
-Lun 0.1.5: a key to peek at the hidden column, Put to Sleep from the keyboard, every profile's spaces on the space buttons, pinned extensions in your own order, one-click removal of a closed pin, and settings you can export and import.
+Lun 0.1.6: private windows, Arc's Favorites and pinned squares in colour, a new colour field and strength dial for spaces, folders and tab groups inside each other, smarter link rules, history cleared by range, Share, previews on rows, and fixes for page processes left running, Meta passkeys and ⌘T's field.

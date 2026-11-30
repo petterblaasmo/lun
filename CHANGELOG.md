@@ -1,9 +1,27 @@
 # Changelog
 
-## Unreleased
+## 0.1.6
 
-- A tab closed or put to sleep ends its page process, even while something in Lun still holds its page: a page that never answered kept a process of a gigabyte or more running with no tab, and the Mac ran hot.
+- Private windows: ⇧⌘N, File › New Private Window and Open in Private Window open a window of their own, with no spaces or pins, a violet ground and a mark that says so. Nothing in it is saved, and closing it ends it.
+- Favorites, in Settings › Tabs & Spaces: the squares at the top become large tiles, the same in every space, as in Arc. Off unless turned on.
+- Pinned squares in colour: sleeping pins keep their icons bright, and the one you're on is solid and edged in its icon's own colours. Off unless turned on.
+- A space's colour: a field of colours to pick from, with up to three points, an angle, a grain from none to coarse, Light, Dark or Auto for each space, and a set of ready-made looks. A dial sets how strong the colour is, from Subtle to Vivid, and any colour can be chosen.
+- Pinned folders hold folders as deep as you like, and a tab group can sit inside another.
+- Send links to a space takes rules of four kinds: links from an app, addresses that start with or contain something, or a whole site. After you move a tab to another space, Lun offers to make it a rule. Set Up Like Arc turns it on.
+- Clear History asks how far back: the last hour, today, today and yesterday, or all of it.
+- Share… in a tab's and the address's right-click menu, and File › Share… on ⇧⌘I, open the system's share picker, to AirDrop a page to your phone.
+- Resting the pointer on a pinned or loose row shows its page, as on a pinned square.
 - A right-click on a bookmark offers the bookmarks bar's menu wherever the bookmark shows: in the list under the bookmark button, on the Bookmarks page, and in a folder's menu or the bar's » menu.
+- A new tab's site tile whose page is pinned in this space goes to the pin instead of opening it again; ⌘-click still opens a new tab.
+- New switches in Settings › Tabs & Spaces, off unless turned on: ⌘W on a window's only page closes the window; ⌘W closes the tab while ⌘L's address field is over it; and switching tabs by key (⌃Tab, Next and Previous Tab, ⌘1 to ⌘8) leaves out pinned tabs.
+- A switch to leave out the New Tab row under the tabs in the column, in Settings › Appearance.
+- The downloads card drawn as the site card is, on the column's own ground and the space's colour.
+- A tab closed or put to sleep ends its page process, even while something in Lun still holds its page: a page that never answered kept a process of a gigabyte or more running with no tab, and the Mac ran hot.
+- Passkeys sign in from a frame of another site when the page allows it, as Meta's sign-in does.
+- Switching spaces, a Settings page, an empty tab or a Split View pair in front comes with the column, not a second after it.
+- Swiping into another profile's space, the tabs carry on the way the fingers went.
+- ⌘T's field on a plain new tab keeps the keys, where on macOS 27.2 it lost them after half a second.
+- With Glass on and the address bar above the page, the line under the row is at its foot, not across its middle.
 
 ## 0.1.5
 
