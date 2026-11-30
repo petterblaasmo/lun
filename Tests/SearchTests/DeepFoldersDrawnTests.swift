@@ -126,4 +126,39 @@ final class DeepFoldersDrawnTests: XCTestCase {
             }
         }
     }
+
+    /// The same column with a tab group inside another under the folders:
+    /// Research holding two tabs and Papers, Papers holding two of its own,
+    /// set in under Research's tabs.
+    func testATabGroupInsideAnotherIsDrawnSetInUnderIt() async throws {
+        let browser = makeBrowser()
+        try fillDeepTree(browser)
+        let titles = ["Reading list", "Field notes", "Attention is all you need", "Scaling laws", "Weather"]
+        var made: [Search.Tab] = []
+        for title in titles {
+            if browser.tabs.last?.isBlank == false { browser.newTab() }
+            let tab = try XCTUnwrap(browser.tabs.last)
+            tab.restore(url: try XCTUnwrap(URL(string: "https://\(title.filter(\.isLetter).lowercased()).example/")), title: title)
+            made.append(tab)
+        }
+        let research = browser.addTabGroup(containing: made[0])
+        browser.move(made[1], toGroup: research)
+        browser.renameTabGroup(research, to: "Research")
+        let papers = browser.addTabGroup(containing: made[2])
+        browser.move(made[3], toGroup: papers)
+        browser.renameTabGroup(papers, to: "Papers")
+        browser.setTabGroupColour(papers, to: 4)
+        browser.nestTabGroup(papers, into: research)
+        browser.editingGroupID = nil
+        browser.select(made[4])
+        for dark in [false, true] {
+            try await draw(browser, width: Metrics.side, height: 900, dark: dark, name: "nested-groups")
+        }
+        XCTAssertEqual(browser.shownTabGroups.map(\.name), ["Research", "Papers"])
+        browser.toggleTabGroup(research)
+        for dark in [false, true] {
+            try await draw(browser, width: Metrics.side, height: 900, dark: dark, name: "nested-groups-folded")
+        }
+        XCTAssertEqual(browser.shownTabGroups.map(\.name), ["Research"])
+    }
 }

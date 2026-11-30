@@ -61,9 +61,15 @@ final class Browser: NSObject, ObservableObject {
         // A pair taken apart can leave a peek's tab off screen.
         didSet { if peekTab != nil { followPeek() } }
     }
-    /// Named tab sections in the current space, in display order.
+    /// Named tab sections in the current space, in display order: each
+    /// group straight after the one holding it (GroupTree.ordered), however
+    /// the list was set.
     @Published var tabGroups: [TabGroup] = [] {
-        didSet { groupedRow = nil }
+        didSet {
+            groupedRow = nil
+            let ordered = GroupTree.ordered(tabGroups)
+            if ordered != tabGroups { tabGroups = ordered }
+        }
     }
     @Published var editingGroupID: UUID?
     /// The tab on screen before the last change, and when it changed: a tab
@@ -3603,9 +3609,8 @@ final class Browser: NSObject, ObservableObject {
         PerfLog.mark("restoreStart")
         defer { PerfLog.mark("restored") }
         let saved = twinned(readRow(spaceID), space: spaceID)
-        tabGroups = (saved.groups ?? []).filter { group in
-            saved.tabs.contains { $0.groupID == group.id }
-        }
+        // A group around a group is kept while what it holds is.
+        tabGroups = GroupTree.holding(saved.groups ?? [], named: Set(saved.tabs.compactMap(\.groupID)))
         let restored = restoreRow(saved, space: spaceID, groups: tabGroups)
         splits = restored.splits
         tabs += restored.tabs
@@ -5496,7 +5501,7 @@ final class Browser: NSObject, ObservableObject {
     /// the field comes up instead and the tab Return makes goes there (see
     /// open's `loose`). Never private: a private tab is in no group.
     func newTab(inGroup id: UUID) {
-        guard prefs.usesTabGroups, !websitePopup, let index = tabGroups.firstIndex(where: { $0.id == id }) else { return }
+        guard prefs.usesTabGroups, !websitePopup, tabGroups.contains(where: { $0.id == id }) else { return }
         if let here = active, !here.shy, prefs.floatingNewTab, !here.isBlank, !peekInFront {
             var extensionPage = false
             if #available(macOS 15.4, *) {
@@ -5510,7 +5515,7 @@ final class Browser: NSObject, ObservableObject {
                 }
             }
         }
-        tabGroups[index].collapsed = false
+        unfoldGroup(id)
         let tab: Tab
         if #available(macOS 15.4, *), let page = Extensions.shared.newTabPage {
             tab = open(page, foreground: true)
@@ -5569,9 +5574,7 @@ final class Browser: NSObject, ObservableObject {
         }
         // A folded group opens for the tab you go to in it. With groups off,
         // they are kept as they were and nothing about them is saved.
-        if unfoldGroup, prefs.usesTabGroups, let id = tab.groupID,
-           let index = tabGroups.firstIndex(where: { $0.id == id }), tabGroups[index].collapsed {
-            tabGroups[index].collapsed = false
+        if unfoldGroup, prefs.usesTabGroups, let id = tab.groupID, self.unfoldGroup(id) {
             writeSession(now: true)
         }
         // A peek is over the tab it was opened from; another tab puts it
@@ -5997,11 +6000,9 @@ final class Browser: NSObject, ObservableObject {
             // brings them back in order even if tabs above have since gone.
             for page in going.reversed() {
                 // A whole group below goes too. Remember it just before its
-                // last member leaves, at its place among the groups still here.
-                if let id = group(of: page), tabs(in: id).count == 1,
-                   let at = tabGroups.firstIndex(where: { $0.id == id }) {
-                    closedGroups[id] = (tabGroups[at], at)
-                }
+                // last member leaves, at its place among the groups still
+                // here, and each group around it that goes with it.
+                rememberGroupsEmptied(by: page)
                 close(page)
             }
         }
@@ -6228,10 +6229,22 @@ final class Browser: NSObject, ObservableObject {
     private func regroup(_ ghost: Ghost) -> (id: UUID?, back: Bool) {
         var back = false
         if prefs.usesTabGroups, let id = ghost.groupID, !tabGroups.contains(where: { $0.id == id }),
-           let closed = closedGroups.removeValue(forKey: id) {
-            var group = closed.group
-            group.collapsed = false
-            tabGroups.insert(group, at: min(closed.at, tabGroups.count))
+           closedGroups[id] != nil {
+            // The groups around it that went with it come back too, the
+            // outermost first, so each comes back inside the one it was in.
+            var chain: [UUID] = []
+            var next: UUID? = id
+            while let current = next, !tabGroups.contains(where: { $0.id == current }), !chain.contains(current),
+                  let closed = closedGroups[current] {
+                chain.append(current)
+                next = closed.group.parent
+            }
+            for current in chain.reversed() {
+                guard let closed = closedGroups.removeValue(forKey: current) else { continue }
+                var group = closed.group
+                group.collapsed = false
+                tabGroups.insert(group, at: min(closed.at, tabGroups.count))
+            }
             back = true
         }
         let id = prefs.usesTabGroups && tabGroups.contains(where: { $0.id == ghost.groupID }) ? ghost.groupID : nil
@@ -6268,7 +6281,15 @@ final class Browser: NSObject, ObservableObject {
         if count > 12, let oldest = ghosts.first {
             if let batch = oldest.batch { ghosts.removeAll { $0.batch == batch } } else { ghosts.removeFirst() }
         }
-        closedGroups = closedGroups.filter { id, _ in ghosts.contains { $0.groupID == id } }
+        // A closed group is kept while a tab that can come back names it or
+        // a group inside it, or while it is still here: Close Group keeps
+        // the groups inside before their tabs have closed.
+        var named = Set(ghosts.compactMap(\.groupID))
+        var next = Array(named)
+        while let id = next.popLast() {
+            if let parent = closedGroups[id]?.group.parent, named.insert(parent).inserted { next.append(parent) }
+        }
+        closedGroups = closedGroups.filter { id, _ in named.contains(id) || tabGroups.contains { $0.id == id } }
     }
 
     /// Dragged from one place in the row to another.
@@ -6318,7 +6339,8 @@ final class Browser: NSObject, ObservableObject {
 
     /// Group menu › Move Group to Space: every tab of a group, in its order,
     /// into another space, where it is the same group — its name, folded or
-    /// not — after that space's own groups. As Move to Space for one tab: a
+    /// not — after that space's own groups, at the top there. The groups
+    /// inside it go with it, still inside it. As Move to Space for one tab: a
     /// space with other sign-ins asks first only when a page has unsaved
     /// form entries, once for the group.
     func move(group id: UUID, toSpace target: UUID) {
@@ -6326,13 +6348,19 @@ final class Browser: NSObject, ObservableObject {
               let destination = spaces.first(where: { $0.id == target }),
               let group = tabGroups.first(where: { $0.id == id })
         else { return }
-        let members = tabs.filter { $0.groupID == id && $0.pin == nil && !$0.bench
+        let inside = Set(GroupTree.subtree(of: id, in: tabGroups))
+        let members = tabs.filter { $0.groupID.map(inside.contains) == true && $0.pin == nil && !$0.bench
             && $0.address.flatMap({ Browser.extensionHost(of: $0) }) == nil }
         guard !members.isEmpty else { return }
+        // Each tab goes in its own group there; the outer one at the top.
+        var going: [UUID: TabGroup] = [:]
+        for inner in tabGroups where inside.contains(inner.id) { going[inner.id] = inner }
+        going[id]?.parent = nil
         let from = spaceID
         let complete: () -> Void = { [weak self] in
             guard let self, self.spaceID == from else { return }
-            self.finishGroupMove(group, members.filter { tab in self.tabs.contains { $0.id == tab.id } }, to: destination)
+            self.finishGroupMove(group, members.filter { tab in self.tabs.contains { $0.id == tab.id } },
+                                 groups: going, to: destination)
         }
         let store = Spaces.store(for: target)
         guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
@@ -6354,7 +6382,7 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    private func finishGroupMove(_ group: TabGroup, _ members: [Tab], to destination: Space) {
+    private func finishGroupMove(_ group: TabGroup, _ members: [Tab], groups: [UUID: TabGroup], to destination: Space) {
         guard !members.isEmpty else { return }
         // The tab on screen goes with the group: the one after the group
         // comes to the front instead, or the one before it, not each of the
@@ -6366,7 +6394,9 @@ final class Browser: NSObject, ObservableObject {
             let before = tabs[..<at].last { !ids.contains($0.id) && standsInRow($0) }
             if let next = after ?? before { select(next, floatPrevious: false) }
         }
-        for tab in members { finishMove(tab, toSpace: destination.id, group: group, quietly: true) }
+        for tab in members {
+            finishMove(tab, toSpace: destination.id, group: tab.groupID.flatMap { groups[$0] } ?? group, quietly: true)
+        }
         writeSession(now: true)
         if let row = parked[destination.id] { writeSession(now: true, space: destination.id, row: row) }
         announce("Moved \(group.name) to \(destination.name)")
@@ -6678,10 +6708,12 @@ final class Browser: NSObject, ObservableObject {
     var canFoldAllGroups: Bool { prefs.usesTabGroups && tabGroups.contains { !$0.collapsed } }
     var canUnfoldAllGroups: Bool { prefs.usesTabGroups && tabGroups.contains { $0.collapsed } }
 
+    /// Ungroup Tabs: its tabs, and the groups inside it, go up into the
+    /// group that held it (none at the top), where it was.
     func removeTabGroup(_ id: UUID) {
-        guard tabGroups.contains(where: { $0.id == id }) else { return }
-        for tab in tabs where tab.groupID == id { tab.groupID = nil }
-        tabGroups.removeAll { $0.id == id }
+        guard let gone = tabGroups.first(where: { $0.id == id }) else { return }
+        for tab in tabs where tab.groupID == id { tab.groupID = gone.parent }
+        tabGroups = GroupTree.removing(id, from: tabGroups)
         arrangeGroupedTabs()
         if editingGroupID == id { editingGroupID = nil }
         writeSession(now: true)
@@ -6691,16 +6723,76 @@ final class Browser: NSObject, ObservableObject {
     /// closed as ⌘W closes it and remembered together, so one ⌘⇧T brings
     /// the group back whole (see closedGroups, reopen(batch:)). The page on screen goes last, as
     /// with Clear, so no neighbour wakes only to be closed.
+    /// The groups inside it close with it, and come back with it.
     func closeTabGroup(_ id: UUID) {
-        guard let at = tabGroups.firstIndex(where: { $0.id == id }) else { return }
-        closedGroups[id] = (tabGroups[at], at)
-        let going = tabs.filter { $0.groupID == id }
+        guard let parent = tabGroups.first(where: { $0.id == id }).map(\.parent) else { return }
+        let inside = GroupTree.subtree(of: id, in: tabGroups)
+        for member in inside {
+            if let at = tabGroups.firstIndex(where: { $0.id == member }) { closedGroups[member] = (tabGroups[at], at) }
+        }
+        let closing = Set(inside)
+        let going = tabs.filter { $0.groupID.map(closing.contains) == true }
         closingTogether(.group) { _ in
             for tab in going where !visibleTabIDs.contains(tab.id) { close(tab) }
             for tab in going where visibleTabIDs.contains(tab.id) { close(tab) }
         }
-        // The group goes with its last tab; an empty one goes here.
-        if tabGroups.contains(where: { $0.id == id }) { removeTabGroup(id) }
+        // The groups go with their last tabs; any left go here, the
+        // innermost first, and the group that held it if it is now empty.
+        for member in inside.reversed() where tabGroups.contains(where: { $0.id == member }) { removeTabGroup(member) }
+        removeEmptyGroup(parent)
+        writeSession(now: true)
+    }
+
+    /// Before a tab closes: its group, if this is its last tab, and each
+    /// group around that one left holding nothing, remembered for ⇧⌘T at
+    /// their places (closedGroups).
+    private func rememberGroupsEmptied(by page: Tab) {
+        var current = group(of: page)
+        while let id = current, let at = tabGroups.firstIndex(where: { $0.id == id }) {
+            let inside = Set(GroupTree.subtree(of: id, in: tabGroups))
+            guard !tabs.contains(where: { $0.id != page.id && $0.pin == nil && $0.groupID.map(inside.contains) == true })
+            else { break }
+            closedGroups[id] = (tabGroups[at], at)
+            current = tabGroups[at].parent
+        }
+    }
+
+    /// A group opened, and every group around it, so a tab in it is in
+    /// sight. Whether anything changed.
+    @discardableResult
+    func unfoldGroup(_ id: UUID) -> Bool {
+        let opening = Set([id] + GroupTree.ancestors(of: id, in: tabGroups))
+        guard tabGroups.contains(where: { opening.contains($0.id) && $0.collapsed }) else { return false }
+        tabGroups = tabGroups.map { group in
+            var group = group
+            if opening.contains(group.id) { group.collapsed = false }
+            return group
+        }
+        return true
+    }
+
+    /// The groups drawn: every one but those inside a folded group.
+    var shownTabGroups: [TabGroup] {
+        let groups = tabGroups
+        guard groups.contains(where: { $0.parent != nil }) else { return groups }
+        return groups.filter { !GroupTree.hidden($0.id, in: groups) }
+    }
+
+    /// How far in a group is: 0 at the top.
+    func groupDepth(_ id: UUID) -> Int { GroupTree.depth(of: id, in: tabGroups) }
+
+    /// Move Group Into, Move Out of Group, or a group's heading let go on
+    /// another's: into `parent` (nil: the top), before the group `before`
+    /// there or after its other groups. Never into itself or a group
+    /// inside it. The group it goes into opens, as a group a tab goes
+    /// into does.
+    func nestTabGroup(_ id: UUID, into parent: UUID?, before: UUID? = nil) {
+        guard prefs.usesTabGroups, GroupTree.canNest(id, into: parent, in: tabGroups) else { return }
+        let moved = GroupTree.nesting(id, into: parent, before: before, in: tabGroups)
+        guard moved != tabGroups else { return }
+        tabGroups = moved
+        if let parent { unfoldGroup(parent) }
+        arrangeGroupedTabs()
         writeSession(now: true)
     }
 
@@ -6717,9 +6809,7 @@ final class Browser: NSObject, ObservableObject {
         for partner in partners { partner.groupID = id }
         removeEmptyGroup(previousGroup)
         arrangeGroupedTabs()
-        if let id, let index = tabGroups.firstIndex(where: { $0.id == id }) {
-            tabGroups[index].collapsed = false
-        }
+        if let id { unfoldGroup(id) }
         writeSession(now: true)
     }
 
@@ -6732,7 +6822,7 @@ final class Browser: NSObject, ObservableObject {
 
     private func carry(_ tab: Tab, toGroup target: GroupDropTarget, detaching: Bool) {
         guard tabs.contains(where: { $0 === tab }),
-              let groupIndex = tabGroups.firstIndex(where: { $0.id == target.group }) else { return }
+              tabGroups.contains(where: { $0.id == target.group }) else { return }
         let moving = detaching ? [tab] : carried(with: tab)
         guard moving.allSatisfy({ $0.pin == nil && !$0.shy && !$0.bench }) else { return }
         let ids = Set(moving.map(\.id))
@@ -6759,7 +6849,7 @@ final class Browser: NSObject, ObservableObject {
         if detaching { leaveSplit(tab) }
         for member in moving { member.groupID = target.group }
         row.insert(contentsOf: moving, at: insertion)
-        tabGroups[groupIndex].collapsed = false
+        unfoldGroup(target.group)
         tabs = row
         for id in previous where id != target.group { removeEmptyGroup(id) }
         writeSession(now: true)
@@ -6811,12 +6901,29 @@ final class Browser: NSObject, ObservableObject {
         move(tab, to: destination)
     }
 
+    /// Move Out of Group: a group inside another into the group around
+    /// that one (none at the top), just after the one it was in.
+    func moveTabGroupOut(_ id: UUID) {
+        guard let parent = tabGroups.first(where: { $0.id == id })?.parent,
+              let outer = tabGroups.first(where: { $0.id == parent }) else { return }
+        let siblings = tabGroups.filter { $0.parent == outer.parent && $0.id != id }
+        let next = siblings.firstIndex { $0.id == outer.id }.flatMap { siblings.indices.contains($0 + 1) ? siblings[$0 + 1].id : nil }
+        nestTabGroup(id, into: outer.parent, before: next)
+    }
+
+    /// A group's heading let go on another's, across the top: it takes
+    /// that one's place, beside it in the group holding it. Moved down
+    /// past it, it goes after it.
     func moveTabGroup(_ id: UUID, to index: Int) {
         guard let from = tabGroups.firstIndex(where: { $0.id == id }),
               tabGroups.indices.contains(index), from != index else { return }
-        tabGroups.move(fromOffsets: IndexSet(integer: from), toOffset: index > from ? index + 1 : index)
-        arrangeGroupedTabs()
-        writeSession(now: true)
+        let target = tabGroups[index]
+        guard !GroupTree.subtree(of: id, in: tabGroups).contains(target.id) else { return }
+        let siblings = tabGroups.filter { $0.parent == target.parent && $0.id != id }
+        let before = index > from
+            ? siblings.firstIndex(where: { $0.id == target.id }).flatMap { siblings.indices.contains($0 + 1) ? siblings[$0 + 1].id : nil }
+            : target.id
+        nestTabGroup(id, into: target.parent, before: before)
     }
 
     /// The row in the order it is shown: the pins, each group's tabs in the
@@ -6882,16 +6989,31 @@ final class Browser: NSObject, ObservableObject {
         visible(group, among: tabs(in: group.id), off: pairedOff)
     }
 
+    /// Inside a folded group: nothing. A folded group shows the tab in
+    /// front if it is its own or in a group inside it.
     private func visible(_ group: TabGroup, among members: [Tab], off: Set<Tab.ID>) -> [Tab] {
+        let nested = tabGroups.contains { $0.parent != nil }
+        if nested, GroupTree.hidden(group.id, in: tabGroups) { return [] }
         let shown = members.filter { !off.contains($0.id) }
-        return group.collapsed ? shown.filter { $0.id == (activeSplit?.left ?? activeID) } : shown
+        guard group.collapsed else { return shown }
+        let front = activeSplit?.left ?? activeID
+        if let own = shown.first(where: { $0.id == front }) { return [own] }
+        guard nested, let front, !off.contains(front), let tab = tabs.first(where: { $0.id == front }),
+              let its = self.group(of: tab), GroupTree.ancestors(of: its, in: tabGroups).contains(group.id)
+        else { return [] }
+        return [tab]
     }
 
-    /// A group lasts as long as its tabs: the last one gone, it goes too.
+    /// A group lasts as long as its tabs, or a group inside it has some:
+    /// the last one gone, it goes too, and so may the group around it.
     private func removeEmptyGroup(_ id: UUID?) {
-        guard let id, !tabs.contains(where: { $0.groupID == id }) else { return }
-        tabGroups.removeAll { $0.id == id }
-        if editingGroupID == id { editingGroupID = nil }
+        guard let id, tabGroups.contains(where: { $0.id == id }) else { return }
+        let inside = Set(GroupTree.subtree(of: id, in: tabGroups))
+        guard !tabs.contains(where: { $0.groupID.map(inside.contains) == true }) else { return }
+        let parent = tabGroups.first { $0.id == id }?.parent
+        tabGroups.removeAll { inside.contains($0.id) }
+        if let editing = editingGroupID, inside.contains(editing) { editingGroupID = nil }
+        removeEmptyGroup(parent)
     }
 
     /// The tabs as they are on screen: with groups on, the ones folded away
@@ -6920,14 +7042,19 @@ final class Browser: NSObject, ObservableObject {
         // counts. A folded group is one place while it holds a page, and
         // passed over like those tabs when none of its tabs does (#1186).
         let here = activeID
-        let groups = tabGroups.flatMap { group -> [(id: UUID, tab: Tab)] in
+        // Inside a folded group, a group is part of that one place: its
+        // tabs count with the folded group's own.
+        let groups = shownTabGroups.flatMap { group -> [(id: UUID, tab: Tab)] in
             let members = (buckets[group.id] ?? []).filter { !off.contains($0.id) }
             guard group.collapsed else {
                 return members.filter { !$0.asleep || $0.id == here }.map { ($0.id, $0) }
             }
-            let current = active.flatMap { self.group(of: $0) == group.id ? $0 : nil }
-            guard current != nil || members.contains(where: { !$0.asleep }),
-                  let tab = current ?? members.max(by: { $0.touched < $1.touched }) else { return [] }
+            let inside = Set(GroupTree.subtree(of: group.id, in: tabGroups))
+            let held = inside.count == 1 ? members
+                : tabGroups.filter { inside.contains($0.id) }.flatMap { buckets[$0.id] ?? [] }.filter { !off.contains($0.id) }
+            let current = active.flatMap { self.group(of: $0).map(inside.contains) == true ? $0 : nil }
+            guard current != nil || held.contains(where: { !$0.asleep }),
+                  let tab = current ?? held.max(by: { $0.touched < $1.touched }) else { return [] }
             return [(group.id, tab)]
         }
         return row.filter { $0.pin != nil }.map { ($0.id, $0) }

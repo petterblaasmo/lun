@@ -155,7 +155,8 @@ struct GroupHeading: View {
             .fill(dropping ? greys.wash : (hovering ? greys.hover : greys.tile)))
         .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .onTapGesture { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } }
-        .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping))
+        .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
+                                     height: Self.compactHeight))
         .hovers($hovering)
         .help(group.collapsed ? "\(group.name) — folded" : group.name)
         .accessibilityLabel(group.name)
@@ -218,7 +219,7 @@ struct GroupHeading: View {
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .onTapGesture { if !editing { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } } }
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,
-                                     horizontal: horizontal))
+                                     horizontal: horizontal, height: horizontal ? 28 : Self.height))
         .hovers($hovering)
         .onChange(of: editing) { _, now in
             if now {
@@ -250,6 +251,8 @@ private struct GroupHeadingShared: ViewModifier {
     /// Across the top, where its colour is the group's band (GroupBand):
     /// the swatches hang below the name.
     var horizontal = false
+    /// The heading's height, for where on it another group is let go.
+    var height: CGFloat = GroupHeading.height
     @State private var choosingColour = false
 
     func body(content: Content) -> some View {
@@ -262,15 +265,20 @@ private struct GroupHeadingShared: ViewModifier {
                     }
                 }
             }
-            .onDrop(of: [.text], isTargeted: $dropping) { providers in
+            .onDrop(of: [.text], isTargeted: $dropping) { providers, location in
                 guard let provider = providers.first(where: { $0.canLoadObject(ofClass: String.self) }) else { return false }
                 _ = provider.loadObject(ofClass: String.self) { value, _ in
                     guard let value else { return }
                     DispatchQueue.main.async {
-                        if value.hasPrefix("search-group:"),
-                           let id = UUID(uuidString: String(value.dropFirst("search-group:".count))),
-                           let index = browser.tabGroups.firstIndex(where: { $0.id == group.id }) {
+                        guard value.hasPrefix("search-group:"),
+                              let id = UUID(uuidString: String(value.dropFirst("search-group:".count))),
+                              let index = browser.tabGroups.firstIndex(where: { $0.id == group.id }) else { return }
+                        // Across the top, where groups are drawn flat, it
+                        // takes this one's place, as it always has.
+                        if horizontal {
                             browser.moveTabGroup(id, to: index)
+                        } else if let place = GroupTree.dropPlace(of: id, at: location.y, height: height, on: group, in: browser.tabGroups) {
+                            withAnimation(Motion.settle) { browser.nestTabGroup(id, into: place.parent, before: place.before) }
                         }
                     }
                 }
@@ -284,6 +292,22 @@ private struct GroupHeadingShared: ViewModifier {
                 Button("Rename Group") { browser.editingGroupID = group.id }
                 Button(group.collapsed ? "Expand Group" : "Collapse Group") { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } }
                 Button("Colour…") { choosingColour = true }
+                // Into another group, set in under the one holding it, as
+                // Move Folder To lists folders; out into the one around it.
+                if browser.tabGroups.count > 1 {
+                    Menu("Move Group Into") {
+                        ForEach(browser.tabGroups.filter { $0.id != group.id }) { other in
+                            Button(String(repeating: "    ", count: min(browser.groupDepth(other.id), Metrics.nestDeepest)) + other.name) {
+                                withAnimation(Motion.settle) { browser.nestTabGroup(group.id, into: other.id) }
+                            }
+                            .disabled(group.parent == other.id
+                                      || !GroupTree.canNest(group.id, into: other.id, in: browser.tabGroups))
+                        }
+                    }
+                }
+                if group.parent != nil {
+                    Button("Move Out of Group") { withAnimation(Motion.settle) { browser.moveTabGroupOut(group.id) } }
+                }
                 // The whole group into another space, still a group there: Arc's
                 // folders came in wherever Arc had them.
                 if browser.prefs.usesSpaces, browser.spaces.count > 1 {

@@ -77,6 +77,11 @@ struct DeviceTabs: Codable, Equatable {
         /// Its colour's number, as the Mac's TabGroup keeps it; absent: none.
         var colour: Int? = nil
         var collapsed: Bool? = nil
+        /// The group holding it on that device (a group can sit inside
+        /// another); absent at the top, and from a device whose groups
+        /// don't nest, so its JSON stays what it was. A reader that
+        /// doesn't know it lists the group with the others.
+        var parent: UUID? = nil
     }
 
     var name: String
@@ -341,10 +346,17 @@ enum ICloudMerge {
     static func groups(_ all: [TabGroup], for pages: [DeviceTabs.Page]) -> [DeviceTabs.Group]? {
         let byID = Dictionary(all.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         var seen = Set<UUID>()
-        let out = pages.compactMap(\.group).compactMap { id -> DeviceTabs.Group? in
-            guard seen.insert(id).inserted, let group = byID[id] else { return nil }
-            return DeviceTabs.Group(id: group.id, name: group.name, colour: group.colour,
-                                    collapsed: group.collapsed ? true : nil)
+        // A page's group, then each group around it not already listed,
+        // so the tree comes across whole.
+        let out = pages.compactMap(\.group).flatMap { id -> [DeviceTabs.Group] in
+            var chain: [DeviceTabs.Group] = []
+            var next: UUID? = id
+            while let current = next, seen.insert(current).inserted, let group = byID[current] {
+                chain.append(DeviceTabs.Group(id: group.id, name: group.name, colour: group.colour,
+                                              collapsed: group.collapsed ? true : nil, parent: group.parent))
+                next = group.parent
+            }
+            return chain
         }
         return out.isEmpty ? nil : out
     }
