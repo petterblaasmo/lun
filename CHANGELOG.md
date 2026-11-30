@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A tab closed or put to sleep ends its page process, even while something in Lun still holds its page: a page that never answered kept a process of a gigabyte or more running with no tab, and the Mac ran hot.
+
 ## 0.1.5
 
 - Peek at Sidebar, in the View menu and Settings › Shortcuts: a key of your choosing brings the hidden column out over the page as the pointer does, and a click on the page, a tab, Esc or the key again puts it away.
