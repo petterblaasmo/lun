@@ -1338,7 +1338,7 @@ final class SwipeGlide: NSObject {
         self.began = began
         let t = now - began
         let x0 = Double(from - to)
-        let (x, v) = Self.spring(from: from - to, speed: speed, at: t)
+        let (x, v) = Self.travel(from: from - to, speed: speed, at: t)
         if abs(x) <= abs(x0) / 2, let halfway {
             self.halfway = nil
             halfway()
@@ -1356,7 +1356,7 @@ final class SwipeGlide: NSObject {
 
     /// How far from its place the rows are `t` seconds in, having set off
     /// `from` it at `speed`, and how fast they close in.
-    static func spring(from: CGFloat, speed: CGFloat?, at t: Double) -> (x: Double, v: Double) {
+    static func travel(from: CGFloat, speed: CGFloat?, at t: Double) -> (x: Double, v: Double) {
         // x(t) = (x0 + (v0 + ωx0)t)e^(−ωt), its speed (v0 − ω(v0 + ωx0)t)e^(−ωt).
         // Not set off by the fingers (⌃1–⌃9, the menu, the mouse's
         // buttons): under way at once, gently. From rest, the first moment

@@ -69,7 +69,7 @@ final class SwipeLeaveTests: XCTestCase {
         var offsets: [CGFloat] = []
         var t = 0.0
         while true {
-            let (x, v) = SwipeGlide.spring(from: start - end, speed: speed, at: t)
+            let (x, v) = SwipeGlide.travel(from: start - end, speed: speed, at: t)
             offsets.append(end + CGFloat(x))
             if SwipeGlide.settled(x: x, v: v, at: t) { break }
             t += 1.0 / 120
