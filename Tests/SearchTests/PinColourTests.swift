@@ -123,8 +123,16 @@ final class PinColourTests: XCTestCase {
 
     /// The cells along each side of the grid.
     private func rim(_ colours: [OKLab]) -> [OKLab] {
-        let n = PinColour.grid
-        return (0..<n).flatMap { i in [colours[i], colours[(n - 1) * n + i], colours[i * n], colours[i * n + n - 1]] }
+        let n: Int = PinColour.grid
+        var cells: [OKLab] = []
+        for i in 0..<n {
+            let top: Int = i
+            let bottom: Int = (n - 1) * n + i
+            let left: Int = i * n
+            let right: Int = i * n + n - 1
+            cells += [colours[top], colours[bottom], colours[left], colours[right]]
+        }
+        return cells
     }
 
     func testARedIconGivesARedRim() throws {
