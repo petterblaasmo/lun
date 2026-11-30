@@ -785,10 +785,12 @@ extension Browser {
         SpaceSwipe.shared.bring(self, id, step: to > here ? 1 : -1)
     }
 
-    /// The page in front of space `id`, put on the stage now (pageAhead),
-    /// before the column has taken the space: woken if it sleeps, as the
-    /// space would wake it. Not a pair of Split View: that one comes with
-    /// the space.
+    /// The page in front of space `id`, or its pair of Split View, put on
+    /// the stage now (ahead), before the column has taken the space: woken
+    /// if it sleeps, as the space would wake it. A web page alone goes on
+    /// the stage at once (PaneStage.show(now:)); Search's own pages, an
+    /// empty tab and a pair are SwiftUI's to draw, in the same pass, as
+    /// `ahead` is told.
     func showAhead(_ id: UUID) {
         // Back to this space's own, on a swipe brought back short.
         if id == spaceID {
@@ -798,14 +800,34 @@ extension Browser {
         }
         guard let row = parked[id] else { return }
         let own = row.active.flatMap { active in row.tabs.first { $0.id == active } } ?? row.tabs.first { $0.pin == nil }
-        guard let own, !(prefs.splitView && row.splits.contains { $0.contains(own.id) }) else { return }
+        guard let own else { return }
         // A pin every space shows: the page that will come with you, not
         // this row's own tab for it, which woken would be a second page.
         let owner = sharesPinPages(in: spaceID) ? spaceID : sharedPinOwner
-        let front = own.pinID.flatMap { pinPages(from: owner, to: id)[$0] } ?? own
-        if !front.wake() { front.revive() }
-        pageAhead = front
-        if let window { PaneStage.stages.object(forKey: window)?.show(now: front, fading: true) }
+        var pins: [UUID: Tab]?
+        func coming(_ tab: Tab) -> Tab {
+            guard let pin = tab.pinID else { return tab }
+            if pins == nil { pins = pinPages(from: owner, to: id) }
+            return pins?[pin] ?? tab
+        }
+        let front = coming(own)
+        var pair = prefs.splitView ? row.splits.first { $0.contains(own.id) } : nil
+        var pages = [front]
+        if let ids = pair?.tabs {
+            pages = []
+            for tabID in ids {
+                guard let tab = row.tabs.first(where: { $0.id == tabID }) else { continue }
+                let page = coming(tab)
+                // As the space will have it once taken (Parked.replaceTab).
+                if page !== tab { pair?.replace(tab.id, with: page.id) }
+                pages.append(page)
+            }
+        }
+        for page in pages {
+            if !page.wake() { page.revive() }
+        }
+        ahead.show(PageAhead.Shown(front: front, tabs: pages, split: pair))
+        if pair == nil, let window { PaneStage.stages.object(forKey: window)?.show(now: front, fading: true) }
     }
 
     /// Whether a space shows the one page this window has for a pin kept in

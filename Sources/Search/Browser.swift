@@ -3199,8 +3199,19 @@ final class Browser: NSObject, ObservableObject {
     /// Where it lies in the map, in pages from this space: next to the
     /// space it came from, wherever it is among the spaces (mapSlot).
     var comingSlot = 0
-    /// Its page, in front already in place of this space's (SplitStage).
-    var pageAhead: Tab?
+    /// Its page, or its pair, in front already in place of this space's
+    /// (SplitStage). Kept apart, for the stage alone: unpublished, the stage
+    /// was drawn again only when something else changed, and Search's own
+    /// pages, an empty tab and a pair, which SwiftUI draws there, came with
+    /// the space, most of a second after its rows (#358). Published by the
+    /// browser, it would draw the whole window again halfway through every
+    /// slide.
+    let ahead = PageAhead()
+    /// The page in front of the space on its way in: the one focused, for a pair.
+    var pageAhead: Tab? {
+        get { ahead.shown?.front }
+        set { ahead.show(newValue.map { PageAhead.Shown(front: $0, tabs: [$0], split: nil) }) }
+    }
     /// The key each loose row of the column is drawn under (see rowKey).
     var rowKeys: [Tab.ID: Int] = [:]
     var lastRowKey = 0
