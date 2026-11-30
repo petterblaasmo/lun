@@ -149,6 +149,8 @@ enum AddressCommand: Equatable {
         "view.reader": "reader view", "tabs.mute": "mute", "view.float": "picture in picture pip",
         "view.inspector": "devtools developer tools", "bookmarks.add": "bookmark", "view.hide": "zapper",
         "view.style": "boost css", "view.developerMode": "dev localhost cache inspector",
+        // Its name until it opened a window (#352).
+        "file.newPrivateTab": "tab incognito",
     ]
 
     /// A menu command, offered only where the menu has it, and enabled.
