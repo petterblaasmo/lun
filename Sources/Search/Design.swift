@@ -672,9 +672,9 @@ enum Motion {
         reduced ? nil : .easeInOut(duration: 0.9)
     }
 
-    /// What a swipe between spaces lets go of, carried the rest of the way:
-    /// the rows, and the space's sign with them. A length of its own, and
-    /// no spring, since something is waiting for it to finish.
+    /// The space's sign at the column's foot, turning over as a space comes.
+    /// Not the rows: those go a frame at a time (SwipeGlide), since an
+    /// animation took a page of the map from where it was parked (#340).
     static var carry: Animation? {
         reduced ? nil : .easeOut(duration: 0.22)
     }
