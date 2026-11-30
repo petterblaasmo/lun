@@ -134,11 +134,12 @@ extension Plate where Foot == EmptyView {
 /// A group of lines in one hairline box.
 struct Card<Content: View>: View {
     @ViewBuilder let content: () -> Content
+    @Environment(\.cardRadius) private var radius
 
     var body: some View {
         VStack(spacing: 0) { content() }
             .background(Palette.fill)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
     }
 }
 
@@ -152,6 +153,10 @@ struct Rule: View {
     }
 }
 
+private struct CardRadiusKey: EnvironmentKey {
+    static let defaultValue: CGFloat = Radius.card
+}
+
 private struct RuleInsetKey: EnvironmentKey {
     static let defaultValue: CGFloat = 16
 }
@@ -162,6 +167,15 @@ extension EnvironmentValues {
     var ruleInset: CGFloat {
         get { self[RuleInsetKey.self] }
         set { self[RuleInsetKey.self] = newValue }
+    }
+
+    /// How round a Card's corners are: a card's, unless what it lies in
+    /// says otherwise. Settings' pages say a float's, as lunbrowser.com
+    /// draws them, so every page of Settings has the same cards without
+    /// each one asking.
+    var cardRadius: CGFloat {
+        get { self[CardRadiusKey.self] }
+        set { self[CardRadiusKey.self] = newValue }
     }
 }
 
