@@ -22,6 +22,21 @@ final class FieldKeepsKeysTests: XCTestCase {
         override var acceptsFirstResponder: Bool { true }
     }
 
+    /// A view that takes the keys again each time they're taken from it.
+    private final class Insists: NSView {
+        var armed = true
+        var taken = 0
+        override var acceptsFirstResponder: Bool { true }
+        override func becomeFirstResponder() -> Bool {
+            taken += 1
+            return true
+        }
+        override func resignFirstResponder() -> Bool {
+            if armed { DispatchQueue.main.async { [weak self] in if let self { self.window?.makeFirstResponder(self) } } }
+            return true
+        }
+    }
+
     func testPlainNewTabFieldKeepsKeysFromUnaskedTakers() async throws {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
@@ -84,6 +99,17 @@ final class FieldKeepsKeysTests: XCTestCase {
         window.makeFirstResponder(nil)
         try await Task.sleep(for: .milliseconds(150))
         XCTAssertTrue(hasKeys(field, in: window), "The field has the keys back from the window")
+
+        // Something that takes them again at once keeps them, rather than
+        // the two passing them back and forth.
+        let insists = Insists(frame: NSRect(x: 0, y: 0, width: 10, height: 10))
+        content.addSubview(insists)
+        defer { insists.removeFromSuperview() }
+        window.makeFirstResponder(insists)
+        try await Task.sleep(for: .milliseconds(400))
+        insists.armed = false
+        XCTAssertTrue(window.firstResponder === insists, "What takes the keys again at once keeps them")
+        XCTAssertLessThanOrEqual(insists.taken, 2, "The field took them back once, not over and over")
 
         // A text field of ours keeps what it took.
         let other = NSTextField(frame: NSRect(x: 0, y: 20, width: 100, height: 22))
