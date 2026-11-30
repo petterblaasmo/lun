@@ -2271,8 +2271,12 @@ private struct PinSquare: View, Equatable {
 
     /// The square's grey, as `background` paints it: the unread badge's ring.
     private var squareGround: Color {
-        live ? greys.raised : selected ? greys.wash : hovering ? greys.hover : greys.tile
+        if live { return prefs.pinColours ? Palette.raised : greys.raised }
+        return selected ? greys.wash : hovering ? greys.hover : greys.tile
     }
+
+    /// Faded while asleep, unless the squares are in colour (PinColour).
+    private var dim: Bool { PinColour.dims(asleep: tab.asleep, inColour: prefs.pinColours) }
 
     /// The pin's letter: full ink with High contrast text, otherwise the
     /// ground's soft grey (see Door) until the square is live or under the
@@ -2292,12 +2296,12 @@ private struct PinSquare: View, Equatable {
                 // Its page on the way, as a row's ring says.
                 Ring(size: scale * 11 / 32)
             } else if prefs.glyph == .icons, let icon = tab.icon {
-                Mark(icon: icon, letter: tab.pin ?? "", size: scale * 16 / 32, dim: tab.asleep,
+                Mark(icon: icon, letter: tab.pin ?? "", size: scale * 16 / 32, dim: dim,
                      contrast: prefs.highContrastText)
             } else {
                 Text(tab.pin ?? "")
                     .font(.system(size: scale * 12 / 32, weight: .medium))
-                    .foregroundStyle(pinLetter.opacity(tab.asleep ? 0.45 : 1))
+                    .foregroundStyle(pinLetter.opacity(dim ? 0.45 : 1))
             }
         }
         .frame(width: scale * 16 / 32, height: scale * 16 / 32)
@@ -2312,8 +2316,15 @@ private struct PinSquare: View, Equatable {
                     // Darker than the resting squares' grey by as much as a live
                     // row is darker than the white it sits on (Drice: the live
                     // pin barely showed among the others).
-                    LiveGround(radius: scale * 10 / 32)
-                        .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
+                    ZStack {
+                        LiveGround(radius: scale * 10 / 32, solid: prefs.pinColours)
+                        // Its icon's colours round it, or grey for a letter
+                        // or a symbol (PinColour).
+                        if prefs.pinColours {
+                            PinRim(icon: prefs.glyph == .icons ? tab.icon : nil, radius: scale * 10 / 32)
+                        }
+                    }
+                    .modifier(LiveMatch(id: LivePill.id(browser), in: pill))
                 } else {
                     RoundedRectangle(cornerRadius: scale * 10 / 32, style: .continuous)
                         .fill(selected ? greys.wash :

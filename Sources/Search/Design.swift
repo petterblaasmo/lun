@@ -453,13 +453,17 @@ private struct CarriedShadow: ViewModifier {
 struct LiveGround: View {
     @Environment(\.greys) private var greys
     var radius: CGFloat = 10
+    /// A solid card in place of the raised grey: a pinned square in colour
+    /// (PinColour), which the space's colour doesn't show through.
+    var solid = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let fill = solid ? Palette.raised : greys.raised
         if greys.lifts {
-            Color.clear.elevated(.lift, in: shape, fill: greys.raised)
+            Color.clear.elevated(.lift, in: shape, fill: fill)
         } else {
-            shape.fill(greys.raised)
+            shape.fill(fill)
         }
     }
 }
