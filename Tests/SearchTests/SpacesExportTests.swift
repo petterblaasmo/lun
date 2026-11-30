@@ -64,6 +64,25 @@ final class SpacesExportTests: XCTestCase {
         XCTAssertEqual(odd.first?.children?.map(\.title), ["In orphan"])
     }
 
+    /// Folders six deep, a row in the deepest: the bookmarks page nests
+    /// them all, and Lun's own file brings the whole tree back in.
+    func testADeepTreeOfFoldersGoesOutAndComesBackWhole() throws {
+        var space = SpacesExport.Space(name: "Deep")
+        space.folders = (1...6).map { SpacesExport.Folder(id: "F\($0)", name: "L\($0)", parent: $0 == 1 ? nil : "F\($0 - 1)") }
+        space.pins = [.init(title: "Bottom", url: "https://example.com/bottom", listed: true, folder: "F6")]
+        let bundle = SpacesExport.Bundle(profiles: [.init(name: "P", spaces: [space])])
+        var node = try XCTUnwrap(BookmarksFile.parse(SpacesExport.html(bundle)).first)
+        for level in 1...6 {
+            node = try XCTUnwrap(node.children?.first, "L\(level)")
+            XCTAssertEqual(node.title, "L\(level)")
+        }
+        XCTAssertEqual(node.children?.map(\.title), ["Bottom"])
+        let read = try XCTUnwrap(SpacesExport.bundle(SpacesExport.json(bundle)))
+        let filed = PinTree.fromArc(try XCTUnwrap(SpacesExport.sidebar(read).spaces.first?.pinned), into: [])
+        XCTAssertEqual(filed.folders.map(\.name), (1...6).map { "L\($0)" })
+        XCTAssertEqual(PinTree.depth(of: try XCTUnwrap(filed.pages.first?.folder), in: filed.folders), 6)
+    }
+
     func testSeveralProfilesNameTheirSharedFolders() {
         var bundle = sample()
         bundle.profiles.append(.init(name: "Club", everySpace: [.init(title: "Chat", url: "https://chat.example.com/")],

@@ -23,9 +23,6 @@ struct PinFolderHeading: View {
     @State private var hovering = false
     @FocusState private var focused: Bool
 
-    /// Set in by each level, as a group's tabs are under its name.
-    static let indent: CGFloat = 14
-
     /// A heading's height: a tab row's, so a folder sits among the pins as
     /// one more of them; with icons only, a group heading's.
     static func height(_ prefs: Preferences, compact: Bool) -> CGFloat {
@@ -100,7 +97,7 @@ struct PinFolderHeading: View {
         }
         .foregroundStyle(titleColour(hovering: false))
         .padding(.horizontal, 10)
-        .padding(.leading, CGFloat(depth) * Self.indent)
+        .padding(.leading, Metrics.nestInset(depth))
         .frame(height: Self.height(prefs, compact: false))
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(tip)
@@ -213,7 +210,7 @@ struct FeedItemRow: View {
                     Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 10)
-                .padding(.leading, CGFloat(depth) * PinFolderHeading.indent)
+                .padding(.leading, Metrics.nestInset(depth))
                 .frame(height: prefs.sideRow)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -235,7 +232,10 @@ struct FeedItemRow: View {
 enum PinFolderMenu {
     struct Entry { let folder: PinFolder; let title: String }
 
-    /// A live folder is left out: nothing is moved into one.
+    /// A live folder is left out: nothing is moved into one. Set in four
+    /// spaces a level, up to as many levels as the column sets in
+    /// (Metrics.nestDeepest), so a deep folder's name isn't pushed off a
+    /// menu's edge.
     static func entries(_ folders: [PinFolder]) -> [Entry] {
         let open = folders.filter { !$0.isLive }.map { folder -> PinFolder in
             var folder = folder
@@ -244,7 +244,7 @@ enum PinFolderMenu {
         }
         return PinTree.lines(pins: [], folders: open).compactMap { line in
             guard case .folder(let folder, let depth) = line else { return nil }
-            return Entry(folder: folder, title: String(repeating: "    ", count: depth) + folder.name)
+            return Entry(folder: folder, title: String(repeating: "    ", count: min(depth, Metrics.nestDeepest)) + folder.name)
         }
     }
 }

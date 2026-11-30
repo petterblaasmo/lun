@@ -245,7 +245,7 @@ final class SpaceGradientTests: XCTestCase {
         browser.setSpaceStrength(second, to: .subtle)
         XCTAssertNil(browser.space.strength, "Subtle is kept as none")
         browser.setSpaceStrength(second, to: .rich)
-        browser.restoreLook(second, colour: 3, gradient: nil, strength: nil)
+        browser.restoreLook(second, colour: 3, gradient: nil)
         XCTAssertEqual(browser.washStrength, .subtle, "Escape puts back what it had")
         browser.prefs.usesSpaces = false
         XCTAssertEqual(browser.washStrength, .subtle, "no wash, nothing to strengthen")
@@ -270,14 +270,14 @@ final class SpaceGradientTests: XCTestCase {
         }
     }
 
-    /// Rich and Vivid at their worst: every colour there is, toned and
-    /// washed at full strength over the column's ground and the white, in
-    /// the light and the dark. The ground stays on its side, so the
+    /// The dial at its worst, from Rich past Vivid to its top: every colour
+    /// there is, toned and washed at each place over the column's ground
+    /// and the white, in the light and the dark. The ground stays on its side, so the
     /// window's own ink is the one that reads (it never needs to turn
     /// over); the ink keeps AAA; a tab's quiet title, now black or white
     /// with alpha, keeps about the step it has on the plain ground; and the
     /// live tab's and the pointer's greys keep theirs.
-    func testRichAndVividKeepTheChromeLegible() {
+    func testTheDialKeepsTheChromeLegible() {
         func lin(_ v: Double) -> Double { v <= 0.04045 ? v / 12.92 : pow((v + 0.055) / 1.055, 2.4) }
         func luminance(_ c: (Double, Double, Double)) -> Double { 0.2126 * lin(c.0) + 0.7152 * lin(c.1) + 0.0722 * lin(c.2) }
         func ratio(_ a: Double, _ b: Double) -> Double { (max(a, b) + 0.05) / (min(a, b) + 0.05) }
@@ -302,7 +302,7 @@ final class SpaceGradientTests: XCTestCase {
             (0.955, 0.09, 0.4241, 0.0628, 0.0419, 0.55, false), (1.0, 0.09, 0.45, 0.063, 0.035, 0.55, false),
             (0.075, 0.93, 0.5459, 0.0865, 0.0595, 0.58, true), (0.11, 0.93, 0.5281, 0.073, 0.045, 0.58, true),
         ]
-        for strength in [SpaceStrength.rich, .vivid] {
+        for strength in stride(from: 0.25, through: 1, by: 0.05).map({ SpaceStrength($0) }) + [.rich, .vivid, .most] {
             for (ground, ink, quiet, live, hover, opaqueQuiet, dark) in grounds {
                 let shade = dark ? 1.0 : 0.0
                 let g = (ground, ground, ground)

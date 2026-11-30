@@ -104,7 +104,8 @@ enum Session {
             places[index] = tabs.count
             tabs.append(entry)
         }
-        let keptGroups = groups.filter { group in tabs.contains { $0.groupID == group.id } }
+        // A group around a group is kept while what it holds is.
+        let keptGroups = GroupTree.holding(groups, named: Set(tabs.compactMap(\.groupID)))
         let splits = shape.splits.compactMap { pair -> Split? in
             let moved = pair.tabs.compactMap { places[$0] }
             guard moved.count == pair.tabs.count else { return nil }

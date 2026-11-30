@@ -40,9 +40,27 @@ struct Space: Codable, Identifiable, Equatable {
     /// nil, as every space from before has, for the colour alone. Its
     /// colour is kept beside it, and comes back when it is removed.
     var gradient: SpaceGradient? = nil
-    /// How strongly its colour or gradient washes the chrome (see
-    /// SpaceStrength); nil, as every space from before has, for Subtle.
-    var strength: SpaceStrength? = nil
+    /// How strongly its colour or gradient washes the chrome, as the step
+    /// nearest its dial (see StrengthStep): what a Search from before the
+    /// dial reads. Nil, as every space from before has, for Subtle.
+    var strength: StrengthStep? = nil
+    /// Its place on the dial (see SpaceStrength), when that is not exactly
+    /// on its step; nil, as every space from before has, for the step's.
+    /// Read through washStrength, which hears a step changed without it.
+    var dial: SpaceStrength? = nil
+    /// A colour of its own, "#RRGGBB" in sRGB, picked in the colour well
+    /// rather than among Spaces.colours. `colour` is kept beside it as the
+    /// nearest of those, so a Search from before has the space look about
+    /// the same; the own colour stands only while that is so (see
+    /// Space.own). Nil, as every space from before has, for none.
+    var ownColour: String? = nil
+    /// How much grain lies over its colour or gradient (see SpaceGrain);
+    /// nil, as every space from before has, for none or for its
+    /// gradient's switch. Read through washGrain.
+    var grain: SpaceGrain? = nil
+    /// Light, dark, or as the app is (see SpaceAppearance); nil, as every
+    /// space from before has, for as the app is.
+    var appearance: SpaceAppearance? = nil
 
     var profileID: UUID { profile ?? Profile.personalID }
 
@@ -59,6 +77,7 @@ struct Space: Codable, Identifiable, Equatable {
     /// Search included. With a gradient, the gradient's first colour.
     var tint: Color? {
         if let gradient, gradient.usable { return gradient.lead }
+        if let own { let (r, g, b) = own.srgb; return Color(.sRGB, red: r, green: g, blue: b) }
         return colour > 0 && Spaces.colours.indices.contains(colour) ? Spaces.colours[colour] : nil
     }
 }
@@ -98,8 +117,29 @@ enum Spaces {
     static func toned(_ colour: Int, _ strength: SpaceStrength, dark: Bool) -> Color {
         guard strength != .subtle, colours.indices.contains(colour),
               let c = NSColor(colours[colour]).usingColorSpace(.sRGB) else { return colours.indices.contains(colour) ? colours[colour] : .clear }
-        let (r, g, b) = strength.tone(OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent), dark: dark).srgb
+        return toned(OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent), strength, dark: dark)
+    }
+
+    /// A colour of a space's own as STRENGTH washes with it, the same way.
+    static func toned(_ lab: OKLab, _ strength: SpaceStrength, dark: Bool) -> Color {
+        let (r, g, b) = (strength == .subtle ? lab : strength.tone(lab, dark: dark)).srgb
         return Color(.sRGB, red: r, green: g, blue: b)
+    }
+
+    /// The one of `colours` nearest a colour of a space's own, in OKLab:
+    /// never none, which washes nothing. What a Search from before own
+    /// colours shows for it, and how this one knows that the colour was
+    /// changed there (Space.own).
+    static func nearest(_ lab: OKLab) -> Int {
+        let plain = colours.indices.dropFirst().compactMap { index -> (Int, OKLab)? in
+            guard let c = NSColor(colours[index]).usingColorSpace(.sRGB) else { return nil }
+            return (index, OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent))
+        }
+        func distance(_ other: OKLab) -> Double {
+            let dL = lab.L - other.L, da = lab.a - other.a, db = lab.b - other.b
+            return dL * dL + da * da + db * db
+        }
+        return plain.min { distance($0.1) < distance($1.1) }?.0 ?? 1
     }
 
     /// The icons a space can wear: Apple's own symbols, drawn in one weight
@@ -422,7 +462,7 @@ struct Parked {
             !splitView || !splits.contains { $0.tabs.contains(tab.id) && $0.left != tab.id }
         }
         let front = splits.first { pair in active.map(pair.tabs.contains) ?? false }?.left ?? active
-        let kept = groupsOn ? (groups ?? []) : []
+        let kept = groupsOn ? GroupTree.ordered(groups ?? []) : []
         // One walk of the row, each tab into its group or among the loose:
         // walked once for each group, a long row in many groups was walked
         // a dozen times every time the map was drawn.
@@ -436,19 +476,29 @@ struct Parked {
                 loose.append(tab)
             }
         }
+        // A group lasts as long as its tabs, or a group inside it has some
+        // (see removeEmptyGroup); one inside a folded group isn't drawn, and
+        // a folded group shows the tab in front if it is anywhere inside it.
+        let holding = Set(GroupTree.holding(kept, named: Set(members.keys)).map(\.id))
         var shown: [DrawnGroup] = []
-        for group in kept {
-            // A group lasts as long as its tabs (see removeEmptyGroup).
-            guard let inside = members[group.id], !inside.isEmpty else { continue }
-            shown.append(DrawnGroup(group: group, tabs: group.collapsed ? inside.filter { $0.id == front } : inside))
+        for group in kept where holding.contains(group.id) && !GroupTree.hidden(group.id, in: kept) {
+            let inside = members[group.id] ?? []
+            var tabs = inside
+            if group.collapsed {
+                let all = Set(GroupTree.subtree(of: group.id, in: kept))
+                tabs = all.flatMap { members[$0] ?? [] }.filter { $0.id == front }
+            }
+            shown.append(DrawnGroup(group: group, tabs: tabs, depth: GroupTree.depth(of: group.id, in: kept)))
         }
         return (shown, loose)
     }
 
-    /// One group of a row drawn off screen, and the tabs it shows.
+    /// One group of a row drawn off screen, the tabs it shows, and how far
+    /// in it is set (0 at the top).
     struct DrawnGroup: Identifiable {
         let group: TabGroup
         let tabs: [Tab]
+        var depth = 0
         var id: UUID { group.id }
     }
 }
@@ -466,6 +516,26 @@ extension Browser {
 
     /// How strongly the wash is drawn: the space on screen's strength.
     var washStrength: SpaceStrength { wash == nil ? .subtle : washSpace.washStrength }
+
+    /// How much grain lies over the wash: the space on screen's.
+    var washGrain: Double { wash == nil ? 0 : washSpace.washGrain }
+
+    /// Light, dark or as the app is: the space on screen's, at once, as the
+    /// wash is. As the app is with spaces off, and while a new one is made.
+    var spaceAppearance: SpaceAppearance {
+        prefs.usesSpaces && !makingSpace ? washSpace.windowAppearance : .auto
+    }
+
+    /// The window in the space on screen's appearance (SpaceAppearance):
+    /// its own while the space asks for one, the app's again when it
+    /// doesn't. Only on a change, so an appearance set on the window by
+    /// anything else (a probe's) stands while no space asks.
+    func wearSpaceAppearance() {
+        let wanted = spaceAppearance
+        guard wanted != woreAppearance, let window else { return }
+        woreAppearance = wanted
+        window.appearance = wanted.appearance
+    }
 
     /// The space the wash is of: the one a click is taking you to, already,
     /// or the one on screen. Waiting for the switch itself, the old colour
@@ -715,10 +785,12 @@ extension Browser {
         SpaceSwipe.shared.bring(self, id, step: to > here ? 1 : -1)
     }
 
-    /// The page in front of space `id`, put on the stage now (pageAhead),
-    /// before the column has taken the space: woken if it sleeps, as the
-    /// space would wake it. Not a pair of Split View: that one comes with
-    /// the space.
+    /// The page in front of space `id`, or its pair of Split View, put on
+    /// the stage now (ahead), before the column has taken the space: woken
+    /// if it sleeps, as the space would wake it. A web page alone goes on
+    /// the stage at once (PaneStage.show(now:)); Search's own pages, an
+    /// empty tab and a pair are SwiftUI's to draw, in the same pass, as
+    /// `ahead` is told.
     func showAhead(_ id: UUID) {
         // Back to this space's own, on a swipe brought back short.
         if id == spaceID {
@@ -728,14 +800,34 @@ extension Browser {
         }
         guard let row = parked[id] else { return }
         let own = row.active.flatMap { active in row.tabs.first { $0.id == active } } ?? row.tabs.first { $0.pin == nil }
-        guard let own, !(prefs.splitView && row.splits.contains { $0.contains(own.id) }) else { return }
+        guard let own else { return }
         // A pin every space shows: the page that will come with you, not
         // this row's own tab for it, which woken would be a second page.
         let owner = sharesPinPages(in: spaceID) ? spaceID : sharedPinOwner
-        let front = own.pinID.flatMap { pinPages(from: owner, to: id)[$0] } ?? own
-        if !front.wake() { front.revive() }
-        pageAhead = front
-        if let window { PaneStage.stages.object(forKey: window)?.show(now: front, fading: true) }
+        var pins: [UUID: Tab]?
+        func coming(_ tab: Tab) -> Tab {
+            guard let pin = tab.pinID else { return tab }
+            if pins == nil { pins = pinPages(from: owner, to: id) }
+            return pins?[pin] ?? tab
+        }
+        let front = coming(own)
+        var pair = prefs.splitView ? row.splits.first { $0.contains(own.id) } : nil
+        var pages = [front]
+        if let ids = pair?.tabs {
+            pages = []
+            for tabID in ids {
+                guard let tab = row.tabs.first(where: { $0.id == tabID }) else { continue }
+                let page = coming(tab)
+                // As the space will have it once taken (Parked.replaceTab).
+                if page !== tab { pair?.replace(tab.id, with: page.id) }
+                pages.append(page)
+            }
+        }
+        for page in pages {
+            if !page.wake() { page.revive() }
+        }
+        ahead.show(PageAhead.Shown(front: front, tabs: pages, split: pair))
+        if pair == nil, let window { PaneStage.stages.object(forKey: window)?.show(now: front, fading: true) }
     }
 
     /// Whether a space shows the one page this window has for a pin kept in
@@ -950,28 +1042,115 @@ extension Browser {
     func setSpaceColour(_ id: UUID, to colour: Int) {
         guard let at = spaces.firstIndex(where: { $0.id == id }), Spaces.colours.indices.contains(colour) else { return }
         spaces[at].colour = colour
-        // A colour picked is the colour wanted: the gradient goes.
+        // A colour picked is the colour wanted: the gradient and the
+        // colour of its own go.
         spaces[at].gradient = nil
+        spaces[at].ownColour = nil
         Spaces.write(spaces, profile: profileID)
+    }
+
+    /// A colour of the space's own, from the colour well: in place of its
+    /// colour and gradient, with the nearest of the colours kept beside it
+    /// for a Search from before (Space.ownColour). One that doesn't read
+    /// changes nothing.
+    /// `writes` false while a point is being dragged on the picker's field:
+    /// the window follows every move, and the list is written once, when
+    /// it is let go (writeSpaces).
+    func setSpaceOwnColour(_ id: UUID, to hex: String, writes: Bool = true) {
+        guard let at = spaces.firstIndex(where: { $0.id == id }), let lab = OKLab(hex: hex) else { return }
+        let kept = lab.hex, nearest = Spaces.nearest(lab.held)
+        guard spaces[at].ownColour != kept || spaces[at].colour != nearest || spaces[at].gradient != nil else { return }
+        spaces[at].ownColour = kept
+        spaces[at].colour = nearest
+        spaces[at].gradient = nil
+        if writes { Spaces.write(spaces, profile: profileID) }
     }
 
     /// The space's gradient, or none to go back to its colour. One that
     /// can't be drawn (fewer than two colours) is none.
-    func setSpaceGradient(_ id: UUID, to gradient: SpaceGradient?) {
+    func setSpaceGradient(_ id: UUID, to gradient: SpaceGradient?, writes: Bool = true) {
         guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
         let gradient = gradient.flatMap { $0.usable ? $0 : nil }
         guard spaces[at].gradient != gradient else { return }
         spaces[at].gradient = gradient
+        if writes { Spaces.write(spaces, profile: profileID) }
+    }
+
+    /// The colours on the picker's field, as the space wears them: none is
+    /// no colour, one a colour of its own, two or three a gradient that
+    /// keeps the direction the space's had. Its grain stays as it was,
+    /// the gradient's switch set to match (Space.wearGrain), however many.
+    func setSpacePoints(_ id: UUID, to hexes: [String], writes: Bool = true) {
+        guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
+        let colours = Array(hexes.compactMap { OKLab(hex: $0)?.hex }.prefix(SpaceGradient.most))
+        let space = spaces[at]
+        keepGrain(at)
+        switch colours.count {
+        case 0:
+            setSpaceColour(id, to: 0)
+        case 1:
+            setSpaceOwnColour(id, to: colours[0], writes: writes)
+        default:
+            let angle = space.gradient.flatMap { $0.usable ? $0.angle : nil } ?? SpaceGradient.defaultAngle
+            setSpaceGradient(id, to: SpaceGradient(colours: colours, angle: angle, grain: space.washGrain > 0), writes: writes)
+        }
+    }
+
+    /// The direction the space's gradient runs, in degrees as CSS has them.
+    func setSpaceAngle(_ id: UUID, to angle: Double, writes: Bool = true) {
+        guard let gradient = spaces.first(where: { $0.id == id })?.gradient, gradient.usable, angle.isFinite else { return }
+        var turned = gradient
+        let whole = angle.truncatingRemainder(dividingBy: 360)
+        turned.angle = whole < 0 ? whole + 360 : whole
+        setSpaceGradient(id, to: turned, writes: writes)
+    }
+
+    /// How much grain lies over the space's colour or gradient (see
+    /// Space.wearGrain), `writes` as the strength's.
+    func setSpaceGrain(_ id: UUID, to amount: Double, writes: Bool = true) {
+        guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
+        var space = spaces[at]
+        space.wearGrain(amount)
+        guard space != spaces[at] else { return }
+        spaces[at] = space
+        if writes { Spaces.write(spaces, profile: profileID) }
+    }
+
+    /// Light, dark, or as the app is: the window follows at once if the
+    /// space is on screen (wearSpaceAppearance). Auto is kept as none.
+    func setSpaceAppearance(_ id: UUID, to appearance: SpaceAppearance) {
+        guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
+        let kept: SpaceAppearance? = appearance == .auto ? nil : appearance
+        guard spaces[at].appearance != kept else { return }
+        spaces[at].appearance = kept
         Spaces.write(spaces, profile: profileID)
     }
 
-    /// How strongly the space's colour or gradient washes the chrome.
-    /// Subtle is kept as none, so the space reads and writes as before.
-    func setSpaceStrength(_ id: UUID, to strength: SpaceStrength) {
+    /// The grain the space shows, written down as its own amount before
+    /// what it wears changes: a gradient's switch alone (a space from
+    /// before the amount) would go with the gradient, and a colour has none.
+    func keepGrain(_ at: Int) {
+        guard spaces.indices.contains(at) else { return }
+        let amount = spaces[at].washGrain
+        let kept: SpaceGrain? = amount > 0 ? SpaceGrain(amount) : nil
+        if spaces[at].grain != kept { spaces[at].grain = kept }
+    }
+
+    /// How strongly the space's colour or gradient washes the chrome (see
+    /// Space.wear). `writes` false, while the dial is being pulled: the
+    /// window follows every move, and the list is written once, when it is
+    /// let go.
+    func setSpaceStrength(_ id: UUID, to strength: SpaceStrength, writes: Bool = true) {
         guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
-        let kept: SpaceStrength? = strength == .subtle ? nil : strength
-        guard spaces[at].strength != kept else { return }
-        spaces[at].strength = kept
+        var space = spaces[at]
+        space.wear(strength)
+        guard space != spaces[at] else { return }
+        spaces[at] = space
+        if writes { Spaces.write(spaces, profile: profileID) }
+    }
+
+    /// The spaces as the window has them, written: the dial let go.
+    func writeSpaces() {
         Spaces.write(spaces, profile: profileID)
     }
 
@@ -1061,8 +1240,10 @@ struct SpaceWash: View {
     @ObservedObject private var blend: SwipeBlend
     private let toward: SwipeToward
     @Environment(\.colorScheme) private var scheme
-    /// Subtle, Rich or Vivid: set for the whole window (see washStrength).
+    /// Its place on the dial: set for the whole window (see washStrength).
     @Environment(\.washStrength) private var strength
+    /// Its grain, the same way (washGrain).
+    @Environment(\.washGrain) private var grain
 
     /// One look alone, whatever a swipe does: the picker's preview.
     init(look: SpaceLook?) {
@@ -1082,7 +1263,7 @@ struct SpaceWash: View {
     var body: some View {
         let dark = scheme == .dark
         let ends = blend.ends
-        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? (look, strength)
+        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? (look, strength, look == nil ? 0 : grain)
         // The same on both sides, as with no colours at all: nothing to
         // fade, and nothing here drawn again as the rows go.
         let far = ends.map { SwipeEnds.worn($0.far, in: spaces) }.flatMap { $0 == near ? nil : $0 }
@@ -1101,15 +1282,27 @@ struct SpaceWash: View {
         .transaction(value: ends) { $0.animation = nil }
         .animation(Motion.quick, value: look)
         .animation(Motion.quick, value: strength)
+        .animation(Motion.quick, value: grain)
     }
 
-    @ViewBuilder private func layer(_ worn: (look: SpaceLook?, strength: SpaceStrength)) -> some View {
+    private func layer(_ worn: (look: SpaceLook?, strength: SpaceStrength, grain: Double)) -> some View {
+        ZStack {
+            colour(worn)
+            if worn.look != nil, worn.grain > 0 {
+                GrainLayer(amount: worn.grain, strength: worn.strength)
+            }
+        }
+    }
+
+    @ViewBuilder private func colour(_ worn: (look: SpaceLook?, strength: SpaceStrength, grain: Double)) -> some View {
         let dark = scheme == .dark
         switch worn.look {
         case .colour(let colour)?:
             if Spaces.wash(colour, dark: dark) != nil {
                 Spaces.toned(colour, worn.strength, dark: dark).opacity(worn.strength.opacity(dark: dark))
             }
+        case .own(let lab)?:
+            Spaces.toned(lab, worn.strength, dark: dark).opacity(worn.strength.opacity(dark: dark))
         case .gradient(let gradient)?:
             // One gradient for another crossfades, as a colour does.
             GradientWash(gradient: gradient, strength: worn.strength)
