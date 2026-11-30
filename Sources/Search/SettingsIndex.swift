@@ -615,7 +615,7 @@ enum SettingsIndex {
               keys: ["pins.preview"],
               words: ["preview", "hover", "hover card", "glance", "peek", "thumbnail", "pinned", "gmail", "unread", "calendar", "arc"]),
         .init(id: "pins.colour", group: "pins", icon: "paintpalette",
-              title: "Pinned squares in colour", detail: "Sleeping pins keep their icons bright, and the one you're on wears its icon's colours round its edge",
+              title: "Pinned squares in colour", detail: "Sleeping pins stay bright; the one you're on is edged in its icon's colours",
               more: "As in Arc: the square you're on is solid, edged in the colours at its icon's rim, red for a red icon; a letter or a symbol gets a grey edge. Only the squares at the top of the column change.",
               keys: ["pins.colour"],
               words: ["arc", "colour", "color", "border", "outline", "favicon", "pinned", "sleeping", "dim", "bright"],

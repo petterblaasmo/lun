@@ -263,6 +263,7 @@ final class RetiredSettingsTests: XCTestCase {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")
         }
-        XCTAssertLessThanOrEqual(drawn.count, 90)
+        // 91: Pinned squares in colour (issue 380), as people coming from Arc find pins by their colours.
+        XCTAssertLessThanOrEqual(drawn.count, 91)
     }
 }
