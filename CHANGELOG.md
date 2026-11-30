@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A tab closed or put to sleep ends its page process, even while something in Lun still holds its page: a page that never answered kept a process of a gigabyte or more running with no tab, and the Mac ran hot.
+- A right-click on a bookmark offers the bookmarks bar's menu wherever the bookmark shows: in the list under the bookmark button, on the Bookmarks page, and in a folder's menu or the bar's » menu.
 
 ## 0.1.5
 
