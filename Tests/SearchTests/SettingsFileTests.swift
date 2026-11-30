@@ -73,7 +73,7 @@ final class SettingsFileTests: XCTestCase {
         XCTAssertEqual(top["format"] as? String, "lun-settings")
         let settings = try XCTUnwrap(top["settings"] as? [String: Any])
         XCTAssertEqual(Set(settings.keys), SettingsFile.keys)
-        for key in ["look", "search.engine", "sidebar", "shield", "tabs.close.after", "search.keywords", "launcher.key", "pageZoom"] {
+        for key in ["look", "search.engine", "sidebar", "shield", "tabs.close.after", "search.keywords", "launcher.key", "address.place"] {
             XCTAssertNotNil(settings[key], key)
         }
         for key in ["bench", "agents", "welcomed", "downloads", "sidebar.width", "sidepanel.width", "sidebar.narrowed",
@@ -90,10 +90,10 @@ final class SettingsFileTests: XCTestCase {
         let prefs = Preferences()
         let shortcuts = ShortcutStore()
         let was = (prefs.engine, prefs.sidebar, prefs.awakeSites, prefs.keywords, prefs.tabLife,
-                   prefs.glassGrain, prefs.launcherKey, prefs.translateTarget)
+                   prefs.glassGrain, prefs.launcherKey)
         defer {
             (prefs.engine, prefs.sidebar, prefs.awakeSites, prefs.keywords, prefs.tabLife,
-             prefs.glassGrain, prefs.launcherKey, prefs.translateTarget) = was
+             prefs.glassGrain, prefs.launcherKey) = was
             shortcuts.resetAll()
         }
         prefs.engine = .kagi
@@ -103,7 +103,6 @@ final class SettingsFileTests: XCTestCase {
         prefs.tabLife = .week
         prefs.glassGrain = 0.35
         prefs.launcherKey = .suggested
-        prefs.translateTarget = "nb"
         shortcuts.assign(KeyCombo("y", shift: true, option: true), to: "view.fold")
         let data = try SettingsFile.data(prefs, shortcuts: shortcuts)
 
@@ -114,16 +113,15 @@ final class SettingsFileTests: XCTestCase {
         prefs.tabLife = .never
         prefs.glassGrain = 0.2
         prefs.launcherKey = nil
-        prefs.translateTarget = ""
         shortcuts.resetAll()
 
         let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
         XCTAssertEqual(Set(reading.changes.map(\.key)), ["search.engine", "sidebar", "tabs.awakeSites",
                                                          "search.keywords", "tabs.close.after", "window.glass.grain",
-                                                         "launcher.key", "translate.target"])
+                                                         "launcher.key"])
         XCTAssertEqual(reading.shortcutCount, 1)
         XCTAssertEqual(reading.ignored, [])
-        XCTAssertEqual(SettingsFile.said(reading), "8 settings and 1 shortcut")
+        XCTAssertEqual(SettingsFile.said(reading), "7 settings and 1 shortcut")
         // Nothing moves until it is taken.
         XCTAssertEqual(prefs.engine, .bing)
         reading.apply()
@@ -134,7 +132,6 @@ final class SettingsFileTests: XCTestCase {
         XCTAssertEqual(prefs.tabLife, .week)
         XCTAssertEqual(prefs.glassGrain, 0.35)
         XCTAssertEqual(prefs.launcherKey, .suggested)
-        XCTAssertEqual(prefs.translateTarget, "nb")
         XCTAssertEqual(shortcuts.key(for: "view.fold"), KeyCombo("y", shift: true, option: true))
         // Through the property, so the settings' own line says it too.
         XCTAssertEqual(Store.settings.string(forKey: "search.engine"), "kagi")
@@ -158,7 +155,7 @@ final class SettingsFileTests: XCTestCase {
             "sidebar": "yes",
             "look": "plaid",
             "window.glass.grain": 7.0,
-            "pageZoom": true,
+            "autocorrect": "on",
             "tabs.awakeSites": ["fine.example.com", 3],
             "tabs.close.after": 5,
             "bench": true,
@@ -172,7 +169,7 @@ final class SettingsFileTests: XCTestCase {
         ])
         let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
         XCTAssertEqual(reading.changes.map(\.key), ["search.engine"])
-        XCTAssertEqual(Set(reading.ignored), ["sidebar", "look", "window.glass.grain", "pageZoom", "tabs.awakeSites",
+        XCTAssertEqual(Set(reading.ignored), ["sidebar", "look", "window.glass.grain", "autocorrect", "tabs.awakeSites",
                                               "tabs.close.after", "bench", "agents", "made.up"])
         XCTAssertEqual(reading.shortcutCount, 0)
         reading.apply()
@@ -210,9 +207,11 @@ final class SettingsFileTests: XCTestCase {
             "bookmarks.bar": true, "bookmarks.side": true,
             // Lun's call now.
             "home.grid": !grid, "pages.dusk": !dusk, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
+            "pins.list": false, "tabs.mirror": true, "pageZoom": 1.5, "links.peek": false,
         ])
         let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
-        XCTAssertEqual(Set(reading.ignored), ["home.grid", "pages.dusk", "bookmarks.iconsOnly", "fold.loadingLine"])
+        XCTAssertEqual(Set(reading.ignored), ["home.grid", "pages.dusk", "bookmarks.iconsOnly", "fold.loadingLine",
+                                              "pins.list", "tabs.mirror", "pageZoom", "links.peek"])
         reading.apply()
         XCTAssertEqual(prefs.addressBar, .above)
         XCTAssertEqual(prefs.bookmarksPlace, .side)

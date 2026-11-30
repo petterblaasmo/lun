@@ -187,18 +187,12 @@ final class SnapCopyOnlyTests: XCTestCase {
         XCTAssertEqual(file.lastPathComponent, SnapGeometry.fileName(date))
     }
 
-    func testTheRowSitsUnderCapturePages() throws {
-        let row = try XCTUnwrap(SettingsIndex.item("pages.capture.copyOnly"))
-        XCTAssertEqual(row.parent, "pages.capture")
-        XCTAssertNotNil(SettingsIndex.item("pages.capture"), "Capture pages is a row again")
-        XCTAssertEqual(row.group, "pages")
-        XCTAssertEqual(row.keys, ["pages.capture.copyOnly"])
-        let prefs = Preferences()
-        let captures = prefs.capturesPages
-        defer { prefs.capturesPages = captures }
-        prefs.capturesPages = false
-        XCTAssertFalse(SettingsIndex.applies(row, prefs), "nothing to copy with Capture pages off")
-        prefs.capturesPages = true
-        XCTAssertTrue(SettingsIndex.applies(row, prefs))
+    /// Lun's call: Capture pages on, copying captures only off, with no
+    /// row for either (RetiredSettings).
+    func testCapturePagesIsLunsCall() {
+        XCTAssertNil(SettingsIndex.item("pages.capture.copyOnly"))
+        XCTAssertNil(SettingsIndex.item("pages.capture"))
+        XCTAssertTrue(RetiredSettings.keys.contains("pages.capture"))
+        XCTAssertTrue(RetiredSettings.keys.contains("pages.capture.copyOnly"))
     }
 }

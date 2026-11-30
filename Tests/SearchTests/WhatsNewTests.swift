@@ -52,11 +52,7 @@ final class WhatsNewTests: XCTestCase {
     /// Every switch a card can list, with its row in Settings.
     private let rows = [
         "Sync with iCloud": "icloud", "Handoff to your iPhone": "handoff",
-        "Full screen stays on this desktop": "fullscreen.inPlace",
         "Refuse cookie banners": "privacy.cookieBanners",
-        "Return takes the top suggestion": "field.top",
-        "Copy captures only": "pages.capture.copyOnly", "Move and resize with Hide Elements": "hiding.shapes",
-        "Controls over a page in Split View": "split.controls",
         "Favorites": "pins.favorites",
     ]
 
@@ -140,17 +136,15 @@ final class WhatsNewTests: XCTestCase {
         prefs.sidebar = true
         prefs.sideIcons = false
         prefs.addressLine = true
-        // 0.1.3, for whoever comes from 0.1.2: its three, under Handoff.
+        prefs.refusesCookieBanners = false
+        // 0.1.3, for whoever comes from 0.1.2: the one of its switches left
+        // a choice since the cut (1 Dec 2026), under Handoff.
         let third = titles("0.1.3")
-        XCTAssertEqual(third.first, ["Handoff to your iPhone", "Full screen stays on this desktop", "Refuse cookie banners"])
-        XCTAssertTrue(third.earlier.contains("Return takes the top suggestion"))
-        XCTAssertTrue(Set(third.earlier).isDisjoint(with: third.first))
-        // 0.1.2's own, on or off.
-        prefs.returnTakesTop = true
-        let second = titles("0.1.2")
-        XCTAssertTrue(second.first.contains("Return takes the top suggestion"))
-        XCTAssertTrue(second.first.contains("Move and resize with Hide Elements"))
-        XCTAssertEqual(second.earlier, [], "nothing came before 0.1.2's")
+        XCTAssertEqual(third.first, ["Handoff to your iPhone", "Refuse cookie banners"])
+        XCTAssertEqual(third.earlier, [], "0.1.2's are all Lun's call now")
+        // 0.1.2's own are all Lun's call: Handoff alone.
+        XCTAssertEqual(titles("0.1.2").first, ["Handoff to your iPhone"])
+        XCTAssertEqual(titles("0.1.2").earlier, [], "nothing came before 0.1.2's")
         // 0.1.1 added none.
         XCTAssertEqual(titles("0.1.1").first, ["Handoff to your iPhone"])
         XCTAssertEqual(titles("0.1.1").earlier, [])
@@ -158,22 +152,20 @@ final class WhatsNewTests: XCTestCase {
 
     func testSkippedVersionsAreOfferedUnderEarlier() {
         let prefs = Shared.prefs
-        prefs.sidebar = true
-        prefs.addressLine = true
-        prefs.addressPlace = .side
+        prefs.refusesCookieBanners = false
         // 0.1.4's one switch is Sync with iCloud, not offered for now: the
-        // card is Handoff and what 0.1.3 and 0.1.2 added, still off.
+        // card is Handoff and what 0.1.3 added, still off.
         var fourth = titles("0.1.4")
         XCTAssertEqual(fourth.first, ["Handoff to your iPhone"])
-        XCTAssertTrue(fourth.earlier.contains("Return takes the top suggestion"))
+        XCTAssertTrue(fourth.earlier.contains("Refuse cookie banners"))
         XCTAssertFalse((fourth.first + fourth.earlier).contains("Sync with iCloud"))
         // One turned on since is not asked about again.
-        prefs.returnTakesTop = true
+        prefs.refusesCookieBanners = true
         prefs.handoff = true
         fourth = titles("0.1.4")
         XCTAssertEqual(fourth.first, [])
-        XCTAssertFalse(fourth.earlier.contains("Return takes the top suggestion"))
-        XCTAssertTrue(fourth.earlier.contains("Refuse cookie banners"))
+        XCTAssertFalse(fourth.earlier.contains("Refuse cookie banners"))
+        prefs.refusesCookieBanners = false
     }
 
     // MARK: - who is shown it

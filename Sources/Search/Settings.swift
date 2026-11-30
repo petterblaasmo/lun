@@ -1227,6 +1227,13 @@ struct SettingsPanel: View {
             if prefs.engine == .custom {
                 templateField($prefs.customEngine, suggest: $prefs.customSuggest)
             }
+            // Suggestions from the engine, folded in: what you type leaves
+            // the Mac as you type it, so it stays yours to turn on.
+            Rule()
+            Line("Suggestions from it", suggestDetail) {
+                browsingControl("search.suggest")
+            }
+            .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
         case "search.shift":
             if prefs.shiftEngine == .custom { templateField($prefs.shiftCustom) }
         case "search.keywords":

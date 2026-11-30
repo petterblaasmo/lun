@@ -169,7 +169,7 @@ final class SettingsIndexTests: XCTestCase {
 
     func testFindByWords() {
         XCTAssertTrue(SettingsIndex.find("vertical tabs").contains { $0.id == "tabs.layout" })
-        XCTAssertTrue(SettingsIndex.find("pip").contains { $0.id == "float.own" })
+        XCTAssertTrue(SettingsIndex.find("suggestions").contains { $0.id == "search.engine" })
         XCTAssertTrue(SettingsIndex.find("autoplay").contains { $0.id == "media.click" })
         XCTAssertTrue(SettingsIndex.find("spelling").contains { $0.id == "autocorrect" })
         XCTAssertTrue(SettingsIndex.find("split").contains { $0.id == "note.split" })

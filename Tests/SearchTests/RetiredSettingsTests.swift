@@ -55,7 +55,7 @@ final class RetiredSettingsTests: XCTestCase {
         store.set(false, forKey: "tabs.give")
 
         RetiredSettings.settle(store)
-        XCTAssertEqual(RetiredSettings.fixed.count, 35)
+        XCTAssertEqual(RetiredSettings.fixed.count, 42)
         // Not HTTPS first: sites without HTTPS stayed blank while it was on.
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "privacy.httpsFirst" })
         XCTAssertTrue(RetiredSettings.keys.contains("privacy.httpsFirst"))
@@ -207,12 +207,12 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testEachPageOpensOnAFewRows() {
         let essential = SettingsIndex.essential
-        XCTAssertEqual(essential.count, 24)
+        XCTAssertEqual(essential.count, 22)
         for id in essential { XCTAssertNotNil(SettingsIndex.item(id), id) }
         for page in [SettingsPanel.Page.general, .appearance, .tabs, .browsing, .privacy, .about] {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             let first = rows.filter { essential.contains($0.id) }
-            XCTAssertTrue((3...7).contains(first.count), "\(page.rawValue): \(first.count)")
+            XCTAssertTrue((1...7).contains(first.count), "\(page.rawValue): \(first.count)")
             // Appearance has one more: the New Tab row's switch (#359).
             // Tabs has three more, from the switches that came in together:
             // ⌘W on the last page and under the field (#354, #355), the tab

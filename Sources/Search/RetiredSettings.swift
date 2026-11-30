@@ -90,6 +90,17 @@ enum RetiredSettings {
         "tabs.clickRenames", "pins.list", "pins.colour",
         // Drawn inside Profiles now.
         "profiles.oneWindow",
+        // Browsing, cut to its four choices (1 Dec 2026). At their default:
+        // Peek with Shift-click, the video floating out when you switch
+        // tabs, Meet's own mini window, the Mac's language to translate to,
+        // pages at 100% (⌘+ and ⌘− per site as before), Capture pages, and
+        // off: copying captures only and the middle button scrolling.
+        "links.peek", "float.own", "meet.pip", "translate.target", "pageZoom", "pages.capture",
+        "pages.capture.copyOnly", "autoscroll",
+        // Fixed on (see `fixed`).
+        "field.top", "fullscreen.inPlace", "hiding.shapes", "split.controls",
+        // Drawn inside Search with now: suggestions come from the engine.
+        "search.suggest",
     ]
 
     /// The switches fixed at something other than their default, with what
@@ -118,6 +129,12 @@ enum RetiredSettings {
         // squares in colour.
         ("tabs.sleep.dim", true), ("tabs.closeGoesBack", true), ("tabs.lazy", true), ("tabs.shortcuts", true),
         ("tabs.newAfterLast", true), ("tabs.clickRenames", true), ("pins.list", true), ("pins.colour", true),
+        // Browsing (1 Dec 2026): Return takes the top suggestion, full
+        // screen stays on this desktop, Esc twice leaves it, the floating
+        // video minimizes, the site's own Markdown is read, Hide Elements
+        // moves and resizes, and Split View has its controls.
+        ("field.top", true), ("fullscreen.inPlace", true), ("fullscreen.escapeTwice", true), ("float.minimize", true),
+        ("reader.twins", true), ("hiding.shapes", true), ("split.controls", true),
     ]
 
     /// The defaults keys those switches wrote. Put aside at launch, so each
@@ -132,7 +149,7 @@ enum RetiredSettings {
         "tabs.reading", "bookmarks.newTabOnly",
         "tabs.keepWindow", "tabs.switcherBehindFirst", "tabs.address",
         "tabs.clickAddressOnly", "tabs.clickKeepsName", "search.shift", "search.shiftCustom",
-        "reader.twins", "float.style", "float.minimize", "fullscreen.escapeTwice", "fullscreen.keepsWindow",
+        "float.style", "fullscreen.keepsWindow",
         "pages.120", "pages.120.mode", "spaces.buttons", "pins.home", "pins.peek", "pins.commandNewTab",
         "field.hidesPage", "newtab.recent", "passkeys", "privacy.clickIDs", "privacy.gpc",
         "keys.backspaceBack", "swipe.history", "update.notice",
@@ -159,6 +176,9 @@ enum RetiredSettings {
         // Tabs & Spaces (see `rows`).
         "tabs.sleep", SleepPace.key, "tabs.newPlace", "tabs.switcherLeavesOutPins", "tabs.closeWindow",
         "field.closesTab", "tabs.mirror", "spaces.commandNumbers", "home.tiles", "pins.preview",
+        // Browsing (see `rows`).
+        "links.peek", "links.peekClick", "float.leave", "float.away", "meet.pip", "translate.target", "pageZoom",
+        "pages.capture", "pages.capture.copyOnly", "autoscroll",
     ]
 
     /// What's New's switches for the same things, by the title its card
@@ -184,6 +204,8 @@ enum RetiredSettings {
         "Animate downloads", "Icons only on the bookmarks bar", "Pinned squares in colour",
         "Switching tabs by key leaves out pinned tabs", "Close the window with its last page",
         "⌘W closes the tab under the address field", "Site tiles on a new tab", "Double click to rename",
+        "Return takes the top suggestion", "Copy captures only", "Move and resize with Hide Elements",
+        "Controls over a page in Split View", "Full screen stays on this desktop",
     ]
 
     /// Where a put-aside choice is kept, should its switch ever come back.
@@ -193,11 +215,8 @@ enum RetiredSettings {
     /// New offer if it had one; and whether it had been fixed on rather than
     /// at its default.
     static let returned: [(key: String, wasFixed: Bool)] = [
-        // Return takes the top suggestion: the field from any app follows
-        // it too now.
-        ("field.top", false),
-        // Capture pages: Copy captures only sits under it.
-        ("pages.capture", true),
+        // None now: the five that came back are Lun's call again since the
+        // cut of 1 Dec 2026 (see `rows`).
     ]
 
     /// Noted once a returned switch's choice is back, so it is done once.
