@@ -930,6 +930,29 @@ final class SwipeSide: ObservableObject {
     @Published var value = 0
 }
 
+/// The page or pair of the space on its way in, on the stage ahead of the
+/// space (`Browser.ahead`), for SplitStage alone. Told again only as it
+/// changes: the slide's halfway point sets it once, and every way of taking
+/// the space clears it, most of them when it is already clear.
+final class PageAhead: ObservableObject {
+    struct Shown {
+        /// The page in front: the one focused, for a pair.
+        let front: Tab
+        /// Every page on the stage, in the pair's order.
+        let tabs: [Tab]
+        /// The pair, as that space's row has it.
+        let split: TabSplit?
+    }
+
+    @Published private(set) var shown: Shown?
+
+    func show(_ next: Shown?) {
+        guard next?.front !== shown?.front || next?.split != shown?.split
+                || next?.tabs.map(ObjectIdentifier.init) != shown?.tabs.map(ObjectIdentifier.init) else { return }
+        shown = next
+    }
+}
+
 /// The two pages a swipe has in sight, side by side (`Browser.swipeBlend`):
 /// the window's colour goes from the one's to the other's as the rows do,
 /// where it waited for the fingers to let go and came a beat after them.
