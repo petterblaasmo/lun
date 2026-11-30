@@ -103,6 +103,7 @@ enum SettingsFile {
         bool("links.ask", \.asksSpaceForLinks),
         bool("pins.list", \.listsPins),
         bool("pins.preview", \.pinPreviews),
+        bool("pins.colour", \.pinColours),
         // Search.
         choice("search.engine", \.engine),
         text("search.custom", \.customEngine),

@@ -619,6 +619,13 @@ final class Preferences: ObservableObject {
     @Published var pinPreviews: Bool {
         didSet { store.set(pinPreviews, forKey: "pins.preview") }
     }
+    /// The pinned squares at the top of the column as in Arc (issue 380):
+    /// a sleeping one keeps its icon at full strength, and the live one is
+    /// a solid card edged in its icon's colours (PinColour.swift). Off
+    /// unless turned on.
+    @Published var pinColours: Bool {
+        didSet { store.set(pinColours, forKey: "pins.colour") }
+    }
     /// The Mac's screenshots listed in Downloads as they are taken
     /// (Screenshots.swift). Off unless turned on: it reads a folder of yours.
     @Published var screenshotsInDownloads: Bool {
@@ -1559,6 +1566,7 @@ final class Preferences: ObservableObject {
         // other probe's pages on 127.0.0.1 wear the bar.
         developerLocal = store.object(forKey: DevMode.localKey) as? Bool ?? !Store.testing
         pinPreviews = store.object(forKey: "pins.preview") as? Bool ?? true
+        pinColours = store.bool(forKey: "pins.colour")
         screenshotsInDownloads = store.bool(forKey: Screenshots.key)
         // The Mac's own Increase Contrast decides, where a switch of Lun's
         // did (RetiredSettings); followContrast keeps it in step.

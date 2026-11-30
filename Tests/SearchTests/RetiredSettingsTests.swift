@@ -268,6 +268,7 @@ final class RetiredSettingsTests: XCTestCase {
         // 92: ⌘W closes the tab under the address field (#355).
         // 93: switching tabs by key leaves out pinned tabs, back (#348).
         // 94: the New Tab row's switch (#359).
-        XCTAssertLessThanOrEqual(drawn.count, 94)
+        // 95: Pinned squares in colour (issue 380), as people coming from Arc find pins by their colours.
+        XCTAssertLessThanOrEqual(drawn.count, 95)
     }
 }

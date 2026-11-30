@@ -633,6 +633,12 @@ enum SettingsIndex {
               more: "After a moment, a small card beside the pin or the row shows its page as it is, or as it was left if it's asleep, with its title and, for Gmail and other webmail, how many messages are unread. Nothing is loaded or woken to show it, and a private tab's page is never pictured.",
               keys: ["pins.preview"],
               words: ["preview", "hover", "hover card", "tab preview", "glance", "peek", "thumbnail", "pinned", "gmail", "unread", "calendar", "arc"]),
+        .init(id: "pins.colour", group: "pins", icon: "paintpalette",
+              title: "Pinned squares in colour", detail: "Sleeping pins stay bright; the one you're on is edged in its icon's colours",
+              more: "As in Arc: the square you're on is solid, edged in the colours at its icon's rim, red for a red icon; a letter or a symbol gets a grey edge. Only the squares at the top of the column change.",
+              keys: ["pins.colour"],
+              words: ["arc", "colour", "color", "border", "outline", "favicon", "pinned", "sleeping", "dim", "bright"],
+              parent: "tabs.layout"),
         .init(id: "pins.folders", group: "pins", icon: "folder",
               title: "Folders in pinned rows", detail: "Pinned rows in folders, folders in folders, as in Arc",
               more: "Right-click a pinned row and choose New Folder, or drag a row onto a folder. A folder folds with a click and holds up to three levels. Bringing Arc over keeps its folders as folders here. New Live Folder… fills one from a site's RSS or Atom feed, kept fresh every half hour.",
@@ -994,7 +1000,8 @@ enum SettingsIndex {
         // Shown while on whatever the look, so it can always be turned off.
         case "pages.dusk": return prefs.look != .light || prefs.darkensPages
         case "inspector.dark": return prefs.look != .dark
-        case "sidebar.roomy", "sidebar.player", "sidebar.doorsUp", "sidebar.foldButton", "sidebar.narrowIcons": return prefs.sidebar && !prefs.sideIcons
+        case "sidebar.roomy", "sidebar.player", "sidebar.doorsUp", "sidebar.foldButton", "sidebar.narrowIcons",
+             "pins.colour": return prefs.sidebar && !prefs.sideIcons
         case "sidebar.hides", "sidebar.slides", "pins.list", "sidebar.newTabRow": return prefs.sidebar
         case "layout.cardsFullScreen": return prefs.sidebar && prefs.cards
         // The address has the row under the tabs to itself (AddressRow).
