@@ -227,14 +227,24 @@ struct BookmarksBar: View {
 }
 
 /// What a right-click on a bookmark or a folder offers, on the bar above the
-/// page and in the column alike (SideBookmarks), and in the list under the
-/// bookmark button and the manager (BookmarkOutline, #1802).
+/// page and in the column alike (SideBookmarks), in the list under the
+/// bookmark button and on the Bookmarks page (BookmarkOutline, #1802), and
+/// on a bookmark in a folder's menu or the bar's » (BookmarkMenu, #339).
+/// One list of entries, drawn by SwiftUI as a context menu or made into an
+/// NSMenu for the menus AppKit draws, so no place offers less than another.
 struct BookmarkActions: View {
     let browser: Browser
     let bookmarks: Bookmarks
     let node: Bookmark
     /// A folder made inside `node`, for a list that opens `node` to show it.
     var made: (Bookmark.ID) -> Void = { _ in }
+
+    /// One line of the menu.
+    enum Entry {
+        case button(String, destructive: Bool = false, enabled: Bool = true, run: @MainActor () -> Void)
+        case line
+        case menu(String, [Entry])
+    }
 
     /// Whether `node` sits in a folder rather than at the top level, so
     /// Move to can take it out.
@@ -243,70 +253,143 @@ struct BookmarkActions: View {
     }
 
     var body: some View {
-        if node.isFolder {
-            folderMenu(node)
-        } else if let url = node.url.flatMap(URL.init(string:)) {
-            bookmarkMenu(node, url)
-        }
+        Lines(entries: entries)
     }
 
-    @ViewBuilder
-    func bookmarkMenu(_ node: Bookmark, _ url: URL) -> some View {
-        Button("Open in New Tab") { browser.pickBookmark(url, inNewTab: true) }
-        Button("Open in New Window") { browser.openInNewWindow([url]) }
+    /// The same entries as a menu AppKit shows, for a bookmark in a menu of
+    /// its own, where no SwiftUI context menu can be had.
+    var menu: NSMenu {
+        BookmarkActions.menu(entries, title: node.title)
+    }
+
+    var entries: [Entry] {
+        if node.isFolder { return folderEntries(node) }
+        guard let url = node.url.flatMap(URL.init(string:)) else { return [] }
+        return bookmarkEntries(node, url)
+    }
+
+    func bookmarkEntries(_ node: Bookmark, _ url: URL) -> [Entry] {
+        var out: [Entry] = [
+            .button("Open in New Tab") { browser.pickBookmark(url, inNewTab: true) },
+            .button("Open in New Window") { browser.openInNewWindow([url]) },
+        ]
         if browser.prefs.splitView {
-            Button("Open in Split View") { browser.openInSplit(url) }
+            out.append(.button("Open in Split View") { browser.openInSplit(url) })
         }
-        Button("Open in Private Tab") { browser.openShy(url) }
-        Divider()
-        Button("Rename…") { bookmarks.askRename(node) }
-        Button("Edit Address…") { bookmarks.askAddress(node) }
-        Button("Copy Link") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(url.absoluteString, forType: .string)
-        }
-        Divider()
-        moveMenu(node)
-        Button("Remove", role: .destructive) { bookmarks.askRemove(node) }
+        out += [
+            .button("Open in Private Tab") { browser.openShy(url) },
+            .line,
+            .button("Rename…") { bookmarks.askRename(node) },
+            .button("Edit Address…") { bookmarks.askAddress(node) },
+            .button("Copy Link") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(url.absoluteString, forType: .string)
+            },
+            .line,
+        ]
+        out += moveEntries(node)
+        out.append(.button("Remove", destructive: true) { bookmarks.askRemove(node) })
+        return out
     }
 
-    @ViewBuilder
-    func folderMenu(_ node: Bookmark) -> some View {
+    func folderEntries(_ node: Bookmark) -> [Entry] {
         let urls = (node.children ?? []).compactMap { $0.url.flatMap(URL.init(string:)) }
-        Button("Open All in New Tabs") { browser.openAll(node) }
-        .disabled(urls.isEmpty)
-        Button("Open All in New Window") { browser.openInNewWindow(urls) }
-            .disabled(urls.isEmpty)
+        let some = !urls.isEmpty
+        var out: [Entry] = [
+            .button("Open All in New Tabs", enabled: some) { browser.openAll(node) },
+            .button("Open All in New Window", enabled: some) { browser.openInNewWindow(urls) },
+        ]
         if browser.prefs.usesTabGroups {
-            Button("Open All in Tab Group") { browser.openInTabGroup(urls, named: node.title) }
-                .disabled(urls.isEmpty)
+            out.append(.button("Open All in Tab Group", enabled: some) { browser.openInTabGroup(urls, named: node.title) })
         }
-        Divider()
-        Button("Rename…") { bookmarks.askRename(node) }
-        Button("New Folder Inside…") { bookmarks.askNewFolder(in: node.id, made: made) }
-        Divider()
-        moveMenu(node)
-        Button("Remove", role: .destructive) { bookmarks.askRemove(node) }
+        let made = made
+        out += [
+            .line,
+            .button("Rename…") { bookmarks.askRename(node) },
+            .button("New Folder Inside…") { bookmarks.askNewFolder(in: node.id, made: made) },
+            .line,
+        ]
+        out += moveEntries(node)
+        out.append(.button("Remove", destructive: true) { bookmarks.askRemove(node) })
+        return out
     }
 
-    @ViewBuilder
-    func moveMenu(_ node: Bookmark) -> some View {
+    /// Move to, when there is anywhere to move it: out of its folder, as
+    /// the lists' own menus always offered, and into any folder not in it.
+    func moveEntries(_ node: Bookmark) -> [Entry] {
         let targets = Bookmarks.folders(bookmarks.roots).filter { !Bookmarks.holds($0.node.id, node) }
         let inFolder = BookmarkActions.inFolder(node, bookmarks.roots)
-        if !targets.isEmpty || inFolder {
-            Menu("Move to") {
-                // Out of its folder, as the manager's menu always offered.
-                if inFolder {
-                    Button("Top Level") { bookmarks.move(node.id, into: nil) }
-                    if !targets.isEmpty { Divider() }
-                }
-                ForEach(targets, id: \.node.id) { target in
-                    Button(String(repeating: "   ", count: target.depth) + target.node.title) {
-                        bookmarks.move(node.id, into: target.node.id)
-                    }
+        guard !targets.isEmpty || inFolder else { return [] }
+        var into: [Entry] = []
+        if inFolder {
+            into.append(.button("Top Level") { bookmarks.move(node.id, into: nil) })
+            if !targets.isEmpty { into.append(.line) }
+        }
+        for target in targets {
+            let id = target.node.id
+            into.append(.button(String(repeating: "   ", count: target.depth) + target.node.title) {
+                bookmarks.move(node.id, into: id)
+            })
+        }
+        return [.menu("Move to", into)]
+    }
+
+    /// The entries as a menu AppKit draws. It has no red for a destructive
+    /// item, so Remove reads as the others do there, as in Finder's menus.
+    static func menu(_ entries: [Entry], title: String) -> NSMenu {
+        let menu = NSMenu(title: title)
+        // An entry says itself whether it can be picked.
+        menu.autoenablesItems = false
+        for entry in entries {
+            switch entry {
+            case let .button(title, _, enabled, run):
+                let item = Run(title: title, run: run)
+                item.isEnabled = enabled
+                menu.addItem(item)
+            case .line:
+                menu.addItem(.separator())
+            case let .menu(title, kids):
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                item.submenu = BookmarkActions.menu(kids, title: title)
+                menu.addItem(item)
+            }
+        }
+        return menu
+    }
+
+    /// The entries as SwiftUI's context menu draws them.
+    private struct Lines: View {
+        let entries: [Entry]
+
+        var body: some View {
+            ForEach(Array(entries.enumerated()), id: \.offset) { _, entry in
+                switch entry {
+                case let .button(title, destructive, enabled, run):
+                    Button(title, role: destructive ? .destructive : nil, action: run)
+                        .disabled(!enabled)
+                case .line:
+                    Divider()
+                case let .menu(title, kids):
+                    Menu(title) { Lines(entries: kids) }
                 }
             }
         }
+    }
+
+    /// A menu row that runs its entry's closure, its own target.
+    private final class Run: NSMenuItem {
+        private let run: @MainActor () -> Void
+
+        init(title: String, run: @escaping @MainActor () -> Void) {
+            self.run = run
+            super.init(title: title, action: #selector(fire), keyEquivalent: "")
+            target = self
+        }
+
+        required init(coder: NSCoder) { fatalError() }
+
+        // AppKit sends a menu's actions on the main thread.
+        @objc private func fire() { MainActor.assumeIsolated { run() } }
     }
 }
 
