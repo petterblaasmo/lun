@@ -970,7 +970,7 @@ struct SettingsPanel: View {
         case "tabs.sleep.dim": Switch(on: $prefs.dimsSleepingTabs)
         case "tabs.close.after":
             PopUp("Close tabs you leave alone", shows: prefs.tabLife.title, selection: $prefs.tabLife) {
-                ForEach(TabLife.allCases) { life in
+                ForEach(TabLife.offered(keeping: prefs.tabLife)) { life in
                     Text(life.title).tag(life)
                 }
             }
@@ -1084,7 +1084,8 @@ struct SettingsPanel: View {
         case "pins.folders": Switch(on: $prefs.pinFolders)
         case "pins.commandNewTab": Switch(on: $prefs.pinCommandOpensTab)
         case "pins.linksNewTab": Switch(on: $prefs.pinLinksOpenTabs)
-        case "newtab.floating": Switch(on: $prefs.floatingNewTab)
+        case "newtab.floating":
+            Segmented(options: [(true, "Floating field"), (false, "Tab")], selection: $prefs.floatingNewTab)
         case "field.window": Switch(on: $prefs.fieldOnWindow)
         case "field.hidesPage": Switch(on: $prefs.fieldHidesPage)
         case "newtab.recent": Switch(on: $prefs.recentInNewTab)
@@ -1274,6 +1275,14 @@ struct SettingsPanel: View {
             if !searched {
                 ProfileList(browser: browser)
                     .under()
+            }
+            // Profiles in one window, folded in: only with more than one.
+            if Profiles.shared.several {
+                Rule()
+                Line("In one window", "Every profile's spaces in one window, switched in place") {
+                    spacesControl("profiles.oneWindow")
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
         case "spaces.links":
             if !searched, prefs.usesSpaces, prefs.sendsLinksToSpaces {

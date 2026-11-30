@@ -56,6 +56,13 @@ enum TabLife: Int, CaseIterable, Identifiable {
     case never = 0, halfDay = 12, day = 24, week = 168, month = 720
 
     var id: Int { rawValue }
+
+    /// Settings' choices: Never, 12 hours, a day or a week. A month stays
+    /// for whoever chose it, so no tab closes sooner than it would have.
+    static func offered(keeping chosen: TabLife) -> [TabLife] {
+        allCases.filter { $0 != .month || chosen == .month }
+    }
+
     /// Nil when tabs never close.
     var interval: TimeInterval? { self == .never ? nil : TimeInterval(rawValue) * 60 * 60 }
 

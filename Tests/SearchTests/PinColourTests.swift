@@ -229,10 +229,9 @@ final class PinColourTests: XCTestCase {
         XCTAssertFalse(Preferences().pinColours)
         store.set(true, forKey: "pins.colour")
         XCTAssertTrue(Preferences().pinColours)
-        let row = try XCTUnwrap(SettingsIndex.items.first { $0.id == "pins.colour" })
-        XCTAssertEqual(row.group, "pins")
-        XCTAssertEqual(row.keys, ["pins.colour"])
-        XCTAssertFalse(RetiredSettings.rows.contains("pins.colour"))
+        // Lun's call: on, with no row (RetiredSettings).
+        XCTAssertNil(SettingsIndex.item("pins.colour"))
+        XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "pins.colour" && $0.value as? Bool == true })
     }
 
     // MARK: - the column, drawn

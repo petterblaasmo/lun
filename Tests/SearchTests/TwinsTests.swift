@@ -135,10 +135,9 @@ final class TwinsTests: XCTestCase {
         defer { Store.settings.set(saved, forKey: "tabs.mirror") }
         Store.settings.removeObject(forKey: "tabs.mirror")
         XCTAssertFalse(Preferences().mirrorsTabs)
-        for words in ["same tabs", "every window", "mirror", "tabs in all windows"] {
-            XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "tabs.mirror" }, words)
-        }
-        XCTAssertEqual(SettingsIndex.item("tabs.mirror")?.page, .tabs)
+        // Lun's call: off, with no row (RetiredSettings).
+        XCTAssertNil(SettingsIndex.item("tabs.mirror"))
+        XCTAssertTrue(RetiredSettings.keys.contains("tabs.mirror"))
     }
 
     // MARK: - two windows

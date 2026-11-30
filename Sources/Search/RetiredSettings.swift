@@ -78,6 +78,18 @@ enum RetiredSettings {
         // Drawn inside another choice: Address bar above the page in Address
         // bar, Transparency and Grain in the space's colour field.
         "address.place", "window.glass.clear", "window.glass.grain",
+        // Tabs & Spaces, cut to its six choices (1 Dec 2026). Tabs sleep
+        // and dim while left alone, at the usual pace; a new tab goes after
+        // the one you're on. Off: ⌘W on the last page and under the field,
+        // keys that leave out pins, the same tabs in every window, ⌘1–⌘9
+        // for spaces, site tiles. Set Up Like Arc goes: Lun's choices are
+        // Arc's now.
+        "tabs.sleep", "tabs.newPlace", "tabs.switcherLeavesOutPins", "tabs.closeWindow", "field.closesTab",
+        "tabs.mirror", "spaces.commandNumbers", "home.tiles", "pins.preview", "arc.setup",
+        // Fixed on (see `fixed`).
+        "tabs.clickRenames", "pins.list", "pins.colour",
+        // Drawn inside Profiles now.
+        "profiles.oneWindow",
     ]
 
     /// The switches fixed at something other than their default, with what
@@ -99,6 +111,13 @@ enum RetiredSettings {
         // button and the Home bookmarks on a new tab off.
         ("fold.loadingLine", true), ("motion.downloads", true), ("tabs.liquid", true),
         ("sidebar.foldButton", false), ("home.grid", false),
+        // Tabs & Spaces (1 Dec 2026): sleeping tabs dimmed, closing a tab
+        // going back to the one before, background tabs loading when you go
+        // to them, tab numbers while ⌘ is held, a new tab left when the
+        // last one closes, double click to rename, pinned rows and pinned
+        // squares in colour.
+        ("tabs.sleep.dim", true), ("tabs.closeGoesBack", true), ("tabs.lazy", true), ("tabs.shortcuts", true),
+        ("tabs.newAfterLast", true), ("tabs.clickRenames", true), ("pins.list", true), ("pins.colour", true),
     ]
 
     /// The defaults keys those switches wrote. Put aside at launch, so each
@@ -111,8 +130,7 @@ enum RetiredSettings {
         "helm.back.hidden", "helm.forward.hidden", "helm.reload.hidden",
         "foot.extensions.hidden", "foot.bookmarks.hidden", "foot.profile.hidden",
         "tabs.reading", "bookmarks.newTabOnly",
-        "tabs.newAfterLast", "tabs.keepWindow", "tabs.closeGoesBack", "tabs.switcherBehindFirst",
-        "tabs.lazy", "tabs.sleep.dim", "tabs.shortcuts", "tabs.address",
+        "tabs.keepWindow", "tabs.switcherBehindFirst", "tabs.address",
         "tabs.clickAddressOnly", "tabs.clickKeepsName", "search.shift", "search.shiftCustom",
         "reader.twins", "float.style", "float.minimize", "fullscreen.escapeTwice", "fullscreen.keepsWindow",
         "pages.120", "pages.120.mode", "spaces.buttons", "pins.home", "pins.peek", "pins.commandNewTab",
@@ -138,6 +156,9 @@ enum RetiredSettings {
         // Appearance (see `rows`).
         "pages.dusk", "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
         "home.theme", "home.theme.image", "home.tuning", "home.shuffle",
+        // Tabs & Spaces (see `rows`).
+        "tabs.sleep", SleepPace.key, "tabs.newPlace", "tabs.switcherLeavesOutPins", "tabs.closeWindow",
+        "field.closesTab", "tabs.mirror", "spaces.commandNumbers", "home.tiles", "pins.preview",
     ]
 
     /// What's New's switches for the same things, by the title its card
@@ -160,7 +181,9 @@ enum RetiredSettings {
         "Folders in pinned rows", "Always show the downloads button",
         // Cut to the choices (1 Dec 2026).
         "Show screenshots in Downloads", "Address bar above the page", "Loading line along the page's top",
-        "Animate downloads", "Icons only on the bookmarks bar",
+        "Animate downloads", "Icons only on the bookmarks bar", "Pinned squares in colour",
+        "Switching tabs by key leaves out pinned tabs", "Close the window with its last page",
+        "⌘W closes the tab under the address field", "Site tiles on a new tab", "Double click to rename",
     ]
 
     /// Where a put-aside choice is kept, should its switch ever come back.
@@ -175,9 +198,6 @@ enum RetiredSettings {
         ("field.top", false),
         // Capture pages: Copy captures only sits under it.
         ("pages.capture", true),
-        // The ⌃Tab switcher leaves out pinned tabs: Next and Previous Tab
-        // and ⌘1–8 follow it too now (#348).
-        ("tabs.switcherLeavesOutPins", false),
     ]
 
     /// Noted once a returned switch's choice is back, so it is done once.

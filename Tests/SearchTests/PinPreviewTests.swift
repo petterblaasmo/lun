@@ -33,7 +33,9 @@ final class PinPreviewTests: XCTestCase {
         XCTAssertTrue(Preferences().pinPreviews)
         store.set(false, forKey: "pins.preview")
         XCTAssertFalse(Preferences().pinPreviews)
-        XCTAssertNotNil(SettingsIndex.items.first { $0.id == "pins.preview" })
+        // Lun's call: on, with no row (RetiredSettings).
+        XCTAssertNil(SettingsIndex.items.first { $0.id == "pins.preview" })
+        XCTAssertTrue(RetiredSettings.keys.contains("pins.preview"))
     }
 
     func testRefusedOffAndForAPlainTab() {

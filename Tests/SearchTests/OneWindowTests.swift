@@ -32,10 +32,12 @@ final class OneWindowTests: XCTestCase {
         defer { Store.settings.set(saved, forKey: "profiles.oneWindow") }
         Store.settings.removeObject(forKey: "profiles.oneWindow")
         XCTAssertFalse(Preferences().profilesInOneWindow)
-        for words in ["profiles in one window", "one window", "single window"] {
-            XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "profiles.oneWindow" }, words)
+        // Drawn inside Profiles now, and found as it.
+        for words in ["profiles in one window", "one window"] {
+            XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "profiles" }, words)
         }
-        XCTAssertEqual(SettingsIndex.item("profiles.oneWindow")?.parent, "profiles")
+        XCTAssertNil(SettingsIndex.item("profiles.oneWindow"))
+        XCTAssertEqual(SettingsIndex.item("profiles")?.keys, ["profiles.oneWindow"])
     }
 
     /// A profile's window swapped in takes the desktop (macOS Space) you're

@@ -94,9 +94,9 @@ final class TabKeysSkipPinsTests: XCTestCase {
         XCTAssertEqual(browser.activeID, loose[2].id)
     }
 
-    func testItsRowIsBack() throws {
-        let row = try XCTUnwrap(SettingsIndex.item("tabs.switcherLeavesOutPins"))
-        XCTAssertEqual(row.page, .tabs)
-        XCTAssertTrue(SettingsIndex.find("next tab").contains { $0.id == row.id })
+    /// Lun's call: off, with no row (RetiredSettings).
+    func testOffWithNoRow() {
+        XCTAssertNil(SettingsIndex.item("tabs.switcherLeavesOutPins"))
+        XCTAssertTrue(RetiredSettings.keys.contains("tabs.switcherLeavesOutPins"))
     }
 }

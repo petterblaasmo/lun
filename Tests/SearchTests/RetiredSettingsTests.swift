@@ -55,7 +55,7 @@ final class RetiredSettingsTests: XCTestCase {
         store.set(false, forKey: "tabs.give")
 
         RetiredSettings.settle(store)
-        XCTAssertEqual(RetiredSettings.fixed.count, 27)
+        XCTAssertEqual(RetiredSettings.fixed.count, 35)
         // Not HTTPS first: sites without HTTPS stayed blank while it was on.
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "privacy.httpsFirst" })
         XCTAssertTrue(RetiredSettings.keys.contains("privacy.httpsFirst"))
@@ -207,7 +207,7 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testEachPageOpensOnAFewRows() {
         let essential = SettingsIndex.essential
-        XCTAssertEqual(essential.count, 25)
+        XCTAssertEqual(essential.count, 24)
         for id in essential { XCTAssertNotNil(SettingsIndex.item(id), id) }
         for page in [SettingsPanel.Page.general, .appearance, .tabs, .browsing, .privacy, .about] {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
@@ -249,6 +249,14 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(BookmarksPlace.choices(sidebar: false), [.off, .above])
         XCTAssertTrue(SettingsIndex.apply("bookmarks.bar", "off", to: prefs))
         XCTAssertEqual(SettingsIndex.values(prefs)["bookmarks.bar"] as? String, "off")
+    }
+
+    /// Close tabs you leave alone: Never, 12 hours, a day or a week. A
+    /// month chosen before stays chosen, so no tab closes sooner for it.
+    func testCloseTabsKeepsAMonthForWhoeverChoseIt() {
+        XCTAssertEqual(TabLife.offered(keeping: .never), [.never, .halfDay, .day, .week])
+        XCTAssertEqual(TabLife.offered(keeping: .week), [.never, .halfDay, .day, .week])
+        XCTAssertEqual(TabLife.offered(keeping: .month), [.never, .halfDay, .day, .week, .month])
     }
 
     func testWhatsNewOffersNoRetiredSwitch() {
