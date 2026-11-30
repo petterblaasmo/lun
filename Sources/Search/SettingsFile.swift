@@ -93,6 +93,7 @@ enum SettingsFile {
         bool("tabs.mirror", \.mirrorsTabs),
         bool("tabs.closeWindow", \.closesWindowWithLast),
         bool("newtab.floating", \.floatingNewTab),
+        bool("tabs.switcherLeavesOutPins", \.switcherLeavesOutPins),
         // Spaces, profiles and pins.
         bool("spaces", \.usesSpaces),
         bool(Preferences.spacesOnCommandKey, \.spacesOnCommand),

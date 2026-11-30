@@ -265,6 +265,7 @@ final class RetiredSettingsTests: XCTestCase {
         }
         // 91: Close the window with its last page (#354).
         // 92: ⌘W closes the tab under the address field (#355).
-        XCTAssertLessThanOrEqual(drawn.count, 92)
+        // 93: switching tabs by key leaves out pinned tabs, back (#348).
+        XCTAssertLessThanOrEqual(drawn.count, 93)
     }
 }
