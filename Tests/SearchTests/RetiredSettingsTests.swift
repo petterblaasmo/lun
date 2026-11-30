@@ -264,6 +264,7 @@ final class RetiredSettingsTests: XCTestCase {
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")
         }
         // 91: Close the window with its last page (#354).
-        XCTAssertLessThanOrEqual(drawn.count, 91)
+        // 92: ⌘W closes the tab under the address field (#355).
+        XCTAssertLessThanOrEqual(drawn.count, 92)
     }
 }

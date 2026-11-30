@@ -5689,12 +5689,14 @@ final class Browser: NSObject, ObservableObject {
         // whichever key raised it, and ⌘W closed the page under it unless
         // ⌘T had: a hand that learned ⌘W on one lost a tab to the other two.
         // A blank tab's field is the tab itself, and goes with it as before.
+        // Asked for, ⌘W goes on to close the page, as in Safari and Chrome,
+        // the field put away with it (#355).
         if editing, let tab = active, !tab.isBlank {
             summoning = false
             cycling = false
             editing = false
             typed = ""
-            return
+            guard prefs.closesTabUnderField else { return }
         }
         if peekInFront { closePeek() }
         else if closePanel() { return }
