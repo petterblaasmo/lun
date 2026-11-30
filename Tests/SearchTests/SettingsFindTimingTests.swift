@@ -43,6 +43,6 @@ final class SettingsFindTimingTests: XCTestCase {
         let found = SettingsIndex.find("d")
         XCTAssertFalse(found.isEmpty)
         XCTAssertLessThan(found.count, SettingsIndex.items.count / 2, "Not every row with a d in it")
-        XCTAssertTrue(found.contains { $0.id == "pages.dusk" }, "Darken pages")
+        XCTAssertTrue(found.contains { $0.id == "general.default" }, "default browser")
     }
 }
