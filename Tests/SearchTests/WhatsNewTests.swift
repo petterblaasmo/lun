@@ -59,6 +59,10 @@ final class WhatsNewTests: XCTestCase {
         "Show screenshots in Downloads": "downloads.screenshots", "Animate downloads": "motion.downloads",
         "Copy captures only": "pages.capture.copyOnly", "Move and resize with Hide Elements": "hiding.shapes",
         "Controls over a page in Split View": "split.controls", "Icons only on the bookmarks bar": "bookmarks.iconsOnly",
+        "Favorites": "pins.favorites", "Pinned squares in colour": "pins.colour",
+        "Switching tabs by key leaves out pinned tabs": "tabs.switcherLeavesOutPins",
+        "Close the window with its last page": "tabs.closeWindow",
+        "⌘W closes the tab under the address field": "field.closesTab",
     ]
 
     /// The switches a card can list: the leading ones, and those a version
@@ -82,7 +86,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testTheCardsAreLunsVersionsNewestFirst() {
         let versions = WhatsNew.releases.map(\.version)
-        XCTAssertEqual(versions, ["0.1.4", "0.1.3", "0.1.2", "0.1.1"])
+        XCTAssertEqual(versions, ["0.1.6", "0.1.4", "0.1.3", "0.1.2", "0.1.1"])
         for (newer, older) in zip(versions, versions.dropFirst()) {
             XCTAssertTrue(WhatsNew.older(older, than: newer), "\(older) before \(newer)")
         }
