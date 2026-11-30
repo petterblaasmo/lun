@@ -799,7 +799,7 @@ struct SettingsPanel: View {
         case "tabs.layout":
             // Left, Right or Top. Icons only stays for whoever has it, until
             // they choose another.
-            Segmented(options: TabsLayout.allCases.filter { $0 != .icons || prefs.tabsLayout == .icons }.map { ($0, $0.title) },
+            Segmented(options: TabsLayout.offered(keeping: prefs.tabsLayout).map { ($0, $0.title) },
                       selection: Binding(
                         get: { prefs.tabsLayout },
                         set: { layout in withAnimation(Motion.glide) { prefs.tabsLayout = layout } }

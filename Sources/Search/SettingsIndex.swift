@@ -195,7 +195,8 @@ enum SettingsIndex {
 
         // Appearance
         .init(id: "look", group: "theme", icon: "circle.lefthalf.filled",
-              title: "Appearance", detail: "Light, dark, or whatever the Mac is doing. Pages follow it too",
+              title: "Appearance", detail: "Light, dark, or whatever the Mac is doing",
+              more: "Pages follow it too.",
               keys: ["look"], words: ["dark mode", "light mode", "theme", "system"]),
         .init(id: "pages.dusk", group: "theme", icon: "moon",
               title: "Darken pages that stay light", detail: "Pages with no dark look of their own are darkened too",
@@ -1076,6 +1077,14 @@ enum TabsLayout: String, CaseIterable, Identifiable {
         case .right: return "Right"
         case .icons: return "Icons only"
         }
+    }
+}
+
+extension TabsLayout {
+    /// Settings' choices: Left, Right or Top. Icons only stays for whoever
+    /// has it, until they choose another.
+    static func offered(keeping chosen: TabsLayout) -> [TabsLayout] {
+        [.left, .right, .top] + (chosen == .icons ? [.icons] : [])
     }
 }
 

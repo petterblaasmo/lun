@@ -262,6 +262,14 @@ final class RetiredSettingsTests: XCTestCase {
 
     /// Close tabs you leave alone: Never, 12 hours, a day or a week. A
     /// month chosen before stays chosen, so no tab closes sooner for it.
+    /// Tabs: Left, Right or Top. A column of icons only stays chosen, and
+    /// drawn as it was, for whoever has it.
+    func testTabsAreLeftRightOrTopAndIconsOnlyStays() {
+        XCTAssertEqual(TabsLayout.offered(keeping: .left), [.left, .right, .top])
+        XCTAssertEqual(TabsLayout.offered(keeping: .top), [.left, .right, .top])
+        XCTAssertEqual(TabsLayout.offered(keeping: .icons), [.left, .right, .top, .icons])
+    }
+
     func testCloseTabsKeepsAMonthForWhoeverChoseIt() {
         XCTAssertEqual(TabLife.offered(keeping: .never), [.never, .halfDay, .day, .week])
         XCTAssertEqual(TabLife.offered(keeping: .week), [.never, .halfDay, .day, .week])
