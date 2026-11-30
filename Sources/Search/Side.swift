@@ -2656,6 +2656,7 @@ private struct SideRow: View, Equatable {
         .modifier(OptionClick { if interactive && !editing { browser.optionClick(tab) } })
         .overlay { if interactive { MiddleClick(act: close) } }
         .onHover(perform: hover)
+        .modifier(PinPreview.Row(id: tab.id, on: interactive && hovering))
         .onAppear { if interactive { Bench.rowAppeared(tab.id, hover: hover) } }
         .onDisappear { if interactive { Bench.rowDisappeared(tab.id) } }
         // Another space's tab come into this row (Browser.rowKey).
@@ -2681,7 +2682,11 @@ private struct SideRow: View, Equatable {
         .transition(.row(from: .leading))
     }
 
-    private func hover(_ over: Bool) { hovering = over }
+    private func hover(_ over: Bool) {
+        hovering = over
+        // A glance at its page, as a pin's square gives (PinPreview.swift).
+        if interactive { PinPreview.hover(over, tab: tab, in: browser) }
+    }
 
     @ViewBuilder
     private var ground: some View {
