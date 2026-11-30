@@ -227,7 +227,9 @@ enum Twins {
 
 extension Browser {
     /// Whether this window lists the same open tabs as the others.
-    var mirrors: Bool { prefs.mirrorsTabs && !isPopup && !retired }
+    /// Never a private window's: its tabs are in no other window, and no
+    /// other window's are in it (#352).
+    var mirrors: Bool { prefs.mirrorsTabs && !isPopup && !isPrivate && !retired }
 
     /// Whether a tab is one every window lists: what the session keeps of
     /// an open tab (see kept), never a pin, nor one of Search's own pages —
