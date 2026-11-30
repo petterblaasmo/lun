@@ -498,6 +498,12 @@ final class Preferences: ObservableObject {
     @Published var keepWindowAfterLast: Bool {
         didSet { store.set(keepWindowAfterLast, forKey: "tabs.keepWindow") }
     }
+    /// ⌘W on the window's only tab, a page with no pins or groups beside it,
+    /// closes the window rather than leaving an empty tab, as Safari and
+    /// Chrome do (see Browser.close, #354). Off unless asked for.
+    @Published var closesWindowWithLast: Bool {
+        didSet { store.set(closesWindowWithLast, forKey: "tabs.closeWindow") }
+    }
     /// Closing the tab on screen goes back to the one viewed before it
     /// rather than the neighbour (see Browser.close). Off unless asked for.
     @Published var closeGoesBack: Bool {
@@ -1507,6 +1513,7 @@ final class Preferences: ObservableObject {
         lazyTabs = store.bool(forKey: "tabs.lazy")
         newTabAfterLast = store.bool(forKey: "tabs.newAfterLast")
         keepWindowAfterLast = store.bool(forKey: "tabs.keepWindow")
+        closesWindowWithLast = store.bool(forKey: "tabs.closeWindow")
         closeGoesBack = store.bool(forKey: "tabs.closeGoesBack")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         undoReopensTab = store.object(forKey: "tabs.undoReopens") as? Bool ?? true

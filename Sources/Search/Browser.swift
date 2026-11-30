@@ -5824,6 +5824,11 @@ final class Browser: NSObject, ObservableObject {
         if tabs.count == 1 {
             if tab.isBlank {
                 closeEmptyWindow(tab)
+            } else if prefs.closesWindowWithLast {
+                // The window goes with its page still in it, so ⇧⌘T brings
+                // both back (Browsers.reopenWindow), as for a window closed
+                // after its last, empty tab.
+                closeWindow()
             } else {
                 let fresh = Tab(configuration: Web.configuration(space: spaceID))
                 remember(tab, at: 0)
