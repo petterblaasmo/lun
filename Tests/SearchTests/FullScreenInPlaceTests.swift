@@ -289,7 +289,6 @@ final class FullScreenInPlaceTests: XCTestCase {
         XCTAssertEqual(item.keys, ["fullscreen.inPlace"])
         XCTAssertTrue(SettingsIndex.find("full screen").contains { $0.id == "fullscreen.inPlace" })
         XCTAssertFalse(RetiredSettings.rows.contains("fullscreen.inPlace"))
-        XCTAssertTrue(WhatsNew.toggles.contains { $0.title == item.title })
 
         let name = "inplace-\(UUID().uuidString)"
         let store = try XCTUnwrap(UserDefaults(suiteName: name))

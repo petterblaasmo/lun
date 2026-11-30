@@ -2,140 +2,105 @@ import SwiftUI
 
 // What's new, once, after an update.
 //
-// New features start off, so someone who never opens Settings never meets
-// them (a reply on X). The first time a newer version opens, a small card
-// shows its new switches, each with a line of what it does and the switch
-// itself, and — so nothing gets lost — the switches from earlier versions
-// that are still off. Nothing else: few words (Drice). Closed, it
-// doesn't come back for that version. Not after a fresh install: the welcome
-// is for that. "Everything that's new…" opens that version's notes, the
-// ones its release on GitHub was given from CHANGELOG.md.
+// The first time a newer version opens, a small card says what it brought,
+// as lunbrowser.com says it: one of the site's paintings with the headline
+// feature on it, drawn by Lun itself; a sentence; three things worth
+// knowing, each with a pill where there is something to turn on or choose;
+// and the rest in one line. Few words (Drice). Closed, it doesn't come back
+// for that version. Not after a fresh install: the welcome is for that.
+// "Every change" opens that version's notes, the ones its release on
+// GitHub was given from CHANGELOG.md.
 //
-// The versions are Lun's (0.1.x), and so are the switches: the ones a Lun
-// version added to Settings, off unless turned on. Upstream's cards and
-// switches (1.0.4 to 1.0.20) are not kept: all of that was in the first
-// Lun, and a number of theirs is later than every one of Lun's.
+// The versions are Lun's (0.1.x). Upstream's cards (1.0.4 to 1.0.20) are
+// not kept: all of that was in the first Lun, and a number of theirs is
+// later than every one of Lun's.
 //
-// A release edits `toggles` (its new switches, marked with its version)
-// and `releases` (that it has a card).
-//
-// A few switches lead: first on every card, above that version's own, for
-// as long as they are off. Sync with iCloud and Handoff do, since 22 Nov
-// 2026: on for a new install (SyncDefault.swift), offered here to everyone
-// who had Lun before and never turned them on.
+// A release fills in its own card in `releases`: what it says, its
+// pictures (in WhatsNew/ at the checkout's root, copied into the app by
+// build.sh), its three features and the "And more." line.
 
 enum WhatsNew {
-    /// A switch the card offers: the same setting as in Settings.
-    struct Toggle {
-        let title: String
-        let detail: String
-        /// The version it came in.
-        let since: String
-        let get: @MainActor (Preferences) -> Bool
-        let set: @MainActor (Preferences, Bool) -> Void
-        /// Whether it can do anything now: a switch that needs another one
-        /// on stays off the card until it is.
-        var shown: @MainActor (Preferences) -> Bool = { _ in true }
-        /// First on every card while it is off, whatever its version.
-        var lead = false
+    /// A picture in WhatsNew/, one for a light window and one for a dark.
+    struct Picture {
+        let light: String
+        let dark: String
+
+        func name(dark: Bool) -> String { dark ? self.dark : light }
     }
 
-    /// A version that has a card.
+    /// What the card can open for a feature, which it has no way to do
+    /// itself: it is the window's to open (see App.swift).
+    enum Opening {
+        /// The space's Colour… popover, as the space's menu opens it.
+        case spaceColour
+    }
+
+    /// The pill at the end of a feature's row.
+    enum Action {
+        /// The same switch as in Settings. "Turn on"; once on, the pill
+        /// says so, and a second press turns it off again. Read and set
+        /// through the preferences on the main actor, where they live.
+        case turnOn(get: @MainActor (Preferences) -> Bool, set: @MainActor (Preferences, Bool) -> Void)
+        /// Where the feature is chosen, under a word of its own.
+        case open(String, Opening)
+    }
+
+    /// One of a release's few things worth knowing.
+    struct Feature {
+        /// The app's own SF Symbol for it, as its menu item or row has.
+        let symbol: String
+        let title: String
+        /// The keys that do it, drawn as keycaps before `line`.
+        var keys: [String] = []
+        let line: String
+        var action: Action? = nil
+    }
+
+    /// A version that has a card, and what its card says.
     struct Release {
         let version: String
+        var headline = ""
+        var lead = ""
+        /// One of the site's paintings, behind `hero`.
+        var painting: Picture? = nil
+        /// The headline feature as Lun draws it, floating on the painting.
+        var hero: Picture? = nil
+        var features: [Feature] = []
+        /// After "And more.": each a few words, the full stop added.
+        var more: [String] = []
+
+        /// Whether there is anything for its card to say: the versions
+        /// before 0.1.6 had a card of switches, and have none now.
+        var says: Bool { !headline.isEmpty }
     }
 
-    /// Every switch worth meeting, the leading ones first, then oldest
-    /// last. The card shows the leading ones still off, this version's, and
-    /// the older ones still off. Only switches that are off unless turned
-    /// on, and that Settings still has a row for (WhatsNewTests): one that
-    /// is on for everyone who never touched it has nothing to offer, and
-    /// turning it off isn't asked about again.
-    static let toggles: [Toggle] = [
-        // Leading, in this order (see the top of this file).
-        Toggle(title: "Sync with iCloud", detail: "Your tabs, pins and spaces on your iPhone and your other Macs, end-to-end encrypted.",
-               since: "0.1.4", get: { _ in ICloudSync.shared.on },
-               set: { _, on in on ? ICloudSync.shared.turnOnOrWait() : ICloudSync.shared.turnOff() },
-               // Never beside the folder sync: the two would undo each other.
-               // Not offered while it starts only from its own switch
-               // (SyncDefault.asksFirst); still there to turn off.
-               shown: { _ in ICloudSync.shared.on || (!Sync.shared.on && !SyncDefault.asksFirst) }, lead: true),
-        Toggle(title: "Handoff to your iPhone", detail: "The page in front comes up in your iPhone's and iPad's app switcher.",
-               since: "0.1.0", get: { $0.handoff }, set: { $0.handoff = $1 }, lead: true),
-
-        Toggle(title: "Favorites", detail: "The squares at the top are large tiles, the same in every space.",
-               since: "0.1.6", get: { $0.favorites }, set: { $0.favorites = $1 }),
-        Toggle(title: "Pinned squares in colour", detail: "Sleeping pins stay bright, and the one you're on is edged in its icon's colours.",
-               since: "0.1.6", get: { $0.pinColours }, set: { $0.pinColours = $1 },
-               shown: { $0.sidebar && !$0.sideIcons }),
-        Toggle(title: "Switching tabs by key leaves out pinned tabs", detail: "⌃Tab, Next and Previous Tab, and ⌘1 to ⌘8 move among regular tabs only.",
-               since: "0.1.6", get: { $0.switcherLeavesOutPins }, set: { $0.switcherLeavesOutPins = $1 }),
-        Toggle(title: "Close the window with its last page", detail: "⌘W on the only page closes the window instead of leaving an empty tab.",
-               since: "0.1.6", get: { $0.closesWindowWithLast }, set: { $0.closesWindowWithLast = $1 }),
-        Toggle(title: "⌘W closes the tab under the address field", detail: "Otherwise it puts the field away first.",
-               since: "0.1.6", get: { $0.closesTabUnderField }, set: { $0.closesTabUnderField = $1 }),
-        Toggle(title: "Full screen stays on this desktop", detail: "A video fills the screen where it is, without sliding to a desktop of its own.",
-               since: "0.1.3", get: { $0.fullScreenInPlace }, set: { $0.fullScreenInPlace = $1 }),
-        Toggle(title: "Address bar above the page", detail: "Back, forward, reload and the address in a row over the page, also with the sidebar hidden.",
-               since: "0.1.3", get: { $0.addressPlace == .page }, set: { $0.addressPlace = $1 ? .page : .side },
-               shown: { $0.addressLine && $0.sidebar }),
-        Toggle(title: "Refuse cookie banners", detail: "A site's cookie pop-up is answered No and closed, usually before you see it.",
-               since: "0.1.3", get: { $0.refusesCookieBanners }, set: { $0.refusesCookieBanners = $1 }),
-
-        Toggle(title: "Site tiles on a new tab", detail: "Small chips of your sites under a new tab's address field; add, edit and move them there.",
-               since: "0.1.2", get: { $0.homeTiles }, set: { $0.homeTiles = $1 }),
-        Toggle(title: "Loading line along the page's top", detail: "A thin line along the page's top while it loads, with the tabs in sight or folded away.",
-               since: "0.1.2", get: { $0.showsLoadingLine }, set: { $0.showsLoadingLine = $1 }),
-        Toggle(title: "Double click to rename", detail: "A click on the tab you're on opens its name to type over, not its address.",
-               since: "0.1.2", get: { $0.tabClickRenames }, set: { $0.tabClickRenames = $1 },
-               shown: { !$0.iconColumn }),
-        Toggle(title: "Return takes the top suggestion", detail: "Return goes to the place on top of the field's list as you type; ↑ lets go of it.",
-               since: "0.1.2", get: { $0.returnTakesTop }, set: { $0.returnTakesTop = $1 }),
-        Toggle(title: "Show screenshots in Downloads", detail: "Screenshots you take with ⇧⌘3, ⇧⌘4 or ⇧⌘5 appear in the list, ready to drag onto a page.",
-               since: "0.1.2", get: { $0.screenshotsInDownloads }, set: { $0.screenshotsInDownloads = $1 }),
-        Toggle(title: "Animate downloads", detail: "A new download arcs into the downloads button, and a check shows when it's in.",
-               since: "0.1.2", get: { $0.animatesDownloads }, set: { $0.animatesDownloads = $1 }),
-        Toggle(title: "Copy captures only", detail: "Capture… puts the picture on the clipboard, with no PNG saved in your downloads folder.",
-               since: "0.1.2", get: { $0.copiesCapturesOnly }, set: { $0.copiesCapturesOnly = $1 },
-               shown: { $0.capturesPages }),
-        Toggle(title: "Move and resize with Hide Elements", detail: "Drag what is outlined to move it, its right or bottom edge to resize it.",
-               since: "0.1.2", get: { $0.hidingShapes }, set: { $0.hidingShapes = $1 }),
-        Toggle(title: "Controls over a page in Split View", detail: "Under the pointer: move it left or right, take it out of the split, or close it.",
-               since: "0.1.2", get: { $0.splitControls }, set: { $0.splitControls = $1 }),
-        Toggle(title: "Icons only on the bookmarks bar", detail: "Each bookmark its site's icon, its name on hover. Folders keep their names.",
-               since: "0.1.2", get: { $0.bookmarksIconsOnly }, set: { $0.bookmarksIconsOnly = $1 },
-               shown: { $0.bookmarksBar }),
-
-        // Two of upstream's, numbered as upstream's: later than every Lun
-        // version, so on no card.
-        Toggle(title: "Videos wait for a click", detail: "Videos don't start by themselves, even without sound.",
-               since: "1.0.4", get: { $0.waitsForPlay }, set: { $0.waitsForPlay = $1 }),
-        Toggle(title: "Always show the downloads button", detail: "Your downloads one click away, beside the other buttons.",
-               since: "1.0.4", get: { $0.alwaysShowsDownloads }, set: { $0.alwaysShowsDownloads = $1 }),
-
-    ]
-    // Not the ones Lun took out of Settings: there is nothing to turn on.
-    .filter { !RetiredSettings.offers.contains($0.title) }
-
     static let releases: [Release] = [
-        Release(version: "0.1.6"),
+        Release(
+            version: "0.1.6",
+            headline: "A window that keeps nothing.",
+            lead: "Private browsing now has a window of its own. Close it, and every page, cookie and search in it is gone.",
+            painting: Picture(light: "gude-bridal-900.webp", dark: "gude-winter-900.webp"),
+            hero: Picture(light: "private-window-light.jpg", dark: "private-window-dark.jpg"),
+            features: [
+                Feature(symbol: "eye.slash", title: "Private windows", keys: ["⇧", "⌘", "N"],
+                        line: ", or Open in Private Window on any link"),
+                Feature(symbol: "star.square.on.square", title: "Favorites",
+                        line: "The squares at the top are large tiles, the same in every space",
+                        action: .turnOn(get: { $0.favorites }, set: { $0.favorites = $1 })),
+                Feature(symbol: "paintpalette", title: "A colour for each space",
+                        line: "One colour or a gradient, with its own strength and grain",
+                        action: .open("Choose", .spaceColour)),
+            ],
+            more: ["Folders in folders", "Clear history by the hour", "Share and AirDrop", "Previews on rows", "Passkeys on Meta"]
+        ),
         Release(version: "0.1.4"),
         Release(version: "0.1.3"),
         Release(version: "0.1.2"),
         Release(version: "0.1.1"),
     ]
 
-    /// What a card opened now lists: first the leading switches still off,
-    /// then the version's own; under their caption, the earlier ones still
-    /// off.
-    @MainActor static func rows(for release: Release, prefs: Preferences) -> (leading: [Toggle], own: [Toggle], earlier: [Toggle]) {
-        (toggles.filter { $0.lead && !$0.get(prefs) && $0.shown(prefs) },
-         toggles.filter { !$0.lead && $0.since == release.version && $0.shown(prefs) },
-         toggles.filter { !$0.lead && older($0.since, than: release.version) && !$0.get(prefs) && $0.shown(prefs) })
-    }
-
     /// This version's card, when it has one.
-    static var current: Release? { releases.first { $0.version == Updater.version } }
+    static var current: Release? { releases.first { $0.version == Updater.version && $0.says } }
 
     /// Version strings in order: 0.1.10 after 0.1.9.
     static func older(_ one: String, than other: String) -> Bool {
@@ -153,7 +118,7 @@ enum WhatsNew {
     /// At launch, once: whether the card is due. Not on a fresh install (the
     /// welcome is up, and this version counts as seen), nor in a test world
     /// unless the bench asks; otherwise once per version that has a card,
-    /// and only with a switch to list on it.
+    /// and only with something on it to say.
     ///
     /// The version last seen is only ever asked whether it is this one,
     /// never which of the two is later: a Lun before 0.1.4 kept none, and
@@ -165,22 +130,64 @@ enum WhatsNew {
         let seen = store.string(forKey: seenKey)
         store.set(release.version, forKey: seenKey)
         guard !welcoming, seen != release.version else { return false }
-        let rows = rows(for: release, prefs: prefs)
-        return !(rows.leading + rows.own + rows.earlier).isEmpty
+        return release.says
     }
 
-    /// Where "Everything that's new…" leads: the version's release on
-    /// GitHub, whose notes are its part of CHANGELOG.md (release.sh).
+    /// Where "Every change" leads: the version's release on GitHub, whose
+    /// notes are its part of CHANGELOG.md (release.sh).
     static func notes(_ release: Release) -> URL? {
         URL(string: "https://github.com/\(Updater.repository)/releases/tag/v\(release.version)")
     }
 
     /// Search › What's New… and the About window's button (idea 968): this
-    /// version's card again, exactly as after an update, switches and all.
-    /// Nothing is marked: the card was already seen once.
+    /// version's card again, exactly as after an update. Nothing is marked:
+    /// the card was already seen once.
     @MainActor static func showAgain(in browser: Browser) {
         guard current != nil else { return }
         browser.newsShowing = true
+    }
+
+    /// A feature's pill that opens something: the card is put away first,
+    /// so what opens isn't under its scrim.
+    @MainActor static func open(_ opening: Opening, in browser: Browser) {
+        browser.newsShowing = false
+        switch opening {
+        case .spaceColour:
+            // Hung from where the pill was pressed, as Settings' Colour… is.
+            SpaceLookPopover.anchor = NSEvent.mouseLocation
+            // Once the card has gone: the popover is shown in its window.
+            DispatchQueue.main.async { SpaceLookPopover.show(for: browser) }
+        }
+    }
+
+    // MARK: - the card's pictures
+
+    /// WhatsNew/: in the app, where build.sh puts it. A debug build run out
+    /// of the build folder (swift test, where Bundle.main is xctest's) has
+    /// no bundle around it and reads the checkout's own.
+    static let pictures: URL? = {
+        var places = [Bundle.main.resourceURL?.appendingPathComponent("WhatsNew")]
+        #if DEBUG
+        places.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("WhatsNew"))
+        #endif
+        return places.compactMap { $0 }.first { folder in
+            releases.contains { release in
+                [release.painting?.light, release.hero?.light].compactMap { $0 }.contains {
+                    FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path)
+                }
+            }
+        }
+    }()
+
+    /// Read once each: the card is drawn again under every hover.
+    @MainActor private static var read: [String: NSImage] = [:]
+
+    @MainActor static func image(_ name: String) -> NSImage? {
+        if let image = read[name] { return image }
+        guard let file = pictures?.appendingPathComponent(name), let image = NSImage(contentsOf: file) else { return nil }
+        read[name] = image
+        return image
     }
 
     // MARK: - every version's notes
@@ -732,92 +739,235 @@ enum WhatsNew {
     ]
 }
 
-/// The card: what's new in this version, its switches right there, and
-/// the earlier ones still off.
+/// The card: a release's changelog, as lunbrowser.com would set it.
 struct WhatsNewCard: View {
     let release: WhatsNew.Release
     @ObservedObject var prefs: Preferences
     let close: () -> Void
     let notes: () -> Void
-    /// A link from the card (the privacy page), opened in a tab.
-    var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
-    /// For pictures: the email block's state, and whether it is offered
-    /// whatever this Mac remembers.
-    var optInStart: OptInForm.Phase = .idle
-    var optInEmail = ""
-    var optInForced: Bool? = nil
+    /// What a feature's pill opens (WhatsNew.Opening): the window's to do.
+    var opening: (WhatsNew.Opening) -> Void = { _ in }
 
-    /// The leading and earlier switches, read once as the card opens
-    /// (WhatsNew.rows): one turned on here stays in the list rather than
-    /// vanishing under the hand. The version's own are read as they stand.
-    @State private var listed: (leading: [WhatsNew.Toggle], own: [WhatsNew.Toggle], earlier: [WhatsNew.Toggle])?
-    /// Sync with iCloud's switch is its own, not a preference's.
-    @ObservedObject private var icloud = ICloudSync.shared
-    /// The email block (OptIn.swift), read once as the card opens: offered
-    /// until an email has been given, and kept after one is, for its thanks.
-    @State private var offering: Bool?
-    @ObservedObject private var reach = OptIn.Reach.shared
+    @Environment(\.colorScheme) private var scheme
 
-    /// Pinned under the list, outside its scroll, so it is always in sight;
-    /// left off while the Mac is offline, where a press could only fail.
-    private var showsOptIn: Bool { (optInForced ?? offering ?? OptIn.offered()) && (optInForced != nil || reach.online) }
+    /// As wide as the site's card, a little narrower than a panel: it has
+    /// a column of text, not a list.
+    static let width: CGFloat = 440
+    /// The band the painting fills, inset from the card's edges by `inset`
+    /// with its corners matching the card's.
+    static let heroHeight: CGFloat = 200
+    static let inset: CGFloat = 8
+    /// The window's picture on it: from the painting's corner, at the scale
+    /// the site's drawn windows are (a 1000-point window 720 wide).
+    static let heroLead: CGFloat = 28
+    static let heroTop: CGFloat = 30
+    static let heroScale: CGFloat = 0.72
 
     var body: some View {
-        Plate("New in Lun \(release.version)", width: 460, close: close) {
-            VStack(alignment: .leading, spacing: 14) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        // A version whose own switches aren't offered has
-                        // no first card, only the earlier ones.
-                        let first = (listed?.leading ?? []) + WhatsNew.rows(for: release, prefs: prefs).own
-                        if !first.isEmpty { rows(first) }
-                        if let earlier = listed?.earlier, !earlier.isEmpty {
-                            Caption("From earlier versions, in case you missed them")
-                                .padding(.top, 6)
-                            rows(earlier)
-                        }
-                    }
-                }
-                .frame(maxHeight: showsOptIn ? 360 : 470)
-                .fixedSize(horizontal: false, vertical: true)
-                if showsOptIn {
-                    OptInBlock(source: .whatsNew, open: open, start: optInStart, startEmail: optInEmail)
-                }
+        let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+        VStack(alignment: .leading, spacing: 0) {
+            hero
+            VStack(alignment: .leading, spacing: 0) {
+                Text("New in Lun \(release.version)")
+                    .font(.system(size: 12.5, weight: .semibold))
+                    .foregroundStyle(Palette.eyebrow)
+                Text(release.headline)
+                    .font(.system(size: 24, weight: .bold))
+                    .kerning(-0.72)
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 5)
+                    .padding(.bottom, 7)
+                    .accessibilityAddTraits(.isHeader)
+                Text(release.lead)
+                    .font(.system(size: 13.5))
+                    .lineSpacing(3)
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                features
+                    .padding(.top, 14)
+                if !release.more.isEmpty { more }
             }
-        } foot: {
+            .padding(.horizontal, 22)
+            .padding(.top, 20)
             HStack {
-                TextLink("Everything that's new…", action: notes)
+                TextLink("Every change", tint: Palette.ink, symbol: "arrow.right", size: 13, action: notes)
                 Spacer()
-                Pill("Close", filled: true, action: close)
+                Pill("Done", filled: true, large: true, action: close)
             }
+            .padding(.horizontal, 22)
+            .padding(.top, 16)
+            .padding(.bottom, 18)
         }
-        .onAppear {
-            if offering == nil { offering = OptIn.offered() }
-            if listed == nil { listed = WhatsNew.rows(for: release, prefs: prefs) }
+        .frame(width: Self.width, alignment: .leading)
+        .clipShape(shape)
+        .elevated(.overlay, in: shape)
+    }
+
+    // MARK: - the painting, and the feature on it
+
+    private func picture(_ picture: WhatsNew.Picture?) -> NSImage? {
+        picture.flatMap { WhatsNew.image($0.name(dark: scheme == .dark)) }
+    }
+
+    @ViewBuilder
+    private var hero: some View {
+        let width = Self.width - 2 * Self.inset
+        let painting = picture(release.painting)
+        let shot = picture(release.hero)
+        if painting != nil || shot != nil {
+            let window = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+            ZStack(alignment: .topLeading) {
+                if let painting {
+                    Image(nsImage: painting)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fill)
+                        .frame(width: width, height: Self.heroHeight)
+                        .clipped()
+                    // Quieter in a dark window, as the site's paintings are.
+                    Palette.artDim
+                }
+                if let shot {
+                    // The picture is drawn at twice its points. Its whole
+                    // height, set here: the band would squeeze it to fit.
+                    let across = shot.size.width / 2 * Self.heroScale
+                    Image(nsImage: shot)
+                        .resizable()
+                        .interpolation(.high)
+                        .frame(width: across, height: across * shot.size.height / max(1, shot.size.width))
+                        .clipShape(window)
+                        .elevated(.overlay, in: window)
+                        .padding(.leading, Self.heroLead)
+                        .padding(.top, Self.heroTop)
+                }
+            }
+            .frame(width: width, height: Self.heroHeight, alignment: .topLeading)
+            .clipShape(RoundedRectangle(cornerRadius: Radius.panel - Self.inset, style: .continuous))
+            .padding([.horizontal, .top], Self.inset)
+            .accessibilityElement()
+            .accessibilityLabel(release.headline)
         }
     }
 
-    private func rows(_ toggles: [WhatsNew.Toggle]) -> some View {
-        Card {
-            ForEach(Array(toggles.enumerated()), id: \.offset) { index, toggle in
-                if index > 0 { Rule() }
-                HStack(alignment: .center, spacing: 16) {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(toggle.title)
-                            .font(.system(size: 13))
+    // MARK: - three things worth knowing
+
+    private var features: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(release.features.enumerated()), id: \.offset) { _, feature in
+                Rule(inset: 0)
+                HStack(spacing: 12) {
+                    Image(systemName: feature.symbol)
+                        .font(.system(size: 15))
+                        .foregroundStyle(Palette.soft)
+                        .frame(width: 20)
+                        .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(feature.title)
+                            .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(Palette.ink)
-                        Text(toggle.detail)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.muted)
-                            .fixedSize(horizontal: false, vertical: true)
+                        line(feature)
                     }
                     Spacer(minLength: 8)
-                    Switch(on: Binding(get: { toggle.get(prefs) }, set: { toggle.set(prefs, $0) }))
+                    if let action = feature.action { offer(action, for: feature) }
                 }
-                .padding(.horizontal, 14)
                 .padding(.vertical, 10)
-                .turnsItsSwitch(toggle.title)
             }
+        }
+    }
+
+    private func line(_ feature: WhatsNew.Feature) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 0) {
+            if !feature.keys.isEmpty {
+                HStack(alignment: .firstTextBaseline, spacing: 2) {
+                    ForEach(feature.keys, id: \.self) { Keycap(key: $0) }
+                }
+                .accessibilityElement()
+                .accessibilityLabel(feature.keys.joined())
+            }
+            Text(feature.line)
+                .font(.system(size: 12.5))
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    @ViewBuilder
+    private func offer(_ action: WhatsNew.Action, for feature: WhatsNew.Feature) -> some View {
+        switch action {
+        case .turnOn(let get, let set):
+            let on = get(prefs)
+            Offer(title: on ? "On" : "Turn on", done: on) { set(prefs, !on) }
+                .help(on ? "Turn \(feature.title) off" : "Turn \(feature.title) on")
+        case .open(let title, let what):
+            Offer(title: title, done: false) { opening(what) }
+        }
+    }
+
+    // MARK: - and the rest, in one line
+
+    /// "And more." in ink, then each in muted words, underlined with dots
+    /// as the site's are. Built a piece at a time: one long sum of Texts is
+    /// more than the type checker will take.
+    private var more: some View {
+        let dots = Palette.ink.opacity(0.32)
+        var sentence = Text("And more.").foregroundStyle(Palette.ink)
+        for item in release.more {
+            let piece = Text(item).underline(true, pattern: .dot, color: dots)
+            sentence = sentence + Text(" ")
+            sentence = sentence + piece
+            sentence = sentence + Text(".")
+        }
+        return VStack(alignment: .leading, spacing: 0) {
+            Rule(inset: 0)
+            sentence
+                .font(.system(size: 15, weight: .medium))
+                .kerning(-0.225)
+                .lineSpacing(3)
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 11)
+        }
+    }
+
+    /// A key, as the site sets one: small, on a step of fill.
+    private struct Keycap: View {
+        let key: String
+
+        var body: some View {
+            Text(key)
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Palette.muted)
+                .padding(.horizontal, 4)
+                .background(Palette.fillHover, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        }
+    }
+
+    /// The small grey pill at the end of a feature's row: a Pill's ground,
+    /// a step smaller, and a tick once what it turned on is on.
+    private struct Offer: View {
+        let title: String
+        let done: Bool
+        let action: () -> Void
+        @State private var hovering = false
+
+        var body: some View {
+            Button(action: action) {
+                HStack(spacing: 4) {
+                    if done {
+                        Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
+                    }
+                    Text(title).font(.system(size: 12, weight: .medium))
+                }
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(hovering ? Palette.fillHover : Palette.fill, in: Capsule())
+                .contentShape(Capsule())
+            }
+            .buttonStyle(Gives(to: 0.96))
+            .hovers($hovering)
         }
     }
 }

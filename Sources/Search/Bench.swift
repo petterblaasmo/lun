@@ -1130,10 +1130,9 @@ final class Bench {
                 }
                 return
             }
-            // "rows": the card's switches, in its order, as it would open now.
-            if request["rows"] as? Bool == true {
-                let rows = WhatsNew.rows(for: release, prefs: browser.prefs)
-                answer(["version": release.version, "first": (rows.leading + rows.own).map(\.title), "earlier": rows.earlier.map(\.title)])
+            // "features": the card's three things, in its order.
+            if request["features"] as? Bool == true {
+                answer(["version": release.version, "features": release.features.map(\.title)])
                 return
             }
             guard let path = request["path"] as? String else { answer(["error": "news needs a path"]); return }

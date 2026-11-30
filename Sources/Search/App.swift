@@ -1203,10 +1203,7 @@ struct ContentView: View {
                 WhatsNewCard(release: release, prefs: browser.prefs, close: { browser.newsShowing = false }, notes: {
                     browser.newsShowing = false
                     if let notes = WhatsNew.notes(release) { _ = browser.open(notes, foreground: true) }
-                }, open: { url in
-                    browser.newsShowing = false
-                    _ = browser.open(url, foreground: true)
-                })
+                }, opening: { WhatsNew.open($0, in: browser) })
             } close: { browser.newsShowing = false }
         }
         // A newer Lun, once a build, in the page's bottom corner when no

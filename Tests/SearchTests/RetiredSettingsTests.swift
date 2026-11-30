@@ -94,7 +94,6 @@ final class RetiredSettingsTests: XCTestCase {
     func testTheDownloadsButtonIsFixedOn() throws {
         XCTAssertNil(SettingsIndex.item("downloads.button"))
         XCTAssertTrue(RetiredSettings.rows.contains("downloads.button"))
-        XCTAssertFalse(WhatsNew.toggles.contains { $0.title == "Always show the downloads button" })
         XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "downloads.button" && $0.value as? Bool == true })
         XCTAssertFalse(RetiredSettings.keys.contains("downloads.button"))
 
@@ -126,7 +125,6 @@ final class RetiredSettingsTests: XCTestCase {
     func testRoomierTabsIsRetiredAtTheOneHeight() throws {
         XCTAssertNil(SettingsIndex.item("sidebar.roomy"))
         XCTAssertTrue(SettingsIndex.find("roomier tabs").allSatisfy { $0.id != "sidebar.roomy" })
-        XCTAssertFalse(WhatsNew.toggles.contains { $0.title == "Roomier tabs" })
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "sidebar.roomy" })
 
         let name = "roomy-\(UUID().uuidString)"
@@ -249,10 +247,6 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(BookmarksPlace.choices(sidebar: false), [.off, .above])
         XCTAssertTrue(SettingsIndex.apply("bookmarks.bar", "off", to: prefs))
         XCTAssertEqual(SettingsIndex.values(prefs)["bookmarks.bar"] as? String, "off")
-    }
-
-    func testWhatsNewOffersNoRetiredSwitch() {
-        XCTAssertTrue(WhatsNew.toggles.allSatisfy { !RetiredSettings.offers.contains($0.title) })
     }
 
     func testOldPageNamesStillWorkAsCommands() {

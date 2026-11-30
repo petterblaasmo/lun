@@ -226,6 +226,10 @@ cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 # (Autoconsent.swift), read only while Refuse cookie banners is on.
 mkdir -p "$APP/Contents/Resources/Autoconsent"
 cp Autoconsent/autoconsent.js Autoconsent/rules.json Autoconsent/LICENSE "$APP/Contents/Resources/Autoconsent/"
+# The What's New card's pictures (WhatsNew.swift): two of lunbrowser.com's
+# paintings and the release's feature as Lun draws it.
+mkdir -p "$APP/Contents/Resources/WhatsNew"
+cp WhatsNew/*.webp WhatsNew/*.jpg "$APP/Contents/Resources/WhatsNew/"
 
 # Symbols stay out of the app. The linker leaves every function's name and a
 # map back to the source in the binary — 15,000 entries, more than half of

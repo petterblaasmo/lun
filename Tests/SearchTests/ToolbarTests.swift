@@ -104,16 +104,6 @@ final class ToolbarTests: XCTestCase {
         XCTAssertTrue(SettingsIndex.applies(item, prefs))
         prefs.sidebar = false
         XCTAssertFalse(SettingsIndex.applies(item, prefs), "across the top the address has its row already")
-
-        let offer = try XCTUnwrap(WhatsNew.toggles.first { $0.title == item.title })
-        prefs.sidebar = true
-        prefs.addressPlace = .side
-        XCTAssertFalse(offer.get(prefs), "off until turned on")
-        offer.set(prefs, true)
-        XCTAssertEqual(prefs.addressPlace, .page)
-        XCTAssertTrue(offer.get(prefs))
-        offer.set(prefs, false)
-        XCTAssertEqual(prefs.addressPlace, .side)
     }
 
     /// Inside the card the row is centred on the lights' line, as the
