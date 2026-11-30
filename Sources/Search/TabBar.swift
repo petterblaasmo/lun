@@ -2281,6 +2281,12 @@ struct TabMenu: View {
             browser.copyCleanLink()
         }
         .disabled(!tab.isWeb)
+        // The Mac's own share picker, AirDrop in it (Sharing.swift).
+        if let link = tab.shareLink {
+            ShareLink(item: link) { Text("Share…") }
+        } else {
+            Button("Share…") {}.disabled(true)
+        }
         if browser.prefs.sitesInPanel {
             Button("Open in Side Panel") { browser.openInSidePanel(tab) }
                 .disabled(!tab.isWeb || tab.shy)

@@ -223,7 +223,8 @@ struct Command: Identifiable {
         Command("file.exportSpaces", "Export Spaces…", .file, nil) { $0.exportSpaces() },
         Command("file.exportSettings", "Export Settings…", .file, nil) { $0.exportSettings() },
         Command("file.importSettings", "Import Settings…", .file, nil) { $0.importSettings() },
-        Command("file.share", "Share…", .file, nil) { $0.share() },
+        // ⇧⌘I, as Safari's Mail Link to This Page: a link sent on.
+        Command("file.share", "Share…", .file, KeyCombo("i", shift: true)) { $0.share() },
         Command("file.savePage", "Save Page As…", .file, nil) { $0.savePage() },
         Command("file.exportPDF", "Export as PDF…", .file, nil) { $0.exportPDF() },
         Command("file.print", "Print…", .file, KeyCombo("p")) { $0.printPage() },
