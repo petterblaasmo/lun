@@ -498,6 +498,12 @@ final class Preferences: ObservableObject {
     @Published var keepWindowAfterLast: Bool {
         didSet { store.set(keepWindowAfterLast, forKey: "tabs.keepWindow") }
     }
+    /// ⌘W on the window's only tab, a page with no pins or groups beside it,
+    /// closes the window rather than leaving an empty tab, as Safari and
+    /// Chrome do (see Browser.close, #354). Off unless asked for.
+    @Published var closesWindowWithLast: Bool {
+        didSet { store.set(closesWindowWithLast, forKey: "tabs.closeWindow") }
+    }
     /// Closing the tab on screen goes back to the one viewed before it
     /// rather than the neighbour (see Browser.close). Off unless asked for.
     @Published var closeGoesBack: Bool {
@@ -601,9 +607,9 @@ final class Preferences: ObservableObject {
     @Published var developerLocal: Bool {
         didSet { store.set(developerLocal, forKey: DevMode.localKey) }
     }
-    /// A card with a picture of a pin's page, and what it says is waiting,
-    /// when the pointer rests on the pin (PinPreview.swift). On unless
-    /// turned off.
+    /// A card with a picture of a tab's page, and what it says is waiting,
+    /// when the pointer rests on its pin or row (PinPreview.swift). On
+    /// unless turned off.
     @Published var pinPreviews: Bool {
         didSet { store.set(pinPreviews, forKey: "pins.preview") }
     }
@@ -1031,6 +1037,11 @@ final class Preferences: ObservableObject {
     /// Which site goes to which space, for that.
     @Published var spaceRoutes: [SpaceRoute] {
         didSet { store.set(spaceRoutes.map(\.plist), forKey: SpaceRoutes.rulesKey) }
+    }
+    /// The sites a moved tab's offer of a rule was answered Not Now for:
+    /// never offered again (see SpaceRoutes.offer).
+    @Published var declinedRuleSites: Set<String> {
+        didSet { store.set(Array(declinedRuleSites).sorted(), forKey: SpaceRoutes.declinedKey) }
     }
     /// The space a link from another app opens in when no rule names its
     /// site. Nil, as before, for the current space.
@@ -1513,6 +1524,7 @@ final class Preferences: ObservableObject {
         lazyTabs = store.bool(forKey: "tabs.lazy")
         newTabAfterLast = store.bool(forKey: "tabs.newAfterLast")
         keepWindowAfterLast = store.bool(forKey: "tabs.keepWindow")
+        closesWindowWithLast = store.bool(forKey: "tabs.closeWindow")
         closeGoesBack = store.bool(forKey: "tabs.closeGoesBack")
         closesTabUnderField = store.bool(forKey: "field.closesTab")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
@@ -1692,6 +1704,7 @@ final class Preferences: ObservableObject {
         spaceButtons = store.object(forKey: Preferences.spaceButtonsKey) as? Bool ?? true
         spaceRoutes = (store.array(forKey: SpaceRoutes.rulesKey) ?? []).compactMap(SpaceRoute.init(plist:))
         spaceForOtherLinks = store.string(forKey: SpaceRoutes.otherKey).flatMap(UUID.init)
+        declinedRuleSites = Set(store.stringArray(forKey: SpaceRoutes.declinedKey) ?? [])
         asksSpaceForLinks = store.bool(forKey: "links.ask")
         linkChoices = (store.array(forKey: "links.ask.last") ?? []).compactMap(LinkChooser.Choice.init(plist:))
         bookmarksBar = store.bool(forKey: "bookmarks.bar")

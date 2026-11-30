@@ -8,10 +8,12 @@ import AppKit
 // been built, so they wait here until the browser says it is ready for them.
 
 final class Links: NSObject, NSApplicationDelegate {
-    /// Where an address goes once there is somewhere for it to go.
-    private static var deliver: ((URL) -> Void)?
-    /// Addresses that arrived first.
-    private static var waiting: [URL] = []
+    /// Where an address goes once there is somewhere for it to go, with
+    /// the bundle id of the app that handed it over, for a From app rule
+    /// (SpaceRoutes.swift).
+    private static var deliver: ((URL, String?) -> Void)?
+    /// Addresses that arrived first, each with its app.
+    private static var waiting: [(url: URL, app: String?)] = []
     /// The window in front's, or the first one's, once there is one.
     @MainActor static var window: NSWindow? { Browsers.front?.window ?? Browsers.primary?.window }
     /// Whether the window has been asked for on a link's behalf (summon).
@@ -196,7 +198,7 @@ final class Links: NSObject, NSApplicationDelegate {
         // is made (Store.network).
         MainActor.assumeIsolated { Store.network() }
         let sender = Self.sender(of: event)
-        Links.take(url, sender: sender?.localizedName, pid: sender?.processIdentifier)
+        Links.take(url, sender: sender?.localizedName, pid: sender?.processIdentifier, app: sender?.bundleIdentifier)
     }
 
     /// The app a link was clicked in, for the panel that asks which space it
@@ -308,8 +310,8 @@ final class Links: NSObject, NSApplicationDelegate {
         // Only the first window's arrival starts the delivery; the others
         // find it running.
         guard deliver == nil else { return }
-        deliver = { url in
-            land(url)
+        deliver = { url, app in
+            land(url, from: app)
             comeForward()
         }
         let early = waiting
@@ -317,13 +319,13 @@ final class Links: NSObject, NSApplicationDelegate {
         guard let first = early.first else { return }
         onceShown { [weak browser] in
             guard let browser else { return }
-            (browser.routed(first) ?? browser).arrive(first)
+            (browser.routed(first.url, from: first.app) ?? browser).arrive(first.url)
             comeForward()
-            for (n, url) in early.dropFirst().enumerated() {
+            for (n, (url, app)) in early.dropFirst().enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15 * Double(n + 1)) { [weak browser] in
                     guard let browser else { return }
                     // One a rule sends to a space opens there, in front.
-                    if let routed = browser.routed(url) {
+                    if let routed = browser.routed(url, from: app) {
                         routed.open(url, foreground: true)
                     } else {
                         browser.open(url, foreground: false, atEnd: true, mayWait: true)
@@ -338,13 +340,14 @@ final class Links: NSObject, NSApplicationDelegate {
     /// into the window in front, or one brought back for it: it lands where
     /// you are, not in the first window. Or the window, in its space, a rule
     /// of Settings › Spaces & Pins › Send links to a space sends it to (see
-    /// SpaceRoutes.swift). The window it went to, which is left for the
+    /// SpaceRoutes.swift), by the address or by `app`, the bundle id of the
+    /// app it came from. The window it went to, which is left for the
     /// caller to bring the app forward to.
     @MainActor
     @discardableResult
-    static func land(_ url: URL) -> Browser {
+    static func land(_ url: URL, from app: String? = nil) -> Browser {
         let front = Browsers.ensureWindow()
-        let browser = front.routed(url) ?? front
+        let browser = front.routed(url, from: app) ?? front
         arrive(url, in: browser)
         return browser
     }
@@ -419,8 +422,9 @@ final class Links: NSObject, NSApplicationDelegate {
         }
     }
 
-    /// A link as another app hands one over, for the bench.
-    static func arrived(_ url: URL, sender: String? = nil) { take(url, sender: sender) }
+    /// A link as another app hands one over, for the bench: `app` its
+    /// bundle id.
+    static func arrived(_ url: URL, sender: String? = nil, app: String? = nil) { take(url, sender: sender, app: app) }
 
     /// What another app may hand over: a web address, an email link once
     /// Search is the Mac's email app (build.sh declares mailto), or a page on
@@ -434,7 +438,7 @@ final class Links: NSObject, NSApplicationDelegate {
         return scheme.hasPrefix("http") || scheme == "mailto" || url.isFileURL
     }
 
-    private static func take(_ url: URL, sender: String? = nil, pid: pid_t? = nil) {
+    private static func take(_ url: URL, sender: String? = nil, pid: pid_t? = nil, app: String? = nil) {
         // An email link: the webmail's compose page, which then goes where
         // any link from another app goes — a tab, or a small window for
         // whoever chose that. With no webmail chosen, the next app that
@@ -443,18 +447,18 @@ final class Links: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 if let compose = Mail.compose(for: url) {
                     if Store.testing { Mail.seen.append("app: " + compose.absoluteString) }
-                    take(compose, sender: sender, pid: pid)
+                    take(compose, sender: sender, pid: pid, app: app)
                 } else {
                     Mail.handToSystem(url)
                 }
             }
             return
         }
-        if MainActor.assumeIsolated({ little(url, sender: sender, pid: pid) }) { return }
+        if MainActor.assumeIsolated({ little(url, sender: sender, pid: pid, app: app) }) { return }
         if let deliver {
-            deliver(url)
+            deliver(url, app)
         } else {
-            waiting.append(url)
+            waiting.append((url, app))
             DispatchQueue.main.async { summon() }
         }
     }
@@ -470,10 +474,11 @@ final class Links: NSObject, NSApplicationDelegate {
     /// LinkChooserPanel.swift), nowhere yet: the panel asks first, and the
     /// window stays where it is unless a tab is chosen there.
     @MainActor
-    private static func little(_ url: URL, sender: String?, pid: pid_t?) -> Bool {
+    private static func little(_ url: URL, sender: String?, pid: pid_t?, app: String?) -> Bool {
         let prefs = Shared.prefs
-        // A site sent to a space opens there, with that space's sign-ins.
-        if SpaceRoutes.space(for: url) != nil { return false }
+        // A link a rule sends to a space opens there, with that space's
+        // sign-ins.
+        if SpaceRoutes.space(for: url, from: app) != nil { return false }
         if prefs.linksFindTabs, goToOpen(url) { return true }
         if asksSpace(for: url) {
             keepWindowsAway()

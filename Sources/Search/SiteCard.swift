@@ -859,8 +859,9 @@ struct SiteCard: View {
     }
 
     /// One thing to do: its title, a key equivalent at the end, the chevron
-    /// where it opens more, and a wash under the pointer.
-    private struct Row: View {
+    /// where it opens more, and a wash under the pointer. The downloads
+    /// card's Clear List is one too, so the two cards read as one kind.
+    struct Row: View {
         let title: String
         var keys = ""
         var submenu = false

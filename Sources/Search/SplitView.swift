@@ -7,6 +7,9 @@ import SwiftUI
 /// stage says the pages are.
 struct SplitStage: View {
     @ObservedObject var browser: Browser
+    /// The page or pair of the space on its way in (Browser.ahead): watched
+    /// apart from the window, so the stage alone is drawn again for it.
+    @ObservedObject var ahead: PageAhead
     /// Each page's corners, as a card (see CardEdge).
     var corner: CGFloat = 0
     /// The page lent to WebKit's full screen window, as the window has it:
@@ -22,13 +25,22 @@ struct SplitStage: View {
     /// up even where the stage no longer says it is over that page.
     @State private var onControls: Tab.ID?
 
-    var body: some View {
-        // The page of a space on its way in, already (Browser.pageAhead).
-        let ahead = browser.pageAhead
-        let split = ahead == nil ? browser.activeSplit : nil
-        let shown: [Tab] = ahead.map { [$0] }
-            ?? split.map { pair in pair.tabs.compactMap { id in browser.tabs.first { $0.id == id } } }
+    /// What the stage shows: the page or pair of a space on its way in,
+    /// already; otherwise the pair in front, or the tab in front.
+    @MainActor
+    static func shown(_ ahead: PageAhead.Shown?, in browser: Browser) -> (tabs: [Tab], split: TabSplit?, focused: Tab.ID?) {
+        if let ahead { return (ahead.tabs, ahead.split, ahead.front.id) }
+        let split = browser.activeSplit
+        let tabs: [Tab] = split.map { pair in pair.tabs.compactMap { id in browser.tabs.first { $0.id == id } } }
             ?? browser.active.map { [$0] } ?? []
+        return (tabs, split, browser.activeID)
+    }
+
+    var body: some View {
+        let stage = SplitStage.shown(ahead.shown, in: browser)
+        let shown = stage.tabs, split = stage.split
+        // Another space's pair isn't this window's to act on.
+        let own = ahead.shown == nil
         // The stage alone says how big it is; what is drawn over each page
         // follows the frames it reports and has no say. Laid out beside the
         // stage, a page's frame from a moment ago held the stage at that
@@ -37,7 +49,7 @@ struct SplitStage: View {
         // content, too wide, was centred in it — the column cut off at the
         // left and the pages past the right edge, for good.
         PaneStageView(
-            tabs: shown, split: split, focused: ahead?.id ?? browser.activeID,
+            tabs: shown, split: split, focused: stage.focused,
             commit: { id, sizes in browser.setSplitSizes(id, sizes) },
             focus: { tab in browser.focusPane(tab) },
             frames: { frames = $0 },
@@ -71,7 +83,7 @@ struct SplitStage: View {
                 // Settings › Browsing › Mouse and trackpad › Controls over a
                 // page in Split View on. Not while a tab is carried over the
                 // pages.
-                if browser.prefs.splitControls, split != nil, shown.count > 1, drag.preview == nil {
+                if browser.prefs.splitControls, own, split != nil, shown.count > 1, drag.preview == nil {
                     ZStack(alignment: .topLeading) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { index, tab in
                             if let frame = frames[tab.id], hovered == tab.id || onControls == tab.id {

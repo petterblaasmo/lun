@@ -263,7 +263,8 @@ final class RetiredSettingsTests: XCTestCase {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")
         }
-        // 91: ⌘W closes the tab under the address field (#355).
-        XCTAssertLessThanOrEqual(drawn.count, 91)
+        // 91: Close the window with its last page (#354).
+        // 92: ⌘W closes the tab under the address field (#355).
+        XCTAssertLessThanOrEqual(drawn.count, 92)
     }
 }
