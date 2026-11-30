@@ -563,7 +563,7 @@ enum SettingsIndex {
         // Spaces & Pins
         .init(id: "arc.setup", group: "arc", icon: "wand.and.stars",
               title: "Set Up Like Arc", detail: "Tabs on the left, spaces, pinned rows, and Arc's habits, like closing tabs after 12 hours",
-              more: "Also turns on New tab in a floating field, Float the video on its own, and Peek at a link with a Shift-click. Only what is off changes. Undo puts back what you had.",
+              more: "Also turns on New tab in a floating field, Float the video on its own, Peek at a link with a Shift-click, and Send links to a space. Only what is off changes. Undo puts back what you had.",
               words: ["arc", "the browser company", "auto archive", "archive", "peek", "picture in picture", "swipe back"]),
         .init(id: "arc.import", group: "arc", icon: "square.and.arrow.down",
               title: "Bring Arc's spaces and pins over", detail: "Your spaces, pinned tabs and folders, read from Arc on this Mac",
@@ -594,9 +594,10 @@ enum SettingsIndex {
               keys: ["profiles.oneWindow"], words: ["arc", "profiles", "single window", "merge"], parent: "profiles"),
         .init(id: "spaces.links", group: "spaces", icon: "arrow.triangle.branch",
               title: "Send links to a space", detail: "Links to sites you choose open in their space, with its sign-ins",
-              more: "Links from other apps, and links a page in another space opens in a new tab. A site includes its subdomains. Typed addresses, links followed in their own tab and private tabs stay where they are. Right-click a tab to send its site to the space it is in. Everything else sends links from other apps that no site matches to one space.",
+              more: "Links from other apps, and links a page in another space opens in a new tab. A rule names the app a link came from, what its address starts with, a word its domain contains, or a site with its subdomains, and is tried in that order; within one kind the longest wins. Typed addresses, links followed in their own tab and private tabs stay where they are. Right-click a tab to send its site to the space it is in, or move a tab and Add Rule. Everything else sends links from other apps that no rule matches to one space.",
               keys: [SpaceRoutes.key, SpaceRoutes.rulesKey, SpaceRoutes.otherKey],
-              words: ["arc", "air traffic control", "route", "routing", "rules", "domain", "site", "open in space", "default space", "default profile", "everything else", "links from other apps"],
+              words: ["arc", "air traffic control", "route", "routing", "rules", "domain", "site", "open in space", "default space", "default profile", "everything else", "links from other apps",
+                      "domain contains", "starts with", "from app", "slack", "mail", "url"],
               parent: "spaces"),
         .init(id: "links.ask", group: "spaces", icon: "questionmark.square.dashed",
               title: "Ask which space for links from other apps",
@@ -1199,11 +1200,14 @@ extension Preferences {
         var float: (leave: Bool, away: Bool)
         var swipeCloses: Bool
         var peek: (on: Bool, click: PeekClick)
+        /// Air Traffic Control: links sent to their space by its rules.
+        var links: Bool
     }
 
     var arcSnapshot: ArcSetup {
         ArcSetup(side: (sidebar, sideIcons, sidePosition), spaces: usesSpaces, rows: listsPins, keep: (pinsGoHome, pinsPeek), floating: floatingNewTab,
-                 life: tabLife, float: (floatsOnLeave, floatsAway), swipeCloses: swipeBackCloses, peek: (peeksLinks, peekClick))
+                 life: tabLife, float: (floatsOnLeave, floatsAway), swipeCloses: swipeBackCloses, peek: (peeksLinks, peekClick),
+                 links: sendsLinksToSpaces)
     }
 
     /// Any duration, float or click someone chose counts: Set Up only
@@ -1211,7 +1215,7 @@ extension Preferences {
     /// Shift-click), and leaves a choice already made alone.
     var looksLikeArc: Bool {
         tabsLayout == .left && usesSpaces && listsPins && pinsGoHome && pinsPeek && floatingNewTab
-            && tabLife != .never && floatOwn != .never && swipeBackCloses && peeksLinks
+            && tabLife != .never && floatOwn != .never && swipeBackCloses && peeksLinks && sendsLinksToSpaces
     }
 
     /// Turns Arc's way on and says what changed.
@@ -1227,6 +1231,9 @@ extension Preferences {
         if floatOwn == .never { floatOwn = .tabs; changed.append("the video floats on its own") }
         if !swipeBackCloses { swipeBackCloses = true; changed.append("swipe back closes a link's tab") }
         if !peeksLinks { peekChoice = .shift; changed.append("Shift-click peeks at a link") }
+        // Rules of its own are yours to make; with none it sends nothing,
+        // until a moved tab offers one or Everything else is chosen.
+        if !sendsLinksToSpaces { sendsLinksToSpaces = true; changed.append("links sent to their space") }
         return changed
     }
 
@@ -1247,6 +1254,7 @@ extension Preferences {
         if swipeBackCloses != before.swipeCloses { swipeBackCloses = before.swipeCloses }
         if peekClick != before.peek.click { peekClick = before.peek.click }
         if peeksLinks != before.peek.on { peeksLinks = before.peek.on }
+        if sendsLinksToSpaces != before.links { sendsLinksToSpaces = before.links }
     }
 
 }
