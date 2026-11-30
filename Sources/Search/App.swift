@@ -1196,14 +1196,12 @@ struct ContentView: View {
             WelcomePanel(browser: browser, prefs: browser.prefs)
                 .ignoresSafeArea()
         }
-        // What's new, once after an update (see WhatsNew.swift). The
-        // version's notes are a tab.
+        // What's new, once after an update (see WhatsNew.swift). Every
+        // change is a tab.
         if browser.newsShowing, let release = WhatsNew.current {
             sheet {
-                WhatsNewCard(release: release, prefs: browser.prefs, close: { browser.newsShowing = false }, notes: {
-                    browser.newsShowing = false
-                    if let notes = WhatsNew.notes(release) { _ = browser.open(notes, foreground: true) }
-                }, opening: { WhatsNew.open($0, in: browser) })
+                WhatsNewCard(release: release, prefs: browser.prefs, close: { browser.newsShowing = false },
+                             notes: { WhatsNew.everyChange(in: browser) }, opening: { WhatsNew.open($0, in: browser) })
             } close: { browser.newsShowing = false }
         }
         // A newer Lun, once a build, in the page's bottom corner when no

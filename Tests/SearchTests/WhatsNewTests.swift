@@ -193,12 +193,63 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertEqual(store.string(forKey: WhatsNew.seenKey), "0.1.4", "seen all the same: it is not kept for later")
     }
 
-    // MARK: - the version's notes
+    // MARK: - every change
 
-    func testEveryChangeLeadsToLunsNotesForTheVersion() {
-        for release in WhatsNew.releases {
-            XCTAssertEqual(WhatsNew.notes(release)?.absoluteString,
-                           "https://github.com/petterblaasmo/lun/releases/tag/v\(release.version)")
-        }
+    func testEveryChangePutsTheCardAwayForTheNotesTab() {
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        browser.newsShowing = true
+        WhatsNew.everyChange(in: browser)
+        XCTAssertFalse(browser.newsShowing)
+        let tab = browser.pageTab(.notes)
+        XCTAssertNotNil(tab)
+        XCTAssertEqual(browser.activeID, tab?.id)
+    }
+
+    func testTheNotesAreTheChangelogNewestFirst() throws {
+        // A test run's Bundle.main is xctest's: the checkout's is read.
+        let file = try XCTUnwrap(WhatsNew.changelogFile)
+        XCTAssertEqual(file.standardizedFileURL, root.appendingPathComponent("CHANGELOG.md").standardizedFileURL)
+        let changes = ReleaseNotesPanel {}.changes
+        let versions = changes.map(\.version)
+        XCTAssertEqual(versions.first, "0.1.6")
+        XCTAssertEqual(Array(versions.prefix(3)), ["0.1.6", "0.1.5", "0.1.4"])
+        XCTAssertEqual(versions.last, "0.1.0")
+        XCTAssertTrue(changes[0].items[0].hasPrefix("Private windows:"), changes[0].items[0])
+        XCTAssertEqual(changes.last?.lead, ["The first Lun."])
+        for version in changes { XCTAssertFalse(version.items.isEmpty, version.version) }
+        let build = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
+        XCTAssertTrue(build.contains("cp CHANGELOG.md \"$APP/Contents/Resources/\""), "build.sh copies it into the app")
+    }
+
+    func testUnreleasedIsLeftOutAndADateKept() {
+        let changes = WhatsNew.changes(in: """
+            # Changelog
+
+            ## Unreleased
+
+            - Not yet.
+
+            ## 0.1.10 (1 December 2026)
+
+            - Ten, with `code` and **bold**,
+              on two lines.
+
+            ## 0.1.9
+
+            - Nine.
+            """)
+        XCTAssertEqual(changes.map(\.version), ["0.1.10", "0.1.9"])
+        XCTAssertEqual(changes[0].date, "1 December 2026")
+        XCTAssertNil(changes[1].date)
+        XCTAssertEqual(changes[0].items, ["Ten, with `code` and **bold**, on two lines."])
+    }
+
+    func testCodeAndBoldAreSetAsSuch() {
+        let line = WhatsNew.styled("Download `Lun-Intel.dmg`, **once**.")
+        XCTAssertEqual(String(line.characters), "Download Lun-Intel.dmg, once.")
+        let intents = line.runs.compactMap(\.inlinePresentationIntent)
+        XCTAssertTrue(intents.contains(.code))
+        XCTAssertTrue(intents.contains(.stronglyEmphasized))
     }
 }

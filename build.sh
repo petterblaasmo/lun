@@ -222,6 +222,8 @@ mv "$APP/Contents/MacOS/$NAME.sdk" "$APP/Contents/MacOS/$NAME"
 cp Search.sdef "$APP/Contents/Resources/"
 # Settings › About › Licences reads these; they have to come with every copy.
 cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
+# What's New's Every change reads every version's notes from it (WhatsNew.swift).
+cp CHANGELOG.md "$APP/Contents/Resources/"
 # DuckDuckGo's cookie-banner script, its rules and its licence
 # (Autoconsent.swift), read only while Refuse cookie banners is on.
 mkdir -p "$APP/Contents/Resources/Autoconsent"

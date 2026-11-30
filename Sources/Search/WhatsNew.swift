@@ -8,8 +8,8 @@ import SwiftUI
 // knowing, each with a pill where there is something to turn on or choose;
 // and the rest in one line. Few words (Drice). Closed, it doesn't come back
 // for that version. Not after a fresh install: the welcome is for that.
-// "Every change" opens that version's notes, the ones its release on
-// GitHub was given from CHANGELOG.md.
+// "Every change" opens every version's notes, read from the CHANGELOG.md
+// the app carries (ReleaseNotesPanel).
 //
 // The versions are Lun's (0.1.x). Upstream's cards (1.0.4 to 1.0.20) are
 // not kept: all of that was in the first Lun, and a number of theirs is
@@ -133,10 +133,11 @@ enum WhatsNew {
         return release.says
     }
 
-    /// Where "Every change" leads: the version's release on GitHub, whose
-    /// notes are its part of CHANGELOG.md (release.sh).
-    static func notes(_ release: Release) -> URL? {
-        URL(string: "https://github.com/\(Updater.repository)/releases/tag/v\(release.version)")
+    /// Where "Every change" leads: every version's notes, in a tab of their
+    /// own (ReleaseNotesPanel). The card is put away first, as for a pill.
+    @MainActor static func everyChange(in browser: Browser) {
+        browser.newsShowing = false
+        browser.lead(to: InternalPage(.notes))
     }
 
     /// Search › What's New… and the About window's button (idea 968): this
@@ -188,6 +189,81 @@ enum WhatsNew {
         guard let file = pictures?.appendingPathComponent(name), let image = NSImage(contentsOf: file) else { return nil }
         read[name] = image
         return image
+    }
+
+    // MARK: - every change: CHANGELOG.md
+
+    /// One version's part of CHANGELOG.md.
+    struct Changes: Equatable {
+        let version: String
+        /// Whatever follows the number in its heading ("## 0.1.6 (1 December
+        /// 2026)"), when there is something.
+        let date: String?
+        /// Words before the list, as 0.1.0's "The first Lun."
+        let lead: [String]
+        let items: [String]
+    }
+
+    /// CHANGELOG.md: in the app, where build.sh puts it. A test run reads
+    /// the checkout's own, as it does the pictures.
+    static let changelogFile: URL? = {
+        var places = [Bundle.main.url(forResource: "CHANGELOG", withExtension: "md")]
+        #if DEBUG
+        places.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("CHANGELOG.md"))
+        #endif
+        return places.compactMap { $0 }.first { FileManager.default.fileExists(atPath: $0.path) }
+    }()
+
+    /// Every released version's changes, newest first. Read once: the file
+    /// doesn't change under a running app.
+    static let changelog: [Changes] = changelogFile
+        .flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+        .map(changes(in:)) ?? []
+
+    /// Each "## " heading that starts with a number, with its lines. Unreleased
+    /// (or any heading that is no version) is left out, with what is under it.
+    static func changes(in text: String) -> [Changes] {
+        var found: [Changes] = []
+        var version: String?
+        var date: String?
+        var lead: [String] = []
+        var items: [String] = []
+        func finish() {
+            if let version { found.append(Changes(version: version, date: date, lead: lead, items: items)) }
+            version = nil; date = nil; lead = []; items = []
+        }
+        for line in text.components(separatedBy: .newlines) {
+            if line.hasPrefix("## ") {
+                finish()
+                let heading = line.dropFirst(3).trimmingCharacters(in: .whitespaces)
+                let number = heading.prefix { !$0.isWhitespace }
+                guard number.first?.isNumber == true else { continue }
+                version = String(number)
+                let rest = heading.dropFirst(number.count).trimmingCharacters(in: CharacterSet(charactersIn: " -–—()[]"))
+                date = rest.isEmpty ? nil : rest
+                continue
+            }
+            guard version != nil, !line.hasPrefix("#") else { continue }
+            let words = line.trimmingCharacters(in: .whitespaces)
+            if words.isEmpty { continue }
+            if words.hasPrefix("- ") || words.hasPrefix("* ") {
+                items.append(String(words.dropFirst(2)))
+            } else if !items.isEmpty, line.first?.isWhitespace == true {
+                // A bullet carried onto the next line.
+                items[items.count - 1] += " " + words
+            } else {
+                lead.append(words)
+            }
+        }
+        finish()
+        return found.sorted { older($1.version, than: $0.version) }
+    }
+
+    /// A line of the changelog with its `code` and **bold** set as such.
+    static func styled(_ line: String) -> AttributedString {
+        (try? AttributedString(markdown: line, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)))
+            ?? AttributedString(line)
     }
 
     // MARK: - every version's notes
@@ -972,65 +1048,29 @@ struct WhatsNewCard: View {
     }
 }
 
-/// Lun's own notes: Settings › About › What's New… What came before Lun isn't
-/// listed; the app it is now is.
+/// Every change: CHANGELOG.md, each version's notes newest first, as
+/// lunbrowser.com sets a changelog. "Every change" on the card and Settings ›
+/// About › What's New… open it.
 struct ReleaseNotesPanel: View {
     let close: () -> Void
-    @ObservedObject private var prefs = Shared.prefs
-
-    private static let notes: [(String, String)] = [
-        ("New", "The column, the tabs across the top, Settings and every page have a new look, light and dark."),
-        ("New", "The address opens where it stands, as one card with its suggestions."),
-        ("New", "A page that doesn’t load says how far it got."),
-        ("Changed", "Lun has its own name, icon, bundle ID, signing, data folder and keychain items."),
-        ("New", "Extensions have a page of their own, and a new extension’s button is in the row from the start."),
-        ("Changed", "Settings is half as long: 74 rows on eight pages, each page opening on the few most people come for."),
-        ("Changed", "Updates come from Lun’s own releases, checked every hour and put in place quietly."),
-        ("Removed", "The mailing list and the iPhone waitlist."),
-        ("Changed", "Send Feedback opens a draft issue with the version already in it."),
-    ]
+    var changes: [WhatsNew.Changes] = WhatsNew.changelog
 
     var body: some View {
         Plate("What’s New", width: 560, across: 720, close: close) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 32) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Version \(Updater.version)")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Palette.muted)
-                        Text("Lun is its own browser now")
-                            .font(.system(size: 22, weight: .semibold))
-                            .kerning(-0.3)
-                            .foregroundStyle(Palette.ink)
-                        Text("Here are three things in it worth a try.")
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(Array(changes.enumerated()), id: \.offset) { index, version in
+                        if index > 0 {
+                            Rule(inset: 0)
+                                .padding(.top, 22)
+                                .padding(.bottom, 20)
+                        }
+                        Version(changes: version)
+                    }
+                    if changes.isEmpty {
+                        Text("The changelog is missing from this copy of Lun.")
                             .font(.system(size: 13))
                             .foregroundStyle(Palette.muted)
-                    }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 12, alignment: .top)], spacing: 12) {
-                        Try(title: "The page gets the whole window", detail: "The column hides until the pointer reaches the window’s edge.",
-                            symbol: "sidebar.left", on: Binding(get: { prefs.sideHides }, set: { prefs.sideHides = $0 }))
-                        Try(title: "Peek at a link", detail: "⇧-click a link and its page opens in a panel over the one you’re reading.",
-                            symbol: "rectangle.on.rectangle", on: Binding(get: { prefs.peeksLinks }, set: { prefs.peeksLinks = $0 }))
-                        Try(title: "The address field from any app", detail: "A key of your own raises it over whatever you’re in, as Spotlight does.",
-                            symbol: "magnifyingglass", on: Binding(get: { prefs.launcher }, set: { prefs.launcher = $0 }))
-                    }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Also in \(Updater.version)")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                        Card {
-                            ForEach(Array(Self.notes.enumerated()), id: \.offset) { index, note in
-                                if index > 0 { Rule() }
-                                HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                    Text(note.0).foregroundStyle(Palette.muted).frame(width: 72, alignment: .leading)
-                                    Text(note.1).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-                                    Spacer(minLength: 0)
-                                }
-                                .font(.system(size: 13))
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 12)
-                            }
-                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1040,35 +1080,51 @@ struct ReleaseNotesPanel: View {
         }
     }
 
-    /// Something to switch on, and what it looks like it is.
-    private struct Try: View {
-        let title: String
-        let detail: String
-        let symbol: String
-        @Binding var on: Bool
+    /// A version: its number as a heading, its date when it has one, then
+    /// its changes.
+    private struct Version: View {
+        let changes: WhatsNew.Changes
 
         var body: some View {
-            VStack(alignment: .leading, spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 22, weight: .light))
-                    .foregroundStyle(Palette.muted)
-                    .frame(maxWidth: .infinity)
-                    .frame(height: 84)
-                    .elevated(.lift, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                    .padding(.bottom, 6)
-                    .accessibilityHidden(true)
-                Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Palette.ink)
-                Text(detail).font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                HStack {
-                    Text("Try it").font(.system(size: 12)).foregroundStyle(Palette.muted)
-                    Spacer()
-                    Switch(on: $on)
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(changes.version)
+                        .font(.system(size: 20, weight: .bold))
+                        .kerning(-0.6)
+                        .foregroundStyle(Palette.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    if let date = changes.date {
+                        Text(date)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Palette.muted)
+                    }
+                }
+                .padding(.bottom, 10)
+                ForEach(Array(changes.lead.enumerated()), id: \.offset) { _, words in
+                    Text(WhatsNew.styled(words))
+                        .font(.system(size: 13.5))
+                        .lineSpacing(3)
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.bottom, 8)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(Array(changes.items.enumerated()), id: \.offset) { _, item in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("•")
+                                .foregroundStyle(Palette.faint)
+                                .accessibilityHidden(true)
+                            Text(WhatsNew.styled(item))
+                                .lineSpacing(3)
+                                .foregroundStyle(Palette.ink)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                        }
+                        .font(.system(size: 13.5))
+                    }
                 }
             }
-            .padding(12)
-            .frame(maxHeight: .infinity, alignment: .top)
-            .background(Palette.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }

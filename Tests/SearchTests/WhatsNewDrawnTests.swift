@@ -23,10 +23,23 @@ final class WhatsNewDrawnTests: XCTestCase {
     }
 
     func testTheCardDraws() async throws {
-        _ = NSApplication.shared
         let release = try XCTUnwrap(WhatsNew.releases.first)
+        try await draw(named ?? "whats-new") {
+            WhatsNewCard(release: release, prefs: Shared.prefs, close: {}, notes: {})
+        }
+    }
+
+    /// Every change: the panel "Every change" and Settings › About open.
+    func testTheNotesDraw() async throws {
+        try await draw(named.map { "\($0)-notes" } ?? "notes") { ReleaseNotesPanel {} }
+    }
+
+    private var named: String? { ProcessInfo.processInfo.environment["LUN_PICTURES_NAME"] }
+
+    private func draw(_ name: String, _ view: () -> some View) async throws {
+        _ = NSApplication.shared
         for dark in [false, true] {
-            let card = WhatsNewCard(release: release, prefs: Shared.prefs, close: {}, notes: {})
+            let card = view()
                 .padding(48)
                 .background(Palette.frame)
             let host = NSHostingView(rootView: card)
@@ -45,7 +58,6 @@ final class WhatsNewDrawnTests: XCTestCase {
             host.cacheDisplay(in: host.bounds, to: rep)
             guard let folder = ProcessInfo.processInfo.environment["LUN_PICTURES"],
                   let png = rep.representation(using: .png, properties: [:]) else { continue }
-            let name = ProcessInfo.processInfo.environment["LUN_PICTURES_NAME"] ?? "whats-new"
             try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
         }
     }
