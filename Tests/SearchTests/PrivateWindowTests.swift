@@ -93,6 +93,19 @@ final class PrivateWindowTests: XCTestCase {
         XCTAssertTrue(opened.shy)
     }
 
+    /// With Same tabs in every window on, the other windows' tabs stay out
+    /// of it, and its own out of them.
+    func testSameTabsInEveryWindowLeavesItOut() {
+        let normal = window(privately: false)
+        let shy = window(privately: true)
+        let saved = normal.prefs.mirrorsTabs
+        defer { normal.prefs.mirrorsTabs = saved }
+        normal.prefs.mirrorsTabs = true
+
+        XCTAssertTrue(normal.mirrors)
+        XCTAssertFalse(shy.mirrors)
+    }
+
     func testTabsMoveOnlyBetweenPrivateWindows() throws {
         let normal = window(privately: false)
         let shy = window(privately: true)
