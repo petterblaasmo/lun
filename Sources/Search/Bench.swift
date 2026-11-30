@@ -6442,7 +6442,8 @@ final class Bench {
                 "looks": browser.spaces.map { space -> [String: Any] in
                     ["name": space.name, "colour": space.colour, "gradient": space.gradient?.colours ?? [],
                      "strength": space.washStrength.step.rawValue, "dial": space.washStrength.level,
-                     "own": space.ownColour ?? ""]
+                     "own": space.ownColour ?? "", "grainAmount": space.washGrain,
+                     "appearance": space.windowAppearance.rawValue]
                 },
                 // The Colour… picker as it would open on the space on screen
                 // (SpaceLookPicker): what is ringed and the preview's name.

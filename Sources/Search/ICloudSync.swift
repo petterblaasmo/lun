@@ -260,7 +260,8 @@ enum ICloudMerge {
         .pins: ["id", "letter", "home", "title", "name", "listed", "folder", "pair"],
         .folders: ["id", "name", "parent", "feed"],
         .bookmarks: ["id", "title", "url", "children"],
-        .spaces: ["id", "name", "colour", "icon", "sharesSignIns", "downloads", "profile", "gradient", "strength", "dial", "ownColour"],
+        .spaces: ["id", "name", "colour", "icon", "sharesSignIns", "downloads", "profile", "gradient", "strength", "dial", "ownColour", "grain",
+                  "appearance"],
         .settings: ["engine", "custom", "suggest", "look"],
     ]
 

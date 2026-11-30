@@ -40,6 +40,10 @@ struct ArcSidebar: Equatable {
         /// file keeps them (Space.ownColour, Space.washStrength).
         var ownColour: String? = nil
         var strength: SpaceStrength? = nil
+        /// How much grain and which appearance, as a Lun spaces file and
+        /// Zen's themes keep them (Space.washGrain, Space.appearance).
+        var grain: SpaceGrain? = nil
+        var appearance: SpaceAppearance? = nil
         /// Its own pins, for a browser that keeps them by space (Dia's,
         /// Ardia's and Yab's favourites, Search's own squares); nil for the
         /// favourites of its profile.
