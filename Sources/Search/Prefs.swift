@@ -503,6 +503,12 @@ final class Preferences: ObservableObject {
     @Published var closeGoesBack: Bool {
         didSet { store.set(closeGoesBack, forKey: "tabs.closeGoesBack") }
     }
+    /// ⌘W with the address field raised over a page by ⌘L or ⌘K closes the
+    /// tab, as in Safari and Chrome, rather than putting the field away
+    /// first (see Browser.closeFront, #355). Off unless asked for.
+    @Published var closesTabUnderField: Bool {
+        didSet { store.set(closesTabUnderField, forKey: "field.closesTab") }
+    }
     /// A blank tab shows the sites of the bookmark folder called Home
     /// (HomeGrid.swift). On unless turned off.
     @Published var homeGrid: Bool {
@@ -1508,6 +1514,7 @@ final class Preferences: ObservableObject {
         newTabAfterLast = store.bool(forKey: "tabs.newAfterLast")
         keepWindowAfterLast = store.bool(forKey: "tabs.keepWindow")
         closeGoesBack = store.bool(forKey: "tabs.closeGoesBack")
+        closesTabUnderField = store.bool(forKey: "field.closesTab")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         undoReopensTab = store.object(forKey: "tabs.undoReopens") as? Bool ?? true
         // On for everyone who never touched it (Drice, 25 Nov 2026).

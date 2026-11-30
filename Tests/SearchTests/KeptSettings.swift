@@ -118,6 +118,7 @@ enum KeptSettings {
         keep("newTabAfterLast", \.newTabAfterLast)
         keep("keepWindowAfterLast", \.keepWindowAfterLast)
         keep("closeGoesBack", \.closeGoesBack)
+        keep("closesTabUnderField", \.closesTabUnderField)
         keep("homeGrid", \.homeGrid)
         keep("undoReopensTab", \.undoReopensTab)
         keep("switcherBehindFirst", \.switcherBehindFirst)

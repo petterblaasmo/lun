@@ -89,6 +89,7 @@ enum SettingsFile {
         sites("tabs.awakeSites", \.awakeSites),
         line("tabs.close.after", \.tabLife, out: { $0.rawValue }, in: { Plist.int($0).flatMap(TabLife.init) }),
         bool("tabs.clickRenames", \.tabClickRenames),
+        bool("field.closesTab", \.closesTabUnderField),
         bool("tabs.mirror", \.mirrorsTabs),
         bool("newtab.floating", \.floatingNewTab),
         // Spaces, profiles and pins.
