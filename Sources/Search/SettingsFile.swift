@@ -90,6 +90,7 @@ enum SettingsFile {
         line("tabs.close.after", \.tabLife, out: { $0.rawValue }, in: { Plist.int($0).flatMap(TabLife.init) }),
         bool("tabs.clickRenames", \.tabClickRenames),
         bool("tabs.mirror", \.mirrorsTabs),
+        bool("tabs.closeWindow", \.closesWindowWithLast),
         bool("newtab.floating", \.floatingNewTab),
         // Spaces, profiles and pins.
         bool("spaces", \.usesSpaces),

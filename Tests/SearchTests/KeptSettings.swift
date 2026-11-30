@@ -117,6 +117,7 @@ enum KeptSettings {
         keep("lazyTabs", \.lazyTabs)
         keep("newTabAfterLast", \.newTabAfterLast)
         keep("keepWindowAfterLast", \.keepWindowAfterLast)
+        keep("closesWindowWithLast", \.closesWindowWithLast)
         keep("closeGoesBack", \.closeGoesBack)
         keep("homeGrid", \.homeGrid)
         keep("undoReopensTab", \.undoReopensTab)
