@@ -7551,6 +7551,26 @@ final class Browser: NSObject, ObservableObject {
     /// tab of its own, never in place of the one you are on (Drice: opened
     /// from a pin, it took the pin's place). An empty new tab is the one
     /// exception, since nothing is lost by using it. With ⌘ it opens behind.
+    /// A new tab's site tile whose page is pinned in this space: that pin,
+    /// rather than the page a second time in a tab of its own (#374). Its
+    /// home address, or the page it is on now. ⌘-click still opens a tab.
+    func openTile(_ url: URL, behind: Bool = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false) {
+        if !behind, let pin = pinned(at: url) {
+            editing = false
+            typed = ""
+            select(entry(pin))
+        } else {
+            openBookmark(url)
+        }
+    }
+
+    /// The pin of this space kept for `url`, or on it.
+    func pinned(at url: URL) -> Tab? {
+        let pins = tabs.filter { $0.pin != nil && !$0.shy && !$0.bench }
+        return pins.first { $0.home.map { Browser.samePage(url, $0) } ?? false }
+            ?? pins.first { Browser.samePage(url, $0.address) }
+    }
+
     func openBookmark(_ url: URL) {
         let behind = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false
         if !behind, let active, active.isBlank || active.page?.kind == .bookmarks, active.pin == nil, !active.floating {
