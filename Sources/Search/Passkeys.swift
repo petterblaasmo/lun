@@ -245,7 +245,9 @@ final class Passkeys: NSObject {
         }
     }
 
-    func perform(_ body: [String: Any], from caller: Caller, answer: @escaping ([String: Any]) -> Void) {
+    /// `delegated`: the frame was found let ask by the page (see lineage),
+    /// and the request goes through every other check again, as it was.
+    func perform(_ body: [String: Any], from caller: Caller, delegated: Bool = false, answer: @escaping ([String: Any]) -> Void) {
         // Switched off in Settings: what reaches here came through an
         // extension's page script, which the patch runs ahead of whatever the
         // setting — the site hears no, as it would from a browser without them.
@@ -290,8 +292,31 @@ final class Passkeys: NSObject {
         let pageHost = page?.host()?.lowercased()
         let suffix = Passkeys.publicSuffix.map { test in { (name: String) in test(name as CFString) } }
         let sameSite = pageHost.map { Registrable.sameSite($0, host, isSuffix: suffix) } ?? false
-        guard caller.mainFrame || (sameSite && page?.scheme?.lowercased() == scheme) else {
-            return refuse(answer, "NotAllowedError", "Passkeys can't be asked for from another site's frame.")
+        let port = caller.origin.port
+        let origin = "\(scheme)://\(host.contains(":") ? "[\(host)]" : host)" + (port == 0 ? "" : ":\(port)")
+        guard caller.mainFrame || (sameSite && page?.scheme?.lowercased() == scheme) || delegated else {
+            let refused = "Passkeys can't be asked for from another site's frame."
+            // Unless the page lets that frame ask, as Safari and Chrome do:
+            // Meta's sign-in is a frame from accounts.meta.com in
+            // business.facebook.com, with allow="publickey-credentials-get"
+            // on it (#375). Only for a request you clicked for in the frame,
+            // and only once every frame between it and the page has been
+            // heard to let it (see lineage); the relying party is still the
+            // frame's own, checked below.
+            guard let feature = Passkeys.delegable(body), let web = caller.web,
+                  let top = page.flatMap({ Passkeys.origin(text: $0.absoluteString) }),
+                  let mine = Passkeys.origin(scheme: scheme, host: host, port: port)
+            else { return refuse(answer, "NotAllowedError", refused) }
+            // The bridge asks the frame's parent only when told to, so a
+            // page whose frames never need it never hears of it.
+            guard let word = body["ancestry"] as? String else { return answer(Passkeys.failure("Ancestry", "")) }
+            return lineage(word, in: web) { [weak self] chain in
+                guard let self else { return }
+                guard Passkeys.delegated(feature, to: mine, through: chain, page: top) else {
+                    return self.refuse(answer, "NotAllowedError", refused)
+                }
+                self.perform(body, from: caller, delegated: true, answer: answer)
+            }
         }
         // The page's own request comes from the page the tab has open. The
         // frame and its origin are what the page's process says they are;
@@ -307,8 +332,6 @@ final class Passkeys: NSObject {
         guard let challenge = Passkeys.data(body["challenge"]), !challenge.isEmpty else {
             return refuse(answer, "TypeError", "A challenge is required.")
         }
-        let port = caller.origin.port
-        let origin = "\(scheme)://\(host.contains(":") ? "[\(host)]" : host)" + (port == 0 ? "" : ":\(port)")
         var clientData = ASPublicKeyCredentialClientData(challenge: challenge, origin: origin)
         // From a frame, the page it is in is named too, as the standard has
         // it, so the site can tell (Safari's clientDataJSON does the same).
@@ -675,6 +698,190 @@ final class Passkeys: NSObject {
         return unsafeBitCast(symbol, to: (@convention(c) (CFString) -> Bool).self)
     }()
 
+    // MARK: - a frame the page lets ask
+
+    // A frame of another site may ask when the page delegates the feature to
+    // it, as Permissions Policy has it: allow="publickey-credentials-get" on
+    // the element it sits in (publickey-credentials-create to make one), and
+    // so on for every frame between it and the page.
+    //
+    // WebKit evaluates that policy, but tells nobody: no document.featurePolicy,
+    // nothing on WKFrameInfo, and its own check runs only inside a native
+    // get(), which here would go on to the platform. So the parent is asked.
+    // The frame's bridge, in Search's world, posts a word only it knows to
+    // window.parent; the parent's bridge finds the element whose contentWindow
+    // is the message's source and says what its allow and src are. Neither
+    // the source nor the origin on the message is the page's to set, so the
+    // parent's own scripts can't speak for a frame other than the one asking;
+    // what they can do — change the attribute, pass the word on — is the
+    // parent's to decide anyway, since it alone delegates.
+    //
+    // What this does not read: a Permissions-Policy header, and the attribute
+    // as it was when the frame loaded rather than now.
+
+    /// What a frame's parent said of the element the frame sits in.
+    struct Container: Equatable {
+        /// The parent's origin, as WebKit reports the frame that said it.
+        let parent: String
+        /// Whether the parent is the tab's page itself.
+        let parentIsPage: Bool
+        /// The origin of the frame in it, as WebKit stamped its message.
+        let child: String
+        /// The element's allow attribute, as it reads.
+        let allow: String
+        /// The element's src, resolved; nil without one.
+        let src: String?
+        let srcdoc: Bool
+        /// The word the parent sent on to its own parent, when it is a frame.
+        let next: String?
+    }
+
+    /// The feature a frame of another site needs delegated to it for this
+    /// request; nil when no delegation lets it ask: from under a field, with
+    /// no click in the frame behind it (transient activation, as browsers
+    /// require of a cross-origin frame), or not a passkey request at all.
+    nonisolated static func delegable(_ body: [String: Any]) -> String? {
+        guard body["activated"] as? Bool == true, body["conditional"] as? Bool != true else { return nil }
+        switch body["kind"] as? String {
+        case "get": return "publickey-credentials-get"
+        case "create": return "publickey-credentials-create"
+        default: return nil
+        }
+    }
+
+    /// Whether every frame from the page down to this one was let ask by its
+    /// parent: each link allows the next, the last is the page's own, and
+    /// none is missing.
+    nonisolated static func delegated(_ feature: String, to origin: String, through chain: [Container], page: String) -> Bool {
+        guard !chain.isEmpty, chain.count <= 8 else { return false }
+        var child = origin
+        for (index, link) in chain.enumerated() {
+            let last = index == chain.count - 1
+            guard link.child == child, link.parentIsPage == last, allows(feature, link) else { return false }
+            if last { return link.parent == page }
+            child = link.parent
+        }
+        return false
+    }
+
+    /// Whether an element lets `feature` reach the frame in it: its allow
+    /// attribute, read as Permissions Policy reads one (the first directive
+    /// naming the feature; an empty list meaning 'src'), or else the
+    /// default for passkeys, the parent's own origin alone.
+    nonisolated static func allows(_ feature: String, _ container: Container) -> Bool {
+        let space: (Character) -> Bool = { $0 == " " || $0 == "\t" || $0 == "\n" || $0 == "\r" || $0 == "\u{0C}" }
+        for directive in container.allow.split(separator: ";") {
+            let tokens = directive.split(whereSeparator: space).map(String.init)
+            guard tokens.first == feature else { continue }
+            let list = tokens.count == 1 ? ["'src'"] : Array(tokens.dropFirst())
+            return list.contains { matches($0, container) }
+        }
+        return container.child == container.parent
+    }
+
+    private nonisolated static func matches(_ token: String, _ container: Container) -> Bool {
+        switch token.lowercased() {
+        case "*": return true
+        case "'none'": return false
+        case "'self'": return container.child == container.parent
+        case "'src'": return container.child == declared(container)
+        default: return origin(text: token) == container.child
+        }
+    }
+
+    /// The origin the element names for the frame in it: its src's, its
+    /// parent's for srcdoc or no src at all, none for one with no host.
+    private nonisolated static func declared(_ container: Container) -> String? {
+        guard !container.srcdoc, let src = container.src, URL(string: src) != nil else { return container.parent }
+        return origin(text: src)
+    }
+
+    /// "scheme://host[:port]", the port left out when it is the scheme's
+    /// own, for http and https; nil for anything else, an opaque origin too.
+    nonisolated static func origin(text: String) -> String? {
+        guard let url = URL(string: text), let host = url.host(percentEncoded: false), !host.isEmpty else { return nil }
+        return origin(scheme: url.scheme ?? "", host: host, port: url.port ?? 0)
+    }
+
+    nonisolated static func origin(scheme: String, host: String, port: Int) -> String? {
+        let scheme = scheme.lowercased()
+        let standard = scheme == "https" ? 443 : scheme == "http" ? 80 : nil
+        guard let standard else { return nil }
+        let bare = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        let named = bare.contains(":") ? "[\(bare)]" : bare
+        return "\(scheme)://\(named)" + (port == 0 || port == standard ? "" : ":\(port)")
+    }
+
+    /// What frames' parents have said, by the word each was asked with:
+    /// nil when two said it, so that neither is believed.
+    private struct Heard {
+        let web: ObjectIdentifier
+        let link: Container?
+        let at: Date
+    }
+
+    private var said: [String: Heard] = [:]
+    private var listening: [(word: String, web: ObjectIdentifier, done: ([Container]) -> Void)] = []
+
+    /// A parent's word on the element one of its frames sits in.
+    func heard(_ body: [String: Any], from frame: WKFrameInfo, in web: WKWebView?) {
+        let parent = frame.securityOrigin
+        guard let web, let word = body["token"] as? String, Passkeys.isWord(word),
+              let child = (body["child"] as? String).flatMap(Passkeys.origin(text:)),
+              let origin = Passkeys.origin(scheme: parent.protocol, host: parent.host, port: parent.port)
+        else { return }
+        let link = Container(
+            parent: origin, parentIsPage: frame.isMainFrame, child: child,
+            allow: String((body["allow"] as? String ?? "").prefix(4096)),
+            src: (body["src"] as? String).map { String($0.prefix(4096)) },
+            srcdoc: body["srcdoc"] as? Bool == true,
+            next: (body["next"] as? String).flatMap { Passkeys.isWord($0) ? $0 : nil }
+        )
+        let now = Date()
+        said = said.filter { now.timeIntervalSince($0.value.at) < 10 }
+        if said.count >= 64, let oldest = said.min(by: { $0.value.at < $1.value.at })?.key { said[oldest] = nil }
+        said[word] = Heard(web: ObjectIdentifier(web), link: said[word] == nil ? link : nil, at: now)
+        for listener in listening {
+            guard let chain = chain(from: listener.word, in: listener.web) else { continue }
+            listening.removeAll { $0.word == listener.word }
+            listener.done(chain)
+        }
+    }
+
+    nonisolated static func isWord(_ text: String) -> Bool {
+        text.utf8.count == 32 && text.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) }
+    }
+
+    /// The links from a frame up to its page, as said so far: nil while one
+    /// is still to come, none at all for one said twice or in another tab.
+    private func chain(from word: String, in web: ObjectIdentifier) -> [Container]? {
+        var links: [Container] = []
+        var next: String? = word
+        while let word = next, links.count <= 8 {
+            guard let heard = said[word] else { return nil }
+            guard heard.web == web, let link = heard.link else { return [] }
+            links.append(link)
+            if link.parentIsPage { return links }
+            guard let up = link.next else { return [] }
+            next = up
+        }
+        return links
+    }
+
+    /// The chain for a request, once every parent up to the page has said
+    /// its part; what there is after a moment and a half if one never does.
+    private func lineage(_ word: String, in web: WKWebView, _ done: @escaping ([Container]) -> Void) {
+        let key = ObjectIdentifier(web)
+        guard Passkeys.isWord(word) else { return done([]) }
+        if let chain = chain(from: word, in: key) { return done(chain) }
+        listening.append((word, key, done))
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard let self, let index = self.listening.firstIndex(where: { $0.word == word }) else { return }
+            self.listening.remove(at: index).done([])
+        }
+    }
+
     // MARK: - bytes
 
     static func data(_ value: Any?) -> Data? {
@@ -911,6 +1118,9 @@ final class PasskeyRelay: NSObject, WKScriptMessageHandlerWithReply {
     /// The page's word to Search's side, and the answer back (see `bridge`).
     static let asked = "search-passkeys-ask"
     static let answered = "search-passkeys-answer"
+    /// A frame's word to its parent, asking what the element it sits in
+    /// lets it do (see Passkeys.lineage).
+    static let lineage = "search-passkeys-lineage"
 
     func userContentController(
         _ controller: WKUserContentController,
@@ -921,6 +1131,10 @@ final class PasskeyRelay: NSObject, WKScriptMessageHandlerWithReply {
             guard let body = message.body as? [String: Any] else { return replyHandler(nil, "Not a request") }
             if body["kind"] as? String == "cancel" {
                 Passkeys.shared.cancel(token: body["token"] as? String)
+                return replyHandler(true, nil)
+            }
+            if body["kind"] as? String == "ancestry" {
+                Passkeys.shared.heard(body, from: message.frameInfo, in: message.webView)
                 return replyHandler(true, nil)
             }
             let caller = Passkeys.Caller(
@@ -1239,24 +1453,66 @@ final class PasskeyRelay: NSObject, WKScriptMessageHandlerWithReply {
     /// handler is and a page can't look. A request the page dispatches is
     /// handed over as it is — the frame it comes from is WebKit's to say, not
     /// the event's — and the answer dispatched back for the page to pick up.
+    ///
+    /// Two things only this world can say go with it, written over whatever
+    /// the page put there: whether you have just clicked in the frame, and,
+    /// when Search asks for it, the word sent to the frame's parent. A parent
+    /// told such a word by a frame of its own says what that frame's element
+    /// allows, and asks its own parent in turn (see Passkeys.lineage).
     static let bridge = """
     (function () {
       var handler = window.webkit && webkit.messageHandlers && webkit.messageHandlers.\(name);
       if (!handler || window.__bridged) return;
       window.__bridged = true;
+      var framed = window.top !== window;
+      function word() {
+        var bytes = crypto.getRandomValues(new Uint8Array(16)), out = '';
+        for (var i = 0; i < bytes.length; i++) out += (bytes[i] + 256).toString(16).slice(1);
+        return out;
+      }
+      function askParent() {
+        var said = word(), message = {};
+        message['\(lineage)'] = said;
+        window.parent.postMessage(message, '*');
+        return said;
+      }
       window.addEventListener('\(asked)', function (event) {
         var message;
         try { message = JSON.parse(event.detail); } catch (e) { return; }
         if (!message || typeof message !== 'object' || typeof message.token !== 'string') return;
+        if (message.kind !== 'get' && message.kind !== 'create' && message.kind !== 'cancel') return;
+        message.activated = !!(navigator.userActivation && navigator.userActivation.isActive);
+        message.ancestry = null;
         function answer(reply) {
           window.dispatchEvent(new CustomEvent('\(answered)', { detail: JSON.stringify({ token: message.token, reply: reply }) }));
         }
-        handler.postMessage(message).then(function (reply) {
-          if (message.kind !== 'cancel') answer(reply);
-        }, function () {
-          if (message.kind !== 'cancel') answer(null);
-        });
+        function post() {
+          handler.postMessage(message).then(function (reply) {
+            if (message.kind === 'cancel') return;
+            if (reply && reply.error === 'Ancestry') {
+              if (!framed || message.ancestry) return answer(null);
+              message.ancestry = askParent();
+              return post();
+            }
+            answer(reply);
+          }, function () {
+            if (message.kind !== 'cancel') answer(null);
+          });
+        }
+        post();
       });
+      window.addEventListener('message', function (event) {
+        var data = event.data, said = data && typeof data === 'object' ? data['\(lineage)'] : null;
+        if (typeof said !== 'string' || said.length !== 32 || !event.source) return;
+        var frames = document.querySelectorAll('iframe, frame'), element = null;
+        for (var i = 0; i < frames.length && !element; i++) if (frames[i].contentWindow === event.source) element = frames[i];
+        if (!element) return;
+        handler.postMessage({
+          kind: 'ancestry', token: said, child: event.origin,
+          allow: element.getAttribute('allow') || '', src: element.hasAttribute('src') ? element.src : null,
+          srcdoc: element.hasAttribute('srcdoc'), next: framed ? askParent() : null
+        }).catch(function () {});
+      }, true);
     })();
     """
 }
