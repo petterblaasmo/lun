@@ -52,6 +52,8 @@ struct HistoryPanel: View {
     /// Which history Clear takes: nil for every space's, as Safari's All
     /// Profiles; shown only when a signed-out space keeps one of its own.
     @State private var clearsIn: UUID?
+    /// How far back Clear goes, as Safari asks (HistoryRange.swift).
+    @State private var clearsRange: HistoryRange = HistoryClearing.lastChosen
     private var clearing: Bool { browser.recallMode == .clearing }
 
     /// Which days the list is of.
@@ -211,8 +213,12 @@ struct HistoryPanel: View {
                             ForEach(scopes, id: \.space) { Text($0.name).tag(UUID?.some($0.space)) }
                         }
                     }
+                    PopUp("Clear history from", shows: clearsRange.label, selection: $clearsRange) {
+                        ForEach(HistoryRange.allCases) { Text($0.label).tag($0) }
+                    }
                     Pill("Clear") {
-                        browser.clearHistory(in: scopes.contains { $0.space == clearsIn } ? clearsIn : nil)
+                        HistoryClearing.lastChosen = clearsRange
+                        browser.clearHistory(in: scopes.contains { $0.space == clearsIn } ? clearsIn : nil, range: clearsRange)
                         clearsIn = nil
                         refresh()
                         withAnimation(Motion.settle) { browser.recallMode = .history }
