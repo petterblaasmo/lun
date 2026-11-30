@@ -1029,7 +1029,6 @@ enum SettingsIndex {
         case "links.peek.stays": return prefs.peeksLinks || prefs.pinsPeek
         case "launcher.key": return prefs.launcher
         case "pages.capture.copyOnly": return prefs.capturesPages
-        case "space.colour": return prefs.usesSpaces
         default: return true
         }
     }
@@ -1049,7 +1048,7 @@ enum SettingsIndex {
         case "tabs.clickAddressOnly": return "Has no effect while Double click to rename or Clicking the tab you're on keeps its name is on"
         case "tabs.clickRenames": return "Only with titles in the column or tabs across the top"
         case "profiles.oneWindow": return "Only with more than one profile"
-        case "spaces.links", "links.ask", "spaces.buttons", "space.colour": return "Only with Spaces on"
+        case "spaces.links", "links.ask", "spaces.buttons": return "Only with Spaces on"
         case "sidebar.player": return "Only with titles in the sidebar"
         case "tabs.frontBeside": return "Only with New tab position on After current"
         case "newtab.arc": return "Only with the new tab in a floating field"

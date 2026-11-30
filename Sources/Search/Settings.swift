@@ -1178,6 +1178,7 @@ struct SettingsPanel: View {
             // button: the same picker on the same space, so a change made
             // in either is in the other. A space of its own each time the
             // window goes to another, which opens on that one's looks.
+            // With spaces off, the window's one space (its profile's home).
             if SettingsIndex.applies(item, prefs) {
                 SpaceLookPicker(browser: browser, id: browser.space.id)
                     .id(browser.space.id)

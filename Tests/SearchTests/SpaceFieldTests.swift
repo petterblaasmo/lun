@@ -241,9 +241,11 @@ final class SpaceFieldTests: XCTestCase {
         XCTAssertNil(window.appearance, "the card for a new space is as the app is")
         browser.makingSpace = false
         XCTAssertEqual(window.appearance?.name, .darkAqua)
+        // Spaces off: back to the one space, first, and its dark window.
         browser.prefs.usesSpaces = false
         browser.wearSpaceAppearance()
-        XCTAssertNil(window.appearance, "spaces off, as the app is")
+        XCTAssertEqual(browser.spaceID, first)
+        XCTAssertEqual(window.appearance?.name, .darkAqua, "spaces off, the one space's")
         browser.prefs.usesSpaces = true
         browser.wearSpaceAppearance()
 
@@ -357,6 +359,48 @@ final class SpaceFieldTests: XCTestCase {
         let old = try XCTUnwrap(SpacesExport.bundle(Data(before.utf8)))
         XCTAssertNil(old.profiles[0].spaces[0].grain)
         XCTAssertNil(old.profiles[0].spaces[0].appearance)
+    }
+
+    /// With spaces off the window still has its one space (the profile's
+    /// home): This space's colour is on Appearance, and what it sets is
+    /// what the window wears, its colour, strength, grain and light or dark.
+    func testWithSpacesOffTheCardColoursTheOneSpace() throws {
+        let (browser, first, _, done) = fresh()
+        defer { done() }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled], backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        browser.window = window
+        let glass = browser.prefs.glass
+        defer { browser.prefs.glass = glass }
+        browser.prefs.glass = false
+        browser.prefs.usesSpaces = false
+        XCTAssertEqual(browser.spaceID, browser.homeSpaceID)
+        XCTAssertEqual(browser.space.id, first)
+
+        let card = try XCTUnwrap(SettingsIndex.item(SettingsPanel.spaceColour))
+        XCTAssertTrue(SettingsIndex.applies(card, browser.prefs), "shown with spaces off")
+        XCTAssertEqual(card.page, .appearance)
+
+        XCTAssertEqual(browser.wash, .colour(1), "the one space's colour, worn")
+        browser.chooseLook(browser.space.id, .colour(4))
+        XCTAssertEqual(browser.wash, .colour(4))
+        XCTAssertEqual(browser.washColour, 4)
+        browser.setSpaceStrength(browser.space.id, to: .vivid)
+        XCTAssertEqual(browser.washStrength, .vivid)
+        browser.setSpaceGrain(browser.space.id, to: 0.5)
+        XCTAssertEqual(browser.washGrain, 0.5, accuracy: 0.01)
+        browser.setSpaceAppearance(browser.space.id, to: .dark)
+        XCTAssertEqual(window.appearance?.name, .darkAqua)
+        browser.setSpaceAppearance(browser.space.id, to: .auto)
+        XCTAssertNil(window.appearance)
+
+        // As glass: Transparency and Grain are in the card, over the one
+        // space's colour.
+        browser.prefs.glass = true
+        XCTAssertEqual(GlassGround(browser).look, .colour(4))
+
+        // Kept with the space, so the window wears it again next time.
+        XCTAssertEqual(Spaces.read(profile: browser.profileID).first { $0.id == first }?.colour, 4)
     }
 
     func testFoundInSettings() {

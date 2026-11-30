@@ -69,7 +69,7 @@ final class SpaceWashTests: XCTestCase {
         browser.makingSpace = false
 
         browser.prefs.usesSpaces = false
-        XCTAssertNil(browser.washColour, "spaces off, no wash")
+        XCTAssertNil(browser.washColour, "spaces off: the one space's, which has none")
         browser.prefs.usesSpaces = true
 
         browser.switchSpace(to: first)

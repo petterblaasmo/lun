@@ -29,10 +29,10 @@ final class SettingsPagesDrawnTests: XCTestCase {
     /// Tall enough for the longest page, so nothing is below the fold.
     private static let height: CGFloat = 2000
 
-    private func draw(_ page: SettingsPanel.Page, dark: Bool) async throws -> NSBitmapImageRep {
+    private func draw(_ page: SettingsPanel.Page, dark: Bool, spaces: Bool = true) async throws -> NSBitmapImageRep {
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.usesSpaces = true
+        browser.prefs.usesSpaces = spaces
         browser.prefs.glass = false
         browser.prefs.sidebar = true
         browser.prefs.sideHides = false
@@ -59,7 +59,7 @@ final class SettingsPagesDrawnTests: XCTestCase {
         host.cacheDisplay(in: host.bounds, to: rep)
         if let folder = ProcessInfo.processInfo.environment["LUN_PICTURES"],
            let png = rep.representation(using: .png, properties: [:]) {
-            try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(page.rawValue)-\(dark ? "dark" : "light").png"))
+            try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(page.rawValue)\(spaces ? "" : "-no-spaces")-\(dark ? "dark" : "light").png"))
         }
         return rep
     }
@@ -75,5 +75,18 @@ final class SettingsPagesDrawnTests: XCTestCase {
                 XCTAssertGreaterThan(rep.size.width, 0, page.rawValue)
             }
         }
+    }
+
+    /// Appearance with Spaces off: the colour card is there, for the
+    /// window's one space.
+    func testAppearanceWithSpacesOff() async throws {
+        _ = NSApplication.shared
+        let prefs = Shared.prefs
+        let was = (prefs.usesSpaces, prefs.glass, prefs.sidebar, prefs.sideHides)
+        defer { (prefs.usesSpaces, prefs.glass, prefs.sidebar, prefs.sideHides) = was }
+        let rep = try await draw(.appearance, dark: false, spaces: false)
+        XCTAssertGreaterThan(rep.size.width, 0)
+        XCTAssertFalse(prefs.usesSpaces)
+        XCTAssertTrue(SettingsIndex.applies(try XCTUnwrap(SettingsIndex.item(SettingsPanel.spaceColour)), prefs))
     }
 }
