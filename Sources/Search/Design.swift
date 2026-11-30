@@ -103,8 +103,8 @@ enum Palette {
 
     /// The small word over a heading, as the site's eyebrow (--eyebrow in
     /// its css/tokens.css): the warm of its paper, deepened in a light
-    /// window and lifted in a dark one. The one warm colour in the app, so
-    /// "New in Lun" reads as the site's voice and nothing else wears it.
+    /// window and lifted in a dark one, so "New in Lun" reads in the
+    /// site's voice. Nothing else in the app wears it.
     static let eyebrow = Color(nsColor: NS.eyebrow)
     /// Over a painting in a dark window, as the site's --art-dim: the
     /// picture a little quieter, so it doesn't glare beside the greys.
