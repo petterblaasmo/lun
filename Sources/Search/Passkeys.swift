@@ -303,7 +303,10 @@ final class Passkeys: NSObject {
             // and only once every frame between it and the page has been
             // heard to let it (see lineage); the relying party is still the
             // frame's own, checked below.
-            guard let feature = Passkeys.delegable(body), let web = caller.web,
+            let tab = caller.web.flatMap { PopupGestureRelay.tab(for: $0) }
+            let frame = PopupGesture.originKey(scheme: caller.origin.protocol, host: caller.origin.host, port: port)
+            let clicked = tab?.popupGesture.recent(in: frame) ?? false
+            guard let feature = Passkeys.delegable(body, clicked: clicked), let web = caller.web,
                   let top = page.flatMap({ Passkeys.origin(text: $0.absoluteString) }),
                   let mine = Passkeys.origin(scheme: scheme, host: host, port: port)
             else { return refuse(answer, "NotAllowedError", refused) }
@@ -738,10 +741,16 @@ final class Passkeys: NSObject {
 
     /// The feature a frame of another site needs delegated to it for this
     /// request; nil when no delegation lets it ask: from under a field, with
-    /// no click in the frame behind it (transient activation, as browsers
-    /// require of a cross-origin frame), or not a passkey request at all.
-    nonisolated static func delegable(_ body: [String: Any]) -> String? {
-        guard body["activated"] as? Bool == true, body["conditional"] as? Bool != true else { return nil }
+    /// no click or key in the frame behind it (transient activation, as
+    /// browsers require of a cross-origin frame), or not a passkey request.
+    ///
+    /// `clicked` is Search's own record of a real press in the frame, from
+    /// trusted events in its world (PopupGesture), not the page's
+    /// navigator.userActivation: in Search that is gone again as soon as
+    /// the press has been handled, so a sign-in a script starts from the
+    /// click never sees it.
+    nonisolated static func delegable(_ body: [String: Any], clicked: Bool) -> String? {
+        guard clicked, body["conditional"] as? Bool != true else { return nil }
         switch body["kind"] as? String {
         case "get": return "publickey-credentials-get"
         case "create": return "publickey-credentials-create"
@@ -1454,11 +1463,11 @@ final class PasskeyRelay: NSObject, WKScriptMessageHandlerWithReply {
     /// handed over as it is — the frame it comes from is WebKit's to say, not
     /// the event's — and the answer dispatched back for the page to pick up.
     ///
-    /// Two things only this world can say go with it, written over whatever
-    /// the page put there: whether you have just clicked in the frame, and,
-    /// when Search asks for it, the word sent to the frame's parent. A parent
-    /// told such a word by a frame of its own says what that frame's element
-    /// allows, and asks its own parent in turn (see Passkeys.lineage).
+    /// When Search asks for it, a word only this world knows goes with it,
+    /// written over whatever the page put there: the one sent to the
+    /// frame's parent. A parent told such a word by a frame of its own says
+    /// what that frame's element allows, and asks its own parent in turn
+    /// (see Passkeys.lineage).
     static let bridge = """
     (function () {
       var handler = window.webkit && webkit.messageHandlers && webkit.messageHandlers.\(name);
@@ -1481,7 +1490,6 @@ final class PasskeyRelay: NSObject, WKScriptMessageHandlerWithReply {
         try { message = JSON.parse(event.detail); } catch (e) { return; }
         if (!message || typeof message !== 'object' || typeof message.token !== 'string') return;
         if (message.kind !== 'get' && message.kind !== 'create' && message.kind !== 'cancel') return;
-        message.activated = !!(navigator.userActivation && navigator.userActivation.isActive);
         message.ancestry = null;
         function answer(reply) {
           window.dispatchEvent(new CustomEvent('\(answered)', { detail: JSON.stringify({ token: message.token, reply: reply }) }));
