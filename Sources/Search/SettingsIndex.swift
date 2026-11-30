@@ -110,29 +110,12 @@ enum SettingsIndex {
         .init(id: "extensions", page: .extensions, title: "Installed", icon: "puzzlepiece.extension"),
     ]
 
-    /// The group whose rows are behind a line of their own on About, never
-    /// under More options.
+    /// The group drawn as a card of its own at the bottom of About.
     static let developer = "developer"
 
     static func group(_ id: String) -> SettingsGroup? { groups.first { $0.id == id } }
     static func groups(of page: SettingsPanel.Page) -> [SettingsGroup] { groups.filter { $0.page == page } }
     static func items(in group: String) -> [SettingsItem] { items.filter { $0.group == group && !$0.findOnly } }
-
-    /// What most people come to Settings for: the rows a page opens on. The
-    /// rest of a page's rows are one press away, under More options
-    /// (SettingsPanel.groups), and the find field finds every one of them
-    /// as before. Nothing is removed by not being here. A page with none of
-    /// these opens on all it has.
-    static let essential: Set<String> = [
-        "general.default", "general.import", "icloud", "downloads.folder",
-        "look", "tabs.layout", "address.shown",
-        "tabs.close.after",
-        "search.engine",
-        "spaces", "newtab.floating",
-        "passwords.open", "passwords.save",
-        "shield", "privacy.forget", "clear.history", "clear.cookies",
-        "updates.version", "about.notes", "about.feedback", "about.licences",
-    ]
 
     // MARK: - rows
 

@@ -2,8 +2,8 @@ import XCTest
 @testable import Search
 
 /// Settings after the cut: the switches Lun took out are neither drawn nor
-/// found and read as their defaults, eleven pages are eight, and each page
-/// opens on a few rows with the rest one press away.
+/// found and read as Lun has them, eleven pages are eight, and each page is
+/// its few choices and actions, with nothing behind More options.
 @MainActor
 final class RetiredSettingsTests: XCTestCase {
     override class func setUp() {
@@ -205,29 +205,38 @@ final class RetiredSettingsTests: XCTestCase {
         }
     }
 
-    func testEachPageOpensOnAFewRows() {
-        let essential = SettingsIndex.essential
-        XCTAssertEqual(essential.count, 21)
-        for id in essential { XCTAssertNotNil(SettingsIndex.item(id), id) }
-        for page in [SettingsPanel.Page.general, .appearance, .tabs, .browsing, .privacy, .about] {
-            let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
-            let first = rows.filter { essential.contains($0.id) }
-            XCTAssertTrue((1...7).contains(first.count), "\(page.rawValue): \(first.count)")
-            // Appearance has one more: the New Tab row's switch (#359).
-            // Tabs has three more, from the switches that came in together:
-            // ⌘W on the last page and under the field (#354, #355), the tab
-            // keys leaving out pins (#348), Pinned squares in colour (#380)
-            // and Favorites. Worth thinning again.
-            let most = page == .appearance ? 15 : page == .tabs ? 17 : 14
-            XCTAssertLessThanOrEqual(rows.count - first.count, most, page.rawValue)
-        }
+    /// Each page is its choices and its actions, all of them on the page:
+    /// nothing behind More options, and no Developer line to open.
+    func testEachPageIsAFewChoicesWithNothingBehindALine() throws {
+        let rows: [SettingsPanel.Page: [String]] = Dictionary(uniqueKeysWithValues: rail.map { page in
+            (page, SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }.map(\.id))
+        })
+        XCTAssertEqual(rows[.general], ["general.default", "mail.webmail", "general.import", "general.exportSpaces",
+                                        "icloud", "handoff", "downloads.folder"])
+        // The six of the mockup, and the column hiding at the edge, which
+        // the approved list doesn't name.
+        XCTAssertEqual(Set(rows[.appearance] ?? []), ["space.colour", "look", "tabs.layout", "address.shown", "bookmarks.bar",
+                                                       "window.glass", "sidebar.hides"])
+        // The six, and asking which space for links from other apps, which
+        // the approved list doesn't name.
+        XCTAssertEqual(Set(rows[.tabs] ?? []), ["tabs.close.after", "newtab.floating", "spaces", "profiles", "spaces.links",
+                                                 "links.ask", "pins.favorites"])
+        XCTAssertEqual(rows[.browsing], ["search.engine", "search.keywords", "media.click", "launcher.on"])
+        // Four choices and five actions, and filling in your contact
+        // details, which can't be fixed on without macOS's question.
+        XCTAssertEqual(Set(rows[.privacy] ?? []), ["shield", "privacy.cookieBanners", "passwords.save", "passwords.apple",
+                                                    "passwords.open", "privacy.forget", "clear.history", "clear.cookies",
+                                                    "clear.cache", "contacts.fill"])
+        XCTAssertEqual(rows[.about], ["updates.version", "updates.auto", "about.notes", "about.feedback", "about.licences",
+                                      "devtools", "bench", "agents"])
+        XCTAssertNil(SettingsIndex.item("arc.setup"))
     }
 
-    func testDeveloperRowsAreBehindTheirOwnLine() {
+    func testDeveloperIsItsOwnCardOnAbout() {
         let developer = Set(SettingsIndex.items(in: SettingsIndex.developer).map(\.id))
         XCTAssertEqual(developer, ["devtools", "bench", "agents"])
-        XCTAssertTrue(developer.isDisjoint(with: SettingsIndex.essential))
         XCTAssertEqual(SettingsIndex.group(SettingsIndex.developer)?.page, .about)
+        XCTAssertEqual(SettingsIndex.groups(of: .about).last?.id, SettingsIndex.developer, "at the bottom")
     }
 
     func testTheBookmarksBarIsOneChoiceOverTwoKeys() {
@@ -294,17 +303,15 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testRowsLeft() {
         let drawn = SettingsIndex.items.filter { !$0.findOnly }
-        print("ROWS drawn=\(drawn.count) essential=\(drawn.filter { SettingsIndex.essential.contains($0.id) }.count) developer=\(SettingsIndex.items(in: SettingsIndex.developer).count)")
+        print("ROWS drawn=\(drawn.count) developer=\(SettingsIndex.items(in: SettingsIndex.developer).count)")
         for page in rail {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")
         }
-        // 91: Close the window with its last page (#354).
-        // 92: ⌘W closes the tab under the address field (#355).
-        // 93: switching tabs by key leaves out pinned tabs, back (#348).
-        // 94: the New Tab row's switch (#359).
-        // 95: Pinned squares in colour (issue 380), as people coming from Arc find pins by their colours.
-        // 96: Favorites, the large tiles every space shares.
-        XCTAssertLessThanOrEqual(drawn.count, 96)
+        // 43 since the cut of 1 Dec 2026, from 96: about thirty choices,
+        // the actions beside them (Bring Things Over, Clear History…, Your
+        // passwords and the rest) and Developer's three. A row added takes
+        // one of Lun's calls back, so it is counted here.
+        XCTAssertLessThanOrEqual(drawn.count, 43)
     }
 }

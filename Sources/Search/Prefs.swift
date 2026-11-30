@@ -1817,6 +1817,9 @@ final class Preferences: ObservableObject {
         Preferences.tellWebKit(inlinePredictions: chosePredictions)
         Substitution.register()
         pageZoom = store.object(forKey: "pageZoom") as? Double ?? 1
+        // Left behind by Settings' More options, which went with the cut of
+        // 1 Dec 2026: every page shows all it has.
+        store.removeObject(forKey: "settings.more")
         // Left behind by an assistant this browser no longer has.
         for key in ["mind.model", "mind.effort", "mind.acting", "mind.width", "mind.open"] {
             store.removeObject(forKey: key)

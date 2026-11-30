@@ -133,6 +133,9 @@ enum SettingsFile {
         // Read once from before and never written: how the tabs were held
         // when there were four ways, and what tabs wore (RetiredSettings).
         "manner", "glyph", "pages.120", "inspector",
+        // Removed at launch: which pages had More options open, before
+        // every page showed all it has.
+        "settings.more",
         // WebKit's and AppKit's own copies of autocorrect and inline
         // predictions, written from those two settings.
         Preferences.autocorrectKey, Preferences.inlinePredictionsKey,

@@ -103,7 +103,6 @@ final class AutoconsentTests: XCTestCase {
         XCTAssertEqual(row.group, "blocking")
         XCTAssertEqual(row.keys, ["privacy.cookieBanners"])
         XCTAssertFalse(row.findOnly)
-        XCTAssertFalse(SettingsIndex.essential.contains(row.id), "under More options, not what the page opens on")
         for word in ["cookie", "cookie banner", "consent", "gdpr", "reject"] {
             XCTAssertTrue(SettingsIndex.find(word).contains { $0.id == row.id }, word)
         }

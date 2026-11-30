@@ -43,10 +43,6 @@ struct SettingsPanel: View {
     @FocusState private var finding: Bool
     /// A row gone to from a result, lit for a moment.
     @State private var lit: String?
-    /// The pages whose More options are open, kept from one visit to the
-    /// next (SettingsIndex.essential).
-    @State private var more = Set(Store.settings.stringArray(forKey: SettingsPanel.moreKey) ?? [])
-    static let moreKey = "settings.more"
     /// What Set Up Like Arc changed, for Undo.
     @ObservedObject private var likeArc = LikeArc.shared
     /// Privacy › Show Sites…: the list of what each site was answered, let
@@ -431,54 +427,32 @@ struct SettingsPanel: View {
         }
     }
 
-    /// A page's rows: the few most people come for (SettingsIndex.essential),
-    /// then one line that opens the rest under it, group by group. The page
-    /// was every row it had, up to thirty-nine of them, and what was looked
-    /// for was somewhere among them. Developer's rows are behind a line of
-    /// their own, so More options never opens them on anyone.
+    /// A page's rows: its choices and actions, group by group, every one of
+    /// them. Nothing is behind a line that opens the rest: what Lun decides
+    /// has no row (RetiredSettings). Developer's are a card of their own at
+    /// the bottom of About.
     @ViewBuilder
-    private func groups(of page: Page) -> some View {
+    private func groups(of page: SettingsPanel.Page) -> some View {
         // A group whose every row is left out (SettingsIndex.offered) has
         // no heading either.
         let every = SettingsIndex.groups(of: page).filter { !SettingsIndex.items(in: $0.id).isEmpty }
         let groups = every.filter { $0.id != SettingsIndex.developer }
-        // The space's colour, first on its page in a card with no heading,
-        // and none of More options' to count.
+        // The space's colour, first on its page in a card with no heading.
         let first = groups.flatMap { SettingsIndex.items(in: $0.id).filter { $0.id == SettingsPanel.spaceColour } }.filter(shown)
         if !first.isEmpty {
             Card { rows(first, searched: false) }
         }
-        let all = groups.flatMap { SettingsIndex.items(in: $0.id).filter(shown).filter(listed) }
-        let rest = all.filter { !SettingsIndex.essential.contains($0.id) }
-        // Nothing to open on, or one row at most to open: every row, as
-        // before. A line that hides a single row takes the room it saves.
-        if rest.count < 2 || rest.count == all.count {
-            blocks(groups) { _ in true }
-            trailing(page)
-        } else {
-            let open = more.contains(page.rawValue)
-            blocks(groups) { SettingsIndex.essential.contains($0.id) }
-            MoreOptions(count: rest.count, open: open) { toggle(page.rawValue) }
-            if open {
-                Group {
-                    blocks(groups) { !SettingsIndex.essential.contains($0.id) }
-                    trailing(page)
-                }
-                .transition(.opacity)
-            }
-        }
+        blocks(groups)
+        trailing(page)
         let developer = SettingsIndex.items(in: SettingsIndex.developer).filter(shown)
-        if every.contains(where: { $0.id == SettingsIndex.developer }), !developer.isEmpty {
-            let open = more.contains(SettingsIndex.developer)
-            MoreOptions(count: developer.count, open: open, title: "Developer") { toggle(SettingsIndex.developer) }
-            if open {
+        if let group = every.first(where: { $0.id == SettingsIndex.developer }), !developer.isEmpty {
+            GroupBlock(title: group.title, icon: group.icon) {
                 Card { rows(developer, searched: false) }
-                    .transition(.opacity)
             }
         }
     }
 
-    /// What a page has after its rows, with the rest of them: the proxy,
+    /// What a page has after its rows: the proxy,
     /// which is a form of its own and not a row of the index.
     @ViewBuilder
     private func trailing(_ page: Page) -> some View {
@@ -489,19 +463,11 @@ struct SettingsPanel: View {
         }
     }
 
-    /// Opens or closes a page's More options, or Developer, and keeps it so.
-    private func toggle(_ name: String) {
-        withAnimation(Motion.settle) {
-            if more.contains(name) { more.remove(name) } else { more.insert(name) }
-        }
-        Store.settings.set(Array(more).sorted(), forKey: SettingsPanel.moreKey)
-    }
-
-    /// The groups, each with those of its rows that `keep` keeps; one left
-    /// with none has no heading either.
-    private func blocks(_ groups: [SettingsGroup], keeping keep: @escaping (SettingsItem) -> Bool) -> some View {
+    /// The groups, each with its rows; one left with none has no heading
+    /// either.
+    private func blocks(_ groups: [SettingsGroup]) -> some View {
         ForEach(groups) { group in
-            let items = SettingsIndex.items(in: group.id).filter(shown).filter(listed).filter(keep)
+            let items = SettingsIndex.items(in: group.id).filter(shown).filter(listed)
             if !items.isEmpty {
                 GroupBlock(title: group.untitled ? "" : group.title, icon: group.icon) {
                     Card { rows(items, searched: false) }
@@ -625,11 +591,6 @@ struct SettingsPanel: View {
                     query = ""
                     page = group.page
                     lit = first?.findOnly == false ? first?.id : nil
-                    // One under More options: opened, or there is no row
-                    // to light. The space's colour is on top of the page.
-                    if let lit, !SettingsIndex.essential.contains(lit), lit != SettingsPanel.spaceColour {
-                        more.insert(group.id == SettingsIndex.developer ? group.id : group.page.rawValue)
-                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { withAnimation(Motion.quick) { lit = nil } }
                 }
                 .padding(.leading, 16)
@@ -1590,60 +1551,6 @@ private extension View {
     /// A list under a row's words (sites, profiles, languages): its lines
     /// start where the row's title does.
     func under() -> some View { self }
-}
-
-/// The line under a page's first rows that opens the rest of them, and
-/// closes them again: it says how many there are, answers the pointer and
-/// gives under a press as a row of the column does.
-struct MoreOptions: View {
-    let count: Int
-    let open: Bool
-    /// A name of its own (Developer), said open and closed alike.
-    var title: String? = nil
-    let act: () -> Void
-    @State private var hovering = false
-    /// The cards' corners, so the line reads as one more of them.
-    @Environment(\.cardRadius) private var radius
-
-    var body: some View {
-        Button(action: act) {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                Text(label)
-                    .font(.system(size: 13, weight: .medium))
-                if !open {
-                    Text("\(count)")
-                        .font(.system(size: 12))
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.muted)
-                }
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(Palette.ink)
-            .padding(.horizontal, 16)
-            .frame(height: 36)
-            .background(hovering ? Palette.fillHover : Palette.fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        }
-        .buttonStyle(Pressed())
-        .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
-        .animation(Motion.settle, value: open)
-        .accessibilityLabel(open ? label : "\(label), \(count)")
-    }
-
-    private var label: String { title ?? (open ? "Fewer options" : "More options") }
-
-    /// Gives a little under the press, and comes back.
-    private struct Pressed: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .scaleEffect(configuration.isPressed ? Motion.give : 1)
-                .animation(Motion.quick, value: configuration.isPressed)
-        }
-    }
 }
 
 /// A group of a section: its small heading, then its card.
