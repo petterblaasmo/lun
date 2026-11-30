@@ -985,10 +985,11 @@ struct SideBar: View {
             } else {
                 SideRow(browser: browser, prefs: prefs, tab: tab, live: tab.id == row.active,
                         pill: pill, close: {}, interactive: false)
-                    .padding(.leading, CGFloat(depth) * PinFolderHeading.indent)
+                    .padding(.leading, Metrics.nestInset(depth))
             }
         case .heading(let group):
             GroupHeading(browser: browser, group: group, compact: icons)
+                .padding(.leading, icons ? 0 : Metrics.nestInset(GroupTree.depth(of: group.id, in: row.groups ?? [])))
         case .tab(let tab, let group):
             // Set in under its heading and dimmed when it holds no page, as
             // the column's own rows are (groupRows, SideRow.putAway), so
@@ -1000,6 +1001,7 @@ struct SideBar: View {
                     interactive: false, pill: pill, close: {}, grouped: group != nil)
                 .padding(.leading, group != nil && !icons ? 14 : 0)
                 .padding(.trailing, group.map(groupRowInset) ?? 0)
+                .padding(.leading, icons ? 0 : group.map { Metrics.nestInset(GroupTree.depth(of: $0.id, in: row.groups ?? [])) } ?? 0)
         case .keep:
             KeepLine(clears: false) {}
         case .newTab:
@@ -1046,7 +1048,7 @@ struct SideBar: View {
         let ungrouped = browser.looseRow.count
         let listBlock = listedHeight(listed)
             + (showsLine(kept: keptCount, listed: listed, loose: ungrouped) ? KeepLine.height + SideBar.gap : 0)
-        let grouped = prefs.usesTabGroups ? browser.tabGroups.map { browser.visibleTabs(in: $0) } : []
+        let grouped = prefs.usesTabGroups ? browser.shownTabGroups.map { browser.visibleTabs(in: $0) } : []
         let rows = prefs.usesTabGroups
             ? displayed.filter { $0.pin == nil && browser.group(of: $0) == nil } + grouped.flatMap { $0 }
             : displayed.filter { $0.pin == nil }
@@ -1289,7 +1291,7 @@ struct SideBar: View {
                     // A split pinned whole as a split, as among the tabs.
                     rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
                             interactive: true, pill: pill, close: { browser.close(tab) })
-                        .padding(.leading, icons ? 0 : CGFloat(depth) * PinFolderHeading.indent)
+                        .padding(.leading, icons ? 0 : Metrics.nestInset(depth))
                     .overlay(alignment: drop?.after == true ? .bottom : .top) {
                         if let drop, drop.anchor == tab.id {
                             PinFolderMark().offset(y: (drop.after ? 1 : -1) * (SideBar.gap / 2 + 1))
@@ -1467,7 +1469,9 @@ struct SideBar: View {
         }
         if prefs.usesTabGroups {
             let heading = icons ? GroupHeading.compactHeight : GroupHeading.height
-            for group in browser.tabGroups {
+            // A group inside a folded one isn't drawn (shownTabGroups); the
+            // folded one shows the tab in front if it is anywhere inside it.
+            for group in browser.shownTabGroups {
                 let members = browser.visibleTabs(in: group)
                 let ghost = crossing?.target == .group(group.id) ? crossingTab : nil
                 let lines = steps(members) + (ghost != nil ? [rowHeight + SideBar.gap] : [])
@@ -1686,7 +1690,11 @@ struct SideBar: View {
         }
     }
 
-    /// A group of the column: its heading and its tabs, on its wash.
+    /// A group of the column: its heading and its tabs, on its wash. A
+    /// group inside another is set in as a folder inside a folder is
+    /// (Metrics.nestInset): its heading under the outer group's tabs. With
+    /// icons only there is no room to set it in: each group is its own
+    /// bracket, one after another.
     private func groupBlock(_ group: TabGroup, members: [Tab], ghost: Tab?) -> some View {
         VStack(spacing: SideBar.gap) {
             // Its drop frame worked out from the plan (dropFrames), not read.
@@ -1698,6 +1706,7 @@ struct SideBar: View {
                 .frame(height: members.isEmpty && ghost == nil
                        ? (icons ? GroupHeading.compactHeight : GroupHeading.height) : nil)
         }
+        .padding(.leading, icons ? 0 : Metrics.nestInset(browser.groupDepth(group.id)))
     }
 
     private func looseRow(_ row: LooseRow, steps looseSteps: [CGFloat], loose: [Tab], place: CGFloat) -> some View {
@@ -2647,6 +2656,7 @@ private struct SideRow: View, Equatable {
         .modifier(OptionClick { if interactive && !editing { browser.optionClick(tab) } })
         .overlay { if interactive { MiddleClick(act: close) } }
         .onHover(perform: hover)
+        .modifier(PinPreview.Row(id: tab.id, on: interactive && hovering))
         .onAppear { if interactive { Bench.rowAppeared(tab.id, hover: hover) } }
         .onDisappear { if interactive { Bench.rowDisappeared(tab.id) } }
         // Another space's tab come into this row (Browser.rowKey).
@@ -2672,7 +2682,11 @@ private struct SideRow: View, Equatable {
         .transition(.row(from: .leading))
     }
 
-    private func hover(_ over: Bool) { hovering = over }
+    private func hover(_ over: Bool) {
+        hovering = over
+        // A glance at its page, as a pin's square gives (PinPreview.swift).
+        if interactive { PinPreview.hover(over, tab: tab, in: browser) }
+    }
 
     @ViewBuilder
     private var ground: some View {

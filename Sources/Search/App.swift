@@ -141,7 +141,7 @@ struct SearchApp: App {
                 let page = browser.filed()?.isWeb ?? false
                 Button("Share…") { browser.share() }
                     .shortcut("file.share")
-                    .disabled(!page)
+                    .disabled(browser.filed()?.shareLink == nil)
                 Button("Save Page As…") { browser.savePage() }
                     .shortcut("file.savePage")
                     .disabled(!page)
@@ -529,7 +529,8 @@ struct SearchApp: App {
                 Divider()
                 Button("Clear Browsing Data…") { browser.clearBrowsingData() }
                     .shortcut("history.clearData")
-                Button("Clear History") { browser.clearHistory() }
+                // Asks how far back, as Safari's does (HistoryRange.swift).
+                Button("Clear History…") { HistoryClearing.ask(in: browser) }
                     .shortcut("history.clear")
             }
             // Search › About Search, our own window with a What's New button
@@ -873,7 +874,7 @@ struct ContentView: View {
     @ViewBuilder
     private var stage: some View {
         if browser.prefs.splitView {
-            SplitStage(browser: browser, corner: cardCorner, immersed: fullscreenTab?.id)
+            SplitStage(browser: browser, ahead: browser.ahead, corner: cardCorner, immersed: fullscreenTab?.id)
         } else if let tab = browser.active {
             Page(tab: tab, corner: cardCorner, browser: browser)
                 .overlay {
@@ -1113,6 +1114,9 @@ struct ContentView: View {
                     .transition(.bar(.bottom))
             }
             StoreOffer(browser: browser)
+            // After a tab was moved to another space: a rule to send its
+            // site there (SpaceRoutes.offer).
+            RuleOfferBar(browser: browser)
             if browser.veiling {
                 hint("Click anything to hide it   ⌥-click all like it   ↑↓ wider, narrower   ⌘Z undo   esc done")
                     .transition(.bar(.bottom))
@@ -1122,6 +1126,7 @@ struct ContentView: View {
         .animation(Motion.settle, value: browser.veiling)
         .animation(Motion.settle, value: browser.asking)
         .animation(Motion.settle, value: browser.offering)
+        .animation(Motion.settle, value: browser.ruleOffer)
     }
 
     /// What the site asks, and the password to save: under its address, where
@@ -1345,6 +1350,8 @@ struct ContentView: View {
             .environment(\.washRoom, CGSize(width: across, height: tall))
             // And as strongly, Subtle, Rich or Vivid, as the space on screen asks.
             .environment(\.washStrength, browser.washStrength)
+            // With as much grain as it asks for.
+            .environment(\.washGrain, browser.washGrain)
             // The live tab as a pane of Liquid Glass, where the Mac has it.
             .environment(\.liquidTabs, browser.prefs.liquidTabs && LiquidTab.available)
             // The field comes on its spring, and goes quickly: once Return
@@ -1356,6 +1363,9 @@ struct ContentView: View {
             .padding(.top, browser.revealInset)
             .ignoresSafeArea()
             .background(windowSetup)
+            // Spaces turned on or off: the window is as its space asks, or as
+            // the app is (the switch itself is heard where the space changes).
+            .onChange(of: browser.prefs.usesSpaces) { _, _ in browser.wearSpaceAppearance() }
             .onChange(of: browser.prefs.sidebar) { _, _ in
                 DispatchQueue.main.async { Lights.refresh(window); measureLights() }
             }

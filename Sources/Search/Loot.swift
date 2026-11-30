@@ -50,8 +50,10 @@ extension Shared {
     /// from the list and from what is still coming in. No Keep says which
     /// profile it is from, so this is every profile's, as Clear History's
     /// icons are.
-    @MainActor static func forgetDownloadAddresses() {
-        loot.forgetAddresses()
+    /// `since`: only the files fetched then or after, for a range of the
+    /// history. What is still coming in started now, inside any range.
+    @MainActor static func forgetDownloadAddresses(since: Date = .distantPast) {
+        loot.forgetAddresses(since: since)
         fetches.entries.forEach { $0.addressForgotten = true }
     }
 }
@@ -84,9 +86,9 @@ final class Loot: ObservableObject {
 
     /// History cleared: the addresses are a list of where you have been, and
     /// can carry a signed link. The files stay listed.
-    func forgetAddresses() {
-        guard kept.contains(where: { $0.address != nil }) else { return }
-        for index in kept.indices { kept[index].address = nil }
+    func forgetAddresses(since: Date = .distantPast) {
+        guard kept.contains(where: { $0.address != nil && $0.date >= since }) else { return }
+        for index in kept.indices where kept[index].date >= since { kept[index].address = nil }
         save()
     }
 

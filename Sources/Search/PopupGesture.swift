@@ -73,6 +73,14 @@ struct PopupGesture {
         recorded && now >= time && now - time <= 5
     }
 
+    /// Whether the last real click or key was in a frame of this origin,
+    /// within the activation window, without spending it: a passkey asked
+    /// for from a frame of another site needs one in that frame (see
+    /// Passkeys.delegable).
+    func recent(in origin: String?, now: TimeInterval = ProcessInfo.processInfo.systemUptime) -> Bool {
+        recorded && origin != nil && self.origin == origin && now >= time && now - time <= 5
+    }
+
     /// A link for another app (ms-excel:, zoommtg:…) asked for by a frame of
     /// another site, right after a real click or key in that very frame:
     /// Excel and Word for the web, in their officeapps.live.com frame on a

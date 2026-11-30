@@ -100,8 +100,8 @@ extension Browser {
         let asked = parent != nil
         var parent = parent ?? tab?.pinFolder
         if let at = parent, !folders.contains(where: { $0.id == at }) { parent = nil }
-        // Beside a pin in the deepest folder there is: one level up. Asked
-        // for inside that folder: none.
+        // Where no folder may be made (a live one): beside it, one level
+        // up. Asked for inside it: none.
         if let at = parent, !PinTree.canMake(in: at, in: folders) {
             if asked { return nil }
             parent = folders.first { $0.id == at }?.parent

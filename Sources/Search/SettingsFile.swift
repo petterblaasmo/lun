@@ -90,6 +90,7 @@ enum SettingsFile {
         line("tabs.close.after", \.tabLife, out: { $0.rawValue }, in: { Plist.int($0).flatMap(TabLife.init) }),
         bool("tabs.clickRenames", \.tabClickRenames),
         bool("tabs.mirror", \.mirrorsTabs),
+        bool("tabs.closeWindow", \.closesWindowWithLast),
         bool("newtab.floating", \.floatingNewTab),
         // Spaces, profiles and pins.
         bool("spaces", \.usesSpaces),
@@ -167,8 +168,9 @@ enum SettingsFile {
         "sidebar.narrowed", "sidebar.width", "sidepanel.width", "links.ask.last",
         // This Mac's own: the downloads folder, the picture behind new tabs
         // (a copy in Lun's folder), and the rules that send links to spaces,
-        // which name this Mac's spaces by their ids.
-        "downloads", "home.theme.image", SpaceRoutes.rulesKey, SpaceRoutes.otherKey,
+        // which name this Mac's spaces by their ids, with the sites whose
+        // offer of one was answered Not Now.
+        "downloads", "home.theme.image", SpaceRoutes.rulesKey, SpaceRoutes.otherKey, SpaceRoutes.declinedKey,
         // The assistant, which this build doesn't have (AI.shipped).
         "ai", "ai.provider", "ai.models",
         // Read once from before and never written: how the tabs were held

@@ -41,6 +41,7 @@ final class SettingsFileTests: XCTestCase {
             "littleKey": Preferences.littleKey, "Preferences.spaceButtonsKey": Preferences.spaceButtonsKey,
             "Preferences.spacesOnCommandKey": Preferences.spacesOnCommandKey, "Preferences.waitsKey": Preferences.waitsKey,
             "Screenshots.key": Screenshots.key, "SleepPace.key": SleepPace.key, "SpaceRoutes.key": SpaceRoutes.key,
+            "SpaceRoutes.declinedKey": SpaceRoutes.declinedKey,
             "SpaceRoutes.otherKey": SpaceRoutes.otherKey, "SpaceRoutes.rulesKey": SpaceRoutes.rulesKey,
             "UpdateNotice.hiddenKey": UpdateNotice.hiddenKey, "UpdateNotice.key": UpdateNotice.key,
             "Updater.installKey": Updater.installKey, "autocorrectKey": Preferences.autocorrectKey,
