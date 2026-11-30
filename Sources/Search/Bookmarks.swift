@@ -1618,7 +1618,8 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
                 // One without a name reads as its address here.
                 item = NSMenuItem(title: node.label, action: #selector(open(_:)), keyEquivalent: "")
                 item.target = self
-                item.representedObject = url
+                // The bookmark, for its own menu on a right-click (see open).
+                item.representedObject = node
                 // The site's icon, as the bar wears it: a folder opened from
                 // the bar, or the Bookmarks menu, had none (idea 183). A site
                 // whose icon isn't kept yet (brought in, never visited) wears
@@ -1699,8 +1700,31 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func open(_ item: NSMenuItem) {
-        guard let url = item.representedObject as? URL else { return }
-        shown?.openBookmark(url)
+        guard let node = item.representedObject as? Bookmark, let browser = shown else { return }
+        if BookmarkMenu.asksForMenu(NSApp.currentEvent) {
+            // Picked by a right-click: the menu it was in has closed, and
+            // the bookmark's own opens where it was, as on the bar (#339).
+            let actions = BookmarkActions(browser: browser, bookmarks: browser.bookmarks, node: node)
+            DispatchQueue.main.async {
+                actions.menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            }
+            return
+        }
+        guard let url = node.url.flatMap(URL.init(string:)) else { return }
+        browser.openBookmark(url)
+    }
+
+    /// Whether the event that picked an item was a right-click, or a
+    /// Control-click. AppKit gives an item in an open menu no right-click
+    /// of its own: it is picked as by a click, and only the event it came
+    /// with tells them apart.
+    static func asksForMenu(_ event: NSEvent?) -> Bool {
+        guard let event else { return false }
+        switch event.type {
+        case .rightMouseDown, .rightMouseUp: return true
+        case .leftMouseDown, .leftMouseUp: return event.modifierFlags.contains(.control)
+        default: return false
+        }
     }
 
     @objc private func openAll(_ item: NSMenuItem) {

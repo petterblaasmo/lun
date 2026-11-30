@@ -3683,7 +3683,7 @@ final class Bench {
             if let folder { folder.delegate?.menuNeedsUpdate?(folder) }
             // "open": the first bookmark in that folder picked, as a click would.
             if request["open"] as? Bool == true, let folder,
-               let index = folder.items.firstIndex(where: { $0.representedObject is URL }) {
+               let index = folder.items.firstIndex(where: { $0.representedObject is Bookmark }) {
                 folder.performActionForItem(at: index)
             }
             answer(["delegate": wrapped, "before": before, "after": menu.items.count, "ours": BookmarkMenu.shared.count, "fillMs": filled,
