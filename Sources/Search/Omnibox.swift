@@ -776,7 +776,7 @@ struct AddressField: NSViewRepresentable {
         guard browser.fieldShowing, let field = shown.object(forKey: browser), let window = field.window, window === pageWindow,
               let leftAt = field.leftAt, field.currentEditor() == nil else { return false }
         DispatchQueue.main.async { [weak field] in
-            guard let field, browser.editing, field.window === window, field.currentEditor() == nil else { return }
+            guard let field, browser.fieldShowing, field.window === window, field.currentEditor() == nil else { return }
             let attributes = (window.fieldEditor(false, for: field) as? NSTextView)?.selectedTextAttributes
             window.makeFirstResponder(field)
             guard let editor = field.currentEditor() as? NSTextView else { return }
@@ -807,12 +807,20 @@ struct AddressField: NSViewRepresentable {
         var wanted: (() -> Bool)?
         /// The field is being moved, in its own window, with the keys.
         private var movingWithKeys = false
+        /// The field last let go of the keys with nothing done to take them
+        /// from it: no click, no Tab, Return or Escape, no shortcut.
+        private var letGoUnasked = false
+        /// What the field last took the keys back from, of what took them
+        /// unasked, and when.
+        private weak var takenBackFrom: NSResponder?
+        private var takenBackAt: TimeInterval = 0
 
         override func textDidEndEditing(_ note: Notification) {
             if let editor = note.object as? NSTextView {
                 leftAt = editor.selectedRange()
                 leftLook = editor.selectedTextAttributes
             }
+            letGoUnasked = !Self.asked(note)
             super.textDidEndEditing(note)
             DispatchQueue.main.async { [weak self] in self?.takeKeysBack() }
         }
@@ -839,11 +847,106 @@ struct AddressField: NSViewRepresentable {
             Store.testing && Store.settings.bool(forKey: "test.fieldDropsKeysOnMove")
         }
 
-        /// The keys back, if the field lost them to nobody: the window holds
-        /// them itself, and the field is still the one wanted.
+        static var keysTakenUnasked: Bool {
+            Store.testing && Store.settings.bool(forKey: "test.fieldKeysTakenUnasked")
+        }
+
+        /// When a test last had the keys taken from a field (keysTakenUnasked).
+        private static var takenAt: TimeInterval = 0
+
+        override func becomeFirstResponder() -> Bool {
+            let took = super.becomeFirstResponder()
+            // A test run can have the keys taken from the field about half a
+            // second after it has them, as macOS 27.2 did to a plain new
+            // tab's field (#356), on a Mac whose macOS leaves them: once a
+            // raise, not again when the field takes them back.
+            let now = ProcessInfo.processInfo.systemUptime
+            if took, Self.keysTakenUnasked, now - Self.takenAt > 1 {
+                Self.takenAt = now
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.45) { [weak self] in self?.handKeysOn() }
+            }
+            return took
+        }
+
+        /// The keys handed, unasked, to a page in the window if there is
+        /// one, else to a view that isn't typed into, as AppKit's key view
+        /// loop or a SwiftUI focus update would: one of the window's own if
+        /// it has one that takes them, else a stand-in for one.
+        private func handKeysOn() {
+            guard let window, let content = window.contentView, let editor = currentEditor(),
+                  window.firstResponder === editor else { return }
+            var views = [content]
+            var page: NSView?
+            var other: NSView?
+            while let view = views.first, page == nil {
+                views.removeFirst()
+                if view is PageView { page = view }
+                if other == nil, !(view is NSText), !(view is NSTextField), view.acceptsFirstResponder,
+                   !Self.inText(view) { other = view }
+                views.append(contentsOf: view.subviews)
+            }
+            if page == nil, other == nil {
+                let standIn = StandIn(frame: .zero)
+                content.addSubview(standIn)
+                other = standIn
+            }
+            window.makeFirstResponder(page ?? other)
+        }
+
+        private static func inText(_ view: NSView) -> Bool {
+            var up = view.superview
+            while let next = up {
+                if next is NSTextField || next is NSText { return true }
+                up = next.superview
+            }
+            return false
+        }
+
+        /// A view that takes the keys and isn't typed into, for a test.
+        private final class StandIn: NSView {
+            override var acceptsFirstResponder: Bool { true }
+        }
+
+        /// Whether the field's editing ended because of something done just
+        /// now: Tab, Return or Escape in it, a click, or a shortcut pressed.
+        /// Not a key typed a moment ago, which NSApp still calls current.
+        private static func asked(_ note: Notification) -> Bool {
+            if let movement = note.userInfo?["NSTextMovement"] as? Int, movement != NSTextMovement.other.rawValue { return true }
+            if PageView.handedAsClick { return true }
+            guard let event = NSApp.currentEvent,
+                  ProcessInfo.processInfo.systemUptime - event.timestamp < 0.1 else { return false }
+            switch event.type {
+            case .leftMouseDown, .rightMouseDown, .otherMouseDown: return true
+            case .keyDown: return !event.modifierFlags.intersection([.command, .control]).isEmpty
+            default: return false
+            }
+        }
+
+        /// The keys back, if the field lost them to nobody, or unasked to
+        /// something that isn't typed into, and is still the one wanted.
+        ///
+        /// Let go of to nobody, the window holds them itself. On macOS 27.2
+        /// a plain new tab's field (floating field off) lost them about half
+        /// a second after ⌘T from a page or after a switch in Settings had
+        /// been clicked, and not after Find a setting had them (#356). What
+        /// took them there isn't known, most likely what had them before or
+        /// the next in the window's key view loop, a page or a view of
+        /// SwiftUI's, which the window check alone let keep them. So those
+        /// are taken back from too. A field of ours that took them, a tab
+        /// being renamed or Find, keeps them, as do a click and Tab, and so
+        /// does something that takes them again at once, rather than the two
+        /// passing them back and forth.
         func takeKeysBack() {
-            guard let window, currentEditor() == nil, window.firstResponder === window,
-                  !isHiddenOrHasHiddenAncestor, let leftAt, wanted?() == true else { return }
+            guard let window, currentEditor() == nil, !isHiddenOrHasHiddenAncestor,
+                  let leftAt, wanted?() == true else { return }
+            let holder = window.firstResponder
+            if holder !== window {
+                let now = ProcessInfo.processInfo.systemUptime
+                let again = holder === takenBackFrom && now - takenBackAt < 0.25
+                guard letGoUnasked, !(holder is NSText), !again else { return }
+                takenBackFrom = holder
+                takenBackAt = now
+            }
             window.makeFirstResponder(self)
             guard let editor = currentEditor() as? NSTextView else { return }
             if let leftLook { editor.selectedTextAttributes = leftLook }

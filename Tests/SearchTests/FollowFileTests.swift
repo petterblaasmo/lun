@@ -51,6 +51,8 @@ final class FollowFileTests: XCTestCase {
             "bookmarksIconsOnly",
             // The address bar above the page or in the sidebar (#235).
             "addressPlace",
+            // The New Tab row under the tabs in the column (#359).
+            "showsNewTabRow",
         ])
     }
 

@@ -44,7 +44,7 @@ final class PinPreviewTests: XCTestCase {
         let was = prefs.pinPreviews
         defer { prefs.pinPreviews = was }
         prefs.pinPreviews = true
-        XCTAssertEqual(PinPreview.refusal(tab, in: browser), "not a pin")
+        XCTAssertEqual(PinPreview.refusal(tab, in: browser), "not in this space")
         prefs.pinPreviews = false
         XCTAssertEqual(PinPreview.refusal(tab, in: browser), "off")
     }

@@ -32,6 +32,7 @@ final class LikeArcTests: XCTestCase {
         prefs.swipeBackCloses = false
         prefs.peekClick = .optionCommand
         prefs.peeksLinks = false
+        prefs.sendsLinksToSpaces = false
         XCTAssertFalse(prefs.looksLikeArc)
     }
 
@@ -43,6 +44,7 @@ final class LikeArcTests: XCTestCase {
         XCTAssertEqual(prefs.floatOwn, .tabs, "out when you leave its tab", line: line)
         XCTAssertTrue(prefs.swipeBackCloses, line: line)
         XCTAssertEqual(prefs.peekChoice, .shift, "Arc's Shift-click", line: line)
+        XCTAssertTrue(prefs.sendsLinksToSpaces, "Air Traffic Control", line: line)
     }
 
     private func assertUnlike(_ prefs: Preferences, _ line: UInt = #line) {
@@ -56,6 +58,7 @@ final class LikeArcTests: XCTestCase {
         XCTAssertFalse(prefs.swipeBackCloses, line: line)
         XCTAssertFalse(prefs.peeksLinks, line: line)
         XCTAssertEqual(prefs.peekClick, .optionCommand, "the click chosen before", line: line)
+        XCTAssertFalse(prefs.sendsLinksToSpaces, line: line)
     }
 
     func testSetUpNamesEveryChangeAndUndoPutsItBack() {
@@ -67,7 +70,7 @@ final class LikeArcTests: XCTestCase {
         assertArc(prefs)
         XCTAssertEqual(changed, ["tabs on the left", "Spaces", "pinned rows", "Favorites", "pins keep their site", "the floating new tab",
                                  "tabs close after 12 hours", "the video floats on its own",
-                                 "swipe back closes a link's tab", "Shift-click peeks at a link"])
+                                 "swipe back closes a link's tab", "Shift-click peeks at a link", "links sent to their space"])
         XCTAssertTrue(LikeArc.shared.undoable(prefs))
         LikeArc.shared.undo(prefs)
         assertUnlike(prefs)

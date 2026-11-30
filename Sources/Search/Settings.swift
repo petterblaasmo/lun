@@ -515,7 +515,8 @@ struct SettingsPanel: View {
         var question: String {
             switch self {
             case .choices: return "Forget every site's answers?"
-            case .history: return "Clear all of your history?"
+            // How far back is asked under it (HistoryClearing).
+            case .history: return "Clear your history?"
             case .cookies: return "Sign out of every site?"
             case .cache: return "Clear the cache?"
             }
@@ -524,7 +525,7 @@ struct SettingsPanel: View {
         var detail: String {
             switch self {
             case .choices: return "Each site will ask again before it uses the camera, the microphone or your location, or sends notifications."
-            case .history: return "Every address you have been to, in every space, and the tabs Lun put away. This can't be undone."
+            case .history: return "The addresses you went to in that time, in every space, and the tabs Lun put away then. Cookies and sign-ins stay. This can't be undone."
             case .cookies: return "Cookies and everything sites keep on this Mac are removed. Your saved passwords stay."
             case .cache: return "Only what was fetched to draw pages. You stay signed in, and pages take a little longer the first time."
             }
@@ -833,6 +834,7 @@ struct SettingsPanel: View {
                 set: { on in withAnimation(Motion.glide) { prefs.roomyTabs = on } }
             ))
         case "sidebar.player": Switch(on: $prefs.showsPlayer)
+        case "sidebar.newTabRow": Switch(on: $prefs.showsNewTabRow)
         case "sidebar.foldButton": Switch(on: $prefs.foldButton)
         case "sidebar.narrowIcons":
             Switch(on: Binding(
@@ -900,7 +902,9 @@ struct SettingsPanel: View {
             }
         case "tabs.newAfterLast": Switch(on: $prefs.newTabAfterLast)
         case "tabs.keepWindow": Switch(on: $prefs.keepWindowAfterLast)
+        case "tabs.closeWindow": Switch(on: $prefs.closesWindowWithLast)
         case "tabs.closeGoesBack": Switch(on: $prefs.closeGoesBack)
+        case "field.closesTab": Switch(on: $prefs.closesTabUnderField)
         case "home.grid": Switch(on: $prefs.homeGrid)
         case "home.tiles": Switch(on: $prefs.homeTiles)
         case "tabs.undoReopens": Switch(on: $prefs.undoReopensTab)
@@ -1032,6 +1036,7 @@ struct SettingsPanel: View {
         case "pins.list": Switch(on: $prefs.listsPins)
         case "pins.favorites": Switch(on: $prefs.favorites)
         case "pins.preview": Switch(on: $prefs.pinPreviews)
+        case "pins.colour": Switch(on: $prefs.pinColours)
         case "pins.folders": Switch(on: $prefs.pinFolders)
         case "pins.commandNewTab": Switch(on: $prefs.pinCommandOpensTab)
         case "pins.linksNewTab": Switch(on: $prefs.pinLinksOpenTabs)
@@ -1087,7 +1092,8 @@ struct SettingsPanel: View {
             Pill(SettingsPanel.sitesPill(shown: showsSites)) { withAnimation(Motion.settle) { showsSites.toggle() } }
         // "Clear…" on each, as the board has it, and asked first: History
         // and Cookies went at the press, with no way back.
-        case "clear.history": Pill("Clear…") { ask(.history) { browser.clearHistory() } }
+        // History asks how far back as well (HistoryRange.swift).
+        case "clear.history": Pill("Clear…") { HistoryClearing.ask(in: browser) }
         case "clear.cookies": Pill("Clear…") { ask(.cookies) { browser.clearSites() } }
         case "clear.cache": Pill("Clear…") { ask(.cache) { browser.clearCache() } }
         default: EmptyView()

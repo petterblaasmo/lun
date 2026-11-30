@@ -14,7 +14,7 @@ final class SettingsIndexTests: XCTestCase {
     private let touched = ["sidebar", "sidebar.position", "tabs.sleep", SleepPace.key, "float.leave", "float.away",
                            "pins.home", "pins.peek", "links.peek", "links.peekClick", "pages.120", "pages.120.mode",
                            "swipe.history", "tabs.address", "links.show", "float.flicks", "spaces", "pins.list", "pins.favorites",
-                           "newtab.floating", "search.shift", "search.shiftCustom", "tabs.swipeBackCloses"]
+                           "newtab.floating", "search.shift", "search.shiftCustom", "tabs.swipeBackCloses", SpaceRoutes.key]
 
     private func fresh(_ body: () -> Void) {
         let saved = touched.map { ($0, Store.settings.object(forKey: $0)) }
@@ -132,14 +132,15 @@ final class SettingsIndexTests: XCTestCase {
             XCTAssertFalse(prefs.looksLikeArc)
             // The five from 1.0.7, closing tabs after 12 hours, swipe back
             // closing a link's tab and Favorites; float and peek are on
-            // already.
-            XCTAssertEqual(prefs.setUpLikeArc().count, 8)
+            // already. And Send links to a space, off by default.
+            XCTAssertEqual(prefs.setUpLikeArc().count, 9)
             XCTAssertTrue(prefs.looksLikeArc)
             prefs.restore(before)
             XCTAssertEqual(prefs.tabsLayout, layout)
             XCTAssertFalse(prefs.usesSpaces || prefs.listsPins || prefs.favorites || prefs.pinsKeepSite || prefs.floatingNewTab)
             XCTAssertEqual(prefs.tabLife, .never)
             XCTAssertFalse(prefs.swipeBackCloses)
+            XCTAssertFalse(prefs.sendsLinksToSpaces)
         }
     }
 

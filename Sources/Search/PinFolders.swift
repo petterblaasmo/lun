@@ -61,9 +61,10 @@ extension PinFolder {
 /// The shape of the folders, worked out: what is drawn, what may go where.
 /// Pure, so the tests can hold it.
 enum PinTree {
-    /// A folder, in a folder, in a folder: no deeper. Arc lets them go on;
-    /// a column 260 points wide does not have the room.
-    static let maxDepth = 3
+    // Folders nest as deep as anyone likes, as Arc's do. There was a limit
+    // of three, for the column's width; the column now sets each level in
+    // by less past the first few (Metrics.nestInset), so a deep folder's
+    // name stays readable and nothing needs the bound any more.
 
     /// One line of the pinned rows: a folder's heading or a pin, with how
     /// far in it is set (0 at the top).
@@ -75,8 +76,7 @@ enum PinTree {
     }
 
     /// The folders as they can be trusted: a parent that is gone, or a
-    /// folder that would hold itself, puts the folder at the top; one deeper
-    /// than maxDepth goes into the deepest folder above it that may hold it.
+    /// folder that would hold itself, puts the folder at the top.
     static func sanitized(_ folders: [PinFolder]) -> [PinFolder] {
         var out = folders
         var seen = Set<UUID>()
@@ -95,14 +95,6 @@ enum PinTree {
             while let id = current, let at = out.firstIndex(where: { $0.id == id }) {
                 guard visited.insert(id).inserted else { out[index].parent = nil; break }
                 current = out[at].parent
-            }
-        }
-        // Too deep: up to the ancestor at maxDepth - 1.
-        for index in out.indices {
-            var chain = ancestors(of: out[index].id, in: out)
-            while chain.count >= maxDepth {
-                chain.removeFirst()
-                out[index].parent = chain.first
             }
         }
         return out
@@ -124,34 +116,19 @@ enum PinTree {
         ancestors(of: id, in: folders).count + 1
     }
 
-    /// How many levels a folder and what it holds take: 1 for one holding
-    /// no folder.
-    static func height(of id: UUID, in folders: [PinFolder]) -> Int {
-        var best = 1
-        var stack: [(UUID, Int)] = [(id, 1)]
-        var seen = Set<UUID>()
-        while let (current, level) = stack.popLast() {
-            guard seen.insert(current).inserted else { continue }
-            best = max(best, level)
-            for child in folders where child.parent == current { stack.append((child.id, level + 1)) }
-        }
-        return best
-    }
-
-    /// Whether a folder may go into another (nil: the top), staying within
-    /// maxDepth and never inside itself.
+    /// Whether a folder may go into another (nil: the top): never into
+    /// itself, a folder inside it, or a live folder.
     static func canMove(_ id: UUID, into parent: UUID?, in folders: [PinFolder]) -> Bool {
         guard let parent else { return true }
         if isLive(parent, in: folders) { return false }
-        if parent == id || ancestors(of: parent, in: folders).contains(id) { return false }
-        return depth(of: parent, in: folders) + height(of: id, in: folders) <= maxDepth
+        return parent != id && !ancestors(of: parent, in: folders).contains(id)
     }
 
-    /// Whether a new folder may be made inside `parent`.
+    /// Whether a new folder may be made inside `parent`: any folder there
+    /// is but a live one.
     static func canMake(in parent: UUID?, in folders: [PinFolder]) -> Bool {
         guard let parent else { return true }
         return folders.contains { $0.id == parent } && !isLive(parent, in: folders)
-            && depth(of: parent, in: folders) < maxDepth
     }
 
     /// Whether a folder is a live one: no pin and no folder goes in it.
@@ -285,8 +262,7 @@ enum PinTree {
     /// heading's upper third, into it below (a live folder: before it
     /// only). Over a pin: in that pin's folder, after its folders. Above
     /// every line: first at the top; below them all: last at the top. Over
-    /// itself, anything inside it, between lines, or where it would go too
-    /// deep (canMove): nil, nothing moves. The carried heading's own line
+    /// itself, anything inside it, or between lines: nil, nothing moves. The carried heading's own line
     /// is left out: it goes along under the hand, over the lines it passes.
     static func folderPlace(y: CGFloat, lines: [(line: Line, frame: CGRect)], folders: [PinFolder],
                             pinFolder: [UUID: UUID?], carrying: UUID) -> FolderPlace? {
@@ -354,23 +330,19 @@ enum PinTree {
 
     /// Arc's pinned list as pinned rows in folders: each of its folders a
     /// folder here, made inside `parent` unless one of the same name is
-    /// already there, which is filled instead; deeper than maxDepth, a
-    /// folder's pages go into the deepest one that may hold them. Returns
-    /// the folders as they now are and each page with the folder it goes in.
+    /// already there, which is filled instead, at every depth Arc has.
+    /// Returns the folders as they now are and each page with the folder it
+    /// goes in.
     static func fromArc(_ nodes: [ArcSidebar.Node], into folders: [PinFolder], parent: UUID? = nil)
         -> (folders: [PinFolder], pages: [(item: ArcSidebar.Item, folder: UUID?)]) {
         var folders = folders
         var pages: [(item: ArcSidebar.Item, folder: UUID?)] = []
-        func take(_ nodes: [ArcSidebar.Node], parent: UUID?, depth: Int) {
+        func take(_ nodes: [ArcSidebar.Node], parent: UUID?) {
             for node in nodes {
                 switch node {
                 case .item(let item):
                     pages.append((item, parent))
                 case .folder(let inner):
-                    guard depth < maxDepth else {
-                        take(inner.items, parent: parent, depth: depth)
-                        continue
-                    }
                     let id: UUID
                     if let same = folders.first(where: { $0.parent == parent && !$0.isLive && $0.name.localizedCaseInsensitiveCompare(inner.title) == .orderedSame }) {
                         id = same.id
@@ -378,11 +350,11 @@ enum PinTree {
                         id = UUID()
                         folders.append(PinFolder(id: id, name: inner.title, parent: parent))
                     }
-                    take(inner.items, parent: id, depth: depth + 1)
+                    take(inner.items, parent: id)
                 }
             }
         }
-        take(nodes, parent: parent, depth: parent.map { depth(of: $0, in: folders) } ?? 0)
+        take(nodes, parent: parent)
         return (folders, pages)
     }
 }
