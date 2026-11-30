@@ -2119,7 +2119,10 @@ final class Browser: NSObject, ObservableObject {
     /// `space`: nil for everywhere you have been, as the History menu and
     /// Settings clear it; a space for the history it keeps alone, as Safari
     /// clears one profile's, chosen in History's Clear… (see historyScopes).
-    func clearHistory(in space: UUID? = nil) {
+    /// `range`: how far back (HistoryRange.swift); what keeps no time of its
+    /// own goes only with all of it.
+    func clearHistory(in space: UUID? = nil, range: HistoryRange = .all, now: Date = Date()) {
+        guard range == .all else { return clearHistory(in: space, since: range.since(now: now)) }
         let all = Spaces.read(profile: profileID).map(\.id)
         let forgotten: [UUID]
         if let space {
@@ -2142,6 +2145,20 @@ final class Browser: NSObject, ObservableObject {
         Favicons.shared.forgetAll()
         SiteSearch.forget()
         Shared.forgetDownloadAddresses()
+        announce("History cleared")
+    }
+
+    /// The part of the history from `since` on. Each place's icon goes with
+    /// it (History.forget(since:)); the link choices and learned searches
+    /// say nothing of when, so they stay for the whole clear.
+    private func clearHistory(in space: UUID?, since: Date) {
+        if let space {
+            Spaces.history(for: space).forget(since: since)
+        } else {
+            for history in Spaces.histories(of: profileID) { history.forget(since: since) }
+            archive.clear(since: since)
+        }
+        Shared.forgetDownloadAddresses(since: since)
         announce("History cleared")
     }
 

@@ -529,7 +529,8 @@ struct SearchApp: App {
                 Divider()
                 Button("Clear Browsing Data…") { browser.clearBrowsingData() }
                     .shortcut("history.clearData")
-                Button("Clear History") { browser.clearHistory() }
+                // Asks how far back, as Safari's does (HistoryRange.swift).
+                Button("Clear History…") { HistoryClearing.ask(in: browser) }
                     .shortcut("history.clear")
             }
             // Search › About Search, our own window with a What's New button

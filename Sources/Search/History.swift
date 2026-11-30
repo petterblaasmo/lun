@@ -489,6 +489,24 @@ final class History: ObservableObject {
         save()
     }
 
+    /// The places last visited at `since` or after, as Clear History's
+    /// "the last hour" and "today" take them (HistoryRange). A visit keeps
+    /// only its last time, not each one, so a page visited last week and
+    /// again within the hour goes whole: it was where you have been in that
+    /// time, which is what the clearing is for. Its icon goes with it, as
+    /// forgetting one line takes it.
+    func forget(since: Date) {
+        if loading != nil { duringLoad.append { $0.forget(since: since) } }
+        let going = visits.values.filter { $0.last >= since }
+        guard !going.isEmpty else { return }
+        for visit in going {
+            if let url = URL(string: visit.url) { Favicons.shared.forget(url) }
+            visits[visit.key] = nil
+            forgetText(for: visit.key)
+        }
+        save()
+    }
+
     /// Everywhere you have been, newest first, for the window that shows it.
     struct Trace: Identifiable, Equatable {
         let key: String
