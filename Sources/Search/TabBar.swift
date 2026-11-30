@@ -90,7 +90,11 @@ struct TabBar: View {
                     // after a switch.
                     // The profile, once there is more than one (see Profiles.swift).
                     if browser.prefs.showsProfileDoor { ProfileBadge(browser: browser) }
-                    if browser.prefs.usesSpaces {
+                    if browser.isPrivate {
+                        PrivateMark()
+                            .padding(.trailing, 4)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { spaceWidth = $0 }
+                    } else if browser.prefs.usesSpaces {
                         SpaceName(browser: browser)
                             .padding(.trailing, 4)
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { spaceWidth = $0 }
@@ -348,7 +352,7 @@ struct TabBar: View {
 
     // MARK: - the spaces, one above the other
 
-    private var making: Bool { browser.prefs.usesSpaces && browser.makingSpace }
+    private var making: Bool { browser.showsSpaces && browser.makingSpace }
 
     /// The space drawn beside this one while it moves: the one lying
     /// there, or while one slides in from further along, that one
@@ -681,7 +685,7 @@ struct TabBar: View {
 
     /// What the space's dot takes before the tabs, when there are spaces.
     private var dot: CGFloat {
-        browser.prefs.usesSpaces ? spaceWidth + Metrics.tabGap : 0
+        browser.showsSpaces || browser.isPrivate ? spaceWidth + Metrics.tabGap : 0
     }
 
     /// Every loose tab is the same width, so the cross is always in the same
@@ -2000,7 +2004,7 @@ struct TabMenu: View {
             Button("Unpin \(count) Tabs") { for each in picked { browser.unpin(each) } }
             pickedFolderMenu(picked)
         }
-        if browser.prefs.usesSpaces, picked.allSatisfy({ !$0.bench && !$0.everywhere
+        if browser.showsSpaces, picked.allSatisfy({ !$0.bench && !$0.everywhere
                && $0.address.flatMap({ Browser.extensionHost(of: $0) }) == nil }) {
             Menu("Move to Space") {
                 ForEach(browser.spaces.filter { $0.id != browser.spaceID }) { space in
@@ -2026,7 +2030,7 @@ struct TabMenu: View {
                 .disabled(browser.pickedSplit == nil)
         }
         // Into a window already open, as Move to Window lists them.
-        let others = Browsers.all.filter { $0 !== browser && $0.isOpen && !$0.isPopup && $0.profileID == browser.profileID }
+        let others = browser.movesTo
         if !others.isEmpty, picked.allSatisfy({ $0.pin == nil && !$0.bench }) {
             Menu("Move to Window") {
                 ForEach(Array(others.enumerated()), id: \.offset) { _, other in
@@ -2160,7 +2164,7 @@ struct TabMenu: View {
             }
         }
         // A shared pin is in every space already: nowhere to move it.
-        if browser.prefs.usesSpaces, !tab.bench, !tab.everywhere,
+        if browser.showsSpaces, !tab.bench, !tab.everywhere,
            tab.address.flatMap({ Browser.extensionHost(of: $0) }) == nil {
             Menu("Move to Space") {
                 ForEach(browser.spaces.filter { $0.id != browser.spaceID }) { space in
@@ -2226,7 +2230,7 @@ struct TabMenu: View {
         }
         if tab.pin == nil, !tab.bench {
             // Another window, or a new one (see Browser.moveToWindow).
-            let others = Browsers.all.filter { $0 !== browser && $0.isOpen && !$0.isPopup && $0.profileID == browser.profileID }
+            let others = browser.movesTo
             if others.isEmpty {
                 Button("Move to New Window") { browser.moveToWindow(tab, nil) }
                     .disabled(browser.tabs.count < 2)

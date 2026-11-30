@@ -86,6 +86,19 @@ enum Palette {
     /// Something is recording: the Mac's own red, as its menu bar's dot.
     static let recording = Color(nsColor: .systemRed)
 
+    // MARK: a private window (#352)
+
+    /// What a private window's chrome is washed with where a space's colour
+    /// would be — the column or the strip, the bookmarks bar, the ground
+    /// round the page's card — so it can't be taken for a window that keeps
+    /// things: indigo into violet, a gradient no space starts with, drawn
+    /// as a space's is (SpaceGradient), held to the wash's band.
+    static let privateWash = SpaceGradient(colours: [OKLab(lightness: 0.70, chroma: 0.14, hue: 275).hex,
+                                                     OKLab(lightness: 0.70, chroma: 0.14, hue: 305).hex],
+                                           angle: 160)
+    /// At the strongest a space can have, so it reads at a glance.
+    static let privateStrength = SpaceStrength.vivid
+
     /// The same colours for the AppKit corners of the app — a text field's
     /// ink, a window's background — which want an NSColor and keep it.
     enum NS {

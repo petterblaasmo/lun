@@ -2939,11 +2939,11 @@ final class PageView: WKWebView {
                 while at < menu.items.count, menu.items[at].isAlternate { at += 1 }
                 menu.insertItem(beside, at: at)
             }
-            // Open Link in Private Tab (#902), as the bookmarks bar has it:
-            // after the items above, in a tab that keeps nothing. Not on a
+            // Open Link in Private Window (#902, #352), as the bookmarks bar
+            // has it: after the items above, in a private window. Not on a
             // private page, where Open Link in New Tab is private already.
             if configuration.websiteDataStore.isPersistent, let shy = item.copy() as? NSMenuItem {
-                shy.title = "Open Link in Private Tab"
+                shy.title = "Open Link in Private Window"
                 shy.identifier = NSUserInterfaceItemIdentifier("SearchOpenLinkInPrivateTab")
                 shy.keyEquivalentModifierMask = []
                 shy.isAlternate = false
@@ -3178,7 +3178,7 @@ final class PageView: WKWebView {
         return besideSince.map { Date().timeIntervalSince($0) < 1 } ?? false
     }
 
-    /// Open Link in Private Tab: the same action, the tab it would make
+    /// Open Link in Private Window: the same action, the tab it would make
     /// marked, for a second, to be a private one instead (Browser's
     /// createWebViewWith opens it with nothing of this page's).
     private var privateSince: Date?

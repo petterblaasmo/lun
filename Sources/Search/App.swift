@@ -99,7 +99,7 @@ struct SearchApp: App {
                 }
                 Button("New Tab") { browser.launch() }
                     .shortcut("file.newTab")
-                Button("New Private Tab") { browser.newShyTab() }
+                Button("New Private Window") { Browsers.newPrivateWindow() }
                     .shortcut("file.newPrivateTab")
                 Button(browser.reopenTitle) { browser.reopen() }
                     .shortcut("file.reopen")
@@ -2290,7 +2290,7 @@ struct ContentView: View {
         // A key taken off a command goes back to the page.
         if ShortcutStore.shared.anyChanged || browser.prefs.usesSpaces, let combo = KeyCombo(event: event) {
             if let command = ShortcutStore.shared.customCommand(on: combo) {
-                if command.section == .spaces, !browser.prefs.usesSpaces { return false }
+                if command.section == .spaces, !browser.showsSpaces { return false }
                 if command.section == .profiles, !Profiles.shared.several { return false }
                 if Command.split.contains(command.id), !browser.prefs.splitView { return false }
                 if Command.ai.contains(command.id), !browser.prefs.ai { return false }
@@ -2410,7 +2410,7 @@ struct ContentView: View {
             guard browser.prefs.darkensPages else { return false }
             browser.toggleDusk()
         case "n" where shifted:
-            browser.newShyTab()
+            Browsers.newPrivateWindow()
         // Shown, or brought forward if open: never a second one, and never
         // closed by the key that opened it — ⌘W does that, as for any tab.
         case "y" where !shifted:

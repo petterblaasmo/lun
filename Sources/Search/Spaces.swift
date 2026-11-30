@@ -460,12 +460,22 @@ extension Browser {
     /// screen's colour or gradient, so it follows a swipe, ⌃1–⌃9 and the
     /// profile shown. None with spaces off, and while a new one is being
     /// made, as the dot has.
+    /// A private window's is its own, spaces or none (Palette.privateWash).
     var wash: SpaceLook? {
-        prefs.usesSpaces && !makingSpace ? washSpace.look : nil
+        if isPrivate { return .gradient(Palette.privateWash) }
+        return prefs.usesSpaces && !makingSpace ? washSpace.look : nil
     }
 
     /// How strongly the wash is drawn: the space on screen's strength.
-    var washStrength: SpaceStrength { wash == nil ? .subtle : washSpace.washStrength }
+    var washStrength: SpaceStrength {
+        if isPrivate { return Palette.privateStrength }
+        return wash == nil ? .subtle : washSpace.washStrength
+    }
+
+    /// Whether this window shows the spaces — their dot, their buttons, a
+    /// swipe or ⌃1–⌃9 to another: with spaces on, and never in a private
+    /// window, which has none of them (#352).
+    var showsSpaces: Bool { prefs.usesSpaces && !isPrivate }
 
     /// The space the wash is of: the one a click is taking you to, already,
     /// or the one on screen. Waiting for the switch itself, the old colour
@@ -493,7 +503,7 @@ extension Browser {
     func switchSpace(to id: UUID) {
         // Here now, or somewhere else after all: the wash goes by spaceID again.
         if spaceHeading != nil { spaceHeading = nil }
-        guard prefs.usesSpaces else { return }
+        guard showsSpaces else { return }
         if merges, !spaces.contains(where: { $0.id == id }), Spaces.known[id] != nil {
             Browsers.join(space: id, from: self)
             return
@@ -1223,6 +1233,23 @@ struct SpaceDot: View {
             guard turn == naming else { return }
             named = nil
         }
+    }
+}
+
+/// Where a window's space would show, a private window's mark instead
+/// (#352): the eye shut, as its tabs wear it, on the private wash.
+struct PrivateMark: View {
+    @Environment(\.greys) private var greys
+
+    var body: some View {
+        Image(systemName: "eye.slash")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(Palette.ink)
+            .frame(width: SpaceDot.width, height: 26)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(greys.wash))
+            .help("A private window: no history, no session, nothing kept once it closes")
+            .accessibilityElement()
+            .accessibilityLabel("Private window")
     }
 }
 

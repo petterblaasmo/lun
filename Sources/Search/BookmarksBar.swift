@@ -248,7 +248,7 @@ struct BookmarkActions: View {
         if browser.prefs.splitView {
             Button("Open in Split View") { browser.openInSplit(url) }
         }
-        Button("Open in Private Tab") { browser.openShy(url) }
+        Button("Open in Private Window") { Browsers.newPrivateWindow(opening: url) }
         Divider()
         Button("Rename…") { bookmarks.askRename(node) }
         Button("Edit Address…") { bookmarks.askAddress(node) }
