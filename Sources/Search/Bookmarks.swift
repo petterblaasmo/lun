@@ -759,6 +759,10 @@ struct BookmarkOutline: View {
     @Binding var expanded: Set<Bookmark.ID>
     /// A row to wash for a moment, after a search showed where it is.
     var shown: Bookmark.ID? = nil
+    /// The window it opens bookmarks in: with one, a right-click offers what
+    /// it offers on the bookmarks bar (BookmarkActions), in the list under
+    /// the bookmark button and on the Bookmarks page alike (#1802).
+    var browser: Browser? = nil
     let open: (URL) -> Void
     let openInNewTab: (URL) -> Void
 
@@ -851,7 +855,8 @@ struct BookmarkOutline: View {
             newFolder: node.isFolder ? {
                 bookmarks.askNewFolder(in: node.id) { _ in expanded.insert(node.id) }
             } : nil,
-            remove: { bookmarks.askRemove(node) }
+            remove: { bookmarks.askRemove(node) },
+            actions: browser.map { BookmarkActions(browser: $0, bookmarks: bookmarks, node: node) { _ in expanded.insert(node.id) } }
         )
         .id(node.id)
         .overlay {
@@ -1041,6 +1046,9 @@ struct BookmarkOutline: View {
         /// A folder in this one: only on a folder.
         let newFolder: (() -> Void)?
         let remove: () -> Void
+        /// The bookmarks bar's right-click menu, when the outline has a
+        /// window to open in (#1802); the short one below otherwise.
+        let actions: BookmarkActions?
 
         @State private var hovering = false
 
@@ -1097,33 +1105,43 @@ struct BookmarkOutline: View {
             .hovers($hovering)
             .accessibilityValue(node.isFolder ? (isOpen ? "Expanded" : "Collapsed") : "")
             .contextMenu {
-                if let open {
-                    Button("Open", action: open)
-                    Divider()
+                if let actions {
+                    actions
+                } else {
+                    shortMenu
                 }
-                Button("Rename…", action: rename)
-                if let newFolder {
-                    Button("New Folder Inside…", action: newFolder)
-                }
-                Menu("Move to") {
-                    Button("Top Level", action: { moveTo(nil) })
-                    let targets = moveTargets()
-                    if !targets.isEmpty {
-                        Divider()
-                        ForEach(targets, id: \.node.id) { target in
-                            Button(String(repeating: "   ", count: target.depth) + target.node.title) {
-                                moveTo(target.node.id)
-                            }
-                        }
-                    }
-                }
-                Divider()
-                Button("Remove", role: .destructive, action: remove)
             }
             .animation(Motion.quick, value: hovering)
             .animation(Motion.quick, value: dragging)
             .animation(Motion.quick, value: aim)
             .animation(Motion.settle, value: shown)
+        }
+
+        /// Without a window to open in (the bench's outlines).
+        @ViewBuilder
+        private var shortMenu: some View {
+            if let open {
+                Button("Open", action: open)
+                Divider()
+            }
+            Button("Rename…", action: rename)
+            if let newFolder {
+                Button("New Folder Inside…", action: newFolder)
+            }
+            Menu("Move to") {
+                Button("Top Level", action: { moveTo(nil) })
+                let targets = moveTargets()
+                if !targets.isEmpty {
+                    Divider()
+                    ForEach(targets, id: \.node.id) { target in
+                        Button(String(repeating: "   ", count: target.depth) + target.node.title) {
+                            moveTo(target.node.id)
+                        }
+                    }
+                }
+            }
+            Divider()
+            Button("Remove", role: .destructive, action: remove)
         }
 
         private var wash: Color {
@@ -1336,7 +1354,7 @@ struct BookmarksDropdown: View {
                     .padding(14)
             } else {
                 ScrollView {
-                    BookmarkOutline(bookmarks: bookmarks, expanded: $expanded) { url in
+                    BookmarkOutline(bookmarks: bookmarks, expanded: $expanded, browser: browser) { url in
                         browser.pickBookmark(url)
                     } openInNewTab: { url in
                         browser.pickBookmark(url, inNewTab: true)
@@ -1600,7 +1618,8 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
                 // One without a name reads as its address here.
                 item = NSMenuItem(title: node.label, action: #selector(open(_:)), keyEquivalent: "")
                 item.target = self
-                item.representedObject = url
+                // The bookmark, for its own menu on a right-click (see open).
+                item.representedObject = node
                 // The site's icon, as the bar wears it: a folder opened from
                 // the bar, or the Bookmarks menu, had none (idea 183). A site
                 // whose icon isn't kept yet (brought in, never visited) wears
@@ -1681,8 +1700,31 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func open(_ item: NSMenuItem) {
-        guard let url = item.representedObject as? URL else { return }
-        shown?.openBookmark(url)
+        guard let node = item.representedObject as? Bookmark, let browser = shown else { return }
+        if BookmarkMenu.asksForMenu(NSApp.currentEvent) {
+            // Picked by a right-click: the menu it was in has closed, and
+            // the bookmark's own opens where it was, as on the bar (#339).
+            let actions = BookmarkActions(browser: browser, bookmarks: browser.bookmarks, node: node)
+            DispatchQueue.main.async {
+                actions.menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+            }
+            return
+        }
+        guard let url = node.url.flatMap(URL.init(string:)) else { return }
+        browser.openBookmark(url)
+    }
+
+    /// Whether the event that picked an item was a right-click, or a
+    /// Control-click. AppKit gives an item in an open menu no right-click
+    /// of its own: it is picked as by a click, and only the event it came
+    /// with tells them apart.
+    static func asksForMenu(_ event: NSEvent?) -> Bool {
+        guard let event else { return false }
+        switch event.type {
+        case .rightMouseDown, .rightMouseUp: return true
+        case .leftMouseDown, .leftMouseUp: return event.modifierFlags.contains(.control)
+        default: return false
+        }
     }
 
     @objc private func openAll(_ item: NSMenuItem) {

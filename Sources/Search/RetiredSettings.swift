@@ -24,7 +24,7 @@ enum RetiredSettings {
         "sidebar.foldIcons", "layout.cardsFullScreen", "toolbar.left", "tabs.compact",
         "window.glass.style", "tabs.liquid", "sidebar.doorsUp", "helm.shown", "foot.shown", "sidebar.foldButton",
         "tabs.reading", "bookmarks.newTabOnly", "tabs.newAfterLast", "tabs.keepWindow",
-        "tabs.closeGoesBack", "tabs.switcherBehindFirst", "tabs.switcherLeavesOutPins", "tabs.lazy",
+        "tabs.closeGoesBack", "tabs.switcherBehindFirst", "tabs.lazy",
         "tabs.sleep.dim", "tabs.shortcuts", "tabs.address", "tabs.clickAddressOnly", "tabs.clickKeepsName",
         "search.shift", "reader.twins", "float.style", "float.minimize",
         "fullscreen.escapeTwice", "fullscreen.keepsWindow", "pages.120", "spaces.buttons", "pins.keep",
@@ -85,7 +85,7 @@ enum RetiredSettings {
         "foot.extensions.hidden", "foot.bookmarks.hidden", "foot.profile.hidden",
         "sidebar.foldButton", "tabs.reading", "bookmarks.newTabOnly",
         "tabs.newAfterLast", "tabs.keepWindow", "tabs.closeGoesBack", "tabs.switcherBehindFirst",
-        "tabs.switcherLeavesOutPins", "tabs.lazy", "tabs.sleep.dim", "tabs.shortcuts", "tabs.address",
+        "tabs.lazy", "tabs.sleep.dim", "tabs.shortcuts", "tabs.address",
         "tabs.clickAddressOnly", "tabs.clickKeepsName", "search.shift", "search.shiftCustom",
         "reader.twins", "float.style", "float.minimize", "fullscreen.escapeTwice", "fullscreen.keepsWindow",
         "pages.120", "pages.120.mode", "spaces.buttons", "pins.home", "pins.peek", "pins.commandNewTab",
@@ -146,6 +146,9 @@ enum RetiredSettings {
         // The loading line: off unless turned on, as upstream has it again
         // (221e0ba7): fixed on, it showed by itself and couldn't be turned off.
         ("fold.loadingLine", true),
+        // The ⌃Tab switcher leaves out pinned tabs: Next and Previous Tab
+        // and ⌘1–8 follow it too now (#348).
+        ("tabs.switcherLeavesOutPins", false),
     ]
 
     /// Noted once a returned switch's choice is back, so it is done once.

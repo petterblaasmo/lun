@@ -355,6 +355,21 @@ enum Metrics {
     /// stands as far from the column as from the window (cardGap).
     static let sideInset: CGFloat = 8
     static let sideMin: CGFloat = 176
+    /// How far a line inside folders is set in, `depth` levels down: a
+    /// whole step for each of the first few, as a group's tabs are under
+    /// its name, then a small one, and no further past nestDeepest. Folders
+    /// nest as deep as anyone likes (PinTree); set in a whole step each, a
+    /// row eight down in the narrowest column had no room left for its
+    /// title, so the levels past the first few read by their order and
+    /// their fold marks more than by their distance from the edge.
+    static let nestStep: CGFloat = 14
+    static let nestStepDeep: CGFloat = 4
+    static let nestWhole = 3
+    static let nestDeepest = 6
+    static func nestInset(_ depth: Int) -> CGFloat {
+        let depth = max(0, min(depth, nestDeepest))
+        return CGFloat(min(depth, nestWhole)) * nestStep + CGFloat(max(0, depth - nestWhole)) * nestStepDeep
+    }
     /// How far past its edge the pointer may go and still be on a column
     /// out over the page (Fold.onColumn): a hand aiming at a row's close
     /// button, at the column's very edge, overshoots it by a few points.
@@ -661,9 +676,9 @@ enum Motion {
         reduced ? nil : .easeInOut(duration: 0.9)
     }
 
-    /// What a swipe between spaces lets go of, carried the rest of the way:
-    /// the rows, and the space's sign with them. A length of its own, and
-    /// no spring, since something is waiting for it to finish.
+    /// The space's sign at the column's foot, turning over as a space comes.
+    /// Not the rows: those go a frame at a time (SwipeGlide), since an
+    /// animation took a page of the map from where it was parked (#340).
     static var carry: Animation? {
         reduced ? nil : .easeOut(duration: 0.22)
     }

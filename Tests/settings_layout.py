@@ -51,6 +51,7 @@ BEFORE = {
     "swipe.history": "swipe", "auto.install": "updates", "bench": "script",
     "autocorrect": "spelling",
     "fold.loadingLine": "loading line",
+    "tabs.switcherLeavesOutPins": "pinned tabs",
     # Always on now: the find field says so.
     "splitView": "split", "tabs.groups": "groups", "panel.sites": "side panel",
     "translate.pages": "translate", "tabs.keepAwake": "awake", "search.sites": "site from the address",

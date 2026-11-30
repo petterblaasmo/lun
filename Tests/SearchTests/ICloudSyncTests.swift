@@ -316,6 +316,10 @@ final class ICloudSyncTests: XCTestCase {
         var space = Space(id: UUID(), name: "n", colour: 1, icon: "i", sharesSignIns: true, downloads: "/d", profile: UUID())
         space.gradient = SpaceGradient(colours: ["#000000", "#FFFFFF"])
         space.strength = .vivid
+        space.dial = SpaceStrength(0.9)
+        space.ownColour = "#336699"
+        space.grain = SpaceGrain(0.6)
+        space.appearance = .dark
         XCTAssertEqual(try keys(space), ICloudMerge.known[.spaces])
         XCTAssertEqual(try keys(SharedSettings(engine: "e", custom: "c", suggest: "s", look: "l")),
                        ICloudMerge.known[.settings])

@@ -213,7 +213,8 @@ final class RetiredSettingsTests: XCTestCase {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             let first = rows.filter { essential.contains($0.id) }
             XCTAssertTrue((3...7).contains(first.count), "\(page.rawValue): \(first.count)")
-            XCTAssertLessThanOrEqual(rows.count - first.count, 14, page.rawValue)
+            // Appearance has one more: the New Tab row's switch (#359).
+            XCTAssertLessThanOrEqual(rows.count - first.count, page == .appearance ? 15 : 14, page.rawValue)
         }
     }
 
@@ -263,7 +264,11 @@ final class RetiredSettingsTests: XCTestCase {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")
         }
-        // 91: Pinned squares in colour (issue 380), as people coming from Arc find pins by their colours.
-        XCTAssertLessThanOrEqual(drawn.count, 91)
+        // 91: Close the window with its last page (#354).
+        // 92: ⌘W closes the tab under the address field (#355).
+        // 93: switching tabs by key leaves out pinned tabs, back (#348).
+        // 94: the New Tab row's switch (#359).
+        // 95: Pinned squares in colour (issue 380), as people coming from Arc find pins by their colours.
+        XCTAssertLessThanOrEqual(drawn.count, 95)
     }
 }
