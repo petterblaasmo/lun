@@ -101,6 +101,13 @@ enum RetiredSettings {
         "field.top", "fullscreen.inPlace", "hiding.shapes", "split.controls",
         // Drawn inside Search with now: suggestions come from the engine.
         "search.suggest",
+        // Privacy & Passwords, cut to its four choices and its actions (1
+        // Dec 2026). At their default: cross-site tracking prevented, sites
+        // asking before notifications.
+        "sites.keep", "notifications.ask",
+        // Drawn inside Save and fill passwords now, Touch ID always asked
+        // (see `fixed`).
+        "passwords.fill", "passwords.fill.prove",
     ]
 
     /// The switches fixed at something other than their default, with what
@@ -135,6 +142,9 @@ enum RetiredSettings {
         // moves and resizes, and Split View has its controls.
         ("field.top", true), ("fullscreen.inPlace", true), ("fullscreen.escapeTwice", true), ("float.minimize", true),
         ("reader.twins", true), ("hiding.shapes", true), ("split.controls", true),
+        // Privacy (1 Dec 2026): Touch ID, or the Mac's password, before a
+        // saved password goes into a page.
+        ("passwords.fill.prove", true),
     ]
 
     /// The defaults keys those switches wrote. Put aside at launch, so each
@@ -179,6 +189,8 @@ enum RetiredSettings {
         // Browsing (see `rows`).
         "links.peek", "links.peekClick", "float.leave", "float.away", "meet.pip", "translate.target", "pageZoom",
         "pages.capture", "pages.capture.copyOnly", "autoscroll",
+        // Privacy (see `rows`).
+        "sites.keep", "notifications.ask",
     ]
 
     /// What's New's switches for the same things, by the title its card

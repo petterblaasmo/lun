@@ -129,7 +129,7 @@ enum SettingsIndex {
         "tabs.close.after",
         "search.engine",
         "spaces", "newtab.floating",
-        "passwords.open", "passwords.save", "passwords.fill",
+        "passwords.open", "passwords.save",
         "shield", "privacy.forget", "clear.history", "clear.cookies",
         "updates.version", "about.notes", "about.feedback", "about.licences",
     ]
@@ -703,8 +703,10 @@ enum SettingsIndex {
         .init(id: "passwords.open", group: "passwords", icon: "key.viewfinder",
               title: "Your passwords", detail: "In the macOS keychain, shown with Touch ID", words: ["keychain"]),
         .init(id: "passwords.save", group: "passwords", icon: "square.and.arrow.down",
-              title: "Offer to save passwords", detail: "Asked once per site, never again for a site you refuse",
-              keys: ["passwords.save"], words: ["save password"]),
+              title: "Save and fill passwords", detail: "Offered once per site, filled from the box you click, after Touch ID",
+              more: "Click a sign-in box and your accounts for the site hang from it. Before a saved password goes into a page, Touch ID or your Mac's password, then not again for a minute, until your Mac sleeps or locks. Passkeys too, on sites that offer one. A site you refuse is never asked again.",
+              keys: ["passwords.save", "passwords.fill"],
+              words: ["save password", "offer to save", "autofill", "login", "fill in sign-ins", "touch id", "passkeys"]),
         .init(id: "passwords.fill", group: "passwords", icon: "rectangle.and.pencil.and.ellipsis",
               title: "Fill in sign-ins", detail: "Click a sign-in box and your accounts for the site hang from it",
               keys: ["passwords.fill"], words: ["autofill", "login"]),
@@ -760,7 +762,7 @@ enum SettingsIndex {
               title: "History", detail: "Every address you have been to", words: ["clear history"]),
         .init(id: "clear.cookies", group: "clear", icon: "person.crop.circle.badge.xmark",
               title: "Cookies and sign-ins", detail: "Signs you out of every site", words: ["cookies", "sign out"]),
-        .init(id: "clear.cache", group: "developer", icon: "internaldrive",
+        .init(id: "clear.cache", group: "clear", icon: "internaldrive",
               title: "Cache", detail: "Only what was fetched to draw pages", words: ["clear cache", "empty caches", "cache storage"]),
 
         // Keyboard & Mouse
@@ -1245,6 +1247,14 @@ extension Preferences {
             floatsOnLeave = newValue != .never
             floatsAway = newValue == .tabsOrApps
         }
+    }
+
+    /// Save and fill passwords: one switch over Offer to save and Fill in
+    /// sign-ins. On while either is, so what each held stays as it was
+    /// until the switch is moved; moved, it sets both.
+    var savesAndFillsPasswords: Bool {
+        get { savesPasswords || fillsPasswords }
+        set { savesPasswords = newValue; fillsPasswords = newValue }
     }
 
     var pinsKeepSite: Bool {

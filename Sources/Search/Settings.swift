@@ -685,7 +685,7 @@ struct SettingsPanel: View {
         case "search.shift": return shiftDetail
         case "search.suggest": return suggestDetail
         case "search.keywords": return keywordDetail
-        case "passwords.save": return savingDetail
+        case "passwords.save": return savingDetail ?? item.detail
         case "passkeys":
             return !prefs.passkeysPossible
                 ? "Needs an Apple entitlement this build doesn't have"
@@ -1101,7 +1101,7 @@ struct SettingsPanel: View {
     private func keptControl(_ id: String) -> some View {
         switch id {
         case "passwords.open": Pill("Open…") { browser.lead(to: InternalPage(.passwords)) }
-        case "passwords.save": Switch(on: $prefs.savesPasswords)
+        case "passwords.save": Switch(on: $prefs.savesAndFillsPasswords)
         case "passwords.fill": Switch(on: $prefs.fillsPasswords)
         case "passwords.fill.prove": Switch(on: $prefs.asksBeforeFilling)
         case "passkeys": Switch(on: $prefs.passkeys)
@@ -1484,11 +1484,11 @@ struct SettingsPanel: View {
     }
 
     /// Says so when a password manager extension has taken the saving over.
-    private var savingDetail: String {
+    private var savingDetail: String? {
         if #available(macOS 15.4, *), let name = Extensions.shared.passwordSavingTakenBy {
             return "\(name) does the saving; it asked Lun not to offer"
         }
-        return "Asked once per site, never again for a site you refuse"
+        return nil
     }
 
     private func setUpLikeArc() {

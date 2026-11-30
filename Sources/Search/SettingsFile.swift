@@ -98,12 +98,9 @@ enum SettingsFile {
         // Privacy and passwords.
         bool("shield", \.shielded),
         bool("privacy.cookieBanners", \.refusesCookieBanners),
-        bool("sites.keep", \.keepsSignIns),
         sites("privacy.popupSites", \.popupSites),
-        bool("notifications.ask", \.siteNotifications),
         bool("passwords.save", \.savesPasswords),
         bool("passwords.fill", \.fillsPasswords),
-        bool("passwords.fill.prove", \.asksBeforeFilling),
         bool("passwords.apple", \.applePasswords),
         bool("contacts.fill", \.fillsContacts),
         // For developers.

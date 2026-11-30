@@ -55,7 +55,7 @@ final class RetiredSettingsTests: XCTestCase {
         store.set(false, forKey: "tabs.give")
 
         RetiredSettings.settle(store)
-        XCTAssertEqual(RetiredSettings.fixed.count, 42)
+        XCTAssertEqual(RetiredSettings.fixed.count, 43)
         // Not HTTPS first: sites without HTTPS stayed blank while it was on.
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "privacy.httpsFirst" })
         XCTAssertTrue(RetiredSettings.keys.contains("privacy.httpsFirst"))
@@ -207,7 +207,7 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testEachPageOpensOnAFewRows() {
         let essential = SettingsIndex.essential
-        XCTAssertEqual(essential.count, 22)
+        XCTAssertEqual(essential.count, 21)
         for id in essential { XCTAssertNotNil(SettingsIndex.item(id), id) }
         for page in [SettingsPanel.Page.general, .appearance, .tabs, .browsing, .privacy, .about] {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
@@ -225,7 +225,7 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testDeveloperRowsAreBehindTheirOwnLine() {
         let developer = Set(SettingsIndex.items(in: SettingsIndex.developer).map(\.id))
-        XCTAssertEqual(developer, ["inspector.chrome", "inspector.dark", "sites.styles", "clear.cache", "devtools", "bench", "agents", "developer.local"])
+        XCTAssertEqual(developer, ["inspector.chrome", "inspector.dark", "sites.styles", "devtools", "bench", "agents", "developer.local"])
         XCTAssertTrue(developer.isDisjoint(with: SettingsIndex.essential))
         XCTAssertEqual(SettingsIndex.group(SettingsIndex.developer)?.page, .about)
     }
@@ -257,6 +257,28 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(TabLife.offered(keeping: .never), [.never, .halfDay, .day, .week])
         XCTAssertEqual(TabLife.offered(keeping: .week), [.never, .halfDay, .day, .week])
         XCTAssertEqual(TabLife.offered(keeping: .month), [.never, .halfDay, .day, .week, .month])
+    }
+
+    /// Save and fill passwords: one switch over the two keys, on while
+    /// either is, so nobody's saving or filling changes until it is moved.
+    /// Touch ID is always asked first.
+    func testSaveAndFillIsOneSwitchOverTwoKeys() {
+        XCTAssertEqual(SettingsIndex.item("passwords.save")?.keys, ["passwords.save", "passwords.fill"])
+        XCTAssertNil(SettingsIndex.item("passwords.fill"))
+        XCTAssertNil(SettingsIndex.item("passwords.fill.prove"))
+        XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "passwords.fill.prove" && $0.value as? Bool == true })
+        let prefs = Preferences()
+        let was = (prefs.savesPasswords, prefs.fillsPasswords)
+        defer { (prefs.savesPasswords, prefs.fillsPasswords) = was }
+        for (save, fill) in [(true, true), (true, false), (false, true), (false, false)] {
+            (prefs.savesPasswords, prefs.fillsPasswords) = (save, fill)
+            XCTAssertEqual(prefs.savesAndFillsPasswords, save || fill, "\(save) \(fill)")
+            XCTAssertEqual(prefs.savesPasswords, save, "reading writes nothing")
+        }
+        prefs.savesAndFillsPasswords = true
+        XCTAssertTrue(prefs.savesPasswords && prefs.fillsPasswords)
+        prefs.savesAndFillsPasswords = false
+        XCTAssertFalse(prefs.savesPasswords || prefs.fillsPasswords)
     }
 
     func testWhatsNewOffersNoRetiredSwitch() {
