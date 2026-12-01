@@ -20,12 +20,21 @@ struct PasswordsPanel: View {
     /// Which accounts the list is asked to show. A warning's only while
     /// there is something found to show by: see `filter`.
     @State private var asked: PasswordFilter = .all
+    /// A picture's: the account on show already asking whether to remove it.
+    private let asksToRemove: Bool
 
-    init(browser: Browser, check: PasswordCheck? = nil, made: [Kept]? = nil, showing: PasswordFilter = .all) {
+    init(browser: Browser, check: PasswordCheck? = nil, made: [Kept]? = nil, showing: PasswordFilter = .all, asksToRemove: Bool = false) {
         self.browser = browser
         self.made = made
+        self.asksToRemove = asksToRemove
         _check = StateObject(wrappedValue: check ?? PasswordCheck())
         _asked = State(initialValue: showing)
+    }
+
+    /// What Remove… asks: whose password, and for which site.
+    static func removing(_ login: Kept) -> String {
+        login.user.isEmpty ? "Remove the password for \(login.host)?"
+            : "Remove \(login.user)'s password for \(login.host)?"
     }
 
     /// The narrower choices have a column of their own from this width.
@@ -77,7 +86,7 @@ struct PasswordsPanel: View {
                     .frame(width: min(280, max(180, (wide ? width - Self.sidesWidth - Self.gap : width) * 0.36)))
                     if let shown {
                         Account(login: shown, reused: found?.others(of: shown) ?? [], guessable: found?.whyGuessable(shown) ?? [],
-                                copy: { browser.copy(shown) }, forget: { browser.forget(shown) })
+                                copy: { browser.copy(shown) }, forget: { browser.forget(shown) }, asking: asksToRemove)
                             .id(shown.id)
                             .frame(maxWidth: .infinity, alignment: .topLeading)
                     } else {
@@ -132,8 +141,9 @@ struct PasswordsPanel: View {
         VStack(alignment: .leading, spacing: 2) {
             SideChoice(title: PasswordFilter.all.title, count: searched.count, on: filter == .all) { asked = .all }
             Text("Worth a look")
-                .font(.system(size: 12))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Palette.muted)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.leading, 10)
                 .padding(.top, 16)
                 .padding(.bottom, 4)
@@ -251,6 +261,18 @@ struct PasswordsPanel: View {
         /// again. Read on that click rather than with the list: see `Kept`.
         @State private var secret: String?
         @State private var hide: DispatchWorkItem?
+        /// Remove… was pressed, and the page is asking whether to.
+        @State private var asking: Bool
+
+        init(login: Kept, reused: [String], guessable: [Guessable], copy: @escaping () -> Void, forget: @escaping () -> Void,
+             asking: Bool = false) {
+            self.login = login
+            self.reused = reused
+            self.guessable = guessable
+            self.copy = copy
+            self.forget = forget
+            _asking = State(initialValue: asking)
+        }
 
         var body: some View {
             VStack(alignment: .leading, spacing: 16) {
@@ -300,13 +322,52 @@ struct PasswordsPanel: View {
                         Pill("Copy", action: copy)
                     }
                 }
-                HStack {
-                    Spacer()
-                    Pill("Remove…", tint: Palette.danger, action: forget)
+                if asking {
+                    sure
+                        .transition(.opacity)
+                } else {
+                    HStack {
+                        Spacer()
+                        Pill("Remove…", tint: Palette.danger) { asking = true }
+                    }
+                    .transition(.opacity)
                 }
             }
+            .animation(Motion.quick, value: asking)
             .onDisappear { conceal() }
         }
+
+        /// Remove… asks first, here on the page under the account it is
+        /// about: it took the password out of the keychain at the first
+        /// click, with nothing to bring it back.
+        private var sure: some View {
+            Card {
+                HStack(alignment: .center, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(PasswordsPanel.removing(login))
+                            .font(.system(size: 13))
+                            .foregroundStyle(Palette.ink)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Text("It's taken out of your keychain. This can't be undone.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Pill("Cancel") { asking = false }
+                        .keyboardShortcut(.cancelAction)
+                    Pill("Remove", tint: Palette.danger) {
+                        asking = false
+                        forget()
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .accessibilityElement(children: .contain)
+        }
+
+
 
         /// What a look found, over the account it found it about: said, and
         /// left to you. Changing a password is the site's to do.

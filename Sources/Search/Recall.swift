@@ -7,37 +7,44 @@ import UniformTypeIdentifiers
 /// as much being able to remove a line as to read one.
 
 enum When {
-    private static let ago: RelativeDateTimeFormatter = {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter
-    }()
+    /// In English, as the words around it are, with the Mac's region for
+    /// how a time and a date are written. The Mac's own language put "-1 t"
+    /// beside a download on a Mac in Norwegian: the abbreviated relative
+    /// formatter's words for an hour ago, in a list whose every other word
+    /// is English.
+    static var locale: Locale { Locale(languageCode: .english, languageRegion: Locale.current.region) }
 
-    static func said(_ date: Date) -> String {
-        ago.localizedString(for: date, relativeTo: Date())
+    /// How long ago, in a few words: "Just now", "5 min ago", "3 hr ago",
+    /// "Yesterday", "4 days ago", then the date. A date a moment ahead of
+    /// the clock (a file's, written by another Mac) is now, never a count
+    /// below none.
+    static func said(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let seconds = max(0, now.timeIntervalSince(date))
+        if seconds < 60 { return "Just now" }
+        if seconds < 3_600 { return "\(Int(seconds / 60)) min ago" }
+        if calendar.isDate(date, inSameDayAs: now) || seconds < 6 * 3_600 { return "\(Int(seconds / 3_600)) hr ago" }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: min(date, now)), to: calendar.startOfDay(for: now)).day ?? 0
+        if days <= 1 { return "Yesterday" }
+        if days < 7 { return "\(days) days ago" }
+        return plain(date)
     }
 
-    private static let hour: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
-        return formatter
-    }()
-
-    private static let plain: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "d MMMM"
-        return formatter
-    }()
-
     /// The time of day. Once a list is grouped by day, that is all a row needs.
-    static func clock(_ date: Date) -> String { hour.string(from: date) }
+    static func clock(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
+    }
 
-    static func day(_ date: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
-        return plain.string(from: date)
+    static func day(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return "Yesterday"
+        }
+        return plain(date)
+    }
+
+    /// "17 November": the day and the month, in English.
+    private static func plain(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB")).day().month(.wide))
     }
 }
 
@@ -98,7 +105,7 @@ struct HistoryPanel: View {
                     if clearing {
                         sweeps
                     } else if lines.isEmpty {
-                        Card { Nothing(browser.recallHunt.isEmpty ? "Nothing yet." : "Nothing matches.") }
+                        Nothing(browser.recallHunt.isEmpty ? "Nothing yet." : "Nothing matches.")
                     } else {
                         list
                     }
@@ -154,10 +161,11 @@ struct HistoryPanel: View {
 
     private func heading(_ words: String) -> some View {
         Text(words)
-            .font(.system(size: 12))
+            .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Palette.muted)
             .padding(.leading, 10)
             .padding(.bottom, 4)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private var list: some View {
@@ -169,14 +177,10 @@ struct HistoryPanel: View {
                 ForEach(lines) { line in
                     switch line.kind {
                     case .day(let day, let date):
-                        HStack(alignment: .firstTextBaseline, spacing: 10) {
-                            Text(day).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
-                            if !date.isEmpty { Text(date).font(.system(size: 12)).foregroundStyle(Palette.muted) }
-                        }
-                        .padding(.leading, 4)
-                        .padding(.top, line.id == lines.first?.id ? 0 : 20)
-                        .padding(.bottom, 8)
-                    case .trace(let trace, let first, let last):
+                        ListHeading(day, detail: date.isEmpty ? nil : date)
+                            .padding(.top, line.id == lines.first?.id ? 0 : 20)
+                            .padding(.bottom, 4)
+                    case .trace(let trace):
                         Row(
                             trace: trace,
                             go: {
@@ -189,9 +193,6 @@ struct HistoryPanel: View {
                                 refresh()
                             }
                         )
-                        // A day's card, drawn a line at a time.
-                        .background(Palette.fill)
-                        .clipShape(Slice(first: first, last: last))
                     }
                 }
             }
@@ -260,8 +261,8 @@ struct HistoryPanel: View {
             // In English, as the words around it are.
             let long = day.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB")).weekday(.wide).day().month(.wide))
             made.append(Listed(id: "day " + day.description, kind: .day(named ? When.day(day) : long, named ? long : "")))
-            for (index, trace) in rows.enumerated() {
-                made.append(Listed(id: trace.id, kind: .trace(trace, first: index == 0, last: index == rows.count - 1)))
+            for trace in rows {
+                made.append(Listed(id: trace.id, kind: .trace(trace)))
             }
         }
         lines = made
@@ -271,31 +272,10 @@ struct HistoryPanel: View {
     struct Listed: Identifiable {
         enum Kind {
             case day(String, String)
-            case trace(History.Trace, first: Bool, last: Bool)
+            case trace(History.Trace)
         }
         let id: String
         let kind: Kind
-    }
-
-    /// A slice of a card: rounded at the top on its first line and at the
-    /// bottom on its last, as the whole card would be.
-    struct Slice: InsettableShape {
-        let first: Bool
-        let last: Bool
-        var inset: CGFloat = 0
-
-        func path(in rect: CGRect) -> Path {
-            let radius: CGFloat = 10 - inset
-            let top = first ? radius : 0, bottom = last ? radius : 0
-            return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom, bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
-                .path(in: rect.insetBy(dx: inset, dy: inset))
-        }
-
-        func inset(by amount: CGFloat) -> Slice {
-            var copy = self
-            copy.inset += amount
-            return copy
-        }
     }
 
     /// One of the most visited sites, by its icon: asked of the site while
@@ -333,7 +313,7 @@ struct HistoryPanel: View {
             // a cross at its end, beside the count and the time and not in
             // their place: a red Remove stood where they had been as soon
             // as the pointer came.
-            RowButton(hovering: $hovering, action: go) {
+            RowButton(hovering: $hovering, ground: true, action: go) {
                 HStack(spacing: 10) {
                     RowIcon(url: trace.url, size: 16)
                     Text(trace.title.isEmpty ? Address.withoutWWW(trace.address) : trace.title)
@@ -363,7 +343,7 @@ struct HistoryPanel: View {
                         .fixedSize()
                 }
                 .padding(.leading, 14)
-                .frame(height: 36)
+                .frame(height: Metrics.pageRow)
             } trailing: {
                 // Its room is kept while it is out of sight, so the time
                 // doesn't step aside for it.
@@ -573,31 +553,28 @@ struct DownloadsPanel: View {
             Hunt(text: $hunt, prompt: "Search", focus: $hunting).frame(width: 200)
         }), close: close ?? { browser.hoarding = false }) {
             if fetches.entries.isEmpty && loot.kept.isEmpty {
-                Card { Nothing("Nothing downloaded yet.") }
+                Nothing("Nothing downloaded yet.")
             } else {
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 24) {
+                    LazyVStack(alignment: .leading, spacing: 20) {
                         if !fetches.entries.isEmpty {
-                            VStack(alignment: .leading, spacing: 8) {
-                                heading("Coming in")
-                                LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
-                                    ForEach(fetches.entries) { entry in
-                                        Card {
-                                            FetchRow(
-                                                entry: entry,
-                                                pause: { browser.pauseDownload(entry) },
-                                                resume: { browser.resumeDownload(entry) },
-                                                retry: { browser.retryDownload(entry) },
-                                                cancel: { browser.cancelDownload(entry) }
-                                            )
-                                        }
-                                    }
+                            VStack(alignment: .leading, spacing: 2) {
+                                ListHeading("Coming in")
+                                ForEach(fetches.entries) { entry in
+                                    FetchRow(
+                                        entry: entry,
+                                        onPage: true,
+                                        pause: { browser.pauseDownload(entry) },
+                                        resume: { browser.resumeDownload(entry) },
+                                        retry: { browser.retryDownload(entry) },
+                                        cancel: { browser.cancelDownload(entry) }
+                                    )
                                 }
                             }
                         }
                         if !pictures.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
-                                heading("Pictures this week")
+                                ListHeading("Pictures this week")
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(alignment: .top, spacing: 12) {
                                         ForEach(pictures) { keep in Picture(keep: keep) { loot.open(keep) } }
@@ -606,40 +583,33 @@ struct DownloadsPanel: View {
                             }
                         }
                         if shown.isEmpty {
-                            Card { Nothing("Nothing matches.") }
+                            Nothing("Nothing matches.")
                         } else {
-                            VStack(alignment: .leading, spacing: 8) {
-                                HStack {
-                                    heading("Completed")
-                                    Spacer()
+                            // One file a line, straight on the page as the
+                            // column's tabs are: its icon, its name, where
+                            // it came from and how large it is under that,
+                            // and when, which gives way under the pointer
+                            // to what is done with it.
+                            VStack(alignment: .leading, spacing: 2) {
+                                ListHeading("Completed") {
                                     Text(DownloadsPanel.tally(files: shown.count, bytes: weight))
-                                        .font(.system(size: 12)).foregroundStyle(Palette.muted).padding(.trailing, 4)
+                                        .font(.system(size: 12))
+                                        .foregroundStyle(Palette.muted)
+                                        .monospacedDigit()
+                                        .padding(.trailing, 14)
                                         .task(id: shown.map(\.path)) {
                                             let paths = shown.map(\.path)
                                             weight = await Task.detached(priority: .utility) { DownloadsPanel.bytes(of: paths) }.value
                                         }
                                 }
-                                Card {
-                                    HStack(spacing: 12) {
-                                        Text("Name").padding(.leading, 44)
-                                        Spacer(minLength: 8)
-                                        Text("From").frame(width: KeptRow.from, alignment: .leading)
-                                        Text("Size").frame(width: KeptRow.size, alignment: .trailing)
-                                        Text("Added").frame(width: KeptRow.added, alignment: .trailing)
-                                    }
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Palette.muted)
-                                    .padding(.horizontal, 14)
-                                    .frame(height: 34)
-                                    ForEach(shown) { keep in
-                                        KeptRow(
-                                            keep: keep,
-                                            wide: true,
-                                            open: { loot.open(keep) },
-                                            reveal: { loot.reveal(keep) },
-                                            forget: { loot.forget(keep) }
-                                        )
-                                    }
+                                ForEach(shown) { keep in
+                                    KeptRow(
+                                        keep: keep,
+                                        onPage: true,
+                                        open: { loot.open(keep) },
+                                        reveal: { loot.reveal(keep) },
+                                        forget: { loot.forget(keep) }
+                                    )
                                 }
                             }
                         }
@@ -662,8 +632,10 @@ struct DownloadsPanel: View {
         }
     }
 
-    private func heading(_ words: String) -> some View {
-        Text(words).font(.system(size: 12)).foregroundStyle(Palette.muted).padding(.leading, 4)
+    /// A file's icon by its kind, as the Finder draws one, not by its
+    /// path: one that has gone has an icon too.
+    static func icon(of name: String) -> NSImage {
+        NSWorkspace.shared.icon(for: UTType(filenameExtension: (name as NSString).pathExtension) ?? .data)
     }
 
     /// A downloaded picture, small: read off the main thread at the size it
@@ -826,11 +798,14 @@ struct DownloadsPanel: View {
         }
     }
 
-    private struct FetchRow: View {
+    struct FetchRow: View {
         @ObservedObject var entry: FetchEntry
         /// How far in from its sides: less on the downloads card, whose own
         /// padding makes up the rest.
         var side: CGFloat = 14
+        /// On the Downloads page: a line of the list, with the file's icon
+        /// and its progress as a line under its name.
+        var onPage = false
         let pause: () -> Void
         let resume: () -> Void
         let retry: () -> Void
@@ -873,6 +848,70 @@ struct DownloadsPanel: View {
         }
 
         var body: some View {
+            if onPage { line } else { block }
+        }
+
+        /// On the page: the file's icon, its name, how far it has come in
+        /// words and as a line, and what can be done with it at the end.
+        private var line: some View {
+            HStack(alignment: .center, spacing: 12) {
+                Image(nsImage: DownloadsPanel.icon(of: entry.name))
+                    .resizable()
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(entry.name)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                    ViewThatFits(in: .horizontal) {
+                        status("\(stateLabel) · \(bytes)")
+                        status(stateLabel)
+                    }
+                    Progress(fraction: entry.fraction)
+                    if case .failed = entry.state {
+                        Text(entry.errorDescription ?? "The download failed.")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                controls
+            }
+            .padding(.leading, 10)
+            .padding(.trailing, 14)
+            .padding(.vertical, 8)
+            .frame(minHeight: Metrics.pageRowTall)
+            .contentShape(Rectangle())
+            .contextMenu { if let address = entry.address { CopyAddress(address: address) } }
+        }
+
+        /// How far it has come, as a hairline under its name: grey, as the
+        /// ring in the chrome is. Nothing where its size isn't known.
+        private struct Progress: View {
+            let fraction: Double?
+
+            var body: some View {
+                Capsule()
+                    .fill(Palette.hairline)
+                    .overlay(alignment: .leading) {
+                        GeometryReader { room in
+                            Capsule()
+                                .fill(Palette.soft)
+                                .frame(width: room.size.width * min(1, max(0, fraction ?? 0)))
+                        }
+                    }
+                    .frame(height: Metrics.loadingLine)
+                    .opacity(fraction == nil ? 0 : 1)
+                    .accessibilityElement()
+                    .accessibilityLabel("Progress")
+                    .accessibilityValue(fraction.map { "\(Int(($0 * 100).rounded())) percent" } ?? "")
+            }
+        }
+
+        private var block: some View {
             HStack(alignment: .top, spacing: 12) {
                 Image(systemName: icon)
                     .font(.system(size: 14, weight: .regular))
@@ -969,13 +1008,10 @@ struct DownloadsPanel: View {
     }
 
     private struct KeptRow: View {
-        static let from: CGFloat = 170
-        static let size: CGFloat = 70
-        static let added: CGFloat = 90
-
         let keep: Keep
-        /// On the page, in columns, rather than in a panel's few words.
-        var wide = false
+        /// On the Downloads page: a line of its list, straight on the page
+        /// as a tab in the column is, its site and size under its name.
+        var onPage = false
         /// On the downloads card: the file's own icon, and the wash out to
         /// the card's padding with its corner, as the site card's rows have.
         var onCard = false
@@ -990,19 +1026,91 @@ struct DownloadsPanel: View {
             return ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file)
         }
 
+        /// Under the name on the page: where it came from and how large it
+        /// is, or that it has gone.
+        private var about: String {
+            let said = keep.stillThere ? bytes : "Moved or deleted"
+            return [keep.from, said].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+
         var body: some View {
-            // The row is the button that opens the file, where there still
-            // is one; Show in Finder and Remove stand beside it. One whose
-            // file has gone can only be removed, and doesn't light as if it
-            // opened.
+            if onPage { line } else { block }
+        }
+
+        /// The row is the button that opens the file, where there still is
+        /// one; when it came, at its end, gives way under the pointer to
+        /// Open, Show in Finder and the cross that takes it off the list.
+        /// One whose file has gone can only be taken off, and doesn't light
+        /// as if it opened.
+        private var line: some View {
+            RowButton(hovering: $hovering, works: keep.stillThere, ground: true, action: open) {
+                HStack(spacing: 12) {
+                    // The Mac's own, as the Finder draws the file (#409).
+                    Image(nsImage: keep.icon)
+                        .resizable()
+                        .frame(width: 28, height: 28)
+                        .opacity(keep.stillThere ? 1 : 0.5)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(keep.name)
+                            .font(.system(size: 13))
+                            .foregroundStyle(keep.stillThere ? Palette.ink : Palette.muted)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        if !about.isEmpty {
+                            HStack(spacing: 5) {
+                                // The site it came from, by its icon; a
+                                // screenshot came from the Mac (Screenshots.swift).
+                                if keep.from == Screenshots.from {
+                                    Image(systemName: "camera.viewfinder").font(.system(size: 11)).frame(width: 12, height: 12)
+                                } else if !keep.from.isEmpty {
+                                    RowIcon(host: keep.from, asks: keep.address.flatMap(URL.init(string:)), size: 12)
+                                }
+                                Text(about)
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .foregroundStyle(Palette.muted)
+                        }
+                    }
+                    Spacer(minLength: 8)
+                    if !hovering {
+                        Text(When.said(keep.date))
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.muted)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .fixedSize()
+                    }
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, hovering ? 0 : 14)
+                .frame(height: Metrics.pageRowTall)
+            } trailing: {
+                if hovering {
+                    HStack(spacing: 6) {
+                        if keep.stillThere {
+                            Quick("Open", act: open)
+                            Quick("Show in Finder", act: reveal)
+                        }
+                        IconButton("xmark", label: "Remove from List", glyph: 9, weight: .semibold, size: 22, action: forget)
+                    }
+                    .padding(.leading, 12)
+                    .padding(.trailing, 8)
+                }
+            }
+            .contextMenu { if let address = keep.address { CopyAddress(address: address) } }
+            .modifier(DragOut(keep: keep))
+        }
+
+        private var block: some View {
             RowButton(hovering: $hovering, works: keep.stillThere,
                       band: onCard ? 0 : RowButton<EmptyView, EmptyView>.inset,
                       corner: onCard ? Radius.card : Radius.row, action: open) {
                 HStack(spacing: onCard ? 10 : 12) {
                     if onCard {
-                        // By its kind, not its path: one that has gone has
-                        // an icon too.
-                        Image(nsImage: NSWorkspace.shared.icon(for: UTType(filenameExtension: (keep.name as NSString).pathExtension) ?? .data))
+                        Image(nsImage: keep.icon)
                             .resizable()
                             .frame(width: 28, height: 28)
                             .opacity(keep.stillThere ? 1 : 0.5)
@@ -1024,7 +1132,7 @@ struct DownloadsPanel: View {
                             .truncationMode(.middle)
                         if !keep.stillThere {
                             Text("Moved or deleted").font(.system(size: 12)).foregroundStyle(Palette.muted)
-                        } else if !wide {
+                        } else {
                             Text(keep.from.isEmpty ? When.said(keep.date) : "\(keep.from) · \(When.said(keep.date))")
                                 .font(.system(size: 12))
                                 .foregroundStyle(Palette.muted)
@@ -1032,26 +1140,6 @@ struct DownloadsPanel: View {
                         }
                     }
                     Spacer(minLength: 8)
-                    if wide && !hovering {
-                        HStack(spacing: 8) {
-                            // A screenshot came from the Mac, not a site (Screenshots.swift).
-                            if keep.from == Screenshots.from {
-                                Image(systemName: "camera.viewfinder").font(.system(size: 11)).frame(width: 14, height: 14)
-                            } else if !keep.from.isEmpty {
-                                // Asked of the site at the download's own
-                                // address; one from a private tab has none.
-                                RowIcon(host: keep.from, asks: keep.address.flatMap(URL.init(string:)), size: 14)
-                            }
-                            Text(keep.from).lineLimit(1).truncationMode(.middle)
-                            Spacer(minLength: 0)
-                        }
-                        .frame(width: Self.from)
-                        Text(bytes).monospacedDigit().frame(width: Self.size, alignment: .trailing)
-                        Text(Calendar.current.isDateInToday(keep.date) ? When.clock(keep.date) : When.day(keep.date))
-                            .monospacedDigit()
-                            .lineLimit(1)
-                            .frame(width: Self.added, alignment: .trailing)
-                    }
                 }
                 .padding(.leading, onCard ? 10 : 14)
                 .padding(.trailing, hovering ? 0 : (onCard ? 12 : 14))

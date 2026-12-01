@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- History, Downloads, Bookmarks, Passwords, Archived Tabs, Extensions and Bring Things Over look like Settings: its title and headings, and the chosen line down the side in your space's colour. Downloads is a list of files like the column's tabs, with how far a download has come under its name; it says "2 hr ago" in English on a Mac in any language, and Remove on a password asks first.
 - With Favorites on, pinning a tab keeps it in the space you're in, as in Arc: as a row with Pinned rows on. Add to Favorites in a tab's menu, or a drag into the squares, puts it in every space; Remove from Favorites takes it back out.
 - The grey dot after the title of the tab you're on is gone. It was the Liquid Glass pane meant to sit under that tab, shrunk to a dot; now it fills the row.
 - An empty new tab closes when you leave it with nothing typed in it, as in Arc and Safari: click another tab, switch space or open a link, and no stray "New Tab" stays behind. One with something typed in it stays, and so does the window's only tab.
