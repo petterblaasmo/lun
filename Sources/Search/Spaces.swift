@@ -628,10 +628,12 @@ extension Browser {
         writeSession()
         for tab in tabs where visibleTabIDs.contains(tab.id) { tab.touch() }
 
+        let front = leaveBlankForSpace()
+
         // The row on screen is parked as it is, sound and all: music or a
         // stream keeps playing in the space you left, as it does in a tab
         // you left. ⌘⇧M, or its speaker, stops it.
-        parked[spaceID] = Parked(tabs: tabs, active: activeID, splits: splits, groups: tabGroups)
+        parked[spaceID] = Parked(tabs: tabs, active: front, splits: splits, groups: tabGroups)
         if !coming.isEmpty, let owner, var row = parked[id] {
             bringPinPages(coming, from: owner, into: &row)
             parked[id] = row
@@ -673,7 +675,7 @@ extension Browser {
         handOverRowKeys(leaving)
         returnSpaceVideo()
         editing = active?.isBlank ?? true
-        typed = ""
+        typed = active.map { $0.isBlank ? $0.draft : "" } ?? ""
         // A row read from its file just now may hold tabs whose time ran out
         // while it wasn't in memory (see Closing.swift).
         closeLeftAlone()
