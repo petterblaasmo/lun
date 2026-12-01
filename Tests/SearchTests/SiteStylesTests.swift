@@ -111,7 +111,7 @@ final class SiteStylesTests: XCTestCase {
         browser.toggleHidden()
         XCTAssertNil(browser.boosting)
 
-        browser.toggleBoost(.colour)
+        browser.toggleBoost(.code)
         _ = browser.show(InternalPage(.history))
         XCTAssertNotEqual(browser.active?.id, tab.id)
         XCTAssertNil(browser.boosting, "another tab puts it away")
