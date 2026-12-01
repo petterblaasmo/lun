@@ -21,6 +21,7 @@ macOS 14 or later, and Xcode with Swift 6.
 | `swift build` | Debug build |
 | `./build.sh` | A double-clickable app in `build/` |
 | `./fresh.sh` | Opens the app in a test world, apart from your own data |
+| `./dev.sh` | Lun Dev, in a world of its own: built again and reopened every time you save |
 | `swift test --filter "SearchTests\.Name"` | One test class |
 
 A build of your own is signed ad hoc: passkeys and iCloud sync need Apple's provisioning and stay off.

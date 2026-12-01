@@ -793,6 +793,7 @@ struct SidePanelView: View {
             DownloadsPanel(browser: browser, loot: browser.loot, compact: true,
                            close: { browser.closeSidePanel() })
                 .environment(\.asTab, true)
+                .environment(\.asksSitesForIcons, !browser.isPrivate)
         case nil:
             Color.clear
         }
