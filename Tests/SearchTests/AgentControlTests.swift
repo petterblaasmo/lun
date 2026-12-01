@@ -558,4 +558,15 @@ final class AgentControlTests: XCTestCase {
         XCTAssertNil(AgentRules.key("ctrl+y"))
     }
 
+    /// A headless page's size: a laptop's unless asked, and never smaller
+    /// than a phone's or larger than a large screen's.
+    func testAHeadlessPageIsLaidOutAtASensibleSize() {
+        XCTAssertEqual(AgentRules.viewport(width: nil, height: nil), NSSize(width: 1280, height: 800))
+        XCTAssertEqual(AgentRules.viewport(width: 390, height: 844), NSSize(width: 390, height: 844))
+        XCTAssertEqual(AgentRules.viewport(width: "768", height: 1024.4), NSSize(width: 768, height: 1024))
+        XCTAssertEqual(AgentRules.viewport(width: 10, height: 1), NSSize(width: 320, height: 240))
+        XCTAssertEqual(AgentRules.viewport(width: 99_999, height: 99_999), NSSize(width: 3840, height: 2160))
+        XCTAssertEqual(AgentRules.viewport(width: "wide", height: true), NSSize(width: 1280, height: 800))
+    }
+
 }

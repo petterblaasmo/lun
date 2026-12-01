@@ -28,8 +28,14 @@ import WebKit
 // a question left unanswered, nobody asks again for a few seconds, so a
 // client can't bury you in questions.
 //
-// It works in tabs of its own: opened at the end of your row, never
-// selected for you, never in your session, never a script's (the bench's).
+// It works in tabs of its own, headless unless it asks for one in your
+// window. A headless page is in no row: laid out off every screen at the
+// size it asked for, never slowed for being out of sight, with cookies and
+// storage of its connection's own, in memory, that none of yours are in,
+// and none of your extensions; it closes when the agent goes, and its store
+// goes with it. Asked for (live), a tab opens at the end of your row,
+// signed in as you are there, never selected for you, never in your
+// session, never a script's (the bench's).
 // Your own tabs it can list and read only if you ticked "Let it see my open
 // tabs", and it never clicks, types or goes anywhere in them, and waits on
 // nothing in them but their address and title. Private tabs it never sees.
@@ -312,6 +318,19 @@ enum AgentRules {
         return consent.may(use, own: own) ? nil : "not_yours"
     }
 
+    /// The size a headless page is laid out at, in points: as asked, within
+    /// a phone's width and a large screen's, or a laptop's by default.
+    static func viewport(width: Any?, height: Any?) -> NSSize {
+        func number(_ value: Any?) -> Double? {
+            // true and false arrive as numbers too, and are neither size.
+            if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() { return number.doubleValue }
+            return (value as? String).flatMap(Double.init)
+        }
+        let wide = number(width).map { min(max($0.rounded(), 320), 3840) } ?? 1280
+        let high = number(height).map { min(max($0.rounded(), 240), 2160) } ?? 800
+        return NSSize(width: wide, height: high)
+    }
+
     /// The name a client gives itself, as it may be shown: printable, short,
     /// and never empty. It is the client's word, and the question says whose
     /// program asked beside it.
@@ -428,6 +447,9 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate(set) var own: Set<Tab.ID> = []
     /// p1 → the number of its last read.
     fileprivate var snaps: [String: Int] = [:]
+    /// Its headless pages' cookies and storage: a store of its own, in
+    /// memory, made with its first headless page and gone with it.
+    fileprivate var store: WKWebsiteDataStore?
     private var counter = 0
 
     fileprivate init(fd: Int32, program: String) {
@@ -798,6 +820,12 @@ final class AgentControl: ObservableObject {
         session.source?.cancel()
         session.source = nil
         work(on: nil, session)
+        // Its headless pages go with it, and their store: nobody else can
+        // see them, and nothing of them is kept.
+        if let browser = session.browser {
+            for tab in browser.agentPages where session.own.contains(tab.id) { browser.closeAgentPage(tab) }
+        }
+        session.store = nil
         self.session = nil
         watch?.invalidate()
         watch = nil
@@ -1040,7 +1068,11 @@ final class AgentControl: ObservableObject {
     var state: [String: Any] {
         // Every tab wearing the dot, in every window.
         let marked = Browsers.all.flatMap(\.tabs).filter(\.agentWorking).map { Bench.short($0) }
-        guard let session else { return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked] }
+        // Every headless page there is, whoever's.
+        let pages = Browsers.all.reduce(0) { $0 + $1.agentPages.count }
+        guard let session else {
+            return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked, "pages": pages]
+        }
         let state: String = switch session.consent.state {
         case .connected: "connected"
         case .asking: "asking"
@@ -1051,7 +1083,8 @@ final class AgentControl: ObservableObject {
         return ["running": running, "connected": true, "state": state, "client": session.client,
                 "program": session.program, "seesTabs": session.consent.seesTabs, "wantsTabs": session.wantsTabs,
                 "drawn": allowButton?.window != nil && tabsBox?.window != nil,
-                "own": session.own.count, "auto": session.auto, "justAdmitted": session.justAdmitted, "admissions": admissions, "wantsAlways": session.wantsAlways,
+                "own": session.own.count, "pages": pages, "headless": session.browser?.agentPages.filter { session.own.contains($0.id) }.count ?? 0,
+                "auto": session.auto, "justAdmitted": session.justAdmitted, "admissions": admissions, "wantsAlways": session.wantsAlways,
                 "offersAlways": session.noAlways == nil, "noAlways": session.noAlways ?? "",
                 "alwaysDrawn": alwaysBox?.window != nil, "busy": session.busy,
                 "pillDrawn": stopButton?.window != nil, "overPage": stopOverPage,
@@ -1114,11 +1147,20 @@ final class AgentControl: ObservableObject {
                 tabs(session, browser, answer)
             case "open":
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
-                let tab = browser.benchOpen(url, agent: true)
-                session.own.insert(tab.id)
-                work(on: tab, session)
-                PageRoom.shared.house(tab)
-                settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
+                if request["live"] as? Bool == true {
+                    let tab = browser.benchOpen(url, agent: true)
+                    session.own.insert(tab.id)
+                    work(on: tab, session)
+                    PageRoom.shared.house(tab)
+                    settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
+                } else {
+                    let tab = browser.openAgentPage(url, store: headlessStore(session))
+                    session.own.insert(tab.id)
+                    work(on: tab, session)
+                    PageRoom.headless.house(tab, size: AgentRules.viewport(width: request["width"], height: request["height"]))
+                    PageRoom.seen(tab.web)
+                    settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
+                }
             case "go":
                 let tab = try self.tab(request, session, browser, .drive)
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
@@ -1136,7 +1178,7 @@ final class AgentControl: ObservableObject {
             case "close":
                 let tab = try self.tab(request, session, browser, .drive)
                 let handle = request["page"] as? String ?? ""
-                browser.close(tab)
+                if browser.agentPages.contains(where: { $0 === tab }) { browser.closeAgentPage(tab) } else { browser.close(tab) }
                 session.own.remove(tab.id)
                 session.forget(handle)
                 answer(["closed": handle])
@@ -1177,6 +1219,16 @@ final class AgentControl: ObservableObject {
         }
     }
 
+    /// Its connection's store for headless pages, made at the first: in
+    /// memory, through your proxy if you have one, and nobody else's.
+    private func headlessStore(_ session: AgentSession) -> WKWebsiteDataStore {
+        if let store = session.store { return store }
+        let store = WKWebsiteDataStore.nonPersistent()
+        BrowserProxy.shared.attach(store)
+        session.store = store
+        return store
+    }
+
     private static let badAddress = AgentRefusal(
         code: "refused_address", message: "Only http and https addresses",
         hint: "Lun's own pages, Settings, extensions and files are not for agents."
@@ -1186,7 +1238,9 @@ final class AgentControl: ObservableObject {
     /// A private tab is never found, and a tab of yours is read at most.
     private func tab(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ use: AgentConsent.Use) throws -> Tab {
         let handle = request["page"] as? String ?? ""
-        let found = session.pages[handle].flatMap { id in browser.tabs.first { $0.id == id } }
+        let found = session.pages[handle].flatMap { id in
+            browser.tabs.first { $0.id == id } ?? browser.agentPages.first { $0.id == id }
+        }
         let refusal = found.map { AgentRules.refusal(for: $0, own: session.own.contains($0.id), consent: session.consent, use: use) }
             ?? "stale_page"
         switch refusal {
@@ -1264,6 +1318,7 @@ final class AgentControl: ObservableObject {
     private func describe(_ tab: Tab, _ session: AgentSession) -> [String: Any] {
         var out: [String: Any] = ["page": session.handle(for: tab), "url": AgentRules.url(tab.address?.absoluteString ?? ""),
                                   "title": tab.title, "loading": tab.loading]
+        if session.browser?.agentPages.contains(where: { $0 === tab }) == true { out["headless"] = true }
         if let failure = tab.failure { out["failure"] = AgentRules.scrubbed(failure) }
         return out
     }
@@ -1292,10 +1347,11 @@ final class AgentControl: ObservableObject {
     }
 
     private func tabs(_ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) {
-        let live = Set(browser.tabs.map(\.id))
+        let all = browser.tabs + browser.agentPages
+        let live = Set(all.map(\.id))
         for (handle, id) in session.pages where !live.contains(id) { session.forget(handle) }
         session.own.formIntersection(live)
-        let shown = browser.tabs.filter { tab in
+        let shown = all.filter { tab in
             AgentRules.refusal(for: tab, own: session.own.contains(tab.id), consent: session.consent, use: .read) == nil
         }
         answer(["tabs": shown.map { tab -> [String: Any] in
@@ -1391,7 +1447,7 @@ final class AgentControl: ObservableObject {
             // are looking at never takes it from you.
             touch("focus", text) { focused in
                 let web = tab.web
-                if web.window === PageRoom.shared.window { web.window?.makeFirstResponder(web) }
+                if PageRoom.holds(web.window) { web.window?.makeFirstResponder(web) }
                 guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
                 PageHands.type(text, into: web)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {

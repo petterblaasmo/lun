@@ -63,6 +63,7 @@ FORM = """<!doctype html><title>form</title>
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
+        extra = []
         if url.path == "/done":
             name = parse_qs(url.query).get("name", [""])[0]
             body = f"<!doctype html><title>done</title><p>Hello {name}</p>"
@@ -78,6 +79,27 @@ class Page(BaseHTTPRequestHandler):
               navigator.geolocation.getCurrentPosition(function () { say('where', 'granted'); },
                 function (e) { say('where', 'denied' + e.code); });
             </script>"""
+        elif url.path == "/cookie":
+            # The cookies the request came with, written into the page.
+            body = f"<!doctype html><title>cookie</title><p>cookie=[{self.headers.get('Cookie', '')}]</p>"
+        elif url.path == "/setcookie":
+            body = "<!doctype html><title>set</title><p>set</p>"
+            extra.append(("Set-Cookie", "agent=1; Path=/"))
+        elif url.path == "/size":
+            body = """<!doctype html><title>size</title><p id=out></p><script>
+              document.getElementById('out').textContent = 'size=' + innerWidth + 'x' + innerHeight;</script>"""
+        elif url.path == "/tick":
+            # Animation frames and timers in one second: none of either, or
+            # one a second, is a page slowed for being out of sight.
+            body = """<!doctype html><title>tick</title><p id=out>counting</p><script>
+              var frames = 0, timers = 0;
+              (function f() { frames++; requestAnimationFrame(f); })();
+              var each = setInterval(function () { timers++; }, 10);
+              setTimeout(function () { clearInterval(each);
+                document.getElementById('out').textContent = 'frames=' + frames + ' timers=' + timers + ' done'; }, 1000);
+            </script>"""
+        elif url.path == "/opener":
+            body = """<!doctype html><title>opener</title><a href="/form?popped=1" target="_blank">Pop</a>"""
         elif url.path == "/frames":
             body = """<!doctype html><title>frames</title>
               <label>Password <input type=password value="frame-secret"></label>
@@ -91,6 +113,8 @@ class Page(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        for name, value in extra:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
@@ -246,7 +270,7 @@ def main():
 
         # ---- the first agent: nothing until allowed
         a = Client("claude-code"); clients.append(a)
-        n = a.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/form"}})
+        n = a.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/form", "live": True}})
         t.ok("the question is up", until(lambda: agents().get("state") == "asking"), agents())
         st = agents()
         t.ok("it names the client", st.get("client") == "Claude Code", st)
@@ -326,7 +350,7 @@ def main():
         t.ok("wait_for the page it led to", not err and x.get("met") is True, x)
 
         # ---- M1: no camera, microphone, location or notifications
-        x, err = a.tool("open_tab", url=f"{BASE}/perm")
+        x, err = a.tool("open_tab", url=f"{BASE}/perm", live=True)
         perm = x.get("page")
         st = agents()
         t.ok("the dot moves to the tab it works in now", st.get("workingOn") not in ("", first_tab)
@@ -345,7 +369,7 @@ def main():
         t.ok("M1: no question raised for it", st.get("asking", "") == "", st.get("asking"))
 
         # ---- M2: frames and closed roots blacked out
-        x, err = a.tool("open_tab", url=f"{BASE}/frames")
+        x, err = a.tool("open_tab", url=f"{BASE}/frames", live=True)
         shot, err = a.tool("screenshot", page=x.get("page"))
         about = json.loads(next((c["text"] for c in shot if c["type"] == "text"), "{}")) if not err else {}
         t.ok("M2: the password, the frame and the closed root blacked out", about.get("blackedOut") == 3, about)
@@ -374,6 +398,41 @@ def main():
         mine = [x for x in sv.cmd({"do": "tabs"})["tabs"] if x["url"].startswith(BASE + "/done")]
         t.ok("its tab is a bench tab, never selected", mine and mine[0]["bench"] and not mine[0]["active"], mine)
 
+        # ---- headless: in no row, a store of its own, never slowed
+        sv.ev(yours, "document.cookie = 'who=you; path=/'; document.cookie")
+        h, err = a.tool("open_tab", url=f"{BASE}/cookie?h=1")
+        t.ok("headless: opened by default", not err and h.get("headless") is True and h.get("page"), h)
+        t.ok("headless: not in your row", not any("h=1" in x["url"] for x in sv.cmd({"do": "tabs"})["tabs"]))
+        t.ok("headless: counted as its own", agents().get("headless") == 1, agents())
+        read, _ = a.tool("read_page", page=h.get("page"))
+        t.ok("headless: none of your cookies", "cookie=[]" in read.get("text", ""), read.get("text"))
+        a.tool("open_tab", url=f"{BASE}/setcookie")
+        h2, _ = a.tool("open_tab", url=f"{BASE}/cookie?h=2")
+        read, _ = a.tool("read_page", page=h2.get("page"))
+        t.ok("headless: its tabs share a store of their own", "agent=1" in read.get("text", "")
+             and "who=you" not in read.get("text", ""), read.get("text"))
+        t.ok("headless: and yours never gets its cookies", "agent=1" not in (sv.ev(yours, "document.cookie") or ""))
+        s, err = a.tool("open_tab", url=f"{BASE}/size", width=390, height=844)
+        read, _ = a.tool("read_page", page=s.get("page"))
+        t.ok("headless: laid out at the size asked for", "size=390x844" in read.get("text", ""), read.get("text"))
+        k, _ = a.tool("open_tab", url=f"{BASE}/tick")
+        x, err = a.tool("wait_for", page=k.get("page"), text="done", timeout=5)
+        read, _ = a.tool("read_page", page=k.get("page"))
+        ticks = dict(w.split("=") for w in read.get("text", "").split() if "=" in w)
+        t.ok("headless: timers not slowed out of sight", int(ticks.get("timers", 0)) > 30, read.get("text"))
+        t.ok("headless: animation frames keep coming", int(ticks.get("frames", 0)) > 20, read.get("text"))
+        o, _ = a.tool("open_tab", url=f"{BASE}/opener")
+        read, _ = a.tool("read_page", page=o.get("page"))
+        a.tool("click", element=node(read, "link", "Pop")["element"])
+        time.sleep(1)
+        listed, _ = a.tool("list_tabs")
+        popped = [p for p in listed.get("tabs", []) if "popped=1" in p.get("url", "")]
+        t.ok("headless: a page it opens is headless too", popped and popped[0].get("headless") is True
+             and popped[0].get("mine") is True, listed)
+        t.ok("headless: and not in your row either", not any("popped=1" in x["url"] for x in sv.cmd({"do": "tabs"})["tabs"]))
+        x, err = a.tool("close_tab", page=s.get("page"))
+        t.ok("headless: closed", not err and agents().get("headless") == 6, agents())
+
         # ---- Stop
         agents("stop")
         t.ok("Stop: disconnected in Search", until(lambda: agents().get("connected") is False), agents())
@@ -384,6 +443,7 @@ def main():
         a.close()
         t.ok("its tab stays for you to look at",
              any(x["url"].startswith(BASE + "/done") for x in sv.cmd({"do": "tabs"})["tabs"]))
+        t.ok("its headless pages close with it", agents().get("pages") == 0, agents())
 
         # ---- a second agent, allowed to see your tabs
         time.sleep(11)
@@ -431,7 +491,7 @@ def main():
 
         # ---- Don't Allow
         c = Client("someone"); clients.append(c)
-        n = c.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/form"}})
+        n = c.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/form", "live": True}})
         t.ok("asked a third time", until(lambda: agents().get("state") == "asking"), agents())
         agents("deny")
         x, err = said("open_tab", {}, c.answer(n))
