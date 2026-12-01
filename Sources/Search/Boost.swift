@@ -380,6 +380,14 @@ struct Tint: Codable, Equatable {
         return String(format: "#%02x%02x%02x", out.0, out.1, out.2)
     }
 
+    /// The two accents as the page script's filter takes them
+    /// (ZenTint.script).
+    var accentNumbers: [String: Any] {
+        let (dark, light) = accents
+        func three(_ a: ZenTint.Accent) -> [Double] { [Double(a.L), Double(a.a), Double(a.b)] }
+        return ["dark": three(dark), "light": three(light), "strength": Double((dark.strength * 255).rounded() / 255)]
+    }
+
     /// The page's root properties that recolour it (BoostColours).
     var properties: String {
         let (dark, light) = accents

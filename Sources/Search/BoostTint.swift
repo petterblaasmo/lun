@@ -10,11 +10,12 @@
 // MPL-2.0 as Zen's is; the rest of Lun is MIT (see THIRD_PARTY_NOTICES.md).
 //
 // Zen recolours every colour as Gecko paints it. WebKit has no such hook,
-// so the same maths runs twice here: in Swift, colour by colour, for the
-// panel and the tests; and as CSS, written once into custom properties on
-// the page's root, which every recoloured colour on the page refers to
+// so the same maths runs three times here: in Swift, colour by colour, for
+// the panel and the tests; in the page's JavaScript, once for each colour
+// the page names outright; and as CSS, written once into custom properties
+// on the page's root, for a colour only known where it is used (a var()),
 // through relative colour syntax (BoostColours.swift). A drag changes only
-// those properties.
+// what is on the root.
 
 import Foundation
 
@@ -153,6 +154,52 @@ enum ZenTint {
             "\(p)b: calc(var(\(p)bb) * \(n(cos(turn))) - var(\(p)s) * \(n(sin(turn))) * var(\(p)ba))",
         ].joined(separator: "; ")
     }
+
+    /// The same filter in the page's JavaScript, for colours the page
+    /// names outright (most of them): each is worked out once per drag
+    /// move, by the page script, and the twins only refer to it. A function
+    /// of the two accents (`{dark: [L, a, b], light: [L, a, b], strength}`)
+    /// that takes sRGB bytes and an alpha and gives the colour as
+    /// `oklab(…)`, so it reads as already recoloured (BoostColours).
+    static let script = #"""
+    function (accents) {
+      var lin = function (c) { c /= 255; return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+      var enc = function (c) { c = Math.max(0, c); return c <= 0.0031308 ? 12.92 * c : 1.055 * Math.pow(c, 1 / 2.4) - 0.055; };
+      var lab = function (r, g, b) {
+        var lr = lin(r), lg = lin(g), lb = lin(b);
+        var l = Math.cbrt(0.4122214708 * lr + 0.5363325363 * lg + 0.0514459929 * lb);
+        var m = Math.cbrt(0.2119034982 * lr + 0.6806995451 * lg + 0.1073969566 * lb);
+        var s = Math.cbrt(0.0883024619 * lr + 0.2817188376 * lg + 0.6299787005 * lb);
+        return [0.2104542553 * l + 0.7936177850 * m - 0.0040720468 * s,
+                1.9779984951 * l - 2.4285922050 * m + 0.4505937099 * s,
+                0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s];
+      };
+      var dark = accents.dark, light = accents.light, blend = accents.strength;
+      var halfWidth = Math.min(Math.max(0.5 - blend * 0.45, 0.05), 0.5);
+      return function (r, g, b, alpha) {
+        var o = lab(r, g, b);
+        var t = Math.min(Math.max((o[0] - (0.5 - halfWidth)) / (2 * halfWidth), 0), 1);
+        t = t * t * (3 - 2 * t);
+        var selA = dark[1] + (light[1] - dark[1]) * t, selB = dark[2] + (light[2] - dark[2]) * t;
+        var selL = dark[0] + (light[0] - dark[0]) * t;
+        var bA = o[1] + (selA - o[1]) * blend, bB = o[2] + (selB - o[2]) * blend;
+        var lumDelta = selL - o[0];
+        var fL = o[0] + lumDelta * (blend * blend * 0.5);
+        var rot = (lumDelta > 0 ? -1 : 1) * blend * blend * 0.25;
+        var fA = bA * Math.cos(rot) - bB * Math.sin(rot), fB = bA * Math.sin(rot) + bB * Math.cos(rot);
+        var fl = fL + 0.3963377774 * fA + 0.2158037573 * fB;
+        var fm = fL - 0.1055613458 * fA - 0.0638541728 * fB;
+        var fs = fL - 0.0894841775 * fA - 1.2914855480 * fB;
+        fl = fl * fl * fl; fm = fm * fm * fm; fs = fs * fs * fs;
+        var byte = function (c) { return Math.min(Math.max(Math.floor(enc(c) * 255 + 0.5), 0), 255); };
+        var out = lab(byte(4.0767416621 * fl - 3.3077115913 * fm + 0.2309699292 * fs),
+                      byte(-1.2684380046 * fl + 2.6097574011 * fm - 0.3413193965 * fs),
+                      byte(-0.0041960863 * fl - 0.7034186147 * fm + 1.7076147010 * fs));
+        var n = function (x) { return Math.round(x * 1e5) / 1e5; };
+        return 'oklab(' + n(out[0]) + ' ' + n(out[1]) + ' ' + n(out[2]) + (alpha < 1 ? ' / ' + n(alpha) : '') + ')';
+      };
+    }
+    """#
 
     // MARK: - a boost from someone else
 

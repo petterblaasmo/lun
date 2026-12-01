@@ -11,7 +11,13 @@ import Foundation
 // maths itself is written once, as custom properties on the page's root;
 // every twin only refers to them. So a drag on the pad changes those few
 // properties and nothing else, and the browser works the page out again
-// once a frame.
+// once a frame. A colour the page names outright (#fff, rgb(), a name), as
+// most are, is worked out by the script instead, once for each such colour
+// on the page, and the twins refer to it by a property of its own: the
+// browser then only fills in a colour, rather than doing the maths for
+// every element (108 ms a move on a page of 8,000 elements, 600 coloured
+// rules; see the PR). The relative colour is for the rest: a var(), a
+// currentColor, a color-mix().
 //
 // The page's own script never sees any of it: Lun's own world, sheets the
 // document adopts rather than elements in it, and a few marks on elements
@@ -25,7 +31,7 @@ enum BoostColours {
     /// What a page is told: the colour on, and its maths; or off.
     static func config(_ tint: Tint?) -> [String: Any] {
         guard let tint else { return ["on": false] }
-        return ["on": true, "properties": tint.properties]
+        return ["on": true, "properties": tint.properties, "accents": tint.accentNumbers]
     }
 
     /// For a page about to load, with a colour; nil without one.
@@ -42,6 +48,7 @@ enum BoostColours {
     static let state = "return window.__officeBoost ? window.__officeBoost.state() : null"
 
     private static let whole = page.replacingOccurrences(of: DuskColours.slot, with: DuskColours.engine)
+        .replacingOccurrences(of: "/*ZEN*/", with: ZenTint.script)
 
     /// The page script, run as a function of its config. The main frame
     /// only: a frame inside keeps its own colours.
@@ -50,9 +57,40 @@ enum BoostColours {
       if (window.__officeBoost) { window.__officeBoost.update(config); return; }
       if (!config.on || window.top !== window) return;
       var doc = document, P = '--office-boost-';
+      var zen = (/*ZEN*/);
       // A colour as the pad takes it: its own channels through the root's
       // maths, its alpha kept.
-      var tint = function (v) { return 'oklab(from ' + v + ' var(' + P + 'l) var(' + P + 'a) var(' + P + 'b) / alpha)'; };
+      var relative = function (v) { return 'oklab(from ' + v + ' var(' + P + 'l) var(' + P + 'a) var(' + P + 'b) / alpha)'; };
+      // A colour named outright: drawn into a pixel and read back, so any
+      // colour the page can name is sRGB here, and worked out once.
+      var pixel = doc.createElement('canvas');
+      pixel.width = pixel.height = 1;
+      var pen = pixel.getContext('2d', { willReadFrequently: true });
+      var read = function (v) {
+        pen.clearRect(0, 0, 1, 1);
+        pen.fillStyle = 'rgba(0, 0, 0, 0)';
+        pen.fillStyle = v;
+        if (pen.fillStyle === 'rgba(0, 0, 0, 0)' && !/^(transparent|rgba?\(0,\s*0,\s*0,\s*0\))$/i.test(v)) return null;
+        pen.fillRect(0, 0, 1, 1);
+        var d = pen.getImageData(0, 0, 1, 1).data;
+        return [d[0], d[1], d[2], Math.round(d[3] / 255 * 1000) / 1000];
+      };
+      // Known only where it is used: the relative colour's.
+      var live = /var\(|currentcolor|color-mix|light-dark|-webkit-|^(inherit|initial|unset|revert|revert-layer)$/i;
+      var named = new Map(), colours = [], fresh = false;
+      var tint = function (v) {
+        var key = v.trim();
+        if (live.test(key)) return relative(v);
+        var n = named.get(key);
+        if (n === undefined) {
+          var rgba = read(key);
+          n = rgba ? colours.length : -1;
+          named.set(key, n);
+          if (rgba) { colours.push(rgba); fresh = true; Promise.resolve().then(write); }
+        }
+        // The colour itself until the root has it, never nothing.
+        return n < 0 ? relative(v) : 'var(' + P + 'c' + n + ', ' + key + ')';
+      };
       // The maths, and the ground a page leaves to the browser.
       var maths = new CSSStyleSheet(), canvas = new CSSStyleSheet();
       // What no rule of the page's names: its writing and links as the
@@ -98,7 +136,11 @@ enum BoostColours {
       // for the bench (state).
       var times = [];
       var write = function () {
-        var text = ':root { ' + config.properties + ' }';
+        if (!config.on) return;
+        var filter = zen(config.accents), list = [config.properties];
+        colours.forEach(function (c, n) { list.push(P + 'c' + n + ': ' + filter(c[0], c[1], c[2], c[3])); });
+        fresh = false;
+        var text = ':root { ' + list.join('; ') + ' }';
         if (text === written) return;
         var t = performance.now();
         written = text;
