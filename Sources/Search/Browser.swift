@@ -7424,11 +7424,18 @@ final class Browser: NSObject, ObservableObject {
     /// A tab picked in a small window's switcher: that tab, in this window,
     /// in front. A test run goes to the tab and puts nothing on a screen.
     func bringForward(_ id: Tab.ID) {
-        guard let tab = tabs.first(where: { $0.id == id }) else { return }
-        select(entry(tab))
-        guard !Store.testing, let window else { return }
+        guard showTab(id), Links.live, let window else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// A tab in front in this window, with nothing brought forward: a
+    /// link's, again (Links.check). False when the tab is gone.
+    @discardableResult
+    func showTab(_ id: Tab.ID) -> Bool {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return false }
+        select(entry(tab))
+        return true
     }
 
     /// The button going down while the switcher is up, at a point in the
