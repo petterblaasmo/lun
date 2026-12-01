@@ -6,7 +6,7 @@
 - Put to Sleep works on a pin in the space you're in, from its menu, Tabs › Put to Sleep or a few tabs picked together. The pin keeps its spot in the row and wakes when you click it; a pin whose site may send notifications still stays awake, and pins are never put to sleep on their own.
 - A tab a page opens while ⌘ is held goes behind, as a ⌘-clicked link's does and as in Safari: a command palette's ⌘↵ or a ⌘-click on a row that opens a tab. ⇧ as well brings it forward, for the middle button too.
 - "Opened in a new tab" goes to the tab: click it, or its Go to tab link, and the tab is in front.
-- A link clicked in another app always shows its page, even with Lun hidden, in the Dock, in full screen or on another desktop: Lun goes to the window the page opened in, and tries once more if it isn't in front.
+- A link clicked in another app always shows its page, even with Lun hidden, in the Dock, in full screen or on another desktop: it opens on the desktop you're on, in a window there, one brought there or a new one, a page already open goes to its tab, and Lun tries once more if it isn't in front.
 
 ## 0.1.7
 
