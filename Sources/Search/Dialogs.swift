@@ -8,8 +8,9 @@ import WebKit
 // WebKit does nothing with alert(), confirm(), prompt(), a file input or a
 // password-protected site unless somebody answers for them — and "nothing"
 // means confirm() is always false, so "leave without saving?" leaves, and a
-// file picker that never opens. Each one here is the system's own sheet on the
-// window the page is in, which is what every other browser on this Mac shows.
+// file picker that never opens. Each one here is a sheet on the window the
+// page is in, as every other browser on this Mac shows, drawn as Lun's own
+// questions are (Question); a file is chosen in the system's own panel.
 
 /// A question held for a tab in the background. WebKit wants every one of
 /// them answered; one let go without being shown answers as dismissed.
@@ -142,9 +143,7 @@ extension Browser {
             return askInPane(tab, frame: frame, message: message, kind: .alert) { _, _ in completionHandler() }
         }
         ask(from: webView, show: {
-            let alert = Dialogs.alert(from: frame, saying: message)
-            alert.addButton(withTitle: "OK")
-            Dialogs.show(alert, over: webView) { _ in completionHandler() }
+            Dialogs.show(Dialogs.question(from: frame, saying: message, cancel: nil), over: webView) { _ in completionHandler() }
         }, drop: completionHandler)
     }
 
@@ -158,12 +157,7 @@ extension Browser {
             return askInPane(tab, frame: frame, message: message, kind: .confirm) { ok, _ in completionHandler(ok) }
         }
         ask(from: webView, show: {
-            let alert = Dialogs.alert(from: frame, saying: message)
-            alert.addButton(withTitle: "OK")
-            alert.addButton(withTitle: "Cancel")
-            Dialogs.show(alert, over: webView) { answer in
-                completionHandler(answer == .alertFirstButtonReturn)
-            }
+            Dialogs.show(Dialogs.question(from: frame, saying: message), over: webView) { ok in completionHandler(ok) }
         }, drop: { completionHandler(false) })
     }
 
@@ -180,15 +174,9 @@ extension Browser {
             }
         }
         ask(from: webView, show: {
-            let alert = Dialogs.alert(from: frame, saying: prompt)
-            alert.addButton(withTitle: "OK")
-            alert.addButton(withTitle: "Cancel")
-            let field = NSTextField(string: defaultText ?? "")
-            field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
-            alert.accessoryView = field
-            alert.window.initialFirstResponder = field
-            Dialogs.show(alert, over: webView) { answer in
-                completionHandler(answer == .alertFirstButtonReturn ? field.stringValue : nil)
+            let question = Dialogs.question(from: frame, saying: prompt, fields: [.init(initial: defaultText ?? "")])
+            Dialogs.show(question, over: webView) { ok in
+                completionHandler(ok ? question.text : nil)
             }
         }, drop: { completionHandler(nil) })
     }
@@ -297,14 +285,13 @@ extension Browser {
         }
         // Over its own tab only, as a page's own questions are (see ask).
         ask(from: webView, show: {
-            let alert = NSAlert()
-            alert.messageText = "\(host) can't prove who it is"
-            alert.informativeText = "Its certificate isn't trusted by this Mac. Someone could be reading what you send. Continue only if you know why it looks like this."
-            alert.alertStyle = .warning
-            alert.addButton(withTitle: "Go Back")
-            alert.addButton(withTitle: "Continue Anyway")
-            Dialogs.show(alert, over: webView) { answer in
-                guard answer == .alertSecondButtonReturn else {
+            // Go Back is the answer Return gives; Continue Anyway is the
+            // one that takes the risk, in the warning's colour.
+            let question = Question("\(host) can't prove who it is",
+                                    detail: "Its certificate isn't trusted by this Mac. Someone could be reading what you send. Continue only if you know why it looks like this.",
+                                    confirm: "Continue Anyway", cancel: "Go Back", destructive: true, returnCancels: true)
+            Dialogs.show(question, over: webView) { ok in
+                guard ok else {
                     completionHandler(.cancelAuthenticationChallenge, nil)
                     return
                 }
@@ -339,34 +326,20 @@ extension Browser {
         _ completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
     ) {
         let space = challenge.protectionSpace
-        let alert = NSAlert()
-        alert.messageText = "\(space.host) asks you to sign in"
-        alert.informativeText = space.realm.map { "“\($0)”" } ?? "The site wants a name and a password."
+        var detail = space.realm.map { "“\($0)”" } ?? "The site wants a name and a password."
         if challenge.previousFailureCount > 0 {
-            alert.informativeText += "\nThat wasn't accepted — try again."
+            detail += "\nThat wasn't accepted — try again."
         }
-        alert.addButton(withTitle: "Sign In")
-        alert.addButton(withTitle: "Cancel")
-
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 56))
-        let name = NSTextField(frame: NSRect(x: 0, y: 32, width: 260, height: 24))
-        name.placeholderString = "Name"
-        let pass = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
-        pass.placeholderString = "Password"
-        name.nextKeyView = pass
-        box.addSubview(name)
-        box.addSubview(pass)
-        alert.accessoryView = box
-        alert.window.initialFirstResponder = name
-
-        Dialogs.show(alert, over: webView) { answer in
-            guard answer == .alertFirstButtonReturn else {
+        let question = Question("\(space.host) asks you to sign in", detail: detail, confirm: "Sign In",
+                                fields: [.init(placeholder: "Name"), .init(placeholder: "Password", secret: true)])
+        Dialogs.show(question, over: webView) { ok in
+            guard ok else {
                 completionHandler(.cancelAuthenticationChallenge, nil)
                 return
             }
             completionHandler(
                 .useCredential,
-                URLCredential(user: name.stringValue, password: pass.stringValue, persistence: .forSession)
+                URLCredential(user: question.texts[0], password: question.texts[1], persistence: .forSession)
             )
         }
     }
@@ -432,15 +405,12 @@ enum Dialogs {
         return host + "|" + SHA256.hash(data: der).map { String(format: "%02x", $0) }.joined()
     }
 
-    static func alert(from frame: WKFrameInfo, saying message: String) -> NSAlert {
-        let alert = NSAlert()
+    @MainActor static func question(from frame: WKFrameInfo, saying message: String, cancel: String? = "Cancel",
+                         fields: [Question.Field] = []) -> Question {
         // The site's name as the title, so a page can't dress its message up
         // as one from the system or from the browser.
         let host = frame.securityOrigin.host
-        alert.messageText = host.isEmpty ? "This page says" : host
-        alert.informativeText = message
-        alert.alertStyle = .informational
-        return alert
+        return Question(host.isEmpty ? "This page says" : host, detail: message, confirm: "OK", cancel: cancel, fields: fields)
     }
 
     /// The window the page is in, or the browser's window for a tab that
@@ -452,25 +422,21 @@ enum Dialogs {
     /// A test run's questions, in the order they would have been shown.
     static var askedInTest: [String] = []
 
-    static func show(
-        _ alert: NSAlert,
+    @MainActor static func show(
+        _ question: Question,
         over webView: WKWebView,
-        then finish: @escaping (NSApplication.ModalResponse) -> Void
+        then finish: @escaping (Bool) -> Void
     ) {
         // A test run never shows one — a sheet, or a window of its own for a
         // page without one, would be on the screen of whoever is working
         // beside it. What it would have asked is written down (bench probe),
         // and it is answered as if cancelled.
         if Store.testing {
-            askedInTest.append(alert.messageText)
-            finish(.cancel)
+            askedInTest.append(question.title)
+            finish(false)
             return
         }
-        if let window = window(for: webView) {
-            alert.beginSheetModal(for: window, completionHandler: finish)
-        } else {
-            finish(alert.runModal())
-        }
+        question.ask(over: window(for: webView), then: finish)
     }
 
     /// This Mac itself: a certificate here can only have been made here.

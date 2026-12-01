@@ -44,7 +44,7 @@ final class CertificateAsk {
     let site: String
     private var replies: [(URLSession.AuthChallengeDisposition, URLCredential?) -> Void]
     /// The sheet, once it is up, so a tab going away can take it down.
-    weak var alert: NSAlert?
+    weak var question: Question?
 
     init(tab: Tab.ID, site: String, reply: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void) {
         self.tab = tab
@@ -68,9 +68,7 @@ final class CertificateAsk {
     func drop() {
         // Answered first, so the sheet's own ending finds nothing to answer.
         answer(.useCredential, nil)
-        if let alert, let sheet = alert.window.sheetParent {
-            sheet.endSheet(alert.window, returnCode: .cancel)
-        }
+        question?.dismiss()
     }
 
     deinit {
@@ -280,26 +278,15 @@ extension Browser {
         if Dialogs.window(for: webView)?.attachedSheet != nil {
             return finish(nil, false)
         }
-        let alert = NSAlert()
-        alert.messageText = "\(host) asks for a certificate"
-        alert.informativeText = "Choose the certificate to identify yourself to this site. It is sent only if you continue."
-        alert.addButton(withTitle: "Continue")
-        alert.addButton(withTitle: "Cancel")
-        let menu = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 360, height: 26), pullsDown: false)
-        // Items made one by one, each tagged with its place: addItem(withTitle:)
-        // drops a title already there, and two cards can hold certificates
-        // named alike, so the picked row would name another certificate.
-        for (index, identity) in found.enumerated() {
-            let item = NSMenuItem(title: identity.label, action: nil, keyEquivalent: "")
-            item.tag = index
-            menu.menu?.addItem(item)
-        }
-        menu.selectItem(at: 0)
-        alert.accessoryView = menu
-        ask.alert = alert
-        Dialogs.show(alert, over: webView) { answer in
-            let index = menu.selectedItem?.tag ?? -1
-            finish(answer == .alertFirstButtonReturn && found.indices.contains(index) ? found[index] : nil, true)
+        // Picked by its place in the list, not its name: two cards can hold
+        // certificates named alike.
+        let question = Question("\(host) asks for a certificate",
+                                detail: "Choose the certificate to identify yourself to this site. It is sent only if you continue.",
+                                confirm: "Continue", choice: .init(options: found.map(\.label)))
+        ask.question = question
+        Dialogs.show(question, over: webView) { ok in
+            let index = question.choice?.picked ?? -1
+            finish(ok && found.indices.contains(index) ? found[index] : nil, true)
         }
     }
 

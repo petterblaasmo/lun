@@ -10039,13 +10039,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             } else {
                 let name = Mail.webmail.title
                 ask(from: webView, show: {
-                    let alert = NSAlert()
-                    alert.messageText = "Write an email in \u{201C}\(name)\u{201D}?"
-                    alert.informativeText = "\(webView.url?.host() ?? "This page") wants to start an email."
-                    alert.addButton(withTitle: "Write")
-                    alert.addButton(withTitle: "Cancel")
-                    Dialogs.show(alert, over: webView) { [weak self, weak source] answer in
-                        guard answer == .alertFirstButtonReturn else { return }
+                    let question = Question("Write an email in \u{201C}\(name)\u{201D}?",
+                                            detail: "\(webView.url?.host() ?? "This page") wants to start an email.", confirm: "Write")
+                    Dialogs.show(question, over: webView) { [weak self, weak source] ok in
+                        guard ok else { return }
                         self?.openCompose(compose, beside: source)
                     }
                 }, drop: {})
@@ -10070,13 +10067,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
         // Over its own tab only, as a page's own questions are (see ask).
         ask(from: webView, show: {
-            let alert = NSAlert()
-            alert.messageText = "Open \u{201C}\(name)\u{201D}?"
-            alert.informativeText = "\(webView.url?.host() ?? "This page") wants to open \(name)."
-            alert.addButton(withTitle: "Open")
-            alert.addButton(withTitle: "Cancel")
-            Dialogs.show(alert, over: webView) { answer in
-                guard answer == .alertFirstButtonReturn else { return }
+            let question = Question("Open \u{201C}\(name)\u{201D}?",
+                                    detail: "\(webView.url?.host() ?? "This page") wants to open \(name).", confirm: "Open")
+            Dialogs.show(question, over: webView) { ok in
+                guard ok else { return }
                 NSWorkspace.shared.open(url)
             }
         }, drop: {})
