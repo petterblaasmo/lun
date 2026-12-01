@@ -3003,6 +3003,9 @@ final class Browser: NSObject, ObservableObject {
     /// The file a "Saved …" line is about: clicked, the line shows it in
     /// the Finder, and it stays long enough to be clicked.
     @Published private(set) var announcedFile: URL?
+    /// The tab an "Opened in a new tab" line is about: clicked, the line
+    /// goes to it, as Arc's does, and it stays long enough to be clicked.
+    @Published private(set) var announcedTab: Tab.ID?
     /// "Always open notion.so in Work?", after a tab was moved there (see
     /// SpaceRoutes.offer).
     @Published var ruleOffer: RuleOffer?
@@ -3063,16 +3066,33 @@ final class Browser: NSObject, ObservableObject {
         return "[\(text)](\(url.absoluteString))"
     }
 
-    func announce(_ text: String, file: URL? = nil) {
+    func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil) {
         announcement = text
         announcedFile = file
+        announcedTab = tab
         hush?.cancel()
-        let work = DispatchWorkItem { [weak self] in
-            self?.announcement = nil
-            self?.announcedFile = nil
-        }
+        let work = DispatchWorkItem { [weak self] in self?.unsay() }
         hush = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + (file == nil ? 1.7 : 4), execute: work)
+        // A line that can be clicked stays long enough to reach: a file's
+        // longest, as its name is read first.
+        let stay: TimeInterval = file != nil ? 4 : tab != nil ? 3 : 1.7
+        DispatchQueue.main.asyncAfter(deadline: .now() + stay, execute: work)
+    }
+
+    private func unsay() {
+        announcement = nil
+        announcedFile = nil
+        announcedTab = nil
+    }
+
+    /// The "Opened in a new tab" line, clicked: the tab it is about, in
+    /// front, and the line gone, its job done. A tab closed or moved to
+    /// another window since is left alone.
+    func goToAnnounced() {
+        guard let id = announcedTab, let tab = tabs.first(where: { $0.id == id }) else { return }
+        hush?.cancel()
+        unsay()
+        select(tab)
     }
 
     /// The names extensions asked their downloads to be saved under.
@@ -8138,7 +8158,7 @@ final class Browser: NSObject, ObservableObject {
     /// tab that went beside its page as a pair is on screen already.
     func sayOpenedBehind(_ tab: Tab) {
         guard folded, !peeking, tabs.contains(where: { $0.id == tab.id }), !visibleTabIDs.contains(tab.id) else { return }
-        announce(Browser.openedBehind)
+        announce(Browser.openedBehind, tab: tab.id)
     }
 
     /// Settings › Tabs › Links opened in front go beside their page, which
@@ -10098,8 +10118,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // A window the page opens for a press of the middle button, as Google
         // Drive's folders do, goes behind too, as a middle-clicked link's tab
         // does and as Chrome puts it; ⇧ as well brings it forward (#1243).
+        // So does one for a press with ⌘ held — a palette's ⌘↵, a row's
+        // ⌘-click — as a ⌘-clicked link's does and as in Safari (#392).
+        // WebKit hands these over with no modifier flags; the press said.
         let behind = (webView as? PageView)?.takeBehind() == true
-            || (clicked && opener.popupGesture.middle && !action.modifierFlags.contains(.shift))
+            || (clicked && opener.popupGesture.behind && !action.modifierFlags.contains(.shift))
         // Its Open Link in Split View, the same way.
         let beside = (webView as? PageView)?.takeBeside() == true
         // Its Open Link in Private Tab: not this configuration, which holds
@@ -10165,6 +10188,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if clicked, !behind, !beside, !popup, prefs.pinsPeek, !peekInFront, opener.pin != nil,
            [.linkActivated, .other].contains(action.navigationType),
            action.modifierFlags.intersection([.shift, .command, .option, .control]).isEmpty,
+           !opener.popupGesture.held, // a ⌘ or ⇧ press, whose flags WebKit drops (#392)
            let url = action.request.url, Browser.peekable(url) {
             let page = peekWindow(configuration, from: opener, going: url)
             opener.popupGesture.opened(page.id)
