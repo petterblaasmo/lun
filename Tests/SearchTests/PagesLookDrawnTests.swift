@@ -151,6 +151,22 @@ final class PagesLookDrawnTests: XCTestCase {
         try await both("page-passwords") { PasswordsPanel(browser: browser, made: made) }
     }
 
+    /// Remove… asks on the page before anything leaves the keychain: the
+    /// question under the account, with Cancel and Remove beside it.
+    func testPasswordsRemoveAsksFirst() async throws {
+        let browser = browser()
+        let made = [Kept(host: "atlas.example", user: "ingrid@vik.example"), Kept(host: "kart.example", user: "")]
+        XCTAssertEqual(PasswordsPanel.removing(made[0]), "Remove ingrid@vik.example's password for atlas.example?")
+        XCTAssertEqual(PasswordsPanel.removing(made[1]), "Remove the password for kart.example?")
+        for dark in [false, true] {
+            let resting = try await picture(PasswordsPanel(browser: browser, made: made), "page-passwords-resting", dark: dark)
+            let asking = try await picture(PasswordsPanel(browser: browser, made: made, asksToRemove: true), "page-passwords-remove", dark: dark)
+            // The question's card, where Remove… alone was.
+            XCTAssertGreaterThan(drawn(asking, rows: 220..<320), drawn(resting, rows: 220..<320) + 2_000,
+                                 "\(dark ? "dark" : "light"): the question is drawn")
+        }
+    }
+
     func testArchive() async throws {
         let browser = browser()
         let name = "pages-archive-\(UUID()).json"
