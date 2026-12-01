@@ -256,9 +256,13 @@ struct Boost: Codable, Equatable {
         return "body, body :not(\(spared)) { font-family: \(stack) !important; }"
     }
 
+    /// Case is inherited, unlike a face an icon sets for itself, so what
+    /// is spared is set back: an icon font's ligature ("home") in capitals
+    /// is no icon.
     static func caseCSS(_ textCase: TextCase) -> String? {
         guard textCase != .none else { return nil }
-        return "body, body :not(\(spared)) { text-transform: \(textCase.rawValue) !important; }"
+        return "body, body :not(\(spared)) { text-transform: \(textCase.rawValue) !important; } "
+            + ":is(\(spared)) { text-transform: none !important; }"
     }
 
     /// The blocks text is read in, larger or smaller, the outermost of them

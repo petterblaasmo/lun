@@ -66,7 +66,8 @@ enum BoostColours {
         // turn; ours never twin theirs.
         after: function (s) { var m = window.__officeEngineSheets; return !!m && m.get(s) === 'office-dusk'; }
       };
-      var paint = (/*COLOURS*/)(doc, [maths, canvas], look);
+      var engine = (/*COLOURS*/);
+      var paint = engine(doc, [maths, canvas], look);
       // Before macOS 15 there are no relative colours: the site keeps its own.
       if (!paint) return;
       var shown = false, written = '', bare = null, spent = 0, writes = 0;
@@ -80,7 +81,7 @@ enum BoostColours {
       // body): the canvas is white, and no twin reaches it. Only then is the
       // root given one, so a body's own ground still reaches the canvas.
       var ground = function () {
-        if (!doc.body) return;
+        if (!paint || !doc.body) return;
         canvas.disabled = true;
         var clear = paint.aside(function () {
           var see = function (el) { var c = getComputedStyle(el).backgroundColor; return c === 'transparent' || /^rgba\(.*,\s*0\)$/.test(c); };
@@ -92,38 +93,53 @@ enum BoostColours {
         canvas.replaceSync(clear ? ':where(html) { background-color: ' + tint('Canvas') + '; }' : '');
       };
 
-      // The maths into the root: the only thing a drag changes.
+      // The maths into the root: the only thing a drag changes. Timed with
+      // the page's style worked out again, which the frame would do anyway,
+      // for the bench (state).
+      var times = [];
       var write = function () {
         var text = ':root { ' + config.properties + ' }';
         if (text === written) return;
         var t = performance.now();
         written = text;
         maths.replaceSync(text);
-        spent += performance.now() - t;
+        if (paint && paint.started()) void getComputedStyle(doc.documentElement).color;
+        var took = performance.now() - t;
+        spent += took;
         writes++;
+        times.push(took);
+        if (times.length > 400) times.shift();
       };
 
       // From the document's start: each sheet is twinned as it arrives, so
       // the page is seen in its own colours for as short a time as can be.
       var ready = function () { return !!doc.documentElement; };
       var start = function () {
-        if (!shown || paint.started() || !ready()) return;
-        paint.start(function () { ground(); tell(); });
+        if (!paint || !config.on || paint.started() || !ready()) return;
+        // Once the sheets are twinned, whatever one from another site
+        // colours is read off the elements: a page up already when the
+        // colour came is never told it has loaded.
+        paint.start(function () { if (paint) paint.again(); ground(); tell(); });
       };
       // Darken This Site twins our twins: told when ours come or go.
       var tell = function () { if (window.__officeDusk && window.__officeDusk.again) window.__officeDusk.again(); };
 
+      // Off takes everything of it off the page, marks and all; on again
+      // is a fresh start.
       var apply = function () {
         var on = !!config.on;
         if (on) {
+          if (!paint) { paint = engine(doc, [maths, canvas], look); bare = null; }
           write();
           attach(true);
           paint.show(true);
           start();
           ground();
         } else {
-          paint.show(false);
+          if (paint) { paint.stop(); paint = null; }
           attach(false);
+          canvas.replaceSync('');
+          bare = null;
           written = '';
         }
         if (on !== shown) { shown = on; tell(); }
@@ -154,8 +170,11 @@ enum BoostColours {
           apply();
         },
         state: function () {
+          var sorted = times.slice().sort(function (a, b) { return a - b; });
+          var at = function (p) { return sorted.length ? Math.round(sorted[Math.min(sorted.length - 1, Math.floor(p * sorted.length))] * 10) / 10 : 0; };
           return { shown: shown, bare: bare, writes: writes, ms: Math.round(spent * 10) / 10,
-                   colours: paint.stats() };
+                   writeMedian: at(0.5), writeP95: at(0.95), writeMax: at(1),
+                   colours: paint ? paint.stats() : null };
         }
       };
 
