@@ -1704,11 +1704,16 @@ struct SpaceCarry: Equatable {
     }
 }
 
-/// The ring round the lit button's dot, carried from button to button with
+/// The ring round the lit button's dot, handed from button to button with
 /// the rows as a swipe or a click moves them, where it was drawn round the
 /// next one once the rows had got there. On its own, as SwipeShift is: the
 /// one view drawn again at each step, the buttons left as they are.
-private struct SpaceMark: View {
+///
+/// Always round a dot: as the rows go, the ring round the space they leave
+/// fades as the one round the space they bring comes. Slid along the row
+/// with them instead, it stood in the gap between two dots halfway, round
+/// neither of them.
+struct SpaceMark: View {
     @ObservedObject var toward: SwipeToward
     /// The pages a swipe has in sight, if one is under way.
     let ends: SwipeEnds?
@@ -1725,21 +1730,39 @@ private struct SpaceMark: View {
     let length: CGFloat
     @Environment(\.displayScale) private var scale
 
+    /// The buttons the ring is drawn round, on the whole row, and how much
+    /// of it each has: the near page's fading as the far one's comes, `toward`
+    /// of the way from one to the other; the lit one's whole while nothing
+    /// moves. Each a whole button, never a place between two.
+    static func rings(ends: SwipeEnds?, toward: CGFloat, own: Int, first: Int, at: Int) -> [(at: Int, opacity: Double)] {
+        guard let ends else { return [(at, 1)] }
+        let near = first + Int(ends.place(0, count: own).rounded())
+        let far = first + Int(ends.place(1, count: own).rounded())
+        let toward = Double(min(max(toward, 0), 1))
+        if near == far { return [(near, 1)] }
+        return [(near, 1 - toward), (far, toward)]
+    }
+
     var body: some View {
         let side = max(0, (length - SpaceButtons.gap * CGFloat(count - 1)) / CGFloat(max(count, 1)))
-        let place = ends.map { CGFloat(first) + $0.place(toward.value, count: own) } ?? CGFloat(at)
-        // On the screen's own pixels, as the rows are (SwipeShift).
-        let shift = (place * (side + SpaceButtons.gap) * scale).rounded() / scale
-        Circle()
-            .strokeBorder(Palette.ink, lineWidth: 1.5)
-            .frame(width: 17, height: 17)
-            .frame(width: vertical ? 26 : side, height: vertical ? side : 26)
-            .offset(x: vertical ? 0 : shift, y: vertical ? shift : 0)
-            // A switch the rows don't carry it through (a Mac short of
-            // power, Motion.light): over to the other button as the colour
-            // comes. Under a swipe the rows set its pace.
-            .animation(ends == nil ? Motion.quick : nil, value: at)
-            .accessibilityHidden(true)
+        ZStack(alignment: .topLeading) {
+            ForEach(SpaceMark.rings(ends: ends, toward: toward.value, own: own, first: first, at: at), id: \.at) { ring in
+                // On the screen's own pixels, as the rows are (SwipeShift).
+                let shift = (CGFloat(ring.at) * (side + SpaceButtons.gap) * scale).rounded() / scale
+                Circle()
+                    .strokeBorder(Palette.ink, lineWidth: 1.5)
+                    .frame(width: 17, height: 17)
+                    .frame(width: vertical ? 26 : side, height: vertical ? side : 26)
+                    .offset(x: vertical ? 0 : shift, y: vertical ? shift : 0)
+                    .opacity(ring.opacity)
+                    .transition(.opacity)
+            }
+        }
+        // A switch the rows don't carry it through (a Mac short of power,
+        // Motion.light): over to the other button as the colour comes, by
+        // a fade, as under a swipe. Under a swipe the rows set its pace.
+        .animation(ends == nil ? Motion.quick : nil, value: at)
+        .accessibilityHidden(true)
     }
 }
 
