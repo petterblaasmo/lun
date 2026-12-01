@@ -126,13 +126,15 @@ struct Boost: Codable, Equatable {
 
     // MARK: - what can be chosen
 
-    /// The faces of the grid, all of them the Mac's own, so nothing is
-    /// fetched. Four rows of five: sans, then serif, then the rest.
+    /// The faces of the grid, all of them the Mac's own and installed with
+    /// it, so nothing is fetched: not the ones macOS downloads when first
+    /// asked for (Seravek, Iowan Old Style, Athelas). Four rows of five:
+    /// sans, then serif, then the rest.
     enum Face: String, Codable, CaseIterable, Identifiable {
         case site
         case system, helvetica, avenir, futura, gill
-        case rounded, seravek, optima, serif, georgia
-        case charter, iowan, baskerville, palatino, didot
+        case rounded, verdana, optima, serif, georgia
+        case charter, hoefler, baskerville, palatino, didot
         case mono, typewriter, rockwell, chalkboard, snell
         var id: String { rawValue }
 
@@ -149,12 +151,12 @@ struct Boost: Codable, Equatable {
             case .futura: return "Futura"
             case .gill: return "Gill Sans"
             case .rounded: return "SF Rounded"
-            case .seravek: return "Seravek"
+            case .verdana: return "Verdana"
             case .optima: return "Optima"
             case .serif: return "New York"
             case .georgia: return "Georgia"
             case .charter: return "Charter"
-            case .iowan: return "Iowan Old Style"
+            case .hoefler: return "Hoefler Text"
             case .baskerville: return "Baskerville"
             case .palatino: return "Palatino"
             case .didot: return "Didot"
@@ -177,8 +179,8 @@ struct Boost: Codable, Equatable {
             case .mono: return "ui-monospace, \"SF Mono\", Menlo, monospace"
             case .typewriter, .rockwell: return "\"\(title)\", serif"
             case .chalkboard, .snell: return "\"\(title)\", cursive"
-            case .georgia, .charter, .iowan, .baskerville, .palatino, .didot: return "\"\(title)\", serif"
-            case .helvetica, .avenir, .futura, .gill, .seravek, .optima: return "\"\(title)\", sans-serif"
+            case .georgia, .charter, .hoefler, .baskerville, .palatino, .didot: return "\"\(title)\", serif"
+            case .helvetica, .avenir, .futura, .gill, .verdana, .optima: return "\"\(title)\", sans-serif"
             }
         }
 
