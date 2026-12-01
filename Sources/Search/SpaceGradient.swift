@@ -950,22 +950,27 @@ struct ColourSwatches: View {
     }
 }
 
-/// Colour…: everything a space can wear, in one popover by its icon. At the
-/// top the field (SpaceField.swift), on the space's own wash: one to three
-/// points of colour dragged about it, the gradient's direction on its rim.
-/// Under it whether the space's window is light, dark or as the app is,
-/// the well for any colour exactly and the points' minus and plus; then
-/// the ready-made looks a page at a time, the strength's dial and the
-/// grain. Every change is made to the space at once, so the window is
-/// the preview too; a click elsewhere keeps it, Escape puts back what was
+/// Colour…: everything a space can wear, by its icon and on top of
+/// Settings › Appearance. The pad first (SpaceField.swift), on the space's
+/// own wash: one to three points of colour dragged about it, the
+/// gradient's direction on its rim. Under it a bar: whether the space's
+/// window is as the app is, light or dark, and for the points the well
+/// for any colour exactly, the minus and the plus. Then the ready-made
+/// looks as round chips, all of them at once, and the strength and the
+/// grain, each a track that shows what it does, named by a symbol rather
+/// than words and a value. In Settings, where there is room, the chips
+/// and the amounts stand beside the pad rather than under it.
+///
+/// Every change is made to the space at once, so the window is the
+/// preview too; a click elsewhere keeps it, Escape puts back what was
 /// there.
 struct SpaceLookPicker: View {
     @ObservedObject var browser: Browser
     let id: UUID
+    /// Beside rather than under: Settings' card has the room.
+    var wide = false
     /// The point the well and the minus act on.
     @State private var selected = 0
-    /// The page of ready-made looks shown.
-    @State private var page: Int
     /// The dial or the grain held: the window follows it, and the list is
     /// written once it is let go (Browser.setSpaceStrength).
     @State private var pulling = false
@@ -973,15 +978,14 @@ struct SpaceLookPicker: View {
     @ObservedObject private var draft: LookDraft
 
     static let width: CGFloat = SpaceColourField.size.width + 32
-    /// How many ready-made looks a page holds: None and the five colours
-    /// make the first.
-    static let perPage = 6
+    /// How many chips stand in a row.
+    static let chipsAcross = 6
 
-    init(browser: Browser, id: UUID) {
+    init(browser: Browser, id: UUID, wide: Bool = false) {
         self.browser = browser
         self.id = id
+        self.wide = wide
         draft = browser.lookDraft
-        _page = State(initialValue: Self.page(of: browser.lookSpace(id).lookChoice))
     }
 
     private var space: Space { browser.lookSpace(id) }
@@ -1000,59 +1004,52 @@ struct SpaceLookPicker: View {
     static let looks: [SpaceLookChoice] = [.none] + (1..<Spaces.colours.count).map(SpaceLookChoice.colour)
         + SpaceGradient.presets.indices.map(SpaceLookChoice.preset)
 
-    static var pages: Int { (looks.count + perPage - 1) / perPage }
-
-    /// The page a look is on; the first for one of one's own.
-    static func page(of choice: SpaceLookChoice) -> Int {
-        (looks.firstIndex(of: choice) ?? 0) / perPage
-    }
-
     var body: some View {
         let _ = Bench.count("lookPicker")
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                SpaceColourField(browser: browser, id: id, selected: $selected)
-                controls
-            }
-
-            presets
-
-            section("Strength", value: choice == .none ? nil : space.washStrength.name) { strengthControl }
-
-            // On glass the glass's own grain, below, is the grain there is.
-            if !browser.glassy {
-                section("Grain", value: choice == .none ? nil : Self.grainName(space.washGrain)) { grainControl }
-            }
-
-            // With the window as glass (Settings › Appearance › Window ›
-            // Glass): how much of the colour lies over it, and its grain.
-            // For every space alike, as the glass is the window's.
-            if browser.prefs.glass {
-                section("Glass") {
-                    VStack(alignment: .leading, spacing: 10) {
-                        GlassSlider(name: "Transparency", value: Binding(get: { browser.prefs.glassClear }, set: { browser.prefs.glassClear = $0 }))
-                        GlassSlider(name: "Grain", value: Binding(get: { browser.prefs.glassGrain }, set: { browser.prefs.glassGrain = $0 }))
+        Group {
+            if wide {
+                HStack(alignment: .top, spacing: 24) {
+                    pad
+                    VStack(alignment: .leading, spacing: 0) {
+                        chips
+                        Spacer(minLength: 16)
+                        amounts
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .fixedSize(horizontal: false, vertical: true)
+            } else {
+                VStack(alignment: .leading, spacing: 16) {
+                    pad
+                    chips
+                    amounts
+                }
+                .padding(16)
+                .frame(width: Self.width, alignment: .leading)
             }
         }
-        .padding(16)
-        .frame(width: Self.width, alignment: .leading)
         .onChange(of: space.fieldColours.count) { _, count in selected = min(selected, max(count - 1, 0)) }
     }
 
     // MARK: pieces
 
-    /// Under the field: the space's appearance, and for its points the
-    /// well, the minus and the plus.
-    private var controls: some View {
+    /// The pad, and under it its bar.
+    private var pad: some View {
+        let size = wide ? SpaceColourField.wideSize : SpaceColourField.size
+        return VStack(spacing: 8) {
+            SpaceColourField(browser: browser, id: id, selected: $selected, size: size)
+            bar.frame(width: size.width)
+        }
+    }
+
+    /// Under the pad: the space's window as the app is, light or dark,
+    /// and for its points the well, the minus and the plus.
+    private var bar: some View {
         let colours = space.fieldColours
-        return HStack(spacing: 6) {
-            Segmented(options: SpaceAppearance.allCases.map { ($0, $0.symbol) },
-                      selection: Binding(get: { space.windowAppearance },
-                                         set: { appearance in atOnce { browser.setSpaceAppearance(id, to: appearance) } }),
-                      symbols: { "\($0.name) window" })
-                .help("This space's window: as the app is, light, or dark")
+        return HStack(spacing: 2) {
+            ForEach(SpaceAppearance.allCases, id: \.self) { appearance in
+                modeButton(appearance)
+            }
             Spacer(minLength: 0)
             well(colours)
             round("minus", "Remove the Chosen Colour", enabled: colours.count > 1) {
@@ -1068,71 +1065,85 @@ struct SpaceLookPicker: View {
         }
     }
 
-    /// The ready-made looks, a page at a time between two arrows: None and
-    /// the colours, then the gradients. Picking one sets the field's points.
-    private var presets: some View {
-        HStack(spacing: 4) {
-            pageArrow("chevron.left", "Previous Looks", to: page - 1)
-            HStack(spacing: 6) {
-                ForEach(Self.looks[(page * Self.perPage)..<min(Self.looks.count, (page + 1) * Self.perPage)], id: \.self) { look in
-                    lookSwatch(look)
-                }
-            }
-            .id(page)
-            .transition(.opacity)
-            .frame(maxWidth: .infinity)
-            pageArrow("chevron.right", "More Looks", to: page + 1)
-        }
-        .animation(Motion.quick, value: page)
-    }
-
-    private func lookSwatch(_ look: SpaceLookChoice) -> some View {
-        let name: String
-        switch look {
-        case .preset(let at): name = SpaceGradient.presets[at].name
-        case .colour(let at): name = Spaces.colourNames[at]
-        default: name = "No Colour"
-        }
-        return ColourSwatches.swatch(selected: choice == look, name: name, action: {
-            browser.chooseLook(id, look)
-            selected = 0
-        }) {
-            switch look {
-            case .preset(let at):
-                Circle().fill(LinearGradient(stops: SpaceGradient.presets[at].gradient.stops(count: 8),
-                                             startPoint: .topLeading, endPoint: .bottomTrailing))
-            case .colour(let at):
-                Circle().fill(Spaces.colours[at])
-            default:
-                ZStack {
-                    Circle().strokeBorder(Palette.faint, lineWidth: 1)
-                    Rectangle().fill(Palette.faint).frame(width: 1, height: ColourSwatches.dot - 4)
-                        .rotationEffect(.degrees(45))
-                }
-            }
-        }
-    }
-
-    private func pageArrow(_ symbol: String, _ name: String, to next: Int) -> some View {
-        let enabled = (0..<Self.pages).contains(next)
+    /// One of the window's three ways, by its symbol: the chosen one on
+    /// the grey a pressed button has.
+    private func modeButton(_ appearance: SpaceAppearance) -> some View {
+        let chosen = space.windowAppearance == appearance
         return Hovered { hovering in
-            Button { page = next } label: {
-                Image(systemName: symbol)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(hovering && enabled ? Palette.ink : Palette.muted)
-                    .frame(width: 18, height: ColourSwatches.dot + 6)
-                    .contentShape(Rectangle())
+            Button {
+                atOnce { browser.setSpaceAppearance(id, to: appearance) }
+            } label: {
+                Image(systemName: appearance.symbol)
+                    .font(.system(size: 12, weight: chosen ? .semibold : .regular))
+                    .foregroundStyle(chosen || hovering ? Palette.ink : Palette.muted)
+                    .frame(width: 28, height: 28)
+                    .background(Circle().fill(chosen ? Palette.fill : .clear))
+                    .contentShape(Circle())
             }
             .buttonStyle(Gives(to: 0.9))
         }
-        .opacity(enabled ? 1 : 0.3)
-        .disabled(!enabled)
-        .help(name)
-        .accessibilityLabel(name)
+        .help(appearance == .auto ? "This space's window as the app is" : "This space's window \(appearance.name.lowercased())")
+        .accessibilityLabel("\(appearance.name) window")
+        .accessibilityAddTraits(chosen ? .isSelected : [])
+        .animation(Motion.quick, value: chosen)
+    }
+
+    /// The ready-made looks, every one, as round chips a row of six at a
+    /// time: None and the colours, then the gradients. Picking one sets
+    /// the pad's points. A drag on the pad or the amounts leaves them be
+    /// (LookChips is drawn again only when the look chosen changes).
+    private var chips: some View {
+        LookChips(choice: choice, spread: wide) { look in
+            browser.chooseLook(id, look)
+            selected = 0
+        }
+        .equatable()
+    }
+
+    /// The strength and, without glass, the grain; with glass, the glass's
+    /// own two amounts as well.
+    private var amounts: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            amount("drop.halffull", "Strength") { strengthControl }
+            // On glass the glass's own grain, below, is the grain there is.
+            if !browser.glassy {
+                amount("aqi.medium", "Grain") { grainControl }
+            }
+            // With the window as glass (Settings › Appearance › Window ›
+            // Glass): how much of the colour lies over it, and its grain.
+            // For every space alike, as the glass is the window's.
+            if browser.prefs.glass {
+                amount("square.on.square.dashed", "Glass Transparency") {
+                    TrackSlide(value: Binding(get: { browser.prefs.glassClear }, set: { browser.prefs.glassClear = $0 })) { lit in
+                        GlassTrack(lit: lit)
+                    }
+                    .accessibilityLabel("Glass Transparency")
+                }
+                amount("circle.dotted", "Glass Grain") {
+                    TrackSlide(value: Binding(get: { browser.prefs.glassGrain }, set: { browser.prefs.glassGrain = $0 })) { lit in
+                        GrainTrack(lit: lit)
+                    }
+                    .accessibilityLabel("Glass Grain")
+                }
+            }
+        }
+    }
+
+    /// An amount's row: its symbol, then its track.
+    private func amount(_ symbol: String, _ name: String, @ViewBuilder _ control: () -> some View) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: symbol)
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.muted)
+                .frame(width: 16)
+                .help(name)
+                .accessibilityHidden(true)
+            control()
+        }
     }
 
     /// Any colour at all for the chosen point, in the Mac's colour well: a
-    /// dot of the swatches' size, a wheel of hues round the point's colour,
+    /// dot of the chips' size, a wheel of hues round the point's colour,
     /// that takes the click. With no colour yet it puts the first point
     /// down. It shows the colour as picked; the window wears it held to
     /// the wash's band (OKLab.held).
@@ -1179,26 +1190,30 @@ struct SpaceLookPicker: View {
     /// exactly.
     private var strengthControl: some View {
         let off = choice == .none
-        return Slide(value: Binding(get: { space.washStrength.level },
-                                    set: { level in
-                                        browser.setSpaceStrength(id, to: SpaceStrength(snapping: level), writes: !pulling)
-                                    }),
-                     editing: { held in
-                         pulling = held
-                         if !held { browser.writeSpaces() }
-                     })
-            .accessibilityLabel("Strength")
-            .opacity(off ? 0.45 : 1)
-            .disabled(off)
-            .help(off ? "Choose a colour or a gradient first" : "How strongly the space's colour shows")
+        let strength = space.washStrength
+        return TrackSlide(value: Binding(get: { strength.level },
+                                         set: { level in
+                                             browser.setSpaceStrength(id, to: SpaceStrength(snapping: level), writes: !pulling)
+                                         }),
+                          editing: { held in
+                              pulling = held
+                              if !held { browser.writeSpaces() }
+                          },
+                          spoken: { SpaceStrength(snapping: $0).name }) { _ in
+            StrengthTrack(look: space.look).equatable()
+        }
+        .accessibilityLabel("Strength")
+        .disabled(off)
+        .help(off ? "Choose a colour or a gradient first" : "How strongly the space's colour shows: \(strength.name)")
     }
 
-    /// The grain, from none to coarse, the field above showing it as it
+    /// The grain, from none to coarse, the pad above showing it as it
     /// goes. Let go near the grain a gradient's switch turned on, it lands
     /// there, the grain there always was.
     private var grainControl: some View {
         let off = choice == .none
-        return GrainSlide(value: Binding(get: { space.washGrain },
+        let grain = space.washGrain
+        return TrackSlide(value: Binding(get: { grain },
                                          set: { amount in
                                              let near = abs(amount - SpaceGrain.legacy) <= SpaceStrength.snap
                                              browser.setSpaceGrain(id, to: near ? SpaceGrain.legacy : amount, writes: !pulling)
@@ -1206,11 +1221,13 @@ struct SpaceLookPicker: View {
                           editing: { held in
                               pulling = held
                               if !held { browser.writeSpaces() }
-                          })
-            .accessibilityLabel("Grain")
-            .disabled(off)
-            .opacity(off ? 0.45 : 1)
-            .help(off ? "Choose a colour or a gradient first" : "How much grain lies over the space's colour")
+                          },
+                          spoken: Self.grainName) { lit in
+            GrainTrack(lit: lit)
+        }
+        .accessibilityLabel("Grain")
+        .disabled(off)
+        .help(off ? "Choose a colour or a gradient first" : "How much grain lies over the space's colour: \(Self.grainName(grain))")
     }
 
     /// What the grain is called: none, the old switch's grain, or how much.
@@ -1218,21 +1235,6 @@ struct SpaceLookPicker: View {
         if amount <= 0 { return "None" }
         if amount == SpaceGrain.legacy { return "Fine" }
         return "\(Int((amount * 100).rounded()))%"
-    }
-
-    private func section(_ title: String, value: String? = nil, @ViewBuilder _ content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(title)
-                if let value {
-                    Spacer()
-                    Text(value).monospacedDigit()
-                }
-            }
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Palette.muted)
-            content()
-        }
     }
 
     private func round(_ symbol: String, _ name: String, enabled: Bool = true, _ run: @escaping () -> Void) -> some View {
@@ -1260,6 +1262,73 @@ struct SpaceLookPicker: View {
         guard let lab = OKLab(hex: hex) else { return .gray }
         let (r, g, b) = lab.srgb
         return Color(.sRGB, red: r, green: g, blue: b)
+    }
+}
+
+/// The ready-made looks as round chips, six to a row (SpaceLookPicker.chips).
+/// Drawn again only when the look chosen changes: a drag on the pad or on
+/// an amount steps past it.
+struct LookChips: View, Equatable {
+    let choice: SpaceLookChoice
+    /// Spread across the room there is, so a row ends where the amounts'
+    /// tracks end (Settings); close together otherwise.
+    var spread = false
+    let choose: (SpaceLookChoice) -> Void
+
+    static func == (a: LookChips, b: LookChips) -> Bool { a.choice == b.choice && a.spread == b.spread }
+
+    var body: some View {
+        let rows = stride(from: 0, to: SpaceLookPicker.looks.count, by: SpaceLookPicker.chipsAcross).map {
+            Array(SpaceLookPicker.looks[$0..<min($0 + SpaceLookPicker.chipsAcross, SpaceLookPicker.looks.count)])
+        }
+        return VStack(alignment: .leading, spacing: 4) {
+            ForEach(rows, id: \.self) { row in
+                HStack(spacing: 4) {
+                    ForEach(Array(row.enumerated()), id: \.element) { at, look in
+                        if spread, at > 0 { Spacer(minLength: 0) }
+                        chip(look)
+                    }
+                }
+                .frame(maxWidth: spread ? .infinity : nil, alignment: .leading)
+            }
+        }
+    }
+
+    private func chip(_ look: SpaceLookChoice) -> some View {
+        let name: String
+        switch look {
+        case .preset(let at): name = SpaceGradient.presets[at].name
+        case .colour(let at): name = Spaces.colourNames[at]
+        default: name = "No Colour"
+        }
+        return ColourSwatches.swatch(selected: choice == look, name: name, action: { choose(look) }) {
+            switch look {
+            case .preset(let at):
+                Circle().fill(LinearGradient(stops: SpaceGradient.presets[at].gradient.stops(count: 8),
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+            case .colour(let at):
+                Circle().fill(Spaces.colours[at])
+            default:
+                ZStack {
+                    Circle().strokeBorder(Palette.faint, lineWidth: 1)
+                    Rectangle().fill(Palette.faint).frame(width: 1, height: ColourSwatches.dot - 4)
+                        .rotationEffect(.degrees(45))
+                }
+            }
+        }
+    }
+}
+
+/// The glass's transparency track: the ground's grey thinning out to
+/// nothing as the glass clears.
+struct GlassTrack: View {
+    let lit: CGFloat
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Palette.fill
+            Palette.faint.mask(alignment: .leading) { Rectangle().frame(width: lit) }
+        }
     }
 }
 
@@ -1347,22 +1416,5 @@ enum SpaceLookPopover {
             ? (browser.prefs.sidePosition == .right ? .minX : .maxX)
             : (flipped ? .maxY : .minY)
         popover.show(relativeTo: spot, of: content, preferredEdge: edge)
-    }
-}
-
-/// One of the glass's amounts: its name, and under it a slider as wide as
-/// there is room for.
-struct GlassSlider: View {
-    let name: String
-    @Binding var value: Double
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(name)
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.ink)
-            Slide(value: $value)
-                .accessibilityLabel(name)
-        }
     }
 }

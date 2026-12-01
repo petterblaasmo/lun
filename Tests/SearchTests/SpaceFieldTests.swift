@@ -132,14 +132,11 @@ final class SpaceFieldTests: XCTestCase {
         XCTAssertEqual(written()?.gradient?.colours, ["#1A7F5A", "#336699"])
     }
 
-    /// The looks a page at a time: every one on a page, a space's on its own.
-    func testEveryLookIsOnAPage() {
+    /// Every look is a chip, in full rows: None, the colours, the gradients.
+    func testEveryLookIsAChip() {
         XCTAssertEqual(SpaceLookPicker.looks.count, Spaces.colours.count + SpaceGradient.presets.count)
-        XCTAssertEqual(SpaceLookPicker.page(of: .none), 0)
-        XCTAssertEqual(SpaceLookPicker.page(of: .colour(5)), 0)
-        XCTAssertEqual(SpaceLookPicker.page(of: .preset(0)), 1)
-        XCTAssertEqual(SpaceLookPicker.page(of: .preset(SpaceGradient.presets.count - 1)), SpaceLookPicker.pages - 1)
-        XCTAssertEqual(SpaceLookPicker.page(of: .custom), 0)
+        XCTAssertEqual(SpaceLookPicker.looks.first, SpaceLookChoice.none)
+        XCTAssertEqual(SpaceLookPicker.looks.count % SpaceLookPicker.chipsAcross, 0, "no row left short")
         XCTAssertEqual(Set(SpaceGradient.presets.map(\.name)).count, SpaceGradient.presets.count)
         XCTAssertEqual(SpaceGradient.presets[1].name, "Lagoon", "the first six keep their places")
     }

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Your space's colour picker is laid out around its pad: light, auto and dark under it, every look as a round chip, and Strength and Grain as tracks that show what they do. In Settings it sits beside a larger pad.
 - Dragging Grain, Strength or a colour in your space's colour picker is smooth: the window follows each move without redrawing everything else.
 - The Translate sign's card says which language into which, with Show Original as a button and Always translate as a switch. While it works a line runs along it; when it fails it says why and offers Try Again.
 - The Lun for iPhone card is set as What's New is, and its email field and button are always there; they went missing while offline.
