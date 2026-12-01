@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The grey dot after the title of the tab you're on is gone. It was the Liquid Glass pane meant to sit under that tab, shrunk to a dot; now it fills the row.
 - An empty new tab closes when you leave it with nothing typed in it, as in Arc and Safari: click another tab, switch space or open a link, and no stray "New Tab" stays behind. One with something typed in it stays, and so does the window's only tab.
 - A tab put to sleep looks the same as one that's awake, as in Arc: its title, icon and pin are no longer greyed out.
 - Boost a site from the paintbrush beside your extensions (⌥⌘B), laid out as Arc's: drag a colour on its pad and the whole site takes it (Zen browser's recolouring), make it dark, pick one of twenty Mac faces, a text size and case, see and put back everything you hid on it (Zap), add your own CSS (Code), turn it off for the site, and share it as a file that Lun opens with a yes or no. Edit Site Style and Hidden on This Site are part of it now, and your existing site styles and boosts carry over.
