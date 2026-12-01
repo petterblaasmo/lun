@@ -113,7 +113,7 @@ final class BoostDrawnTests: XCTestCase {
                 let panel = BoostPanel(browser: boosted, host: host)
                     .padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                let size = CGSize(width: BoostPlace.width + 48, height: tall[section] ?? 600)
+                let size = CGSize(width: BoostPlace.wide + 48, height: tall[section] ?? 600)
                 let rep = try await draw(panel, size: size, name: "boost-\(section.rawValue)", dark: dark)
                 XCTAssertGreaterThan(rep.pixelsHigh, 0)
             }
@@ -175,7 +175,7 @@ final class BoostDrawnTests: XCTestCase {
             let panel = BoostPanel(browser: browser, host: quiet)
                 .padding(24)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            _ = try await draw(panel, size: CGSize(width: 428, height: 300), name: "boost-zap-empty", dark: dark)
+            _ = try await draw(panel, size: CGSize(width: BoostPlace.wide + 48, height: 300), name: "boost-zap-empty", dark: dark)
         }
     }
 

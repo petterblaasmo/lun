@@ -112,6 +112,8 @@ struct BoostPlace: View {
     struct Spot { var leading: Bool; var offset: CGSize }
 
     static let width: CGFloat = 268, margin: CGFloat = 14
+    /// Zap's list and Code's editor want more room than the pad and faces.
+    static let wide: CGFloat = 340
 
     init(browser: Browser, host: String, top: CGFloat) {
         self.browser = browser
@@ -152,7 +154,8 @@ struct BoostPlace: View {
     /// across to the other edge at most, and its top never above the window's
     /// nor lower than a title's height from the bottom.
     static func kept(_ spot: Spot, moved: CGSize, in room: CGSize, top: CGFloat = 0) -> CGSize {
-        let across = max(0, room.width - width - 2 * margin)
+        // Kept in by its widest, so a page it opens never goes off the edge.
+        let across = max(0, room.width - wide - 2 * margin)
         let x = spot.offset.width + moved.width, y = spot.offset.height + moved.height
         return CGSize(width: spot.leading ? min(max(x, 0), across) : min(max(x, -across), 0),
                       height: min(max(y, -top), max(0, room.height - top - 60)))

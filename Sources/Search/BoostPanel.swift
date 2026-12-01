@@ -77,7 +77,7 @@ struct BoostPanel: View {
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
         }
-        .frame(width: BoostPlace.width)
+        .frame(width: section == .zap || section == .code ? BoostPlace.wide : BoostPlace.width)
         .clipShape(RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .elevated(.overlay, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous), fill: Palette.ground)
         // Leaving the panel puts the page back the way it was.
