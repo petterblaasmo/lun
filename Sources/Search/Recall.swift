@@ -986,11 +986,13 @@ struct DownloadsPanel: View {
                             .frame(width: 28, height: 28)
                             .opacity(keep.stillThere ? 1 : 0.5)
                     } else {
-                        Text((keep.name as NSString).pathExtension.prefix(4).uppercased())
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(Palette.muted)
+                        // The Mac's own, as the Finder draws the file, in the
+                        // room the row has always given it: a document's icon
+                        // is transparent at its sides.
+                        Image(nsImage: keep.icon)
+                            .resizable()
+                            .frame(width: 32, height: 32)
                             .frame(width: 26, height: 32)
-                            .elevated(.lift, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                             .opacity(keep.stillThere ? 1 : 0.5)
                     }
                     VStack(alignment: .leading, spacing: 2) {
