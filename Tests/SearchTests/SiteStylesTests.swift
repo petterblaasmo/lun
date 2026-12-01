@@ -47,50 +47,6 @@ final class SiteStylesTests: XCTestCase {
         XCTAssertTrue(again.hosts.isEmpty)
     }
 
-    /// The editor's card resizes from its bottom corner, within a least
-    /// size and the window, and opens again at the size it was left.
-    func testTheEditorResizesAndKeepsItsSize() throws {
-        _ = NSApplication.shared
-        defer {
-            Store.settings.removeObject(forKey: "sitestyle.width")
-            Store.settings.removeObject(forKey: "sitestyle.height")
-        }
-        Store.settings.removeObject(forKey: "sitestyle.width")
-        Store.settings.removeObject(forKey: "sitestyle.height")
-        XCTAssertEqual(StylePanel.kept, StylePanel.first)
-
-        let room = CGSize(width: 1200, height: 900)
-        // Left and down: larger; right and up: smaller, never under the least.
-        XCTAssertEqual(StylePanel.pulled(StylePanel.first, by: CGSize(width: -180, height: 200), room: room),
-                       CGSize(width: 600, height: 420))
-        XCTAssertEqual(StylePanel.pulled(StylePanel.first, by: CGSize(width: 500, height: -500), room: room),
-                       StylePanel.least)
-        // Never past the window.
-        let most = StylePanel.most(in: room)
-        XCTAssertEqual(StylePanel.pulled(StylePanel.first, by: CGSize(width: -5000, height: 5000), room: room), most)
-        XCTAssertLessThan(most.width, room.width)
-        XCTAssertLessThan(most.height, room.height)
-
-        StylePanel.keep(CGSize(width: 600, height: 420))
-        XCTAssertEqual(StylePanel.kept, CGSize(width: 600, height: 420), "kept for next time")
-
-        // Drawn off screen at that size: the card is as wide, the editor as tall.
-        let browser = Browser(record: WindowRecord())
-        defer { browser.closeAll() }
-        let host = NSHostingView(rootView: StylePanel(browser: browser, host: "example.com"))
-        host.appearance = NSAppearance(named: .aqua)
-        host.frame = NSRect(origin: .zero, size: host.fittingSize)
-        host.layoutSubtreeIfNeeded()
-        XCTAssertEqual(host.fittingSize.width, 600, accuracy: 1)
-        XCTAssertGreaterThan(host.fittingSize.height, 420)
-        if let out = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"],
-           let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
-            host.cacheDisplay(in: host.bounds, to: picture)
-            try picture.representation(using: .png, properties: [:])?
-                .write(to: URL(fileURLWithPath: out).appendingPathComponent("site-style-600x420.png"))
-        }
-    }
-
     func testTurningTheSettingOffKeepsTheStyles() {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
@@ -120,38 +76,46 @@ final class SiteStylesTests: XCTestCase {
         XCTAssertEqual(told, [nil, host, nil], "the switch tells every page, a style only its site's")
     }
 
-    func testTheEditorAndItsCommandOnlyWithTheSettingOn() throws {
+    /// Boost This Site… (the command Edit Site Style… was) is always there
+    /// on a website, in a tab that keeps things; the same command puts it
+    /// away.
+    func testBoostAndItsCommandOnAWebsite() throws {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         let prefs = browser.prefs
         let saved = (prefs.sitesStyles, prefs.commandBar)
         defer {
-            browser.styling = nil
+            browser.boosting = nil
             (prefs.sitesStyles, prefs.commandBar) = saved
             browser.closeAll()
         }
         prefs.commandBar = true
+        // Past Welcome, which nothing comes over.
+        browser.welcoming = false
         let tab = try XCTUnwrap(browser.tabs.last)
         tab.restore(url: try XCTUnwrap(URL(string: "https://www.example.com/page")), title: "Example")
         browser.select(tab)
         XCTAssertEqual(browser.active?.isWeb, true)
 
-        prefs.sitesStyles = false
-        browser.editSiteStyle()
-        XCTAssertNil(browser.styling)
-        XCTAssertFalse(AddressCommand.listed("site style", in: browser).contains(.menu("view.style")), "setting off")
-
-        prefs.sitesStyles = true
-        XCTAssertTrue(AddressCommand.listed("site style", in: browser).contains(.menu("view.style")))
         XCTAssertTrue(AddressCommand.listed("boost", in: browser).contains(.menu("view.style")))
-        browser.editSiteStyle()
-        XCTAssertEqual(browser.styling, "example.com")
-        browser.editSiteStyle()
-        XCTAssertNil(browser.styling, "the same command puts it away")
+        XCTAssertTrue(AddressCommand.listed("boost this site", in: browser).contains(.menu("view.style")))
+        browser.toggleBoost()
+        XCTAssertEqual(browser.boosting, "example.com")
+        browser.toggleBoost()
+        XCTAssertNil(browser.boosting, "the same command puts it away")
 
-        browser.editSiteStyle()
-        prefs.sitesStyles = false
-        XCTAssertNil(browser.styling, "turning it off closes the editor")
+        browser.toggleHidden()
+        XCTAssertEqual(browser.boosting, "example.com", "⇧⌘U opens Boost")
+        XCTAssertEqual(browser.boostSection, .zap, "at what is hidden")
+        XCTAssertTrue(browser.reviewing)
+        browser.toggleHidden()
+        XCTAssertNil(browser.boosting)
+
+        browser.toggleBoost(.code)
+        _ = browser.show(InternalPage(.history))
+        XCTAssertNotEqual(browser.active?.id, tab.id)
+        XCTAssertNil(browser.boosting, "another tab puts it away")
+        XCTAssertFalse(AddressCommand.listed("boost", in: browser).contains(.menu("view.style")), "no site to boost")
     }
 
     // MARK: - the string the CSS travels in

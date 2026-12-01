@@ -995,10 +995,12 @@ extension Tab {
     }
 }
 
-// MARK: - the sign and its menu
+// MARK: - the sign and its card
 
 /// The sign beside a tab's title while its page is translated: the size
 /// of the other marks there, and gone with the page or Show Original.
+/// It breathes while the words are on their way, and wears the warning's
+/// colour when they didn't come.
 struct TranslateSign: View {
     @ObservedObject var tab: Tab
     var colour: Color = Palette.muted
@@ -1007,17 +1009,19 @@ struct TranslateSign: View {
 
     @State private var showing = false
     @State private var hovering = false
+    @State private var breathing = false
 
     var body: some View {
         if let mark = tab.translation {
             let lit = hovering || showing || shown
+            let working = mark.phase == .working
             Button { showing.toggle() } label: {
                 Image(systemName: mark.failed ? "exclamationmark.bubble" : "translate")
                     .font(.system(size: 9, weight: .medium))
-                    .foregroundStyle(lit ? Palette.ink : colour.opacity(mark.phase == .working ? 0.4 : 0.75))
-                    .frame(width: 17, height: 15)
-                    .background(Palette.ink.opacity(lit ? 0.07 : 0),
-                                in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                    .foregroundStyle(mark.failed ? Palette.unsafe : lit ? Palette.ink : colour.opacity(0.75))
+                    .opacity(working && breathing && !lit ? 0.45 : 1)
+                    .frame(width: Metrics.tabSign, height: 15)
+                    .background(lit ? Palette.fill : .clear, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -1028,18 +1032,28 @@ struct TranslateSign: View {
                 TranslateMenu(tab: tab) { showing = false }
             }
             .animation(Motion.quick, value: hovering)
+            .onChange(of: working, initial: true) { _, now in
+                guard Motion.working != nil else { return }
+                if now {
+                    withAnimation(Motion.working) { breathing = true }
+                } else {
+                    withAnimation(Motion.quick) { breathing = false }
+                }
+            }
             .transition(.pop)
         }
     }
 }
 
-/// What the sign offers: Show Original, and Always Translate the page's
-/// language (in a private tab, for that tab only).
+/// What the sign opens: which language into which, the one thing to do
+/// now (Show Original, or Try Again), Always Translate the page's language
+/// (in a private tab, for that tab only), and where it was done.
 struct TranslateMenu: View {
     @ObservedObject var tab: Tab
     @ObservedObject var prefs = Shared.prefs
     let done: () -> Void
 
+    /// The sign's tooltip and its name to VoiceOver.
     static func heading(_ mark: TranslationMark) -> String {
         let from = mark.from.map(PageTranslator.name)
         switch mark.phase {
@@ -1049,66 +1063,132 @@ struct TranslateMenu: View {
         }
     }
 
+    /// "Norwegian → English"; "Into English" while the page's language
+    /// isn't known, or is the one asked for.
+    static func pair(_ mark: TranslationMark) -> String {
+        let to = PageTranslator.name(mark.to)
+        guard let from = mark.from, from != mark.to else { return "Into \(to)" }
+        return "\(PageTranslator.name(from)) → \(to)"
+    }
+
+    /// A failure a second press can't change: a pair this Mac can't do, a
+    /// page already in the language, a Mac before macOS 15. The words are
+    /// PageTranslator's own (run, session, describe).
+    static func lasting(_ message: String) -> Bool {
+        message.contains("can't be translated") || message.hasPrefix("This page is already in") || message.contains("needs macOS")
+    }
+
+    static func eyebrow(_ mark: TranslationMark) -> String {
+        switch mark.phase {
+        case .working: return "Translating…"
+        case .done: return "Translated"
+        case .failed(let message): return lasting(message) ? "Can't translate" : "Not translated"
+        }
+    }
+
+    static let footnote = "Translated on this Mac. Nothing is sent anywhere."
+
     var body: some View {
         let mark = tab.translation ?? TranslationMark(from: nil, to: "en", phase: .done)
         VStack(alignment: .leading, spacing: 0) {
-            Text(TranslateMenu.heading(mark))
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Palette.muted)
+            Text(Self.eyebrow(mark))
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Palette.eyebrow)
+            Text(Self.pair(mark))
+                .font(.system(size: 17, weight: .bold))
+                .kerning(-0.4)
+                .foregroundStyle(Palette.ink)
+                .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16)
-                .padding(.top, 11)
-                .padding(.bottom, mark.failed ? 11 : 3)
-            if !mark.failed {
-                VStack(spacing: 1) {
-                    Item(symbol: "arrow.uturn.backward", title: "Show Original") {
-                        tab.translator?.end(restore: true)
+                .padding(.top, 3)
+                .accessibilityAddTraits(.isHeader)
+            switch mark.phase {
+            case .working:
+                Sweep()
+                    .padding(.top, 12)
+                Pill("Show Original", large: true, action: showOriginal)
+                    .padding(.top, 14)
+            case .done:
+                Pill("Show Original", filled: true, large: true, action: showOriginal)
+                    .padding(.top, 14)
+            case .failed(let message):
+                Text(message.hasSuffix(".") ? message : message + ".")
+                    .font(.system(size: 12.5))
+                    .lineSpacing(2)
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 6)
+                if !Self.lasting(message) {
+                    Pill("Try Again", filled: true, large: true) {
+                        tab.toggleTranslation()
                         done()
                     }
-                    if let from = mark.from {
-                        let on = tab.alwaysTranslates(from)
-                        Item(symbol: on ? "checkmark" : "circle.dashed",
-                             title: tab.shy ? "Translate \(PageTranslator.name(from)) in This Tab" : "Always Translate \(PageTranslator.name(from))") {
-                            tab.setAlwaysTranslates(from, !on)
-                        }
-                        .help(tab.shy ? "Only until this private tab closes" : "Settings › Browsing › Pages lists the languages always translated")
-                    }
+                    .padding(.top, 14)
                 }
-                .padding(6)
-                Divider().overlay(Palette.hairline)
-                Text("Translated on this Mac. Nothing is sent anywhere.")
-                    .font(.system(size: 12))
+            }
+            if !mark.failed, let from = mark.from, from != mark.to {
+                always(from)
+                    .padding(.top, 14)
+            }
+            if !mark.failed {
+                Text(Self.footnote)
+                    .font(.system(size: 11.5))
                     .foregroundStyle(Palette.muted)
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 14)
             }
         }
-        .frame(width: 270, alignment: .leading)
+        .padding(.horizontal, 16)
+        .padding(.top, 14)
+        .padding(.bottom, 15)
+        .frame(width: 280, alignment: .leading)
         .popoverGround()
     }
 
-    private struct Item: View {
-        let symbol: String
-        let title: String
-        let act: () -> Void
-        @State private var hovering = false
+    private func showOriginal() {
+        tab.translator?.end(restore: true)
+        done()
+    }
 
-        // A button: the keyboard and VoiceOver can press it, and it gives
-        // under the press. It was a tap on a stack.
+    /// Always Translate <language>, as a switch: on, pages in it are
+    /// translated as they open.
+    private func always(_ from: String) -> some View {
+        let name = PageTranslator.name(from)
+        let title = tab.shy ? "Translate \(name) in this tab" : "Always translate \(name)"
+        return HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 12.5))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .truncationMode(.middle)
+            Spacer(minLength: 0)
+            Switch(on: Binding(get: { tab.alwaysTranslates(from) }, set: { tab.setAlwaysTranslates(from, $0) }))
+                .accessibilityLabel(title)
+        }
+        .help(tab.shy ? "Only until this private tab closes" : "Settings › Browsing › Pages lists the languages always translated")
+    }
+
+    /// A thin line with a piece running along it, while the words are on
+    /// their way: how far along isn't known, only that it's going. Still,
+    /// under Reduce Motion.
+    private struct Sweep: View {
+        @State private var along = false
+
         var body: some View {
-            Button(action: act) {
-                HStack(spacing: 8) {
-                    Image(systemName: symbol).font(.system(size: 11)).foregroundStyle(Palette.muted).frame(width: 14)
-                    Text(title).font(.system(size: 12.5)).foregroundStyle(Palette.ink).lineLimit(1)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 10)
-                .padding(.vertical, 6)
-                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(hovering ? Palette.wash : .clear))
-                .contentShape(Rectangle())
+            GeometryReader { box in
+                Capsule()
+                    .fill(Palette.soft)
+                    .frame(width: box.size.width * 0.3)
+                    .offset(x: along ? box.size.width * 0.7 : 0)
             }
-            .buttonStyle(Gives(to: 0.98))
-            .hovers($hovering)
+            .frame(height: 2)
+            .background(Palette.fill, in: Capsule())
+            .clipShape(Capsule())
+            .onAppear {
+                guard Motion.working != nil else { return }
+                withAnimation(Motion.working) { along = true }
+            }
+            .accessibilityHidden(true)
         }
     }
 }

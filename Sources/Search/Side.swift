@@ -238,7 +238,9 @@ struct SideBar: View {
     /// doors). Out of the foot, as Arc has them, so the foot is Bookmarks,
     /// the spaces and Downloads: by the address in the column, or, with no
     /// address there, at the far end of the top row, right of reload. Where
-    /// that row has no room even for the puzzle, at the foot as before.
+    /// that row has no room even for Boost and the puzzle, at the foot as
+    /// before, without Boost's button (the site card and the View menu
+    /// still have it).
     enum ExtensionsPlace: Equatable {
         /// In the row above the page (Toolbar), which has them already.
         case elsewhere
@@ -256,8 +258,10 @@ struct SideBar: View {
         if prefs.addressLine { return .address }
         let free = beyondHelm(width, fullScreen: fullScreen, fold: folds(prefs, width: width, fullScreen: fullScreen), prefs: prefs)
         let doors = Int(((free + 2) / ExtensionSlot.step).rounded(.down))
-        let puzzle = prefs.hidesExtensionsDoor ? 0 : 1
-        return doors >= 1 ? .top(room: max(0, doors - puzzle)) : .foot
+        // Boost's button and the puzzle come first; the pinned ones get
+        // what they leave.
+        let fixed = ExtensionsAtAddress.boost + (prefs.hidesExtensionsDoor ? 0 : 1)
+        return doors >= fixed ? .top(room: doors - fixed) : .foot
     }
 
     var body: some View {
@@ -323,8 +327,11 @@ struct SideBar: View {
                         // With no address in the column to stand by. The
                         // air Metrics.helm counts after reload, then them.
                         if let room = extensionsTop {
-                            ExtensionSlot(browser: browser, edge: .bottom, room: room, puzzle: !prefs.hidesExtensionsDoor)
-                                .padding(.leading, 4)
+                            HStack(spacing: 2) {
+                                BoostDoor(browser: browser)
+                                ExtensionSlot(browser: browser, edge: .bottom, room: room, puzzle: !prefs.hidesExtensionsDoor)
+                            }
+                            .padding(.leading, 4)
                         }
                         if doorsTop { Spacer(minLength: 0) }
                     }
@@ -622,7 +629,16 @@ struct SideBar: View {
             // it is let go, in the time the column's own rows take anyway.
             // Nor while ⌘S takes the column to icons only or back
             // (Browser.columnTurning), for the same reason (idea 927).
-            if live == nil, !browser.columnTurning { SwipeSided(side: browser.mapDrawn) { _ in others } }
+            if live == nil, !browser.columnTurning {
+                SwipeSided(side: browser.mapDrawn) { _ in others }
+                    // On the window's ground the column has no edge of its
+                    // own: its rows' margin is the gutter before the page's
+                    // card. Cut only at the column's edge, the rows passing
+                    // by crossed that gutter, the lifted pin in front with
+                    // them, up against the card. The map is only in sight
+                    // while it moves, so nothing at rest is cut.
+                    .clipShape(RowsBand(inset: onFrame && corner == 0 ? inset : 0))
+            }
         }
         // The card for a new space, with its field, only while the fingers
         // bring it. Over the pages, not among them: among them, each swipe's
@@ -2303,6 +2319,18 @@ struct PinGrid: Layout {
     }
 }
 
+/// The column's width less `inset` either side, the room the rows stand in,
+/// and any height: the pages passing in a swipe cut at the sides alone,
+/// their rows running on past the foot as they do.
+struct RowsBand: Shape {
+    var inset: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX + inset, y: rect.minY - 10_000,
+                    width: max(0, rect.width - 2 * inset), height: rect.height + 20_000))
+    }
+}
+
 /// The ground of the tab in front, matched from row to row as another tab
 /// is picked so that it glides there — within a space only. Matched across
 /// a change of space, the ground of the last space's tab in front was
@@ -3009,6 +3037,8 @@ struct Door: View {
     /// Moves the symbol sideways in its button, for one whose ink isn't
     /// centred in its own box: the puzzle's weighs almost a point left.
     var nudge: CGFloat = 0
+    /// In ink at rest rather than the ground's grey: something is set here.
+    var strong = false
     let act: () -> Void
 
     @State private var hovering = false
@@ -3030,7 +3060,7 @@ struct Door: View {
                 // through, so it stands off whatever it lies on. An opaque
                 // mid grey vanished on glass with Transparency up, where the
                 // ground is whatever is behind the window.
-                .foregroundStyle(on ? Palette.ink : (lit ? Palette.ink : greys.muted))
+                .foregroundStyle(on || strong ? Palette.ink : (lit ? Palette.ink : greys.muted))
                 .offset(x: nudge)
                 .frame(width: 26, height: 26)
                 .background(

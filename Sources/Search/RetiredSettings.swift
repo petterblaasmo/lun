@@ -109,10 +109,12 @@ enum RetiredSettings {
         // (see `fixed`).
         "passwords.fill", "passwords.fill.prove",
         // About, cut to its choice, its links and Developer (1 Dec 2026).
-        // At their default: the Web Inspector in Lun's look, Developer Mode
-        // for local sites on, and your own style for a site, which stays
-        // in the View menu.
-        "inspector.chrome", "inspector.dark", "developer.local", "sites.styles",
+        // At their default: the Web Inspector in Lun's look and Developer
+        // Mode for local sites on.
+        "inspector.chrome", "inspector.dark", "developer.local",
+        // Your own style for a site is Boost now, always there: fixed on
+        // (see `fixed`).
+        "sites.styles",
         // Off, both of them (1 Dec 2026): the column stays out until ⌘S puts
         // it away, and a link from another app opens in a tab of the space
         // it is sent to, with no panel asking first.
@@ -157,6 +159,9 @@ enum RetiredSettings {
         // Privacy (1 Dec 2026): Touch ID, or the Mac's password, before a
         // saved password goes into a page.
         ("passwords.fill.prove", true),
+        // Boost (1 Dec 2026): a site's own style is one of its parts, and
+        // Boost has no switch. An "off" from before is put aside.
+        ("sites.styles", true),
     ]
 
     /// The defaults keys those switches wrote. Put aside at launch, so each
@@ -205,7 +210,7 @@ enum RetiredSettings {
         "sites.keep", "notifications.ask",
         // About (see `rows`). Developer Mode's own sites are kept: they are
         // a list, not a choice.
-        "inspector.chrome", "inspector.dark", DevMode.localKey, "sites.styles",
+        "inspector.chrome", "inspector.dark", DevMode.localKey,
         // Hiding the column at the edge, and asking which space (see
         // `rows`). The last answers to Which Space are kept: a note of
         // where things were left, not a choice.

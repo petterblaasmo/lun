@@ -219,6 +219,8 @@ struct OptInForm: View {
     let offersBeta: Bool
     let store: UserDefaults
     let compact: Bool
+    /// On a card of its own: the field and the button a step taller.
+    let large: Bool
     /// When the site said yes.
     let joined: (Bool) -> Void
 
@@ -234,7 +236,7 @@ struct OptInForm: View {
 
     /// `start` and `email`: where the form starts, for pictures.
     init(source: OptIn.Source, betaOnly: Bool = false, button: String = "Join", offersBeta: Bool = true,
-         store: UserDefaults = Store.settings, compact: Bool = false,
+         store: UserDefaults = Store.settings, compact: Bool = false, large: Bool = false,
          start: Phase = .idle, email: String = "", beta: Bool = true,
          joined: @escaping (Bool) -> Void = { _ in }) {
         self.source = source
@@ -243,6 +245,7 @@ struct OptInForm: View {
         self.offersBeta = offersBeta
         self.store = store
         self.compact = compact
+        self.large = large
         self.joined = joined
         _email = State(initialValue: email)
         _beta = State(initialValue: beta)
@@ -257,7 +260,7 @@ struct OptInForm: View {
             } else {
                 HStack(spacing: 8) {
                     field
-                    Pill(phase == .sending ? "Joining…" : (isFailed ? "Try again" : button), filled: true, action: send)
+                    Pill(phase == .sending ? "Joining…" : (isFailed ? "Try again" : button), filled: true, large: large, action: send)
                         .disabled(phase == .sending || email.trimmingCharacters(in: .whitespaces).isEmpty)
                         .opacity(email.trimmingCharacters(in: .whitespaces).isEmpty ? 0.55 : 1)
                 }
@@ -313,7 +316,7 @@ struct OptInForm: View {
                 .onSubmit(send)
                 .accessibilityLabel("Email address")
         }
-        .font(.system(size: 12.5))
+        .font(.system(size: large ? 13 : 12.5))
         .padding(.horizontal, 10)
         .padding(.vertical, 6)
         .background(Palette.wash, in: RoundedRectangle(cornerRadius: 8, style: .continuous))

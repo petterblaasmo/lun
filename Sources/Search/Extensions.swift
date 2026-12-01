@@ -2710,10 +2710,22 @@ struct ExtensionsAtAddress: View {
     var live = true
 
     var body: some View {
-        if #available(macOS 15.4, *) {
+        if beside {
+            // Boost's button first, beside the address at any width as the
+            // puzzle is (BoostDoor).
+            HStack(spacing: 2) {
+                if let browser { BoostDoor(browser: browser) }
+                if #available(macOS 15.4, *) {
+                    Placed(browser: browser, extensions: .shared, width: width, beside: beside, puzzle: puzzle, live: live)
+                }
+            }
+        } else if #available(macOS 15.4, *) {
             Placed(browser: browser, extensions: .shared, width: width, beside: beside, puzzle: puzzle, live: live)
         }
     }
+
+    /// Boost's button, which is always beside the address: the room it takes.
+    static let boost = 1
 
     static let height: CGFloat = 28
     static let gap: CGFloat = 8
@@ -2729,11 +2741,11 @@ struct ExtensionsAtAddress: View {
         max(0, Int(((width - addressRoom + ExtensionSlot.step - 26) / ExtensionSlot.step).rounded(.down)))
     }
 
-    /// Whether `pinned` extensions go beside the address with the puzzle,
-    /// rather than in rows under it. The puzzle itself stays beside it at
-    /// any width.
+    /// Whether `pinned` extensions go beside the address with Boost and the
+    /// puzzle, rather than in rows under it. Boost and the puzzle stay
+    /// beside it at any width.
     static func fits(_ pinned: Int, puzzle: Bool, width: CGFloat) -> Bool {
-        pinned == 0 || pinned + (puzzle ? 1 : 0) <= beside(width: width)
+        pinned == 0 || pinned + boost + (puzzle ? 1 : 0) <= beside(width: width)
     }
 
     /// The rows under the address: as few as five to a row allow, evened

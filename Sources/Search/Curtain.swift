@@ -159,8 +159,11 @@ final class Curtain: ObservableObject {
     /// list down with it.
     /// One selector may be left out — that is how a row in the list shows you
     /// what it is offering to bring back, without bringing it back.
+    /// Nothing while the site's Boost is off (Boost.off): its hidden
+    /// things are kept, and shown.
     func css(on host: String?, without spared: String? = nil) -> String {
-        veils(on: host)
+        if SiteStyles.shared.isOff(host) { return "" }
+        return veils(on: host)
             .filter { $0.selector != spared }
             .map(\.rule)
             .joined(separator: "\n")
