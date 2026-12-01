@@ -67,7 +67,7 @@ final class HiddenPanelTests: XCTestCase {
         XCTAssertEqual(BoostPlace.kept(right, moved: CGSize(width: 500, height: 0), in: room).width, 0,
                        "no further right than its corner")
         XCTAssertEqual(BoostPlace.kept(right, moved: CGSize(width: -5000, height: 0), in: room).width,
-                       -(1000 - 380 - 28), "across to the left edge at most")
+                       -(1000 - BoostPlace.width - 28), "across to the left edge at most")
         let left = BoostPlace.Spot(leading: true, offset: CGSize(width: 50, height: 0))
         XCTAssertEqual(BoostPlace.kept(left, moved: CGSize(width: -500, height: 0), in: room).width, 0)
         XCTAssertLessThan(BoostPlace.kept(left, moved: CGSize(width: 0, height: 5000), in: room).height, 700,
