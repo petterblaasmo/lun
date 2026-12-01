@@ -96,23 +96,26 @@ final class DesignTokensTests: XCTestCase {
         XCTAssertEqual(try lines(matching: #"Palette\.ink\.opacity\(0\.75?\)"#, ), [], "Palette.soft, or Palette.ink under the pointer")
     }
 
-    /// The Mac's accent colour says one of a few things, and nothing else
-    /// wears it: these are the places, each a state and not a decoration.
-    /// A new use is a decision; it goes here with what it says.
-    func testTheAccentColourSaysAState() throws {
+    /// The Mac's accent colour is the Mac's, drawn only where Lun copies
+    /// the Mac or draws inside a page. Lun's own chrome — a page loading,
+    /// the field with the keys, where a carried row would land, an agent at
+    /// work — wears the space's colour (Palette.accent). A new use is a
+    /// decision; it goes here with why.
+    func testTheAccentColourIsTheMacsOnlyWhereLunCopiesTheMac() throws {
         let says: [String: (uses: Int, what: String)] = [
-            "AddressLine.swift": (1, "the address field has the keys"),
-            "SpaceSwipe.swift": (1, "a space's name field has the keys"),
-            "PinFolderViews.swift": (1, "where a carried pin would land"),
-            "BookmarksPage.swift": (1, "where a carried bookmark would land"),
-            "Fold.swift": (1, "a page is loading, with the tabs in sight or folded away"),
-            "AgentBanner.swift": (2, "a coding agent is working: on its card, and on its tab"),
-            "Snap.swift": (1, "the part of a page being captured"),
-            "MeCard.swift": (1, "a box just filled in from your card"),
+            "Snap.swift": (1, "the part of a page being captured, drawn in the page"),
+            "MeCard.swift": (1, "a box just filled in from your card, in the page"),
             "SiteCard.swift": (1, "the line of a menu under the pointer, as the Mac's own menus have it"),
         ]
         let found = try counts(matching: #"accentColor|controlAccentColor"#)
-        XCTAssertEqual(found, says.mapValues(\.uses), "The accent colour is for a state: see what each of these says")
+        XCTAssertEqual(found, says.mapValues(\.uses), "Palette.accent(space): see what each of these says")
+    }
+
+    /// The space's colour where it has one; ink a step back where it hasn't.
+    func testTheAccentIsTheSpacesColour() {
+        let blue = Spaces.colours[1]
+        XCTAssertEqual(Palette.accent(blue), blue)
+        XCTAssertEqual(Palette.accent(nil), Palette.soft)
     }
 
     /// 7 and 11 were nobody's corner: a control's is 6, a row's 8, a
