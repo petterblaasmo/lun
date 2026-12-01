@@ -38,7 +38,7 @@ struct Toolbar: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            AddressRow(browser: browser)
+            AddressRow(browser: browser, movesWindow: true)
                 // Its suggestions hang over the page below.
                 .zIndex(1)
             FetchDoor(browser: browser, fetches: browser.fetches)
@@ -46,10 +46,20 @@ struct Toolbar: View {
         }
         .padding(.horizontal, 8)
         .frame(height: inCard ? Toolbar.inCard : Toolbar.height)
+        // The padding at either end is title bar all the way down: nothing
+        // there to press (#396).
+        .background {
+            HStack(spacing: 0) {
+                DragStrip().frame(width: 8)
+                Spacer(minLength: 0)
+                DragStrip().frame(width: 8)
+            }
+        }
         .frame(maxWidth: .infinity)
         // Title bar above and below the row's controls, as the column's top
         // row is: a press there moves the window and a double-click does
-        // what the title bar's does. The band the controls sit in is theirs.
+        // what the title bar's does. The band the controls sit in is theirs;
+        // the address in it moves the window too, carried off (DragOrClick).
         .background(DragStrip(reserved: .greatestFiniteMagnitude, band: 30))
         .background {
             if !inCard {

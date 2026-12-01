@@ -1738,6 +1738,78 @@ struct DragStrip: NSViewRepresentable {
 }
 
 
+/// Something in the title bar that is a button and title bar both: the
+/// address above the page (#396). Let go where it went down, a press is a
+/// click and does `act`; carried off, it moves the window, as Arc's address
+/// does, handed to the system's own drag as the strip's is. A real view laid
+/// over it, as CloseClick is, and asked first, that answers only a left
+/// press: the pointer moving (the line's hover), a right-click and a
+/// ⌃-click (its menu) go through to what is under it. The window is held
+/// still over it (DragStrip.holdsWindow), so the press is this view's
+/// before AppKit can take it for the title bar's.
+struct DragOrClick: NSViewRepresentable {
+    var armed = true
+    let act: () -> Void
+
+    func makeNSView(context: Context) -> Grip { Grip() }
+
+    func updateNSView(_ view: Grip, context: Context) {
+        view.armed = armed
+        view.act = act
+    }
+
+    /// Whether a press that went down at `start` and is at `now` has been
+    /// carried off: the strip's slack, so a shaky click is still a click.
+    static func carried(from start: NSPoint, to now: NSPoint) -> Bool {
+        abs(now.x - start.x) >= 3 || abs(now.y - start.y) >= 3
+    }
+
+    /// Whether it takes this event: a left press, not a ⌃-click.
+    static func takes(_ event: NSEvent?) -> Bool {
+        guard let event else { return false }
+        return event.type == .leftMouseDown && !event.modifierFlags.contains(.control)
+    }
+
+    final class Grip: NSView {
+        var armed = true
+        var act: () -> Void = {}
+        private var pressed: NSEvent?
+        private var moved = false
+
+        /// AppKit's title bar drag would start before the press is heard.
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        /// Asked about every event over it, the pointer moving included.
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard armed, DragOrClick.takes(NSApp.currentEvent) else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            pressed = event
+            moved = false
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard let window, let pressed, !moved,
+                  DragOrClick.carried(from: pressed.locationInWindow, to: event.locationInWindow)
+            else { return }
+            moved = true
+            window.isMovable = true
+            window.performDrag(with: pressed)
+            window.isMovable = DragStrip.Strip.movable(window)
+        }
+
+        /// The system's drag keeps the release to itself; a click is let go
+        /// over the line, as a button's is.
+        override func mouseUp(with event: NSEvent) {
+            guard pressed != nil else { return }
+            pressed = nil
+            if !moved, bounds.contains(convert(event.locationInWindow, from: nil)) { act() }
+        }
+    }
+}
+
 /// What a page has under a point of the band along the top of the window
 /// (see DragStrip.overPage): whether a press there is the page's.
 enum PageUnder {
