@@ -1,0 +1,138 @@
+import AppKit
+import SwiftUI
+import XCTest
+@testable import Search
+
+/// Boost, drawn: its button at rest and with a count, each part of its
+/// panel, and its row in the site card, light and dark, in a borderless
+/// window far off every screen. LUN_PICTURES keeps the pictures.
+@MainActor
+final class BoostDrawnTests: XCTestCase {
+    private var windows: [NSWindow] = []
+    private var browsers: [Browser] = []
+    private let host = "boost-drawn.example"
+    private let quiet = "quiet-drawn.example"
+
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    override func tearDown() async throws {
+        for window in windows { window.contentView = nil; window.close() }
+        for browser in browsers { browser.boosting = nil; browser.closeAll() }
+        windows.removeAll()
+        browsers.removeAll()
+        Shared.curtain.restoreAll(on: host)
+        SiteStyles.shared.remove(on: host)
+        try await Task.sleep(for: .milliseconds(200))
+        try await super.tearDown()
+    }
+
+    private func keep(_ rep: NSBitmapImageRep, _ name: String, dark: Bool) throws {
+        guard let folder = ProcessInfo.processInfo.environment["LUN_PICTURES"],
+              let png = rep.representation(using: .png, properties: [:]) else { return }
+        try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
+    }
+
+    /// A browser on `site`, with three things hidden and a Boost on `host`.
+    private func browser(on site: String) throws -> (Browser, Search.Tab) {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        browser.welcoming = false
+        let tab = try XCTUnwrap(browser.tabs.last)
+        tab.restore(url: try XCTUnwrap(URL(string: "https://\(site)/")), title: "Site")
+        browser.select(tab)
+        return (browser, tab)
+    }
+
+    private func dress() {
+        let curtain = Shared.curtain
+        curtain.restoreAll(on: host)
+        curtain.hide(Veil(selector: "#cookies", label: "Cookie banner", note: "1280×96 · bottom centre", date: Date()), on: host)
+        curtain.hide(Veil(selector: "#promo", label: "Newsletter sign-up", note: "420×300 · middle right", date: Date()), on: host)
+        curtain.hide(Veil(selector: "aside.related", label: "Related stories", note: "300×1200 · top right", date: Date()), on: host)
+        SiteStyles.shared.set(Boost(tint: "Teal", brightness: 1.1, contrast: 1, font: .serif, size: 1,
+                                    css: "article p {\n  line-height: 1.7;\n  max-width: 38em;\n}"), on: host)
+    }
+
+    private func draw<V: View>(_ view: V, size: CGSize, name: String, dark: Bool) async throws -> NSBitmapImageRep {
+        let root = NSHostingView(rootView: view.frame(width: size.width, height: size.height).background(Palette.frame))
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: size.width, height: size.height),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+        window.contentView = root
+        window.orderFrontRegardless()
+        windows.append(window)
+        try await Task.sleep(for: .milliseconds(500))
+        root.layoutSubtreeIfNeeded()
+        let rep = try XCTUnwrap(root.bitmapImageRepForCachingDisplay(in: root.bounds))
+        root.cacheDisplay(in: root.bounds, to: rep)
+        try keep(rep, name, dark: dark)
+        return rep
+    }
+
+    func testTheButtonAtRestAndWithACount() async throws {
+        dress()
+        Shared.curtain.restoreAll(on: quiet)
+        SiteStyles.shared.remove(on: quiet)
+        let (lit, _) = try browser(on: host)
+        let (still, _) = try browser(on: quiet)
+        XCTAssertTrue(BoostDoor.strong(host, curtain: Shared.curtain, styles: .shared))
+        XCTAssertFalse(BoostDoor.strong(quiet, curtain: Shared.curtain, styles: .shared))
+        for dark in [false, true] {
+            for (browser, name) in [(still, "boost-button-rest"), (lit, "boost-button-active")] {
+                let row = HStack(spacing: 2) {
+                    BoostDoor(browser: browser)
+                    Door(icon: "puzzlepiece.extension", help: "Extensions", nudge: 1) {}
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 36)
+                .background(Palette.ground)
+                .environment(\.greys, .white)
+                let rep = try await draw(row, size: CGSize(width: 84, height: 36), name: name, dark: dark)
+                XCTAssertGreaterThan(rep.pixelsWide, 0)
+            }
+        }
+    }
+
+    func testEachPartOfThePanel() async throws {
+        dress()
+        let (browser, _) = try browser(on: host)
+        for dark in [false, true] {
+            for section in BoostPanel.Section.allCases {
+                browser.boostSection = section
+                let panel = BoostPanel(browser: browser, host: host)
+                    .padding(24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                let rep = try await draw(panel, size: CGSize(width: 428, height: 520), name: "boost-\(section.rawValue)", dark: dark)
+                XCTAssertGreaterThan(rep.pixelsHigh, 0)
+            }
+        }
+    }
+
+    func testTheEmptyZap() async throws {
+        Shared.curtain.restoreAll(on: quiet)
+        let (browser, _) = try browser(on: quiet)
+        browser.boostSection = .zap
+        for dark in [false, true] {
+            let panel = BoostPanel(browser: browser, host: quiet)
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            _ = try await draw(panel, size: CGSize(width: 428, height: 300), name: "boost-zap-empty", dark: dark)
+        }
+    }
+
+    func testTheSiteCardRow() async throws {
+        dress()
+        let (browser, tab) = try browser(on: host)
+        for dark in [false, true] {
+            let card = SiteCard(browser: browser, tab: tab) {}
+                .padding(20)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            _ = try await draw(card, size: CGSize(width: 360, height: 420), name: "boost-site-card", dark: dark)
+        }
+    }
+}
