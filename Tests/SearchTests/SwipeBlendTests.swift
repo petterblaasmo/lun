@@ -420,8 +420,9 @@ final class SwipeBlendTests: XCTestCase {
     }
 
     /// The ring stands round the lit button's dot, and goes from button to
-    /// button with the rows: a quarter of the way to the next space, a
-    /// quarter of the way to its button, squeezed or not.
+    /// button with the rows, always round a dot, squeezed or not: a quarter
+    /// of the way to the next space, still mostly round the first, the
+    /// next one's only coming; three quarters, mostly round the next.
     func testTheMarkGoesWithTheRows() async throws {
         // Four buttons 22 wide, 2 between: a button every 24 points.
         let width: CGFloat = 94
@@ -431,9 +432,9 @@ final class SwipeBlendTests: XCTestCase {
         defer { close(host) }
         XCTAssertEqual(try ring(host), 11, accuracy: 1, "round the first")
         browser.spaceSwipe = -0.25 * page
-        XCTAssertEqual(try ring(host), 17, accuracy: 1, "a quarter of the way")
+        XCTAssertEqual(try ring(host), 11, accuracy: 1, "a quarter of the way")
         browser.spaceSwipe = -0.75 * page
-        XCTAssertEqual(try ring(host), 29, accuracy: 1)
+        XCTAssertEqual(try ring(host), 35, accuracy: 1, "three quarters of the way")
         browser.spaceComing = ids[1]
         browser.comingSlot = 1
         browser.spaceSwipe = -page
