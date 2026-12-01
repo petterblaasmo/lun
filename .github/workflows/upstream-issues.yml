@@ -15,9 +15,12 @@ on:
     branches: [main]
   workflow_dispatch:
 
+# Pull requests to read: without it, the token's issue listings leave
+# upstream's pull requests out.
 permissions:
   contents: read
   issues: write
+  pull-requests: read
 
 concurrency:
   group: upstream-issues
