@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Put to Sleep works on a pin in the space you're in, from its menu, Tabs › Put to Sleep or a few tabs picked together. The pin keeps its spot in the row and wakes when you click it; a pin whose site may send notifications still stays awake, and pins are never put to sleep on their own.
+
 ## 0.1.7
 
 - Settings is down to the choices that matter: 96 rows became 41, and nothing is hidden behind More options. What went is now Lun's own choice; if you had changed one of them, Lun's choice takes over.
