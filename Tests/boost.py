@@ -39,6 +39,16 @@ import split_view as sv  # noqa: E402
 
 sv.use("boost")
 HEAVY = "--heavy" in sys.argv
+# `--shots DIR`: the page before, with the pad's colour, and dark too.
+SHOTS = sys.argv[sys.argv.index("--shots") + 1] if "--shots" in sys.argv else None
+
+
+def shot(id, name):
+    if not SHOTS:
+        return
+    sv.ev(id, "window.scrollTo(0, 0); 0")
+    time.sleep(0.3)
+    sv.cmd({"do": "shot", "id": id, "path": f"{SHOTS}/{name}.png", "width": 900})
 
 
 class Other(BaseHTTPRequestHandler):
@@ -237,6 +247,7 @@ def main():
         t.ok("before: the site's own colours, face, size and case",
              all(near(srgb(plain["colours"][k]), p[2], 1) for k, p in PARTS.items())
              and "Georgia" in plain["font"] and plain["zoom"] in ("1", "normal", "") and plain["case"] == "none", plain)
+        shot(a, "page-before")
         state = boost()
         t.ok("before: the button is there for the site, quiet", state["door"] == HOST and not state["strong"] and state["count"] == 0, state)
 
@@ -250,6 +261,7 @@ def main():
         t.ok("colour: the link too (the browser's own blue)",
              srgb(style(a, "#link", "color")) != [0, 0, 238] and style(a, "#link", "color").startswith("oklab"), style(a, "#link", "color"))
         t.ok("colour: the button stands out now", boost()["strong"])
+        shot(a, "page-colour")
         hit = sv.ev(a, "window.scrollTo(0, 0); var r = document.getElementById('para').getBoundingClientRect(); "
                        "(document.elementFromPoint(r.left + 5, r.top + 5) || {}).id")
         t.ok("colour: no layer over the page, clicks reach it", hit == "para", hit)
@@ -286,6 +298,7 @@ def main():
         darkened = (ground and lightness(ground) < 0.12) or "invert" in filt
         t.ok("dark: the site is darkened (Darken This Site, for this site)", darkened, (ground, filt))
         t.ok("dark: whatever Settings say (Darken This Site is off here)", boost()["darkens"])
+        shot(a, "page-colour-dark")
         boost(dark=False)
         time.sleep(1.5)
         t.ok("dark: off again, light", lightness(srgb(style(a, "body", "background-color"))) > 0.5 and "invert" not in style(a, "html", "filter"))

@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Boost a site from the paintbrush beside your extensions (⌥⌘B): tint its colours, change its brightness, contrast, font and text size, see and put back everything you hid on it, and add your own CSS. Edit Site Style and Hidden on This Site are part of it now, and your existing site styles carry over.
+- Boost a site from the paintbrush beside your extensions (⌥⌘B), laid out as Arc's: drag a colour on its pad and the whole site takes it (Zen browser's recolouring), make it dark, pick one of twenty Mac faces, a text size and case, see and put back everything you hid on it (Zap), add your own CSS (Code), turn it off for the site, and share it as a file that Lun opens with a yes or no. Edit Site Style and Hidden on This Site are part of it now, and your existing site styles and boosts carry over.
 - Your space's colour picker is laid out around its pad: light, auto and dark under it, every look as a round chip, and Strength and Grain as tracks that show what they do. In Settings it sits beside a larger pad.
 - Dragging Grain, Strength or a colour in your space's colour picker is smooth: the window follows each move without redrawing everything else.
 - The address bar above the page is slimmer, 36 points instead of 48, and dragging it moves the window; a click still edits the address.
