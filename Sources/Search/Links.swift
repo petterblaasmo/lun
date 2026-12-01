@@ -15,6 +15,32 @@ final class Links: NSObject, NSApplicationDelegate {
     /// sight. Addresses are kept private, as a hash of the host.
     static let log = Logger(subsystem: "com.lunbrowser.lun", category: "Links")
 
+    /// Whether links from other apps are taken, and the app and its windows
+    /// brought forward for them: always in the browser people use. A test
+    /// world takes none unless SEARCH_TAKES_LINKS asks, for trying the real
+    /// paths by hand in a scratch build — handed its links by its process,
+    /// never through Launch Services, which would find the real Lun.
+    static var live: Bool { !Store.testing || getenv("SEARCH_TAKES_LINKS") != nil }
+
+    /// What a link reads of the screen and does to it: AppKit's, or a unit
+    /// test's stand-in, with windows in whatever state it needs and nothing
+    /// brought forward (LinksStageTests).
+    struct Stage {
+        var look: (Browser) -> LinkWindow
+        var app: () -> (active: Bool, hidden: Bool)
+        /// Its window out of the Dock, key and in front.
+        var present: (Browser) -> Void
+        /// The app in front of the one the link came from, the window with it.
+        var forward: (Browser) -> Void
+        /// A step of one more try at showing a link's page (see check), but
+        /// for selecting its tab, which Links does itself.
+        var heal: (LinkTarget.Step, Browser) -> Void
+        var later: (TimeInterval, @escaping () -> Void) -> Void
+        /// How a link's check ended, for a test.
+        var report: (Tab.ID, LinkTarget.Outcome) -> Void
+    }
+    @MainActor static var stage = Stage.appKit
+
     /// Where an address goes once there is somewhere for it to go, with
     /// the bundle id of the app that handed it over, for a From app rule
     /// (SpaceRoutes.swift).
@@ -32,6 +58,10 @@ final class Links: NSObject, NSApplicationDelegate {
     /// (see watchShowing).
     private static var shownAt: Date?
     private static var activatedAt: Date?
+    /// The window a link went to, to be ordered front again once the app
+    /// is (see comeForward), and since when.
+    private static weak var pending: NSWindow?
+    private static var pendingSince: Date?
     private static var watching: [Any] = []
     /// A first quit waits for an import worker to remove its temporary files.
     /// AppKit calls us again when that cleanup has finished.
@@ -202,7 +232,7 @@ final class Links: NSObject, NSApplicationDelegate {
     @objc private func handle(getURL event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         // A test run takes nothing from outside it: an address from another
         // app would bring a window forward. The bench hands links in itself.
-        guard !Store.testing else { return }
+        guard Links.live else { return }
         guard let text = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
               let url = URL(string: text), Links.takes(url)
         else { return }
@@ -239,6 +269,7 @@ final class Links: NSObject, NSApplicationDelegate {
             },
             center.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
                 activatedAt = Date()
+                MainActor.assumeIsolated { frontPending() }
             },
         ]
     }
@@ -269,7 +300,7 @@ final class Links: NSObject, NSApplicationDelegate {
     /// once Search is the Mac's browser (it says it can open them, see
     /// build.sh), which this used to drop without a word.
     func application(_ application: NSApplication, open urls: [URL]) {
-        guard !Store.testing else { return }
+        guard Links.live else { return }
         for url in urls where url.isFileURL || Links.takes(url) {
             Links.take(url)
         }
@@ -329,16 +360,18 @@ final class Links: NSObject, NSApplicationDelegate {
         // find it running.
         guard deliver == nil else { return }
         deliver = { url, app in
-            land(url, from: app)
-            comeForward()
+            stage.forward(land(url, from: app))
         }
         let early = waiting
         waiting = []
         guard let first = early.first else { return }
         onceShown { [weak browser] in
             guard let browser else { return }
-            (browser.routed(first.url, from: first.app) ?? browser).arrive(first.url)
-            comeForward()
+            let target = browser.routed(first.url, from: first.app) ?? browser
+            log.notice("link that waited lands; window \(describe(target), privacy: .public)")
+            target.arrive(first.url)
+            if let tab = target.activeID { check(tab, in: target) }
+            stage.forward(target)
             for (n, (url, app)) in early.dropFirst().enumerated() {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.15 * Double(n + 1)) { [weak browser] in
                     guard let browser else { return }
@@ -364,10 +397,23 @@ final class Links: NSObject, NSApplicationDelegate {
     @MainActor
     @discardableResult
     static func land(_ url: URL, from app: String? = nil) -> Browser {
-        let front = Browsers.ensureWindow()
+        let front = landing()
         let browser = front.routed(url, from: app) ?? front
         arrive(url, in: browser)
         return browser
+    }
+
+    /// The window a link lands in (LinkTarget.landing), with the windows
+    /// kept away back first, as Browsers.ensureWindow brings them: the one
+    /// in front wherever it is, so long as it can be brought on screen.
+    @MainActor
+    private static func landing() -> Browser {
+        Browsers.bringBack()
+        let all = Browsers.all
+        let front = Browsers.front.flatMap { front in all.firstIndex { $0 === front } }
+        guard let index = LinkTarget.landing(all.map(stage.look), front: front, appHidden: stage.app().hidden)
+        else { return Browsers.ensureWindow() }
+        return all[index]
     }
 
     /// A link in the space chosen for it (see LinkChooser), with that
@@ -385,7 +431,7 @@ final class Links: NSObject, NSApplicationDelegate {
         }
         guard let browser = Browsers.window(showing: space) else { return false }
         arrive(url, in: browser)
-        comeForward()
+        stage.forward(browser)
         return true
     }
 
@@ -395,15 +441,11 @@ final class Links: NSObject, NSApplicationDelegate {
         let reuses = browser.active.map { $0.isBlank && !$0.floating } == true && browser.typed.isEmpty
         log.notice("""
             link lands in \(reuses ? "the blank tab" : "a new tab", privacy: .public); \
-            window \(describe(browser.window), privacy: .public); of \(Browsers.all.count) windows
+            window \(describe(browser), privacy: .public); of \(Browsers.all.count) windows
             """)
         browser.arrive(url)
         if let tab = browser.activeID { check(tab, in: browser) }
-        // Put away in the Dock, it stayed there: bringing a window to the
-        // front doesn't take it out (#95).
-        if let window = browser.window, window.isMiniaturized { window.deminiaturize(nil) }
-        // A hidden probe's window stays out of sight.
-        if !(Store.testing && NSApp.isHidden) { browser.window?.makeKeyAndOrderFront(nil) }
+        stage.present(browser)
     }
 
     /// Runs once a window is actually showing, and one turn of the run loop
@@ -431,10 +473,24 @@ final class Links: NSObject, NSApplicationDelegate {
     /// `lookedAt`: a test world opened to be looked at (./fresh.sh, with no
     /// script driving it) comes forward too — the launcher's Return there is
     /// how the launcher is tried by hand. Never one the bench drives.
+    ///
+    /// `showing`: the window a link went to. Ordered front while the app was
+    /// still behind another — and with an app that doesn't hand the front
+    /// over, it is — a window on another desktop or in a full screen of its
+    /// own stayed there: the app came forward to whichever of its windows
+    /// was on this desktop, or to none, and the page wasn't seen. It is
+    /// ordered front again once the app is in front, which takes the Mac
+    /// to it.
     @MainActor
-    static func comeForward(lookedAt: Bool = false) {
+    static func comeForward(lookedAt: Bool = false, showing browser: Browser? = nil) {
         // Never a test run's: a probe started hidden stays off every screen.
-        guard !Store.testing || (lookedAt && !Launcher.benchDriven) else { return }
+        guard live || (lookedAt && !Launcher.benchDriven) else { return }
+        if let window = browser?.window {
+            pending = window
+            pendingSince = Date()
+            // In front already, as a link that unhid the app finds it.
+            if NSApp.isActive { DispatchQueue.main.async { frontPending() } }
+        }
         guard #available(macOS 14, *) else {
             NSApp.activate(ignoringOtherApps: true)
             return
@@ -444,6 +500,16 @@ final class Links: NSObject, NSApplicationDelegate {
             guard !NSApp.isActive else { return }
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+
+    /// The window a link went to, ordered front again now that the app is
+    /// in front (see comeForward): only for two seconds after the link.
+    @MainActor
+    private static func frontPending() {
+        guard let window = pending, let since = pendingSince, Date().timeIntervalSince(since) < 2 else { return }
+        pending = nil
+        if window.isMiniaturized { window.deminiaturize(nil) }
+        window.makeKeyAndOrderFront(nil)
     }
 
     /// A link as another app hands one over, for the bench: `app` its
@@ -560,6 +626,10 @@ final class Links: NSObject, NSApplicationDelegate {
     /// front looked in first. Only each window's
     /// space on screen, as the address field's open pages are. False when
     /// none has it.
+    ///
+    /// Which window, when more than one has it, is LinkTarget.tabWindow's:
+    /// one on this desktop first. One that can't be brought on screen is
+    /// passed over, and the page opens where any link lands.
     @MainActor
     private static func goToOpen(_ url: URL) -> Bool {
         if let little = LittleWindow.all.last(where: { Browser.samePage(url, $0.tab.address) }) {
@@ -567,19 +637,27 @@ final class Links: NSObject, NSApplicationDelegate {
             little.front()
             return true
         }
-        let windows = [Browsers.front].compactMap { $0 } + Browsers.all.reversed()
-        for browser in windows where browser.isOpen && !browser.isPopup {
-            guard let tab = browser.tabs.first(where: { Browser.samePage(url, $0.address) }) else { continue }
-            log.notice("link already open in a tab; window \(describe(browser.window), privacy: .public)")
-            // Windows a small window's launch kept off screen come back
-            // first, all of them, as Open in Search brings them.
-            Browsers.bringBack()
-            browser.bringForward(tab.id)
-            comeForward()
-            check(tab.id, in: browser)
-            return true
+        let all = Browsers.all
+        let having = all.indices.filter { all[$0].tabs.contains { Browser.samePage(url, $0.address) } }
+        guard !having.isEmpty else { return false }
+        let front = Browsers.front.flatMap { front in all.firstIndex { $0 === front } }
+        guard let index = LinkTarget.tabWindow(all.map(stage.look), having: having, front: front,
+                                               appHidden: stage.app().hidden),
+              let tab = all[index].tabs.first(where: { Browser.samePage(url, $0.address) })
+        else {
+            log.notice("link already open in a tab, of no window that can be shown: opens anew")
+            return false
         }
-        return false
+        let browser = all[index]
+        log.notice("link already open in a tab; window \(describe(browser), privacy: .public)")
+        // Windows a small window's launch kept off screen come back
+        // first, all of them, as Open in Search brings them.
+        Browsers.bringBack()
+        browser.showTab(tab.id)
+        stage.present(browser)
+        stage.forward(browser)
+        check(tab.id, in: browser)
+        return true
     }
 
     /// A link that launches the app arrives as an Apple Event, taken above,
@@ -611,8 +689,7 @@ final class Links: NSObject, NSApplicationDelegate {
         guard let url = text.url else { return }
         MainActor.assumeIsolated {
             if Store.testing { Mail.seen.append("feedback: " + url.absoluteString) }
-            land(url)
-            comeForward()
+            stage.forward(land(url))
         }
     }
 
@@ -625,30 +702,104 @@ final class Links: NSObject, NSApplicationDelegate {
             + "onThisDesktop=\(window.isOnActiveSpace) away=\(Browsers.isAway(window))"
     }
 
+    /// A browser's window as the log tells it, as a link sees it.
+    @MainActor
+    static func describe(_ browser: Browser) -> String {
+        "#\(browser.window?.windowNumber ?? 0) " + stage.look(browser).said
+    }
+
     /// Half a second on, whether the link is on screen: the app in front,
     /// its key window the one the link went to, on this desktop, with the
-    /// link's tab still the one in front. Said as a fault when not, with
-    /// what stood in the way. By the tab rather than its address, which a
-    /// redirect moves.
+    /// link's tab still the one in front. By the tab rather than its
+    /// address, which a redirect moves. When it isn't, said as a fault with
+    /// what stood in the way, and one more try at showing it (see
+    /// LinkTarget.healing); then whether that worked, so the log says which
+    /// cases are left.
     @MainActor
     private static func check(_ tab: Tab.ID, in browser: Browser) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak browser] in
-            MainActor.assumeIsolated {
-                guard let browser else { return }
-                let window = browser.window
-                let showing = browser.activeID == tab
-                let seen = NSApp.isActive && window?.isKeyWindow == true && window?.isOnActiveSpace == true
-                    && window?.isVisible == true && window?.isMiniaturized == false
-                if seen && showing {
-                    log.notice("link shown")
+        stage.later(0.5) { [weak browser] in
+            let was = missing(tab, in: browser)
+            guard !was.isEmpty else {
+                log.notice("link shown")
+                stage.report(tab, .shown)
+                return
+            }
+            let steps = LinkTarget.healing(was)
+            log.fault("""
+                link not shown: \(said(was), privacy: .public); \
+                its window \(browser.map { describe($0) } ?? "none", privacy: .public); \
+                key window \(describe(NSApp.keyWindow), privacy: .public); \
+                trying \(steps.isEmpty ? "nothing" : steps.map(\.rawValue).joined(separator: ", "), privacy: .public)
+                """)
+            guard let browser, !steps.isEmpty else {
+                stage.report(tab, .lost(was))
+                return
+            }
+            for step in steps {
+                if step == .selectTab { browser.showTab(tab) } else { stage.heal(step, browser) }
+            }
+            // Long enough for a window out of the Dock, or a switch to
+            // another desktop, to have finished.
+            stage.later(1) { [weak browser] in
+                let now = missing(tab, in: browser)
+                if now.isEmpty {
+                    log.notice("link recovered from: \(said(was), privacy: .public)")
+                    stage.report(tab, .recovered(from: was))
                 } else {
                     log.fault("""
-                        link not shown: page in front=\(showing) app active=\(NSApp.isActive) hidden=\(NSApp.isHidden); \
-                        its window \(describe(window), privacy: .public); \
+                        link still not shown: \(said(now), privacy: .public); \
+                        it was: \(said(was), privacy: .public); \
+                        its window \(browser.map { describe($0) } ?? "none", privacy: .public); \
                         key window \(describe(NSApp.keyWindow), privacy: .public)
                         """)
+                    stage.report(tab, .stillNotShown(was: was, now: now))
                 }
             }
+        }
+    }
+
+    /// What keeps the link's tab from being seen, as the stage tells it.
+    @MainActor
+    private static func missing(_ tab: Tab.ID, in browser: Browser?) -> [LinkTarget.Reason] {
+        guard let browser else { return [.gone] }
+        let place: LinkTarget.TabPlace = browser.activeID == tab ? .front
+            : browser.tabs.contains { $0.id == tab } ? .behind : .gone
+        let app = stage.app()
+        return LinkTarget.missing(stage.look(browser), tab: place, active: app.active, hidden: app.hidden)
+    }
+
+    private static func said(_ reasons: [LinkTarget.Reason]) -> String {
+        reasons.map(\.rawValue).joined(separator: ", ")
+    }
+
+    /// A window as AppKit has it: what a link reads of the screen.
+    @MainActor
+    static func look(_ browser: Browser) -> LinkWindow {
+        let window = browser.window
+        return LinkWindow(
+            open: browser.isOpen, popup: browser.isPopup, isPrivate: browser.isPrivate,
+            visible: window?.isVisible == true, key: window?.isKeyWindow == true,
+            minimised: window?.isMiniaturized == true,
+            fullScreen: window?.styleMask.contains(.fullScreen) == true,
+            onThisDesktop: window?.isOnActiveSpace == true, away: Browsers.isAway(window)
+        )
+    }
+
+    /// A step of one more try at showing a link's page, on the screen. A
+    /// test world's windows stay off it, unless it takes links (see live).
+    @MainActor
+    fileprivate static func perform(_ step: LinkTarget.Step, on browser: Browser) {
+        guard live else { return }
+        let window = browser.window
+        switch step {
+        case .unhide: NSApp.unhideWithoutActivation()
+        case .bringBack: Browsers.bringBack()
+        case .deminiaturize: window?.deminiaturize(nil)
+        case .selectTab: break
+        case .orderFront:
+            window?.makeKeyAndOrderFront(nil)
+            window?.orderFrontRegardless()
+        case .activate: NSApp.activate(ignoringOtherApps: true)
         }
     }
 
@@ -677,4 +828,24 @@ final class Links: NSObject, NSApplicationDelegate {
         }
         group.notify(queue: .main) { done(worked) }
     }
+}
+
+extension Links.Stage {
+    /// The screen itself.
+    @MainActor static let appKit = Links.Stage(
+        look: { Links.look($0) },
+        app: { (NSApp.isActive, NSApp.isHidden) },
+        present: { browser in
+            guard let window = browser.window else { return }
+            // Put away in the Dock, it stayed there: bringing a window to the
+            // front doesn't take it out (#95).
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            // A hidden probe's window stays out of sight.
+            if Links.live || !NSApp.isHidden { window.makeKeyAndOrderFront(nil) }
+        },
+        forward: { Links.comeForward(showing: $0) },
+        heal: { step, browser in Links.perform(step, on: browser) },
+        later: { delay, then in DispatchQueue.main.asyncAfter(deadline: .now() + delay) { then() } },
+        report: { _, _ in }
+    )
 }
