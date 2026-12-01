@@ -33,6 +33,9 @@ enum Chromium {
         /// belong in the import list.
         var importsPasswords = true
         var rootOverride: URL? = nil
+        /// The app's bundle identifiers, the usual one first: how its icon
+        /// is found wherever it is installed (ImportIcons.swift).
+        var bundleIDs: [String] = []
 
         var id: String { name }
 
@@ -142,40 +145,44 @@ enum Chromium {
         }
     }
 
+    // Bundle ids read off the installed apps (mdls -name
+    // kMDItemCFBundleIdentifier) for Dia, Chrome and Arc; the rest aren't on
+    // the Mac this was written on and are unverified, so a wrong one only
+    // falls back to looking for the app by its file name.
     static let known: [Source] = [
-        Source(name: "Dia", folder: "Dia/User Data", service: "Dia Safe Storage", account: "Dia", app: "Dia.app"),
-        Source(name: "Chrome", folder: "Google/Chrome", service: "Chrome Safe Storage", account: "Chrome", app: "Google Chrome.app"),
-        Source(name: "ego lite", folder: "Citro Labs/ego lite", service: "", account: "", app: "ego lite.app", importsPasswords: false),
-        Source(name: "Arc", folder: "Arc/User Data", service: "Arc Safe Storage", account: "Arc", app: "Arc.app"),
-        Source(name: "Brave", folder: "BraveSoftware/Brave-Browser", service: "Brave Safe Storage", account: "Brave", app: "Brave Browser.app"),
-        Source(name: "Edge", folder: "Microsoft Edge", service: "Microsoft Edge Safe Storage", account: "Microsoft Edge", app: "Microsoft Edge.app"),
-        Source(name: "Vivaldi", folder: "Vivaldi", service: "Vivaldi Safe Storage", account: "Vivaldi", app: "Vivaldi.app"),
-        Source(name: "Chromium", folder: "Chromium", service: "Chromium Safe Storage", account: "Chromium", app: "Chromium.app"),
+        Source(name: "Dia", folder: "Dia/User Data", service: "Dia Safe Storage", account: "Dia", app: "Dia.app", bundleIDs: ["company.thebrowser.dia"]),
+        Source(name: "Chrome", folder: "Google/Chrome", service: "Chrome Safe Storage", account: "Chrome", app: "Google Chrome.app", bundleIDs: ["com.google.Chrome"]),
+        Source(name: "ego lite", folder: "Citro Labs/ego lite", service: "", account: "", app: "ego lite.app", importsPasswords: false, bundleIDs: ["com.citrolabs.ego-lite"]),
+        Source(name: "Arc", folder: "Arc/User Data", service: "Arc Safe Storage", account: "Arc", app: "Arc.app", bundleIDs: ["company.thebrowser.Browser"]),
+        Source(name: "Brave", folder: "BraveSoftware/Brave-Browser", service: "Brave Safe Storage", account: "Brave", app: "Brave Browser.app", bundleIDs: ["com.brave.Browser"]),
+        Source(name: "Edge", folder: "Microsoft Edge", service: "Microsoft Edge Safe Storage", account: "Microsoft Edge", app: "Microsoft Edge.app", bundleIDs: ["com.microsoft.edgemac"]),
+        Source(name: "Vivaldi", folder: "Vivaldi", service: "Vivaldi Safe Storage", account: "Vivaldi", app: "Vivaldi.app", bundleIDs: ["com.vivaldi.Vivaldi"]),
+        Source(name: "Chromium", folder: "Chromium", service: "Chromium Safe Storage", account: "Chromium", app: "Chromium.app", bundleIDs: ["org.chromium.Chromium"]),
         // Chrome's other channels keep their own data, and share Chrome's key.
-        Source(name: "Chrome Beta", folder: "Google/Chrome Beta", service: "Chrome Safe Storage", account: "Chrome", app: "Google Chrome Beta.app"),
-        Source(name: "Chrome Dev", folder: "Google/Chrome Dev", service: "Chrome Safe Storage", account: "Chrome", app: "Google Chrome Dev.app"),
-        Source(name: "Chrome Canary", folder: "Google/Chrome Canary", service: "Chrome Safe Storage", account: "Chrome", app: "Google Chrome Canary.app"),
+        Source(name: "Chrome Beta", folder: "Google/Chrome Beta", service: "Chrome Safe Storage", account: "Chrome", app: "Google Chrome Beta.app", bundleIDs: ["com.google.Chrome.beta"]),
+        Source(name: "Chrome Dev", folder: "Google/Chrome Dev", service: "Chrome Safe Storage", account: "Chrome", app: "Google Chrome Dev.app", bundleIDs: ["com.google.Chrome.dev"]),
+        Source(name: "Chrome Canary", folder: "Google/Chrome Canary", service: "Chrome Safe Storage", account: "Chrome", app: "Google Chrome Canary.app", bundleIDs: ["com.google.Chrome.canary"]),
         // Opera keeps its one profile in its own folder, not in one inside it.
-        Source(name: "Opera", folder: "com.operasoftware.Opera", service: "Opera Safe Storage", account: "Opera", app: "Opera.app"),
-        Source(name: "Opera GX", folder: "com.operasoftware.OperaGX", service: "Opera Safe Storage", account: "Opera", app: "Opera GX.app"),
-        Source(name: "Helium", folder: "net.imput.helium", service: "Helium Storage Key", account: "Helium", app: "Helium.app"),
-        Source(name: "Comet", folder: "Comet", service: "Comet Safe Storage", account: "Comet", app: "Comet.app"),
-        Source(name: "Thorium", folder: "Thorium", service: "Thorium Safe Storage", account: "Thorium", app: "Thorium.app"),
-        Source(name: "Naver Whale", folder: "Naver/Whale", service: "Whale Safe Storage", account: "Whale", app: "Whale.app"),
-        Source(name: "Island", folder: "Island", service: "Island Safe Storage", account: "Island", app: "Island.app"),
-        Source(name: "Sidekick", folder: "Sidekick", service: "Sidekick Safe Storage", account: "Sidekick", app: "Sidekick.app"),
+        Source(name: "Opera", folder: "com.operasoftware.Opera", service: "Opera Safe Storage", account: "Opera", app: "Opera.app", bundleIDs: ["com.operasoftware.Opera"]),
+        Source(name: "Opera GX", folder: "com.operasoftware.OperaGX", service: "Opera Safe Storage", account: "Opera", app: "Opera GX.app", bundleIDs: ["com.operasoftware.OperaGX"]),
+        Source(name: "Helium", folder: "net.imput.helium", service: "Helium Storage Key", account: "Helium", app: "Helium.app", bundleIDs: ["net.imput.helium"]),
+        Source(name: "Comet", folder: "Comet", service: "Comet Safe Storage", account: "Comet", app: "Comet.app", bundleIDs: ["ai.perplexity.comet"]),
+        Source(name: "Thorium", folder: "Thorium", service: "Thorium Safe Storage", account: "Thorium", app: "Thorium.app", bundleIDs: ["org.chromium.Thorium"]),
+        Source(name: "Naver Whale", folder: "Naver/Whale", service: "Whale Safe Storage", account: "Whale", app: "Whale.app", bundleIDs: ["com.naver.Whale"]),
+        Source(name: "Island", folder: "Island", service: "Island Safe Storage", account: "Island", app: "Island.app", bundleIDs: ["io.island.Island"]),
+        Source(name: "Sidekick", folder: "Sidekick", service: "Sidekick Safe Storage", account: "Sidekick", app: "Sidekick.app", bundleIDs: ["com.pushplaylabs.sidekick"]),
         // Yandex keeps its passwords in a store of its own ("Ya Passman
         // Data", behind a second key), and ChatGPT Atlas keeps its key where
         // only OpenAI's apps may read it: their bookmarks, history and open
         // tabs still come. Atlas's profiles are "user-…" folders.
-        Source(name: "Yandex", folder: "Yandex/YandexBrowser", service: "", account: "", app: "Yandex.app", importsPasswords: false),
+        Source(name: "Yandex", folder: "Yandex/YandexBrowser", service: "", account: "", app: "Yandex.app", importsPasswords: false, bundleIDs: ["ru.yandex.desktop.yandex-browser"]),
         Source(name: "ChatGPT Atlas", folder: "com.openai.atlas/browser-data/host", service: "", account: "", app: "ChatGPT Atlas.app",
-               importsPasswords: false),
+               importsPasswords: false, bundleIDs: ["com.openai.atlas"]),
         // Arc-like browsers on Chromium, each with its spaces in files of
         // its own beside its Chromium folder (ImportSidebars.swift). Yab
         // keeps its passwords in keychain items of its own, not Chromium's.
-        Source(name: "Ardia", folder: "com.ardia.browser/Chromium", service: "Ardia Safe Storage", account: "Ardia", app: "Ardia.app"),
-        Source(name: "Yab", folder: "Yab/Chromium", service: "", account: "", app: "Yab.app", importsPasswords: false),
+        Source(name: "Ardia", folder: "com.ardia.browser/Chromium", service: "Ardia Safe Storage", account: "Ardia", app: "Ardia.app", bundleIDs: ["com.ardia.browser"]),
+        Source(name: "Yab", folder: "Yab/Chromium", service: "", account: "", app: "Yab.app", importsPasswords: false, bundleIDs: ["com.yab.browser"]),
     ]
 
     /// Where browsers keep their data: ~/Library/Application Support. A test
@@ -728,6 +735,11 @@ enum Mozilla {
         /// Firefox keeps them under "Firefox/Profiles"; Zen's folder has been
         /// spelled a few ways over its life, so every one it has used is here.
         let folders: [String]
+        /// The app's bundle identifiers, the usual one first: how its icon
+        /// is found wherever it is installed (ImportIcons.swift).
+        var bundleIDs: [String] = []
+        /// The app's file names to look for when no bundle id finds it.
+        var apps: [String] = []
 
         var id: String { name }
 
@@ -812,12 +824,20 @@ enum Mozilla {
     }
 
     static let known: [Source] = [
-        Source(name: "Firefox", folders: ["Firefox/Profiles", "Firefox"]),
-        Source(name: "Zen", folders: ["zen/Profiles", "Zen/Profiles", "zen", "Zen"]),
-        Source(name: "Floorp", folders: ["Floorp/Profiles", "Floorp"]),
-        Source(name: "LibreWolf", folders: ["librewolf/Profiles", "LibreWolf/Profiles", "librewolf", "LibreWolf"]),
-        Source(name: "Waterfox", folders: ["Waterfox/Profiles", "Waterfox"]),
-        Source(name: "Mullvad Browser", folders: ["MullvadBrowser/Profiles", "MullvadBrowser"]),
+        // None of these is on the Mac this was written on: every bundle id
+        // here is unverified, and a wrong one only falls back to the file
+        // names. Firefox's other editions share its profile folder.
+        Source(name: "Firefox", folders: ["Firefox/Profiles", "Firefox"],
+               bundleIDs: ["org.mozilla.firefox", "org.mozilla.firefoxdeveloperedition", "org.mozilla.nightly"],
+               apps: ["Firefox.app", "Firefox Developer Edition.app", "Firefox Nightly.app"]),
+        Source(name: "Zen", folders: ["zen/Profiles", "Zen/Profiles", "zen", "Zen"],
+               bundleIDs: ["app.zen-browser.zen"], apps: ["Zen.app", "Zen Browser.app"]),
+        Source(name: "Floorp", folders: ["Floorp/Profiles", "Floorp"], bundleIDs: ["one.ablaze.floorp"], apps: ["Floorp.app"]),
+        Source(name: "LibreWolf", folders: ["librewolf/Profiles", "LibreWolf/Profiles", "librewolf", "LibreWolf"],
+               bundleIDs: ["io.gitlab.librewolf-community.librewolf", "io.gitlab.librewolf-community"], apps: ["LibreWolf.app"]),
+        Source(name: "Waterfox", folders: ["Waterfox/Profiles", "Waterfox"], bundleIDs: ["net.waterfox.waterfox"], apps: ["Waterfox.app"]),
+        Source(name: "Mullvad Browser", folders: ["MullvadBrowser/Profiles", "MullvadBrowser"],
+               bundleIDs: ["net.mullvad.mullvadbrowser"], apps: ["Mullvad Browser.app"]),
     ]
 
     /// Only the Mozilla browsers with a profile to read.

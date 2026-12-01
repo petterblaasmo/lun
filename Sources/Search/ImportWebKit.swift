@@ -32,6 +32,11 @@ enum WebKitBrowser {
         let kind: Kind
         /// Under Chromium.base, so a test run reads made-up ones.
         let folder: String
+        /// The app's bundle identifiers, the usual one first: how its icon
+        /// is found wherever it is installed (ImportIcons.swift).
+        var bundleIDs: [String] = []
+        /// The app's file names to look for when no bundle id finds it.
+        var apps: [String] = []
 
         var id: String { name }
         var root: URL {
@@ -82,9 +87,11 @@ enum WebKitBrowser {
     }
 
     static let known: [Source] = [
-        Source(name: "Orion", kind: .orion, folder: "Orion"),
-        Source(name: "Orion RC", kind: .orion, folder: "Orion RC"),
-        Source(name: "Safari", kind: .safari, folder: "Safari"),
+        // Safari's id is read off the installed app; Orion's aren't on the
+        // Mac this was written on and are unverified.
+        Source(name: "Orion", kind: .orion, folder: "Orion", bundleIDs: ["com.kagi.kagimacOS"], apps: ["Orion.app"]),
+        Source(name: "Orion RC", kind: .orion, folder: "Orion RC", bundleIDs: ["com.kagi.kagimacOS.RC"], apps: ["Orion RC.app"]),
+        Source(name: "Safari", kind: .safari, folder: "Safari", bundleIDs: ["com.apple.Safari"], apps: ["Safari.app"]),
     ]
 
     /// Whether a file opens for reading: macOS refuses Safari's without
