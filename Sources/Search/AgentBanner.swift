@@ -58,6 +58,7 @@ struct AgentStatus: View {
     var body: some View {
         if let session = agents.session, session.browser === browser {
             AgentStatusFace(session: session, style: style, prefs: browser.prefs)
+                .environment(\.spaceTint, browser.washSpace.tint)
         }
     }
 
@@ -71,6 +72,7 @@ private struct AgentStatusFace: View {
     let style: AgentStatus.Style
     @ObservedObject var prefs: Preferences
     @Environment(\.greys) private var greys
+    @Environment(\.spaceTint) private var tint
     @State private var hovering = false
 
     var body: some View {
@@ -89,10 +91,10 @@ private struct AgentStatusFace: View {
         }
     }
 
-    /// Working: the accent colour; quiet, muted.
+    /// Working: the space's colour; quiet, muted.
     private var mark: some View {
         Image(systemName: "cursorarrow.rays")
-            .foregroundStyle(session.busy ? Color.accentColor : Palette.muted)
+            .foregroundStyle(session.busy ? Palette.accent(tint) : Palette.muted)
     }
 
     private var stop: some View {
@@ -182,17 +184,18 @@ private struct AgentStatusFace: View {
 }
 
 /// On the icon's corner of an agent's tab, the row's layout never changing
-/// for it: while the agent works there, a small dot in the accent colour;
+/// for it: while the agent works there, a small dot in the space's colour;
 /// otherwise, for as long as the tab is open, a fainter hollow ring, so a
 /// tab an agent opened is always told from yours. Each ringed with the row's
 /// ground so it reads on any icon.
 struct AgentMark: View {
     @ObservedObject var tab: Tab
+    @Environment(\.spaceTint) private var tint
 
     var body: some View {
         if tab.agentWorking {
             Circle()
-                .fill(Color.accentColor)
+                .fill(Palette.accent(tint))
                 .frame(width: 6, height: 6)
                 .padding(1.5)
                 .background(Circle().fill(Palette.ground))

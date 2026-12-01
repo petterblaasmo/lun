@@ -453,6 +453,7 @@ struct SideBar: View {
             drawnUp = nil
         }
         .environment(\.greys, greys)
+        .environment(\.spaceTint, browser.washSpace.tint)
         .frame(width: width)
         .frame(maxHeight: .infinity)
         // ⌘S to icons only while the edge is held takes the edge away, and
