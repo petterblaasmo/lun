@@ -113,6 +113,13 @@ final class LinksTargetTests: XCTestCase {
 
     // MARK: - one more try
 
+    func testOnlyAnotherDesktopIsASwitchUnderWay() {
+        XCTAssertTrue(LinkTarget.switching([.elsewhere]))
+        XCTAssertFalse(LinkTarget.switching([.elsewhere, .notKey]))
+        XCTAssertFalse(LinkTarget.switching([.elsewhere, .inactive]))
+        XCTAssertFalse(LinkTarget.switching([]))
+    }
+
     func testEachThingInTheWayHasItsStepThenTheWindowAndTheAppInFront() {
         XCTAssertEqual(LinkTarget.healing([.hidden, .inactive, .away, .minimised, .behind, .elsewhere, .notKey]),
                        [.unhide, .bringBack, .deminiaturize, .selectTab, .orderFront, .activate])

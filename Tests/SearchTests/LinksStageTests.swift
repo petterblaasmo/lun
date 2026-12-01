@@ -42,6 +42,13 @@ final class LinksStageTests: XCTestCase {
             )
         }
 
+        /// The next wait over, and only that one.
+        func step() {
+            let now = waiting
+            waiting = []
+            now.forEach { $0() }
+        }
+
         /// Half a second on, and the re-check after.
         func pass() {
             while !waiting.isEmpty {
@@ -223,6 +230,39 @@ final class LinksStageTests: XCTestCase {
 
         XCTAssertEqual(screen.healed, [.orderFront, .activate])
         XCTAssertEqual(screen.outcomes.map(\.1), [.recovered(from: [.elsewhere, .notKey])])
+    }
+
+    /// The app in front and the window key on a desktop the Mac is still
+    /// switching to: looked at again before anything is tried.
+    func testADesktopSwitchUnderWayIsWaitedFor() {
+        let full = window(LinkWindow(key: true, fullScreen: true, onThisDesktop: false))
+        Front.shared.set(full)
+        screen.active = true
+
+        Links.arrived(page)
+        screen.step()
+        XCTAssertEqual(screen.outcomes.count, 0, "not judged yet")
+        screen[full].onThisDesktop = true
+        screen.pass()
+
+        XCTAssertEqual(screen.healed, [])
+        XCTAssertEqual(screen.outcomes.map(\.1), [.shown])
+    }
+
+    /// Still on the other desktop after the wait: then the try.
+    func testADesktopSwitchThatNeverComesIsTriedOnce() {
+        let full = window(LinkWindow(key: true, fullScreen: true, onThisDesktop: false))
+        Front.shared.set(full)
+        screen.active = true
+        screen.heals = { [unowned screen] step, browser in
+            if step == .orderFront { screen[browser].onThisDesktop = true }
+        }
+
+        Links.arrived(page)
+        screen.pass()
+
+        XCTAssertEqual(screen.healed, [.orderFront, .activate])
+        XCTAssertEqual(screen.outcomes.map(\.1), [.recovered(from: [.elsewhere])])
     }
 
     /// Hidden, kept away, in the Dock, and another tab put in front by then:

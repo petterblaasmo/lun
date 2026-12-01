@@ -112,6 +112,10 @@ enum LinkTarget {
         return reasons
     }
 
+    /// Whether all that's in the way is a desktop the Mac may still be
+    /// switching to: the page in front, the app too, its window key there.
+    static func switching(_ reasons: [Reason]) -> Bool { reasons == [.elsewhere] }
+
     /// One try at putting the page on screen, a step for each thing in the
     /// way, in this order.
     enum Step: String {

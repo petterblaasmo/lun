@@ -508,8 +508,13 @@ final class Links: NSObject, NSApplicationDelegate {
     private static func frontPending() {
         guard let window = pending, let since = pendingSince, Date().timeIntervalSince(since) < 2 else { return }
         pending = nil
+        let was = window.isOnActiveSpace
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+        log.notice("""
+            link's window ordered front again with the app in front, \
+            \(Int(Date().timeIntervalSince(since) * 1000)) ms on; was on this desktop=\(was)
+            """)
     }
 
     /// A link as another app hands one over, for the bench: `app` its
@@ -715,13 +720,22 @@ final class Links: NSObject, NSApplicationDelegate {
     /// what stood in the way, and one more try at showing it (see
     /// LinkTarget.healing); then whether that worked, so the log says which
     /// cases are left.
+    ///
+    /// `waited`: a window in front on another desktop, with the app in
+    /// front, is on its way: the Mac takes most of a second to switch
+    /// desktops, and says the window is on this one only once it has. It is
+    /// looked at again before anything is tried.
     @MainActor
-    private static func check(_ tab: Tab.ID, in browser: Browser) {
-        stage.later(0.5) { [weak browser] in
+    private static func check(_ tab: Tab.ID, in browser: Browser, waited: Bool = false) {
+        stage.later(waited ? 0.75 : 0.5) { [weak browser] in
             let was = missing(tab, in: browser)
             guard !was.isEmpty else {
-                log.notice("link shown")
+                log.notice("link shown\(waited ? " once on its desktop" : "", privacy: .public)")
                 stage.report(tab, .shown)
+                return
+            }
+            if !waited, LinkTarget.switching(was), let browser {
+                check(tab, in: browser, waited: true)
                 return
             }
             let steps = LinkTarget.healing(was)
