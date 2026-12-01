@@ -69,7 +69,7 @@ struct Toolbar: View {
                         Palette.ground
                         // The space's wash carried on under it, as under the
                         // bookmarks bar.
-                        SpaceWash(look: browser.wash)
+                        SpaceWash(look: browser.wash, following: browser)
                     }
                     // Under the row, not over it: the suggestions hang
                     // across this line and on down over the page.

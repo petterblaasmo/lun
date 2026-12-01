@@ -432,6 +432,15 @@ extension Space {
     /// Grained at AMOUNT from now on, the gradient's switch with it for a
     /// Search from before the amount. None is kept as none, so a space
     /// with no grain reads and writes as before.
+    /// The grain it shows, written down as its own amount before what it
+    /// wears changes: a gradient's switch alone (a space from before the
+    /// amount) would go with the gradient, and a colour has none.
+    mutating func keepGrain() {
+        let amount = washGrain
+        let kept: SpaceGrain? = amount > 0 ? SpaceGrain(amount) : nil
+        if grain != kept { grain = kept }
+    }
+
     mutating func wearGrain(_ amount: Double) {
         let grain = SpaceGrain(amount)
         self.grain = grain.amount > 0 ? grain : nil
@@ -641,7 +650,7 @@ struct GradientWash: View {
 
 /// A space's grain at AMOUNT (SpaceGrain), over its colour or gradient at
 /// the wash's strength: the one tile, faint at first, then drawn larger
-/// (Grain.tile(scale:)), so each grain is coarser, and stronger, as the
+/// (Grain.tile(quarters:)), so each grain is coarser, and stronger, as the
 /// amount grows. At the
 /// gradient's old switch's amount it is the tile as that drew it.
 struct GrainLayer: View {
@@ -650,11 +659,73 @@ struct GrainLayer: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Image(nsImage: Grain.tile(scale: Grain.scale(amount)))
-            .resizable(resizingMode: .tile)
-            .interpolation(.medium)
+        GrainTiles(quarters: Grain.quarters(Grain.scale(amount)))
             .opacity(strength.grain(dark: scheme == .dark) * Grain.share(amount))
             .allowsHitTesting(false)
+    }
+}
+
+/// The grain's tile laid edge to edge by a view of its own: its layer's
+/// ground is the tile as a pattern, which Core Animation tiles, and how
+/// much of it shows is the layer's opacity. Pulling the Grain or the
+/// Strength then changes an opacity, or past the old switch's amount the
+/// pattern, and draws nothing here: as a tiled Image, SwiftUI tiled it
+/// again on the CPU for every move, over the whole window, and again for
+/// every frame of the move's crossfade (Tests/look_pace.py).
+struct GrainTiles: NSViewRepresentable {
+    /// Each grain's size in quarters of a pixel (Grain.quarters).
+    let quarters: Int
+
+    func makeNSView(context: Context) -> Tiles {
+        let view = Tiles()
+        view.quarters = quarters
+        return view
+    }
+
+    func updateNSView(_ view: Tiles, context: Context) {
+        view.quarters = quarters
+    }
+
+    final class Tiles: NSView {
+        var quarters = 4 {
+            didSet { if quarters != oldValue { needsDisplay = true } }
+        }
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            layerContentsRedrawPolicy = .onSetNeedsDisplay
+        }
+
+        required init?(coder: NSCoder) { nil }
+
+        override var isFlipped: Bool { true }
+        override var isOpaque: Bool { false }
+        override var wantsUpdateLayer: Bool { true }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func updateLayer() {
+            Grain.laid += 1
+            layer?.backgroundColor = Grain.pattern(quarters: quarters)
+        }
+
+        /// Drawn into a picture rather than on screen (cacheDisplay): tile
+        /// by tile, smoothed as Core Animation draws the pattern up.
+        override func draw(_ dirty: NSRect) {
+            NSGraphicsContext.current?.imageInterpolation = .medium
+            let tile = Grain.tile(quarters: quarters)
+            let size = tile.size
+            guard size.width > 0, size.height > 0 else { return }
+            var y = (dirty.minY / size.height).rounded(.down) * size.height
+            while y < dirty.maxY {
+                var x = (dirty.minX / size.width).rounded(.down) * size.width
+                while x < dirty.maxX {
+                    tile.draw(in: NSRect(x: x, y: y, width: size.width, height: size.height))
+                    x += size.width
+                }
+                y += size.height
+            }
+        }
     }
 }
 
@@ -710,12 +781,31 @@ enum Grain {
         return image
     }()
 
-    /// The tile with each grain SCALE pixels across, to the nearest
-    /// quarter: the same noise said larger, smoothed between its pixels
-    /// as it is drawn up, so a coarse grain reads as grain rather than as
-    /// squares. Each made once.
-    @MainActor static func tile(scale: CGFloat) -> NSImage {
-        let quarters = Int((max(scale, 1) * 4).rounded())
+    /// SCALE to the nearest quarter of a pixel: the sizes the tile is made at.
+    static func quarters(_ scale: CGFloat) -> Int {
+        Int((max(scale, 1) * 4).rounded())
+    }
+
+    /// How many times a grain's layer was given its pattern (GrainTiles):
+    /// once, however far the Grain or the Strength is pulled, until the
+    /// grains grow. The tests read it (SpaceWashTests).
+    @MainActor static var laid = 0
+
+    /// The tile at QUARTERS as a pattern for a layer's ground. Each made once.
+    @MainActor static func pattern(quarters: Int) -> CGColor {
+        if let made = patterns[quarters] { return made }
+        let made = NSColor(patternImage: tile(quarters: quarters)).cgColor
+        patterns[quarters] = made
+        return made
+    }
+
+    @MainActor private static var patterns: [Int: CGColor] = [:]
+
+    /// The tile with each grain QUARTERS quarters of a pixel across: the
+    /// same noise said larger, smoothed between its pixels as it is drawn
+    /// up, so a coarse grain reads as grain rather than as squares. Each
+    /// made once.
+    @MainActor static func tile(quarters: Int) -> NSImage {
         guard quarters > 4 else { return tile }
         if let made = scaled[quarters] { return made }
         let size = NSSize(width: tile.size.width * CGFloat(quarters) / 4, height: tile.size.height * CGFloat(quarters) / 4)
@@ -879,6 +969,8 @@ struct SpaceLookPicker: View {
     /// The dial or the grain held: the window follows it, and the list is
     /// written once it is let go (Browser.setSpaceStrength).
     @State private var pulling = false
+    /// A drag's steps, which the picker follows (LookDraft).
+    @ObservedObject private var draft: LookDraft
 
     static let width: CGFloat = SpaceColourField.size.width + 32
     /// How many ready-made looks a page holds: None and the five colours
@@ -888,11 +980,11 @@ struct SpaceLookPicker: View {
     init(browser: Browser, id: UUID) {
         self.browser = browser
         self.id = id
-        let space = browser.spaces.first { $0.id == id } ?? browser.space
-        _page = State(initialValue: Self.page(of: space.lookChoice))
+        draft = browser.lookDraft
+        _page = State(initialValue: Self.page(of: browser.lookSpace(id).lookChoice))
     }
 
-    private var space: Space { browser.spaces.first { $0.id == id } ?? browser.space }
+    private var space: Space { browser.lookSpace(id) }
     private var choice: SpaceLookChoice { space.lookChoice }
 
     /// The eight ways a gradient can run, by name: what the rim's knob says
@@ -916,6 +1008,7 @@ struct SpaceLookPicker: View {
     }
 
     var body: some View {
+        let _ = Bench.count("lookPicker")
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 SpaceColourField(browser: browser, id: id, selected: $selected)

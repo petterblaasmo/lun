@@ -160,6 +160,15 @@ struct SpaceColourField: View {
     /// The point being dragged, or the rim's knob (-1).
     @State private var dragging: Int?
     @FocusState private var focused: Int?
+    /// A drag's steps, which the field follows (LookDraft).
+    @ObservedObject private var draft: LookDraft
+
+    init(browser: Browser, id: UUID, selected: Binding<Int>) {
+        self.browser = browser
+        self.id = id
+        _selected = selected
+        draft = browser.lookDraft
+    }
 
     static let size = CGSize(width: 256, height: 196)
     /// How far in from the pad's edge the wheel's rim is: the band outside
@@ -171,9 +180,10 @@ struct SpaceColourField: View {
     static let track: CGFloat = 11
     private static let rimKnob = -1
 
-    private var space: Space { browser.spaces.first { $0.id == id } ?? browser.space }
+    private var space: Space { browser.lookSpace(id) }
 
     var body: some View {
+        let _ = Bench.count("field")
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         let colours = space.fieldColours
         let gradient = space.gradient.flatMap { $0.usable ? $0 : nil }
@@ -491,7 +501,7 @@ struct GrainSlide: View {
 
     /// The specks, along and across the track as fractions, and how far
     /// along their own size is: the same every time.
-    private static let specks: [(x: CGFloat, y: CGFloat)] = {
+    fileprivate static let specks: [(x: CGFloat, y: CGFloat)] = {
         var seed: UInt32 = 0x2545F491
         func next() -> CGFloat {
             seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5
@@ -507,9 +517,13 @@ struct GrainSlide: View {
             let lit = hovering || held
             ZStack(alignment: .leading) {
                 Capsule().fill(Palette.fill).frame(height: Self.track)
-                specks(width: box.size.width, upTo: Slide.knob / 2 + run * at)
-                    .frame(height: Self.track)
-                    .clipShape(Capsule())
+                ZStack(alignment: .leading) {
+                    Specks(colour: Palette.faint).equatable()
+                    Specks(colour: Palette.soft).equatable()
+                        .mask(alignment: .leading) { Rectangle().frame(width: Slide.knob / 2 + run * at) }
+                }
+                .frame(width: box.size.width, height: Self.track)
+                .clipShape(Capsule())
                 Circle().fill(Palette.ink)
                     .frame(width: lit ? Slide.knob : Slide.knob - 2, height: lit ? Slide.knob : Slide.knob - 2)
                     .frame(width: Slide.knob, height: Slide.knob)
@@ -543,18 +557,23 @@ struct GrainSlide: View {
         }
     }
 
-    private func specks(width: CGFloat, upTo lit: CGFloat) -> some View {
-        Canvas { context, size in
-            for speck in Self.specks {
-                let x = speck.x * size.width
-                // From a hair to near the track's height, as the grain
-                // grows from fine to coarse.
-                let side: CGFloat = 0.8 + 3.2 * speck.x * speck.x
-                let dot = CGRect(x: x - side / 2, y: speck.y * (size.height - side), width: side, height: side)
-                context.fill(Path(ellipseIn: dot), with: .color(x <= lit ? Palette.soft : Palette.faint))
+    /// The specks in one colour, drawn once for the track's width: the
+    /// knob's move changes the mask over the inked ones, not the specks.
+    private struct Specks: View, Equatable {
+        let colour: Color
+
+        var body: some View {
+            Canvas { context, size in
+                for speck in GrainSlide.specks {
+                    let x = speck.x * size.width
+                    // From a hair to near the track's height, as the grain
+                    // grows from fine to coarse.
+                    let side: CGFloat = 0.8 + 3.2 * speck.x * speck.x
+                    let dot = CGRect(x: x - side / 2, y: speck.y * (size.height - side), width: side, height: side)
+                    context.fill(Path(ellipseIn: dot), with: .color(colour))
+                }
             }
+            .allowsHitTesting(false)
         }
-        .frame(width: width)
-        .allowsHitTesting(false)
     }
 }
