@@ -1502,12 +1502,16 @@ struct ContentView: View {
                 // that lands beside the words.
                 if let file = browser.announcedFile {
                     TextLink("Show in Finder", size: 13) { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                } else if browser.announcedTab != nil {
+                    // A link just opened behind: the line goes to its tab.
+                    TextLink("Go to tab", size: 13) { browser.goToAnnounced() }
                 }
             }
                 .font(.system(size: 13))
                 .contentShape(Capsule())
                 .onTapGesture {
                     if let file = browser.announcedFile { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                    else { browser.goToAnnounced() }
                 }
                 .padding(.horizontal, 18)
                 .frame(height: 36)

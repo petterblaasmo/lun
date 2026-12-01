@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- "Opened in a new tab" goes to the tab: click it, or its Go to tab link, and the tab is in front.
+
 ## 0.1.7
 
 - Settings is down to the choices that matter: 96 rows became 41, and nothing is hidden behind More options. What went is now Lun's own choice; if you had changed one of them, Lun's choice takes over.
