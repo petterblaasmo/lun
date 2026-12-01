@@ -64,6 +64,13 @@ case "$ARCH" in
   *) echo "SEARCH_ARCH is arm64 or x86_64, not “$ARCH”" >&2; exit 1 ;;
 esac
 APP="$OUT/Lun.app"
+# SEARCH_APP puts the app somewhere else: ./dev.sh keeps its copy in
+# build/dev/, so build/Lun.app, which the tests and fresh.sh open, stays put.
+# Only for a plain app, never for what goes in a DMG.
+if [ -n "${SEARCH_APP:-}" ]; then
+  [ "$STEP" != "app" ] && { echo "SEARCH_APP is only for a plain app, not “$STEP”" >&2; exit 1; }
+  APP="$SEARCH_APP"
+fi
 NAME="Lun"
 # Asked for with SEARCH_DEV=1, a dev build, on a yellow plate and named for
 # the feature it's built from: "Lun-split-view" in the menu bar, the Dock
@@ -324,8 +331,28 @@ cat > "$APP/Contents/Info.plist" <<PLIST
       <array><string>mailto</string></array>
     </dict>
   </array>
+  <!-- A Boost someone gave you (BoostShare.swift): JSON of Lun's own,
+       opened with a card that asks before adding it. -->
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.lunbrowser.lun.boost</string>
+      <key>UTTypeDescription</key><string>Lun Boost</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.json</string><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>lunboost</string></array></dict>
+    </dict>
+  </array>
   <key>CFBundleDocumentTypes</key>
   <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Lun Boost</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>LSItemContentTypes</key>
+      <array><string>com.lunbrowser.lun.boost</string></array>
+    </dict>
     <dict>
       <key>CFBundleTypeName</key><string>Web page</string>
       <key>CFBundleTypeRole</key><string>Viewer</string>

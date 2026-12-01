@@ -3,10 +3,23 @@
 ## Unreleased
 
 - With Favorites on, pinning a tab keeps it in the space you're in, as in Arc: as a row with Pinned rows on. Add to Favorites in a tab's menu, or a drag into the squares, puts it in every space; Remove from Favorites takes it back out.
+- The grey dot after the title of the tab you're on is gone. It was the Liquid Glass pane meant to sit under that tab, shrunk to a dot; now it fills the row.
+- An empty new tab closes when you leave it with nothing typed in it, as in Arc and Safari: click another tab, switch space or open a link, and no stray "New Tab" stays behind. One with something typed in it stays, and so does the window's only tab.
+- A tab put to sleep looks the same as one that's awake, as in Arc: its title, icon and pin are no longer greyed out.
+- Boost a site from the paintbrush beside your extensions (⌥⌘B), laid out as Arc's: drag a colour on its pad and the whole site takes it (Zen browser's recolouring), make it dark, pick one of twenty Mac faces, a text size and case, see and put back everything you hid on it (Zap), add your own CSS (Code), turn it off for the site, and share it as a file that Lun opens with a yes or no. Edit Site Style and Hidden on This Site are part of it now, and your existing site styles and boosts carry over.
+- Your space's colour picker is laid out around its pad: light, auto and dark under it, every look as a round chip, and Strength and Grain as tracks that show what they do. In Settings it sits beside a larger pad.
+- Dragging Grain, Strength or a colour in your space's colour picker is smooth: the window follows each move without redrawing everything else.
+- The Translate sign's card says which language into which, with Show Original as a button and Always translate as a switch. While it works a line runs along it; when it fails it says why and offers Try Again.
+- The Lun for iPhone card is set as What's New is, and its email field and button are always there; they went missing while offline.
+- History, Bookmarks, Archived Tabs and Downloads show each site's own icon, even for sites you haven't had open lately, and Downloads shows each file with the Mac's own icon for it.
+- Bring Things Over shows each browser's own icon beside its name, found wherever its app is installed; a browser whose app is gone wears its first letter.
+- The ring round the space you're on stays round a dot while the space changes: it fades from one dot to the next instead of sliding through the gap between them.
+- Swiping between spaces with the page as a card, the pins and tabs sliding by stay inside the column instead of running up against the page.
 - The address bar above the page is slimmer, 36 points instead of 48, and dragging it moves the window; a click still edits the address.
 - Put to Sleep works on a pin in the space you're in, from its menu, Tabs › Put to Sleep or a few tabs picked together. The pin keeps its spot in the row and wakes when you click it; a pin whose site may send notifications still stays awake, and pins are never put to sleep on their own.
 - A tab a page opens while ⌘ is held goes behind, as a ⌘-clicked link's does and as in Safari: a command palette's ⌘↵ or a ⌘-click on a row that opens a tab. ⇧ as well brings it forward, for the middle button too.
 - "Opened in a new tab" goes to the tab: click it, or its Go to tab link, and the tab is in front.
+- A link clicked in another app always shows its page, even with Lun hidden, in the Dock, in full screen or on another desktop: it opens on the desktop you're on, in a window there, one brought there or a new one, a page already open goes to its tab, and Lun tries once more if it isn't in front.
 
 ## 0.1.7
 

@@ -214,13 +214,6 @@ final class PinColourTests: XCTestCase {
 
     // MARK: - the switch
 
-    func testSleepingSquaresDimOnlyWithTheSwitchOff() {
-        XCTAssertTrue(PinColour.dims(asleep: true, inColour: false))
-        XCTAssertFalse(PinColour.dims(asleep: true, inColour: true))
-        XCTAssertFalse(PinColour.dims(asleep: false, inColour: false))
-        XCTAssertFalse(PinColour.dims(asleep: false, inColour: true))
-    }
-
     func testOffByDefaultAndInSettings() throws {
         let store = Store.settings
         let saved = store.object(forKey: "pins.colour")
