@@ -337,6 +337,9 @@ final class Fetches: ObservableObject {
     /// How long the circle stays once the last download is in.
     static let linger: TimeInterval = 5
 
+    /// A download is coming in now: Quit asks first (Links.shouldQuit).
+    var downloading: Bool { !running.isEmpty }
+
     struct StopOperation {
         let download: WKDownload
         let entry: FetchEntry?

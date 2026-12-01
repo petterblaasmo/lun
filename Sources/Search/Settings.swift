@@ -43,10 +43,6 @@ struct SettingsPanel: View {
     @FocusState private var finding: Bool
     /// A row gone to from a result, lit for a moment.
     @State private var lit: String?
-    /// The pages whose More options are open, kept from one visit to the
-    /// next (SettingsIndex.essential).
-    @State private var more = Set(Store.settings.stringArray(forKey: SettingsPanel.moreKey) ?? [])
-    static let moreKey = "settings.more"
     /// What Set Up Like Arc changed, for Undo.
     @ObservedObject private var likeArc = LikeArc.shared
     /// Privacy › Show Sites…: the list of what each site was answered, let
@@ -197,11 +193,7 @@ struct SettingsPanel: View {
 
     // MARK: - the rail
 
-    /// The folder sync is only for whoever has it on (SettingsIndex.applies):
-    /// not found by anyone else either.
-    private var hits: [SettingsItem] {
-        SettingsIndex.find(query).filter { $0.id != "sync" || SettingsIndex.applies($0, prefs) }
-    }
+    private var hits: [SettingsItem] { SettingsIndex.find(query) }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
     private var pages: some View {
@@ -435,54 +427,32 @@ struct SettingsPanel: View {
         }
     }
 
-    /// A page's rows: the few most people come for (SettingsIndex.essential),
-    /// then one line that opens the rest under it, group by group. The page
-    /// was every row it had, up to thirty-nine of them, and what was looked
-    /// for was somewhere among them. Developer's rows are behind a line of
-    /// their own, so More options never opens them on anyone.
+    /// A page's rows: its choices and actions, group by group, every one of
+    /// them. Nothing is behind a line that opens the rest: what Lun decides
+    /// has no row (RetiredSettings). Developer's are a card of their own at
+    /// the bottom of About.
     @ViewBuilder
-    private func groups(of page: Page) -> some View {
+    private func groups(of page: SettingsPanel.Page) -> some View {
         // A group whose every row is left out (SettingsIndex.offered) has
         // no heading either.
         let every = SettingsIndex.groups(of: page).filter { !SettingsIndex.items(in: $0.id).isEmpty }
         let groups = every.filter { $0.id != SettingsIndex.developer }
-        // The space's colour, first on its page in a card with no heading,
-        // and none of More options' to count.
+        // The space's colour, first on its page in a card with no heading.
         let first = groups.flatMap { SettingsIndex.items(in: $0.id).filter { $0.id == SettingsPanel.spaceColour } }.filter(shown)
         if !first.isEmpty {
             Card { rows(first, searched: false) }
         }
-        let all = groups.flatMap { SettingsIndex.items(in: $0.id).filter(shown).filter(listed) }
-        let rest = all.filter { !SettingsIndex.essential.contains($0.id) }
-        // Nothing to open on, or one row at most to open: every row, as
-        // before. A line that hides a single row takes the room it saves.
-        if rest.count < 2 || rest.count == all.count {
-            blocks(groups) { _ in true }
-            trailing(page)
-        } else {
-            let open = more.contains(page.rawValue)
-            blocks(groups) { SettingsIndex.essential.contains($0.id) }
-            MoreOptions(count: rest.count, open: open) { toggle(page.rawValue) }
-            if open {
-                Group {
-                    blocks(groups) { !SettingsIndex.essential.contains($0.id) }
-                    trailing(page)
-                }
-                .transition(.opacity)
-            }
-        }
+        blocks(groups)
+        trailing(page)
         let developer = SettingsIndex.items(in: SettingsIndex.developer).filter(shown)
-        if every.contains(where: { $0.id == SettingsIndex.developer }), !developer.isEmpty {
-            let open = more.contains(SettingsIndex.developer)
-            MoreOptions(count: developer.count, open: open, title: "Developer") { toggle(SettingsIndex.developer) }
-            if open {
+        if let group = every.first(where: { $0.id == SettingsIndex.developer }), !developer.isEmpty {
+            GroupBlock(title: group.title, icon: group.icon) {
                 Card { rows(developer, searched: false) }
-                    .transition(.opacity)
             }
         }
     }
 
-    /// What a page has after its rows, with the rest of them: the proxy,
+    /// What a page has after its rows: the proxy,
     /// which is a form of its own and not a row of the index.
     @ViewBuilder
     private func trailing(_ page: Page) -> some View {
@@ -493,21 +463,13 @@ struct SettingsPanel: View {
         }
     }
 
-    /// Opens or closes a page's More options, or Developer, and keeps it so.
-    private func toggle(_ name: String) {
-        withAnimation(Motion.settle) {
-            if more.contains(name) { more.remove(name) } else { more.insert(name) }
-        }
-        Store.settings.set(Array(more).sorted(), forKey: SettingsPanel.moreKey)
-    }
-
-    /// The groups, each with those of its rows that `keep` keeps; one left
-    /// with none has no heading either.
-    private func blocks(_ groups: [SettingsGroup], keeping keep: @escaping (SettingsItem) -> Bool) -> some View {
+    /// The groups, each with its rows; one left with none has no heading
+    /// either.
+    private func blocks(_ groups: [SettingsGroup]) -> some View {
         ForEach(groups) { group in
-            let items = SettingsIndex.items(in: group.id).filter(shown).filter(listed).filter(keep)
+            let items = SettingsIndex.items(in: group.id).filter(shown).filter(listed)
             if !items.isEmpty {
-                GroupBlock(title: group.title, icon: group.icon) {
+                GroupBlock(title: group.untitled ? "" : group.title, icon: group.icon) {
                     Card { rows(items, searched: false) }
                 }
             }
@@ -629,11 +591,6 @@ struct SettingsPanel: View {
                     query = ""
                     page = group.page
                     lit = first?.findOnly == false ? first?.id : nil
-                    // One under More options: opened, or there is no row
-                    // to light. The space's colour is on top of the page.
-                    if let lit, !SettingsIndex.essential.contains(lit), lit != SettingsPanel.spaceColour {
-                        more.insert(group.id == SettingsIndex.developer ? group.id : group.page.rawValue)
-                    }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { withAnimation(Motion.quick) { lit = nil } }
                 }
                 .padding(.leading, 16)
@@ -671,7 +628,8 @@ struct SettingsPanel: View {
             if mailDefault { return "Email links from other apps open here" }
             return mailHandler.map { "Email links from other apps go to \($0) now" } ?? item.detail
         case "downloads.folder":
-            return prefs.downloads.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
+            return prefs.asksWhereToSave ? "Lun asks where each file goes, starting in \(prefs.downloads.lastPathComponent)"
+                : prefs.downloads.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         case "sync": return icloud.on && !sync.on ? "Off while Sync with iCloud is on" : sync.on ? sync.summary : item.detail
         case "icloud":
             // Which profile goes up, with more than one (idea 1330): only
@@ -688,7 +646,7 @@ struct SettingsPanel: View {
         case "search.shift": return shiftDetail
         case "search.suggest": return suggestDetail
         case "search.keywords": return keywordDetail
-        case "passwords.save": return savingDetail
+        case "passwords.save": return savingDetail ?? item.detail
         case "passkeys":
             return !prefs.passkeysPossible
                 ? "Needs an Apple entitlement this build doesn't have"
@@ -809,7 +767,16 @@ struct SettingsPanel: View {
                 if alert.runModal() == .alertFirstButtonReturn { icloud.erase() }
             }
         case "quit.confirm": Switch(on: $prefs.confirmsQuit)
-        case "downloads.folder": Pill("Change…") { chooseFolder() }
+        case "downloads.folder":
+            // A folder, or Ask each time: one choice where there were a
+            // folder and a switch.
+            PopUp("Save downloads to", shows: prefs.asksWhereToSave ? "Ask each time" : prefs.downloads.lastPathComponent,
+                  selection: Binding(get: { DownloadsSaving.of(prefs) }, set: { $0.apply(to: prefs, choosing: chooseFolder) })) {
+                Text(prefs.downloads.lastPathComponent).tag(DownloadsSaving.folder)
+                Text("Ask each time").tag(DownloadsSaving.ask)
+                Divider()
+                Text("Other Folder…").tag(DownloadsSaving.other)
+            }
         case "downloads.ask": Switch(on: $prefs.asksWhereToSave)
         case "downloads.button": Switch(on: $prefs.alwaysShowsDownloads)
         case "downloads.screenshots": ScreenshotsSwitch(prefs: prefs)
@@ -830,7 +797,9 @@ struct SettingsPanel: View {
         case "inspector.chrome": Switch(on: $prefs.inspectorChrome)
         case "inspector.dark": Switch(on: $prefs.inspectorDark)
         case "tabs.layout":
-            Segmented(options: TabsLayout.allCases.map { ($0, $0.title) },
+            // Left, Right or Top. Icons only stays for whoever has it, until
+            // they choose another.
+            Segmented(options: TabsLayout.offered(keeping: prefs.tabsLayout).map { ($0, $0.title) },
                       selection: Binding(
                         get: { prefs.tabsLayout },
                         set: { layout in withAnimation(Motion.glide) { prefs.tabsLayout = layout } }
@@ -844,7 +813,14 @@ struct SettingsPanel: View {
                 set: { on in withAnimation(Motion.glide) { prefs.cards = on } }
             ))
         case "layout.cardsFullScreen": Switch(on: $prefs.cardsInFullScreen)
-        case "address.shown": Switch(on: $prefs.addressLine)
+        case "address.shown":
+            // Hidden, in the column or above the page: one choice where there
+            // were a switch for each.
+            Segmented(options: AddressBar.choices(sidebar: prefs.sidebar).map { ($0, $0.title) },
+                      selection: Binding(
+                        get: { prefs.addressBar },
+                        set: { bar in withAnimation(Motion.glide) { prefs.addressBar = bar } }
+                      ))
         case "scrollbars.fade": Switch(on: $prefs.scrollbarsFade)
         case "address.width": Segmented(options: AddressWidth.allCases.map { ($0, $0.title) }, selection: $prefs.addressWidth)
         case "address.place":
@@ -955,7 +931,7 @@ struct SettingsPanel: View {
         case "tabs.sleep.dim": Switch(on: $prefs.dimsSleepingTabs)
         case "tabs.close.after":
             PopUp("Close tabs you leave alone", shows: prefs.tabLife.title, selection: $prefs.tabLife) {
-                ForEach(TabLife.allCases) { life in
+                ForEach(TabLife.offered(keeping: prefs.tabLife)) { life in
                     Text(life.title).tag(life)
                 }
             }
@@ -1069,7 +1045,8 @@ struct SettingsPanel: View {
         case "pins.folders": Switch(on: $prefs.pinFolders)
         case "pins.commandNewTab": Switch(on: $prefs.pinCommandOpensTab)
         case "pins.linksNewTab": Switch(on: $prefs.pinLinksOpenTabs)
-        case "newtab.floating": Switch(on: $prefs.floatingNewTab)
+        case "newtab.floating":
+            Segmented(options: [(true, "Floating field"), (false, "Tab")], selection: $prefs.floatingNewTab)
         case "field.window": Switch(on: $prefs.fieldOnWindow)
         case "field.hidesPage": Switch(on: $prefs.fieldHidesPage)
         case "newtab.recent": Switch(on: $prefs.recentInNewTab)
@@ -1085,7 +1062,7 @@ struct SettingsPanel: View {
     private func keptControl(_ id: String) -> some View {
         switch id {
         case "passwords.open": Pill("Open…") { browser.lead(to: InternalPage(.passwords)) }
-        case "passwords.save": Switch(on: $prefs.savesPasswords)
+        case "passwords.save": Switch(on: $prefs.savesAndFillsPasswords)
         case "passwords.fill": Switch(on: $prefs.fillsPasswords)
         case "passwords.fill.prove": Switch(on: $prefs.asksBeforeFilling)
         case "passkeys": Switch(on: $prefs.passkeys)
@@ -1178,11 +1155,30 @@ struct SettingsPanel: View {
     @ViewBuilder
     private func after(_ item: SettingsItem, searched: Bool) -> some View {
         switch item.id {
+        case "mail.webmail":
+            // Make Lun open email links, folded in: only with a webmail.
+            if prefs.webmail != .none {
+                Rule()
+                Line("Make Lun open email links", mailDefault ? "Email links from other apps open here" : "So links from other apps open your webmail too") {
+                    generalControl("mail.default")
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
+            }
+        case "icloud":
+            // Delete Lun's data from iCloud: an action under Sync.
+            if icloud.on {
+                Rule()
+                Line("Delete Lun's data from iCloud", "For every device. What is on each one stays, and sync turns off here") {
+                    generalControl("icloud.erase")
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
+            }
         case SettingsPanel.spaceColour:
             // The space menu's Colour…, in the card rather than behind a
             // button: the same picker on the same space, so a change made
             // in either is in the other. A space of its own each time the
             // window goes to another, which opens on that one's looks.
+            // With spaces off, the window's one space (its profile's home).
             if SettingsIndex.applies(item, prefs) {
                 SpaceLookPicker(browser: browser, id: browser.space.id)
                     .id(browser.space.id)
@@ -1193,6 +1189,13 @@ struct SettingsPanel: View {
             if prefs.engine == .custom {
                 templateField($prefs.customEngine, suggest: $prefs.customSuggest)
             }
+            // Suggestions from the engine, folded in: what you type leaves
+            // the Mac as you type it, so it stays yours to turn on.
+            Rule()
+            Line("Suggestions from it", suggestDetail) {
+                browsingControl("search.suggest")
+            }
+            .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
         case "search.shift":
             if prefs.shiftEngine == .custom { templateField($prefs.shiftCustom) }
         case "search.keywords":
@@ -1241,6 +1244,14 @@ struct SettingsPanel: View {
             if !searched {
                 ProfileList(browser: browser)
                     .under()
+            }
+            // Profiles in one window, folded in: only with more than one.
+            if Profiles.shared.several {
+                Rule()
+                Line("In one window", "Every profile's spaces in one window, switched in place") {
+                    spacesControl("profiles.oneWindow")
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
         case "spaces.links":
             if !searched, prefs.usesSpaces, prefs.sendsLinksToSpaces {
@@ -1435,11 +1446,11 @@ struct SettingsPanel: View {
     }
 
     /// Says so when a password manager extension has taken the saving over.
-    private var savingDetail: String {
+    private var savingDetail: String? {
         if #available(macOS 15.4, *), let name = Extensions.shared.passwordSavingTakenBy {
             return "\(name) does the saving; it asked Lun not to offer"
         }
-        return "Asked once per site, never again for a site you refuse"
+        return nil
     }
 
     private func setUpLikeArc() {
@@ -1521,15 +1532,17 @@ struct SettingsPanel: View {
 
     // MARK: - doing
 
-    private func chooseFolder() {
+    /// Whether a folder was chosen.
+    private func chooseFolder() -> Bool {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
         panel.canCreateDirectories = true
         panel.directoryURL = prefs.downloads
         panel.prompt = "Use this folder"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
         prefs.downloads = url
+        return true
     }
 }
 
@@ -1541,60 +1554,6 @@ private extension View {
     func under() -> some View { self }
 }
 
-/// The line under a page's first rows that opens the rest of them, and
-/// closes them again: it says how many there are, answers the pointer and
-/// gives under a press as a row of the column does.
-struct MoreOptions: View {
-    let count: Int
-    let open: Bool
-    /// A name of its own (Developer), said open and closed alike.
-    var title: String? = nil
-    let act: () -> Void
-    @State private var hovering = false
-    /// The cards' corners, so the line reads as one more of them.
-    @Environment(\.cardRadius) private var radius
-
-    var body: some View {
-        Button(action: act) {
-            HStack(spacing: 8) {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .rotationEffect(.degrees(open ? 90 : 0))
-                Text(label)
-                    .font(.system(size: 13, weight: .medium))
-                if !open {
-                    Text("\(count)")
-                        .font(.system(size: 12))
-                        .monospacedDigit()
-                        .foregroundStyle(Palette.muted)
-                }
-                Spacer(minLength: 0)
-            }
-            .foregroundStyle(Palette.ink)
-            .padding(.horizontal, 16)
-            .frame(height: 36)
-            .background(hovering ? Palette.fillHover : Palette.fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        }
-        .buttonStyle(Pressed())
-        .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
-        .animation(Motion.settle, value: open)
-        .accessibilityLabel(open ? label : "\(label), \(count)")
-    }
-
-    private var label: String { title ?? (open ? "Fewer options" : "More options") }
-
-    /// Gives a little under the press, and comes back.
-    private struct Pressed: ButtonStyle {
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .scaleEffect(configuration.isPressed ? Motion.give : 1)
-                .animation(Motion.quick, value: configuration.isPressed)
-        }
-    }
-}
-
 /// A group of a section: its small heading, then its card.
 /// No line under the heading: the rows say what they do.
 struct GroupBlock<Content: View>: View {
@@ -1604,11 +1563,13 @@ struct GroupBlock<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title)
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Palette.muted)
-                .padding(.leading, 16)
-                .accessibilityAddTraits(.isHeader)
+            if !title.isEmpty {
+                Text(title)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.leading, 16)
+                    .accessibilityAddTraits(.isHeader)
+            }
             content()
         }
     }

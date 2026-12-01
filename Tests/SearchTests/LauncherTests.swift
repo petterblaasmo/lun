@@ -141,9 +141,8 @@ final class LauncherTests: XCTestCase {
         launcher.submit()
         XCTAssertEqual(browser.active?.address, page)
 
-        // Its switch is a row again, on Browsing › Searching.
-        let row = try XCTUnwrap(SettingsIndex.item("field.top"))
-        XCTAssertEqual(row.page, .browsing)
-        XCTAssertTrue(SettingsIndex.find("first suggestion").contains { $0.id == "field.top" })
+        // Lun's call: on, with no row (RetiredSettings).
+        XCTAssertNil(SettingsIndex.item("field.top"))
+        XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "field.top" && $0.value as? Bool == true })
     }
 }

@@ -44,9 +44,8 @@ try:
     found = [f["id"] for f in sv.cmd({"do": "settings", "find": "iphone"})["found"]]
     t.ok("by iPhone too", "icloud" in found, found)
     items = {i["id"]: i for i in sv.cmd({"do": "settings"})["items"]}
-    t.ok("in Settings › General, after the folder sync",
-         (items["icloud"]["page"], items["icloud"]["group"]) == (items["sync"]["page"], items["sync"]["group"]),
-         items.get("icloud"))
+    t.ok("in Settings › General, and the folder sync gone",
+         items["icloud"]["page"] == "general" and "sync" not in items, items.get("icloud"))
 finally:
     t.done(); sv.finish()
 sys.exit(1 if t.failed else 0)

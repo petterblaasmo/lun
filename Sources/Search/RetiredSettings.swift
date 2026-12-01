@@ -56,6 +56,67 @@ enum RetiredSettings {
         // only while a file came in, and with no row to turn it on the list
         // was behind ⇧⌘J, the History menu and a typed command alone.
         "downloads.button",
+        // General, cut to its choices (1 Dec 2026). Asked before quitting
+        // only while a download comes in (Links.shouldQuit); screenshots
+        // left where the Mac puts them; the last session back at launch.
+        "quit.confirm", "downloads.screenshots", "start.fresh",
+        // Sync Macs through a folder: Sync with iCloud does it. The code
+        // stays; the folder chosen is put aside, so it no longer runs.
+        "sync",
+        // Drawn inside the row above them now: Make Lun open email links
+        // under Email links open in, Delete Lun's data from iCloud under
+        // Sync with iCloud, Ask each time in Save downloads to.
+        "mail.default", "icloud.erase", "downloads.ask",
+        // Appearance, cut to its six choices (1 Dec 2026). At their
+        // default: pages left as they are, the page as a card, the New Tab
+        // row, a new tab's background following the space's colour (no
+        // Home background), titles only on the bookmarks bar.
+        "pages.dusk", "layout.cards", "sidebar.newTabRow", "home.theme", "bookmarks.iconsOnly",
+        // Fixed (see `fixed`): the loading line and animated downloads on,
+        // the Home bookmarks on a new tab off.
+        "fold.loadingLine", "motion.downloads", "home.grid",
+        // Drawn inside another choice: Address bar above the page in Address
+        // bar, Transparency and Grain in the space's colour field.
+        "address.place", "window.glass.clear", "window.glass.grain",
+        // Tabs & Spaces, cut to its six choices (1 Dec 2026). Tabs sleep
+        // and dim while left alone, at the usual pace; a new tab goes after
+        // the one you're on. Off: ⌘W on the last page and under the field,
+        // keys that leave out pins, the same tabs in every window, ⌘1–⌘9
+        // for spaces, site tiles. Set Up Like Arc goes: Lun's choices are
+        // Arc's now.
+        "tabs.sleep", "tabs.newPlace", "tabs.switcherLeavesOutPins", "tabs.closeWindow", "field.closesTab",
+        "tabs.mirror", "spaces.commandNumbers", "home.tiles", "pins.preview", "arc.setup",
+        // Fixed on (see `fixed`).
+        "tabs.clickRenames", "pins.list", "pins.colour",
+        // Drawn inside Profiles now.
+        "profiles.oneWindow",
+        // Browsing, cut to its four choices (1 Dec 2026). At their default:
+        // Peek with Shift-click, the video floating out when you switch
+        // tabs, Meet's own mini window, the Mac's language to translate to,
+        // pages at 100% (⌘+ and ⌘− per site as before), Capture pages, and
+        // off: copying captures only and the middle button scrolling.
+        "links.peek", "float.own", "meet.pip", "translate.target", "pageZoom", "pages.capture",
+        "pages.capture.copyOnly", "autoscroll",
+        // Fixed on (see `fixed`).
+        "field.top", "fullscreen.inPlace", "hiding.shapes", "split.controls",
+        // Drawn inside Search with now: suggestions come from the engine.
+        "search.suggest",
+        // Privacy & Passwords, cut to its four choices and its actions (1
+        // Dec 2026). At their default: cross-site tracking prevented, sites
+        // asking before notifications.
+        "sites.keep", "notifications.ask",
+        // Drawn inside Save and fill passwords now, Touch ID always asked
+        // (see `fixed`).
+        "passwords.fill", "passwords.fill.prove",
+        // About, cut to its choice, its links and Developer (1 Dec 2026).
+        // At their default: the Web Inspector in Lun's look, Developer Mode
+        // for local sites on, and your own style for a site, which stays
+        // in the View menu.
+        "inspector.chrome", "inspector.dark", "developer.local", "sites.styles",
+        // Off, both of them (1 Dec 2026): the column stays out until ⌘S puts
+        // it away, and a link from another app opens in a tab of the space
+        // it is sent to, with no panel asking first.
+        "sidebar.hides", "links.ask",
     ]
 
     /// The switches fixed at something other than their default, with what
@@ -72,6 +133,27 @@ enum RetiredSettings {
         ("newtab.arc", true), ("commandbar", true),
         ("links.peek.stays", true), ("links.optionSplit", true), ("wheel.smooth", true), ("pages.bounce", true),
         ("downloads.button", true),
+        // Appearance (1 Dec 2026): the loading line, animated downloads and
+        // the Liquid Glass tab wherever the Mac has it on; the sidebar
+        // button and the Home bookmarks on a new tab off.
+        ("fold.loadingLine", true), ("motion.downloads", true), ("tabs.liquid", true),
+        ("sidebar.foldButton", false), ("home.grid", false),
+        // Tabs & Spaces (1 Dec 2026): sleeping tabs dimmed, closing a tab
+        // going back to the one before, background tabs loading when you go
+        // to them, tab numbers while ⌘ is held, a new tab left when the
+        // last one closes, double click to rename, pinned rows and pinned
+        // squares in colour.
+        ("tabs.sleep.dim", true), ("tabs.closeGoesBack", true), ("tabs.lazy", true), ("tabs.shortcuts", true),
+        ("tabs.newAfterLast", true), ("tabs.clickRenames", true), ("pins.list", true), ("pins.colour", true),
+        // Browsing (1 Dec 2026): Return takes the top suggestion, full
+        // screen stays on this desktop, Esc twice leaves it, the floating
+        // video minimizes, the site's own Markdown is read, Hide Elements
+        // moves and resizes, and Split View has its controls.
+        ("field.top", true), ("fullscreen.inPlace", true), ("fullscreen.escapeTwice", true), ("float.minimize", true),
+        ("reader.twins", true), ("hiding.shapes", true), ("split.controls", true),
+        // Privacy (1 Dec 2026): Touch ID, or the Mac's password, before a
+        // saved password goes into a page.
+        ("passwords.fill.prove", true),
     ]
 
     /// The defaults keys those switches wrote. Put aside at launch, so each
@@ -80,14 +162,13 @@ enum RetiredSettings {
     /// so it is left and only its value is no longer read.
     static let keys: [String] = [
         "sidebar.foldIcons", "layout.cardsFullScreen", "toolbar.left", "tabs.compact",
-        "window.glass.style", "tabs.liquid", "sidebar.doorsUp",
+        "window.glass.style", "sidebar.doorsUp",
         "helm.back.hidden", "helm.forward.hidden", "helm.reload.hidden",
         "foot.extensions.hidden", "foot.bookmarks.hidden", "foot.profile.hidden",
-        "sidebar.foldButton", "tabs.reading", "bookmarks.newTabOnly",
-        "tabs.newAfterLast", "tabs.keepWindow", "tabs.closeGoesBack", "tabs.switcherBehindFirst",
-        "tabs.lazy", "tabs.sleep.dim", "tabs.shortcuts", "tabs.address",
+        "tabs.reading", "bookmarks.newTabOnly",
+        "tabs.keepWindow", "tabs.switcherBehindFirst", "tabs.address",
         "tabs.clickAddressOnly", "tabs.clickKeepsName", "search.shift", "search.shiftCustom",
-        "reader.twins", "float.style", "float.minimize", "fullscreen.escapeTwice", "fullscreen.keepsWindow",
+        "float.style", "fullscreen.keepsWindow",
         "pages.120", "pages.120.mode", "spaces.buttons", "pins.home", "pins.peek", "pins.commandNewTab",
         "field.hidesPage", "newtab.recent", "passkeys", "privacy.clickIDs", "privacy.gpc",
         "keys.backspaceBack", "swipe.history", "update.notice",
@@ -106,6 +187,26 @@ enum RetiredSettings {
         "links.little",
         // Roomier tabs: the one height (see `rows`).
         "sidebar.roomy",
+        // General (see `rows`).
+        "quit.confirm", "downloads.screenshots", "start.fresh", "sync.folder",
+        // Appearance (see `rows`).
+        "pages.dusk", "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
+        "home.theme", "home.theme.image", "home.tuning", "home.shuffle",
+        // Tabs & Spaces (see `rows`).
+        "tabs.sleep", SleepPace.key, "tabs.newPlace", "tabs.switcherLeavesOutPins", "tabs.closeWindow",
+        "field.closesTab", "tabs.mirror", "spaces.commandNumbers", "home.tiles", "pins.preview",
+        // Browsing (see `rows`).
+        "links.peek", "links.peekClick", "float.leave", "float.away", "meet.pip", "translate.target", "pageZoom",
+        "pages.capture", "pages.capture.copyOnly", "autoscroll",
+        // Privacy (see `rows`).
+        "sites.keep", "notifications.ask",
+        // About (see `rows`). Developer Mode's own sites are kept: they are
+        // a list, not a choice.
+        "inspector.chrome", "inspector.dark", DevMode.localKey, "sites.styles",
+        // Hiding the column at the edge, and asking which space (see
+        // `rows`). The last answers to Which Space are kept: a note of
+        // where things were left, not a choice.
+        "sidebar.hides", "links.ask",
     ]
 
     /// Where a put-aside choice is kept, should its switch ever come back.
@@ -115,20 +216,8 @@ enum RetiredSettings {
     /// New offer if it had one; and whether it had been fixed on rather than
     /// at its default.
     static let returned: [(key: String, wasFixed: Bool)] = [
-        // Return takes the top suggestion: the field from any app follows
-        // it too now.
-        ("field.top", false),
-        // Icons only on the bookmarks bar: it tiles the bookmarks in the
-        // column too now.
-        ("bookmarks.iconsOnly", false),
-        // Capture pages: Copy captures only sits under it.
-        ("pages.capture", true),
-        // The loading line: off unless turned on, as upstream has it again
-        // (221e0ba7): fixed on, it showed by itself and couldn't be turned off.
-        ("fold.loadingLine", true),
-        // The ⌃Tab switcher leaves out pinned tabs: Next and Previous Tab
-        // and ⌘1–8 follow it too now (#348).
-        ("tabs.switcherLeavesOutPins", false),
+        // None now: the five that came back are Lun's call again since the
+        // cut of 1 Dec 2026 (see `rows`).
     ]
 
     /// Noted once a returned switch's choice is back, so it is done once.

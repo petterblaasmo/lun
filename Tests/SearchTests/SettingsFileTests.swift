@@ -73,7 +73,7 @@ final class SettingsFileTests: XCTestCase {
         XCTAssertEqual(top["format"] as? String, "lun-settings")
         let settings = try XCTUnwrap(top["settings"] as? [String: Any])
         XCTAssertEqual(Set(settings.keys), SettingsFile.keys)
-        for key in ["look", "search.engine", "sidebar", "shield", "tabs.close.after", "search.keywords", "launcher.key", "pageZoom"] {
+        for key in ["look", "search.engine", "sidebar", "shield", "tabs.close.after", "search.keywords", "launcher.key", "address.place"] {
             XCTAssertNotNil(settings[key], key)
         }
         for key in ["bench", "agents", "welcomed", "downloads", "sidebar.width", "sidepanel.width", "sidebar.narrowed",
@@ -89,55 +89,49 @@ final class SettingsFileTests: XCTestCase {
     func testAFileBringsBackWhatItSays() throws {
         let prefs = Preferences()
         let shortcuts = ShortcutStore()
-        let was = (prefs.engine, prefs.sidebar, prefs.homeShuffle, prefs.awakeSites, prefs.keywords, prefs.tabLife,
-                   prefs.glassGrain, prefs.launcherKey, prefs.translateTarget)
+        let was = (prefs.engine, prefs.sidebar, prefs.awakeSites, prefs.keywords, prefs.tabLife,
+                   prefs.glassGrain, prefs.launcherKey)
         defer {
-            (prefs.engine, prefs.sidebar, prefs.homeShuffle, prefs.awakeSites, prefs.keywords, prefs.tabLife,
-             prefs.glassGrain, prefs.launcherKey, prefs.translateTarget) = was
+            (prefs.engine, prefs.sidebar, prefs.awakeSites, prefs.keywords, prefs.tabLife,
+             prefs.glassGrain, prefs.launcherKey) = was
             shortcuts.resetAll()
         }
         prefs.engine = .kagi
         prefs.sidebar = true
-        prefs.homeShuffle = true
         prefs.awakeSites = ["music.example.com", "calls.example.com"]
         prefs.keywords = [Keyword(keyword: "w", template: "https://en.wikipedia.org/wiki/%s")]
         prefs.tabLife = .week
         prefs.glassGrain = 0.35
         prefs.launcherKey = .suggested
-        prefs.translateTarget = "nb"
         shortcuts.assign(KeyCombo("y", shift: true, option: true), to: "view.fold")
         let data = try SettingsFile.data(prefs, shortcuts: shortcuts)
 
         prefs.engine = .bing
         prefs.sidebar = false
-        prefs.homeShuffle = false
         prefs.awakeSites = []
         prefs.keywords = []
         prefs.tabLife = .never
         prefs.glassGrain = 0.2
         prefs.launcherKey = nil
-        prefs.translateTarget = ""
         shortcuts.resetAll()
 
         let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
-        XCTAssertEqual(Set(reading.changes.map(\.key)), ["search.engine", "sidebar", "home.shuffle", "tabs.awakeSites",
+        XCTAssertEqual(Set(reading.changes.map(\.key)), ["search.engine", "sidebar", "tabs.awakeSites",
                                                          "search.keywords", "tabs.close.after", "window.glass.grain",
-                                                         "launcher.key", "translate.target"])
+                                                         "launcher.key"])
         XCTAssertEqual(reading.shortcutCount, 1)
         XCTAssertEqual(reading.ignored, [])
-        XCTAssertEqual(SettingsFile.said(reading), "9 settings and 1 shortcut")
+        XCTAssertEqual(SettingsFile.said(reading), "7 settings and 1 shortcut")
         // Nothing moves until it is taken.
         XCTAssertEqual(prefs.engine, .bing)
         reading.apply()
         XCTAssertEqual(prefs.engine, .kagi)
         XCTAssertTrue(prefs.sidebar)
-        XCTAssertTrue(prefs.homeShuffle)
         XCTAssertEqual(prefs.awakeSites, ["music.example.com", "calls.example.com"])
         XCTAssertEqual(prefs.keywords.map(\.template), ["https://en.wikipedia.org/wiki/%s"])
         XCTAssertEqual(prefs.tabLife, .week)
         XCTAssertEqual(prefs.glassGrain, 0.35)
         XCTAssertEqual(prefs.launcherKey, .suggested)
-        XCTAssertEqual(prefs.translateTarget, "nb")
         XCTAssertEqual(shortcuts.key(for: "view.fold"), KeyCombo("y", shift: true, option: true))
         // Through the property, so the settings' own line says it too.
         XCTAssertEqual(Store.settings.string(forKey: "search.engine"), "kagi")
@@ -161,7 +155,7 @@ final class SettingsFileTests: XCTestCase {
             "sidebar": "yes",
             "look": "plaid",
             "window.glass.grain": 7.0,
-            "pageZoom": true,
+            "autocorrect": "on",
             "tabs.awakeSites": ["fine.example.com", 3],
             "tabs.close.after": 5,
             "bench": true,
@@ -175,7 +169,7 @@ final class SettingsFileTests: XCTestCase {
         ])
         let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
         XCTAssertEqual(reading.changes.map(\.key), ["search.engine"])
-        XCTAssertEqual(Set(reading.ignored), ["sidebar", "look", "window.glass.grain", "pageZoom", "tabs.awakeSites",
+        XCTAssertEqual(Set(reading.ignored), ["sidebar", "look", "window.glass.grain", "autocorrect", "tabs.awakeSites",
                                               "tabs.close.after", "bench", "agents", "made.up"])
         XCTAssertEqual(reading.shortcutCount, 0)
         reading.apply()
@@ -187,6 +181,44 @@ final class SettingsFileTests: XCTestCase {
         XCTAssertNil(Store.settings.object(forKey: "made.up"))
         XCTAssertFalse(shortcuts.anyChanged)
         XCTAssertTrue(SettingsFile.details(reading).contains("9 lines this Lun doesn't take are left out"))
+    }
+
+    /// A file from before the cut (1 Dec 2026): the old switches' keys land
+    /// on the choice that holds them now, and a key Lun decides is passed
+    /// over, its setting left as Lun has it.
+    func testAFileFromBeforeTheCutStillReads() throws {
+        let prefs = Preferences()
+        let shortcuts = ShortcutStore()
+        let was = (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
+                   prefs.homeGrid, prefs.darkensPages)
+        defer {
+            (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
+             prefs.homeGrid, prefs.darkensPages) = was
+        }
+        prefs.sidebar = true
+        prefs.addressBar = .hidden
+        prefs.bookmarksPlace = .off
+        let grid = prefs.homeGrid
+        let dusk = prefs.darkensPages
+        let data = try file([
+            // Appearance's: Always show the address bar and Address bar
+            // above the page; Show the bookmarks bar and …in the sidebar.
+            "address.shown": true, "address.place": "page",
+            "bookmarks.bar": true, "bookmarks.side": true,
+            // Lun's call now.
+            "home.grid": !grid, "pages.dusk": !dusk, "bookmarks.iconsOnly": true, "fold.loadingLine": false,
+            "pins.list": false, "tabs.mirror": true, "pageZoom": 1.5, "links.peek": false,
+            "passwords.fill.prove": false, "sites.keep": true,
+        ])
+        let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
+        XCTAssertEqual(Set(reading.ignored), ["home.grid", "pages.dusk", "bookmarks.iconsOnly", "fold.loadingLine",
+                                              "pins.list", "tabs.mirror", "pageZoom", "links.peek",
+                                              "passwords.fill.prove", "sites.keep"])
+        reading.apply()
+        XCTAssertEqual(prefs.addressBar, .above)
+        XCTAssertEqual(prefs.bookmarksPlace, .side)
+        XCTAssertEqual(prefs.homeGrid, grid)
+        XCTAssertEqual(prefs.darkensPages, dusk)
     }
 
     func testOnlyALunSettingsFileIsRead() throws {

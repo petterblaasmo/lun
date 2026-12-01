@@ -17,6 +17,9 @@ struct SettingsGroup: Identifiable {
     let page: SettingsPanel.Page
     let title: String
     let icon: String
+    /// Its card without the heading over it, as the first card of a page
+    /// that is one card of choices (Appearance). Found rows still name it.
+    var untitled = false
 }
 
 /// One row of Settings.
@@ -66,7 +69,7 @@ enum SettingsIndex {
         // Everything that changes how Lun looks is on this one page: light
         // and dark, the glass and the space's colour, the window, and what
         // a new tab wears (once a page of its own, Themes).
-        .init(id: "theme", page: .appearance, title: "Look", icon: "circle.lefthalf.filled"),
+        .init(id: "theme", page: .appearance, title: "Look", icon: "circle.lefthalf.filled", untitled: true),
         .init(id: "window", page: .appearance, title: "Window", icon: "macwindow"),
         .init(id: "tablook", page: .appearance, title: "Tabs", icon: "textformat.size"),
         .init(id: "motion", page: .appearance, title: "Motion", icon: "wind"),
@@ -107,29 +110,12 @@ enum SettingsIndex {
         .init(id: "extensions", page: .extensions, title: "Installed", icon: "puzzlepiece.extension"),
     ]
 
-    /// The group whose rows are behind a line of their own on About, never
-    /// under More options.
+    /// The group drawn as a card of its own at the bottom of About.
     static let developer = "developer"
 
     static func group(_ id: String) -> SettingsGroup? { groups.first { $0.id == id } }
     static func groups(of page: SettingsPanel.Page) -> [SettingsGroup] { groups.filter { $0.page == page } }
     static func items(in group: String) -> [SettingsItem] { items.filter { $0.group == group && !$0.findOnly } }
-
-    /// What most people come to Settings for: the rows a page opens on. The
-    /// rest of a page's rows are one press away, under More options
-    /// (SettingsPanel.groups), and the find field finds every one of them
-    /// as before. Nothing is removed by not being here. A page with none of
-    /// these opens on all it has.
-    static let essential: Set<String> = [
-        "general.default", "general.import", "icloud", "downloads.folder",
-        "look", "tabs.layout", "address.shown",
-        "tabs.close.after",
-        "search.engine", "search.suggest", "links.peek",
-        "arc.setup", "spaces", "newtab.floating",
-        "passwords.open", "passwords.save", "passwords.fill",
-        "shield", "privacy.forget", "clear.history", "clear.cookies",
-        "updates.version", "about.notes", "about.feedback", "about.licences",
-    ]
 
     // MARK: - rows
 
@@ -141,7 +127,7 @@ enum SettingsIndex {
         .init(id: "mail.webmail", group: "browser", icon: "envelope",
               title: "Email links open in", detail: "Write in Gmail or another webmail, in a tab, instead of your mail app",
               more: "Email (mailto:) links clicked in a page open the webmail's new message in a tab beside it, with the address, subject and text filled in. From a private tab too, in an ordinary tab, where you're signed in. Links from other apps, and Send Feedback, go there once Lun opens email links.",
-              keys: ["mail.webmail"], words: ["email", "mailto", "gmail", "mail", "outlook", "fastmail", "proton", "webmail", "compose"]),
+              keys: ["mail.webmail"], words: ["email", "mailto", "gmail", "mail", "outlook", "fastmail", "proton", "webmail", "compose", "default email", "handler"]),
         .init(id: "mail.default", group: "browser", icon: "envelope.badge",
               title: "Make Lun open email links", detail: "So links from other apps open your webmail too",
               more: "macOS asks you to confirm. Pick another app in Mail › Settings › General › Default email reader to undo it.",
@@ -165,7 +151,7 @@ enum SettingsIndex {
         .init(id: "icloud", group: "devices", icon: "icloud",
               title: "Sync with iCloud", detail: "With your iPhone and other Macs: open tabs, pins, spaces, bookmarks, a few settings",
               more: "Through your own iCloud, end to end encrypted: Lun on your iPhone and your other Macs see this Mac's open tabs (under History and in the address field, as Tabs on Your Other Devices) and share its pins, spaces, bookmarks, search engine and look. Private tabs never go, nor your history, passwords, cookies or sign-ins. On for a new Lun once you leave the welcome, where its switch is, so it can be turned off first; off for a Lun you had before until you turn it on. Nothing leaves this Mac while it's off. The way to sync with your iPhone.",
-              keys: ["icloud.sync"], words: ["sync", "icloud", "iphone", "ios", "cloudkit", "other devices", "devices", "icloud tabs", "tabs on other devices", "handoff", "cloudkit sync", "iphone sync"]),
+              keys: ["icloud.sync"], words: ["sync", "icloud", "iphone", "ios", "cloudkit", "other devices", "devices", "icloud tabs", "tabs on other devices", "handoff", "cloudkit sync", "iphone sync", "delete", "erase"]),
         .init(id: "icloud.erase", group: "devices", icon: "trash",
               title: "Delete Lun's data from iCloud", detail: "For every device. What is on each one stays, and sync turns off here",
               words: ["icloud", "delete", "erase", "remove", "sync"], parent: "icloud"),
@@ -181,7 +167,8 @@ enum SettingsIndex {
               title: "Confirm before quitting", detail: "Ask before ⌘Q or Quit Lun closes the browser",
               keys: ["quit.confirm"], words: ["quit", "cmd q"]),
         .init(id: "downloads.folder", group: "downloads", icon: "folder",
-              title: "Save to", detail: "", keys: ["downloads"], words: ["download folder"]),
+              title: "Save downloads to", detail: "", keys: ["downloads", "downloads.ask"],
+              words: ["download folder", "ask where to save", "each file", "save sheet"]),
         .init(id: "downloads.ask", group: "downloads", icon: "questionmark.folder",
               title: "Ask where to save each file", detail: "A save sheet for every download",
               keys: ["downloads.ask"]),
@@ -208,7 +195,8 @@ enum SettingsIndex {
 
         // Appearance
         .init(id: "look", group: "theme", icon: "circle.lefthalf.filled",
-              title: "Appearance", detail: "Light, dark, or whatever the Mac is doing. Pages follow it too",
+              title: "Appearance", detail: "Light, dark, or whatever the Mac is doing",
+              more: "Pages follow it too.",
               keys: ["look"], words: ["dark mode", "light mode", "theme", "system"]),
         .init(id: "pages.dusk", group: "theme", icon: "moon",
               title: "Darken pages that stay light", detail: "Pages with no dark look of their own are darkened too",
@@ -223,8 +211,8 @@ enum SettingsIndex {
               title: "Keep the Web Inspector dark", detail: "The tools stay dark while Lun is light",
               more: "Off, it follows Appearance. Chrome's colors, when they're on, follow this too.",
               keys: ["inspector.dark"], words: ["devtools", "inspect", "console", "dark"], parent: "look"),
-        .init(id: "tabs.layout", group: "window", icon: "sidebar.left",
-              title: "Tabs", detail: "Across the top of the window, down a side as a column, or as icons only",
+        .init(id: "tabs.layout", group: "theme", icon: "sidebar.left",
+              title: "Tabs", detail: "Down a side, or across the top",
               more: "Icons only is a narrow column of each tab's icon, the title in a tooltip. Nothing grows under the pointer.",
               keys: ["sidebar", "sidebar.position", "sidebar.icons"],
               words: ["sidebar", "vertical tabs", "column", "left", "right", "top", "tab bar", "position",
@@ -260,9 +248,11 @@ enum SettingsIndex {
               title: "Shorter tab bar", detail: "Only a few points above and below the tabs, for more of the page",
               keys: ["tabs.compact"], words: ["compact", "slim", "thin", "height", "padding", "tab bar", "toolbar"],
               parent: "tabs.layout"),
-        .init(id: "address.shown", group: "window", icon: "link",
-              title: "Always show the address bar", detail: "The page's full address, to type in",
-              keys: ["address.shown"], words: ["address bar", "url", "location", "url bar", "omnibox", "full address"]),
+        .init(id: "address.shown", group: "theme", icon: "link",
+              title: "Address bar", detail: "Where the page's full address sits",
+              more: "Hidden, the address comes up as you type, from ⌘L or a click on the tab you're on. Above the page, it has a row of its own across the top of the page, with back, forward and reload before it.",
+              keys: ["address.shown", "address.place"],
+              words: ["address bar", "url", "location", "url bar", "omnibox", "full address", "above the page", "row", "hidden", "always show"]),
         .init(id: "address.width", group: "window", icon: "arrow.left.and.right",
               title: "Address width", detail: "Before the tabs across the top",
               keys: ["address.width"], words: ["address bar", "url", "width", "wide"], parent: "address.shown"),
@@ -276,10 +266,6 @@ enum SettingsIndex {
               title: "Fade scroll bars when scrolling stops", detail: "Thin bars over the page that come up only as it scrolls, even with a mouse",
               more: "As macOS draws them with a trackpad, whatever System Settings › Appearance › Show scroll bars says. Off, Lun follows that setting.",
               keys: ["scrollbars.fade"], words: ["scroll bar", "scrollbar", "scrollbars", "overlay", "fade", "hide", "auto hide", "when scrolling"]),
-        .init(id: "window.glass", group: "theme", icon: "square.on.square.intersection.dashed",
-              title: "Glass", detail: "What is behind the window shows through the tabs and the frame, blurred",
-              more: "As in Arc and Zen. The glass takes the space's colour; how see-through it is, and its grain, are under This space's colour. Not in full screen.",
-              keys: ["window.glass"], words: ["glass", "translucent", "transparent", "blur", "frosted", "vibrancy", "see through", "arc", "zen"]),
         .init(id: "space.colour", group: "theme", icon: "paintpalette",
               title: "This space's colour", detail: "One colour, any colour, or a gradient, worn by the window while you're in this space",
               more: "The same picker as the space's menu › Colour…. Drag up to three points on its colour field, and the knob on its rim to turn the gradient. Each space keeps its own colour, how strongly it shows, its grain, and whether its window is light, dark or as the app is.",
@@ -350,10 +336,14 @@ enum SettingsIndex {
         .init(id: "tabs.give", group: "tablook", icon: "hand.point.up.left",
               title: "Tabs give when pressed", detail: "A tab sinks a little under the pointer, as in Arc",
               keys: ["tabs.give"], words: ["press", "animation", "bounce"]),
-        .init(id: "bookmarks.bar", group: "window", icon: "bookmark",
-              title: "Show the bookmarks bar", detail: "Your bookmarks in a row above the page, or at the top of the sidebar",
-              more: "In the sidebar: a row for each bookmark and folder on the bar, before your pinned rows, in every space. A folder opens as a menu, as on the bar.",
-              keys: ["bookmarks.bar", "bookmarks.side"], words: ["favorites bar", "bookmarks toolbar", "sidebar", "column", "folders"]),
+        .init(id: "bookmarks.bar", group: "theme", icon: "bookmark",
+              title: "Bookmarks bar", detail: "Your bookmarks in a row, always in sight",
+              more: "In the column: a row for each bookmark and folder on the bar, before your pinned rows, in every space. A folder opens as a menu, as on the bar.",
+              keys: ["bookmarks.bar", "bookmarks.side"], words: ["favorites bar", "bookmarks toolbar", "sidebar", "column", "folders", "show the bookmarks bar"]),
+        .init(id: "window.glass", group: "theme", icon: "square.on.square.intersection.dashed",
+              title: "Glass", detail: "What's behind the window shows through, blurred",
+              more: "As in Arc and Zen. The glass takes the space's colour; how see-through it is, and its grain, are under This space's colour. Not in full screen.",
+              keys: ["window.glass"], words: ["glass", "translucent", "transparent", "blur", "frosted", "vibrancy", "see through", "arc", "zen"]),
         .init(id: "bookmarks.side", group: "window", icon: "list.bullet.rectangle",
               title: "Show the bookmarks bar in the sidebar", detail: "At the top of the sidebar in every space, instead of above the page",
               more: "A row for each bookmark and folder on the bar, before your pinned rows. A folder opens as a menu, as on the bar.",
@@ -484,8 +474,8 @@ enum SettingsIndex {
         // Browsing
         .init(id: "search.engine", group: "search", icon: "magnifyingglass",
               title: "Search with", detail: "Where words that aren't an address go",
-              keys: ["search.engine", "search.custom", "search.customSuggest"],
-              words: ["google", "duckduckgo", "engine", "kagi", "bing", "suggestions"]),
+              keys: ["search.engine", "search.custom", "search.customSuggest", "search.suggest"],
+              words: ["google", "duckduckgo", "engine", "kagi", "bing", "suggestions", "suggestions from your search engine", "as you type"]),
         .init(id: "search.shift", group: "search", icon: "shift",
               title: "Shift-Return searches with", detail: "Off: Shift-Return does what Return does",
               more: "A second engine one key away: Return asks your default, Shift-Return asks this one, with exactly what you typed.",
@@ -601,7 +591,8 @@ enum SettingsIndex {
         .init(id: "profiles", group: "spaces", icon: "person.2",
               title: "Profiles", detail: "Spaces with their own sign-ins, history and bookmarks",
               more: "In windows of their own, unless Profiles in one window is on. Extensions, passwords and settings are shared. The arrows beside each profile change their order, which the numbered shortcuts follow.",
-              words: ["profile", "accounts", "work", "personal", "reorder", "order", "shortcuts"]),
+              keys: ["profiles.oneWindow"],
+              words: ["profile", "accounts", "work", "personal", "reorder", "order", "shortcuts", "one window", "profiles in one window"]),
         .init(id: "profiles.oneWindow", group: "spaces", icon: "macwindow",
               title: "Profiles in one window", detail: "Every profile's spaces in one window, switched in place",
               more: "Choosing a space of another profile brings that profile's window into this one's place, so each keeps its own sign-ins. Closing it closes them all.",
@@ -665,9 +656,9 @@ enum SettingsIndex {
               keys: ["pins.linksNewTab"],
               words: ["pinned", "pinned folder", "links", "new tab", "arc", "pin stays", "open links"]),
         .init(id: "newtab.floating", group: "newtabs", icon: "rectangle.and.text.magnifyingglass",
-              title: "New tab in a floating field", detail: "⌘T raises the address field over the page, as in Arc",
-              more: "Return opens what you typed in a new tab; Escape, ⌘W or a click outside puts it away.",
-              keys: ["newtab.floating"], words: ["command bar", "cmd t", "spotlight"]),
+              title: "New tab", detail: "A floating field over the page, as in Arc, or a tab of its own",
+              more: "Floating: ⌘T raises the address field over the page, and finds your open tabs as you type. Return opens what you typed in a new tab; Escape, ⌘W or a click outside puts it away.",
+              keys: ["newtab.floating"], words: ["command bar", "cmd t", "spotlight", "floating field", "new tab in a floating field"]),
         .init(id: "field.window", group: "newtabs", icon: "rectangle.center.inset.filled",
               title: "The field in the middle of the window", detail: "⌘T's and ⌘L's field over a page, centred on the window and higher up",
               more: "As Arc and Zen place it, near where Spotlight comes: the column is dimmed with the page. Off, the field is centred on the page beside the column.",
@@ -696,8 +687,10 @@ enum SettingsIndex {
         .init(id: "passwords.open", group: "passwords", icon: "key.viewfinder",
               title: "Your passwords", detail: "In the macOS keychain, shown with Touch ID", words: ["keychain"]),
         .init(id: "passwords.save", group: "passwords", icon: "square.and.arrow.down",
-              title: "Offer to save passwords", detail: "Asked once per site, never again for a site you refuse",
-              keys: ["passwords.save"], words: ["save password"]),
+              title: "Save and fill passwords", detail: "Offered once per site, filled from the box you click, after Touch ID",
+              more: "Click a sign-in box and your accounts for the site hang from it. Before a saved password goes into a page, Touch ID or your Mac's password, then not again for a minute, until your Mac sleeps or locks. Passkeys too, on sites that offer one. A site you refuse is never asked again.",
+              keys: ["passwords.save", "passwords.fill"],
+              words: ["save password", "offer to save", "autofill", "login", "fill in sign-ins", "touch id", "passkeys"]),
         .init(id: "passwords.fill", group: "passwords", icon: "rectangle.and.pencil.and.ellipsis",
               title: "Fill in sign-ins", detail: "Click a sign-in box and your accounts for the site hang from it",
               keys: ["passwords.fill"], words: ["autofill", "login"]),
@@ -753,7 +746,7 @@ enum SettingsIndex {
               title: "History", detail: "Every address you have been to", words: ["clear history"]),
         .init(id: "clear.cookies", group: "clear", icon: "person.crop.circle.badge.xmark",
               title: "Cookies and sign-ins", detail: "Signs you out of every site", words: ["cookies", "sign out"]),
-        .init(id: "clear.cache", group: "developer", icon: "internaldrive",
+        .init(id: "clear.cache", group: "clear", icon: "internaldrive",
               title: "Cache", detail: "Only what was fetched to draw pages", words: ["clear cache", "empty caches", "cache storage"]),
 
         // Keyboard & Mouse
@@ -1033,15 +1026,9 @@ enum SettingsIndex {
         case "spaces.links", "links.ask", "spaces.buttons": return prefs.usesSpaces
         case "tabs.frontBeside": return prefs.newTabPlace == .next
         case "newtab.arc": return prefs.floatingNewTab
-        case "mail.default": return prefs.webmail != .none
         case "links.peek.stays": return prefs.peeksLinks || prefs.pinsPeek
         case "launcher.key": return prefs.launcher
         case "pages.capture.copyOnly": return prefs.capturesPages
-        case "icloud.erase": return ICloudSync.shared.on
-        // The older way to sync, for whoever has it on, and for a build
-        // that can't use iCloud.
-        case "sync": return Sync.shared.on || !ICloudSync.shared.available
-        case "space.colour": return prefs.usesSpaces
         default: return true
         }
     }
@@ -1056,18 +1043,15 @@ enum SettingsIndex {
         case "tabs.liquid": return LiquidTab.available ? "Only with titles in the column, or the tabs across the top" : "Liquid Glass needs macOS 26"
         case "window.glass.style": return GlassStyle.liquidAvailable ? "Only with Glass on" : "Liquid Glass needs macOS 26"
         case "window.glass.clear", "window.glass.grain": return "With spaces on, under This space's colour"
-        case "sync": return "The older way to sync Macs. Sync with iCloud is the one now"
         case "sidebar.foldIcons": return "Only with the column down a side and not hidden until the edge"
-        case "icloud.erase": return "Only while Sync with iCloud is on"
         case "tabs.clickKeepsName": return "Only with the address bar always shown, titles in the column or tabs across the top, and Double click to rename off"
         case "tabs.clickAddressOnly": return "Has no effect while Double click to rename or Clicking the tab you're on keeps its name is on"
         case "tabs.clickRenames": return "Only with titles in the column or tabs across the top"
         case "profiles.oneWindow": return "Only with more than one profile"
-        case "spaces.links", "links.ask", "spaces.buttons", "space.colour": return "Only with Spaces on"
+        case "spaces.links", "links.ask", "spaces.buttons": return "Only with Spaces on"
         case "sidebar.player": return "Only with titles in the sidebar"
         case "tabs.frontBeside": return "Only with New tab position on After current"
         case "newtab.arc": return "Only with the new tab in a floating field"
-        case "mail.default": return "Only with a webmail chosen for email links"
         case "links.peek.stays": return "Only when links or pins open peeks"
         case "launcher.key": return "Only with the address field from any app on"
         case "bookmarks.side": return "Only with the bookmarks bar shown and the tabs down a side"
@@ -1095,6 +1079,14 @@ enum TabsLayout: String, CaseIterable, Identifiable {
     }
 }
 
+extension TabsLayout {
+    /// Settings' choices: Left, Right or Top. Icons only stays for whoever
+    /// has it, until they choose another.
+    static func offered(keeping chosen: TabsLayout) -> [TabsLayout] {
+        [.left, .right, .top] + (chosen == .icons ? [.icons] : [])
+    }
+}
+
 /// The bookmarks bar: off, above the page, or at the top of the sidebar.
 /// Reads and writes `bookmarks.bar` and `bookmarks.side`, as the two
 /// switches did. The sidebar is only a choice with the tabs down a side.
@@ -1105,10 +1097,44 @@ enum BookmarksPlace: String, CaseIterable, Identifiable {
         switch self {
         case .off: return "Off"
         case .above: return "Above the page"
-        case .side: return "In the sidebar"
+        case .side: return "In the column"
         }
     }
     static func choices(sidebar: Bool) -> [BookmarksPlace] { sidebar ? allCases : [.off, .above] }
+}
+
+/// Save downloads to: the folder, or Ask each time, with another folder
+/// picked from the same menu. `downloads` and `downloads.ask`.
+enum DownloadsSaving: Hashable {
+    case folder, ask, other
+
+    @MainActor static func of(_ prefs: Preferences) -> DownloadsSaving { prefs.asksWhereToSave ? .ask : .folder }
+
+    /// Another folder is asked for first; cancelled, nothing changes.
+    @MainActor func apply(to prefs: Preferences, choosing: () -> Bool) {
+        switch self {
+        case .folder: prefs.asksWhereToSave = false
+        case .ask: prefs.asksWhereToSave = true
+        case .other: if choosing() { prefs.asksWhereToSave = false }
+        }
+    }
+}
+
+/// The address bar: hidden, in the column, or above the page. Reads and
+/// writes `address.shown` and `address.place`, as the two switches did, so
+/// whatever they held is the same choice here. With the tabs across the
+/// top there is no column: shown, it is above the page.
+enum AddressBar: String, CaseIterable, Identifiable {
+    case hidden, column, above
+    var id: String { rawValue }
+    var title: String {
+        switch self {
+        case .hidden: return "Hidden"
+        case .column: return "In the column"
+        case .above: return "Above the page"
+        }
+    }
+    static func choices(sidebar: Bool) -> [AddressBar] { sidebar ? allCases : [.hidden, .above] }
 }
 
 /// Sleep tabs: Never, or how soon. `tabs.sleep` and `tabs.sleep.pace`.
@@ -1163,6 +1189,22 @@ extension Preferences {
         }
     }
 
+    var addressBar: AddressBar {
+        get { !addressLine ? .hidden : (!sidebar || addressPlace == .page ? .above : .column) }
+        set {
+            switch newValue {
+            case .hidden:
+                addressLine = false
+            case .column:
+                addressPlace = .side
+                addressLine = true
+            case .above:
+                if sidebar { addressPlace = .page }
+                addressLine = true
+            }
+        }
+    }
+
     /// With the tabs across the top there is no sidebar to put it in, so a
     /// bar kept for the sidebar shows above the page, and reads so.
     var bookmarksPlace: BookmarksPlace {
@@ -1196,6 +1238,14 @@ extension Preferences {
             floatsOnLeave = newValue != .never
             floatsAway = newValue == .tabsOrApps
         }
+    }
+
+    /// Save and fill passwords: one switch over Offer to save and Fill in
+    /// sign-ins. On while either is, so what each held stays as it was
+    /// until the switch is moved; moved, it sets both.
+    var savesAndFillsPasswords: Bool {
+        get { savesPasswords || fillsPasswords }
+        set { savesPasswords = newValue; fillsPasswords = newValue }
     }
 
     var pinsKeepSite: Bool {
@@ -1334,6 +1384,7 @@ extension SettingsIndex {
             "tabs.layout": prefs.tabsLayout.rawValue,
             "tabs.sleep": prefs.sleepChoice.rawValue,
             "bookmarks.bar": prefs.bookmarksPlace.rawValue,
+            "address.bar": prefs.addressBar.rawValue,
             "float.own": prefs.floatOwn.rawValue,
             "pins.keep": prefs.pinsKeepSite,
             "pins.home": prefs.pinsGoHome,
@@ -1373,6 +1424,9 @@ extension SettingsIndex {
         case "bookmarks.bar":
             guard let place = (value as? String).flatMap(BookmarksPlace.init) else { return false }
             prefs.bookmarksPlace = place
+        case "address.bar":
+            guard let bar = (value as? String).flatMap(AddressBar.init) else { return false }
+            prefs.addressBar = bar
         case "float.own":
             guard let choice = (value as? String).flatMap(FloatOwn.init) else { return false }
             prefs.floatOwn = choice

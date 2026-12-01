@@ -87,23 +87,50 @@ final class ToolbarTests: XCTestCase {
         browser.editing = false
     }
 
-    func testInTheColumnUnlessAskedForAndListed() throws {
+    func testInTheColumnUnlessAskedFor() {
         let store = UserDefaults(suiteName: "toolbar-\(UUID().uuidString)")!
         XCTAssertNil(store.string(forKey: "address.place").flatMap(AddressPlace.init))
         XCTAssertEqual(AddressPlace(rawValue: "page"), .page)
         XCTAssertNil(AddressPlace(rawValue: "nonsense"), "an unknown value falls back to the column")
+    }
 
-        let item = try XCTUnwrap(SettingsIndex.item("address.place"))
-        XCTAssertEqual(item.parent, "address.shown")
-        XCTAssertFalse(RetiredSettings.rows.contains(item.id))
-        XCTAssertTrue(SettingsIndex.find("toolbar").contains { $0.id == "address.place" })
+    /// Address bar: Hidden, In the column or Above the page, one choice
+    /// over the two switches' keys, so whatever they held reads as the same
+    /// layout (1 Dec 2026).
+    func testTheAddressBarIsOneChoiceOverTwoKeys() {
+        XCTAssertNil(SettingsIndex.item("address.place"), "folded into Address bar")
+        XCTAssertTrue(RetiredSettings.rows.contains("address.place"))
+        XCTAssertFalse(RetiredSettings.keys.contains("address.place"), "its key is the choice's")
+        XCTAssertTrue(SettingsIndex.find("above the page").contains { $0.id == "address.shown" })
 
         let prefs = Shared.prefs
-        prefs.addressLine = true
+        let was = (prefs.addressLine, prefs.sidebar, prefs.addressPlace)
+        defer { (prefs.addressLine, prefs.sidebar, prefs.addressPlace) = was }
         prefs.sidebar = true
-        XCTAssertTrue(SettingsIndex.applies(item, prefs))
+        let old: [(Bool, AddressPlace, AddressBar)] = [(false, .side, .hidden), (false, .page, .hidden), (true, .side, .column), (true, .page, .above)]
+        for (shown, place, bar) in old {
+            prefs.addressLine = shown
+            prefs.addressPlace = place
+            XCTAssertEqual(prefs.addressBar, bar, "\(shown) \(place)")
+        }
         prefs.sidebar = false
-        XCTAssertFalse(SettingsIndex.applies(item, prefs), "across the top the address has its row already")
+        prefs.addressLine = true
+        prefs.addressPlace = .side
+        XCTAssertEqual(prefs.addressBar, .above, "across the top, shown is over the page")
+        XCTAssertEqual(AddressBar.choices(sidebar: false), [.hidden, .above])
+
+        prefs.sidebar = true
+        prefs.addressBar = .above
+        XCTAssertTrue(prefs.addressLine)
+        XCTAssertEqual(prefs.addressPlace, .page)
+        prefs.addressBar = .column
+        XCTAssertTrue(prefs.addressLine)
+        XCTAssertEqual(prefs.addressPlace, .side)
+        prefs.addressBar = .hidden
+        XCTAssertFalse(prefs.addressLine)
+        XCTAssertEqual(prefs.addressPlace, .side, "hidden keeps the place for when it's back")
+        XCTAssertTrue(SettingsIndex.apply("address.bar", "above", to: prefs))
+        XCTAssertEqual(SettingsIndex.values(prefs)["address.bar"] as? String, "above")
     }
 
     /// Inside the card the row is centred on the lights' line, as the

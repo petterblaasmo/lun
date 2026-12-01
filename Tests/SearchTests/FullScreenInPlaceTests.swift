@@ -284,11 +284,9 @@ final class FullScreenInPlaceTests: XCTestCase {
     }
 
     func testTheSwitch() throws {
-        let item = try XCTUnwrap(SettingsIndex.item("fullscreen.inPlace"))
-        XCTAssertEqual(item.group, "video")
-        XCTAssertEqual(item.keys, ["fullscreen.inPlace"])
-        XCTAssertTrue(SettingsIndex.find("full screen").contains { $0.id == "fullscreen.inPlace" })
-        XCTAssertFalse(RetiredSettings.rows.contains("fullscreen.inPlace"))
+        // Lun's call: on, with no row (RetiredSettings).
+        XCTAssertNil(SettingsIndex.item("fullscreen.inPlace"))
+        XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "fullscreen.inPlace" && $0.value as? Bool == true })
 
         let name = "inplace-\(UUID().uuidString)"
         let store = try XCTUnwrap(UserDefaults(suiteName: name))

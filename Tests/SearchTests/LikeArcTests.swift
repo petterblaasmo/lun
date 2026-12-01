@@ -95,9 +95,10 @@ final class LikeArcTests: XCTestCase {
         unlike(prefs)
     }
 
-    func testFindASettingFindsItByArcsWords() {
-        for words in ["arc", "auto archive", "peek"] {
-            XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "arc.setup" }, words)
-        }
+    /// Settings has no row for it: Lun's choices are Arc's now. The
+    /// welcome and what Bring Things Over brings from Arc still offer it.
+    func testSettingsHasNoRowForIt() {
+        XCTAssertNil(SettingsIndex.item("arc.setup"))
+        XCTAssertTrue(SettingsIndex.find("arc").allSatisfy { $0.id != "arc.setup" })
     }
 }

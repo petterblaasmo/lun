@@ -248,7 +248,7 @@ final class SpaceGradientTests: XCTestCase {
         browser.restoreLook(second, colour: 3, gradient: nil)
         XCTAssertEqual(browser.washStrength, .subtle, "Escape puts back what it had")
         browser.prefs.usesSpaces = false
-        XCTAssertEqual(browser.washStrength, .subtle, "no wash, nothing to strengthen")
+        XCTAssertEqual(browser.washStrength, .subtle, "spaces off: the one space's, at Subtle")
     }
 
     /// Subtle draws exactly as before strengths: the same stops, opacity
@@ -422,7 +422,7 @@ final class SpaceGradientTests: XCTestCase {
         XCTAssertNil(browser.wash, "the card for a new space has none yet")
         browser.makingSpace = false
         browser.prefs.usesSpaces = false
-        XCTAssertNil(browser.wash, "spaces off, no wash")
+        XCTAssertNil(browser.wash, "spaces off: the one space's, which has none")
         browser.prefs.usesSpaces = true
         browser.switchSpace(to: first)
         XCTAssertNil(browser.wash)

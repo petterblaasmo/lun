@@ -55,12 +55,11 @@ final class NewTabRowTests: XCTestCase {
         try await holdsTheRow(name: "icons")
     }
 
-    func testOnlyWithTheTabsDownASide() throws {
-        let row = try XCTUnwrap(SettingsIndex.item("sidebar.newTabRow"))
-        browser.prefs.tabsLayout = .top
-        XCTAssertFalse(SettingsIndex.applies(row, browser.prefs))
-        browser.prefs.tabsLayout = .icons
-        XCTAssertTrue(SettingsIndex.applies(row, browser.prefs))
+    /// Lun's call: on, with no row (RetiredSettings).
+    func testOnWithNoRow() {
+        XCTAssertNil(SettingsIndex.item("sidebar.newTabRow"))
+        XCTAssertTrue(RetiredSettings.keys.contains("sidebar.newTabRow"))
+        XCTAssertTrue(Preferences().showsNewTabRow)
     }
 
     // MARK: -

@@ -62,8 +62,6 @@ final class SettingsLookDrawnTests: XCTestCase {
         browser.welcoming = false
         browser.newsShowing = false
         browser.chooseLook(browser.space.id, look)
-        // Every page opens on its first rows, as for someone new to it.
-        Store.settings.removeObject(forKey: SettingsPanel.moreKey)
         browser.tabs.last?.restore(url: URL(string: "about:blank#fjords")!, title: "Seven fjords worth the ferry")
         browser.show(InternalPage(.settings, page.rawValue))
         return browser

@@ -508,12 +508,13 @@ extension Browser {
 
     /// What the chrome is washed with (see Spaces.wash): the space on
     /// screen's colour or gradient, so it follows a swipe, ⌃1–⌃9 and the
-    /// profile shown. None with spaces off, and while a new one is being
-    /// made, as the dot has.
+    /// profile shown. With spaces off, the window's one space's (its
+    /// profile's home), set in Settings › Appearance. None while a new one
+    /// is being made, as the dot has.
     /// A private window's is its own, spaces or none (Palette.privateWash).
     var wash: SpaceLook? {
         if isPrivate { return .gradient(Palette.privateWash) }
-        return prefs.usesSpaces && !makingSpace ? washSpace.look : nil
+        return makingSpace ? nil : washSpace.look
     }
 
     /// How strongly the wash is drawn: the space on screen's strength.
@@ -531,9 +532,10 @@ extension Browser {
     var washGrain: Double { wash == nil ? 0 : washSpace.washGrain }
 
     /// Light, dark or as the app is: the space on screen's, at once, as the
-    /// wash is. As the app is with spaces off, and while a new one is made.
+    /// wash is, the one space's with spaces off. As the app is while a new
+    /// one is made.
     var spaceAppearance: SpaceAppearance {
-        prefs.usesSpaces && !makingSpace ? washSpace.windowAppearance : .auto
+        makingSpace ? .auto : washSpace.windowAppearance
     }
 
     /// The window in the space on screen's appearance (SpaceAppearance):

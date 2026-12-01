@@ -2,8 +2,8 @@ import XCTest
 @testable import Search
 
 /// Settings after the cut: the switches Lun took out are neither drawn nor
-/// found and read as their defaults, eleven pages are eight, and each page
-/// opens on a few rows with the rest one press away.
+/// found and read as Lun has them, eleven pages are eight, and each page is
+/// its few choices and actions, with nothing behind More options.
 @MainActor
 final class RetiredSettingsTests: XCTestCase {
     override class func setUp() {
@@ -55,12 +55,12 @@ final class RetiredSettingsTests: XCTestCase {
         store.set(false, forKey: "tabs.give")
 
         RetiredSettings.settle(store)
-        XCTAssertEqual(RetiredSettings.fixed.count, 22)
+        XCTAssertEqual(RetiredSettings.fixed.count, 43)
         // Not HTTPS first: sites without HTTPS stayed blank while it was on.
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "privacy.httpsFirst" })
         XCTAssertTrue(RetiredSettings.keys.contains("privacy.httpsFirst"))
-        for (key, _) in RetiredSettings.fixed where key != "downloads.open" {
-            XCTAssertEqual(store.object(forKey: key) as? Bool, true, key)
+        for (key, value) in RetiredSettings.fixed {
+            XCTAssertEqual(store.object(forKey: key) as? NSObject, value as? NSObject, key)
         }
         XCTAssertEqual(store.string(forKey: "downloads.open").flatMap(DownloadsOpening.init), .popover)
         // What was chosen before is kept aside; what was never set has nothing to keep.
@@ -143,6 +143,27 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(prefs.sideTitle, 13)
     }
 
+    /// Hiding the column at the edge and asking which space are Lun's call,
+    /// off: no row, nothing found, a stored "on" put aside.
+    func testHidingAtTheEdgeAndAskingWhichSpaceAreOff() throws {
+        let name = "edge-\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        for key in ["sidebar.hides", "links.ask"] {
+            XCTAssertNil(SettingsIndex.item(key), key)
+            XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == key }, key)
+            store.set(true, forKey: key)
+        }
+        XCTAssertTrue(SettingsIndex.find("hide the column").allSatisfy { $0.id != "sidebar.hides" })
+        XCTAssertTrue(SettingsIndex.find("which space").allSatisfy { $0.id != "links.ask" })
+        RetiredSettings.settle(store)
+        for key in ["sidebar.hides", "links.ask"] {
+            XCTAssertNil(store.object(forKey: key), key)
+            XCTAssertEqual(store.object(forKey: RetiredSettings.aside(key)) as? Bool, true, key)
+            XCTAssertFalse(store.bool(forKey: key), "read as off: \(key)")
+        }
+    }
+
     /// Switches that came back: their row again, and the choice put aside
     /// when they were retired put back, once.
     func testReturnedSwitchesGetTheirChoiceBack() throws {
@@ -198,34 +219,43 @@ final class RetiredSettingsTests: XCTestCase {
     }
 
     func testThemingIsAllOnAppearance() {
-        for id in ["look", "pages.dusk", "window.glass", "window.glass.clear", "window.glass.grain", "space.colour", "home.theme", "home.grid"] {
+        for id in ["look", "window.glass", "space.colour", "tabs.layout", "address.shown", "bookmarks.bar"] {
             XCTAssertEqual(SettingsIndex.item(id)?.page, .appearance, id)
         }
     }
 
-    func testEachPageOpensOnAFewRows() {
-        let essential = SettingsIndex.essential
-        XCTAssertEqual(essential.count, 25)
-        for id in essential { XCTAssertNotNil(SettingsIndex.item(id), id) }
-        for page in [SettingsPanel.Page.general, .appearance, .tabs, .browsing, .privacy, .about] {
-            let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
-            let first = rows.filter { essential.contains($0.id) }
-            XCTAssertTrue((3...7).contains(first.count), "\(page.rawValue): \(first.count)")
-            // Appearance has one more: the New Tab row's switch (#359).
-            // Tabs has three more, from the switches that came in together:
-            // ⌘W on the last page and under the field (#354, #355), the tab
-            // keys leaving out pins (#348), Pinned squares in colour (#380)
-            // and Favorites. Worth thinning again.
-            let most = page == .appearance ? 15 : page == .tabs ? 17 : 14
-            XCTAssertLessThanOrEqual(rows.count - first.count, most, page.rawValue)
-        }
+    /// Each page is its choices and its actions, all of them on the page:
+    /// nothing behind More options, and no Developer line to open.
+    func testEachPageIsAFewChoicesWithNothingBehindALine() throws {
+        let rows: [SettingsPanel.Page: [String]] = Dictionary(uniqueKeysWithValues: rail.map { page in
+            (page, SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }.map(\.id))
+        })
+        XCTAssertEqual(rows[.general], ["general.default", "mail.webmail", "general.import", "general.exportSpaces",
+                                        "icloud", "handoff", "downloads.folder"])
+        // The six of the mockup. Hiding the column at the edge is Lun's
+        // call: off.
+        XCTAssertEqual(Set(rows[.appearance] ?? []), ["space.colour", "look", "tabs.layout", "address.shown", "bookmarks.bar",
+                                                       "window.glass"])
+        // The six. Asking which space for links from other apps is Lun's
+        // call: off.
+        XCTAssertEqual(Set(rows[.tabs] ?? []), ["tabs.close.after", "newtab.floating", "spaces", "profiles", "spaces.links",
+                                                 "pins.favorites"])
+        XCTAssertEqual(rows[.browsing], ["search.engine", "search.keywords", "media.click", "launcher.on"])
+        // Four choices and five actions, and filling in your contact
+        // details, which can't be fixed on without macOS's question.
+        XCTAssertEqual(Set(rows[.privacy] ?? []), ["shield", "privacy.cookieBanners", "passwords.save", "passwords.apple",
+                                                    "passwords.open", "privacy.forget", "clear.history", "clear.cookies",
+                                                    "clear.cache", "contacts.fill"])
+        XCTAssertEqual(rows[.about], ["updates.version", "updates.auto", "about.notes", "about.feedback", "about.licences",
+                                      "devtools", "bench", "agents"])
+        XCTAssertNil(SettingsIndex.item("arc.setup"))
     }
 
-    func testDeveloperRowsAreBehindTheirOwnLine() {
+    func testDeveloperIsItsOwnCardOnAbout() {
         let developer = Set(SettingsIndex.items(in: SettingsIndex.developer).map(\.id))
-        XCTAssertEqual(developer, ["inspector.chrome", "inspector.dark", "sites.styles", "clear.cache", "devtools", "bench", "agents", "developer.local"])
-        XCTAssertTrue(developer.isDisjoint(with: SettingsIndex.essential))
+        XCTAssertEqual(developer, ["devtools", "bench", "agents"])
         XCTAssertEqual(SettingsIndex.group(SettingsIndex.developer)?.page, .about)
+        XCTAssertEqual(SettingsIndex.groups(of: .about).last?.id, SettingsIndex.developer, "at the bottom")
     }
 
     func testTheBookmarksBarIsOneChoiceOverTwoKeys() {
@@ -249,6 +279,44 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(SettingsIndex.values(prefs)["bookmarks.bar"] as? String, "off")
     }
 
+    /// Close tabs you leave alone: Never, 12 hours, a day or a week. A
+    /// month chosen before stays chosen, so no tab closes sooner for it.
+    /// Tabs: Left, Right or Top. A column of icons only stays chosen, and
+    /// drawn as it was, for whoever has it.
+    func testTabsAreLeftRightOrTopAndIconsOnlyStays() {
+        XCTAssertEqual(TabsLayout.offered(keeping: .left), [.left, .right, .top])
+        XCTAssertEqual(TabsLayout.offered(keeping: .top), [.left, .right, .top])
+        XCTAssertEqual(TabsLayout.offered(keeping: .icons), [.left, .right, .top, .icons])
+    }
+
+    func testCloseTabsKeepsAMonthForWhoeverChoseIt() {
+        XCTAssertEqual(TabLife.offered(keeping: .never), [.never, .halfDay, .day, .week])
+        XCTAssertEqual(TabLife.offered(keeping: .week), [.never, .halfDay, .day, .week])
+        XCTAssertEqual(TabLife.offered(keeping: .month), [.never, .halfDay, .day, .week, .month])
+    }
+
+    /// Save and fill passwords: one switch over the two keys, on while
+    /// either is, so nobody's saving or filling changes until it is moved.
+    /// Touch ID is always asked first.
+    func testSaveAndFillIsOneSwitchOverTwoKeys() {
+        XCTAssertEqual(SettingsIndex.item("passwords.save")?.keys, ["passwords.save", "passwords.fill"])
+        XCTAssertNil(SettingsIndex.item("passwords.fill"))
+        XCTAssertNil(SettingsIndex.item("passwords.fill.prove"))
+        XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "passwords.fill.prove" && $0.value as? Bool == true })
+        let prefs = Preferences()
+        let was = (prefs.savesPasswords, prefs.fillsPasswords)
+        defer { (prefs.savesPasswords, prefs.fillsPasswords) = was }
+        for (save, fill) in [(true, true), (true, false), (false, true), (false, false)] {
+            (prefs.savesPasswords, prefs.fillsPasswords) = (save, fill)
+            XCTAssertEqual(prefs.savesAndFillsPasswords, save || fill, "\(save) \(fill)")
+            XCTAssertEqual(prefs.savesPasswords, save, "reading writes nothing")
+        }
+        prefs.savesAndFillsPasswords = true
+        XCTAssertTrue(prefs.savesPasswords && prefs.fillsPasswords)
+        prefs.savesAndFillsPasswords = false
+        XCTAssertFalse(prefs.savesPasswords || prefs.fillsPasswords)
+    }
+
     func testOldPageNamesStillWorkAsCommands() {
         let names = SettingsPanel.Page.allCases.flatMap { AddressCommand.page($0).aliases }
         for name in ["Themes Settings", "Passwords Settings", "Spaces & Pins Settings", "Keyboard & Mouse Settings", "Shortcuts Settings"] {
@@ -258,17 +326,15 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testRowsLeft() {
         let drawn = SettingsIndex.items.filter { !$0.findOnly }
-        print("ROWS drawn=\(drawn.count) essential=\(drawn.filter { SettingsIndex.essential.contains($0.id) }.count) developer=\(SettingsIndex.items(in: SettingsIndex.developer).count)")
+        print("ROWS drawn=\(drawn.count) developer=\(SettingsIndex.items(in: SettingsIndex.developer).count)")
         for page in rail {
             let rows = SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }
             print("ROWS \(page.rawValue) \(rows.count): \(rows.map(\.id).joined(separator: " "))")
         }
-        // 91: Close the window with its last page (#354).
-        // 92: ⌘W closes the tab under the address field (#355).
-        // 93: switching tabs by key leaves out pinned tabs, back (#348).
-        // 94: the New Tab row's switch (#359).
-        // 95: Pinned squares in colour (issue 380), as people coming from Arc find pins by their colours.
-        // 96: Favorites, the large tiles every space shares.
-        XCTAssertLessThanOrEqual(drawn.count, 96)
+        // 41 since the cut of 1 Dec 2026, from 96: about thirty choices,
+        // the actions beside them (Bring Things Over, Clear History…, Your
+        // passwords and the rest) and Developer's three. A row added takes
+        // one of Lun's calls back, so it is counted here.
+        XCTAssertLessThanOrEqual(drawn.count, 41)
     }
 }

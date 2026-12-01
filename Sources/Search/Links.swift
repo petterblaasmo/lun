@@ -32,16 +32,21 @@ final class Links: NSObject, NSApplicationDelegate {
 
     @MainActor private static var askingToQuit = false
 
-    /// Only the user's Quit command asks; updater and system termination
-    /// still go straight through the existing cleanup below.
+    /// Whether a download is coming in, the one time Quit asks first.
+    @MainActor static var downloading: () -> Bool = { Shared.fetches.downloading }
+
+    /// Only the user's Quit command asks, and only while a download is
+    /// coming in, which quitting would stop: Lun decides, where a switch
+    /// asked every time or never (RetiredSettings). Updater and system
+    /// termination still go straight through the existing cleanup below.
     @MainActor static func shouldQuit() -> Bool {
         guard !askingToQuit else { return false }
-        guard Store.settings.bool(forKey: Preferences.confirmQuitKey) else { return true }
+        guard downloading() else { return true }
         askingToQuit = true
         defer { askingToQuit = false }
         let alert = NSAlert()
         alert.messageText = "Quit Lun?"
-        alert.informativeText = "Your windows and tabs will close."
+        alert.informativeText = "A download is still coming in. Quitting stops it."
         alert.addButton(withTitle: "Quit").keyEquivalent = ""
         let cancel = alert.addButton(withTitle: "Cancel")
         alert.window.defaultButtonCell = cancel.cell as? NSButtonCell

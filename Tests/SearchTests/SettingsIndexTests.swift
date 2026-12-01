@@ -169,19 +169,21 @@ final class SettingsIndexTests: XCTestCase {
 
     func testFindByWords() {
         XCTAssertTrue(SettingsIndex.find("vertical tabs").contains { $0.id == "tabs.layout" })
-        XCTAssertTrue(SettingsIndex.find("pip").contains { $0.id == "float.own" })
+        XCTAssertTrue(SettingsIndex.find("suggestions").contains { $0.id == "search.engine" })
         XCTAssertTrue(SettingsIndex.find("autoplay").contains { $0.id == "media.click" })
         XCTAssertTrue(SettingsIndex.find("spelling").contains { $0.id == "autocorrect" })
         XCTAssertTrue(SettingsIndex.find("split").contains { $0.id == "note.split" })
         // Taken out of Settings in Lun (RetiredSettings): not found either.
         XCTAssertFalse(SettingsIndex.find("shift enter").contains { $0.id == "search.shift" })
-        // The loading line: a visible switch on Appearance, found by its words.
-        for word in ["loading", "progress", "line", "loading line"] {
-            XCTAssertTrue(SettingsIndex.find(word).contains { $0.id == "fold.loadingLine" }, word)
+        // The loading line is Lun's call now: no row, found by no words.
+        XCTAssertFalse(SettingsIndex.find("loading line").contains { $0.id == "fold.loadingLine" })
+        // The address bar's old switches are found as the one choice.
+        for words in ["address bar", "always show", "above the page"] {
+            XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "address.shown" }, words)
         }
-        let line = SettingsIndex.items.first { $0.id == "fold.loadingLine" }
-        XCTAssertEqual(line?.page, .appearance)
-        XCTAssertEqual(line?.findOnly, false, "a row drawn on the page")
+        let bar = SettingsIndex.items.first { $0.id == "address.shown" }
+        XCTAssertEqual(bar?.page, .appearance)
+        XCTAssertEqual(bar?.findOnly, false, "a row drawn on the page")
         XCTAssertTrue(SettingsIndex.find("").isEmpty)
         XCTAssertTrue(SettingsIndex.find("zzzz nothing").isEmpty)
     }

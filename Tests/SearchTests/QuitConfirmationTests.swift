@@ -4,33 +4,33 @@ import XCTest
 
 @MainActor
 final class QuitConfirmationTests: XCTestCase {
-    private var previous: Any?
 
     override class func setUp() {
         TestWorld.enter()
         super.setUp()
     }
 
+    /// A download coming in, for every test but the first.
     override func setUp() async throws {
         _ = NSApplication.shared
-        previous = Store.settings.object(forKey: Preferences.confirmQuitKey)
-        Store.settings.set(true, forKey: Preferences.confirmQuitKey)
+        Links.downloading = { true }
     }
 
     override func tearDown() async throws {
-        Store.settings.set(previous, forKey: Preferences.confirmQuitKey)
+        Links.downloading = { Shared.fetches.downloading }
     }
 
-    func testOffByDefaultAndPreferencePersists() {
-        Store.settings.removeObject(forKey: Preferences.confirmQuitKey)
-        let prefs = Preferences()
-        XCTAssertFalse(prefs.confirmsQuit)
-        XCTAssertTrue(Links.shouldQuit())
-        prefs.confirmsQuit = true
-        XCTAssertTrue(Preferences().confirmsQuit)
-        prefs.confirmsQuit = false
+    /// Lun decides: asked only while a download comes in, the switch gone
+    /// whatever it held (RetiredSettings).
+    func testAsksOnlyWhileADownloadComesIn() {
+        XCTAssertNil(SettingsIndex.item("quit.confirm"))
+        XCTAssertTrue(RetiredSettings.keys.contains(Preferences.confirmQuitKey))
+        Links.downloading = { false }
+        Store.settings.set(true, forKey: Preferences.confirmQuitKey)
+        defer { Store.settings.removeObject(forKey: Preferences.confirmQuitKey) }
         XCTAssertTrue(Links.shouldQuit())
         XCTAssertNil(NSApp.modalWindow)
+        XCTAssertFalse(Shared.fetches.downloading, "nothing coming in")
     }
 
     func testCancelDeclinesQuitAndCanAskAgain() {
