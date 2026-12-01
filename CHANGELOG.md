@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A tab a page opens while ⌘ is held goes behind, as a ⌘-clicked link's does and as in Safari: a command palette's ⌘↵ or a ⌘-click on a row that opens a tab. ⇧ as well brings it forward, for the middle button too.
 - "Opened in a new tab" goes to the tab: click it, or its Go to tab link, and the tab is in front.
 
 ## 0.1.7
