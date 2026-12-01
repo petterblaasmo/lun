@@ -133,6 +133,7 @@ struct SettingsPanel: View {
     static let spaceColour = "space.colour"
 
     var body: some View {
+        let _ = Bench.count("settings")
         Group {
             if asTab { tabbed } else { card }
         }
