@@ -387,7 +387,7 @@ struct AddressCard: View {
             if untouched {
                 // Three points out from the field, so three rounder (Radius).
                 RoundedRectangle(cornerRadius: Radius.card + 3, style: .continuous)
-                    .strokeBorder(Color(nsColor: .controlAccentColor), lineWidth: 2)
+                    .strokeBorder(Palette.accent(browser.washSpace.tint), lineWidth: 2)
                     .padding(-3)
                     .allowsHitTesting(false)
             }
