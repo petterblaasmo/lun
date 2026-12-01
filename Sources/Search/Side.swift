@@ -622,7 +622,16 @@ struct SideBar: View {
             // it is let go, in the time the column's own rows take anyway.
             // Nor while ⌘S takes the column to icons only or back
             // (Browser.columnTurning), for the same reason (idea 927).
-            if live == nil, !browser.columnTurning { SwipeSided(side: browser.mapDrawn) { _ in others } }
+            if live == nil, !browser.columnTurning {
+                SwipeSided(side: browser.mapDrawn) { _ in others }
+                    // On the window's ground the column has no edge of its
+                    // own: its rows' margin is the gutter before the page's
+                    // card. Cut only at the column's edge, the rows passing
+                    // by crossed that gutter, the lifted pin in front with
+                    // them, up against the card. The map is only in sight
+                    // while it moves, so nothing at rest is cut.
+                    .clipShape(RowsBand(inset: onFrame && corner == 0 ? inset : 0))
+            }
         }
         // The card for a new space, with its field, only while the fingers
         // bring it. Over the pages, not among them: among them, each swipe's
@@ -2300,6 +2309,18 @@ struct PinGrid: Layout {
                 proposal: ProposedViewSize(width: cell.width, height: cell.height)
             )
         }
+    }
+}
+
+/// The column's width less `inset` either side, the room the rows stand in,
+/// and any height: the pages passing in a swipe cut at the sides alone,
+/// their rows running on past the foot as they do.
+struct RowsBand: Shape {
+    var inset: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        Path(CGRect(x: rect.minX + inset, y: rect.minY - 10_000,
+                    width: max(0, rect.width - 2 * inset), height: rect.height + 20_000))
     }
 }
 

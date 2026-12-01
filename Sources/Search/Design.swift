@@ -415,6 +415,9 @@ enum Metrics {
     static let favoriteTile: CGFloat = 52
     static let favoriteLeast: CGFloat = 48
     static let favoriteIcon: CGFloat = 22
+    /// A browser's app icon beside its name on Bring Things Over, about as
+    /// tall as the name and the line under it.
+    static let importIcon: CGFloat = 30
 }
 
 /// The house's corners, all continuous: a control inside a control (a
