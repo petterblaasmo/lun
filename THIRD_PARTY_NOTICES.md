@@ -25,9 +25,12 @@ above, under the tag v18.14.0.
 ### Paintings on the What's New card
 
 In the public domain (the painters died long ago), from Wikimedia Commons,
-as lunbrowser.com shows them: 900 px wide, as WebP, kept in WhatsNew/ and in
+as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `fearnley-labro-900.jpg`: The Labro Falls at Kongsberg, by Thomas Fearnley,
+  1837.
+  https://commons.wikimedia.org/wiki/File:Thomas_Fearnley_-_The_Labro_Falls_at_Kongsberg_-_NG.M.00039_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `gude-bridal-900.webp`: Bridal Procession on the Hardangerfjord, by Adolph
   Tidemand and Hans Gude, 1848.
   https://commons.wikimedia.org/wiki/File:Adolph_Tidemand_%26_Hans_Gude_-_Bridal_Procession_on_the_Hardangerfjord_-_Google_Art_Project.jpg

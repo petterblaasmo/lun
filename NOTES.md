@@ -1,1 +1,1 @@
-Lun 0.1.6: private windows, Arc's Favorites and pinned squares in colour, a new colour field and strength dial for spaces, folders and tab groups inside each other, smarter link rules, history cleared by range, Share, previews on rows, and fixes for page processes left running, Meta passkeys and ⌘T's field.
+Lun 0.1.7: a Settings page down to the choices that matter, with your space's colour first; a calmer column foot with extensions by the address; and a What's New card for every version.
