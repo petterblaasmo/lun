@@ -128,8 +128,9 @@ struct Boost: Codable, Equatable {
     }
 
     /// The colour: the page multiplied by a pale tint, in a layer over it.
-    /// A filter on the page would do it too, but a filter on html is a
-    /// containing block in WebKit for whatever the page fixes in place.
+    /// Not a filter on html, which is where Darken This Site puts its own
+    /// (Dusk): one would take the other's place, and a dark page could not
+    /// be tinted or brightened.
     static func tintCSS(_ name: String?) -> String? {
         guard let name, let wash = wash(name) else { return nil }
         return "html::after { " + layer("background: \(wash) !important; mix-blend-mode: multiply !important; }")
