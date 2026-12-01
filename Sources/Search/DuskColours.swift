@@ -905,6 +905,23 @@ enum DuskColours {
         showing: function () { return showing; },
         // Given up on this page, for good (see LIMIT): the filter's now.
         over: function () { return over; },
+        // Taken off for good, nothing of it left: no sheet, no watching,
+        // and no mark or property on any element. For a look that goes
+        // (Boost's colour, off); another start is another engine.
+        stop: function () {
+          if (!over) { over = true; giveUp([]); }
+          showing = false;
+          roots.forEach(function (root) {
+            if (!root.querySelectorAll) return;
+            root.querySelectorAll('[' + PAINT + '], [' + STYLED + '], [' + ICON + ']').forEach(function (el) {
+              (el.getAttribute(PAINT) || '').split(' ').forEach(function (key) { if (key) el.style.removeProperty('--' + name + '-' + key); });
+              el.removeAttribute(PAINT);
+              el.removeAttribute(STYLED);
+              if (!dark) return;
+              el.removeAttribute(ICON);
+            });
+          });
+        },
         show: function (on) {
           if (on === showing) return;
           showing = on;
