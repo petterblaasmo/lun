@@ -107,7 +107,10 @@ final class NewTabRowTests: XCTestCase {
     }
 
     /// The last line of pixels, above the bottom 120 points (the foot and
-    /// its buttons), with any pixel unlike the margin's at its left edge.
+    /// its buttons), with ink unlike the margin's at its left edge. Ink, not
+    /// a tile's faint ground: that ground is a shade apart in dark and less
+    /// in light, so counting it put the two 4 points apart once a sleeping
+    /// tab's square stopped being faded (#415).
     private static func lowest(_ rep: NSBitmapImageRep) -> CGFloat {
         let w = rep.pixelsWide, h = rep.pixelsHigh
         let scale = CGFloat(w) / rep.size.width
@@ -121,7 +124,7 @@ final class NewTabRowTests: XCTestCase {
         for y in 0..<footTop {
             let margin = px(1, y)
             for x in stride(from: Int(4 * scale), to: w - Int(4 * scale), by: 1)
-            where zip(px(x, y), margin).contains(where: { abs($0 - $1) > 0.06 }) {
+            where zip(px(x, y), margin).contains(where: { abs($0 - $1) > 0.15 }) {
                 last = y
                 break
             }
