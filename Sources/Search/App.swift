@@ -733,7 +733,7 @@ struct ContentView: View {
                 // with its switch on (Settings › Appearance), off by default.
                 .overlay(alignment: .top) {
                     if browser.prefs.showsLoadingLine, fullscreenTab == nil, let tab = browser.active {
-                        TabLoadingLine(tab: tab)
+                        TabLoadingLine(tab: tab, tint: browser.washSpace.tint)
                             .padding(.horizontal, cardCorner)
                     }
                 }
@@ -796,6 +796,7 @@ struct ContentView: View {
             if !browser.prefs.sidebar, !browser.folded, fullscreenTab == nil {
                 TabBar(browser: browser)
                     .environment(\.greys, topCard ? .frame : .white)
+                    .environment(\.spaceTint, browser.washSpace.tint)
                     .transition(.bar(.top))
             }
             if addressRow > 0 {

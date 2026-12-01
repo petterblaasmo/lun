@@ -865,7 +865,8 @@ struct NewSpaceCard: View {
                 if typing, !inline {
                     // Three points out from the field, so three rounder (Radius).
                     RoundedRectangle(cornerRadius: Radius.card + 3, style: .continuous)
-                        .strokeBorder(Color(nsColor: .controlAccentColor), lineWidth: 2)
+                        // The colour being picked for it, as it will wear it.
+                        .strokeBorder(Palette.accent(colour > 0 ? Spaces.colours[colour] : nil), lineWidth: 2)
                         .padding(-3)
                 }
             }

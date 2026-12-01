@@ -65,6 +65,11 @@ enum Palette {
     static let ring = ink.opacity(0.35)
     /// The outline of where what is being dragged would land.
     static let drop = ink.opacity(0.16)
+    /// What wore the Mac's accent colour, blue on most Macs and Lun's
+    /// nowhere else: a page loading, the field with the keys, where a
+    /// carried row would land, an agent at work. The space's colour, as
+    /// Settings' chosen row wears it; ink a step back where it has none.
+    static func accent(_ space: Color?) -> Color { space ?? soft }
     /// What dims the window under a panel, and under a peek, which is a
     /// page over the page and wants the one behind further back.
     static let scrim = Color.black.opacity(0.10)
@@ -233,6 +238,10 @@ extension EnvironmentValues {
         get { self[GreysKey.self] }
         set { self[GreysKey.self] = newValue }
     }
+
+    /// The colour of the space on screen, nil for none: what Palette.accent
+    /// is drawn from, for a view with no browser of its own to ask.
+    @Entry var spaceTint: Color? = nil
 }
 
 /// Light, dark, or the Mac's own — the one choice that colours everything.

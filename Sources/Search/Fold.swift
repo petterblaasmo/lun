@@ -1365,9 +1365,14 @@ final class FoldCover: NSView {
 /// again.
 struct LoadingLine: NSViewRepresentable {
     let web: WKWebView?
+    /// The space's colour (Palette.accent).
+    var tint: Color? = nil
 
     func makeNSView(context: Context) -> LineView { LineView() }
-    func updateNSView(_ view: LineView, context: Context) { view.watch(web) }
+    func updateNSView(_ view: LineView, context: Context) {
+        view.tint = tint
+        view.watch(web)
+    }
     static func dismantleNSView(_ view: LineView, coordinator: ()) { view.watch(nil) }
 
     final class LineView: NSView {
@@ -1377,11 +1382,14 @@ struct LoadingLine: NSViewRepresentable {
         /// What the bench reads: shown, and how far along.
         private(set) var shown = false
         private(set) var fraction: Double = 0
+        var tint: Color? {
+            didSet { if tint != oldValue { paint() } }
+        }
 
         override init(frame: NSRect) {
             super.init(frame: frame)
             wantsLayer = true
-            line.backgroundColor = NSColor.controlAccentColor.cgColor
+            paint()
             line.opacity = 0
             line.anchorPoint = .zero
             layer?.addSublayer(line)
@@ -1392,6 +1400,19 @@ struct LoadingLine: NSViewRepresentable {
         /// Seen, never pressed.
         override func hitTest(_ point: NSPoint) -> NSView? { nil }
         override var isFlipped: Bool { true }
+
+        override func viewDidChangeEffectiveAppearance() {
+            super.viewDidChangeEffectiveAppearance()
+            paint()
+        }
+
+        /// A layer's colour is fixed when set: set again for a dark window,
+        /// where ink is light.
+        private func paint() {
+            effectiveAppearance.performAsCurrentDrawingAppearance {
+                line.backgroundColor = NSColor(Palette.accent(tint)).cgColor
+            }
+        }
 
         func watch(_ next: WKWebView?) {
             guard next !== web || (next == nil && !watched.isEmpty) else { return }
@@ -1450,9 +1471,10 @@ struct LoadingLine: NSViewRepresentable {
 /// built, woken or let go.
 struct TabLoadingLine: View {
     @ObservedObject var tab: Tab
+    var tint: Color? = nil
 
     var body: some View {
-        LoadingLine(web: tab.isWeb ? tab.built : nil)
+        LoadingLine(web: tab.isWeb ? tab.built : nil, tint: tint)
             .frame(height: Metrics.loadingLine)
             .allowsHitTesting(false)
     }

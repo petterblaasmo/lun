@@ -252,9 +252,11 @@ enum PinFolderMenu {
 /// Where a carried pin would go beside another: a thin line over or under
 /// that row.
 struct PinFolderMark: View {
+    @Environment(\.spaceTint) private var tint
+
     var body: some View {
         Capsule()
-            .fill(Color.accentColor)
+            .fill(Palette.accent(tint))
             .frame(height: 2)
             .padding(.horizontal, 6)
             .allowsHitTesting(false)

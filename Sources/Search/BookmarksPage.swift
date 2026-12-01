@@ -195,6 +195,7 @@ struct BookmarksPanel: View {
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .environment(\.spaceTint, browser.washSpace.tint)
         } foot: {
             HStack(spacing: 8) {
                 Text("Bring in from")
@@ -624,15 +625,16 @@ struct BookmarksPanel: View {
         }
     }
 
-    /// Where what is carried would go: a thin line in the Mac's accent, as
-    /// a pin's is (PinFolderMark), lying between two rows or standing
+    /// Where what is carried would go: a thin line in the space's colour,
+    /// as a pin's is (PinFolderMark), lying between two rows or standing
     /// between two tiles.
     private struct DropLine: View {
         var upright = false
+        @Environment(\.spaceTint) private var tint
 
         var body: some View {
             Capsule()
-                .fill(Color.accentColor)
+                .fill(Palette.accent(tint))
                 .frame(width: upright ? 2 : nil, height: upright ? nil : 2)
                 .allowsHitTesting(false)
         }
