@@ -45,6 +45,9 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `astrup-midsummer-900.jpg`: Midsummer Eve Bonfire, by Nikolai Astrup,
+  1912.
+  https://commons.wikimedia.org/wiki/File:Astrup_N_Jonsokb%C3%A5l_1912.jpg
 - `fearnley-labro-900.jpg`: The Labro Falls at Kongsberg, by Thomas Fearnley,
   1837.
   https://commons.wikimedia.org/wiki/File:Thomas_Fearnley_-_The_Labro_Falls_at_Kongsberg_-_NG.M.00039_-_National_Museum_of_Art,_Architecture_and_Design.jpg

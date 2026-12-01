@@ -49,7 +49,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testEveryVersionOfLunHasACardNewestFirst() {
         let versions = WhatsNew.releases.map(\.version)
-        XCTAssertEqual(versions, ["0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.1.2", "0.1.1", "0.1.0"])
+        XCTAssertEqual(versions, ["0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.1.2", "0.1.1", "0.1.0"])
         for (newer, older) in zip(versions, versions.dropFirst()) {
             XCTAssertTrue(WhatsNew.older(older, than: newer), "\(older) before \(newer)")
         }
@@ -80,7 +80,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testEachVersionsDateAsItCameOut() {
         XCTAssertEqual(WhatsNew.releases.map(\.date),
-                       ["1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
+                       ["1 December", "1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
     }
 
     func testTheMockedUpCardsSayWhatTheMockupSays() throws {
@@ -115,7 +115,7 @@ final class WhatsNewTests: XCTestCase {
     // MARK: - stepping through the versions
 
     func testStepsGoBackAndForthAndStopAtTheEnds() {
-        var version = "0.1.7"
+        var version = "0.1.8"
         XCTAssertNil(WhatsNew.step(from: version, back: false), "nothing newer than the newest")
         var seen = [version]
         while let older = WhatsNew.step(from: version, back: true) {
@@ -300,7 +300,7 @@ final class WhatsNewTests: XCTestCase {
         let folder = try XCTUnwrap(WhatsNew.pictures)
         XCTAssertEqual(folder.standardizedFileURL, root.appendingPathComponent("WhatsNew").standardizedFileURL)
         let paintings = WhatsNew.releases.map(\.painting)
-        XCTAssertEqual(paintings, ["fearnley-labro-900.jpg", "gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
+        XCTAssertEqual(paintings, ["astrup-midsummer-900.jpg", "fearnley-labro-900.jpg", "gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
                                    "dahl-stalheim-900.webp", "nielsen-hellesund-900.webp", "balke-nordkapp-900.webp",
                                    "munch-starry-900.webp"])
         XCTAssertEqual(Set(paintings).count, paintings.count, "one painting each")
@@ -309,7 +309,7 @@ final class WhatsNewTests: XCTestCase {
     }
 
     func testOnlyTheNewestHasAPictureOfItsOwn() throws {
-        let hero = try XCTUnwrap(try release("0.1.7").hero)
+        let hero = try XCTUnwrap(try release("0.1.8").hero)
         XCTAssertNotNil(WhatsNew.image(hero.light))
         XCTAssertNotNil(WhatsNew.image(hero.dark))
         XCTAssertTrue(WhatsNew.releases.dropFirst().allSatisfy { $0.hero == nil })
@@ -326,7 +326,7 @@ final class WhatsNewTests: XCTestCase {
         }
         // A painting and a picture of its own for each release: the newest
         // only keeps its picture, so it grows by about a painting a version.
-        XCTAssertLessThan(bytes, 400_000)
+        XCTAssertLessThan(bytes, 460_000)
         let build = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
         XCTAssertTrue(build.contains("WhatsNew/"), "build.sh copies them into the app")
         XCTAssertFalse(build.contains("CHANGELOG.md"), "the changelog is no longer in the app")
