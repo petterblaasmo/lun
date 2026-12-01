@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- History, Bookmarks, Archived Tabs and Downloads show each site's own icon, even for sites you haven't had open lately, and Downloads shows each file with the Mac's own icon for it.
 - Bring Things Over shows each browser's own icon beside its name, found wherever its app is installed; a browser whose app is gone wears its first letter.
 - The ring round the space you're on stays round a dot while the space changes: it fades from one dot to the next instead of sliding through the gap between them.
 - Swiping between spaces with the page as a card, the pins and tabs sliding by stay inside the column instead of running up against the page.

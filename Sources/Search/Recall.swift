@@ -144,7 +144,7 @@ struct HistoryPanel: View {
             if !most.isEmpty {
                 heading("Most visited").padding(.top, 16)
                 ForEach(most, id: \.host) { one in
-                    SideChoice(title: Address.withoutWWW(one.host), icon: Favicons.shared.cached(one.host), globe: true, count: one.visits, on: site == one.host) {
+                    SiteChoice(host: one.host, count: one.visits, on: site == one.host) {
                         site = site == one.host ? nil : one.host
                     }
                 }
@@ -298,6 +298,27 @@ struct HistoryPanel: View {
         }
     }
 
+    /// One of the most visited sites, by its icon: asked of the site while
+    /// it is on screen when none is kept (SiteIcons). History keeps only
+    /// the host here, so the site is asked over https.
+    private struct SiteChoice: View {
+        let host: String
+        let count: Int
+        let on: Bool
+        let act: () -> Void
+
+        @ObservedObject private var icons = SiteIcons.shared
+        @Environment(\.asksSitesForIcons) private var allowed
+
+        private var asks: URL? { URL(string: "https://" + host) }
+
+        var body: some View {
+            SideChoice(title: Address.withoutWWW(host), icon: icons.icon(host: host), globe: true, count: count, on: on, act: act)
+                .onAppear { if allowed { icons.want(asks) } }
+                .onDisappear { if allowed { icons.unwant(asks) } }
+        }
+    }
+
     /// One line. A title, where it came from, and when — the three things you
     /// scan for, in the order you scan them.
     private struct Row: View {
@@ -314,7 +335,7 @@ struct HistoryPanel: View {
             // as the pointer came.
             RowButton(hovering: $hovering, action: go) {
                 HStack(spacing: 10) {
-                    Mark(icon: Favicons.shared.cached(for: trace.url), letter: "", size: 16, globe: true)
+                    RowIcon(url: trace.url, size: 16)
                     Text(trace.title.isEmpty ? Address.withoutWWW(trace.address) : trace.title)
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.ink)
@@ -986,11 +1007,13 @@ struct DownloadsPanel: View {
                             .frame(width: 28, height: 28)
                             .opacity(keep.stillThere ? 1 : 0.5)
                     } else {
-                        Text((keep.name as NSString).pathExtension.prefix(4).uppercased())
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(Palette.muted)
+                        // The Mac's own, as the Finder draws the file, in the
+                        // room the row has always given it: a document's icon
+                        // is transparent at its sides.
+                        Image(nsImage: keep.icon)
+                            .resizable()
+                            .frame(width: 32, height: 32)
                             .frame(width: 26, height: 32)
-                            .elevated(.lift, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                             .opacity(keep.stillThere ? 1 : 0.5)
                     }
                     VStack(alignment: .leading, spacing: 2) {
@@ -1015,7 +1038,9 @@ struct DownloadsPanel: View {
                             if keep.from == Screenshots.from {
                                 Image(systemName: "camera.viewfinder").font(.system(size: 11)).frame(width: 14, height: 14)
                             } else if !keep.from.isEmpty {
-                                SiteMark(host: keep.from, size: 14)
+                                // Asked of the site at the download's own
+                                // address; one from a private tab has none.
+                                RowIcon(host: keep.from, asks: keep.address.flatMap(URL.init(string:)), size: 14)
                             }
                             Text(keep.from).lineLimit(1).truncationMode(.middle)
                             Spacer(minLength: 0)
