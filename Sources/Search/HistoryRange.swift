@@ -2,7 +2,7 @@ import AppKit
 
 // Clear History by how far back, as Safari offers it: the last hour, today,
 // today and yesterday, or all of it (#351). The History menu and Settings ›
-// Privacy ask in an alert with the choice under its words, as Safari's does;
+// Privacy ask in a question with the choice under its words, as Safari's does;
 // History's own Clear… has it beside its Clear button.
 //
 // A range takes what Lun's whole clear takes, for that time: the places
@@ -51,7 +51,7 @@ enum HistoryRange: String, CaseIterable, Identifiable {
 
 @MainActor
 enum HistoryClearing {
-    /// The range the alert offers first: the last one chosen, as Safari
+    /// The range the question offers first: the last one chosen, as Safari
     /// keeps it, else the least of them, so a Return pressed without reading
     /// takes an hour and not everything.
     static var lastChosen: HistoryRange {
@@ -65,38 +65,20 @@ enum HistoryClearing {
     /// at once, as Settings' other asks do.
     static func ask(in browser: Browser) {
         guard !Store.testing else { return browser.clearHistory(range: .all) }
-        let (alert, popup) = made()
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let range = HistoryRange.allCases[max(0, popup.indexOfSelectedItem)]
+        let question = made()
+        guard question.run() else { return }
+        let range = HistoryRange.allCases[max(0, question.choice?.picked ?? 0)]
         lastChosen = range
         browser.clearHistory(range: range)
     }
 
-    /// The alert, with the popup under its words on the last range chosen;
-    /// apart from `ask` so a test can draw it without anyone to answer.
-    static func made() -> (alert: NSAlert, popup: NSPopUpButton) {
-        let alert = NSAlert()
+    /// The question, with "Clear:" and the ranges under its words on the
+    /// last range chosen, as Safari's alert has them; apart from `ask` so a
+    /// test can draw it without anyone to answer.
+    static func made() -> Question {
         let wiping = SettingsPanel.Wiping.history
-        alert.messageText = wiping.question
-        alert.informativeText = wiping.detail
-        alert.addButton(withTitle: wiping.yes)
-        alert.addButton(withTitle: "Cancel")
-        let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 200, height: 26), pullsDown: false)
-        popup.addItems(withTitles: HistoryRange.allCases.map(\.title))
-        popup.selectItem(at: HistoryRange.allCases.firstIndex(of: lastChosen) ?? 0)
-        alert.accessoryView = labelled(popup)
-        return (alert, popup)
-    }
-
-    /// "Clear:" and the popup on one line, as Safari's alert has them.
-    private static func labelled(_ popup: NSPopUpButton) -> NSView {
-        let label = NSTextField(labelWithString: "Clear:")
-        label.font = .systemFont(ofSize: NSFont.systemFontSize)
-        let row = NSStackView(views: [label, popup])
-        row.orientation = .horizontal
-        row.spacing = 8
-        row.alignment = .firstBaseline
-        row.frame = NSRect(x: 0, y: 0, width: 260, height: 26)
-        return row
+        return Question(wiping.question, detail: wiping.detail, confirm: wiping.yes, destructive: true,
+                        choice: .init(label: "Clear:", options: HistoryRange.allCases.map(\.title),
+                                      picked: HistoryRange.allCases.firstIndex(of: lastChosen) ?? 0))
     }
 }

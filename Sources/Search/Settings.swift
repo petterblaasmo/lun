@@ -492,12 +492,7 @@ struct SettingsPanel: View {
     /// At once in a test run, which has nobody to answer.
     private func ask(_ wiping: Wiping, then act: () -> Void) {
         guard !Store.testing else { return act() }
-        let alert = NSAlert()
-        alert.messageText = wiping.question
-        alert.informativeText = wiping.detail
-        alert.addButton(withTitle: wiping.yes)
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn { act() }
+        if Question(wiping.question, detail: wiping.detail, confirm: wiping.yes, destructive: true).run() { act() }
     }
 
     /// What Settings › Privacy takes away for good, and how it asks first:
@@ -759,12 +754,10 @@ struct SettingsPanel: View {
                 .opacity(locked ? 0.4 : 1)
         case "icloud.erase":
             Pill("Delete…") {
-                let alert = NSAlert()
-                alert.messageText = "Delete Lun's data from iCloud?"
-                alert.informativeText = "Open tabs, pins, spaces, bookmarks and settings leave iCloud for every device. What is on each device stays. Sync with iCloud turns off here and on your other devices."
-                alert.addButton(withTitle: "Delete")
-                alert.addButton(withTitle: "Cancel")
-                if alert.runModal() == .alertFirstButtonReturn { icloud.erase() }
+                let question = Question("Delete Lun's data from iCloud?",
+                                        detail: "Open tabs, pins, spaces, bookmarks and settings leave iCloud for every device. What is on each device stays. Sync with iCloud turns off here and on your other devices.",
+                                        confirm: "Delete", destructive: true)
+                if question.run() { icloud.erase() }
             }
         case "quit.confirm": Switch(on: $prefs.confirmsQuit)
         case "downloads.folder":

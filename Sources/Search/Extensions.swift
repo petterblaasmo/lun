@@ -1945,30 +1945,14 @@ final class Extensions: NSObject, ObservableObject {
             _ = await before?.value
             self?.asked.append(title)
             if Store.testing, let answer = self?.answerForTests { return answer }
-            let alert = NSAlert()
-            alert.messageText = title
-            alert.informativeText = detail
-            if let icon { alert.icon = icon }
-            let confirm = alert.addButton(withTitle: yes)
-            let cancel = alert.addButton(withTitle: no)
-            var escape: Any?
-            if updating {
-                confirm.keyEquivalent = ""
-                cancel.keyEquivalent = "\r"
-                // Cancel keeps Escape too, as in Ask.sure(returnCancels:).
-                escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                    guard event.window === alert.window, event.keyCode == 53 else { return event }
-                    cancel.performClick(nil)
-                    return nil
-                }
-            }
-            defer { if let escape { NSEvent.removeMonitor(escape) } }
+            // An update asked while nobody may be reading: Return is No's.
+            let question = Question(title, detail: detail, confirm: yes, cancel: no, returnCancels: updating, icon: icon)
             guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else {
                 guard !updating else { return false }
-                return alert.runModal() == .alertFirstButtonReturn
+                return question.run()
             }
             return await withCheckedContinuation { done in
-                alert.beginSheetModal(for: window) { done.resume(returning: $0 == .alertFirstButtonReturn) }
+                question.ask(over: window) { done.resume(returning: $0) }
             }
         }
         question = task
@@ -2990,12 +2974,8 @@ struct ExtensionActions: View {
     }
 
     static func confirmRemove(_ id: String, name: String, _ extensions: Extensions) {
-        let alert = NSAlert()
-        alert.messageText = "Remove “\(name)”?"
-        alert.informativeText = "Its settings and data go with it."
-        alert.addButton(withTitle: "Remove")
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn { extensions.remove(id) }
+        let question = Question("Remove “\(name)”?", detail: "Its settings and data go with it.", confirm: "Remove", destructive: true)
+        if question.run() { extensions.remove(id) }
     }
 }
 

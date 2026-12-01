@@ -373,15 +373,10 @@ extension Browser {
     private func askToImportSettings(from file: URL) {
         guard let reading = readSettings(file) else { return announce("That isn't a Lun settings file") }
         guard reading.count > 0 else { return announce("Those are your settings already") }
-        let alert = NSAlert()
-        alert.messageText = "Import \(SettingsFile.said(reading))?"
-        alert.informativeText = SettingsFile.details(reading)
-        alert.addButton(withTitle: "Import")
-        alert.addButton(withTitle: "Cancel")
-        let answered: (NSApplication.ModalResponse) -> Void = { [weak self] answer in
-            guard answer == .alertFirstButtonReturn, let self else { return }
+        let question = Question("Import \(SettingsFile.said(reading))?", detail: SettingsFile.details(reading), confirm: "Import")
+        question.ask(over: window) { [weak self] ok in
+            guard ok, let self else { return }
             self.announce(self.takeSettings(reading))
         }
-        if let window { alert.beginSheetModal(for: window, completionHandler: answered) } else { answered(alert.runModal()) }
     }
 }
