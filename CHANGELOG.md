@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The ring round the space you're on stays round a dot while the space changes: it fades from one dot to the next instead of sliding through the gap between them.
 - Swiping between spaces with the page as a card, the pins and tabs sliding by stay inside the column instead of running up against the page.
 - The address bar above the page is slimmer, 36 points instead of 48, and dragging it moves the window; a click still edits the address.
 - Put to Sleep works on a pin in the space you're in, from its menu, Tabs › Put to Sleep or a few tabs picked together. The pin keeps its spot in the row and wakes when you click it; a pin whose site may send notifications still stays awake, and pins are never put to sleep on their own.
