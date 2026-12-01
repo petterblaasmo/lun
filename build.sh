@@ -331,8 +331,28 @@ cat > "$APP/Contents/Info.plist" <<PLIST
       <array><string>mailto</string></array>
     </dict>
   </array>
+  <!-- A Boost someone gave you (BoostShare.swift): JSON of Lun's own,
+       opened with a card that asks before adding it. -->
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.lunbrowser.lun.boost</string>
+      <key>UTTypeDescription</key><string>Lun Boost</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.json</string><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict><key>public.filename-extension</key><array><string>lunboost</string></array></dict>
+    </dict>
+  </array>
   <key>CFBundleDocumentTypes</key>
   <array>
+    <dict>
+      <key>CFBundleTypeName</key><string>Lun Boost</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Owner</string>
+      <key>LSItemContentTypes</key>
+      <array><string>com.lunbrowser.lun.boost</string></array>
+    </dict>
     <dict>
       <key>CFBundleTypeName</key><string>Web page</string>
       <key>CFBundleTypeRole</key><string>Viewer</string>

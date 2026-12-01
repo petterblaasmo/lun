@@ -238,7 +238,9 @@ struct SideBar: View {
     /// doors). Out of the foot, as Arc has them, so the foot is Bookmarks,
     /// the spaces and Downloads: by the address in the column, or, with no
     /// address there, at the far end of the top row, right of reload. Where
-    /// that row has no room even for the puzzle, at the foot as before.
+    /// that row has no room even for Boost and the puzzle, at the foot as
+    /// before, without Boost's button (the site card and the View menu
+    /// still have it).
     enum ExtensionsPlace: Equatable {
         /// In the row above the page (Toolbar), which has them already.
         case elsewhere
@@ -256,8 +258,10 @@ struct SideBar: View {
         if prefs.addressLine { return .address }
         let free = beyondHelm(width, fullScreen: fullScreen, fold: folds(prefs, width: width, fullScreen: fullScreen), prefs: prefs)
         let doors = Int(((free + 2) / ExtensionSlot.step).rounded(.down))
-        let puzzle = prefs.hidesExtensionsDoor ? 0 : 1
-        return doors >= 1 ? .top(room: max(0, doors - puzzle)) : .foot
+        // Boost's button and the puzzle come first; the pinned ones get
+        // what they leave.
+        let fixed = ExtensionsAtAddress.boost + (prefs.hidesExtensionsDoor ? 0 : 1)
+        return doors >= fixed ? .top(room: doors - fixed) : .foot
     }
 
     var body: some View {
@@ -323,8 +327,11 @@ struct SideBar: View {
                         // With no address in the column to stand by. The
                         // air Metrics.helm counts after reload, then them.
                         if let room = extensionsTop {
-                            ExtensionSlot(browser: browser, edge: .bottom, room: room, puzzle: !prefs.hidesExtensionsDoor)
-                                .padding(.leading, 4)
+                            HStack(spacing: 2) {
+                                BoostDoor(browser: browser)
+                                ExtensionSlot(browser: browser, edge: .bottom, room: room, puzzle: !prefs.hidesExtensionsDoor)
+                            }
+                            .padding(.leading, 4)
                         }
                         if doorsTop { Spacer(minLength: 0) }
                     }
@@ -3033,6 +3040,8 @@ struct Door: View {
     /// Moves the symbol sideways in its button, for one whose ink isn't
     /// centred in its own box: the puzzle's weighs almost a point left.
     var nudge: CGFloat = 0
+    /// In ink at rest rather than the ground's grey: something is set here.
+    var strong = false
     let act: () -> Void
 
     @State private var hovering = false
@@ -3054,7 +3063,7 @@ struct Door: View {
                 // through, so it stands off whatever it lies on. An opaque
                 // mid grey vanished on glass with Transparency up, where the
                 // ground is whatever is behind the window.
-                .foregroundStyle(on ? Palette.ink : (lit ? Palette.ink : greys.muted))
+                .foregroundStyle(on || strong ? Palette.ink : (lit ? Palette.ink : greys.muted))
                 .offset(x: nudge)
                 .frame(width: 26, height: 26)
                 .background(

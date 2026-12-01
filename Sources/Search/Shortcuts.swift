@@ -267,8 +267,10 @@ struct Command: Identifiable {
         // the menus read as a different character on many keyboards.
         Command("view.capture", "Capture…", .view, nil) { $0.toggleSnap() },
         Command("view.hide", "Hide Elements…", .view, KeyCombo("h", shift: true)) { $0.toggleHiding() },
-        Command("view.hidden", "Hidden on This Site…", .view, KeyCombo("u", shift: true)) { $0.reviewing.toggle() },
-        Command("view.style", "Edit Site Style…", .view, nil) { $0.editSiteStyle() },
+        // Boost (BoostPanel.swift). Its id is Edit Site Style's, which it
+        // took the place of, so a key given to that one stays.
+        Command("view.style", "Boost This Site…", .view, KeyCombo("b", option: true)) { $0.toggleBoost() },
+        Command("view.hidden", "Hidden on This Site…", .view, KeyCombo("u", shift: true)) { $0.toggleHidden() },
         Command("view.zoomIn", "Zoom In", .view, KeyCombo("+")) { $0.zoom(by: 1.1) },
         Command("view.zoomOut", "Zoom Out", .view, KeyCombo("-")) { $0.zoom(by: 1 / 1.1) },
         Command("view.actualSize", "Actual Size", .view, KeyCombo("0")) { $0.resetZoom() },
@@ -710,8 +712,8 @@ extension Command {
     static let archive: Set<String> = ["history.archive"]
     /// Capture…: with Capture pages off, not listed, and its key goes on to the page.
     static let capture: Set<String> = ["view.capture"]
-    /// Edit Site Style…: with Your own style for a site off, not listed,
-    /// and its key goes on to the page.
+    /// Boost This Site…: where there is no site to boost (one of Lun's
+    /// own pages, a private tab), not listed, and its key goes on to the page.
     static let styles: Set<String> = ["view.style"]
     /// New Tab and Open Address raise the field, and put it away when it
     /// is up: a key held down runs them once, or its repeats would raise

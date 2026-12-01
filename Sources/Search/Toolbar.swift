@@ -42,6 +42,8 @@ struct Toolbar: View {
                 // Its suggestions hang over the page below.
                 .zIndex(1)
             FetchDoor(browser: browser, fetches: browser.fetches)
+            // Boost, first in the row with the extensions (BoostDoor).
+            BoostDoor(browser: browser)
             ExtensionSlot(browser: browser, edge: .bottom, puzzle: !prefs.hidesExtensionsDoor)
         }
         .padding(.horizontal, 8)

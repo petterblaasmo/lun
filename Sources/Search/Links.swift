@@ -306,6 +306,11 @@ final class Links: NSObject, NSApplicationDelegate {
     func application(_ application: NSApplication, open urls: [URL]) {
         guard Links.live else { return }
         for url in urls where url.isFileURL || Links.takes(url) {
+            // A Boost someone gave you: asked about in the front window.
+            if url.isFileURL, url.pathExtension.lowercased() == BoostFile.fileExtension {
+                Browsers.front?.receiveBoost(from: url)
+                continue
+            }
             Links.take(url)
         }
     }
