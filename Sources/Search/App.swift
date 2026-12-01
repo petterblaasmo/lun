@@ -408,8 +408,18 @@ struct SearchApp: App {
                                 .shortcut("tabs.pinRow")
                                 .disabled(!tab.isWeb || tab.shy)
                         }
+                        // As in Arc: Pin Tab keeps it in this space, this puts it in every one.
+                        if browser.prefs.sharesSquares && browser.pinnableSplit(tab) == nil {
+                            Button("Add to Favorites") { browser.addToFavorites(tab) }
+                                .disabled(!browser.favourable(tab))
+                        }
                     } else {
-                        if rows {
+                        // With Favorites on, a row of the space's own becomes
+                        // a square as a favourite: the squares are those.
+                        if rows && browser.pinsAsRows && tab.listed && !tab.everywhere {
+                            Button("Add to Favorites") { browser.addToFavorites(tab) }
+                                .disabled(!browser.favourable(tab))
+                        } else if rows {
                             Button(tab.listed ? "Show Pin as Square" : "Show Pin as Row") { browser.setListed(tab, !tab.listed) }
                         }
                         if !(rows && tab.listed) {
