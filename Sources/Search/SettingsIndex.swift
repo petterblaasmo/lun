@@ -907,7 +907,7 @@ enum SettingsIndex {
               keys: ["spaces.appearance"], words: ["light", "dark", "dark mode", "light mode", "appearance", "auto", "theme", "space", "arc"],
               kind: .note, findOnly: true),
         .init(id: "note.sharedpins", group: "pins", icon: "pin",
-              title: "Pins in every space", detail: "Always there with Spaces: right-click a pin › Keep in Every Space, or Add to Favorites with Favorites on",
+              title: "Pins in every space", detail: "With Spaces: a pin's menu › Keep in Every Space, or Add to Favorites with Favorites on",
               keys: ["pins.shared"], words: ["favorites", "shared pins"], kind: .note, findOnly: true),
         .init(id: "note.pinback", group: "pins", icon: "arrow.uturn.backward",
               title: "A pin's number again goes back", detail: "Always there: press a pin's ⌘ number again to go back",
