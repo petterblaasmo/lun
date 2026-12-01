@@ -17,8 +17,7 @@ import WebKit
 //   - loaded, it stays for the rest of the run: code can't be unloaded, so
 //     removing it says to restart.
 //
-// What is downloaded is taken on trust only after checks, as the AI
-// engine's is (AIEngine.trusted):
+// What is downloaded is taken on trust only after checks:
 //   - the ZIP's size and SHA-256 are the signed feed's; it is unpacked in a
 //     folder of its own inside Store.folder, checked there (one bundle, no
 //     links), and only then moved into place in one rename, so a failure
@@ -30,6 +29,13 @@ import WebKit
 //     system refuses a library another team signed anyway.
 // A debug build's tests can stand in a local feed and an ad-hoc signed
 // package (`testing`); a release build never can.
+
+/// Why a package's download was given up, as said to you.
+struct DownloadFailure: LocalizedError {
+    let why: String
+    init(_ why: String) { self.why = why }
+    var errorDescription: String? { why }
+}
 
 struct DevToolsOffer: Equatable, Identifiable {
     struct Item: Equatable, Hashable {
@@ -493,7 +499,7 @@ final class DevToolsPackages: ObservableObject {
             // (Updater.overridden), as the feed itself; the package is still
             // checked by hash and by the release signature rules.
             guard scheme == "https" || (scheme == "http" && Updater.overridden) else {
-                throw AIDownload.Failure("Not a secure address.")
+                throw DownloadFailure("Not a secure address.")
             }
             let configuration = URLSessionConfiguration.ephemeral
             configuration.httpCookieStorage = nil
@@ -512,7 +518,7 @@ final class DevToolsPackages: ObservableObject {
         let size = (try? file.resourceValues(forKeys: [.fileSizeKey]).fileSize).map(Int64.init) ?? -1
         let hash = try await Task.detached(priority: .utility) { try digest(file) }.value
         guard size == offer.size, hash == offer.sha256 else {
-            throw AIDownload.Failure("What arrived isn't what the feed lists, so it was deleted.")
+            throw DownloadFailure("What arrived isn't what the feed lists, so it was deleted.")
         }
         return file
     }
@@ -524,11 +530,11 @@ final class DevToolsPackages: ObservableObject {
         let (bytes, response) = try await session.bytes(from: url)
         guard (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? false else {
             bytes.task.cancel()
-            throw AIDownload.Failure("The download was refused.")
+            throw DownloadFailure("The download was refused.")
         }
-        let tooBig = AIDownload.Failure("What arrived isn't what the feed lists, so it was deleted.")
+        let tooBig = DownloadFailure("What arrived isn't what the feed lists, so it was deleted.")
         if response.expectedContentLength > limit { bytes.task.cancel(); throw tooBig }
-        guard FileManager.default.createFile(atPath: file.path, contents: nil) else { throw AIDownload.Failure("The package couldn't be saved.") }
+        guard FileManager.default.createFile(atPath: file.path, contents: nil) else { throw DownloadFailure("The package couldn't be saved.") }
         let handle = try FileHandle(forWritingTo: file)
         defer { try? handle.close() }
         var written: Int64 = 0
