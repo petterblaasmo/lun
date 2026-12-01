@@ -25,8 +25,21 @@ enum DuskColours {
     /// A function of the page script's, called once per page with the
     /// document and the page script's own sheets, which aren't the page's.
     /// Nil where the browser can't do relative colours.
+    ///
+    /// `look`, when given, is another use of the same twins: Boost's colour
+    /// (BoostColours.swift). It names its own marks (`name`), takes every
+    /// colour through one function of its own (`tint`) whose values compute
+    /// to `made`, gives its own ground (`base`), and leaves alone the sheets
+    /// `after` says are another's that come after it (Dusk's, which twins
+    /// Boost's twins in turn: the site recoloured, then darkened). Without
+    /// it, the twins are Dusk's own.
     static let engine = #"""
-    function (doc, others) {
+    function (doc, others, look) {
+      var isDusk = !look, name = look ? look.name : 'office-dusk';
+      // Every sheet an engine makes, by its name, for any other one on the
+      // page to tell from the page's own.
+      var marked = window.__officeEngineSheets || (window.__officeEngineSheets = new WeakMap());
+      var after = look && look.after ? look.after : function () { return false; };
       // Each curve gives way to the site's own lightness by as much as
       // --office-dusk-keep says: 1 on what is laid over a picture (see the
       // page script's frames), where dark writing on a light photo must
@@ -48,8 +61,9 @@ enum DuskColours {
       var FG = curve(fg);
       // A line: between the two, so a border still shows on its ground.
       var LINE = curve('min(l * 0.9, 0.75 - l * 0.45)');
+      if (look) BG = FG = LINE = look.tint;
       // The mask's mark is the element's own: its children aren't icons.
-      try { CSS.registerProperty({ name: '--office-dusk-mask', syntax: '<number>', inherits: false, initialValue: '0' }); } catch (e) {}
+      if (isDusk) try { CSS.registerProperty({ name: '--office-dusk-mask', syntax: '<number>', inherits: false, initialValue: '0' }); } catch (e) {}
       if (!CSS.supports('color', BG('red'))) return null;
 
       var roles = {
@@ -126,7 +140,7 @@ enum DuskColours {
       var twin = function (style, always, base) {
         var out = '', pending = false;
         var mask = (style.getPropertyValue('-webkit-mask-image') || style.getPropertyValue('mask-image') || '').trim();
-        if (mask && !/^none$/i.test(mask)) out += '--office-dusk-mask:1;';
+        if (isDusk && mask && !/^none$/i.test(mask)) out += '--office-dusk-mask:1;';
         for (var i = 0; i < style.length; i++) {
           var p = style[i], make = roles[p];
           var v;
@@ -140,7 +154,7 @@ enum DuskColours {
             // Multiply and its kin darken by what is under them: meant to
             // lose a photo's white on a light tile, onto a dark one they
             // take the picture and everything on it down to black.
-            if (/^(multiply|darken|color-burn)$/i.test(style.getPropertyValue(p).trim()))
+            if (isDusk && /^(multiply|darken|color-burn)$/i.test(style.getPropertyValue(p).trim()))
               out += p + ':normal' + (always || style.getPropertyPriority(p) ? ' !important;' : ';');
             continue;
           }
@@ -251,6 +265,7 @@ enum DuskColours {
       var took = { twins: 0, paint: 0, paints: 0, markups: 0, refreshes: 0, paintRead: 0, paintWrite: 0, painted: 0 };
 
       var mine = new Set([ground, marks, still].concat(others));
+      mine.forEach(function (s) { marked.set(s, name); });
       // The document, and every open shadow root in it. A shadow root's
       // sheets style only what is inside it, and the document's twins don't
       // reach in there either: each root gets twins of its own, beside its
@@ -260,10 +275,13 @@ enum DuskColours {
       // 26), ours among them: they are left out of both, or every twin was
       // twinned again on the next look, each time longer, until the page ran
       // out of budget and every site was left to the filter.
+      // Another engine's sheet that is set aside (Boost's, while it isn't
+      // shown) has nothing to twin either.
+      var source = function (s) { return !mine.has(s) && !after(s) && !(s.disabled && marked.has(s)); };
       var sources = function (root) {
         var list = [];
-        [].forEach.call(root.styleSheets, function (s) { if (!mine.has(s)) list.push(s); });
-        root.adoptedStyleSheets.forEach(function (s) { if (!mine.has(s) && list.indexOf(s) < 0) list.push(s); });
+        [].forEach.call(root.styleSheets, function (s) { if (source(s)) list.push(s); });
+        root.adoptedStyleSheets.forEach(function (s) { if (source(s) && list.indexOf(s) < 0) list.push(s); });
         return list;
       };
 
@@ -276,6 +294,7 @@ enum DuskColours {
           t.sheet.disabled = !showing;
           twins.set(s, t);
           mine.add(t.sheet);
+          marked.set(t.sheet, name);
         }
         var list = null;
         try { list = s.cssRules; } catch (e) {}
@@ -304,7 +323,7 @@ enum DuskColours {
       // is matched by the attribute holding it, at no specificity at all, so
       // any rule of the page's (and its twin) still wins over it, as the
       // attribute itself always lost to them.
-      var PAINT = 'data-office-dusk-paint';
+      var PAINT = 'data-' + name + '-paint';
       var sides = [['backgroundColor', 'background-color', BG, null, 'bg'], ['color', 'color', FG, null, 'fg'],
                    ['borderTopColor', 'border-top-color', LINE, 'borderTopWidth', 'bt'],
                    ['borderRightColor', 'border-right-color', LINE, 'borderRightWidth', 'br'],
@@ -328,15 +347,15 @@ enum DuskColours {
       // A frame keeps the scheme it had: one whose document's scheme isn't
       // its frame's is given an opaque canvas, and a light frame inside a
       // page turned dark was a white box (Google's sign-in prompt).
-      var base = ':root { color-scheme: dark !important; } :where(iframe) { color-scheme: normal; }'
+      var base = (look ? look.base : ':root { color-scheme: dark !important; } :where(iframe) { color-scheme: normal; }'
         + '[data-office-dusk-over] { --office-dusk-keep: 1; }'
-        + 'img[data-office-dusk-icon] { filter: invert(1) hue-rotate(180deg) !important; }'
+        + 'img[data-office-dusk-icon] { filter: invert(1) hue-rotate(180deg) !important; }')
         // What paint finds, one rule a part, written once: the colour itself
         // sits on the element (see paint). Two ids nobody has, so a rule of
         // the unread sheet's with !important and a longer selector can't win.
         + sides.concat(pseudoSides).map(function (side) {
-          return '[' + PAINT + '~="' + side[4] + '"]:not(#office-dusk):not(#office-dusk)' + (side[5] ? '::' + side[5] : '')
-            + '{' + side[1] + ':var(--office-dusk-' + side[4] + ') !important}';
+          return '[' + PAINT + '~="' + side[4] + '"]:not(#' + name + '):not(#' + name + ')' + (side[5] ? '::' + side[5] : '')
+            + '{' + side[1] + ':var(--' + name + '-' + side[4] + ') !important}';
         }).join('');
       // What the ground says as of the last time it was written whole, and
       // nothing once a rule has been put in after (see marker).
@@ -394,7 +413,8 @@ enum DuskColours {
       var anywhere = function (sel) { return roots.some(function (r) { return !!r.querySelector(sel); }); };
 
       // A style attribute's colours.
-      var styled = marker('data-office-dusk-style', marks);
+      var STYLED = 'data-' + name + '-style';
+      var styled = marker(STYLED, marks);
       // Looked at again only when its style attribute says something else,
       // and read only when it names a colour: a page that animates its
       // elements' transforms through the attribute changes it every frame.
@@ -419,7 +439,7 @@ enum DuskColours {
       // found, and a changed sheet has the whole page's style worked out
       // again: 180 ms a time on a news front page.
       var untwinned = function (v) {
-        return v && v.indexOf('oklch(') !== 0 && v !== 'transparent' && v !== 'none' && !/^rgba\(.*,\s*0\)$/.test(v) && !/^url\(/.test(v);
+        return v && v.indexOf(look ? look.made : 'oklch(') !== 0 && v !== 'transparent' && v !== 'none' && !/^rgba\(.*,\s*0\)$/.test(v) && !/^url\(/.test(v);
       };
       // `alone`: each of `tops` by itself, with nothing under it (see
       // classes).
@@ -473,7 +493,7 @@ enum DuskColours {
           found.forEach(function (f) {
             var keys = (f[0].getAttribute(PAINT) || '').split(' ').filter(Boolean);
             f[1].forEach(function (part) {
-              f[0].style.setProperty('--office-dusk-' + part[0], part[1]);
+              f[0].style.setProperty('--' + name + '-' + part[0], part[1]);
               if (keys.indexOf(part[0]) < 0) keys.push(part[0]);
             });
             f[0].setAttribute(PAINT, keys.join(' '));
@@ -482,7 +502,7 @@ enum DuskColours {
         };
         var todo = [], painted = 0;
         all.forEach(function (el) {
-          if (!skip[el.tagName] && !el.hasAttribute('data-office-dusk-style')) todo.push([el, el instanceof SVGElement ? sides : htmlAndPseudoSides]);
+          if (!skip[el.tagName] && !el.hasAttribute(STYLED)) todo.push([el, el instanceof SVGElement ? sides : htmlAndPseudoSides]);
         });
         for (var round = 0; todo.length && round < 8; round++) {
           var found = [], unsure = [];
@@ -542,7 +562,7 @@ enum DuskColours {
       // a page of thumbnails.
       var drawn = /(\.(svg|png|gif)([?#]|$))|^data:image\/(svg|png|gif)/i;
       var lookAt = function (img) {
-        if (img.hasAttribute(ICON)) return;
+        if (!isDusk || img.hasAttribute(ICON)) return;
         var src = img.currentSrc || img.src;
         if (!src || !drawn.test(src)) return;
         if (!img.complete || !img.naturalWidth) return;
@@ -580,7 +600,10 @@ enum DuskColours {
         var ordered = [ground];
         sources(root).forEach(function (s) { var t = twins.get(s); if (t) ordered.push(t.sheet); });
         ordered.push(marks, still);
-        var now = root.adoptedStyleSheets, want = theirs.concat(ordered);
+        // Another's that come after ours stay after them.
+        var later = theirs.filter(after);
+        theirs = theirs.filter(function (s) { return !after(s); });
+        var now = root.adoptedStyleSheets, want = theirs.concat(ordered, later);
         if (now.length !== want.length || want.some(function (s, i) { return now[i] !== s; })) root.adoptedStyleSheets = want;
       };
 
@@ -882,6 +905,22 @@ enum DuskColours {
         showing: function () { return showing; },
         // Given up on this page, for good (see LIMIT): the filter's now.
         over: function () { return over; },
+        // Taken off for good, nothing of it left: no sheet, no watching,
+        // and no mark or property on any element. For a look that goes
+        // (Boost's colour, off); another start is another engine.
+        stop: function () {
+          if (!over) { over = true; giveUp([]); }
+          showing = false;
+          roots.forEach(function (root) {
+            if (!root.querySelectorAll) return;
+            root.querySelectorAll('[' + PAINT + '], [' + STYLED + '], [' + ICON + ']').forEach(function (el) {
+              (el.getAttribute(PAINT) || '').split(' ').forEach(function (key) { if (key) el.style.removeProperty('--' + name + '-' + key); });
+              el.removeAttribute(PAINT);
+              el.removeAttribute(STYLED);
+              if (isDusk) el.removeAttribute(ICON);
+            });
+          });
+        },
         show: function (on) {
           if (on === showing) return;
           showing = on;

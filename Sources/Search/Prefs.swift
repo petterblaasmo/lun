@@ -848,8 +848,8 @@ final class Preferences: ObservableObject {
         didSet { store.set(copiesCapturesOnly, forKey: "pages.capture.copyOnly") }
     }
 
-    /// Your own style for a site, Edit Site Style… in the View menu (see
-    /// SiteStyles.swift). On unless turned off; off, the styles are kept.
+    /// Whether pages wear their site's Boost (SiteStyles.swift). Fixed on
+    /// (RetiredSettings): Boost has no switch. Off, every Boost is kept.
     @Published var sitesStyles: Bool {
         didSet {
             store.set(sitesStyles, forKey: "sites.styles")

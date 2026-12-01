@@ -113,7 +113,7 @@ final class Browser: NSObject, ObservableObject {
             }
             if veiling { stopHiding() }
             if snapping { stopSnapping() }
-            if styling != nil { styling = nil }
+            if boosting != nil { boosting = nil }
             if displayTab?.id == oldValue { cancelDisplay() }
             if decideTab?.id == oldValue { settleCapture() }
             clearTabSelection()
@@ -267,11 +267,11 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// What comes up over the page when asked for and holds the keyboard
-    /// while it is up: Welcome, the list of what is hidden on a site, the
+    /// while it is up: Welcome, a site's Boost (with what is hidden on it), the
     /// bookmarks' list off its button, ⌘K's field, the pointer picking
     /// things to hide, the card for a new space, and a tab's own field
     /// (its address or its name).
-    enum Overlay { case welcome, hiddenList, bookmarks, switcher, picker, newSpace, tabField }
+    enum Overlay { case welcome, boost, bookmarks, switcher, picker, newSpace, tabField }
 
     /// `overlay` is coming up: whichever of the others is up goes, as its
     /// own key would put it away. Each was a flag of its own, so two could
@@ -287,7 +287,7 @@ final class Browser: NSObject, ObservableObject {
     @discardableResult
     private func sole(_ overlay: Overlay) -> Bool {
         if overlay != .welcome, welcoming { return false }
-        if overlay != .hiddenList, reviewing { reviewing = false }
+        if overlay != .boost, boosting != nil { boosting = nil }
         if overlay != .bookmarks, bookmarksOpen { bookmarksOpen = false }
         if overlay != .switcher, summoning { putAway() }
         if overlay != .picker, veiling { stopHiding() }
@@ -947,48 +947,130 @@ final class Browser: NSObject, ObservableObject {
     @Published var snapping = false
     /// The tab it is over.
     weak var snapTab: Tab?
-    /// True while the list of what is hidden here is up.
-    @Published var reviewing = false {
+    /// The site whose Boost is up, while it is (see BoostPanel.swift).
+    @Published var boosting: String? {
         didSet {
             // One overlay at a time (see `sole`).
-            if reviewing, !oldValue, !sole(.hiddenList) { reviewing = false }
-            if !reviewing { stopPeeking() }
+            if boosting != nil, oldValue == nil, !sole(.boost) { boosting = nil }
+            if boosting == nil { stopPeeking() }
         }
     }
+    /// The page of Boost in front: the panel itself, or one of the pages
+    /// it opens (advanced colour, Zap, Code, Share).
+    @Published var boostSection: BoostPanel.Section = .main
 
-    /// Where the list was dragged to in this window, kept while it is open;
-    /// nil, a top corner (see HiddenPanelPlace).
-    var hiddenPanelSpot: HiddenPanelPlace.Spot?
+    /// Whether Boost is up at its list of what is hidden here: ⇧⌘U, and
+    /// the bench's name for it from when the list was a panel of its own.
+    var reviewing: Bool {
+        get { boosting != nil && boostSection == .zap }
+        set { if newValue { openBoost(.zap) } else if boosting != nil { boosting = nil } }
+    }
+
+    /// Where Boost was dragged to in this window, kept while it is open;
+    /// nil, a top corner (see BoostPlace).
+    var boostSpot: BoostPlace.Spot?
+
+    /// A colour being dragged in Boost (BoostPad, BoostFiner): only they
+    /// read it, so a move draws them and nothing else.
+    let boostDraft = BoostDraft()
+
+    /// Pages a dragged colour is on its way to, and the move waiting for
+    /// each (see `preview`).
+    private var previewing: Set<ObjectIdentifier> = []
+    private var previewNext: [ObjectIdentifier: [String: Any]] = [:]
 
     var hereHost: String? { curtain.host(of: active?.address) }
     var hereVeils: [Veil] { curtain.veils(on: hereHost) }
 
-    /// The site whose style is being written, while View › Edit Site Style…
-    /// is up (see SiteStyles.swift).
-    @Published var styling: String?
-
-    /// View › Edit Site Style…. Not from a private tab, which writes nothing
-    /// down; a style written elsewhere is still worn there, as hidden
-    /// elements are.
-    func editSiteStyle() {
-        guard styling == nil else { styling = nil; return }
-        guard prefs.sitesStyles, let tab = active, tab.isWeb else { return }
+    /// Boost for the site in front, at `section`. Not in a private tab,
+    /// which keeps nothing: a Boost made elsewhere is still worn there, as
+    /// hidden elements are, but none is made or changed from one.
+    func openBoost(_ section: BoostPanel.Section? = nil) {
+        guard let tab = active, tab.isWeb else { return }
         guard !tab.shy else { return announce("Not in a private tab") }
-        guard let host = SiteStyles.host(of: tab.address) else { return }
+        guard let host = BoostDoor.host(for: tab) else { return }
         if veiling { stopHiding() }
-        reviewing = false
-        styling = host
+        boostSection = section ?? .main
+        boosting = host
     }
 
-    /// A site's style as it now stands, into the next page and the page up
+    /// The button, View › Boost This Site…, the site card: up, or put away.
+    func toggleBoost(_ section: BoostPanel.Section? = nil) {
+        guard boosting == nil else { boosting = nil; return }
+        openBoost(section)
+    }
+
+    /// A Boost file opened, waiting for a yes (BoostReceiveCard).
+    @Published var receiving: BoostFile?
+
+    /// A Boost file from the Finder or Boost's menu: asked about first.
+    func receiveBoost(from url: URL) {
+        guard let file = BoostFile.read(at: url) else { return announce("Couldn't open this boost") }
+        boosting = nil
+        receiving = file
+    }
+
+    /// Yes: the Boost is the site's, what it hides is hidden there, and the
+    /// site opens in a new tab to show it.
+    func addReceived() {
+        guard let file = receiving else { return }
+        receiving = nil
+        SiteStyles.shared.set(file.boost, on: file.site)
+        for hidden in file.hidden {
+            curtain.hide(Veil(selector: hidden.selector, label: hidden.label, note: nil, date: Date()), on: file.site)
+        }
+        reveil(file.site)
+        if let url = URL(string: "https://\(file.site)/") { _ = open(url, foreground: true) }
+        announce("Boost added")
+    }
+
+    /// ⇧⌘U: Boost at what is hidden here; put away from there.
+    func toggleHidden() {
+        if reviewing { boosting = nil } else { openBoost(.zap) }
+    }
+
+    /// A site's Boost as it now stands, into the next page and the page up
     /// now of every tab on that site; `host` nil, every tab.
     private func restyle(_ host: String?) {
-        if !SiteStyles.shared.on, styling != nil { styling = nil }
         for tab in tabs + parkedTabs + [peekTab].compactMap({ $0 }) {
             let here = SiteStyles.host(of: tab.pageAddress)
             guard host == nil || here == host else { continue }
             tab.arm(hiding: curtain.css(on: curtain.host(of: tab.address)))
-            tab.built?.callInSearch(SiteStyles.live, arguments: ["css": SiteStyles.shared.css(on: here) ?? ""])
+            guard let web = tab.built else { continue }
+            web.callInSearch(SiteStyles.live, arguments: ["css": SiteStyles.shared.css(on: here) ?? ""])
+            web.callInSearch(BoostColours.live, arguments: ["config": BoostColours.config(SiteStyles.shared.tint(on: here))])
+            // Dark by the Boost, or back to what Darken This Site says.
+            if Dusk.shared.unsure(here) { duskLook(tab) } else { web.evaluateInSearch(Dusk.shared.update(for: here)) }
+            // What is hidden, back or gone again with the switch.
+            tab.applyVeils(curtain.css(on: here) + passingCSS(tab.id))
+        }
+    }
+
+    /// A colour being dragged on Boost's pad, on the site's open pages. One
+    /// call in flight per page at a time: a move made while one is on its
+    /// way waits, and only the last such move is sent after it, so a page
+    /// that is slow to restyle is never sent a queue of colours.
+    private func preview(_ tint: Tint?, on host: String) {
+        for tab in tabs + parkedTabs + [peekTab].compactMap({ $0 }) where SiteStyles.host(of: tab.pageAddress) == host {
+            guard let web = tab.built else { continue }
+            let config = BoostColours.config(tint)
+            if previewing.contains(ObjectIdentifier(web)) {
+                previewNext[ObjectIdentifier(web)] = config
+                continue
+            }
+            send(config, to: web)
+        }
+    }
+
+    private func send(_ config: [String: Any], to web: PageView) {
+        let id = ObjectIdentifier(web)
+        previewing.insert(id)
+        web.callInSearch(BoostColours.live, arguments: ["config": config]) { [weak self, weak web] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.previewing.remove(id)
+                if let web, let next = self.previewNext.removeValue(forKey: id) { self.send(next, to: web) }
+            }
         }
     }
 
@@ -1062,7 +1144,6 @@ final class Browser: NSObject, ObservableObject {
         guard let host = hereHost else { return }
         curtain.restoreAll(on: host)
         redress()
-        reviewing = false
         announce("Everything is back")
     }
 
@@ -3236,8 +3317,13 @@ final class Browser: NSObject, ObservableObject {
     /// The window's profile's spaces only: another profile's never show
     /// here (see Profiles.swift).
     @Published var spaces: [Space] {
-        didSet { wearSpaceAppearance() }
+        didSet {
+            lookDraft.listChanged(spaces)
+            wearSpaceAppearance()
+        }
     }
+    /// A drag on a space's colour picker, step by step (LookDraft).
+    let lookDraft = LookDraft()
     /// The profile this window is in, for its whole life: its spaces, its
     /// sign-ins, its history and bookmarks.
     let profileID: UUID
@@ -3992,6 +4078,9 @@ final class Browser: NSObject, ObservableObject {
         // A site's own style (see SiteStyles.swift), written or switched off.
         SiteStyles.shared.changed
             .sink { [weak self] host in self?.restyle(host) }
+            .store(in: &bag)
+        SiteStyles.shared.previewed
+            .sink { [weak self] change in self?.preview(change.tint, on: change.host) }
             .store(in: &bag)
 
         // Dark pages (see Dusk.swift), turned on or off, paused, or switched
@@ -7470,11 +7559,18 @@ final class Browser: NSObject, ObservableObject {
     /// A tab picked in a small window's switcher: that tab, in this window,
     /// in front. A test run goes to the tab and puts nothing on a screen.
     func bringForward(_ id: Tab.ID) {
-        guard let tab = tabs.first(where: { $0.id == id }) else { return }
-        select(entry(tab))
-        guard !Store.testing, let window else { return }
+        guard showTab(id), Links.live, let window else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// A tab in front in this window, with nothing brought forward: a
+    /// link's, again (Links.check). False when the tab is gone.
+    @discardableResult
+    func showTab(_ id: Tab.ID) -> Bool {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return false }
+        select(entry(tab))
+        return true
     }
 
     /// The button going down while the switcher is up, at a point in the
