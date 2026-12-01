@@ -7,37 +7,44 @@ import UniformTypeIdentifiers
 /// as much being able to remove a line as to read one.
 
 enum When {
-    private static let ago: RelativeDateTimeFormatter = {
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .abbreviated
-        return formatter
-    }()
+    /// In English, as the words around it are, with the Mac's region for
+    /// how a time and a date are written. The Mac's own language put "-1 t"
+    /// beside a download on a Mac in Norwegian: the abbreviated relative
+    /// formatter's words for an hour ago, in a list whose every other word
+    /// is English.
+    static var locale: Locale { Locale(languageCode: .english, languageRegion: Locale.current.region) }
 
-    static func said(_ date: Date) -> String {
-        ago.localizedString(for: date, relativeTo: Date())
+    /// How long ago, in a few words: "Just now", "5 min ago", "3 hr ago",
+    /// "Yesterday", "4 days ago", then the date. A date a moment ahead of
+    /// the clock (a file's, written by another Mac) is now, never a count
+    /// below none.
+    static func said(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let seconds = max(0, now.timeIntervalSince(date))
+        if seconds < 60 { return "Just now" }
+        if seconds < 3_600 { return "\(Int(seconds / 60)) min ago" }
+        if calendar.isDate(date, inSameDayAs: now) || seconds < 6 * 3_600 { return "\(Int(seconds / 3_600)) hr ago" }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: min(date, now)), to: calendar.startOfDay(for: now)).day ?? 0
+        if days <= 1 { return "Yesterday" }
+        if days < 7 { return "\(days) days ago" }
+        return plain(date)
     }
 
-    private static let hour: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.timeStyle = .short
-        formatter.dateStyle = .none
-        return formatter
-    }()
-
-    private static let plain: DateFormatter = {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "d MMMM"
-        return formatter
-    }()
-
     /// The time of day. Once a list is grouped by day, that is all a row needs.
-    static func clock(_ date: Date) -> String { hour.string(from: date) }
+    static func clock(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: locale))
+    }
 
-    static func day(_ date: Date) -> String {
-        let calendar = Calendar.current
-        if calendar.isDateInToday(date) { return "Today" }
-        if calendar.isDateInYesterday(date) { return "Yesterday" }
-        return plain.string(from: date)
+    static func day(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        if calendar.isDate(date, inSameDayAs: now) { return "Today" }
+        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
+            return "Yesterday"
+        }
+        return plain(date)
+    }
+
+    /// "17 November": the day and the month, in English.
+    private static func plain(_ date: Date) -> String {
+        date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB")).day().month(.wide))
     }
 }
 
