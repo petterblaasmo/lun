@@ -2110,8 +2110,8 @@ enum SpaceMenu {
     }
 }
 
-/// The few questions a space's menu asks, as sheets on the window. The
-/// bookmarks list borrows `name` for Rename….
+/// The few questions a space's menu asks, as Lun's own sheets on the
+/// window (Question). The bookmarks list borrows `name` for Rename….
 @MainActor
 enum Ask {
     /// A test run's answer to `sure`, in place of a sheet that a probe
@@ -2121,18 +2121,10 @@ enum Ask {
     /// `empty`: an empty name is an answer too (a bookmark's, see
     /// Bookmarks.askRename); otherwise it is taken as no answer.
     static func name(_ title: String, detail: String? = nil, placeholder: String, initial: String = "", confirm: String, empty: Bool = false, then: @escaping (String) -> Void) {
-        let alert = NSAlert()
-        alert.messageText = title
-        if let detail { alert.informativeText = detail }
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.placeholderString = placeholder
-        field.stringValue = initial
-        alert.accessoryView = field
-        alert.addButton(withTitle: confirm)
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        show(alert) { ok in
-            let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let question = Question(title, detail: detail, confirm: confirm,
+                                fields: [.init(placeholder: placeholder, initial: initial)])
+        question.ask(over: Links.window) { ok in
+            let name = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
             if ok, empty || !name.isEmpty { then(name) }
         }
     }
@@ -2140,34 +2132,19 @@ enum Ask {
     /// A new space's name, and whether it keeps the sign-ins the others
     /// have — for when the column isn't there to hold the card.
     static func newSpace(then: @escaping (String, Bool) -> Void, cancelled: @escaping () -> Void) {
-        let alert = NSAlert()
-        alert.messageText = "New Space"
-        alert.informativeText = "Its own tabs. Signed in where your other spaces are, unless it starts afresh."
-        let field = NSTextField(frame: NSRect(x: 0, y: 30, width: 260, height: 24))
-        field.placeholderString = "Work"
-        let fresh = NSButton(checkboxWithTitle: "Start signed out, with its own cookies", target: nil, action: nil)
-        fresh.frame = NSRect(x: 0, y: 0, width: 260, height: 22)
-        let box = NSView(frame: NSRect(x: 0, y: 0, width: 260, height: 56))
-        box.addSubview(field)
-        box.addSubview(fresh)
-        alert.accessoryView = box
-        alert.addButton(withTitle: "Create")
-        alert.addButton(withTitle: "Cancel")
-        alert.window.initialFirstResponder = field
-        show(alert) { ok in
-            let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        let question = Question("New Space", detail: "Its own tabs. Signed in where your other spaces are, unless it starts afresh.",
+                                confirm: "Create", fields: [.init(placeholder: "Work")],
+                                check: "Start signed out, with its own cookies")
+        question.ask(over: Links.window) { ok in
+            let name = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard ok, !name.isEmpty else { cancelled(); return }
-            then(name, fresh.state != .on)
+            then(name, !question.checked)
         }
     }
 
     /// Something to say, with nothing to answer but OK.
     static func tell(_ title: String, detail: String) {
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = detail
-        alert.addButton(withTitle: "OK")
-        show(alert) { _ in }
+        Question(title, detail: detail, confirm: "OK", cancel: nil).ask(over: Links.window) { _ in }
     }
 
     /// `returnCancels`: Return is Cancel's, for a yes that can't be undone.
@@ -2176,29 +2153,8 @@ enum Ask {
             if yes { then() }
             return
         }
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = detail
-        let yes = alert.addButton(withTitle: confirm)
-        yes.hasDestructiveAction = true
-        let no = alert.addButton(withTitle: "Cancel")
-        guard returnCancels else {
-            show(alert) { ok in if ok { then() } }
-            return
-        }
-        yes.keyEquivalent = ""
-        no.keyEquivalent = "\r"
-        // A button holds one key, and Cancel gave up Esc for Return: Esc is
-        // caught here for it while the question is up.
-        let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.window === alert.window, event.keyCode == 53 else { return event }
-            no.performClick(nil)
-            return nil
-        }
-        show(alert) { ok in
-            if let escape { NSEvent.removeMonitor(escape) }
-            if ok { then() }
-        }
+        Question(title, detail: detail, confirm: confirm, destructive: true, returnCancels: returnCancels)
+            .ask(over: Links.window) { ok in if ok { then() } }
     }
 
     static func folder(then: @escaping (URL?) -> Void) {
@@ -2212,14 +2168,6 @@ enum Ask {
         panel.beginSheetModal(for: window) { answer in
             if answer == .OK, let url = panel.url { then(url) }
         }
-    }
-
-    private static func show(_ alert: NSAlert, _ done: @escaping (Bool) -> Void) {
-        guard let window = Links.window else {
-            done(alert.runModal() == .alertFirstButtonReturn)
-            return
-        }
-        alert.beginSheetModal(for: window) { done($0 == .alertFirstButtonReturn) }
     }
 }
 

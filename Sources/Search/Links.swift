@@ -85,20 +85,9 @@ final class Links: NSObject, NSApplicationDelegate {
         guard downloading() else { return true }
         askingToQuit = true
         defer { askingToQuit = false }
-        let alert = NSAlert()
-        alert.messageText = "Quit Lun?"
-        alert.informativeText = "A download is still coming in. Quitting stops it."
-        alert.addButton(withTitle: "Quit").keyEquivalent = ""
-        let cancel = alert.addButton(withTitle: "Cancel")
-        alert.window.defaultButtonCell = cancel.cell as? NSButtonCell
-        // Making Cancel the Return default replaces its Escape equivalent.
-        let escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-            guard event.window === alert.window, event.keyCode == 53 else { return event }
-            cancel.performClick(nil)
-            return nil
-        }
-        defer { if let escape { NSEvent.removeMonitor(escape) } }
-        return alert.runModal() == .alertFirstButtonReturn
+        // Return and Escape both keep Lun open: only a click on Quit stops the download.
+        return Question("Quit Lun?", detail: "A download is still coming in. Quitting stops it.",
+                        confirm: "Quit", destructive: true, returnCancels: true).run()
     }
 
     /// Quitting closes every window on the way out; that isn't a window

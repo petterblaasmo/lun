@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// Clear History's choice of how far back, drawn: the alert the History
+/// Clear History's choice of how far back, drawn: the question the History
 /// menu and Settings ask with, and History's own clearing card, in a
 /// borderless window far off every screen. LUN_PICTURES keeps the pictures.
 @available(macOS 15.4, *)
@@ -32,40 +32,28 @@ final class HistoryRangeDrawnTests: XCTestCase {
         try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
     }
 
-    /// The alert's own ground under what it drew: its window paints that,
-    /// not its views, so alone the dark alert is white words on nothing.
-    private func grounded(_ rep: NSBitmapImageRep, appearance: NSAppearance?) throws -> NSBitmapImageRep {
-        let out = try XCTUnwrap(NSBitmapImageRep(
-            bitmapDataPlanes: nil, pixelsWide: rep.pixelsWide, pixelsHigh: rep.pixelsHigh,
-            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
-        out.size = rep.size
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: out)
-        (appearance ?? NSAppearance.currentDrawing()).performAsCurrentDrawingAppearance {
-            NSColor.windowBackgroundColor.setFill()
-            NSRect(origin: .zero, size: rep.size).fill()
-        }
-        rep.draw(in: NSRect(origin: .zero, size: rep.size), from: .zero, operation: .sourceOver,
-                 fraction: 1, respectFlipped: false, hints: nil)
-        NSGraphicsContext.restoreGraphicsState()
-        return out
-    }
-
-    func testTheAlertOffersTheFourRangesUnderItsWords() throws {
+    func testTheQuestionOffersTheFourRangesUnderItsWords() async throws {
         _ = NSApplication.shared
         for dark in [false, true] {
-            let (alert, popup) = HistoryClearing.made()
-            XCTAssertEqual(popup.itemTitles, HistoryRange.allCases.map(\.title))
-            XCTAssertEqual(alert.buttons.map(\.title), ["Clear", "Cancel"])
-            alert.window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-            alert.layout()
-            let view = try XCTUnwrap(alert.window.contentView)
-            view.layoutSubtreeIfNeeded()
-            let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
-            view.cacheDisplay(in: view.bounds, to: rep)
+            let question = HistoryClearing.made()
+            XCTAssertEqual(question.choice?.options, HistoryRange.allCases.map(\.title))
+            XCTAssertEqual(question.choice?.label, "Clear:")
+            XCTAssertEqual([question.confirm, question.cancel], ["Clear", "Cancel"])
+            let host = NSHostingView(rootView: QuestionCard(question: question).background(Palette.frame))
+            let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 420, height: 300),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
+            window.contentView = host
+            window.setContentSize(host.fittingSize)
+            window.orderFrontRegardless()
+            windows.append(window)
+            try await Task.sleep(for: .milliseconds(300))
+            host.layoutSubtreeIfNeeded()
+            let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+            host.cacheDisplay(in: host.bounds, to: rep)
             XCTAssertGreaterThan(rep.size.height, 100)
-            try keep(grounded(rep, appearance: alert.window.appearance), "clear-history-alert", dark: dark)
+            try keep(rep, "clear-history-question", dark: dark)
         }
     }
 
