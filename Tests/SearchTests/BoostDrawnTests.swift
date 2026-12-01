@@ -53,7 +53,8 @@ final class BoostDrawnTests: XCTestCase {
         curtain.hide(Veil(selector: "#cookies", label: "Cookie banner", note: "1280×96 · bottom centre", date: Date()), on: host)
         curtain.hide(Veil(selector: "#promo", label: "Newsletter sign-up", note: "420×300 · middle right", date: Date()), on: host)
         curtain.hide(Veil(selector: "aside.related", label: "Related stories", note: "300×1200 · top right", date: Date()), on: host)
-        SiteStyles.shared.set(Boost(tint: "Teal", brightness: 1.1, contrast: 1, font: .serif, size: 1,
+        SiteStyles.shared.set(Boost(name: "Vibes", colour: Tint(hue: 320, saturation: 0.55, brightness: 0.6, contrast: 0.45, turn: 40),
+                                    dark: true, font: .georgia, size: 110, textCase: .lower,
                                     css: "article p {\n  line-height: 1.7;\n  max-width: 38em;\n}"), on: host)
     }
 
@@ -98,18 +99,71 @@ final class BoostDrawnTests: XCTestCase {
         }
     }
 
+    /// The panel, its finer colour open, and each page it opens; and the
+    /// panel for a site with no Boost yet.
     func testEachPartOfThePanel() async throws {
         dress()
-        let (browser, _) = try browser(on: host)
+        SiteStyles.shared.remove(on: quiet)
+        let (boosted, _) = try browser(on: host)
+        let (fresh, _) = try browser(on: quiet)
+        let tall: [BoostPanel.Section: CGFloat] = [.main: 800, .advanced: 920, .zap: 420, .code: 420, .share: 520]
         for dark in [false, true] {
             for section in BoostPanel.Section.allCases {
-                browser.boostSection = section
-                let panel = BoostPanel(browser: browser, host: host)
+                boosted.boostSection = section
+                let panel = BoostPanel(browser: boosted, host: host)
                     .padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                let rep = try await draw(panel, size: CGSize(width: 428, height: 520), name: "boost-\(section.rawValue)", dark: dark)
+                let size = CGSize(width: BoostPlace.width + 48, height: tall[section] ?? 600)
+                let rep = try await draw(panel, size: size, name: "boost-\(section.rawValue)", dark: dark)
                 XCTAssertGreaterThan(rep.pixelsHigh, 0)
             }
+            fresh.boostSection = .main
+            let empty = BoostPanel(browser: fresh, host: quiet)
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            _ = try await draw(empty, size: CGSize(width: BoostPlace.width + 48, height: 800), name: "boost-new", dark: dark)
+        }
+    }
+
+    /// The faces, one of them chosen, larger than the panel draws them.
+    func testTheFaceGrid() async throws {
+        for dark in [false, true] {
+            let grid = FaceGrid(chosen: .georgia) { _ in }
+                .frame(width: 236)
+                .padding(16)
+                .scaleEffect(2, anchor: .topLeading)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            _ = try await draw(grid, size: CGSize(width: 536, height: 400), name: "boost-faces", dark: dark)
+        }
+    }
+
+    /// Opening a Boost file: the card that asks.
+    func testTheReceiveCard() async throws {
+        let file = BoostFile.make(site: "news.example.com",
+                                  boost: Boost(name: "Calm", colour: Tint(hue: 150, saturation: 0.6, brightness: 0.55, contrast: 0.5, turn: 30),
+                                               font: .charter, size: 110),
+                                  veils: [Veil(selector: "#cookies", label: "Cookie banner", note: nil, date: Date())])
+        for dark in [false, true] {
+            let card = BoostReceiveCard(file: file, replaces: false, add: {}, close: {})
+                .padding(24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            _ = try await draw(card, size: CGSize(width: 420, height: 520), name: "boost-receive", dark: dark)
+        }
+    }
+
+    /// A page as the colour pad takes it, before and after, in the
+    /// panel's own preview of Zen's maths.
+    func testAPageBeforeAndAfter() async throws {
+        let tint = Tint(hue: 320, saturation: 0.55, brightness: 0.6, contrast: 0.45, turn: 40)
+        for dark in [false, true] {
+            let pair = HStack(spacing: 16) {
+                BoostSummary(file: BoostFile(site: "example.com", boost: Boost(css: "p {}")))
+                BoostSummary(file: BoostFile(site: "example.com", boost: Boost(colour: tint)))
+            }
+            .frame(width: 440)
+            .padding(20)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            _ = try await draw(pair, size: CGSize(width: 480, height: 220), name: "boost-summary-pair", dark: dark)
         }
     }
 
