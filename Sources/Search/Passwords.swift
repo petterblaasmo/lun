@@ -141,8 +141,9 @@ struct PasswordsPanel: View {
         VStack(alignment: .leading, spacing: 2) {
             SideChoice(title: PasswordFilter.all.title, count: searched.count, on: filter == .all) { asked = .all }
             Text("Worth a look")
-                .font(.system(size: 12))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Palette.muted)
+                .accessibilityAddTraits(.isHeader)
                 .padding(.leading, 10)
                 .padding(.top, 16)
                 .padding(.bottom, 4)

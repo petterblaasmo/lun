@@ -297,6 +297,11 @@ enum Metrics {
     /// this round.
     static let cardGap: CGFloat = 8
     static let cardRadius: CGFloat = 10
+    /// A line of a list on one of Lun's own pages (History's visits): as
+    /// tall as a tab standing in the column, and drawn as one is.
+    static let pageRow: CGFloat = 36
+    /// One with a second line under its name (a download's site and size).
+    static let pageRowTall: CGFloat = 48
     /// The line along the page's top while it loads (LoadingLine): a
     /// hairline would be lost against a page's own top edge.
     static let loadingLine: CGFloat = 2

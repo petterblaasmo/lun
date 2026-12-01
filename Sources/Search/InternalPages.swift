@@ -89,7 +89,19 @@ private struct AsTabKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct PageLookKey: EnvironmentKey {
+    static let defaultValue: SpaceLook? = nil
+}
+
 extension EnvironmentValues {
+    /// The space's colour, for the one chosen line down a page's side to
+    /// wear, as Settings' chosen section and the column's live tab do
+    /// (SideGround). None outside a page of Lun's own.
+    var pageLook: SpaceLook? {
+        get { self[PageLookKey.self] }
+        set { self[PageLookKey.self] = newValue }
+    }
+
     /// True when a panel is drawn as a page in a tab of its own rather than
     /// as a card over the page: the plate gives up its card, its shadow and
     /// its cross, and its lists take the height the window gives them.
@@ -128,6 +140,7 @@ struct InternalPageView: View {
     var body: some View {
         content
             .environment(\.asTab, true)
+            .environment(\.pageLook, browser.wash)
             // In English, as the words are: symbols the Mac draws per
             // language (textformat.size) came out as 大小 for someone whose
             // Mac is in Chinese (#1049). The region stays theirs.
