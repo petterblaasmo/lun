@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Dragging Grain, Strength or a colour in your space's colour picker is smooth: the window follows each move without redrawing everything else.
 - The Translate sign's card says which language into which, with Show Original as a button and Always translate as a switch. While it works a line runs along it; when it fails it says why and offers Try Again.
 - The Lun for iPhone card is set as What's New is, and its email field and button are always there; they went missing while offline.
 - History, Bookmarks, Archived Tabs and Downloads show each site's own icon, even for sites you haven't had open lately, and Downloads shows each file with the Mac's own icon for it.
