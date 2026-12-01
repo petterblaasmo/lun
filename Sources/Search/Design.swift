@@ -415,6 +415,9 @@ enum Metrics {
     static let favoriteTile: CGFloat = 52
     static let favoriteLeast: CGFloat = 48
     static let favoriteIcon: CGFloat = 22
+    /// A browser's app icon beside its name on Bring Things Over, about as
+    /// tall as the name and the line under it.
+    static let importIcon: CGFloat = 30
 }
 
 /// The house's corners, all continuous: a control inside a control (a
@@ -729,6 +732,14 @@ enum Motion {
     /// takes from 0 to 1).
     static var shake: Animation? {
         reduced ? nil : .easeOut(duration: 0.5)
+    }
+
+    /// Work going on for as long as it lasts: Translate's sign breathing and
+    /// its line running along while a page is being translated. It repeats
+    /// until the view sets it back, so it stays off where nothing should
+    /// move or the Mac is saving power.
+    static var working: Animation? {
+        reduced || light ? nil : .easeInOut(duration: 0.9).repeatForever()
     }
 
     /// The kinds by name, for AppKit and Core Animation, which take a

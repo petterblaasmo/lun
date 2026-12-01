@@ -64,6 +64,13 @@ case "$ARCH" in
   *) echo "SEARCH_ARCH is arm64 or x86_64, not “$ARCH”" >&2; exit 1 ;;
 esac
 APP="$OUT/Lun.app"
+# SEARCH_APP puts the app somewhere else: ./dev.sh keeps its copy in
+# build/dev/, so build/Lun.app, which the tests and fresh.sh open, stays put.
+# Only for a plain app, never for what goes in a DMG.
+if [ -n "${SEARCH_APP:-}" ]; then
+  [ "$STEP" != "app" ] && { echo "SEARCH_APP is only for a plain app, not “$STEP”" >&2; exit 1; }
+  APP="$SEARCH_APP"
+fi
 NAME="Lun"
 # Asked for with SEARCH_DEV=1, a dev build, on a yellow plate and named for
 # the feature it's built from: "Lun-split-view" in the menu bar, the Dock
