@@ -35,7 +35,7 @@ enum DuskColours {
     /// it, the twins are Dusk's own.
     static let engine = #"""
     function (doc, others, look) {
-      var dark = !look, name = look ? look.name : 'office-dusk';
+      var isDusk = !look, name = look ? look.name : 'office-dusk';
       // Every sheet an engine makes, by its name, for any other one on the
       // page to tell from the page's own.
       var marked = window.__officeEngineSheets || (window.__officeEngineSheets = new WeakMap());
@@ -63,7 +63,7 @@ enum DuskColours {
       var LINE = curve('min(l * 0.9, 0.75 - l * 0.45)');
       if (look) BG = FG = LINE = look.tint;
       // The mask's mark is the element's own: its children aren't icons.
-      if (dark) try { CSS.registerProperty({ name: '--office-dusk-mask', syntax: '<number>', inherits: false, initialValue: '0' }); } catch (e) {}
+      if (isDusk) try { CSS.registerProperty({ name: '--office-dusk-mask', syntax: '<number>', inherits: false, initialValue: '0' }); } catch (e) {}
       if (!CSS.supports('color', BG('red'))) return null;
 
       var roles = {
@@ -140,7 +140,7 @@ enum DuskColours {
       var twin = function (style, always, base) {
         var out = '', pending = false;
         var mask = (style.getPropertyValue('-webkit-mask-image') || style.getPropertyValue('mask-image') || '').trim();
-        if (dark && mask && !/^none$/i.test(mask)) out += '--office-dusk-mask:1;';
+        if (isDusk && mask && !/^none$/i.test(mask)) out += '--office-dusk-mask:1;';
         for (var i = 0; i < style.length; i++) {
           var p = style[i], make = roles[p];
           var v;
@@ -154,7 +154,7 @@ enum DuskColours {
             // Multiply and its kin darken by what is under them: meant to
             // lose a photo's white on a light tile, onto a dark one they
             // take the picture and everything on it down to black.
-            if (dark && /^(multiply|darken|color-burn)$/i.test(style.getPropertyValue(p).trim()))
+            if (isDusk && /^(multiply|darken|color-burn)$/i.test(style.getPropertyValue(p).trim()))
               out += p + ':normal' + (always || style.getPropertyPriority(p) ? ' !important;' : ';');
             continue;
           }
@@ -562,7 +562,7 @@ enum DuskColours {
       // a page of thumbnails.
       var drawn = /(\.(svg|png|gif)([?#]|$))|^data:image\/(svg|png|gif)/i;
       var lookAt = function (img) {
-        if (!dark || img.hasAttribute(ICON)) return;
+        if (!isDusk || img.hasAttribute(ICON)) return;
         var src = img.currentSrc || img.src;
         if (!src || !drawn.test(src)) return;
         if (!img.complete || !img.naturalWidth) return;
@@ -917,8 +917,7 @@ enum DuskColours {
               (el.getAttribute(PAINT) || '').split(' ').forEach(function (key) { if (key) el.style.removeProperty('--' + name + '-' + key); });
               el.removeAttribute(PAINT);
               el.removeAttribute(STYLED);
-              if (!dark) return;
-              el.removeAttribute(ICON);
+              if (isDusk) el.removeAttribute(ICON);
             });
           });
         },
