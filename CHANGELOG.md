@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.7
+
+- Settings is down to the choices that matter: 96 rows became 41, and nothing is hidden behind More options. What went is now Lun's own choice; if you had changed one of them, Lun's choice takes over.
+- Appearance opens on your space's colour: the field of colours, with its strength and grain, right in Settings. It works with Spaces off too, for the one window.
+- Address bar is one choice: Hidden, In the column, or Above the page. Bookmarks bar is one too: Off, Above the page, or In the column.
+- Every row in Settings has its icon, and the page you're on wears your space's colour.
+- The column's foot is calmer: Bookmarks on the left, your spaces in the middle, Downloads on the right. Pinned extensions and the puzzle sit beside the address, as in Arc.
+- What's New is a card for each version, from 0.1.0 on, with a painting, a few things worth trying and the rest in a line. It wears your space's colour, and ‹ › step through the versions.
+
 ## 0.1.6
 
 - Private windows: ⇧⌘N, File › New Private Window and Open in Private Window open a window of their own, with no spaces or pins, a violet ground and a mark that says so. Nothing in it is saved, and closing it ends it.

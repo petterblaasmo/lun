@@ -93,12 +93,29 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.1.7",
+            date: "1 December",
+            headline: "Fewer settings, better ones.",
+            lead: "Settings opens on the few choices that matter, with your space's colour first. Lun decides the rest.",
+            painting: "fearnley-labro-900.jpg",
+            hero: Picture(light: "settings-light.jpg", dark: "settings-dark.jpg"),
+            features: [
+                Feature(symbol: "paintpalette", title: "Your space's colour, in Settings",
+                        line: "Colour, strength and grain on Appearance, with or without Spaces",
+                        action: .open("Choose", row: "space.colour", .spaceColour)),
+                Feature(symbol: "rectangle.bottomthird.inset.filled", title: "A calmer column foot",
+                        line: "Bookmarks on the left, your spaces in the middle, Downloads on the right"),
+                Feature(symbol: "puzzlepiece.extension", title: "Extensions by the address",
+                        line: "Pinned extensions and the puzzle sit beside the address, as in Arc"),
+            ],
+            more: ["Address and bookmarks bars, one choice each", "An icon on every setting", "A card for every version"]
+        ),
+        Release(
             version: "0.1.6",
             date: "30 November",
             headline: "A window that keeps nothing.",
             lead: "Private browsing now has a window of its own. Close it, and every page, cookie and search in it is gone.",
             painting: "gude-bridal-900.webp",
-            hero: Picture(light: "private-window-light.jpg", dark: "private-window-dark.jpg"),
             features: [
                 Feature(symbol: "eye.slash", title: "Private windows", keys: ["⇧", "⌘", "N"],
                         line: ", or Open in Private Window on any link"),
