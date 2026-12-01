@@ -254,7 +254,7 @@ struct WelcomePanel: View {
         let picked = Set(picks.map(\.id))
         let row = HStack(spacing: 10) {
             ForEach(sources) { one in
-                Source(name: one.name, icon: one.appIcon, chosen: picked.contains(one.id), done: done.contains(one.id)) {
+                Source(name: one.name, icon: one.icon, chosen: picked.contains(one.id), done: done.contains(one.id)) {
                     guard !bringing else { return }
                     var now = chosen ?? Set(sources.first.map { [$0.id] } ?? [])
                     if now.contains(one.id) { now.remove(one.id) } else { now.insert(one.id) }
@@ -724,7 +724,7 @@ struct WelcomePanel: View {
     /// One browser to come from, under its own icon.
     private struct Source: View {
         let name: String
-        let icon: NSImage?
+        let icon: ImportSource.Icon
         let chosen: Bool
         var done = false
         let pick: () -> Void
@@ -733,21 +733,7 @@ struct WelcomePanel: View {
         var body: some View {
             Button(action: pick) {
                 VStack(spacing: 9) {
-                    if let icon {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .interpolation(.high)
-                            .frame(width: 44, height: 44)
-                    } else {
-                        // Its data is here and its app isn't: its letter, as
-                        // a tab with no icon wears one.
-                        Text(name.prefix(1).uppercased())
-                            .font(.system(size: 19, weight: .medium))
-                            .foregroundStyle(Palette.muted)
-                            .frame(width: 40, height: 40)
-                            .background(Palette.fillHover, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                            .padding(2)
-                    }
+                    BrowserIcon(icon: icon, size: 44)
                     Text(name)
                         .font(.system(size: 13, weight: chosen ? .medium : .regular))
                         .foregroundStyle(Palette.ink)
@@ -878,26 +864,5 @@ struct WelcomePanel: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-    }
-}
-
-extension ImportSource {
-    /// The other browser's own icon, where its app is on this Mac: one is
-    /// known by it sooner than by its name.
-    var appIcon: NSImage? {
-        let names: [String]
-        switch self {
-        case .chromium(let source): names = [source.app]
-        case .mozilla(let source): names = ["\(source.name).app", "\(source.name) Browser.app"]
-        case .webkit(let source): names = ["\(source.name).app"]
-        }
-        let folders = ["/Applications", NSHomeDirectory() + "/Applications"]
-        for folder in folders {
-            for name in names {
-                let path = folder + "/" + name
-                if FileManager.default.fileExists(atPath: path) { return NSWorkspace.shared.icon(forFile: path) }
-            }
-        }
-        return nil
     }
 }

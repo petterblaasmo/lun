@@ -164,10 +164,11 @@ final class FavoritesGatherTests: XCTestCase {
     }
 }
 
-/// A window with Spaces on: with Favorites on, a square pinned in one space
-/// is in every space, and switched on, the squares every space has come
-/// together; with it off, a square is its space's own, as before. Without
-/// a window on screen, its rows written to no file.
+/// A window with Spaces on: with Favorites on, a pin is its space's own
+/// until Add to Favorites puts it in every space, as in Arc, and switched
+/// on, the squares every space has come together; with it off, a square is
+/// its space's own, as before. Without a window on screen, its rows written
+/// to no file.
 @MainActor
 final class FavoritesSharingTests: XCTestCase {
     override class func setUp() {
@@ -216,21 +217,34 @@ final class FavoritesSharingTests: XCTestCase {
         return tab
     }
 
-    func testWithFavoritesOnASquarePinnedInOneSpaceIsInEvery() throws {
+    func testWithFavoritesOnASquarePinnedInOneSpaceStaysThere() throws {
         try withSpaces(favorites: true) { browser, second in
             let first = browser.spaceID
             let mail = try open("mail", in: browser)
             browser.pin(mail)
-            XCTAssertTrue(mail.everywhere, "a square is a favourite")
+            XCTAssertFalse(mail.everywhere, "Pin keeps it in its space, as Arc's Pin Tab")
+            XCTAssertEqual(Pins.shared(browser.profileID), [])
+            XCTAssertEqual(Pins.defs(first).map(\.id), [mail.pinID].compactMap { $0 })
+            browser.switchSpace(to: second.id)
+            XCTAssertTrue(browser.squarePins.isEmpty, "the second space doesn't have it")
+        }
+    }
+
+    func testAddToFavoritesPutsItInEverySpace() throws {
+        try withSpaces(favorites: true) { browser, second in
+            let first = browser.spaceID
+            let mail = try open("mail", in: browser)
+            browser.addToFavorites(mail)
+            XCTAssertTrue(mail.everywhere, "a favourite")
             XCTAssertEqual(Pins.shared(browser.profileID).map(\.id), [mail.pinID].compactMap { $0 })
             XCTAssertEqual(Pins.defs(first), [], "…and none of the space's own")
 
             browser.switchSpace(to: second.id)
             XCTAssertEqual(browser.squarePins.map(\.pinID), [mail.pinID], "the second space has it too")
 
-            // One pinned from there joins them, after the first.
+            // One added from there joins them, after the first.
             let news = try open("news", in: browser)
-            browser.pin(news)
+            browser.addToFavorites(news)
             XCTAssertTrue(news.everywhere)
             XCTAssertEqual(browser.squarePins.map(\.pinID), [mail.pinID, news.pinID])
             browser.switchSpace(to: first)
@@ -238,14 +252,18 @@ final class FavoritesSharingTests: XCTestCase {
         }
     }
 
-    func testWithFavoritesOnARowStaysTheSpacesOwnUntilItIsASquare() throws {
+    func testWithFavoritesOnARowStaysTheSpacesOwnUntilAddedToFavorites() throws {
         try withSpaces(favorites: true) { browser, second in
             browser.prefs.listsPins = true
             let docs = try open("docs", in: browser)
             browser.pin(docs, listed: true)
             XCTAssertFalse(docs.everywhere, "a row is the space's own, as Arc's pinned tabs are")
             browser.setListed(docs, false)
-            XCTAssertTrue(docs.everywhere, "shown as a square, it is a favourite")
+            XCTAssertFalse(docs.everywhere, "shown as a square, still the space's own")
+            browser.setListed(docs, true)
+            browser.addToFavorites(docs)
+            XCTAssertTrue(docs.everywhere, "added, it is a favourite")
+            XCTAssertFalse(docs.listed, "…a square")
             browser.switchSpace(to: second.id)
             XCTAssertEqual(browser.squarePins.map(\.pinID), [docs.pinID])
         }
@@ -300,7 +318,7 @@ final class FavoritesSharingTests: XCTestCase {
         try withSpaces(favorites: true) { browser, second in
             let first = browser.spaceID
             let mail = try open("mail", in: browser)
-            browser.pin(mail)
+            browser.addToFavorites(mail)
             let shared = Pins.shared(browser.profileID)
             let own = [first: Pins.defs(first), second.id: Pins.defs(second.id)]
             let items = SyncItems.pins(bySpace: own, shared: shared, base: [:])

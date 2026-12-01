@@ -710,7 +710,7 @@ struct BookmarksPanel: View {
             if Store.testing { Bench.bodies["bookmarkLine", default: 0] += 1 }
             return RowButton(action: open) {
                 HStack(spacing: 12) {
-                    Mark(icon: Favicons.shared.cached(for: node.address), letter: "", size: 16, globe: true)
+                    RowIcon(url: node.address, size: 16)
                     // One without a name reads as its address, a shade lighter.
                     Text(node.label)
                         .font(.system(size: 13))
@@ -765,7 +765,7 @@ struct BookmarksPanel: View {
             let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Mark(icon: Favicons.shared.cached(for: node.address), letter: "", size: 24, globe: true)
+                    RowIcon(url: node.address, size: 24)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(node.label)
                             .font(.system(size: 13))
@@ -857,7 +857,7 @@ struct BookmarksPanel: View {
                         Mark(icon: nil, letter: "", size: 16)
                             .overlay(Image(systemName: "folder.fill").font(.system(size: 9.5)).foregroundStyle(Palette.muted))
                     } else {
-                        Mark(icon: Favicons.shared.cached(for: node.address), letter: "", size: 16, globe: true)
+                        RowIcon(url: node.address, size: 16)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(node.label)

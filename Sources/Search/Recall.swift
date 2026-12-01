@@ -151,7 +151,7 @@ struct HistoryPanel: View {
             if !most.isEmpty {
                 heading("Most visited").padding(.top, 16)
                 ForEach(most, id: \.host) { one in
-                    SideChoice(title: Address.withoutWWW(one.host), icon: Favicons.shared.cached(one.host), globe: true, count: one.visits, on: site == one.host) {
+                    SiteChoice(host: one.host, count: one.visits, on: site == one.host) {
                         site = site == one.host ? nil : one.host
                     }
                 }
@@ -278,6 +278,27 @@ struct HistoryPanel: View {
         let kind: Kind
     }
 
+    /// One of the most visited sites, by its icon: asked of the site while
+    /// it is on screen when none is kept (SiteIcons). History keeps only
+    /// the host here, so the site is asked over https.
+    private struct SiteChoice: View {
+        let host: String
+        let count: Int
+        let on: Bool
+        let act: () -> Void
+
+        @ObservedObject private var icons = SiteIcons.shared
+        @Environment(\.asksSitesForIcons) private var allowed
+
+        private var asks: URL? { URL(string: "https://" + host) }
+
+        var body: some View {
+            SideChoice(title: Address.withoutWWW(host), icon: icons.icon(host: host), globe: true, count: count, on: on, act: act)
+                .onAppear { if allowed { icons.want(asks) } }
+                .onDisappear { if allowed { icons.unwant(asks) } }
+        }
+    }
+
     /// One line. A title, where it came from, and when — the three things you
     /// scan for, in the order you scan them.
     private struct Row: View {
@@ -294,7 +315,7 @@ struct HistoryPanel: View {
             // as the pointer came.
             RowButton(hovering: $hovering, ground: true, action: go) {
                 HStack(spacing: 10) {
-                    Mark(icon: Favicons.shared.cached(for: trace.url), letter: "", size: 16, globe: true)
+                    RowIcon(url: trace.url, size: 16)
                     Text(trace.title.isEmpty ? Address.withoutWWW(trace.address) : trace.title)
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.ink)
@@ -1008,8 +1029,8 @@ struct DownloadsPanel: View {
         /// Under the name on the page: where it came from and how large it
         /// is, or that it has gone.
         private var about: String {
-            guard keep.stillThere else { return "Moved or deleted" }
-            return [keep.from, bytes].filter { !$0.isEmpty }.joined(separator: " · ")
+            let said = keep.stillThere ? bytes : "Moved or deleted"
+            return [keep.from, said].filter { !$0.isEmpty }.joined(separator: " · ")
         }
 
         var body: some View {
@@ -1024,7 +1045,8 @@ struct DownloadsPanel: View {
         private var line: some View {
             RowButton(hovering: $hovering, works: keep.stillThere, ground: true, action: open) {
                 HStack(spacing: 12) {
-                    Image(nsImage: DownloadsPanel.icon(of: keep.name))
+                    // The Mac's own, as the Finder draws the file (#409).
+                    Image(nsImage: keep.icon)
                         .resizable()
                         .frame(width: 28, height: 28)
                         .opacity(keep.stillThere ? 1 : 0.5)
@@ -1035,12 +1057,21 @@ struct DownloadsPanel: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                         if !about.isEmpty {
-                            Text(about)
-                                .font(.system(size: 12))
-                                .foregroundStyle(Palette.muted)
-                                .monospacedDigit()
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                            HStack(spacing: 5) {
+                                // The site it came from, by its icon; a
+                                // screenshot came from the Mac (Screenshots.swift).
+                                if keep.from == Screenshots.from {
+                                    Image(systemName: "camera.viewfinder").font(.system(size: 11)).frame(width: 12, height: 12)
+                                } else if !keep.from.isEmpty {
+                                    RowIcon(host: keep.from, asks: keep.address.flatMap(URL.init(string:)), size: 12)
+                                }
+                                Text(about)
+                                    .font(.system(size: 12))
+                                    .monospacedDigit()
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+                            .foregroundStyle(Palette.muted)
                         }
                     }
                     Spacer(minLength: 8)
@@ -1079,16 +1110,18 @@ struct DownloadsPanel: View {
                       corner: onCard ? Radius.card : Radius.row, action: open) {
                 HStack(spacing: onCard ? 10 : 12) {
                     if onCard {
-                        Image(nsImage: DownloadsPanel.icon(of: keep.name))
+                        Image(nsImage: keep.icon)
                             .resizable()
                             .frame(width: 28, height: 28)
                             .opacity(keep.stillThere ? 1 : 0.5)
                     } else {
-                        Text((keep.name as NSString).pathExtension.prefix(4).uppercased())
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(Palette.muted)
+                        // The Mac's own, as the Finder draws the file, in the
+                        // room the row has always given it: a document's icon
+                        // is transparent at its sides.
+                        Image(nsImage: keep.icon)
+                            .resizable()
+                            .frame(width: 32, height: 32)
                             .frame(width: 26, height: 32)
-                            .elevated(.lift, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
                             .opacity(keep.stillThere ? 1 : 0.5)
                     }
                     VStack(alignment: .leading, spacing: 2) {

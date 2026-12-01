@@ -160,8 +160,23 @@ struct SpaceColourField: View {
     /// The point being dragged, or the rim's knob (-1).
     @State private var dragging: Int?
     @FocusState private var focused: Int?
+    /// A drag's steps, which the field follows (LookDraft).
+    @ObservedObject private var draft: LookDraft
+
+    /// The pad's size: the popover's, or Settings' a little larger.
+    let size: CGSize
+
+    init(browser: Browser, id: UUID, selected: Binding<Int>, size: CGSize = SpaceColourField.size) {
+        self.browser = browser
+        self.id = id
+        _selected = selected
+        draft = browser.lookDraft
+        self.size = size
+    }
 
     static let size = CGSize(width: 256, height: 196)
+    /// Settings', beside the rest of the picker (SpaceLookPicker.wide).
+    static let wideSize = CGSize(width: 272, height: 204)
     /// How far in from the pad's edge the wheel's rim is: the band outside
     /// it is the rim the gradient's knob runs round.
     static let inset: CGFloat = 22
@@ -171,15 +186,16 @@ struct SpaceColourField: View {
     static let track: CGFloat = 11
     private static let rimKnob = -1
 
-    private var space: Space { browser.spaces.first { $0.id == id } ?? browser.space }
+    private var space: Space { browser.lookSpace(id) }
 
     var body: some View {
+        let _ = Bench.count("field")
         let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
         let colours = space.fieldColours
         let gradient = space.gradient.flatMap { $0.usable ? $0 : nil }
         return ZStack(alignment: .topLeading) {
             ground(shape)
-            Self.dotted
+            Self.dotted(size)
             if let gradient {
                 rimKnob(gradient.angle)
                     .transition(.opacity)
@@ -188,15 +204,8 @@ struct SpaceColourField: View {
                 handle(at, hex: hex, of: colours)
                     .transition(.scale(scale: 0.4).combined(with: .opacity))
             }
-            Text(space.lookName)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(Palette.muted)
-                .padding(.horizontal, 10)
-                .padding(.bottom, 8)
-                .frame(width: Self.size.width, height: Self.size.height, alignment: .bottomLeading)
-                .allowsHitTesting(false)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: size.width, height: size.height)
         .clipShape(shape)
         .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 1).allowsHitTesting(false))
         .contentShape(shape)
@@ -205,6 +214,7 @@ struct SpaceColourField: View {
         .animation(dragging == nil ? Motion.settle : nil, value: gradient?.angle)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Colour field")
+        .accessibilityValue(space.lookName)
     }
 
     // MARK: drawing
@@ -224,20 +234,25 @@ struct SpaceColourField: View {
         }
         .environment(\.washStrength, space.washStrength)
         .environment(\.washGrain, space.washGrain)
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(width: size.width, height: size.height)
         .allowsHitTesting(false)
     }
 
     /// The wheel, as dots of the colours each place gives, faint over the
-    /// wash: grey in the middle, the hues round the rim. Worked out once.
-    private static let dots: [(CGPoint, Color)] = {
+    /// wash: grey in the middle, the hues round the rim. Worked out once
+    /// for each size of pad.
+    @MainActor private static var laidDots: [String: [(CGPoint, Color)]] = [:]
+
+    @MainActor private static func dots(_ size: CGSize) -> [(CGPoint, Color)] {
+        let key = "\(size.width)x\(size.height)"
+        if let laid = laidDots[key] { return laid }
         var out: [(CGPoint, Color)] = []
         let step: CGFloat = 12
         var y = step / 2
         while y < size.height {
             var x = step / 2
             while x < size.width {
-                let unit = place(at: CGPoint(x: x, y: y))
+                let unit = place(at: CGPoint(x: x, y: y), in: size)
                 let r = (unit.x * unit.x + unit.y * unit.y).squareRoot()
                 if r <= 1 {
                     let (red, green, blue) = ColourField.colour(at: unit, lightness: 0.66).srgb
@@ -247,11 +262,14 @@ struct SpaceColourField: View {
             }
             y += step
         }
+        laidDots[key] = out
         return out
-    }()
+    }
 
-    private static var dotted: some View {
-        Canvas { context, _ in
+    /// Boost's pad lays the same wheel under its dots (BoostPad).
+    static func dotted(_ size: CGSize) -> some View {
+        let dots = dots(size)
+        return Canvas { context, _ in
             for (at, colour) in dots {
                 let dot = CGRect(x: at.x - 1.25, y: at.y - 1.25, width: 2.5, height: 2.5)
                 context.fill(Path(ellipseIn: dot), with: .color(colour))
@@ -268,7 +286,7 @@ struct SpaceColourField: View {
     /// the type-checker has a small chain at a time.
     private func handle(_ at: Int, hex: String, of colours: [String]) -> some View {
         let lab = OKLab(hex: hex)?.held ?? OKLab(L: ColourField.lightness, a: 0, b: 0)
-        let spot: CGPoint = Self.spot(of: ColourField.place(of: lab))
+        let spot: CGPoint = Self.spot(of: ColourField.place(of: lab), in: size)
         let face: AnyView = AnyView(handleFace(at, lab))
         let keyed: AnyView = AnyView(handleKeys(face, at, of: colours))
         return handleSpoken(keyed, at, lab, of: colours).position(spot)
@@ -330,9 +348,9 @@ struct SpaceColourField: View {
     /// The knob on the rim, where the gradient runs to, an arrow on it.
     private func rimKnob(_ angle: Double) -> some View {
         let radians = angle * .pi / 180
-        let reach = CGSize(width: Self.size.width / 2 - Self.track, height: Self.size.height / 2 - Self.track)
-        let spot = CGPoint(x: Self.size.width / 2 + CGFloat(sin(radians)) * reach.width,
-                           y: Self.size.height / 2 - CGFloat(cos(radians)) * reach.height)
+        let reach = CGSize(width: size.width / 2 - Self.track, height: size.height / 2 - Self.track)
+        let spot = CGPoint(x: size.width / 2 + CGFloat(sin(radians)) * reach.width,
+                           y: size.height / 2 - CGFloat(cos(radians)) * reach.height)
         let held = dragging == Self.rimKnob
         return Image(systemName: "arrow.up")
             .font(.system(size: 8, weight: .bold))
@@ -354,21 +372,21 @@ struct SpaceColourField: View {
 
     // MARK: places
 
-    /// Where on the pad a place in the unit disc is.
-    static func spot(of place: CGPoint) -> CGPoint {
+    /// Where on a pad of SIZE a place in the unit disc is.
+    static func spot(of place: CGPoint, in size: CGSize) -> CGPoint {
         let reach = CGSize(width: size.width / 2 - inset, height: size.height / 2 - inset)
         return CGPoint(x: size.width / 2 + place.x * reach.width, y: size.height / 2 + place.y * reach.height)
     }
 
     /// The place in the unit disc a spot on the pad is, unbounded: past the
     /// rim, further than one.
-    static func place(at spot: CGPoint) -> CGPoint {
+    static func place(at spot: CGPoint, in size: CGSize) -> CGPoint {
         let reach = CGSize(width: size.width / 2 - inset, height: size.height / 2 - inset)
         return CGPoint(x: (spot.x - size.width / 2) / reach.width, y: (spot.y - size.height / 2) / reach.height)
     }
 
     /// The direction a spot is from the pad's middle, as CSS has angles.
-    static func angle(at spot: CGPoint) -> Double {
+    static func angle(at spot: CGPoint, in size: CGSize) -> Double {
         let reach = CGSize(width: size.width / 2 - track, height: size.height / 2 - track)
         let across = Double((spot.x - size.width / 2) / reach.width)
         let down = Double((spot.y - size.height / 2) / reach.height)
@@ -407,9 +425,9 @@ struct SpaceColourField: View {
                 if dragging == nil { dragging = grab(pull.startLocation, colours) }
                 guard let dragging else { return }
                 if dragging == Self.rimKnob {
-                    turn(to: Self.snapped(Self.angle(at: pull.location)), writes: false)
+                    turn(to: Self.snapped(Self.angle(at: pull.location, in: size)), writes: false)
                 } else {
-                    move(dragging, to: Self.place(at: pull.location), writes: false)
+                    move(dragging, to: Self.place(at: pull.location, in: size), writes: false)
                 }
             }
             .onEnded { _ in
@@ -422,14 +440,14 @@ struct SpaceColourField: View {
         let reach = Self.handle / 2 + 6
         let near = colours.indices.map { at -> (Int, CGFloat) in
             let lab = OKLab(hex: colours[at])?.held ?? OKLab(L: ColourField.lightness, a: 0, b: 0)
-            let there = Self.spot(of: ColourField.place(of: lab))
+            let there = Self.spot(of: ColourField.place(of: lab), in: size)
             return (at, hypot(there.x - spot.x, there.y - spot.y))
         }
         if let nearest = near.min(by: { $0.1 < $1.1 }), nearest.1 <= reach {
             selected = nearest.0
             return nearest.0
         }
-        let place = Self.place(at: spot)
+        let place = Self.place(at: spot, in: size)
         let out = (place.x * place.x + place.y * place.y).squareRoot()
         if out > 1, colours.count >= 2 { return Self.rimKnob }
         if colours.isEmpty {
@@ -472,47 +490,37 @@ struct SpaceColourField: View {
     }
 }
 
-// MARK: - grain
+// MARK: - the amounts
 
-/// The grain's amount pulled along a track that shows it: specks that
-/// grow coarser from its start to its end, in ink as far as the amount
-/// goes and faint past it, so the coarseness is seen on the control as well
-/// as in the field above. Otherwise Lun's slider (Slide): its knob, its
-/// press anywhere on the track, its steps for VoiceOver and the keys.
-struct GrainSlide: View {
+/// An amount pulled along a track that shows what it does: the grain's
+/// specks, the colour coming in for the strength. Lun's slider (Slide)
+/// otherwise, its press anywhere on the track, its steps for VoiceOver and
+/// the keys; its knob is the field's points' (a knob's white on a lift),
+/// so the picker's handles are all one kind.
+struct TrackSlide<Track: View>: View {
     @Binding var value: Double
     var editing: (Bool) -> Void = { _ in }
+    /// What VoiceOver says the amount is.
+    var spoken: (Double) -> String = { "\(Int(($0 * 100).rounded())) percent" }
+    /// The track's face, given how far along it the knob's middle is.
+    @ViewBuilder var track: (CGFloat) -> Track
 
-    @State private var hovering = false
     @State private var held = false
     @Environment(\.isEnabled) private var enabled
 
-    static let track: CGFloat = 10
-
-    /// The specks, along and across the track as fractions, and how far
-    /// along their own size is: the same every time.
-    private static let specks: [(x: CGFloat, y: CGFloat)] = {
-        var seed: UInt32 = 0x2545F491
-        func next() -> CGFloat {
-            seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5
-            return CGFloat(seed) / CGFloat(UInt32.max)
-        }
-        return (0..<110).map { _ in (next(), next()) }
-    }()
-
     var body: some View {
         GeometryReader { box in
-            let run = max(1, box.size.width - Slide.knob)
+            let knob = TrackSlides.knob
+            let run = max(1, box.size.width - knob)
             let at = Slide.fraction(of: value, in: 0...1)
-            let lit = hovering || held
             ZStack(alignment: .leading) {
-                Capsule().fill(Palette.fill).frame(height: Self.track)
-                specks(width: box.size.width, upTo: Slide.knob / 2 + run * at)
-                    .frame(height: Self.track)
+                track(knob / 2 + run * at)
+                    .frame(width: box.size.width, height: TrackSlides.height)
                     .clipShape(Capsule())
-                Circle().fill(Palette.ink)
-                    .frame(width: lit ? Slide.knob : Slide.knob - 2, height: lit ? Slide.knob : Slide.knob - 2)
-                    .frame(width: Slide.knob, height: Slide.knob)
+                Color.clear
+                    .frame(width: knob, height: knob)
+                    .elevated(.lift, in: Circle(), fill: Palette.knob)
+                    .scaleEffect(held ? 1.12 : 1)
                     .offset(x: run * at)
             }
             .frame(maxHeight: .infinity)
@@ -523,19 +531,18 @@ struct GrainSlide: View {
                         held = true
                         editing(true)
                     }
-                    value = Slide.value(at: pull.location.x, width: box.size.width, in: 0...1)
+                    value = Self.value(at: pull.location.x, width: box.size.width)
                 }
                 .onEnded { _ in
                     held = false
                     editing(false)
                 })
         }
-        .frame(height: 18)
+        .frame(height: TrackSlides.knob + 4)
         .opacity(enabled ? 1 : 0.4)
-        .hovers($hovering)
         .animation(Motion.quick, value: held)
         .accessibilityElement()
-        .accessibilityValue(value <= 0 ? "None" : "\(Int((value * 100).rounded())) percent")
+        .accessibilityValue(spoken(value))
         .accessibilityAdjustableAction { direction in
             editing(true)
             value = min(1, max(0, value + (direction == .increment ? 1 : -1) * Slide.step))
@@ -543,18 +550,94 @@ struct GrainSlide: View {
         }
     }
 
-    private func specks(width: CGFloat, upTo lit: CGFloat) -> some View {
-        Canvas { context, size in
-            for speck in Self.specks {
-                let x = speck.x * size.width
-                // From a hair to near the track's height, as the grain
-                // grows from fine to coarse.
-                let side: CGFloat = 0.8 + 3.2 * speck.x * speck.x
-                let dot = CGRect(x: x - side / 2, y: speck.y * (size.height - side), width: side, height: side)
-                context.fill(Path(ellipseIn: dot), with: .color(x <= lit ? Palette.soft : Palette.faint))
-            }
+    /// The amount under the pointer at X on a track WIDTH wide, the knob's
+    /// middle running from half a knob in to half a knob short of the end.
+    static func value(at x: CGFloat, width: CGFloat) -> Double {
+        let run = width - TrackSlides.knob
+        guard run > 0 else { return 0 }
+        return Double(min(1, max(0, (x - TrackSlides.knob / 2) / run)))
+    }
+}
+
+/// The amounts' tracks and knob, the same for both.
+enum TrackSlides {
+    static let knob: CGFloat = 16
+    static let height: CGFloat = 10
+}
+
+/// The grain's track: specks that grow coarser from its start to its end,
+/// in ink as far as the amount goes and faint past it, so the coarseness
+/// is seen on the control as well as in the field above.
+struct GrainTrack: View {
+    /// How far along the knob's middle is.
+    let lit: CGFloat
+
+    /// The specks, along and across the track as fractions: the same
+    /// every time.
+    fileprivate static let specks: [(x: CGFloat, y: CGFloat)] = {
+        var seed: UInt32 = 0x2545F491
+        func next() -> CGFloat {
+            seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5
+            return CGFloat(seed) / CGFloat(UInt32.max)
         }
-        .frame(width: width)
-        .allowsHitTesting(false)
+        return (0..<110).map { _ in (next(), next()) }
+    }()
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            Palette.fill
+            Specks(colour: Palette.faint).equatable()
+            Specks(colour: Palette.soft).equatable()
+                .mask(alignment: .leading) { Rectangle().frame(width: lit) }
+        }
+    }
+
+    /// The specks in one colour, drawn once for the track's width: the
+    /// knob's move changes the mask over the inked ones, not the specks.
+    private struct Specks: View, Equatable {
+        let colour: Color
+
+        var body: some View {
+            Canvas { context, size in
+                for speck in GrainTrack.specks {
+                    let x = speck.x * size.width
+                    // From a hair to near the track's height, as the grain
+                    // grows from fine to coarse.
+                    let side: CGFloat = 0.8 + 3.2 * speck.x * speck.x
+                    let dot = CGRect(x: x - side / 2, y: speck.y * (size.height - side), width: side, height: side)
+                    context.fill(Path(ellipseIn: dot), with: .color(colour))
+                }
+            }
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// The strength's track: the space's own colours coming in from almost
+/// none to all of them, so the track says what pulling it does. Grey with
+/// no colour, when there is nothing to strengthen.
+struct StrengthTrack: View, Equatable {
+    let look: SpaceLook?
+
+    var body: some View {
+        ZStack {
+            Palette.fill
+            colours
+                .mask(LinearGradient(colors: [Color.black.opacity(0.1), Color.black], startPoint: .leading, endPoint: .trailing))
+        }
+    }
+
+    @ViewBuilder private var colours: some View {
+        switch look {
+        case .gradient(let gradient)?:
+            LinearGradient(stops: gradient.stops(count: 12), startPoint: .top, endPoint: .bottom)
+        case .colour(let at)? where Spaces.colours.indices.contains(at):
+            Spaces.colours[at]
+        case .own(let lab)?:
+            let (r, g, b) = lab.srgb
+            Color(.sRGB, red: r, green: g, blue: b)
+        default:
+            Color.clear
+        }
     }
 }

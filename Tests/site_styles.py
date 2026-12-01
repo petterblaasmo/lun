@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Your own style for a site: CSS of yours, worn by every page of that site.
+"""Your own CSS for a site, Boost's CSS part: worn by every page of that site.
 
 Build first (`./build.sh`), then `python3 Tests/site_styles.py`. It uses the
 split suite's harness: started hidden in a world of its own, no window shown
@@ -11,7 +11,7 @@ off; on, the page up now changes without a reload, and a reload is styled
 from its first frame; a rule of yours beats the site's own of the same
 weight; CSS full of quotes, backticks, `${` and `</style>` reaches the sheet
 as written and runs nothing; the setting off takes the style off the page
-and keeps it; an empty style empties the sheet.
+and keeps it; an empty style empties the sheet. The rest of Boost: boost.py.
 """
 import sys
 import time
@@ -91,17 +91,6 @@ def main():
         t.ok("cleared: forgotten", s["written"] == "", s)
         t.ok("…and the page as the site made it", color(a) == plain and sheet(a) == "", color(a))
 
-        # The editor's card resizes from its corner, within its least size,
-        # and opens at the size it was left, after a relaunch too.
-        s = style()
-        first = s["size"]
-        t.ok("editor: opens at 420 by 220 the first time", first == [420, 220], first)
-        s = style(pull=[-120, 160])
-        t.ok("editor: pulled left and down, larger", s["size"] == [540, 380], s["size"])
-        sv.quit(); sv.launch()
-        t.ok("editor: the size is kept", style()["size"] == [540, 380], style()["size"])
-        s = style(pull=[2000, -2000])
-        t.ok("editor: never under its least size", s["size"] == s["least"], s)
     finally:
         sv.finish()
     t.done()

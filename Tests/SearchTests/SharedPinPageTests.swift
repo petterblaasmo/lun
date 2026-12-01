@@ -150,9 +150,12 @@ final class SharedPinPageTests: XCTestCase {
             XCTAssertTrue(browser.active === pin)
             XCTAssertTrue(pin.built === web)
 
+            // Its empty tab, left with nothing typed in it, went as the
+            // space was left (BlankLeftTests): back on the pin's page.
             browser.switchSpace(to: second.id)
-            XCTAssertEqual(browser.active?.isBlank, true, "The second space is back on its empty tab")
+            XCTAssertFalse(browser.tabs.contains(where: \.isBlank), "The second space's empty tab went when it was left")
             XCTAssertTrue(try tab(for: pin, in: browser) === pin)
+            XCTAssertTrue(browser.active === pin, "The second space is back on the pin's page")
             browser.switchSpace(to: first)
             XCTAssertTrue(browser.active === pin, "The first space is back on the pin")
             XCTAssertTrue(pin.built === web)

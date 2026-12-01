@@ -286,6 +286,8 @@ struct TabBar: View {
                         UpdateNoticePill(prefs: browser.prefs)
                         // Only while a download is running, and a moment after.
                         FetchDoor(browser: browser, fetches: browser.fetches)
+                        // Boost, first in the row with the extensions (BoostDoor).
+                        BoostDoor(browser: browser)
                         ExtensionSlot(browser: browser, puzzle: !browser.prefs.hidesExtensionsDoor)
                         if !browser.prefs.navigationLeft, browser.prefs.helmDoors > 0, !browser.showsAddressRow {
                             Helm(browser: browser).padding(.trailing, 8)
@@ -1035,14 +1037,11 @@ private struct TabPill: View, Equatable {
                         // letter or icon comes back once it is there.
                         Ring(size: 11)
                     } else if prefs.glyph == .icons, let icon = tab.icon {
-                        Mark(icon: icon, letter: tab.pin ?? "", size: 16, dim: tab.asleep,
-                             contrast: prefs.highContrastText)
+                        Mark(icon: icon, letter: tab.pin ?? "", size: 16, contrast: prefs.highContrastText)
                     } else {
                         Text(tab.pin ?? "")
                             .font(.system(size: 12, weight: .medium))
-                            // A pin holding no page is still there and still
-                            // yours; it just isn't costing anything.
-                            .foregroundStyle(colour.opacity(tab.asleep ? 0.45 : 1))
+                            .foregroundStyle(colour)
                     }
                 }
                 .frame(width: 16, height: 16)
@@ -1135,7 +1134,7 @@ private struct TabPill: View, Equatable {
                 } else if tab.loading {
                     Ring()
                 } else {
-                    Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: 15, dim: tab.asleep,
+                    Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: 15, dim: dim,
                          contrast: prefs.highContrastText, globe: prefs.glyph == .icons)
                         .overlay(alignment: .bottomTrailing) { AgentMark(tab: tab) }
                 }
@@ -2006,7 +2005,8 @@ struct TabMenu: View {
         if picked.allSatisfy({ $0.pin == nil && !$0.shy && !$0.bench }) { groupMenu }
         if picked.allSatisfy({ $0.pin == nil && $0.isWeb && !$0.shy }) {
             Button("Pin \(count) Tabs") { for each in picked { browser.pin(each) } }
-            if browser.prefs.showsPinRows {
+            // With Favorites on, Pin's are rows already (Browser.pinsAsRows).
+            if browser.prefs.showsPinRows && !browser.pinsAsRows {
                 Button("Pin \(count) Tabs as Rows") { for each in picked { browser.pin(each, listed: true) } }
             }
         } else if picked.allSatisfy({ $0.pin != nil }) {
@@ -2110,14 +2110,23 @@ struct TabMenu: View {
             } else {
                 Button("Pin") { browser.pin(tab) }
                     .disabled(!tab.isWeb || tab.shy)
-                if rows {
+                // With Favorites on, Pin's are rows already (Browser.pinsAsRows).
+                if rows && !browser.pinsAsRows {
                     Button("Pin as Row") { browser.pin(tab, listed: true) }
                         .disabled(!tab.isWeb || tab.shy)
                 }
             }
+            // As in Arc: Pin keeps it in this space, this puts it in every one.
+            if browser.prefs.sharesSquares && browser.pinnableSplit(tab) == nil {
+                Button("Add to Favorites") { browser.addToFavorites(tab) }
+                    .disabled(!browser.favourable(tab))
+            }
         } else {
-            // A split pinned whole is rows only.
-            if rows && browser.pinnedPair(of: tab) == nil {
+            // A split pinned whole is rows only. With Favorites on, a row of
+            // the space's own becomes a square by Add to Favorites, below:
+            // the squares are the favourites.
+            if rows && browser.pinnedPair(of: tab) == nil
+                && !(browser.pinsAsRows && tab.listed && !tab.everywhere) {
                 Button(tab.listed ? "Show as Square" : "Show as Row") { browser.setListed(tab, !tab.listed) }
             }
             // Settings › Tabs › Folders in pinned rows: a row of this
@@ -2158,11 +2167,21 @@ struct TabMenu: View {
             // A pinned pair can't be shared: a shared pin lives in every space,
             // but the pair's partner wouldn't — one would stay here, breaking
             // the pair in every other space.
+            // With Favorites on, sharing is Arc's Add to Favorites, a square
+            // in every space; off, Keep in Every Space, as it always was.
             if browser.prefs.showsSharedPins, browser.pinnedPair(of: tab) == nil {
-                // With Favorites on, a square sharing is one of them.
-                let favourite = browser.prefs.sharesSquares && !(tab.listed && rows)
-                Button(tab.everywhere ? "Only in This Space" : favourite ? "Add to Favorites" : "Keep in Every Space") {
-                    if tab.everywhere { browser.keepHere(tab) } else { browser.shareEverywhere(tab) }
+                if browser.prefs.sharesSquares {
+                    if !tab.everywhere {
+                        Button("Add to Favorites") { browser.addToFavorites(tab) }
+                    } else if tab.listed && rows {
+                        Button("Only in This Space") { browser.keepHere(tab) }
+                    } else {
+                        Button("Remove from Favorites") { browser.removeFromFavorites(tab) }
+                    }
+                } else {
+                    Button(tab.everywhere ? "Only in This Space" : "Keep in Every Space") {
+                        if tab.everywhere { browser.keepHere(tab) } else { browser.shareEverywhere(tab) }
+                    }
                 }
             }
             Button("Unpin") { browser.unpin(tab) }

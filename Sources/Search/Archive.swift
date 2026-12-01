@@ -284,7 +284,7 @@ struct ArchivePanel: View {
             Button(action: go) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top) {
-                        Mark(icon: Favicons.shared.cached(for: tab.url), letter: "", size: 24, globe: true)
+                        RowIcon(url: tab.url, size: 24)
                         Spacer()
                     }
                     FadingLine(text: tab.label).font(.system(size: 13)).foregroundStyle(Palette.ink)
