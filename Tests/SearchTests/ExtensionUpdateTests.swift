@@ -29,16 +29,14 @@ final class ExtensionUpdateTests: XCTestCase {
             if window.attachedSheet != nil { break }
             try await Task.sleep(for: .milliseconds(20))
         }
-        let sheet = try XCTUnwrap(window.attachedSheet)
-        func buttons(in view: NSView) -> [NSButton] {
-            (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { buttons(in: $0) }
-        }
-        let controls = buttons(in: try XCTUnwrap(sheet.contentView))
-        let cancel = try XCTUnwrap(controls.first { $0.title == "Cancel" })
-        let confirm = try XCTUnwrap(controls.first { $0.title == "Add Extension" })
-        XCTAssertTrue(sheet.defaultButtonCell === cancel.cell, "Return must cancel the update")
-        XCTAssertEqual(confirm.keyEquivalent, "")
-        cancel.performClick(nil)
+        let sheet = try XCTUnwrap(window.attachedSheet as? QuestionSheet)
+        XCTAssertEqual(sheet.question.cancel, "Cancel")
+        XCTAssertEqual(sheet.question.confirm, "Add Extension")
+        XCTAssertTrue(sheet.question.returnCancels, "Return must cancel the update")
+        // Return, as the keyboard sends it.
+        sheet.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                         windowNumber: sheet.windowNumber, context: nil, characters: "\r",
+                                         charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
         let accepted = await retry.value
         XCTAssertFalse(accepted)
     }

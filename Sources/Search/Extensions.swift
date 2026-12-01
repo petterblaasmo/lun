@@ -1945,30 +1945,14 @@ final class Extensions: NSObject, ObservableObject {
             _ = await before?.value
             self?.asked.append(title)
             if Store.testing, let answer = self?.answerForTests { return answer }
-            let alert = NSAlert()
-            alert.messageText = title
-            alert.informativeText = detail
-            if let icon { alert.icon = icon }
-            let confirm = alert.addButton(withTitle: yes)
-            let cancel = alert.addButton(withTitle: no)
-            var escape: Any?
-            if updating {
-                confirm.keyEquivalent = ""
-                cancel.keyEquivalent = "\r"
-                // Cancel keeps Escape too, as in Ask.sure(returnCancels:).
-                escape = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
-                    guard event.window === alert.window, event.keyCode == 53 else { return event }
-                    cancel.performClick(nil)
-                    return nil
-                }
-            }
-            defer { if let escape { NSEvent.removeMonitor(escape) } }
+            // An update asked while nobody may be reading: Return is No's.
+            let question = Question(title, detail: detail, confirm: yes, cancel: no, returnCancels: updating, icon: icon)
             guard let window = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }) else {
                 guard !updating else { return false }
-                return alert.runModal() == .alertFirstButtonReturn
+                return question.run()
             }
             return await withCheckedContinuation { done in
-                alert.beginSheetModal(for: window) { done.resume(returning: $0 == .alertFirstButtonReturn) }
+                question.ask(over: window) { done.resume(returning: $0) }
             }
         }
         question = task
@@ -2710,10 +2694,22 @@ struct ExtensionsAtAddress: View {
     var live = true
 
     var body: some View {
-        if #available(macOS 15.4, *) {
+        if beside {
+            // Boost's button first, beside the address at any width as the
+            // puzzle is (BoostDoor).
+            HStack(spacing: 2) {
+                if let browser { BoostDoor(browser: browser) }
+                if #available(macOS 15.4, *) {
+                    Placed(browser: browser, extensions: .shared, width: width, beside: beside, puzzle: puzzle, live: live)
+                }
+            }
+        } else if #available(macOS 15.4, *) {
             Placed(browser: browser, extensions: .shared, width: width, beside: beside, puzzle: puzzle, live: live)
         }
     }
+
+    /// Boost's button, which is always beside the address: the room it takes.
+    static let boost = 1
 
     static let height: CGFloat = 28
     static let gap: CGFloat = 8
@@ -2729,11 +2725,11 @@ struct ExtensionsAtAddress: View {
         max(0, Int(((width - addressRoom + ExtensionSlot.step - 26) / ExtensionSlot.step).rounded(.down)))
     }
 
-    /// Whether `pinned` extensions go beside the address with the puzzle,
-    /// rather than in rows under it. The puzzle itself stays beside it at
-    /// any width.
+    /// Whether `pinned` extensions go beside the address with Boost and the
+    /// puzzle, rather than in rows under it. Boost and the puzzle stay
+    /// beside it at any width.
     static func fits(_ pinned: Int, puzzle: Bool, width: CGFloat) -> Bool {
-        pinned == 0 || pinned + (puzzle ? 1 : 0) <= beside(width: width)
+        pinned == 0 || pinned + boost + (puzzle ? 1 : 0) <= beside(width: width)
     }
 
     /// The rows under the address: as few as five to a row allow, evened
@@ -2990,12 +2986,8 @@ struct ExtensionActions: View {
     }
 
     static func confirmRemove(_ id: String, name: String, _ extensions: Extensions) {
-        let alert = NSAlert()
-        alert.messageText = "Remove “\(name)”?"
-        alert.informativeText = "Its settings and data go with it."
-        alert.addButton(withTitle: "Remove")
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn { extensions.remove(id) }
+        let question = Question("Remove “\(name)”?", detail: "Its settings and data go with it.", confirm: "Remove", destructive: true)
+        if question.run() { extensions.remove(id) }
     }
 }
 

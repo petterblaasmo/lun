@@ -848,8 +848,8 @@ final class Preferences: ObservableObject {
         didSet { store.set(copiesCapturesOnly, forKey: "pages.capture.copyOnly") }
     }
 
-    /// Your own style for a site, Edit Site Style… in the View menu (see
-    /// SiteStyles.swift). On unless turned off; off, the styles are kept.
+    /// Whether pages wear their site's Boost (SiteStyles.swift). Fixed on
+    /// (RetiredSettings): Boost has no switch. Off, every Boost is kept.
     @Published var sitesStyles: Bool {
         didSet {
             store.set(sitesStyles, forKey: "sites.styles")
@@ -1316,8 +1316,9 @@ final class Preferences: ObservableObject {
     var showsSharedPins: Bool { sharesPins && usesSpaces }
     /// Arc's Favorites: the squares at the top of the column are the ones
     /// every space of the profile shows (see Pins.shared), drawn as large
-    /// tiles. A square pinned in any space joins them; turned on, the
-    /// squares every space already has become them (see Pins.gather).
+    /// tiles. Only Add to Favorites or a drag into them adds one: Pin keeps
+    /// a pin in its space, as in Arc. Turned on, the squares every space
+    /// already has become them (see Pins.gather).
     /// Off unless asked for, as the pinned rows are, so nobody's column
     /// changes under them; Set Up Like Arc turns it on.
     @Published var favorites: Bool {

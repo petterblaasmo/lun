@@ -18,9 +18,6 @@ enum PinColour {
     /// As wide as a rule or the ring round a chosen square.
     static let width: CGFloat = 1
 
-    /// Whether a pinned square's icon or letter is drawn faded.
-    nonisolated static func dims(asleep: Bool, inColour: Bool) -> Bool { asleep && !inColour }
-
     /// The rim's colours for a light window and a dark one, as pictures of
     /// `grid` by `grid` to be stretched over the square.
     struct Rim {

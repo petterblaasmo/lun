@@ -32,7 +32,27 @@ enum PaceFrames {
         let steps = request["steps"] as? Int ?? 20
         let every = request["every"] as? Double ?? 1.0 / 120
         let tail = request["tail"] as? Double ?? 0.6
-        later(0.4) {
+        // "look": Settings › Appearance in front, the space's picker moved
+        // as a slider or a point is dragged, `steps` moves of `what`
+        // ("grain", "strength" or "point"), the list written once at the end.
+        let what = request["what"] as? String ?? "grain"
+        let look = browser.space.id
+        // "boost": Boost up on the site in front, its pad's big dot dragged
+        // round, `steps` moves, each on the page as the pad sends it
+        // (SiteStyles.preview), kept once at the end.
+        let boosted = BoostDoor.host(for: browser.active)
+        if kind == "boost" {
+            guard let boosted else { answer(["error": "boost needs a website in front"]); return }
+            browser.openBoost(.main)
+            if browser.boosting != boosted { answer(["error": "no Boost panel"]); return }
+        }
+        if kind == "look" {
+            browser.setSpacePoints(look, to: ["#E8A0A0", "#8FB8F0", "#B8E0A0"])
+            browser.setSpaceStrength(look, to: SpaceStrength(snapping: 0.6))
+            browser.setSpaceGrain(look, to: 0.5)
+            browser.show(InternalPage(.settings, "appearance"))
+        }
+        later(kind == "look" || kind == "boost" ? 1.5 : 0.4) {
             let ticker = Ticker()
             ticker.probe = { Bench.columnOffset(browser) ?? .nan }
             var passes: [Double] = []
@@ -69,7 +89,9 @@ enum PaceFrames {
                     }
                     let s = stepMs.sorted()
                     let offs = ticker.offsets.filter { !$0.isNaN }
+                    let p = passes.sorted()
                     answer(["kind": kind, "ticks": ticks.count, "gapP95": pct(gaps, 0.95), "gapMax": pct(gaps, 1),
+                            "passMedian": pct(p, 0.5), "passP95": pct(p, 0.95), "passes": p.count, "bodies": Bench.bodies,
                             "gapMedian": pct(gaps, 0.5), "late": gaps.filter { $0 > 13 }.count,
                             "hz": window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 0,
                             "stepMedianMs": pct(s, 0.5), "stepP95Ms": pct(s, 0.95), "stepMaxMs": pct(s, 1),
@@ -92,6 +114,55 @@ enum PaceFrames {
                         finish(); return
                     }
                     _ = SpaceSwipe.shared.moved(along: dx / Double(steps))
+                    stepMs.append((CFAbsoluteTimeGetCurrent() - t) * 1000)
+                    later(every) { step(n + 1) }
+                }
+                step(0)
+            } else if kind == "boost", let boosted {
+                let start = SiteStyles.shared.boost(on: boosted).colour ?? Tint.starting(hue: 0, saturation: 0.7)
+                @MainActor func step(_ n: Int) {
+                    let t = CFAbsoluteTimeGetCurrent()
+                    guard n < steps else {
+                        if let tint = browser.boostDraft.tint {
+                            var boost = SiteStyles.shared.boost(on: boosted)
+                            boost.colour = tint
+                            SiteStyles.shared.set(boost, on: boosted)
+                        }
+                        browser.boostDraft.tint = nil
+                        stepMs.append((CFAbsoluteTimeGetCurrent() - t) * 1000)
+                        finish(); return
+                    }
+                    var moved = start
+                    moved.hue = start.hue + Double(n) * 3
+                    moved.saturation = 0.4 + 0.5 * Double(n % 40) / 40
+                    browser.boostDraft.tint = moved.kept
+                    SiteStyles.shared.preview(moved.kept, on: boosted)
+                    stepMs.append((CFAbsoluteTimeGetCurrent() - t) * 1000)
+                    later(every) { step(n + 1) }
+                }
+                step(0)
+            } else if kind == "look" {
+                let id = look
+                @MainActor func step(_ n: Int) {
+                    let t = CFAbsoluteTimeGetCurrent()
+                    guard n < steps else {
+                        browser.writeSpaces()
+                        stepMs.append((CFAbsoluteTimeGetCurrent() - t) * 1000)
+                        finish(); return
+                    }
+                    // Back and forth, so every step is a change.
+                    let along = Double(n % 40) / 40, at = n / 40 % 2 == 0 ? along : 1 - along
+                    switch what {
+                    case "strength":
+                        browser.setSpaceStrength(id, to: SpaceStrength(snapping: 0.1 + 0.8 * at), writes: false)
+                    case "point":
+                        let radians = at * 2 * .pi
+                        let first = ColourField.colour(at: CGPoint(x: 0.8 * sin(radians), y: -0.8 * cos(radians)), lightness: 0.7).hex
+                        let rest = Array(browser.space.fieldColours.dropFirst())
+                        browser.setSpacePoints(id, to: [first] + rest, writes: false)
+                    default:
+                        browser.setSpaceGrain(id, to: 0.05 + 0.9 * at, writes: false)
+                    }
                     stepMs.append((CFAbsoluteTimeGetCurrent() - t) * 1000)
                     later(every) { step(n + 1) }
                 }

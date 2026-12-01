@@ -270,6 +270,7 @@ enum DownloadsFloat {
                               close: { browser.downloadsHanging = false })
             // As tall as the card, as the side panel's list is.
             .environment(\.asTab, true)
+            .environment(\.asksSitesForIcons, !browser.isPrivate)
             .clipShape(shape)
             .background { Ground(browser: browser).clipShape(shape) }
             .overlay(shape.strokeBorder(Palette.rule, lineWidth: 0.5))

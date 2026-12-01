@@ -49,14 +49,19 @@ struct Plate<Content: View, Foot: View>: View {
 
     /// In a tab of its own (see InternalPages.swift): the title with what is
     /// done with all of it beside it, then the content, the page's width. No
-    /// card, no shadow, no cross — the tab is what closes.
+    /// card, no shadow, no cross — the tab is what closes. The title is
+    /// Settings' own, bold and tight as lunbrowser.com's headlines, and the
+    /// cards are rounded as Settings' are, so a page of Lun's reads as one
+    /// more page of it.
     private var page: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text(title)
-                        .font(.system(size: 17, weight: .semibold))
+                        .font(.system(size: 20, weight: .bold))
+                        .tracking(-0.4)
                         .foregroundStyle(Palette.ink)
+                        .lineLimit(1)
                         .accessibilityAddTraits(.isHeader)
                     if let line {
                         Text(line)
@@ -80,6 +85,7 @@ struct Plate<Content: View, Foot: View>: View {
             Color.clear.frame(height: 12)
         }
         .padding(.horizontal, 32)
+        .environment(\.cardRadius, Radius.float)
         .frame(maxWidth: across + 64, maxHeight: .infinity, alignment: .topLeading)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
@@ -360,6 +366,10 @@ struct RowButton<Label: View, Trailing: View>: View {
     /// band reaches the card's padding, its corner concentric with the card.
     var band: CGFloat = RowButton.inset
     var corner: CGFloat = Radius.row
+    /// Straight on a page's ground rather than in a card: drawn as a tab
+    /// in the column is, the hover's grey under the pointer and the live
+    /// tab's wash where it is chosen, out to its edges, with a tab's corner.
+    var ground = false
     let action: () -> Void
     @ViewBuilder let label: () -> Label
     @ViewBuilder let trailing: () -> Trailing
@@ -368,13 +378,14 @@ struct RowButton<Label: View, Trailing: View>: View {
     @State private var pressed = false
 
     init(hovering: Binding<Bool>? = nil, selected: Bool = false, works: Bool = true,
-         band: CGFloat = RowButton.inset, corner: CGFloat = Radius.row, action: @escaping () -> Void,
+         band: CGFloat = RowButton.inset, corner: CGFloat = Radius.row, ground: Bool = false, action: @escaping () -> Void,
          @ViewBuilder label: @escaping () -> Label, @ViewBuilder trailing: @escaping () -> Trailing) {
         self.hovering = hovering
         self.selected = selected
         self.works = works
-        self.band = band
-        self.corner = corner
+        self.band = ground ? 0 : band
+        self.corner = ground ? Radius.card : corner
+        self.ground = ground
         self.action = action
         self.label = label
         self.trailing = trailing
@@ -394,9 +405,9 @@ struct RowButton<Label: View, Trailing: View>: View {
         }
         .background {
             RoundedRectangle(cornerRadius: corner, style: .continuous)
-                .fill(lit && works ? Palette.fillHover : Color.clear)
+                .fill(wash)
                 .padding(.horizontal, band)
-                .padding(.vertical, 2)
+                .padding(.vertical, ground ? 0 : 2)
         }
         .modifier(Give(pressed: pressed, to: 0.99))
         .onHover {
@@ -407,6 +418,12 @@ struct RowButton<Label: View, Trailing: View>: View {
     }
 
     private var lit: Bool { hovering?.wrappedValue ?? inside }
+
+    private var wash: Color {
+        guard ground else { return lit && works ? Palette.fillHover : Color.clear }
+        if selected { return Palette.wash }
+        return lit && works ? Palette.hover : Color.clear
+    }
 
     /// Draws nothing of its own and says when it is down: the row gives as
     /// one, what is beside the button with it.
@@ -421,9 +438,10 @@ struct RowButton<Label: View, Trailing: View>: View {
 }
 
 extension RowButton where Trailing == EmptyView {
-    init(hovering: Binding<Bool>? = nil, selected: Bool = false, works: Bool = true, action: @escaping () -> Void,
-         @ViewBuilder label: @escaping () -> Label) {
-        self.init(hovering: hovering, selected: selected, works: works, action: action, label: label, trailing: { EmptyView() })
+    init(hovering: Binding<Bool>? = nil, selected: Bool = false, works: Bool = true, ground: Bool = false,
+         action: @escaping () -> Void, @ViewBuilder label: @escaping () -> Label) {
+        self.init(hovering: hovering, selected: selected, works: works, ground: ground, action: action, label: label,
+                  trailing: { EmptyView() })
     }
 }
 
@@ -703,15 +721,82 @@ private struct TurnsItsSwitch: ViewModifier {
     }
 }
 
-/// A small heading over a card, for when a panel has more than one.
+/// A small heading over a card, for when a panel has more than one: as
+/// Settings' groups have theirs (GroupBlock).
 struct Caption: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
         Text(text)
-            .font(.system(size: 12))
+            .font(.system(size: 12, weight: .semibold))
             .foregroundStyle(Palette.muted)
             .padding(.leading, 16)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A heading over a group of lines on a page — a day of History, what is
+/// still coming in — in Settings' small grey semibold, with what more it
+/// says beside it in the grey of a line's second words, and what is done
+/// with the whole group at its end. In line with the lines' icons.
+struct ListHeading<Trailing: View>: View {
+    let title: String
+    var detail: String? = nil
+    @ViewBuilder let trailing: () -> Trailing
+
+    init(_ title: String, detail: String? = nil, @ViewBuilder trailing: @escaping () -> Trailing) {
+        self.title = title
+        self.detail = detail
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(Palette.muted)
+                .accessibilityAddTraits(.isHeader)
+            if let detail {
+                Text(detail)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.muted)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            trailing()
+        }
+        // In from the edge as a line's icon is.
+        .padding(.leading, 14)
+        .frame(minHeight: 24)
+    }
+}
+
+extension ListHeading where Trailing == EmptyView {
+    init(_ title: String, detail: String? = nil) {
+        self.init(title, detail: detail, trailing: { EmptyView() })
+    }
+}
+
+/// What the lines down a page's side lie on: the chosen one as Settings'
+/// chosen section and the column's live tab are, the space's colour under
+/// the live tab's wash, and the one under the pointer on the hover's grey.
+struct SideGround: View {
+    let on: Bool
+    let hovering: Bool
+    @Environment(\.pageLook) private var look
+    @Environment(\.greys) private var greys
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+        if on {
+            ZStack {
+                SpaceWash(look: look)
+                greys.wash
+            }
+            .clipShape(shape)
+        } else if hovering {
+            shape.fill(Palette.hover)
+        }
     }
 }
 
@@ -773,7 +858,7 @@ struct SideChoice: View {
                         .accessibilityHidden(true)
                 }
                 Text(title)
-                    .font(.system(size: 13, weight: on ? .medium : .regular))
+                    .font(.system(size: 13, weight: on ? .semibold : .regular))
                     .foregroundStyle(on || hovering ? Palette.ink : Palette.muted)
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -787,16 +872,19 @@ struct SideChoice: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 30)
-            .background(on ? Palette.fill : hovering ? Palette.hover : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background { SideGround(on: on, hovering: hovering) }
+            .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
         }
         .buttonStyle(Gives(to: 0.98))
         .hovers($hovering)
+        .animation(Motion.quick, value: hovering)
         .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
-/// What a panel says when its list is empty.
+/// What a panel says when its list is empty. On a page it lies on the
+/// ground where the first line would be, in a line's grey, and nothing
+/// more: no card round nothing.
 struct Nothing: View {
     let text: String
     init(_ text: String) { self.text = text }
@@ -804,6 +892,7 @@ struct Nothing: View {
         Text(text)
             .font(.system(size: 13))
             .foregroundStyle(Palette.muted)
+            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 14)
             .padding(.vertical, 18)

@@ -1,6 +1,7 @@
 # Third-party notices
 
-Search is MIT licensed (see [LICENSE](LICENSE)). Parts of the optional
+Search is MIT licensed (see [LICENSE](LICENSE)), except for one file under
+the Mozilla Public License 2.0, named below. Parts of the optional
 developer tools packages, which Search downloads only when asked (Settings ›
 About › Developer), are adapted from the projects below, under their own
 licenses. Each package carries this file in its bundle
@@ -21,6 +22,22 @@ published on npm (@duckduckgo/autoconsent) and unchanged: its script
 kept in Autoconsent/ and in the app at Contents/Resources/Autoconsent/,
 beside their license. The source they are built from is at the address
 above, under the tag v18.14.0.
+
+### Zen browser (Boost's colour)
+
+By the Zen browser contributors. Mozilla Public License 2.0 (text below).
+https://github.com/zen-browser/desktop
+
+Boost's colour recolours a page with Zen's Boosts filter, ported to Swift
+and CSS in one file that stays under the MPL-2.0 and says so in its header:
+Sources/Search/BoostTint.swift. It is ported from
+src/zen/boosts/nsZenBoostsColorFilter.cpp (the Oklab conversions, the
+accent and its rotation, and the filter for one colour) and from
+src/zen/boosts/ZenBoostsManager.sys.mjs (how a shared boost's CSS, hidden
+selectors and site are made safe), at commit 0c1f1ab9 of the dev branch.
+The rest of Boost (its panel, its file, the script that puts the colour on
+a page) is Lun's own, under the MIT license, and only follows Zen's and
+Arc's design.
 
 ### Paintings on the What's New card
 
@@ -400,7 +417,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Mozilla Public License 2.0 (autoconsent)
+### Mozilla Public License 2.0 (autoconsent, Zen browser)
 
 ```
 Mozilla Public License Version 2.0

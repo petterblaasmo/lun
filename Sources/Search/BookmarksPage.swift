@@ -182,7 +182,7 @@ struct BookmarksPanel: View {
         Plate("Bookmarks", width: 600, tools: AnyView(tools), close: { browser.bookmarking = false }) {
             VStack(alignment: .leading, spacing: 14) {
                 if bookmarks.isEmpty {
-                    Card { Nothing("Nothing kept yet. Add this page with ⇧⌘B, or bring yours in below.") }
+                    Nothing("Nothing kept yet. Add this page with ⇧⌘B, or bring yours in below.")
                 } else if !query.isEmpty {
                     found
                 } else {
@@ -295,8 +295,8 @@ struct BookmarksPanel: View {
                             .foregroundStyle(Palette.soft)
                             .frame(width: 18)
                         Text(title)
-                            .font(.system(size: 13, weight: on ? .medium : .regular))
-                            .foregroundStyle(Palette.ink)
+                            .font(.system(size: 13, weight: on ? .semibold : .regular))
+                            .foregroundStyle(on || hovering ? Palette.ink : Palette.muted)
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         Text(count.formatted())
@@ -313,7 +313,9 @@ struct BookmarksPanel: View {
             .padding(.leading, CGFloat(depth) * 16 + 6)
             .padding(.trailing, 10)
             .frame(height: 30)
-            .background(aimed ? Palette.fillHover : on ? Palette.fill : hovering ? Palette.hover : .clear, in: shape)
+            .background {
+                if aimed { shape.fill(Palette.fillHover) } else { SideGround(on: on, hovering: hovering) }
+            }
             .overlay { if aimed { shape.strokeBorder(Palette.drop, lineWidth: 1) } }
             .contentShape(shape)
             .opacity(dragging ? 0.35 : 1)
@@ -361,7 +363,7 @@ struct BookmarksPanel: View {
                     VStack(alignment: .leading, spacing: 14) {
                         if !inside.isEmpty { tiles(inside) }
                         if sites.isEmpty {
-                            if inside.isEmpty { Card { Nothing("Nothing in this folder yet.") } }
+                            if inside.isEmpty { Nothing("Nothing in this folder yet.") }
                         } else if layout == .list {
                             table(sites)
                         } else {
@@ -710,7 +712,7 @@ struct BookmarksPanel: View {
             if Store.testing { Bench.bodies["bookmarkLine", default: 0] += 1 }
             return RowButton(action: open) {
                 HStack(spacing: 12) {
-                    Mark(icon: Favicons.shared.cached(for: node.address), letter: "", size: 16, globe: true)
+                    RowIcon(url: node.address, size: 16)
                     // One without a name reads as its address, a shade lighter.
                     Text(node.label)
                         .font(.system(size: 13))
@@ -765,7 +767,7 @@ struct BookmarksPanel: View {
             let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
             Button(action: open) {
                 VStack(alignment: .leading, spacing: 12) {
-                    Mark(icon: Favicons.shared.cached(for: node.address), letter: "", size: 24, globe: true)
+                    RowIcon(url: node.address, size: 24)
                     VStack(alignment: .leading, spacing: 3) {
                         Text(node.label)
                             .font(.system(size: 13))
@@ -801,7 +803,7 @@ struct BookmarksPanel: View {
     private var found: some View {
         let hits = bookmarks.matches(query)
         if hits.isEmpty {
-            Card { Nothing("Nothing matches.") }
+            Nothing("Nothing matches.")
         } else {
             ScrollView {
                 Card {
@@ -857,7 +859,7 @@ struct BookmarksPanel: View {
                         Mark(icon: nil, letter: "", size: 16)
                             .overlay(Image(systemName: "folder.fill").font(.system(size: 9.5)).foregroundStyle(Palette.muted))
                     } else {
-                        Mark(icon: Favicons.shared.cached(for: node.address), letter: "", size: 16, globe: true)
+                        RowIcon(url: node.address, size: 16)
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(node.label)

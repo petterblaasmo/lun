@@ -113,7 +113,7 @@ final class Browser: NSObject, ObservableObject {
             }
             if veiling { stopHiding() }
             if snapping { stopSnapping() }
-            if styling != nil { styling = nil }
+            if boosting != nil { boosting = nil }
             if displayTab?.id == oldValue { cancelDisplay() }
             if decideTab?.id == oldValue { settleCapture() }
             clearTabSelection()
@@ -124,6 +124,13 @@ final class Browser: NSObject, ObservableObject {
             linkStatus.dismiss()
             let left = tabs.first { $0.id == old }
             left?.touch()
+            // An empty new tab left with nothing typed in it goes, once
+            // whatever moved off it is through (see dropLeftBlank). Words
+            // typed in it stay with it, as select() keeps them.
+            if let left, left.isBlank {
+                if left.draft.isEmpty, !typed.isEmpty { left.draft = typed }
+                DispatchQueue.main.async { [weak self] in self?.dropLeftBlank(old) }
+            }
             if prefs.splitView, let pair = splits.first(where: { $0.contains(old) }),
                activeID.map({ !pair.contains($0) }) ?? true {
                 for other in tabs where pair.others(than: old).contains(other.id) { other.touch() }
@@ -260,11 +267,11 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// What comes up over the page when asked for and holds the keyboard
-    /// while it is up: Welcome, the list of what is hidden on a site, the
+    /// while it is up: Welcome, a site's Boost (with what is hidden on it), the
     /// bookmarks' list off its button, ⌘K's field, the pointer picking
     /// things to hide, the card for a new space, and a tab's own field
     /// (its address or its name).
-    enum Overlay { case welcome, hiddenList, bookmarks, switcher, picker, newSpace, tabField }
+    enum Overlay { case welcome, boost, bookmarks, switcher, picker, newSpace, tabField }
 
     /// `overlay` is coming up: whichever of the others is up goes, as its
     /// own key would put it away. Each was a flag of its own, so two could
@@ -280,7 +287,7 @@ final class Browser: NSObject, ObservableObject {
     @discardableResult
     private func sole(_ overlay: Overlay) -> Bool {
         if overlay != .welcome, welcoming { return false }
-        if overlay != .hiddenList, reviewing { reviewing = false }
+        if overlay != .boost, boosting != nil { boosting = nil }
         if overlay != .bookmarks, bookmarksOpen { bookmarksOpen = false }
         if overlay != .switcher, summoning { putAway() }
         if overlay != .picker, veiling { stopHiding() }
@@ -940,48 +947,130 @@ final class Browser: NSObject, ObservableObject {
     @Published var snapping = false
     /// The tab it is over.
     weak var snapTab: Tab?
-    /// True while the list of what is hidden here is up.
-    @Published var reviewing = false {
+    /// The site whose Boost is up, while it is (see BoostPanel.swift).
+    @Published var boosting: String? {
         didSet {
             // One overlay at a time (see `sole`).
-            if reviewing, !oldValue, !sole(.hiddenList) { reviewing = false }
-            if !reviewing { stopPeeking() }
+            if boosting != nil, oldValue == nil, !sole(.boost) { boosting = nil }
+            if boosting == nil { stopPeeking() }
         }
     }
+    /// The page of Boost in front: the panel itself, or one of the pages
+    /// it opens (advanced colour, Zap, Code, Share).
+    @Published var boostSection: BoostPanel.Section = .main
 
-    /// Where the list was dragged to in this window, kept while it is open;
-    /// nil, a top corner (see HiddenPanelPlace).
-    var hiddenPanelSpot: HiddenPanelPlace.Spot?
+    /// Whether Boost is up at its list of what is hidden here: ⇧⌘U, and
+    /// the bench's name for it from when the list was a panel of its own.
+    var reviewing: Bool {
+        get { boosting != nil && boostSection == .zap }
+        set { if newValue { openBoost(.zap) } else if boosting != nil { boosting = nil } }
+    }
+
+    /// Where Boost was dragged to in this window, kept while it is open;
+    /// nil, a top corner (see BoostPlace).
+    var boostSpot: BoostPlace.Spot?
+
+    /// A colour being dragged in Boost (BoostPad, BoostFiner): only they
+    /// read it, so a move draws them and nothing else.
+    let boostDraft = BoostDraft()
+
+    /// Pages a dragged colour is on its way to, and the move waiting for
+    /// each (see `preview`).
+    private var previewing: Set<ObjectIdentifier> = []
+    private var previewNext: [ObjectIdentifier: [String: Any]] = [:]
 
     var hereHost: String? { curtain.host(of: active?.address) }
     var hereVeils: [Veil] { curtain.veils(on: hereHost) }
 
-    /// The site whose style is being written, while View › Edit Site Style…
-    /// is up (see SiteStyles.swift).
-    @Published var styling: String?
-
-    /// View › Edit Site Style…. Not from a private tab, which writes nothing
-    /// down; a style written elsewhere is still worn there, as hidden
-    /// elements are.
-    func editSiteStyle() {
-        guard styling == nil else { styling = nil; return }
-        guard prefs.sitesStyles, let tab = active, tab.isWeb else { return }
+    /// Boost for the site in front, at `section`. Not in a private tab,
+    /// which keeps nothing: a Boost made elsewhere is still worn there, as
+    /// hidden elements are, but none is made or changed from one.
+    func openBoost(_ section: BoostPanel.Section? = nil) {
+        guard let tab = active, tab.isWeb else { return }
         guard !tab.shy else { return announce("Not in a private tab") }
-        guard let host = SiteStyles.host(of: tab.address) else { return }
+        guard let host = BoostDoor.host(for: tab) else { return }
         if veiling { stopHiding() }
-        reviewing = false
-        styling = host
+        boostSection = section ?? .main
+        boosting = host
     }
 
-    /// A site's style as it now stands, into the next page and the page up
+    /// The button, View › Boost This Site…, the site card: up, or put away.
+    func toggleBoost(_ section: BoostPanel.Section? = nil) {
+        guard boosting == nil else { boosting = nil; return }
+        openBoost(section)
+    }
+
+    /// A Boost file opened, waiting for a yes (BoostReceiveCard).
+    @Published var receiving: BoostFile?
+
+    /// A Boost file from the Finder or Boost's menu: asked about first.
+    func receiveBoost(from url: URL) {
+        guard let file = BoostFile.read(at: url) else { return announce("Couldn't open this boost") }
+        boosting = nil
+        receiving = file
+    }
+
+    /// Yes: the Boost is the site's, what it hides is hidden there, and the
+    /// site opens in a new tab to show it.
+    func addReceived() {
+        guard let file = receiving else { return }
+        receiving = nil
+        SiteStyles.shared.set(file.boost, on: file.site)
+        for hidden in file.hidden {
+            curtain.hide(Veil(selector: hidden.selector, label: hidden.label, note: nil, date: Date()), on: file.site)
+        }
+        reveil(file.site)
+        if let url = URL(string: "https://\(file.site)/") { _ = open(url, foreground: true) }
+        announce("Boost added")
+    }
+
+    /// ⇧⌘U: Boost at what is hidden here; put away from there.
+    func toggleHidden() {
+        if reviewing { boosting = nil } else { openBoost(.zap) }
+    }
+
+    /// A site's Boost as it now stands, into the next page and the page up
     /// now of every tab on that site; `host` nil, every tab.
     private func restyle(_ host: String?) {
-        if !SiteStyles.shared.on, styling != nil { styling = nil }
         for tab in tabs + parkedTabs + [peekTab].compactMap({ $0 }) {
             let here = SiteStyles.host(of: tab.pageAddress)
             guard host == nil || here == host else { continue }
             tab.arm(hiding: curtain.css(on: curtain.host(of: tab.address)))
-            tab.built?.callInSearch(SiteStyles.live, arguments: ["css": SiteStyles.shared.css(on: here) ?? ""])
+            guard let web = tab.built else { continue }
+            web.callInSearch(SiteStyles.live, arguments: ["css": SiteStyles.shared.css(on: here) ?? ""])
+            web.callInSearch(BoostColours.live, arguments: ["config": BoostColours.config(SiteStyles.shared.tint(on: here))])
+            // Dark by the Boost, or back to what Darken This Site says.
+            if Dusk.shared.unsure(here) { duskLook(tab) } else { web.evaluateInSearch(Dusk.shared.update(for: here)) }
+            // What is hidden, back or gone again with the switch.
+            tab.applyVeils(curtain.css(on: here) + passingCSS(tab.id))
+        }
+    }
+
+    /// A colour being dragged on Boost's pad, on the site's open pages. One
+    /// call in flight per page at a time: a move made while one is on its
+    /// way waits, and only the last such move is sent after it, so a page
+    /// that is slow to restyle is never sent a queue of colours.
+    private func preview(_ tint: Tint?, on host: String) {
+        for tab in tabs + parkedTabs + [peekTab].compactMap({ $0 }) where SiteStyles.host(of: tab.pageAddress) == host {
+            guard let web = tab.built else { continue }
+            let config = BoostColours.config(tint)
+            if previewing.contains(ObjectIdentifier(web)) {
+                previewNext[ObjectIdentifier(web)] = config
+                continue
+            }
+            send(config, to: web)
+        }
+    }
+
+    private func send(_ config: [String: Any], to web: PageView) {
+        let id = ObjectIdentifier(web)
+        previewing.insert(id)
+        web.callInSearch(BoostColours.live, arguments: ["config": config]) { [weak self, weak web] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.previewing.remove(id)
+                if let web, let next = self.previewNext.removeValue(forKey: id) { self.send(next, to: web) }
+            }
         }
     }
 
@@ -1055,7 +1144,6 @@ final class Browser: NSObject, ObservableObject {
         guard let host = hereHost else { return }
         curtain.restoreAll(on: host)
         redress()
-        reviewing = false
         announce("Everything is back")
     }
 
@@ -2403,13 +2491,21 @@ final class Browser: NSObject, ObservableObject {
     /// together and always as rows, which draw a split as one (a square
     /// has room for one page), when every page of it can be a pin;
     /// otherwise it leaves the split and is pinned alone.
+    /// The pin is this space's alone, as Arc's Pin Tab: with Favorites on
+    /// and the rows showing, a row, as the squares are the favourites,
+    /// which only Add to Favorites or a drag into them makes (see
+    /// addToFavorites, pinDropped).
     func pin(_ tab: Tab, listed: Bool = false) {
         if tab.pin == nil, let members = pinnableSplit(tab) {
             for member in members { pin(member, listed: true, keepingSplit: true) }
             return
         }
-        pin(tab, listed: listed, keepingSplit: false)
+        pin(tab, listed: listed || pinsAsRows, keepingSplit: false)
     }
+
+    /// Favorites on with the rows showing: the squares are the favourites,
+    /// so a pin made by Pin goes among the space's rows, as in Arc.
+    var pinsAsRows: Bool { prefs.sharesSquares && prefs.showsPinRows }
 
     /// `keepingSplit`: still in its Split View, for a split pinned whole.
     private func pin(_ tab: Tab, listed: Bool, keepingSplit: Bool) {
@@ -2437,14 +2533,36 @@ final class Browser: NSObject, ObservableObject {
         // address and applied. Changing it is a separate act, for the day it
         // matters — which is why it is not folded into this one.
         writeSession(now: true)
+    }
+
+    /// Whether Add to Favorites is offered for the tab: Favorites on, and a
+    /// page that can be a square here — not a private tab, not one already
+    /// in every space, not a page in Split View (a square has room for one).
+    func favourable(_ tab: Tab) -> Bool {
+        guard prefs.sharesSquares, !tab.shy, !tab.everywhere, tab.page == nil else { return false }
+        if tab.pin == nil { return tab.isWeb && split(for: tab) == nil }
+        return pinnedPair(of: tab) == nil
+    }
+
+    /// Tab menu › Add to Favorites, as in Arc: a square in every space from
+    /// now on, at the end of the favourites (see Preferences.favorites). A
+    /// tab is pinned as one first, a row of this space made one. The only
+    /// ways a pin is shared with Favorites on, with a drag into the squares
+    /// (pinDropped): Pin keeps it in this space.
+    func addToFavorites(_ tab: Tab) {
+        guard favourable(tab) else { return }
+        if tab.pin == nil {
+            pin(tab, listed: false, keepingSplit: false)
+        } else if tab.listed {
+            setListed(tab, false)
+        }
         favour(tab)
     }
 
-    /// With Favorites on, a square pinned in any space is one of them (see
-    /// Preferences.favorites): in every space from now on, at the end of
-    /// the favourites, as Keep in Every Space puts it. Written as the
-    /// space's own first, so the other windows never find it in neither
-    /// list and close their tab for it (see shareEverywhere).
+    /// A square of this space's shared with every space, as one of the
+    /// favourites. Written as the space's own first, so the other windows
+    /// never find it in neither list and close their tab for it (see
+    /// shareEverywhere).
     private func favour(_ tab: Tab) {
         guard prefs.sharesSquares, tab.pin != nil, !tab.listed else { return }
         shareEverywhere(tab)
@@ -2499,7 +2617,6 @@ final class Browser: NSObject, ObservableObject {
         if !listed { tab.pinFolder = nil }
         settlePin(tab, first: listed)
         writeSession(now: true)
-        favour(tab)
     }
 
     /// A pin put in its place: the squares, then the rows, then everything
@@ -2744,17 +2861,24 @@ final class Browser: NSObject, ObservableObject {
     /// the pinned rows. A pin of the other kind carried there changes kind,
     /// as Show as Row does. The pin is this space's own, as Pin Tab makes
     /// it; with pins in every space on, it lands after the shared ones.
+    /// With Favorites on, one carried into the squares from outside them is
+    /// a favourite, as in Arc: in every space, where it was let go.
     @discardableResult
     func pinDropped(_ tab: Tab, listed: Bool, at slot: Int) -> Bool {
         // A split goes among the rows, whole, never into the squares.
         if !listed, split(for: tab) != nil { return false }
+        var arrived = false
         if tab.pin == nil {
             guard pinsByDrag(tab) else { return false }
-            pin(tab, listed: listed)
+            // The squares as asked: Pin's rows with Favorites on are for Pin.
+            if listed { pin(tab, listed: true) } else { pin(tab, listed: false, keepingSplit: false) }
             guard tab.pin != nil else { return false }
+            arrived = true
         } else if tab.listed != listed {
             setListed(tab, listed)
+            arrived = true
         }
+        if arrived, !listed { favour(tab) }
         let at = pinSlot(tab, listed: listed, proposed: slot)
         // A split pinned whole lands as one, its pages in their order.
         let moving = pinnedPair(of: tab).map { pair in pair.tabs.compactMap { id in tabs.first { $0.id == id } } } ?? [tab]
@@ -3229,8 +3353,13 @@ final class Browser: NSObject, ObservableObject {
     /// The window's profile's spaces only: another profile's never show
     /// here (see Profiles.swift).
     @Published var spaces: [Space] {
-        didSet { wearSpaceAppearance() }
+        didSet {
+            lookDraft.listChanged(spaces)
+            wearSpaceAppearance()
+        }
     }
+    /// A drag on a space's colour picker, step by step (LookDraft).
+    let lookDraft = LookDraft()
     /// The profile this window is in, for its whole life: its spaces, its
     /// sign-ins, its history and bookmarks.
     let profileID: UUID
@@ -3986,6 +4115,9 @@ final class Browser: NSObject, ObservableObject {
         SiteStyles.shared.changed
             .sink { [weak self] host in self?.restyle(host) }
             .store(in: &bag)
+        SiteStyles.shared.previewed
+            .sink { [weak self] change in self?.preview(change.tint, on: change.host) }
+            .store(in: &bag)
 
         // Dark pages (see Dusk.swift), turned on or off, paused, or switched
         // for a site: every tab's next page, and the page each is showing now.
@@ -4284,6 +4416,15 @@ final class Browser: NSObject, ObservableObject {
         Pins.setShared(moved.shared, from: self)
         sharedPinsChanged()
         writeSession(now: true)
+    }
+
+    /// Tab menu › Remove from Favorites: the favourite kept by this space
+    /// alone, as Only in This Space keeps it, and among its rows when Pin
+    /// makes rows (see pinsAsRows), so the squares stay the favourites.
+    func removeFromFavorites(_ tab: Tab) {
+        guard tab.everywhere else { return }
+        keepHere(tab)
+        if pinsAsRows, !tab.everywhere { setListed(tab, true) }
     }
 
     /// Arc's sidebar brought over (see ImportArc.swift), or Zen's spaces read
@@ -5723,7 +5864,9 @@ final class Browser: NSObject, ObservableObject {
         if peekTab != nil, tab.id != activeID, !prefs.peekStays { closePeek() }
         // Before ⌘K is put away below: its words were for finding a tab, not
         // a draft for the blank one it was pressed on.
-        if tab.id != activeID, !summoning, let here = active, here.isBlank { here.draft = typed }
+        if tab.id != activeID, let here = active, here.isBlank {
+            if summoning { typed = "" } else { here.draft = typed }
+        }
         cancelTabEdit()
         summoning = false
         suggesting = nil
@@ -6084,6 +6227,43 @@ final class Browser: NSObject, ObservableObject {
             select(partner ?? itsPin ?? openPin ?? before ?? tabs[min(index, tabs.count - 1)])
         }
         rememberSession()
+    }
+
+    /// Whether an empty new tab goes when it is left, as in Arc and Safari:
+    /// another tab picked, another space, a link landing in a tab of its
+    /// own. Not with words typed in it, nor pinned, in a split, a script's
+    /// or an agent's; and never the row's only tab, which would leave the
+    /// window (a private one too) or the space empty.
+    func goesWhenLeft(_ tab: Tab) -> Bool {
+        tab.isBlank && tab.draft.isEmpty && tab.pin == nil && !tab.bench && !tab.agent
+            && split(for: tab) == nil && tabs.count > 1 && tabs.contains { $0 === tab }
+    }
+
+    /// The empty tab just left, if it is still out of sight and still
+    /// empty: closed. It has no page, so nothing is kept for ⇧⌘T or ⌘Z
+    /// (see remember). It lingered before, a second "New Tab" above the
+    /// "+ New Tab" row, from ⌘T and then another tab clicked.
+    private func dropLeftBlank(_ id: Tab.ID) {
+        guard id != activeID, !visibleTabIDs.contains(id),
+              let blank = tabs.first(where: { $0.id == id }), goesWhenLeft(blank) else { return }
+        close(blank)
+    }
+
+    /// The space on screen being left, with an empty new tab in front: with
+    /// words typed in it, it keeps them for when you come back; with none,
+    /// it goes (see goesWhenLeft), and the space comes back on the tab you
+    /// were on before it. Taken out of the row as the row is parked, not
+    /// closed through close(), which would wake that tab here. The tab the
+    /// row is parked with in front.
+    func leaveBlankForSpace() -> Tab.ID? {
+        guard let blank = active, blank.isBlank else { return activeID }
+        if blank.draft.isEmpty { blank.draft = typed }
+        guard goesWhenLeft(blank) else { return activeID }
+        let back = tabBefore(blank)?.id
+        tabs.removeAll { $0.id == blank.id }
+        blank.close()
+        removeEmptyGroup(blank.groupID)
+        return back ?? (tabs.first { $0.pin == nil } ?? tabs.first)?.id
     }
 
     /// The empty tab left where closing it would close the window: its
@@ -7424,11 +7604,18 @@ final class Browser: NSObject, ObservableObject {
     /// A tab picked in a small window's switcher: that tab, in this window,
     /// in front. A test run goes to the tab and puts nothing on a screen.
     func bringForward(_ id: Tab.ID) {
-        guard let tab = tabs.first(where: { $0.id == id }) else { return }
-        select(entry(tab))
-        guard !Store.testing, let window else { return }
+        guard showTab(id), Links.live, let window else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// A tab in front in this window, with nothing brought forward: a
+    /// link's, again (Links.check). False when the tab is gone.
+    @discardableResult
+    func showTab(_ id: Tab.ID) -> Bool {
+        guard let tab = tabs.first(where: { $0.id == id }) else { return false }
+        select(entry(tab))
+        return true
     }
 
     /// The button going down while the switcher is up, at a point in the
@@ -10039,13 +10226,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             } else {
                 let name = Mail.webmail.title
                 ask(from: webView, show: {
-                    let alert = NSAlert()
-                    alert.messageText = "Write an email in \u{201C}\(name)\u{201D}?"
-                    alert.informativeText = "\(webView.url?.host() ?? "This page") wants to start an email."
-                    alert.addButton(withTitle: "Write")
-                    alert.addButton(withTitle: "Cancel")
-                    Dialogs.show(alert, over: webView) { [weak self, weak source] answer in
-                        guard answer == .alertFirstButtonReturn else { return }
+                    let question = Question("Write an email in \u{201C}\(name)\u{201D}?",
+                                            detail: "\(webView.url?.host() ?? "This page") wants to start an email.", confirm: "Write")
+                    Dialogs.show(question, over: webView) { [weak self, weak source] ok in
+                        guard ok else { return }
                         self?.openCompose(compose, beside: source)
                     }
                 }, drop: {})
@@ -10070,13 +10254,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
         // Over its own tab only, as a page's own questions are (see ask).
         ask(from: webView, show: {
-            let alert = NSAlert()
-            alert.messageText = "Open \u{201C}\(name)\u{201D}?"
-            alert.informativeText = "\(webView.url?.host() ?? "This page") wants to open \(name)."
-            alert.addButton(withTitle: "Open")
-            alert.addButton(withTitle: "Cancel")
-            Dialogs.show(alert, over: webView) { answer in
-                guard answer == .alertFirstButtonReturn else { return }
+            let question = Question("Open \u{201C}\(name)\u{201D}?",
+                                    detail: "\(webView.url?.host() ?? "This page") wants to open \(name).", confirm: "Open")
+            Dialogs.show(question, over: webView) { ok in
+                guard ok else { return }
                 NSWorkspace.shared.open(url)
             }
         }, drop: {})

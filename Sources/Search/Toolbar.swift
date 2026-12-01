@@ -42,6 +42,8 @@ struct Toolbar: View {
                 // Its suggestions hang over the page below.
                 .zIndex(1)
             FetchDoor(browser: browser, fetches: browser.fetches)
+            // Boost, first in the row with the extensions (BoostDoor).
+            BoostDoor(browser: browser)
             ExtensionSlot(browser: browser, edge: .bottom, puzzle: !prefs.hidesExtensionsDoor)
         }
         .padding(.horizontal, 8)
@@ -69,7 +71,7 @@ struct Toolbar: View {
                         Palette.ground
                         // The space's wash carried on under it, as under the
                         // bookmarks bar.
-                        SpaceWash(look: browser.wash)
+                        SpaceWash(look: browser.wash, following: browser)
                     }
                     // Under the row, not over it: the suggestions hang
                     // across this line and on down over the page.

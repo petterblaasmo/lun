@@ -38,22 +38,19 @@ final class QuitConfirmationTests: XCTestCase {
         XCTAssertTrue(answer("Quit"))
     }
 
-    func testCancelIsTheDefaultAndQuitHasNoKeyEquivalent() {
-        XCTAssertFalse(answer("Cancel") {
-            XCTAssertEqual(NSApp.modalWindow?.defaultButtonCell?.title, "Cancel")
-            let quit = self.buttons(NSApp.modalWindow?.contentView).first { $0.title == "Quit" }
-            XCTAssertEqual(quit?.keyEquivalent, "")
+    /// Return is Cancel's: only a click on Quit stops the download.
+    func testReturnDeclinesQuit() {
+        XCTAssertFalse(answer {
+            let question = (NSApp.modalWindow as? QuestionSheet)?.question
+            XCTAssertEqual(question?.confirm, "Quit")
+            XCTAssertEqual(question?.cancel, "Cancel")
+            XCTAssertEqual(question?.returnCancels, true)
+            self.press(keyCode: 36, "\r")
         })
     }
 
     func testEscapeDeclinesQuit() {
-        XCTAssertFalse(answer {
-            let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                        windowNumber: NSApp.modalWindow!.windowNumber, context: nil,
-                                        characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
-                                        isARepeat: false, keyCode: 53)!
-            NSApp.sendEvent(event)
-        })
+        XCTAssertFalse(answer { self.press(keyCode: 53, "\u{1b}") })
     }
 
     func testRepeatedQuitDoesNotOpenAnotherQuestion() {
@@ -89,13 +86,13 @@ final class QuitConfirmationTests: XCTestCase {
         }
         RunLoop.main.add(fallback, forMode: .common)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
-            guard let window = NSApp.modalWindow else { return XCTFail("No quit confirmation") }
+            guard let question = (NSApp.modalWindow as? QuestionSheet)?.question else { return XCTFail("No quit confirmation") }
             whileAsking?()
             guard let title else { return }
-            if let button = self.buttons(window.contentView).first(where: { $0.title == title }) {
-                button.performClick(nil)
-            } else {
-                XCTFail("No \(title) button")
+            switch title {
+            case question.confirm: question.answer(true)
+            case question.cancel: question.answer(false)
+            default: XCTFail("No \(title) button")
             }
         }
         let result = Links.shouldQuit()
@@ -105,8 +102,12 @@ final class QuitConfirmationTests: XCTestCase {
         return result
     }
 
-    private func buttons(_ view: NSView?) -> [NSButton] {
-        guard let view else { return [] }
-        return (view as? NSButton).map { [$0] } ?? view.subviews.flatMap { buttons($0) }
+    /// A key pressed in the question's own window, as the keyboard sends it.
+    private func press(keyCode: UInt16, _ characters: String) {
+        let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                                     windowNumber: NSApp.modalWindow!.windowNumber, context: nil,
+                                     characters: characters, charactersIgnoringModifiers: characters,
+                                     isARepeat: false, keyCode: keyCode)!
+        NSApp.sendEvent(event)
     }
 }

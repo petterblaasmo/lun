@@ -1,5 +1,6 @@
 import Foundation
 import AppKit
+import UniformTypeIdentifiers
 
 // What you have kept. Downloads work already; this is only the memory of them,
 // so a file you fetched an hour ago is one click from the Finder rather than a
@@ -19,6 +20,13 @@ struct Keep: Codable, Identifiable, Equatable {
 
     var url: URL { URL(fileURLWithPath: path) }
     var stillThere: Bool { FileManager.default.fileExists(atPath: path) }
+
+    /// The Mac's own icon for the file: the file's while it is there (an
+    /// app's, a disk image's, one set in the Finder), its kind's once gone.
+    var icon: NSImage {
+        stillThere ? NSWorkspace.shared.icon(forFile: path)
+            : NSWorkspace.shared.icon(for: UTType(filenameExtension: (name as NSString).pathExtension) ?? .data)
+    }
 
     /// What the row carries when dragged out of the list (idea 566): the
     /// file itself, as a Finder file's drag does, so a page takes it as an

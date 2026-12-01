@@ -133,6 +133,7 @@ struct SettingsPanel: View {
     static let spaceColour = "space.colour"
 
     var body: some View {
+        let _ = Bench.count("settings")
         Group {
             if asTab { tabbed } else { card }
         }
@@ -492,12 +493,7 @@ struct SettingsPanel: View {
     /// At once in a test run, which has nobody to answer.
     private func ask(_ wiping: Wiping, then act: () -> Void) {
         guard !Store.testing else { return act() }
-        let alert = NSAlert()
-        alert.messageText = wiping.question
-        alert.informativeText = wiping.detail
-        alert.addButton(withTitle: wiping.yes)
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn { act() }
+        if Question(wiping.question, detail: wiping.detail, confirm: wiping.yes, destructive: true).run() { act() }
     }
 
     /// What Settings › Privacy takes away for good, and how it asks first:
@@ -759,12 +755,10 @@ struct SettingsPanel: View {
                 .opacity(locked ? 0.4 : 1)
         case "icloud.erase":
             Pill("Delete…") {
-                let alert = NSAlert()
-                alert.messageText = "Delete Lun's data from iCloud?"
-                alert.informativeText = "Open tabs, pins, spaces, bookmarks and settings leave iCloud for every device. What is on each device stays. Sync with iCloud turns off here and on your other devices."
-                alert.addButton(withTitle: "Delete")
-                alert.addButton(withTitle: "Cancel")
-                if alert.runModal() == .alertFirstButtonReturn { icloud.erase() }
+                let question = Question("Delete Lun's data from iCloud?",
+                                        detail: "Open tabs, pins, spaces, bookmarks and settings leave iCloud for every device. What is on each device stays. Sync with iCloud turns off here and on your other devices.",
+                                        confirm: "Delete", destructive: true)
+                if question.run() { icloud.erase() }
             }
         case "quit.confirm": Switch(on: $prefs.confirmsQuit)
         case "downloads.folder":
@@ -1180,10 +1174,12 @@ struct SettingsPanel: View {
             // window goes to another, which opens on that one's looks.
             // With spaces off, the window's one space (its profile's home).
             if SettingsIndex.applies(item, prefs) {
-                SpaceLookPicker(browser: browser, id: browser.space.id)
+                SpaceLookPicker(browser: browser, id: browser.space.id, wide: true)
                     .id(browser.space.id)
-                    .padding(.top, -12)
-                    .frame(maxWidth: .infinity)
+                    .padding(.leading, SettingsPanel.textInset)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         case "search.engine":
             if prefs.engine == .custom {

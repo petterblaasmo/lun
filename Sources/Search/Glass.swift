@@ -88,6 +88,9 @@ struct GlassGround: View {
     @ObservedObject private var blend: SwipeBlend
     private let toward: SwipeToward
     private let spaces: [Space]
+    /// A drag on the colour picker of the space this wears (SpaceWash).
+    @ObservedObject private var draft: LookDraft
+    private let washing: UUID?
     @Environment(\.washStrength) private var strength
     @Environment(\.washRoom) private var room
     @Environment(\.colorScheme) private var scheme
@@ -106,6 +109,8 @@ struct GlassGround: View {
         blend = .still
         toward = .still
         spaces = []
+        draft = .none
+        washing = nil
     }
 
     init(_ browser: Browser, frosted: Bool = false) {
@@ -115,13 +120,16 @@ struct GlassGround: View {
         blend = browser.swipeBlend
         toward = browser.swipeToward
         spaces = browser.spaces
+        draft = browser.lookDraft
+        washing = browser.washSpaceID
     }
 
     var body: some View {
         let ends = blend.ends
         // The glass has a grain of its own, for every space alike: the
         // space's isn't laid on it.
-        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? (look, strength, 0)
+        let worn = draft.worn(washing).map { ($0.look, $0.strength, 0.0) } ?? (look, strength, 0)
+        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? worn
         // The same on both sides: nothing to fade (SpaceWash).
         let far = ends.map { SwipeEnds.worn($0.far, in: spaces) }.flatMap { $0 == near ? nil : $0 }
         let clear = (1 - prefs.glassClear) * Self.mostTint
@@ -138,15 +146,14 @@ struct GlassGround: View {
                     .modifier(SwipeWeight(toward: toward, side: .far))
             }
             if prefs.glassGrain > 0 {
-                Image(nsImage: Grain.tile)
-                    .resizable(resizingMode: .tile)
+                GrainTiles(quarters: 4)
                     .opacity(prefs.glassGrain * Self.mostGrain)
             }
         }
         .allowsHitTesting(false)
         // From one pair of pages to the next with the rows, as SpaceWash.
         .transaction(value: ends) { $0.animation = nil }
-        .animation(Motion.quick, value: look)
+        .animation(Motion.quick, value: worn.0)
     }
 
     @ViewBuilder private var material: some View {
@@ -173,7 +180,8 @@ struct GlassGround: View {
                 let ends = gradient.points(frame: geo.frame(in: .global), room: room)
                 LinearGradient(stops: gradient.stops(strength: worn.strength, dark: dark), startPoint: ends.start, endPoint: ends.end)
             }
-            .id(gradient)
+            // Moved on, not built anew, while a drag carries it (SpaceWash).
+            .id(draft.worn(washing) != nil ? nil : gradient)
             .transition(.opacity)
         default:
             Palette.frame
