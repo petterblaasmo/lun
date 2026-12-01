@@ -180,7 +180,12 @@ struct InternalPageView: View {
         case .importing:
             ImportPanel(browser: browser)
         case .notes:
-            ReleaseNotesPanel { browser.putAway(.notes) }
+            // An address kept from when What's New was a page: the card,
+            // at the newest version, in the tab.
+            WhatsNewCard(release: WhatsNew.latest, prefs: browser.prefs, look: browser.wash, browser: browser,
+                         close: { browser.putAway(.notes) }, opening: { WhatsNew.open($0, in: browser) })
+                .padding(40)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

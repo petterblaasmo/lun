@@ -5,7 +5,8 @@ import XCTest
 
 /// The card after an update drawn off screen, light and dark, on the
 /// scrim it opens over: in a borderless window far off every screen.
-/// LUN_PICTURES keeps the pictures.
+/// LUN_PICTURES keeps the pictures, one pair per version and one in a
+/// space wearing Aurora.
 @MainActor
 final class WhatsNewDrawnTests: XCTestCase {
     private var windows: [NSWindow] = []
@@ -22,19 +23,37 @@ final class WhatsNewDrawnTests: XCTestCase {
         try await super.tearDown()
     }
 
-    func testTheCardDraws() async throws {
-        let release = try XCTUnwrap(WhatsNew.releases.first)
-        try await draw(named ?? "whats-new") {
-            WhatsNewCard(release: release, prefs: Shared.prefs, close: {}, notes: {})
+    /// Every version's card, as ‹ steps to it.
+    func testEveryVersionsCardDraws() async throws {
+        for release in WhatsNew.releases {
+            try await draw("whats-new-\(release.version)") {
+                WhatsNewCard(release: release, prefs: Shared.prefs, close: {})
+            }
         }
     }
 
-    /// Every change: the panel "Every change" and Settings › About open.
-    func testTheNotesDraw() async throws {
-        try await draw(named.map { "\($0)-notes" } ?? "notes") { ReleaseNotesPanel {} }
+    /// In a window whose space wears a colour: the ground is the column's,
+    /// the small word, the pills and the arrows the space's.
+    func testTheCardDrawsInTheSpacesColour() async throws {
+        _ = NSApplication.shared
+        let aurora = try XCTUnwrap(SpaceGradient.presets.first { $0.name == "Aurora" }?.gradient)
+        let browser = Browser(record: WindowRecord())
+        let was = (browser.prefs.usesSpaces, browser.spaces)
+        defer {
+            browser.closeAll()
+            browser.prefs.usesSpaces = was.0
+            browser.spaces = was.1
+        }
+        browser.prefs.usesSpaces = true
+        var space = Space(id: browser.spaceID, name: "Aurora", colour: 2)
+        space.gradient = aurora
+        space.strength = .rich
+        browser.spaces = [space]
+        XCTAssertEqual(browser.wash, .gradient(aurora))
+        try await draw("whats-new-aurora") {
+            WhatsNewCard(release: WhatsNew.releases[0], prefs: browser.prefs, look: browser.wash, browser: browser, close: {})
+        }
     }
-
-    private var named: String? { ProcessInfo.processInfo.environment["LUN_PICTURES_NAME"] }
 
     private func draw(_ name: String, _ view: () -> some View) async throws {
         _ = NSApplication.shared

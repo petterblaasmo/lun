@@ -47,9 +47,9 @@ final class WhatsNewTests: XCTestCase {
 
     // MARK: - the versions
 
-    func testTheCardsAreLunsVersionsNewestFirst() {
+    func testEveryVersionOfLunHasACardNewestFirst() {
         let versions = WhatsNew.releases.map(\.version)
-        XCTAssertEqual(versions, ["0.1.6", "0.1.4", "0.1.3", "0.1.2", "0.1.1"])
+        XCTAssertEqual(versions, ["0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.1.2", "0.1.1", "0.1.0"])
         for (newer, older) in zip(versions, versions.dropFirst()) {
             XCTAssertTrue(WhatsNew.older(older, than: newer), "\(older) before \(newer)")
         }
@@ -58,11 +58,41 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertTrue(WhatsNew.older("0.1.4", than: "1.0.4"))
     }
 
+    func testEveryVersionSaysSomething() {
+        for release in WhatsNew.releases {
+            let v = release.version
+            XCTAssertTrue(release.says, v)
+            XCTAssertTrue(release.headline.hasSuffix("."), "\(v): a short sentence")
+            XCTAssertLessThanOrEqual(release.headline.count, 32, v)
+            XCTAssertFalse(release.lead.isEmpty, v)
+            XCTAssertLessThanOrEqual(release.lead.count, 130, "\(v): one or two lines")
+            XCTAssertEqual(release.features.count, 3, v)
+            for feature in release.features {
+                XCTAssertFalse(feature.title.isEmpty, v)
+                XCTAssertFalse(feature.line.isEmpty, v)
+                XCTAssertFalse(feature.line.hasSuffix("."), "\(v): \(feature.title)")
+            }
+            XCTAssertFalse(release.more.isEmpty, v)
+            // The full stop is the card's to add.
+            XCTAssertTrue(release.more.allSatisfy { !$0.hasSuffix(".") }, v)
+        }
+    }
+
+    func testEachVersionsDateAsItCameOut() {
+        XCTAssertEqual(WhatsNew.releases.map(\.date),
+                       ["30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
+    }
+
+    func testTheMockedUpCardsSayWhatTheMockupSays() throws {
+        XCTAssertEqual(try release("0.1.5").headline, "Your settings, anywhere.")
+        XCTAssertEqual(try release("0.1.4").headline, "On every Mac.")
+        XCTAssertEqual(try release("0.1.4").features.map(\.title), ["Intel Macs", "Sync with iCloud", "Downloads, always in reach"])
+    }
+
     // MARK: - what 0.1.6's card says
 
     func testTheNewestCardSaysWhatItsDesignSays() throws {
         let card = try release("0.1.6")
-        XCTAssertTrue(card.says)
         XCTAssertEqual(card.headline, "A window that keeps nothing.")
         XCTAssertEqual(card.lead, "Private browsing now has a window of its own. Close it, and every page, cookie and search in it is gone.")
         XCTAssertEqual(card.features.map(\.title), ["Private windows", "Favorites", "A colour for each space"])
@@ -71,8 +101,6 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertEqual(card.features[0].keys.joined() + card.features[0].line, "⇧⌘N, or Open in Private Window on any link")
         XCTAssertEqual(card.more, ["Folders in folders", "Clear history by the hour", "Share and AirDrop",
                                    "Previews on rows", "Passkeys on Meta"])
-        // The full stop is the card's to add.
-        XCTAssertTrue(card.more.allSatisfy { !$0.hasSuffix(".") })
     }
 
     func testEveryFeaturesSymbolIsTheMacs() {
@@ -84,21 +112,65 @@ final class WhatsNewTests: XCTestCase {
         }
     }
 
+    // MARK: - stepping through the versions
+
+    func testStepsGoBackAndForthAndStopAtTheEnds() {
+        var version = "0.1.6"
+        XCTAssertNil(WhatsNew.step(from: version, back: false), "nothing newer than the newest")
+        var seen = [version]
+        while let older = WhatsNew.step(from: version, back: true) {
+            version = older.version
+            seen.append(version)
+        }
+        XCTAssertEqual(seen, WhatsNew.releases.map(\.version), "‹ goes down every version")
+        XCTAssertEqual(version, "0.1.0")
+        XCTAssertNil(WhatsNew.step(from: "0.1.0", back: true), "nothing before the first")
+        var back = [version]
+        while let newer = WhatsNew.step(from: version, back: false) {
+            version = newer.version
+            back.append(version)
+        }
+        XCTAssertEqual(back, seen.reversed(), "› comes back up")
+        XCTAssertNil(WhatsNew.step(from: "1.0.20", back: true), "no steps from a version with no card")
+    }
+
+    func testTheCardOpensOnTheNewest() {
+        XCTAssertEqual(WhatsNew.latest.version, WhatsNew.current?.version ?? WhatsNew.releases[0].version)
+    }
+
     // MARK: - the pills
+
+    /// The choices a pill may stand for: those Settings keeps after the
+    /// switches PR 388 retires.
+    private let offered: Set<String> = ["pins.favorites", "icloud", "handoff", "space.colour", "launcher.on", "spaces"]
+
+    func testEveryPillIsAChoiceSettingsStillHas() throws {
+        var rows: [String] = []
+        for release in WhatsNew.releases {
+            for feature in release.features {
+                guard let action = feature.action else { continue }
+                XCTAssertTrue(offered.contains(action.row), "\(release.version): \(feature.title) → \(action.row)")
+                let row = try XCTUnwrap(SettingsIndex.item(action.row), action.row)
+                XCTAssertFalse(RetiredSettings.rows.contains(row.id), row.id)
+                rows.append(row.id)
+            }
+        }
+        XCTAssertEqual(rows, ["pins.favorites", "space.colour", "icloud", "spaces", "launcher.on"])
+    }
 
     func testOnlyAFeatureWithSomethingToDoHasAPill() throws {
         let features = try release("0.1.6").features
         XCTAssertNil(features[0].action, "a private window is a key away, nothing to turn on")
         XCTAssertNotNil(features[1].action)
         XCTAssertNotNil(features[2].action)
+        XCTAssertTrue(try release("0.1.5").features.allSatisfy { $0.action == nil }, "Peek's key is no longer offered")
+        XCTAssertTrue(try release("0.1.1").features.allSatisfy { $0.action == nil })
+        XCTAssertTrue(try release("0.1.0").features.allSatisfy { $0.action == nil })
     }
 
     func testTurnOnIsFavoritesOwnSwitch() throws {
         let action = try XCTUnwrap(try release("0.1.6").features[1].action)
-        guard case .turnOn(let get, let set) = action else { return XCTFail("\(action)") }
-        // Settings' own row for it, still there to turn off.
-        let row = try XCTUnwrap(SettingsIndex.item("pins.favorites"))
-        XCTAssertFalse(RetiredSettings.rows.contains(row.id))
+        guard case .turnOn(_, let get, let set) = action else { return XCTFail("\(action)") }
         let prefs = Shared.prefs
         prefs.favorites = false
         XCTAssertFalse(get(prefs))
@@ -109,11 +181,47 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertFalse(prefs.favorites, "and a second press off again")
     }
 
+    func testTurnOnIsSpacesOwnSwitch() throws {
+        let action = try XCTUnwrap(try release("0.1.3").features[2].action)
+        guard case .turnOn(let row, let get, let set) = action else { return XCTFail("\(action)") }
+        XCTAssertEqual(row, "spaces")
+        let prefs = Shared.prefs
+        let was = prefs.usesSpaces
+        defer { prefs.usesSpaces = was }
+        set(prefs, true)
+        XCTAssertTrue(prefs.usesSpaces)
+        XCTAssertTrue(get(prefs))
+        set(prefs, false)
+        XCTAssertFalse(prefs.usesSpaces)
+    }
+
+    func testSyncWithICloudIsICloudsOwnSwitch() throws {
+        let action = try XCTUnwrap(try release("0.1.4").features[1].action)
+        guard case .turnOn(let row, let get, _) = action else { return XCTFail("\(action)") }
+        XCTAssertEqual(row, "icloud")
+        XCTAssertEqual(get(Shared.prefs), ICloudSync.shared.on)
+    }
+
     func testChooseOpensTheSpacesColour() throws {
         let action = try XCTUnwrap(try release("0.1.6").features[2].action)
-        guard case .open(let title, let opening) = action else { return XCTFail("\(action)") }
+        guard case .open(let title, _, let opening) = action else { return XCTFail("\(action)") }
         XCTAssertEqual(title, "Choose")
         XCTAssertEqual(opening, .spaceColour)
+    }
+
+    func testChooseAKeyOpensSettingsWhereTheKeyIs() throws {
+        let action = try XCTUnwrap(try release("0.1.2").features[2].action)
+        guard case .open(let title, _, let opening) = action else { return XCTFail("\(action)") }
+        XCTAssertEqual(title, "Choose a key")
+        XCTAssertEqual(opening, .settings("launcher.on"))
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        browser.newsShowing = true
+        WhatsNew.open(opening, in: browser)
+        XCTAssertFalse(browser.newsShowing, "the card is put away")
+        let settings = try XCTUnwrap(browser.pageTab(.settings))
+        XCTAssertEqual(browser.activeID, settings.id)
+        XCTAssertEqual(SettingsIndex.item("launcher.on")?.page, .browsing)
     }
 
     func testOpeningPutsTheCardAway() {
@@ -125,23 +233,89 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertFalse(browser.newsShowing)
     }
 
+    func testSettingsWhatsNewOpensTheCard() {
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        browser.newsShowing = false
+        WhatsNew.showAgain(in: browser)
+        XCTAssertTrue(browser.newsShowing)
+        XCTAssertNil(browser.pageTab(.notes), "no page of notes")
+    }
+
+    // MARK: - the space's colour
+
+    func testTheCardTakesTheSpacesColour() throws {
+        XCTAssertNil(WhatsNew.tint(nil), "no colour: Lun's own")
+        XCTAssertNil(WhatsNew.tint(.colour(0)))
+        // A colour: the dot's, the same.
+        let green = try XCTUnwrap(WhatsNew.tint(.colour(2)))
+        let dot = try XCTUnwrap(NSColor(Spaces.colours[2]).usingColorSpace(.sRGB))
+        XCTAssertEqual(green.L, OKLab(r: dot.redComponent, g: dot.greenComponent, b: dot.blueComponent).L, accuracy: 1e-9)
+        // A gradient: its first colour, as the dot wears.
+        let aurora = try XCTUnwrap(SpaceGradient.presets.first { $0.name == "Aurora" }?.gradient)
+        XCTAssertEqual(WhatsNew.tint(.gradient(aurora)), aurora.drawn.first)
+        // A private window: its violet.
+        XCTAssertEqual(WhatsNew.tint(.gradient(Palette.privateWash)), Palette.privateWash.drawn.first)
+    }
+
+    func testTheSmallWordReadsInTheSpacesColour() throws {
+        let aurora = try XCTUnwrap(SpaceGradient.presets.first { $0.name == "Aurora" }?.gradient)
+        for dark in [false, true] {
+            let plain = NSColor(WhatsNew.eyebrow(nil, dark: dark)).usingColorSpace(.sRGB)
+            let eyebrow = NSColor(Palette.eyebrow).usingColorSpace(.sRGB)
+            XCTAssertNotNil(plain)
+            XCTAssertNotNil(eyebrow)
+            for look: SpaceLook in [.colour(3), .gradient(aurora), .gradient(Palette.privateWash)] {
+                let c = try XCTUnwrap(NSColor(WhatsNew.eyebrow(look, dark: dark)).usingColorSpace(.sRGB))
+                let lab = OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent)
+                let hue = try XCTUnwrap(WhatsNew.tint(look))
+                // The space's hue, at no lighter (or, dark, no darker) than the plain word.
+                XCTAssertEqual(atan2(lab.b, lab.a), atan2(hue.b, hue.a), accuracy: 0.2, "\(look)")
+                if dark { XCTAssertGreaterThan(lab.L, 0.74, "\(look)") } else { XCTAssertLessThan(lab.L, 0.6, "\(look)") }
+            }
+        }
+    }
+
+    func testTheWindowHandsTheCardItsSpace() {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        let was = (browser.prefs.usesSpaces, browser.spaces)
+        defer {
+            browser.closeAll()
+            browser.prefs.usesSpaces = was.0
+            browser.spaces = was.1
+        }
+        browser.prefs.usesSpaces = true
+        browser.spaces = [Space(id: browser.spaceID, name: "Plain", colour: 0)]
+        XCTAssertNil(WhatsNew.tint(browser.wash), "a space without a colour leaves the card plain")
+        browser.setSpaceColour(browser.spaceID, to: 5)
+        XCTAssertEqual(browser.wash, .colour(5))
+        XCTAssertNotNil(WhatsNew.tint(browser.wash))
+    }
+
     // MARK: - the pictures
 
-    func testThePicturesAreFoundOutsideTheApp() throws {
+    func testEveryVersionsPaintingLoads() throws {
         // A test run's Bundle.main is xctest's: the checkout's are read.
         let folder = try XCTUnwrap(WhatsNew.pictures)
         XCTAssertEqual(folder.standardizedFileURL, root.appendingPathComponent("WhatsNew").standardizedFileURL)
-        for release in WhatsNew.releases where release.says {
-            for picture in [release.painting, release.hero] {
-                let picture = try XCTUnwrap(picture, release.version)
-                XCTAssertNotNil(WhatsNew.image(picture.light), picture.light)
-                XCTAssertNotNil(WhatsNew.image(picture.dark), picture.dark)
-            }
-        }
+        let paintings = WhatsNew.releases.map(\.painting)
+        XCTAssertEqual(paintings, ["gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
+                                   "dahl-stalheim-900.webp", "nielsen-hellesund-900.webp", "balke-nordkapp-900.webp",
+                                   "munch-starry-900.webp"])
+        XCTAssertEqual(Set(paintings).count, paintings.count, "one painting each")
+        for painting in paintings { XCTAssertNotNil(WhatsNew.image(painting), painting) }
         XCTAssertNil(WhatsNew.image("nothing-here.jpg"))
     }
 
-    func testThePicturesAreSmallAndGoInTheApp() throws {
+    func testOnlyTheNewestHasAPictureOfItsOwn() throws {
+        let hero = try XCTUnwrap(try release("0.1.6").hero)
+        XCTAssertNotNil(WhatsNew.image(hero.light))
+        XCTAssertNotNil(WhatsNew.image(hero.dark))
+        XCTAssertTrue(WhatsNew.releases.dropFirst().allSatisfy { $0.hero == nil })
+    }
+
+    func testThePicturesAreSmallCreditedAndGoInTheApp() throws {
         let folder = root.appendingPathComponent("WhatsNew")
         let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         var bytes = 0
@@ -150,12 +324,19 @@ final class WhatsNewTests: XCTestCase {
             XCTAssertLessThan(size, 60_000, file)
             bytes += size
         }
-        XCTAssertLessThan(bytes, 150_000)
+        XCTAssertLessThan(bytes, 320_000)
         let build = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
         XCTAssertTrue(build.contains("WhatsNew/"), "build.sh copies them into the app")
+        XCTAssertFalse(build.contains("CHANGELOG.md"), "the changelog is no longer in the app")
         let notices = try String(contentsOf: root.appendingPathComponent("THIRD_PARTY_NOTICES.md"), encoding: .utf8)
-        XCTAssertTrue(notices.contains("Bridal Procession on the Hardangerfjord"))
-        XCTAssertTrue(notices.contains("Winter Afternoon"))
+        for release in WhatsNew.releases {
+            XCTAssertTrue(notices.contains("`\(release.painting)`"), release.painting)
+        }
+        for credit in ["Bridal Procession on the Hardangerfjord", "Summer Night, by Kitty Kielland, 1886",
+                       "Winter Afternoon, by Hans Gude, 1847", "View from Stalheim, by Johan Christian Dahl, 1842",
+                       "Morning in Ny-Hellesund", "North Cape, by Peder Balke, 1845", "Starry Night, by Edvard Munch, 1893"] {
+            XCTAssertTrue(notices.contains(credit), credit)
+        }
     }
 
     // MARK: - who is shown it
@@ -179,77 +360,11 @@ final class WhatsNewTests: XCTestCase {
     }
 
     func testAVersionWithNoCardShowsNone() {
-        for version in ["0.1.5", "0.1.0", "1.0.20", "dev"] {
+        for version in ["0.1.7", "1.0.20", "dev"] {
             XCTAssertFalse(due(version, seen: "0.1.2"), version)
             XCTAssertEqual(store.string(forKey: WhatsNew.seenKey), "0.1.2", "\(version) is not noted as seen")
         }
         XCTAssertFalse(due("0.1.6", seen: nil, testing: true), "nor a test world")
         XCTAssertNil(store.string(forKey: WhatsNew.seenKey))
-    }
-
-    func testACardWithNothingToSayIsNotShown() {
-        // 0.1.4's was a card of switches, and they are gone.
-        XCTAssertFalse(due("0.1.4", seen: "0.1.3"))
-        XCTAssertEqual(store.string(forKey: WhatsNew.seenKey), "0.1.4", "seen all the same: it is not kept for later")
-    }
-
-    // MARK: - every change
-
-    func testEveryChangePutsTheCardAwayForTheNotesTab() {
-        let browser = Browser(record: WindowRecord())
-        defer { browser.closeAll() }
-        browser.newsShowing = true
-        WhatsNew.everyChange(in: browser)
-        XCTAssertFalse(browser.newsShowing)
-        let tab = browser.pageTab(.notes)
-        XCTAssertNotNil(tab)
-        XCTAssertEqual(browser.activeID, tab?.id)
-    }
-
-    func testTheNotesAreTheChangelogNewestFirst() throws {
-        // A test run's Bundle.main is xctest's: the checkout's is read.
-        let file = try XCTUnwrap(WhatsNew.changelogFile)
-        XCTAssertEqual(file.standardizedFileURL, root.appendingPathComponent("CHANGELOG.md").standardizedFileURL)
-        let changes = ReleaseNotesPanel {}.changes
-        let versions = changes.map(\.version)
-        XCTAssertEqual(versions.first, "0.1.6")
-        XCTAssertEqual(Array(versions.prefix(3)), ["0.1.6", "0.1.5", "0.1.4"])
-        XCTAssertEqual(versions.last, "0.1.0")
-        XCTAssertTrue(changes[0].items[0].hasPrefix("Private windows:"), changes[0].items[0])
-        XCTAssertEqual(changes.last?.lead, ["The first Lun."])
-        for version in changes { XCTAssertFalse(version.items.isEmpty, version.version) }
-        let build = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
-        XCTAssertTrue(build.contains("cp CHANGELOG.md \"$APP/Contents/Resources/\""), "build.sh copies it into the app")
-    }
-
-    func testUnreleasedIsLeftOutAndADateKept() {
-        let changes = WhatsNew.changes(in: """
-            # Changelog
-
-            ## Unreleased
-
-            - Not yet.
-
-            ## 0.1.10 (1 December 2026)
-
-            - Ten, with `code` and **bold**,
-              on two lines.
-
-            ## 0.1.9
-
-            - Nine.
-            """)
-        XCTAssertEqual(changes.map(\.version), ["0.1.10", "0.1.9"])
-        XCTAssertEqual(changes[0].date, "1 December 2026")
-        XCTAssertNil(changes[1].date)
-        XCTAssertEqual(changes[0].items, ["Ten, with `code` and **bold**, on two lines."])
-    }
-
-    func testCodeAndBoldAreSetAsSuch() {
-        let line = WhatsNew.styled("Download `Lun-Intel.dmg`, **once**.")
-        XCTAssertEqual(String(line.characters), "Download Lun-Intel.dmg, once.")
-        let intents = line.runs.compactMap(\.inlinePresentationIntent)
-        XCTAssertTrue(intents.contains(.code))
-        XCTAssertTrue(intents.contains(.stronglyEmphasized))
     }
 }
