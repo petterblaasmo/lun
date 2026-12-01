@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The Translate sign's card says which language into which, with Show Original as a button and Always translate as a switch. While it works a line runs along it; when it fails it says why and offers Try Again.
 - The Lun for iPhone card is set as What's New is, and its email field and button are always there; they went missing while offline.
 - History, Bookmarks, Archived Tabs and Downloads show each site's own icon, even for sites you haven't had open lately, and Downloads shows each file with the Mac's own icon for it.
 - Bring Things Over shows each browser's own icon beside its name, found wherever its app is installed; a browser whose app is gone wears its first letter.
