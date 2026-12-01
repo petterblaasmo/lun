@@ -128,6 +128,27 @@ final class PagesLookDrawnTests: XCTestCase {
         try await both("page-downloads") { DownloadsPanel(browser: browser, loot: browser.loot) }
     }
 
+    /// A download still coming in, as a line of the page: its progress a
+    /// line under its name, as far along as the download is.
+    func testDownloadComingInShowsHowFar() async throws {
+        let entry = FetchEntry(name: "lofoten-at-midnight.mov", request: nil, webView: nil)
+        let progress = Progress(totalUnitCount: 40_000_000)
+        progress.completedUnitCount = 15_000_000
+        entry.record(progress, trackFile: false)
+        XCTAssertEqual(entry.fraction ?? 0, 0.375, accuracy: 0.001)
+        let row = VStack(alignment: .leading, spacing: 2) {
+            ListHeading("Coming in")
+            DownloadsPanel.FetchRow(entry: entry, onPage: true, pause: {}, resume: {}, retry: {}, cancel: {})
+        }
+        .padding(.horizontal, 32)
+        .padding(.top, 120)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        for dark in [false, true] {
+            let rep = try await picture(row, "page-downloads-coming-in", dark: dark)
+            XCTAssertGreaterThan(drawn(rep, rows: 120..<200), 500, "\(dark ? "dark" : "light"): the row is drawn")
+        }
+    }
+
     func testBookmarks() async throws {
         let browser = browser()
         let name = "pages-bookmarks-\(UUID()).json"
