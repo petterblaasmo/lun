@@ -16,7 +16,6 @@ struct DeveloperPerformanceSidebar: View {
     let chooseRow: (Insight, Insight.Row) -> Void
     let showAnnotation: (DeveloperPerformanceAnnotation) -> Void
     let deleteAnnotation: (UUID) -> Void
-    /// Ask AI about an insight; nil while AI assistance is turned off.
 
     @State private var tab = Tab.insights
 

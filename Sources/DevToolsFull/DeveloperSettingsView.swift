@@ -395,7 +395,6 @@ private struct DeveloperPreferencesSettings: View {
     @AppStorage(DeveloperSourcesPreferences.detectIndentationKey, store: DevDefaults.store) private var detectIndentation = true
     @AppStorage(DeveloperSourcesPreferences.defaultIndentationKey, store: DevDefaults.store) private var defaultIndentation = DeveloperSourcesPreferences.defaultIndentation
     @AppStorage(DeveloperSourcesPreferences.scrollPastEndKey, store: DevDefaults.store) private var scrollPastEnd = true
-    /// Chrome's AI assistance, answered here by the on-device model.
     @AppStorage(DeveloperDebugger.asyncStackTracesDisabledKey, store: DevDefaults.store) private var asyncStacksDisabled = false
     @AppStorage(DeveloperNetworkTypeColors.key, store: DevDefaults.store) private var colorCodeTypes = true
     @AppStorage(DeveloperFlameChartNavigation.key, store: DevDefaults.store)
