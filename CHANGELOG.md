@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The address bar above the page is slimmer, 36 points instead of 48, and dragging it moves the window; a click still edits the address.
+
 ## 0.1.7
 
 - Settings is down to the choices that matter: 96 rows became 41, and nothing is hidden behind More options. What went is now Lun's own choice; if you had changed one of them, Lun's choice takes over.
