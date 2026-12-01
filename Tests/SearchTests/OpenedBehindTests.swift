@@ -87,4 +87,42 @@ final class OpenedBehindTests: XCTestCase {
         browser.sayOpenedBehind(behind)
         XCTAssertEqual(browser.announcement, Browser.openedBehind)
     }
+
+    func testTheLineGoesToTheTabItIsAbout() throws {
+        let page = try XCTUnwrap(browser.active ?? browser.tabs.last)
+        page.restore(url: link("page"), title: "page")
+        browser.folded = true
+
+        let behind = browser.open(link("behind"), foreground: false, from: page, mayWait: true, link: true)
+        browser.sayOpenedBehind(behind)
+        XCTAssertEqual(browser.announcedTab, behind.id)
+        XCTAssertEqual(browser.activeID, page.id)
+
+        // Clicked: the tab in front, and the line gone.
+        browser.goToAnnounced()
+        XCTAssertEqual(browser.activeID, behind.id)
+        XCTAssertNil(browser.announcement)
+        XCTAssertNil(browser.announcedTab)
+
+        // Any other line goes nowhere.
+        browser.select(page)
+        browser.announce("Address copied")
+        XCTAssertNil(browser.announcedTab)
+        browser.goToAnnounced()
+        XCTAssertEqual(browser.activeID, page.id)
+        XCTAssertEqual(browser.announcement, "Address copied")
+    }
+
+    func testATabClosedSinceIsLeftAlone() throws {
+        let page = try XCTUnwrap(browser.active ?? browser.tabs.last)
+        page.restore(url: link("page"), title: "page")
+        browser.folded = true
+
+        let behind = browser.open(link("behind"), foreground: false, from: page, mayWait: true, link: true)
+        browser.sayOpenedBehind(behind)
+        browser.close(behind)
+        XCTAssertFalse(browser.tabs.contains { $0.id == behind.id })
+        browser.goToAnnounced()
+        XCTAssertEqual(browser.activeID, page.id)
+    }
 }
