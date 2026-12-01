@@ -3242,8 +3242,13 @@ final class Browser: NSObject, ObservableObject {
     /// The window's profile's spaces only: another profile's never show
     /// here (see Profiles.swift).
     @Published var spaces: [Space] {
-        didSet { wearSpaceAppearance() }
+        didSet {
+            lookDraft.listChanged(spaces)
+            wearSpaceAppearance()
+        }
     }
+    /// A drag on a space's colour picker, step by step (LookDraft).
+    let lookDraft = LookDraft()
     /// The profile this window is in, for its whole life: its spaces, its
     /// sign-ins, its history and bookmarks.
     let profileID: UUID

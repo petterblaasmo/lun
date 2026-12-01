@@ -1291,6 +1291,16 @@ func atOnce(_ change: () -> Void) {
     withTransaction(Transaction(animation: nil), change)
 }
 
+/// A step of a drag (a slider pulled, a point carried): at once, and no
+/// view's own `.animation(_:value:)` takes it up either. Each step then
+/// draws once; a crossfade started by every step kept the window drawing
+/// every frame (SpaceWash's, Tests/look_pace.py).
+func whileDragged(_ change: () -> Void) {
+    var transaction = Transaction(animation: nil)
+    transaction.disablesAnimations = true
+    withTransaction(transaction, change)
+}
+
 /// Wrong address, said without a dialog: the field shivers and stops.
 struct Shake: GeometryEffect {
     var travel: CGFloat
