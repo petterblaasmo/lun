@@ -531,7 +531,8 @@ final class Bench {
             // Now rather than after half an hour, but past every other check
             // a tab has to clear — the answer says which one kept it awake.
             guard let tab = find(request, in: browser) else { answer(missing(request)); return }
-            browser.sleep(tab) { said in answer(["said": said, "asleep": tab.asleep]) }
+            // With "hand", as Put to Sleep asks: a pin in the space on screen too (#399).
+            browser.sleep(tab, byHand: request["hand"] as? Bool == true) { said in answer(["said": said, "asleep": tab.asleep]) }
 
         case "tiles":
             // A new tab's site tiles (HomeTiles.swift), through what the
