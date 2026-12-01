@@ -27,6 +27,13 @@ final class Favicons {
         var light: String?
         var dark: String?
         var seen: Double
+        /// When one standing for its site (`seen` 0) was adopted, so the
+        /// pruning ages it from then and not from 1970: History asks for
+        /// these (SiteIcons), and they went first, to be asked for again.
+        var adopted: Double?
+
+        /// What the pruning goes by.
+        var age: Double { seen > 0 ? seen : adopted ?? 0 }
     }
 
     /// Site, then page, then icon: kept the way WebKit, Firefox and Chromium
@@ -236,7 +243,7 @@ final class Favicons {
         if count > Favicons.most {
             var all: [(site: String, path: String, page: Page)] = []
             for (site, kept) in pages { for (path, page) in kept { all.append((site, path, page)) } }
-            all.sort { $0.page.seen < $1.page.seen }
+            all.sort { $0.page.age < $1.page.age }
             for old in all.prefix(count - Favicons.most * 3 / 4) {
                 pages[old.site]?[old.path] = nil
                 if pages[old.site]?.isEmpty == true { pages[old.site] = nil }
@@ -409,18 +416,28 @@ final class Favicons {
         }
     }
 
-    /// An icon from somewhere else — another browser's cache, at import —
-    /// kept for the whole site, unless the site already has one here.
-    func adopt(_ data: Data, for host: String) async {
+    /// An icon from somewhere else — another browser's cache, at import, or
+    /// the site itself for a list's row (SiteIcons) — kept for the whole
+    /// site, unless the site already has one here. Whether the site has one
+    /// now.
+    @discardableResult
+    func adopt(_ data: Data, for host: String) async -> Bool {
         let site = host.lowercased()
-        guard cached(site) == nil, let image = await Favicons.square(data) else { return }
+        guard cached(site) == nil else { return true }
+        guard let drawn = await Favicons.square(data) else { return false }
         let ident = Favicons.ident("adopted:" + site)
-        remember(image, as: ident)
+        remember(drawn, as: ident)
         absent.remove(ident)
-        keep(image, for: ident)
-        if pages[site]?["/"] == nil { pages[site, default: [:]]["/"] = Page(light: ident, seen: 0) }
+        keep(drawn, for: ident)
+        // A root whose icon has gone from disk stands for nothing.
+        let root = pages[site]?["/"]
+        if root == nil || root.map({ image($0, dark: false) == nil && image($0, dark: true) == nil }) == true {
+            if let root { dropped.formUnion([root.light, root.dark].compactMap { $0 }.filter { $0 != ident }) }
+            pages[site, default: [:]]["/"] = Page(light: ident, seen: 0, adopted: Date().timeIntervalSince1970)
+        }
         save()
         arrived?(site)
+        return cached(site) != nil
     }
 
     /// Asks the page which icon it wants to be known by, fetches it, and keeps
@@ -629,7 +646,7 @@ final class Favicons {
     /// The kinds of picture a site's icon may be. Anything else a site sends
     /// — a PDF, a TIFF, an icns, PostScript — isn't opened at all: every
     /// kind is one more decoder a site can reach in this process.
-    private static let kinds: Set<String> = [
+    nonisolated static let kinds: Set<String> = [
         "public.png", "com.microsoft.ico", "public.jpeg", "com.compuserve.gif", "org.webmproject.webp", "com.microsoft.bmp",
     ]
 
@@ -702,7 +719,7 @@ final class Favicons {
     /// Best first. A crisp icon around 32–64 pixels is what a tab wants; the
     /// touch icon is a fine second; the file at the root is the fallback every
     /// site has had since 1999.
-    private static func rank(_ declared: [[String: String]], page: URL, dark: Bool) -> [URL] {
+    static func rank(_ declared: [[String: String]], page: URL, dark: Bool) -> [URL] {
         var scored: [(URL, Int)] = []
         for entry in declared {
             // An icon written into the page itself, as data: (an emoji in an
