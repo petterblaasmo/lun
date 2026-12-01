@@ -1419,6 +1419,9 @@ struct SpaceWash: View {
         }
     }
 
+    /// Whether a drag on the picker is carrying this wash's look.
+    private var carried: Bool { draft.worn(washing) != nil }
+
     @ViewBuilder private func colour(_ worn: (look: SpaceLook?, strength: SpaceStrength, grain: Double)) -> some View {
         let dark = scheme == .dark
         switch worn.look {
@@ -1429,9 +1432,11 @@ struct SpaceWash: View {
         case .own(let lab)?:
             Spaces.toned(lab, worn.strength, dark: dark).opacity(worn.strength.opacity(dark: dark))
         case .gradient(let gradient)?:
-            // One gradient for another crossfades, as a colour does.
+            // One gradient for another crossfades, as a colour does; one
+            // carried by a drag is the same view moved on, not a new one
+            // built at every step.
             GradientWash(gradient: gradient, strength: worn.strength)
-                .id(gradient)
+                .id(carried ? nil : gradient)
                 .transition(.opacity)
         case nil:
             EmptyView()

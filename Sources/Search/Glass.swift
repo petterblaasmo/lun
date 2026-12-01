@@ -180,7 +180,8 @@ struct GlassGround: View {
                 let ends = gradient.points(frame: geo.frame(in: .global), room: room)
                 LinearGradient(stops: gradient.stops(strength: worn.strength, dark: dark), startPoint: ends.start, endPoint: ends.end)
             }
-            .id(gradient)
+            // Moved on, not built anew, while a drag carries it (SpaceWash).
+            .id(draft.worn(washing) != nil ? nil : gradient)
             .transition(.opacity)
         default:
             Palette.frame
