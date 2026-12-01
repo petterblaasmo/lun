@@ -7,7 +7,9 @@ window shown or brought forward, everything removed afterwards.
 
 A local page made like a real one: a fixed header, a link, paragraphs,
 lists in lists, an icon font on an <i> and on a span, code, a box coloured
-in its style attribute, one coloured by a sheet from another origin (which
+through a var() (only known on the element, so recoloured by the relative
+colour's maths in CSS; every other by the script's), one coloured in its
+style attribute, one coloured by a sheet from another origin (which
 can't be read, so its colours are read off the element), and enough below
 to scroll. The Boost is changed through the bench (`boost`), as its panel
 changes it, and the page is asked what it computes.
@@ -65,6 +67,8 @@ PAGE = f"""<!doctype html><title>boosted</title>
   main {{ padding: 64px 24px; }}
   .fa {{ font-family: ProbeIcons; }}
   .card {{ border: 2px solid rgb(30, 144, 255); padding: 8px; }}
+  :root {{ --brand: rgb(250, 240, 230); }}
+  #brand {{ background-color: var(--brand); }}
   p.px {{ font-size: 18px; }}
 </style>
 <header id=head>Header <i id=icon class="fa fa-star"></i></header>
@@ -73,6 +77,7 @@ PAGE = f"""<!doctype html><title>boosted</title>
   <p id=para>Some text <span id=inner>inside</span> and <span id=glyph class="material-icons">home</span>.</p>
   <p id=px class=px>Eighteen pixels. <a id=link href="#x">A link</a></p>
   <div id=card class=card>A card</div>
+  <div id=brand>A brand colour, through a var()</div>
   <div id=inline style="background-color: rgb(0, 200, 100); color: rgb(0, 0, 0)">Inline</div>
   <div id=cross class=cross>From another site's sheet</div>
   <ul><li id=outer>Outer<ul><li id=nested>Nested</li></ul></li></ul>
@@ -178,6 +183,7 @@ PARTS = {  # element, property, the site's own colour
     "writing": ("#para", "color", [51, 51, 51]),
     "header": ("#head", "background-color", [34, 34, 34]),
     "border": ("#card", "border-top-color", [30, 144, 255]),
+    "a var() (the relative colour)": ("#brand", "background-color", [250, 240, 230]),
     "style attribute": ("#inline", "background-color", [0, 200, 100]),
     "another site's sheet": ("#cross", "background-color", [200, 30, 30]),
     "another site's writing": ("#cross", "color", [250, 240, 230]),
