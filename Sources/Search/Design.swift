@@ -731,6 +731,14 @@ enum Motion {
         reduced ? nil : .easeOut(duration: 0.5)
     }
 
+    /// Work going on for as long as it lasts: Translate's sign breathing and
+    /// its line running along while a page is being translated. It repeats
+    /// until the view sets it back, so it stays off where nothing should
+    /// move or the Mac is saving power.
+    static var working: Animation? {
+        reduced || light ? nil : .easeInOut(duration: 0.9).repeatForever()
+    }
+
     /// The kinds by name, for AppKit and Core Animation, which take a
     /// length and a curve rather than an Animation.
     enum Kind {

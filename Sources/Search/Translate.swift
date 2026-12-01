@@ -1033,9 +1033,9 @@ struct TranslateSign: View {
             }
             .animation(Motion.quick, value: hovering)
             .onChange(of: working, initial: true) { _, now in
-                guard !Motion.reduced else { return }
+                guard Motion.working != nil else { return }
                 if now {
-                    withAnimation(.easeInOut(duration: 0.8).repeatForever()) { breathing = true }
+                    withAnimation(Motion.working) { breathing = true }
                 } else {
                     withAnimation(Motion.quick) { breathing = false }
                 }
@@ -1185,8 +1185,8 @@ struct TranslateMenu: View {
             .background(Palette.fill, in: Capsule())
             .clipShape(Capsule())
             .onAppear {
-                guard !Motion.reduced else { return }
-                withAnimation(.easeInOut(duration: 0.9).repeatForever()) { along = true }
+                guard Motion.working != nil else { return }
+                withAnimation(Motion.working) { along = true }
             }
             .accessibilityHidden(true)
         }
