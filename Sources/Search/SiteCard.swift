@@ -430,11 +430,12 @@ struct SiteCard: View {
                 if origin != nil {
                     Row("Site Permissions", submenu: true) { showingPermissions = true }
                 }
-                if prefs.sitesStyles, tab.isWeb {
-                    Row("Edit Site Style…") { after { browser.editSiteStyle() } }
-                }
-                if tab.isWeb {
-                    Row("Hidden on This Site…") { after { browser.reviewing = true } }
+                // Boost: the site's colour, font, what is hidden on it and
+                // CSS of yours (BoostPanel.swift). Not in a private tab.
+                if BoostDoor.host(for: tab) != nil {
+                    Row("Boost This Site…", keys: ShortcutStore.shared.key(for: "view.style")?.display ?? "") {
+                        after { browser.openBoost() }
+                    }
                 }
             }
         }

@@ -120,6 +120,8 @@ final class OptionClickTests: XCTestCase {
         let browser = makeBrowser()
         browser.newShyTab()
         let shy = try XCTUnwrap(browser.active)
+        // On a page: an empty tab closes when it is left (#416).
+        shy.restore(url: try XCTUnwrap(URL(string: "https://example.com/")), title: "Example")
         let t = browser.tabs
         browser.select(t[0])
         let window = makeColumn(browser)

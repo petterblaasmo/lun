@@ -136,4 +136,22 @@ final class SpaceFieldDrawnTests: XCTestCase {
         let back = try picture(host, name: "")
         XCTAssertGreaterThan(grey(back, 4, 4), 0.7)
     }
+
+    /// Settings' picker, the chips and the amounts beside the pad rather
+    /// than under it: as wide as the card, no taller than the pad and its bar.
+    func testTheWidePicker() throws {
+        let (browser, id, done) = browser()
+        defer { done() }
+        browser.setSpaceStrength(id, to: .vivid)
+        browser.setSpaceGrain(id, to: SpaceGrain.legacy)
+        for (name, look) in [("aurora", SpaceLookChoice.preset(7)), ("ember", .preset(5))] {
+            browser.chooseLook(id, look)
+            for dark in [false, true] {
+                let view = SpaceLookPicker(browser: browser, id: id, wide: true).frame(width: 524).padding(16).background(Palette.raised)
+                let rep = try picture(view, dark: dark, name: "picker-wide-\(name)")
+                XCTAssertGreaterThan(rep.size.width, 540, name)
+                XCTAssertLessThan(rep.size.height, SpaceColourField.wideSize.height + 80, "beside, not under")
+            }
+        }
+    }
 }

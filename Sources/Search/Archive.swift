@@ -184,16 +184,13 @@ struct ArchivePanel: View {
         Plate("Archived Tabs", line: "Tabs Lun put away because you left them alone. Each stays here for 30 days.", width: 600,
               tools: AnyView(tools), close: { browser.archiving = false }) {
             if listed.isEmpty {
-                Card { Nothing(hunt.isEmpty ? empty : "Nothing matches.") }
+                Nothing(hunt.isEmpty ? empty : "Nothing matches.")
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 24) {
                         ForEach(days(listed)) { day in
                             VStack(alignment: .leading, spacing: 10) {
-                                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                                    Text(day.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.ink)
-                                    Text(day.tabs.count == 1 ? "1 tab" : "\(day.tabs.count) tabs").font(.system(size: 12)).foregroundStyle(Palette.muted)
-                                    Spacer()
+                                ListHeading(day.title, detail: day.tabs.count == 1 ? "1 tab" : "\(day.tabs.count) tabs") {
                                     Pill("Reopen All") { day.tabs.forEach { browser.reopen($0) } }
                                 }
                                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 190), spacing: 12)], alignment: .leading, spacing: 12) {
@@ -287,7 +284,7 @@ struct ArchivePanel: View {
             Button(action: go) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(alignment: .top) {
-                        Mark(icon: Favicons.shared.cached(for: tab.url), letter: "", size: 24, globe: true)
+                        RowIcon(url: tab.url, size: 24)
                         Spacer()
                     }
                     FadingLine(text: tab.label).font(.system(size: 13)).foregroundStyle(Palette.ink)

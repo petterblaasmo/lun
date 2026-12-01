@@ -94,7 +94,7 @@ private struct Lifted: View {
 
         var body: some View {
             HStack(spacing: 7) {
-                Mark(icon: icons ? tab.icon : nil, letter: tab.monogram, size: 15, dim: tab.asleep)
+                Mark(icon: icons ? tab.icon : nil, letter: tab.monogram, size: 15)
                 Text(tab.title)
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.ink)

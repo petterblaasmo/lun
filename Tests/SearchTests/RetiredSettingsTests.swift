@@ -55,7 +55,7 @@ final class RetiredSettingsTests: XCTestCase {
         store.set(false, forKey: "tabs.give")
 
         RetiredSettings.settle(store)
-        XCTAssertEqual(RetiredSettings.fixed.count, 43)
+        XCTAssertEqual(RetiredSettings.fixed.count, 44)
         // Not HTTPS first: sites without HTTPS stayed blank while it was on.
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == "privacy.httpsFirst" })
         XCTAssertTrue(RetiredSettings.keys.contains("privacy.httpsFirst"))
@@ -118,6 +118,39 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertFalse(FetchDoor.shows(fetches, prefs), "as it was: only while a file comes in")
         prefs.alwaysShowsDownloads = true
         XCTAssertTrue(FetchDoor.shows(fetches, prefs), "nothing coming in, and the button is there")
+    }
+
+    /// A tab asleep looks as it does awake: Dim sleeping tabs, fixed on in
+    /// 0.1.7, is fixed off, and the "on" written then is turned off.
+    func testSleepingTabsAreNotDimmed() throws {
+        XCTAssertNil(SettingsIndex.item("tabs.sleep.dim"))
+        XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "tabs.sleep.dim" && $0.value as? Bool == false })
+
+        let name = "sleep-dim-\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        store.set(true, forKey: "tabs.sleep.dim")
+        RetiredSettings.settle(store)
+        XCTAssertEqual(store.object(forKey: "tabs.sleep.dim") as? Bool, false)
+        RetiredSettings.settle(store)
+        XCTAssertEqual(store.object(forKey: "tabs.sleep.dim") as? Bool, false)
+    }
+
+    /// Your own style for a site is Boost, which has no switch (1 Dec 2026):
+    /// fixed on, an "off" from before put aside, and pages wear their Boost.
+    func testSiteStylesAreFixedOnForBoost() throws {
+        XCTAssertNil(SettingsIndex.item("sites.styles"))
+        XCTAssertTrue(RetiredSettings.rows.contains("sites.styles"))
+        XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "sites.styles" && $0.value as? Bool == true })
+        XCTAssertFalse(RetiredSettings.keys.contains("sites.styles"), "fixed, not put aside at its default")
+
+        let name = "styles-\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        store.set(false, forKey: "sites.styles")
+        RetiredSettings.settle(store)
+        XCTAssertEqual(store.object(forKey: "sites.styles") as? Bool, true)
+        XCTAssertEqual(store.object(forKey: RetiredSettings.aside("sites.styles")) as? Bool, false)
     }
 
     /// Roomier tabs is retired at off: no row, nothing found, a stored "on"

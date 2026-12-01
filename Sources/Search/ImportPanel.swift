@@ -98,13 +98,13 @@ struct ImportPanel: View {
                     Text("Looking on this Mac…").font(.system(size: 12)).foregroundStyle(Palette.muted)
                 }
             } else if sources.isEmpty {
-                Card { Nothing(unreadable.isEmpty ? "No other browser found on this Mac." : "Choose a browser's data folder below to allow Lun to read it.") }
+                Nothing(unreadable.isEmpty ? "No other browser found on this Mac." : "Choose a browser's data folder below to allow Lun to read it.")
             } else {
                 Caption("From")
                 Card {
                     ForEach(Array(sources.enumerated()), id: \.element.id) { index, source in
                         if index > 0 { Rule() }
-                        Row(name: source.name, detail: detail(of: source), can: source.canBringLine, chosen: pick == source) {
+                        Row(name: source.name, icon: source.icon, detail: detail(of: source), can: source.canBringLine, chosen: pick == source) {
                             guard !bringing else { return }
                             pick = source
                             replaceBookmarks = false
@@ -709,6 +709,7 @@ struct ImportPanel: View {
     /// One browser to choose, and what it holds.
     private struct Row: View {
         let name: String
+        let icon: ImportSource.Icon
         let detail: String
         /// What can come from it at all (ImportSource.canBringLine).
         let can: String
@@ -721,6 +722,7 @@ struct ImportPanel: View {
                     Circle()
                         .strokeBorder(chosen ? Palette.ink : Palette.faint, lineWidth: chosen ? 4.5 : 1.2)
                         .frame(width: 14, height: 14)
+                    BrowserIcon(icon: icon, size: Metrics.importIcon)
                     VStack(alignment: .leading, spacing: 2) {
                         Text(name).font(.system(size: 13)).foregroundStyle(Palette.ink)
                         Text(detail).font(.system(size: 12)).foregroundStyle(Palette.muted).monospacedDigit()

@@ -504,7 +504,13 @@ struct Parked {
 }
 
 extension Browser {
-    var space: Space { spaces.first { $0.id == spaceID } ?? spaces[0] }
+    var space: Space { lookDraft.over(spaces.first { $0.id == spaceID } ?? spaces[0]) }
+
+    /// The space with that id as it looks now, a drag's moves on its
+    /// colour picker included (LookDraft); the one on screen if it is gone.
+    func lookSpace(_ id: UUID) -> Space {
+        spaces.first { $0.id == id }.map(lookDraft.over) ?? space
+    }
 
     /// What the chrome is washed with (see Spaces.wash): the space on
     /// screen's colour or gradient, so it follows a swipe, ⌃1–⌃9 and the
@@ -552,7 +558,12 @@ extension Browser {
     /// The space the wash is of: the one a click is taking you to, already,
     /// or the one on screen. Waiting for the switch itself, the old colour
     /// stayed through the slide and the pause after it.
-    var washSpace: Space { spaceHeading.flatMap { id in spaces.first { $0.id == id } } ?? space }
+    var washSpace: Space { spaceHeading.flatMap { id in spaces.first { $0.id == id } }.map(lookDraft.over) ?? space }
+
+    /// The space whose look the window wears, for a wash to follow a drag
+    /// on its picker (LookDraft.worn): none in a private window, or while
+    /// a new space is being made, which wear no space's.
+    var washSpaceID: UUID? { isPrivate || makingSpace ? nil : washSpace.id }
 
     /// The wash's colour, when it is one of the colours rather than a gradient.
     var washColour: Int? {
@@ -628,10 +639,12 @@ extension Browser {
         writeSession()
         for tab in tabs where visibleTabIDs.contains(tab.id) { tab.touch() }
 
+        let front = leaveBlankForSpace()
+
         // The row on screen is parked as it is, sound and all: music or a
         // stream keeps playing in the space you left, as it does in a tab
         // you left. ⌘⇧M, or its speaker, stops it.
-        parked[spaceID] = Parked(tabs: tabs, active: activeID, splits: splits, groups: tabGroups)
+        parked[spaceID] = Parked(tabs: tabs, active: front, splits: splits, groups: tabGroups)
         if !coming.isEmpty, let owner, var row = parked[id] {
             bringPinPages(coming, from: owner, into: &row)
             parked[id] = row
@@ -673,7 +686,7 @@ extension Browser {
         handOverRowKeys(leaving)
         returnSpaceVideo()
         editing = active?.isBlank ?? true
-        typed = ""
+        typed = active.map { $0.isBlank ? $0.draft : "" } ?? ""
         // A row read from its file just now may hold tabs whose time ran out
         // while it wasn't in memory (see Closing.swift).
         closeLeftAlone()
@@ -1069,23 +1082,23 @@ extension Browser {
     /// the window follows every move, and the list is written once, when
     /// it is let go (writeSpaces).
     func setSpaceOwnColour(_ id: UUID, to hex: String, writes: Bool = true) {
-        guard let at = spaces.firstIndex(where: { $0.id == id }), let lab = OKLab(hex: hex) else { return }
+        guard var space = lookToChange(id, writes: writes), let lab = OKLab(hex: hex) else { return }
         let kept = lab.hex, nearest = Spaces.nearest(lab.held)
-        guard spaces[at].ownColour != kept || spaces[at].colour != nearest || spaces[at].gradient != nil else { return }
-        spaces[at].ownColour = kept
-        spaces[at].colour = nearest
-        spaces[at].gradient = nil
-        if writes { Spaces.write(spaces, profile: profileID) }
+        guard space.ownColour != kept || space.colour != nearest || space.gradient != nil else { return }
+        space.ownColour = kept
+        space.colour = nearest
+        space.gradient = nil
+        dress(space, writes: writes)
     }
 
     /// The space's gradient, or none to go back to its colour. One that
     /// can't be drawn (fewer than two colours) is none.
     func setSpaceGradient(_ id: UUID, to gradient: SpaceGradient?, writes: Bool = true) {
-        guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
+        guard var space = lookToChange(id, writes: writes) else { return }
         let gradient = gradient.flatMap { $0.usable ? $0 : nil }
-        guard spaces[at].gradient != gradient else { return }
-        spaces[at].gradient = gradient
-        if writes { Spaces.write(spaces, profile: profileID) }
+        guard space.gradient != gradient else { return }
+        space.gradient = gradient
+        dress(space, writes: writes)
     }
 
     /// The colours on the picker's field, as the space wears them: none is
@@ -1093,24 +1106,31 @@ extension Browser {
     /// keeps the direction the space's had. Its grain stays as it was,
     /// the gradient's switch set to match (Space.wearGrain), however many.
     func setSpacePoints(_ id: UUID, to hexes: [String], writes: Bool = true) {
-        guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
+        guard var space = lookToChange(id, writes: writes) else { return }
         let colours = Array(hexes.compactMap { OKLab(hex: $0)?.hex }.prefix(SpaceGradient.most))
-        let space = spaces[at]
-        keepGrain(at)
+        let was = space
+        space.keepGrain()
         switch colours.count {
         case 0:
+            if space != was { dress(space, writes: true) }
             setSpaceColour(id, to: 0)
+            return
         case 1:
-            setSpaceOwnColour(id, to: colours[0], writes: writes)
+            let lab = OKLab(hex: colours[0])
+            space.ownColour = lab?.hex ?? colours[0]
+            space.colour = lab.map { Spaces.nearest($0.held) } ?? space.colour
+            space.gradient = nil
         default:
-            let angle = space.gradient.flatMap { $0.usable ? $0.angle : nil } ?? SpaceGradient.defaultAngle
-            setSpaceGradient(id, to: SpaceGradient(colours: colours, angle: angle, grain: space.washGrain > 0), writes: writes)
+            let angle = was.gradient.flatMap { $0.usable ? $0.angle : nil } ?? SpaceGradient.defaultAngle
+            space.gradient = SpaceGradient(colours: colours, angle: angle, grain: was.washGrain > 0)
         }
+        guard space != was else { return }
+        dress(space, writes: writes)
     }
 
     /// The direction the space's gradient runs, in degrees as CSS has them.
     func setSpaceAngle(_ id: UUID, to angle: Double, writes: Bool = true) {
-        guard let gradient = spaces.first(where: { $0.id == id })?.gradient, gradient.usable, angle.isFinite else { return }
+        guard let gradient = lookToChange(id, writes: writes)?.gradient, gradient.usable, angle.isFinite else { return }
         var turned = gradient
         let whole = angle.truncatingRemainder(dividingBy: 360)
         turned.angle = whole < 0 ? whole + 360 : whole
@@ -1120,17 +1140,17 @@ extension Browser {
     /// How much grain lies over the space's colour or gradient (see
     /// Space.wearGrain), `writes` as the strength's.
     func setSpaceGrain(_ id: UUID, to amount: Double, writes: Bool = true) {
-        guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
-        var space = spaces[at]
+        guard var space = lookToChange(id, writes: writes) else { return }
+        let was = space
         space.wearGrain(amount)
-        guard space != spaces[at] else { return }
-        spaces[at] = space
-        if writes { Spaces.write(spaces, profile: profileID) }
+        guard space != was else { return }
+        dress(space, writes: writes)
     }
 
     /// Light, dark, or as the app is: the window follows at once if the
     /// space is on screen (wearSpaceAppearance). Auto is kept as none.
     func setSpaceAppearance(_ id: UUID, to appearance: SpaceAppearance) {
+        settleLook()
         guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
         let kept: SpaceAppearance? = appearance == .auto ? nil : appearance
         guard spaces[at].appearance != kept else { return }
@@ -1139,13 +1159,12 @@ extension Browser {
     }
 
     /// The grain the space shows, written down as its own amount before
-    /// what it wears changes: a gradient's switch alone (a space from
-    /// before the amount) would go with the gradient, and a colour has none.
+    /// what it wears changes (Space.keepGrain).
     func keepGrain(_ at: Int) {
         guard spaces.indices.contains(at) else { return }
-        let amount = spaces[at].washGrain
-        let kept: SpaceGrain? = amount > 0 ? SpaceGrain(amount) : nil
-        if spaces[at].grain != kept { spaces[at].grain = kept }
+        var space = spaces[at]
+        space.keepGrain()
+        if space != spaces[at] { spaces[at] = space }
     }
 
     /// How strongly the space's colour or gradient washes the chrome (see
@@ -1153,16 +1172,51 @@ extension Browser {
     /// window follows every move, and the list is written once, when it is
     /// let go.
     func setSpaceStrength(_ id: UUID, to strength: SpaceStrength, writes: Bool = true) {
-        guard let at = spaces.firstIndex(where: { $0.id == id }) else { return }
-        var space = spaces[at]
+        guard var space = lookToChange(id, writes: writes) else { return }
+        let was = space
         space.wear(strength)
-        guard space != spaces[at] else { return }
-        spaces[at] = space
-        if writes { Spaces.write(spaces, profile: profileID) }
+        guard space != was else { return }
+        dress(space, writes: writes)
+    }
+
+    /// The space a change to its look starts from: as a drag has carried
+    /// it so far (LookDraft). A change that is written takes the drag's
+    /// moves into the list first.
+    private func lookToChange(_ id: UUID, writes: Bool) -> Space? {
+        if writes { settleLook() }
+        return spaces.first { $0.id == id }.map(lookDraft.over)
+    }
+
+    /// A space's look changed: into the list and written; or, while a drag
+    /// is under way (`writes` false: a slider pulled, a point or the rim's
+    /// knob carried), into the drag's draft alone, which the washes, the
+    /// picker and the field follow (LookDraft), and nothing else in the
+    /// window is drawn again for it. Each step drew the whole window, its
+    /// column and every Settings row, when the list changed at every one
+    /// (Tests/look_pace.py).
+    private func dress(_ space: Space, writes: Bool) {
+        guard let at = spaces.firstIndex(where: { $0.id == space.id }) else { return }
+        if writes {
+            spaces[at] = space
+            Spaces.write(spaces, profile: profileID)
+        } else {
+            let listed = spaces[at]
+            whileDragged { lookDraft.carry(space, over: listed) }
+        }
+    }
+
+    /// A drag's draft, into the list: what it was let go at is the space's.
+    /// Unwritten (writeSpaces writes it).
+    func settleLook() {
+        guard let carried = lookDraft.space, let at = spaces.firstIndex(where: { $0.id == carried.id }) else { return }
+        whileDragged { spaces[at] = carried }
+        // Whatever the list had, the draft is done with (spaces' didSet).
+        lookDraft.drop()
     }
 
     /// The spaces as the window has them, written: the dial let go.
     func writeSpaces() {
+        settleLook()
         Spaces.write(spaces, profile: profileID)
     }
 
@@ -1232,6 +1286,55 @@ extension Browser {
     }
 }
 
+/// A space's look while a drag on its colour picker changes it: a slider
+/// pulled, a point or the rim's knob carried (Browser.dress). The washes,
+/// the picker and its field follow it; nothing else in the window hears a
+/// step, as nothing else changes with one. Let go, it goes into the list
+/// (Browser.settleLook), and the window is drawn once more.
+@MainActor
+final class LookDraft: ObservableObject {
+    /// The space as the drag has carried it.
+    @Published private(set) var space: Space?
+    /// The space as the list had it when the drag started. Changed there by
+    /// anything else (a look chosen, Escape, a sync), the draft gives way.
+    private var base: Space?
+
+    /// For the views that follow no window (SpaceWash(look:)).
+    static let none = LookDraft()
+
+    func carry(_ space: Space, over listed: Space) {
+        if self.space?.id != space.id || base == nil { base = listed }
+        guard self.space != space else { return }
+        self.space = space
+    }
+
+    func drop() {
+        base = nil
+        if space != nil { space = nil }
+    }
+
+    /// LISTED as the drag has it, if it is the one carried.
+    func over(_ listed: Space) -> Space {
+        if let space, space.id == listed.id { return space }
+        return listed
+    }
+
+    /// What a wash of the space with id ID wears while it is carried, as
+    /// Browser.wash, washStrength and washGrain have it; nil when it isn't.
+    func worn(_ id: UUID?) -> (look: SpaceLook?, strength: SpaceStrength, grain: Double)? {
+        guard let id, let space, space.id == id else { return nil }
+        let look = space.look
+        return (look, look == nil ? .subtle : space.washStrength, look == nil ? 0 : space.washGrain)
+    }
+
+    /// The list changed: a change to the carried space made anywhere else
+    /// wins over the drag's.
+    func listChanged(_ spaces: [Space]) {
+        guard let base, spaces.first(where: { $0.id == base.id }) != base else { return }
+        drop()
+    }
+}
+
 // MARK: - the dot
 
 /// The space on screen, as its icon: at the column's foot, or before the
@@ -1251,18 +1354,26 @@ struct SpaceWash: View {
     private let spaces: [Space]
     @ObservedObject private var blend: SwipeBlend
     private let toward: SwipeToward
+    /// A drag on the colour picker, and the space whose look this wears:
+    /// while that space's look is pulled, the wash follows the drag rather
+    /// than the window's look (Browser.dress).
+    @ObservedObject private var draft: LookDraft
+    private let washing: UUID?
     @Environment(\.colorScheme) private var scheme
     /// Its place on the dial: set for the whole window (see washStrength).
     @Environment(\.washStrength) private var strength
     /// Its grain, the same way (washGrain).
     @Environment(\.washGrain) private var grain
 
-    /// One look alone, whatever a swipe does: the picker's preview.
-    init(look: SpaceLook?) {
+    /// One look alone, whatever a swipe does: the picker's preview. With
+    /// BROWSER, the window's look, following a drag on its picker.
+    init(look: SpaceLook?, following browser: Browser? = nil) {
         self.look = look
         spaces = []
         blend = .still
         toward = .still
+        draft = browser?.lookDraft ?? .none
+        washing = browser?.washSpaceID
     }
 
     init(_ browser: Browser) {
@@ -1270,12 +1381,16 @@ struct SpaceWash: View {
         spaces = browser.spaces
         blend = browser.swipeBlend
         toward = browser.swipeToward
+        draft = browser.lookDraft
+        washing = browser.washSpaceID
     }
 
     var body: some View {
+        let _ = Bench.count("wash")
         let dark = scheme == .dark
         let ends = blend.ends
-        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? (look, strength, look == nil ? 0 : grain)
+        let worn = draft.worn(washing) ?? (look, strength, look == nil ? 0 : grain)
+        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? worn
         // The same on both sides, as with no colours at all: nothing to
         // fade, and nothing here drawn again as the rows go.
         let far = ends.map { SwipeEnds.worn($0.far, in: spaces) }.flatMap { $0 == near ? nil : $0 }
@@ -1292,9 +1407,9 @@ struct SpaceWash: View {
         // pages to the next the rows have carried the colour there already,
         // and crossfaded again, it came a beat after them.
         .transaction(value: ends) { $0.animation = nil }
-        .animation(Motion.quick, value: look)
-        .animation(Motion.quick, value: strength)
-        .animation(Motion.quick, value: grain)
+        .animation(Motion.quick, value: worn.look)
+        .animation(Motion.quick, value: worn.strength)
+        .animation(Motion.quick, value: worn.grain)
     }
 
     private func layer(_ worn: (look: SpaceLook?, strength: SpaceStrength, grain: Double)) -> some View {
@@ -1306,6 +1421,9 @@ struct SpaceWash: View {
         }
     }
 
+    /// Whether a drag on the picker is carrying this wash's look.
+    private var carried: Bool { draft.worn(washing) != nil }
+
     @ViewBuilder private func colour(_ worn: (look: SpaceLook?, strength: SpaceStrength, grain: Double)) -> some View {
         let dark = scheme == .dark
         switch worn.look {
@@ -1316,9 +1434,11 @@ struct SpaceWash: View {
         case .own(let lab)?:
             Spaces.toned(lab, worn.strength, dark: dark).opacity(worn.strength.opacity(dark: dark))
         case .gradient(let gradient)?:
-            // One gradient for another crossfades, as a colour does.
+            // One gradient for another crossfades, as a colour does; one
+            // carried by a drag is the same view moved on, not a new one
+            // built at every step.
             GradientWash(gradient: gradient, strength: worn.strength)
-                .id(gradient)
+                .id(carried ? nil : gradient)
                 .transition(.opacity)
         case nil:
             EmptyView()
@@ -1704,11 +1824,16 @@ struct SpaceCarry: Equatable {
     }
 }
 
-/// The ring round the lit button's dot, carried from button to button with
+/// The ring round the lit button's dot, handed from button to button with
 /// the rows as a swipe or a click moves them, where it was drawn round the
 /// next one once the rows had got there. On its own, as SwipeShift is: the
 /// one view drawn again at each step, the buttons left as they are.
-private struct SpaceMark: View {
+///
+/// Always round a dot: as the rows go, the ring round the space they leave
+/// fades as the one round the space they bring comes. Slid along the row
+/// with them instead, it stood in the gap between two dots halfway, round
+/// neither of them.
+struct SpaceMark: View {
     @ObservedObject var toward: SwipeToward
     /// The pages a swipe has in sight, if one is under way.
     let ends: SwipeEnds?
@@ -1725,21 +1850,39 @@ private struct SpaceMark: View {
     let length: CGFloat
     @Environment(\.displayScale) private var scale
 
+    /// The buttons the ring is drawn round, on the whole row, and how much
+    /// of it each has: the near page's fading as the far one's comes, `toward`
+    /// of the way from one to the other; the lit one's whole while nothing
+    /// moves. Each a whole button, never a place between two.
+    static func rings(ends: SwipeEnds?, toward: CGFloat, own: Int, first: Int, at: Int) -> [(at: Int, opacity: Double)] {
+        guard let ends else { return [(at, 1)] }
+        let near = first + Int(ends.place(0, count: own).rounded())
+        let far = first + Int(ends.place(1, count: own).rounded())
+        let toward = Double(min(max(toward, 0), 1))
+        if near == far { return [(near, 1)] }
+        return [(near, 1 - toward), (far, toward)]
+    }
+
     var body: some View {
         let side = max(0, (length - SpaceButtons.gap * CGFloat(count - 1)) / CGFloat(max(count, 1)))
-        let place = ends.map { CGFloat(first) + $0.place(toward.value, count: own) } ?? CGFloat(at)
-        // On the screen's own pixels, as the rows are (SwipeShift).
-        let shift = (place * (side + SpaceButtons.gap) * scale).rounded() / scale
-        Circle()
-            .strokeBorder(Palette.ink, lineWidth: 1.5)
-            .frame(width: 17, height: 17)
-            .frame(width: vertical ? 26 : side, height: vertical ? side : 26)
-            .offset(x: vertical ? 0 : shift, y: vertical ? shift : 0)
-            // A switch the rows don't carry it through (a Mac short of
-            // power, Motion.light): over to the other button as the colour
-            // comes. Under a swipe the rows set its pace.
-            .animation(ends == nil ? Motion.quick : nil, value: at)
-            .accessibilityHidden(true)
+        ZStack(alignment: .topLeading) {
+            ForEach(SpaceMark.rings(ends: ends, toward: toward.value, own: own, first: first, at: at), id: \.at) { ring in
+                // On the screen's own pixels, as the rows are (SwipeShift).
+                let shift = (CGFloat(ring.at) * (side + SpaceButtons.gap) * scale).rounded() / scale
+                Circle()
+                    .strokeBorder(Palette.ink, lineWidth: 1.5)
+                    .frame(width: 17, height: 17)
+                    .frame(width: vertical ? 26 : side, height: vertical ? side : 26)
+                    .offset(x: vertical ? 0 : shift, y: vertical ? shift : 0)
+                    .opacity(ring.opacity)
+                    .transition(.opacity)
+            }
+        }
+        // A switch the rows don't carry it through (a Mac short of power,
+        // Motion.light): over to the other button as the colour comes, by
+        // a fade, as under a swipe. Under a swipe the rows set its pace.
+        .animation(ends == nil ? Motion.quick : nil, value: at)
+        .accessibilityHidden(true)
     }
 }
 
