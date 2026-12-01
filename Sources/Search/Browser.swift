@@ -2491,13 +2491,21 @@ final class Browser: NSObject, ObservableObject {
     /// together and always as rows, which draw a split as one (a square
     /// has room for one page), when every page of it can be a pin;
     /// otherwise it leaves the split and is pinned alone.
+    /// The pin is this space's alone, as Arc's Pin Tab: with Favorites on
+    /// and the rows showing, a row, as the squares are the favourites,
+    /// which only Add to Favorites or a drag into them makes (see
+    /// addToFavorites, pinDropped).
     func pin(_ tab: Tab, listed: Bool = false) {
         if tab.pin == nil, let members = pinnableSplit(tab) {
             for member in members { pin(member, listed: true, keepingSplit: true) }
             return
         }
-        pin(tab, listed: listed, keepingSplit: false)
+        pin(tab, listed: listed || pinsAsRows, keepingSplit: false)
     }
+
+    /// Favorites on with the rows showing: the squares are the favourites,
+    /// so a pin made by Pin goes among the space's rows, as in Arc.
+    var pinsAsRows: Bool { prefs.sharesSquares && prefs.showsPinRows }
 
     /// `keepingSplit`: still in its Split View, for a split pinned whole.
     private func pin(_ tab: Tab, listed: Bool, keepingSplit: Bool) {
@@ -2525,14 +2533,36 @@ final class Browser: NSObject, ObservableObject {
         // address and applied. Changing it is a separate act, for the day it
         // matters — which is why it is not folded into this one.
         writeSession(now: true)
+    }
+
+    /// Whether Add to Favorites is offered for the tab: Favorites on, and a
+    /// page that can be a square here — not a private tab, not one already
+    /// in every space, not a page in Split View (a square has room for one).
+    func favourable(_ tab: Tab) -> Bool {
+        guard prefs.sharesSquares, !tab.shy, !tab.everywhere, tab.page == nil else { return false }
+        if tab.pin == nil { return tab.isWeb && split(for: tab) == nil }
+        return pinnedPair(of: tab) == nil
+    }
+
+    /// Tab menu › Add to Favorites, as in Arc: a square in every space from
+    /// now on, at the end of the favourites (see Preferences.favorites). A
+    /// tab is pinned as one first, a row of this space made one. The only
+    /// ways a pin is shared with Favorites on, with a drag into the squares
+    /// (pinDropped): Pin keeps it in this space.
+    func addToFavorites(_ tab: Tab) {
+        guard favourable(tab) else { return }
+        if tab.pin == nil {
+            pin(tab, listed: false, keepingSplit: false)
+        } else if tab.listed {
+            setListed(tab, false)
+        }
         favour(tab)
     }
 
-    /// With Favorites on, a square pinned in any space is one of them (see
-    /// Preferences.favorites): in every space from now on, at the end of
-    /// the favourites, as Keep in Every Space puts it. Written as the
-    /// space's own first, so the other windows never find it in neither
-    /// list and close their tab for it (see shareEverywhere).
+    /// A square of this space's shared with every space, as one of the
+    /// favourites. Written as the space's own first, so the other windows
+    /// never find it in neither list and close their tab for it (see
+    /// shareEverywhere).
     private func favour(_ tab: Tab) {
         guard prefs.sharesSquares, tab.pin != nil, !tab.listed else { return }
         shareEverywhere(tab)
@@ -2587,7 +2617,6 @@ final class Browser: NSObject, ObservableObject {
         if !listed { tab.pinFolder = nil }
         settlePin(tab, first: listed)
         writeSession(now: true)
-        favour(tab)
     }
 
     /// A pin put in its place: the squares, then the rows, then everything
@@ -2832,17 +2861,24 @@ final class Browser: NSObject, ObservableObject {
     /// the pinned rows. A pin of the other kind carried there changes kind,
     /// as Show as Row does. The pin is this space's own, as Pin Tab makes
     /// it; with pins in every space on, it lands after the shared ones.
+    /// With Favorites on, one carried into the squares from outside them is
+    /// a favourite, as in Arc: in every space, where it was let go.
     @discardableResult
     func pinDropped(_ tab: Tab, listed: Bool, at slot: Int) -> Bool {
         // A split goes among the rows, whole, never into the squares.
         if !listed, split(for: tab) != nil { return false }
+        var arrived = false
         if tab.pin == nil {
             guard pinsByDrag(tab) else { return false }
-            pin(tab, listed: listed)
+            // The squares as asked: Pin's rows with Favorites on are for Pin.
+            if listed { pin(tab, listed: true) } else { pin(tab, listed: false, keepingSplit: false) }
             guard tab.pin != nil else { return false }
+            arrived = true
         } else if tab.listed != listed {
             setListed(tab, listed)
+            arrived = true
         }
+        if arrived, !listed { favour(tab) }
         let at = pinSlot(tab, listed: listed, proposed: slot)
         // A split pinned whole lands as one, its pages in their order.
         let moving = pinnedPair(of: tab).map { pair in pair.tabs.compactMap { id in tabs.first { $0.id == id } } } ?? [tab]
@@ -4380,6 +4416,15 @@ final class Browser: NSObject, ObservableObject {
         Pins.setShared(moved.shared, from: self)
         sharedPinsChanged()
         writeSession(now: true)
+    }
+
+    /// Tab menu › Remove from Favorites: the favourite kept by this space
+    /// alone, as Only in This Space keeps it, and among its rows when Pin
+    /// makes rows (see pinsAsRows), so the squares stay the favourites.
+    func removeFromFavorites(_ tab: Tab) {
+        guard tab.everywhere else { return }
+        keepHere(tab)
+        if pinsAsRows, !tab.everywhere { setListed(tab, true) }
     }
 
     /// Arc's sidebar brought over (see ImportArc.swift), or Zen's spaces read

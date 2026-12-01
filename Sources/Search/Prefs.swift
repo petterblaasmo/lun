@@ -1316,8 +1316,9 @@ final class Preferences: ObservableObject {
     var showsSharedPins: Bool { sharesPins && usesSpaces }
     /// Arc's Favorites: the squares at the top of the column are the ones
     /// every space of the profile shows (see Pins.shared), drawn as large
-    /// tiles. A square pinned in any space joins them; turned on, the
-    /// squares every space already has become them (see Pins.gather).
+    /// tiles. Only Add to Favorites or a drag into them adds one: Pin keeps
+    /// a pin in its space, as in Arc. Turned on, the squares every space
+    /// already has become them (see Pins.gather).
     /// Off unless asked for, as the pinned rows are, so nobody's column
     /// changes under them; Set Up Like Arc turns it on.
     @Published var favorites: Bool {
