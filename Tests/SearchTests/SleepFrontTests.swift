@@ -5,8 +5,9 @@ import XCTest
 
 /// Tabs › Put to Sleep on a key of your own (#312): the tab on screen never
 /// sleeps, so the command goes back to the tab you were on before, as a
-/// quick ⌃Tab does, and then lets the one left go. With nowhere to go, or
-/// with the tab in front kept awake for another reason, it does nothing.
+/// quick ⌃Tab does, and then lets the one left go, a pin in the space on
+/// screen too (#399). With nowhere to go, or with the tab in front kept
+/// awake for another reason, it does nothing.
 @MainActor
 final class SleepFrontTests: XCTestCase {
     private var browser: Browser!
@@ -58,13 +59,31 @@ final class SleepFrontTests: XCTestCase {
 
     func testStaysPutWhenTheTabInFrontIsKeptAwake() async throws {
         let first = try await page("first")
+        let playing = try await page("playing")
+        playing.noisy = true
+        browser.select(first)
+        browser.select(playing)
+        XCTAssertNil(browser.frontSleep, "a tab playing sound stays awake")
+        press()
+        XCTAssertEqual(browser.activeID, playing.id, "not gone from for nothing")
+        playing.noisy = false
+    }
+
+    /// By hand, a pin in the space on screen goes to sleep too (#399).
+    func testPutsAPinInFrontToSleep() async throws {
+        let first = try await page("first")
         let pinned = try await page("pinned")
         pinned.pin = "P"
         browser.select(first)
         browser.select(pinned)
-        XCTAssertNil(browser.frontSleep, "a pin in the space on screen stays awake")
+        let planned = try XCTUnwrap(browser.frontSleep)
+        XCTAssertTrue(planned.tab === pinned)
         press()
-        XCTAssertEqual(browser.activeID, pinned.id, "not gone from for nothing")
+        XCTAssertEqual(browser.activeID, first.id, "gone back first")
+        let deadline = Date().addingTimeInterval(5)
+        while !pinned.asleep, Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(pinned.asleep, "then put to sleep")
+        XCTAssertTrue(browser.tabs.contains { $0 === pinned }, "still in its row")
         pinned.pin = nil
     }
 
