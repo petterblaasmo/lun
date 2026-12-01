@@ -1181,10 +1181,12 @@ struct SettingsPanel: View {
             // window goes to another, which opens on that one's looks.
             // With spaces off, the window's one space (its profile's home).
             if SettingsIndex.applies(item, prefs) {
-                SpaceLookPicker(browser: browser, id: browser.space.id)
+                SpaceLookPicker(browser: browser, id: browser.space.id, wide: true)
                     .id(browser.space.id)
-                    .padding(.top, -12)
-                    .frame(maxWidth: .infinity)
+                    .padding(.leading, SettingsPanel.textInset)
+                    .padding(.trailing, 16)
+                    .padding(.bottom, 4)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         case "search.engine":
             if prefs.engine == .custom {
