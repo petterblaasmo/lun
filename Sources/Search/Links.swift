@@ -1,4 +1,5 @@
 import AppKit
+import os
 
 // Links from elsewhere. A click in Mail, in Slack, in a PDF — macOS hands the
 // address to whichever app owns http, and this is how that app takes it.
@@ -8,6 +9,12 @@ import AppKit
 // been built, so they wait here until the browser says it is ready for them.
 
 final class Links: NSObject, NSApplicationDelegate {
+    /// Each step a link from another app takes, to Console and `log
+    /// stream`: a link that brought the window forward and opened nothing
+    /// could not be told apart from one that opened in a window out of
+    /// sight. Addresses are kept private, as a hash of the host.
+    static let log = Logger(subsystem: "com.lunbrowser.lun", category: "Links")
+
     /// Where an address goes once there is somewhere for it to go, with
     /// the bundle id of the app that handed it over, for a From app rule
     /// (SpaceRoutes.swift).
@@ -203,6 +210,12 @@ final class Links: NSObject, NSApplicationDelegate {
         // is made (Store.network).
         MainActor.assumeIsolated { Store.network() }
         let sender = Self.sender(of: event)
+        MainActor.assumeIsolated {
+            Links.log.notice("""
+                link \(url.host() ?? "", privacy: .private(mask: .hash)) from \(sender?.bundleIdentifier ?? "?", privacy: .public); \
+                app hidden=\(NSApp.isHidden) active=\(NSApp.isActive) launched=\(Links.launched)
+                """)
+        }
         Links.take(url, sender: sender?.localizedName, pid: sender?.processIdentifier, app: sender?.bundleIdentifier)
     }
 
@@ -379,7 +392,13 @@ final class Links: NSObject, NSApplicationDelegate {
     /// In a tab of `browser`, with its window in front.
     @MainActor
     private static func arrive(_ url: URL, in browser: Browser) {
+        let reuses = browser.active.map { $0.isBlank && !$0.floating } == true && browser.typed.isEmpty
+        log.notice("""
+            link lands in \(reuses ? "the blank tab" : "a new tab", privacy: .public); \
+            window \(describe(browser.window), privacy: .public); of \(Browsers.all.count) windows
+            """)
         browser.arrive(url)
+        if let tab = browser.activeID { check(tab, in: browser) }
         // Put away in the Dock, it stayed there: bringing a window to the
         // front doesn't take it out (#95).
         if let window = browser.window, window.isMiniaturized { window.deminiaturize(nil) }
@@ -463,6 +482,7 @@ final class Links: NSObject, NSApplicationDelegate {
         if let deliver {
             deliver(url, app)
         } else {
+            log.notice("link waits for a window")
             waiting.append((url, app))
             DispatchQueue.main.async { summon() }
         }
@@ -483,14 +503,19 @@ final class Links: NSObject, NSApplicationDelegate {
         let prefs = Shared.prefs
         // A link a rule sends to a space opens there, with that space's
         // sign-ins.
-        if SpaceRoutes.space(for: url, from: app) != nil { return false }
+        if SpaceRoutes.space(for: url, from: app) != nil {
+            log.notice("link goes to a space by a rule")
+            return false
+        }
         if prefs.linksFindTabs, goToOpen(url) { return true }
         if asksSpace(for: url) {
+            log.notice("link asks which space")
             keepWindowsAway()
             LinkChooserPanel.shared.ask(url, sender: sender, pid: pid)
             return true
         }
         guard prefs.littleLinks else { return false }
+        log.notice("link opens in a small window")
         openLittle(url)
         return true
     }
@@ -538,17 +563,20 @@ final class Links: NSObject, NSApplicationDelegate {
     @MainActor
     private static func goToOpen(_ url: URL) -> Bool {
         if let little = LittleWindow.all.last(where: { Browser.samePage(url, $0.tab.address) }) {
+            log.notice("link already open in a small window")
             little.front()
             return true
         }
         let windows = [Browsers.front].compactMap { $0 } + Browsers.all.reversed()
         for browser in windows where browser.isOpen && !browser.isPopup {
             guard let tab = browser.tabs.first(where: { Browser.samePage(url, $0.address) }) else { continue }
+            log.notice("link already open in a tab; window \(describe(browser.window), privacy: .public)")
             // Windows a small window's launch kept off screen come back
             // first, all of them, as Open in Search brings them.
             Browsers.bringBack()
             browser.bringForward(tab.id)
             comeForward()
+            check(tab.id, in: browser)
             return true
         }
         return false
@@ -585,6 +613,42 @@ final class Links: NSObject, NSApplicationDelegate {
             if Store.testing { Mail.seen.append("feedback: " + url.absoluteString) }
             land(url)
             comeForward()
+        }
+    }
+
+    /// A window as the log tells it: whether it can be seen where you are.
+    @MainActor
+    static func describe(_ window: NSWindow?) -> String {
+        guard let window else { return "none" }
+        return "#\(window.windowNumber) visible=\(window.isVisible) key=\(window.isKeyWindow) "
+            + "minimised=\(window.isMiniaturized) fullScreen=\(window.styleMask.contains(.fullScreen)) "
+            + "onThisDesktop=\(window.isOnActiveSpace) away=\(Browsers.isAway(window))"
+    }
+
+    /// Half a second on, whether the link is on screen: the app in front,
+    /// its key window the one the link went to, on this desktop, with the
+    /// link's tab still the one in front. Said as a fault when not, with
+    /// what stood in the way. By the tab rather than its address, which a
+    /// redirect moves.
+    @MainActor
+    private static func check(_ tab: Tab.ID, in browser: Browser) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak browser] in
+            MainActor.assumeIsolated {
+                guard let browser else { return }
+                let window = browser.window
+                let showing = browser.activeID == tab
+                let seen = NSApp.isActive && window?.isKeyWindow == true && window?.isOnActiveSpace == true
+                    && window?.isVisible == true && window?.isMiniaturized == false
+                if seen && showing {
+                    log.notice("link shown")
+                } else {
+                    log.fault("""
+                        link not shown: page in front=\(showing) app active=\(NSApp.isActive) hidden=\(NSApp.isHidden); \
+                        its window \(describe(window), privacy: .public); \
+                        key window \(describe(NSApp.keyWindow), privacy: .public)
+                        """)
+                }
+            }
         }
     }
 
