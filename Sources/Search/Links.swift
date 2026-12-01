@@ -32,6 +32,10 @@ final class Links: NSObject, NSApplicationDelegate {
         var present: (Browser) -> Void
         /// The app in front of the one the link came from, the window with it.
         var forward: (Browser) -> Void
+        /// A window on another desktop brought to the one you are on.
+        var bringHere: (Browser) -> Void
+        /// A new window on the desktop you are on, never in full screen.
+        var newWindow: () -> Browser
         /// A step of one more try at showing a link's page (see check), but
         /// for selecting its tab, which Links does itself.
         var heal: (LinkTarget.Step, Browser) -> Void
@@ -404,16 +408,26 @@ final class Links: NSObject, NSApplicationDelegate {
     }
 
     /// The window a link lands in (LinkTarget.landing), with the windows
-    /// kept away back first, as Browsers.ensureWindow brings them: the one
-    /// in front wherever it is, so long as it can be brought on screen.
+    /// kept away back first, as Browsers.ensureWindow brings them: one on
+    /// the desktop you are on, or brought there, or a new one there.
     @MainActor
     private static func landing() -> Browser {
         Browsers.bringBack()
         let all = Browsers.all
         let front = Browsers.front.flatMap { front in all.firstIndex { $0 === front } }
-        guard let index = LinkTarget.landing(all.map(stage.look), front: front, appHidden: stage.app().hidden)
-        else { return Browsers.ensureWindow() }
-        return all[index]
+        switch LinkTarget.landing(all.map(stage.look), front: front, appHidden: stage.app().hidden) {
+        case .window(let index)?:
+            return all[index]
+        case .moveHere(let index)?:
+            log.notice("link's window brought to this desktop; was \(describe(all[index]), privacy: .public)")
+            stage.bringHere(all[index])
+            return all[index]
+        case .newWindow?:
+            log.notice("link opens a window on this desktop; the others are in full screen elsewhere")
+            return stage.newWindow()
+        case nil:
+            return Browsers.ensureWindow()
+        }
     }
 
     /// A link in the space chosen for it (see LinkChooser), with that
@@ -799,6 +813,22 @@ final class Links: NSObject, NSApplicationDelegate {
         )
     }
 
+    /// A window on another desktop ordered in on the one you are on, as a
+    /// profile's window is (OneWindow.onActiveSpace). Moved only once it is
+    /// made key with the app in front, which may wait on the app the link
+    /// came from (comeForward), so the window keeps to the desktop it is
+    /// made key on for as long as the link's window is ordered front again.
+    @MainActor
+    private static func bringHere(_ window: NSWindow) {
+        let kept = window.collectionBehavior
+        let joining = OneWindow.joiningActiveSpace(kept)
+        window.collectionBehavior = joining
+        window.makeKeyAndOrderFront(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            if window.collectionBehavior == joining { window.collectionBehavior = kept }
+        }
+    }
+
     /// A step of one more try at showing a link's page, on the screen. A
     /// test world's windows stay off it, unless it takes links (see live).
     @MainActor
@@ -858,6 +888,11 @@ extension Links.Stage {
             if Links.live || !NSApp.isHidden { window.makeKeyAndOrderFront(nil) }
         },
         forward: { Links.comeForward(showing: $0) },
+        bringHere: { browser in
+            guard Links.live, let window = browser.window else { return }
+            Links.bringHere(window)
+        },
+        newWindow: { Browsers.newWindowHere() },
         heal: { step, browser in Links.perform(step, on: browser) },
         later: { delay, then in DispatchQueue.main.asyncAfter(deadline: .now() + delay) { then() } },
         report: { _, _ in }

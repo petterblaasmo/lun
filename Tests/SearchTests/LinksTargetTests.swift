@@ -62,16 +62,55 @@ final class LinksTargetTests: XCTestCase {
 
     // MARK: - where a link lands
 
-    func testItLandsInTheFrontWindowWhereverItIs() {
-        for front in [here, elsewhere, fullScreen, minimised, away] {
-            XCTAssertEqual(LinkTarget.landing([here, front], front: 1, appHidden: false), 1, front.said)
+    func testItLandsInAWindowOnThisDesktopTheFrontOneFirst() {
+        XCTAssertEqual(LinkTarget.landing([here, here], front: 0, appHidden: false), .window(0))
+        XCTAssertEqual(LinkTarget.landing([here, here, elsewhere], front: 2, appHidden: false), .window(1),
+                       "else the newest here")
+        var fullHere = fullScreen
+        fullHere.onThisDesktop = true
+        XCTAssertEqual(LinkTarget.landing([elsewhere, fullHere], front: 0, appHidden: false), .window(1),
+                       "one in full screen counts, on the desktop you are on")
+    }
+
+    /// The window in front in full screen or on another desktop: the one
+    /// on this desktop, not a switch to that one.
+    func testAWindowHereWinsOverTheFrontOneElsewhere() {
+        for front in [elsewhere, fullScreen] {
+            XCTAssertEqual(LinkTarget.landing([here, front], front: 1, appHidden: false), .window(0), front.said)
         }
     }
 
-    func testAFrontWindowThatCantBeShownGivesWayToOneThatCan() {
-        XCTAssertEqual(LinkTarget.landing([here, elsewhere, lost], front: 2, appHidden: false), 1, "the newest")
-        XCTAssertEqual(LinkTarget.landing([lost, lost], front: 0, appHidden: false), 0, "the front one as it is")
-        XCTAssertEqual(LinkTarget.landing([lost, lost], front: 0, appHidden: true), 0)
+    func testOneInTheDockOrKeptAwayComesBackHere() {
+        XCTAssertEqual(LinkTarget.landing([elsewhere, minimised], front: 0, appHidden: false), .window(1))
+        XCTAssertEqual(LinkTarget.landing([fullScreen, away], front: 0, appHidden: false), .window(1))
+    }
+
+    func testOneOnAnotherDesktopIsBroughtHere() {
+        XCTAssertEqual(LinkTarget.landing([elsewhere, fullScreen], front: 1, appHidden: false), .moveHere(0))
+        XCTAssertEqual(LinkTarget.landing([elsewhere, elsewhere], front: 0, appHidden: false), .moveHere(0))
+    }
+
+    func testOnlyFullScreenElsewhereMeansANewWindowHere() {
+        XCTAssertEqual(LinkTarget.landing([fullScreen], front: 0, appHidden: false), .newWindow)
+        XCTAssertEqual(LinkTarget.landing([fullScreen, fullScreen], front: nil, appHidden: false), .newWindow)
+    }
+
+    /// Hidden with ⌘H: one on this desktop comes back with the app, one on
+    /// another is brought here, one in full screen elsewhere stays there.
+    func testWhileTheAppIsHidden() {
+        let hiddenHere = LinkWindow(visible: false)
+        let hiddenThere = LinkWindow(visible: false, onThisDesktop: false)
+        let hiddenFull = LinkWindow(visible: false, fullScreen: true, onThisDesktop: false)
+        XCTAssertEqual(LinkTarget.landing([hiddenHere, hiddenThere], front: 1, appHidden: true), .window(0))
+        XCTAssertEqual(LinkTarget.landing([hiddenThere, hiddenFull], front: 1, appHidden: true), .moveHere(0))
+        XCTAssertEqual(LinkTarget.landing([hiddenFull], front: 0, appHidden: true), .newWindow)
+    }
+
+    func testOneOrderedOutBySomethingElseAsItIsWhenNothingElseCan() {
+        XCTAssertEqual(LinkTarget.landing([here, elsewhere, lost], front: 2, appHidden: false), .window(0))
+        XCTAssertEqual(LinkTarget.landing([lost, lost], front: 0, appHidden: false), .window(0), "the front one")
+        XCTAssertEqual(LinkTarget.landing([fullScreen, lost], front: 0, appHidden: false), .window(1),
+                       "rather than a new window")
     }
 
     func testNeverAPopupOrAPrivateWindow() {
@@ -79,8 +118,9 @@ final class LinksTargetTests: XCTestCase {
         popup.popup = true
         var shy = here
         shy.isPrivate = true
-        XCTAssertEqual(LinkTarget.landing([elsewhere, popup, shy], front: 2, appHidden: false), 0)
-        XCTAssertEqual(LinkTarget.landing([elsewhere, popup, shy], front: 1, appHidden: false), 0)
+        XCTAssertEqual(LinkTarget.landing([elsewhere, popup, shy], front: 2, appHidden: false), .moveHere(0))
+        XCTAssertEqual(LinkTarget.landing([minimised, popup, shy], front: 1, appHidden: false), .window(0))
+        XCTAssertEqual(LinkTarget.landing([fullScreen, popup, shy], front: 1, appHidden: false), .newWindow)
         XCTAssertNil(LinkTarget.landing([popup, shy, closed], front: 0, appHidden: false), "one is brought back")
         XCTAssertNil(LinkTarget.landing([], front: nil, appHidden: false))
     }

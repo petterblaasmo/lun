@@ -3,13 +3,15 @@ import AppKit
 // Where a link from another app goes, and whether it got there (Links.swift),
 // worked out from each window's state alone: the unit tests try every mix of
 // windows — the app hidden, a window in the Dock, on another desktop, in full
-// screen, kept away — with nothing brought forward (LinkTargetTests).
+// screen, kept away — with nothing brought forward (LinksTargetTests).
 //
 // A link that brought the app forward and changed nothing (0.1.7) had gone to
 // a window the Mac didn't show: one ordered front while the app was still
 // behind, on another desktop or in a full screen of its own, which the app
-// then came forward without. Whatever went wrong, half a second on the link's
-// tab is checked for, and brought on screen once more if it isn't there.
+// then came forward without. A new page now lands on the desktop you are on,
+// in a window there or brought there, and a page open already is gone to
+// wherever it is. Whatever went wrong, half a second on the link's tab is
+// checked for, and brought on screen once more if it isn't there.
 
 /// A browser window as a link from another app sees it.
 struct LinkWindow: Equatable {
@@ -39,6 +41,19 @@ struct LinkWindow: Equatable {
         open && (visible || minimised || away || appHidden)
     }
 
+    /// On screen on the desktop you are on once brought back: out of the
+    /// Dock, back from being kept away, or with the app shown again. Never
+    /// one in full screen, which has a desktop of its own.
+    func comesHere(appHidden: Bool) -> Bool {
+        open && !fullScreen && (minimised || away || (appHidden && onThisDesktop))
+    }
+
+    /// On another desktop, and not in full screen there: it can be brought
+    /// to the one you are on.
+    func movable(appHidden: Bool) -> Bool {
+        open && !fullScreen && !minimised && !away && (visible || appHidden) && !onThisDesktop
+    }
+
     /// For the log.
     var said: String {
         "open=\(open) visible=\(visible) key=\(key) minimised=\(minimised) fullScreen=\(fullScreen) "
@@ -61,18 +76,31 @@ enum LinkTarget {
             ?? candidates.first { windows[$0].reachable(appHidden: appHidden) }
     }
 
-    /// The window a link lands in, its blank tab or a new one: the window in
-    /// front, wherever it is — the Mac is taken there — so long as it can be
-    /// brought on screen; else the newest that can; else the window in
-    /// front, or the newest, as they are. Never a popup or a private window.
-    /// Nil when no window is open: one is brought back for it
-    /// (Browsers.ensureWindow).
-    static func landing(_ windows: [LinkWindow], front: Int?, appHidden: Bool) -> Int? {
+    /// Where a link lands: a window, as it is or brought to the desktop you
+    /// are on, or a new window there.
+    enum Landing: Equatable {
+        case window(Int)
+        case moveHere(Int)
+        case newWindow
+    }
+
+    /// The window a link lands in, its blank tab or a new one, on the
+    /// desktop you are on: one there, the window in front first, then the
+    /// newest; else one that comes back there, out of the Dock or kept
+    /// away; else one on another desktop, brought to this one; else one
+    /// ordered out by something else, as it is. With only windows in a full
+    /// screen of their own, a new window here: the Mac isn't taken away to
+    /// one. Never a popup or a private window. Nil when no window is open:
+    /// one is brought back for it (Browsers.ensureWindow).
+    static func landing(_ windows: [LinkWindow], front: Int?, appHidden: Bool) -> Landing? {
         let fits = { (i: Int) in windows[i].open && !windows[i].popup && !windows[i].isPrivate }
         let front = front.flatMap { windows.indices.contains($0) && fits($0) ? $0 : nil }
-        if let front, windows[front].reachable(appHidden: appHidden) { return front }
-        let newest = windows.indices.reversed().filter(fits)
-        return newest.first { windows[$0].reachable(appHidden: appHidden) } ?? front ?? newest.first
+        let order = (front.map { [$0] } ?? []) + windows.indices.reversed().filter { fits($0) && $0 != front }
+        if let i = order.first(where: { windows[$0].here }) { return .window(i) }
+        if let i = order.first(where: { windows[$0].comesHere(appHidden: appHidden) }) { return .window(i) }
+        if let i = order.first(where: { windows[$0].movable(appHidden: appHidden) }) { return .moveHere(i) }
+        if let i = order.first(where: { !windows[$0].fullScreen }) { return .window(i) }
+        return order.isEmpty ? nil : .newWindow
     }
 
     /// Where the link's tab is in its window.

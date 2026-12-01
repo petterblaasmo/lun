@@ -15,6 +15,10 @@ final class LinksStageTests: XCTestCase {
         var hidden = false
         var presented: [Browser] = []
         var forwarded: [Browser] = []
+        var broughtHere: [Browser] = []
+        var opened: [Browser] = []
+        /// A new window, for a link with nowhere here to land.
+        var makeWindow: (() -> Browser)?
         var healed: [LinkTarget.Step] = []
         var waiting: [() -> Void] = []
         var outcomes: [(Tab.ID, LinkTarget.Outcome)] = []
@@ -33,6 +37,12 @@ final class LinksStageTests: XCTestCase {
                 app: { [unowned self] in (active, hidden) },
                 present: { [unowned self] in presented.append($0) },
                 forward: { [unowned self] in forwarded.append($0) },
+                bringHere: { [unowned self] in broughtHere.append($0) },
+                newWindow: { [unowned self] in
+                    guard let made = makeWindow?() else { fatalError("no new window expected") }
+                    opened.append(made)
+                    return made
+                },
                 heal: { [unowned self] step, browser in
                     healed.append(step)
                     heals?(step, browser)
@@ -173,18 +183,51 @@ final class LinksStageTests: XCTestCase {
 
     // MARK: - landing
 
-    /// The window in front on another desktop is where it lands, and is the
-    /// one brought forward with the app.
-    func testItLandsInTheFrontWindowOnAnotherDesktop() {
-        _ = window(LinkWindow(key: true))
+    /// The window in front on another desktop, one on this desktop too: it
+    /// lands here, and the Mac stays where it is.
+    func testItLandsOnThisDesktopRatherThanTheFrontWindowElsewhere() {
+        let shown = window(LinkWindow())
         let elsewhere = window(LinkWindow(onThisDesktop: false))
         Front.shared.set(elsewhere)
 
         Links.arrived(page)
 
-        XCTAssertEqual(elsewhere.active?.address, page)
-        XCTAssertTrue(screen.presented.last === elsewhere)
-        XCTAssertTrue(screen.forwarded.last === elsewhere)
+        XCTAssertEqual(shown.active?.address, page)
+        XCTAssertNotEqual(elsewhere.active?.address, page)
+        XCTAssertTrue(screen.presented.last === shown)
+        XCTAssertTrue(screen.forwarded.last === shown)
+        XCTAssertEqual(screen.broughtHere.count, 0)
+    }
+
+    /// No window here: the one in front is brought to this desktop.
+    func testTheFrontWindowElsewhereIsBroughtHere() {
+        _ = window(LinkWindow(onThisDesktop: false))
+        let front = window(LinkWindow(onThisDesktop: false))
+        Front.shared.set(front)
+
+        Links.arrived(page)
+
+        XCTAssertEqual(front.active?.address, page)
+        XCTAssertEqual(screen.broughtHere.count, 1)
+        XCTAssertTrue(screen.broughtHere.last === front)
+        XCTAssertTrue(screen.presented.last === front)
+        XCTAssertTrue(screen.forwarded.last === front)
+    }
+
+    /// Only a window in full screen on its own desktop: a new window here.
+    func testOnlyAFullScreenWindowElsewhereMeansANewWindowHere() {
+        let full = window(LinkWindow(fullScreen: true, onThisDesktop: false))
+        Front.shared.set(full)
+        screen.makeWindow = { [unowned self] in window(LinkWindow()) }
+
+        Links.arrived(page)
+
+        XCTAssertEqual(screen.opened.count, 1)
+        let made = screen.opened[0]
+        XCTAssertEqual(made.active?.address, page)
+        XCTAssertNotEqual(full.active?.address, page)
+        XCTAssertTrue(screen.presented.last === made)
+        XCTAssertTrue(screen.forwarded.last === made)
     }
 
     /// The window in front ordered out by something else: the link goes to
@@ -214,9 +257,8 @@ final class LinksStageTests: XCTestCase {
         XCTAssertEqual(screen.healed, [])
     }
 
-    /// Ordered front while the app was still behind, the window stayed on
-    /// its desktop: the try orders it front with the app in front, and the
-    /// Mac goes there.
+    /// Brought here while the app was still behind, the window stayed on
+    /// its desktop: the try orders it front with the app in front.
     func testAWindowLeftOnAnotherDesktopIsRecovered() {
         let elsewhere = window(LinkWindow(onThisDesktop: false))
         Front.shared.set(elsewhere)
@@ -226,16 +268,19 @@ final class LinksStageTests: XCTestCase {
         }
 
         Links.arrived(page)
+        XCTAssertEqual(screen.broughtHere.count, 1)
         screen.pass()
 
         XCTAssertEqual(screen.healed, [.orderFront, .activate])
         XCTAssertEqual(screen.outcomes.map(\.1), [.recovered(from: [.elsewhere, .notKey])])
     }
 
-    /// The app in front and the window key on a desktop the Mac is still
-    /// switching to: looked at again before anything is tried.
+    /// The page open in a full screen elsewhere, the app in front and the
+    /// window key on a desktop the Mac is still switching to: looked at
+    /// again before anything is tried.
     func testADesktopSwitchUnderWayIsWaitedFor() {
         let full = window(LinkWindow(key: true, fullScreen: true, onThisDesktop: false))
+        tab(page, in: full)
         Front.shared.set(full)
         screen.active = true
 
@@ -252,6 +297,7 @@ final class LinksStageTests: XCTestCase {
     /// Still on the other desktop after the wait: then the try.
     func testADesktopSwitchThatNeverComesIsTriedOnce() {
         let full = window(LinkWindow(key: true, fullScreen: true, onThisDesktop: false))
+        tab(page, in: full)
         Front.shared.set(full)
         screen.active = true
         screen.heals = { [unowned screen] step, browser in
@@ -298,6 +344,7 @@ final class LinksStageTests: XCTestCase {
     /// One try only, and what is still in the way said.
     func testStillNotShownSaysWhy() {
         let elsewhere = window(LinkWindow(fullScreen: true, onThisDesktop: false))
+        tab(page, in: elsewhere)
         Front.shared.set(elsewhere)
 
         Links.arrived(page)
