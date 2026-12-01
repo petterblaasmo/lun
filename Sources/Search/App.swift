@@ -292,14 +292,13 @@ struct SearchApp: App {
                 }
                 Button("Hide Elements…") { browser.toggleHiding() }
                     .shortcut("view.hide")
-                Button("Hidden on This Site…") { browser.reviewing.toggle() }
+                // Boost, and its list of what is hidden (BoostPanel.swift).
+                Button("Boost This Site…") { browser.toggleBoost() }
+                    .shortcut("view.style")
+                    .disabled(BoostDoor.host(for: browser.active) == nil)
+                Button("Hidden on This Site…") { browser.toggleHidden() }
                     .shortcut("view.hidden")
-                // Only once it is on (Settings › Browsing › Pages).
-                if browser.prefs.sitesStyles {
-                    Button("Edit Site Style…") { browser.editSiteStyle() }
-                        .shortcut("view.style")
-                        .disabled(!(browser.active?.isWeb ?? false) || browser.active?.shy == true)
-                }
+                    .disabled(BoostDoor.host(for: browser.active) == nil)
                 Divider()
                 Button("Zoom In") { browser.zoom(by: 1.1) }
                     .shortcut("view.zoomIn")
@@ -1217,30 +1216,17 @@ struct ContentView: View {
                 })
             } close: { browser.iphoneAsking = false }
         }
-        if browser.reviewing {
-            // No dimming for this one: the whole point is to keep looking at
-            // the page while the list offers to put things back on it.
+        if let host = browser.boosting {
+            // No dimming: the whole point is to keep looking at the page
+            // while it changes, and while the list offers to put things
+            // back on it.
             ZStack(alignment: .topTrailing) {
                 Color.clear
                     .contentShape(Rectangle())
-                    .onTapGesture { browser.reviewing = false }
-                HiddenPanelPlace(browser: browser)
-                    .transition(.card(from: .top))
-            }
-            .ignoresSafeArea()
-            .transition(.opacity)
-        }
-        if let host = browser.styling {
-            // The same: the page stays in view, wearing what you type.
-            ZStack(alignment: .topTrailing) {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture { browser.styling = nil }
-                StylePanel(browser: browser, host: host)
+                    .onTapGesture { browser.boosting = nil }
+                BoostPlace(browser: browser, host: host, top: Metrics.strip + addressRow + toolbarHeight + 8)
                     .id(host)
-                    .padding(.top, Metrics.strip + addressRow + 8)
-                    .padding(.trailing, 14)
-                    .transition(.card(from: .topTrailing))
+                    .transition(.card(from: .top))
             }
             .ignoresSafeArea()
             .transition(.opacity)
@@ -1452,8 +1438,7 @@ struct ContentView: View {
             .animation(Motion.settle, value: browser.welcoming)
             .animation(Motion.settle, value: browser.newsShowing)
             .animation(Motion.settle, value: browser.iphoneAsking)
-            .animation(Motion.settle, value: browser.reviewing)
-            .animation(Motion.settle, value: browser.styling)
+            .animation(Motion.settle, value: browser.boosting)
         .onAppear {
             watchKeys()
             browser.askFocus()
@@ -2031,7 +2016,7 @@ struct ContentView: View {
         // Settings, History and the rest are tabs, and ⌃Tab goes to and
         // from them like any other.
         return !browser.welcoming &&
-            !browser.reviewing && browser.styling == nil && !browser.bookmarksOpen &&
+            browser.boosting == nil && !browser.bookmarksOpen &&
             !browser.veiling && !browser.summoning && !browser.makingSpace &&
             !browser.peekInFront && browser.editingTab == nil &&
             browser.asking == nil && browser.offering == nil && browser.suggesting == nil
@@ -2165,12 +2150,8 @@ struct ContentView: View {
                 browser.stopSnapping()
                 return true
             }
-            if browser.reviewing {
-                browser.reviewing = false
-                return true
-            }
-            if browser.styling != nil {
-                browser.styling = nil
+            if browser.boosting != nil {
+                browser.boosting = nil
                 return true
             }
             if browser.finding {
@@ -2305,7 +2286,7 @@ struct ContentView: View {
                 if Command.dusk.contains(command.id), !browser.prefs.darkensPages { return false }
                 if Command.archive.contains(command.id), browser.prefs.tabLife == .never { return false }
                 if Command.capture.contains(command.id), !browser.prefs.capturesPages { return false }
-                if Command.styles.contains(command.id), !browser.prefs.sitesStyles { return false }
+                if Command.styles.contains(command.id), BoostDoor.host(for: browser.active) == nil { return false }
                 // An arrow the text system uses moves the caret, whichever
                 // command wears it — Back on ⌘←, or anything else on ⌘↑ or
                 // ⌥→. The menu wears the same key, so it is taken off for
@@ -2469,7 +2450,7 @@ struct ContentView: View {
         case "h" where shifted:
             browser.toggleHiding()
         case "u" where shifted:
-            browser.reviewing.toggle()
+            browser.toggleHidden()
         case "z" where !shifted:
             // While pointing, the last thing hidden comes back.
             if browser.veiling {

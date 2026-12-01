@@ -286,6 +286,8 @@ struct TabBar: View {
                         UpdateNoticePill(prefs: browser.prefs)
                         // Only while a download is running, and a moment after.
                         FetchDoor(browser: browser, fetches: browser.fetches)
+                        // Boost, first in the row with the extensions (BoostDoor).
+                        BoostDoor(browser: browser)
                         ExtensionSlot(browser: browser, puzzle: !browser.prefs.hidesExtensionsDoor)
                         if !browser.prefs.navigationLeft, browser.prefs.helmDoors > 0, !browser.showsAddressRow {
                             Helm(browser: browser).padding(.trailing, 8)

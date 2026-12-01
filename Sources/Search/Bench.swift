@@ -6792,24 +6792,48 @@ final class Bench {
             }
 
         case "sitestyle":
-            // A site's own style written as the editor writes it (see
+            // A site's own CSS written as Boost's CSS part writes it (see
             // SiteStyles.swift), and what the store then holds. Test runs
-            // only: it writes styles.json.
+            // only: it writes boosts.json.
             guard Store.testing else { answer(["error": "sitestyle only works on a --test run"]); return }
             guard let host = request["host"] as? String else { answer(["error": "sitestyle needs host"]); return }
             if let on = request["on"] as? Bool { browser.prefs.sitesStyles = on }
             if let css = request["css"] as? String { SiteStyles.shared.set(css, on: host) }
-            // "pull": [DX, DY], the editor's corner dragged that far, as its
-            // grip does it; kept as letting go keeps it.
-            if let pull = request["pull"] as? [Double], pull.count == 2 {
-                StylePanel.keep(StylePanel.pulled(StylePanel.kept, by: CGSize(width: pull[0], height: pull[1]),
-                                                  room: browser.window?.contentView?.bounds.size))
-            }
-            let size = StylePanel.kept
             answer(["on": SiteStyles.shared.on, "css": SiteStyles.shared.css(on: host) ?? "",
-                    "written": SiteStyles.shared.written(on: host), "editing": browser.styling ?? "",
-                    "size": [Double(size.width), Double(size.height)],
-                    "least": [Double(StylePanel.least.width), Double(StylePanel.least.height)]])
+                    "written": SiteStyles.shared.written(on: host), "editing": browser.boosting ?? ""])
+
+        case "boost":
+            // A site's Boost changed as its panel changes it (BoostPanel):
+            // "tint" (a name, or "" for none), "brightness", "contrast",
+            // "font", "size", "css"; "reset" as Reset this site does it;
+            // "open" (a section, or "" to put it away) as its button and
+            // ⇧⌘U do. Answers the Boost, the sheet pages wear, and whether
+            // the button is there for the tab in front, with its count.
+            // Test runs only: it writes boosts.json.
+            guard Store.testing else { answer(["error": "boost only works on a --test run"]); return }
+            guard let host = request["host"] as? String ?? BoostDoor.host(for: browser.active) else {
+                answer(["error": "boost needs host, or a website in front"]); return
+            }
+            var boost = SiteStyles.shared.boost(on: host)
+            if let tint = request["tint"] as? String { boost.tint = tint.isEmpty ? nil : tint }
+            if let level = request["brightness"] as? Double { boost.brightness = level }
+            if let level = request["contrast"] as? Double { boost.contrast = level }
+            if let face = (request["font"] as? String).flatMap(Boost.Face.init) { boost.font = face }
+            if let size = request["size"] as? Int { boost.size = size }
+            if let css = request["css"] as? String { boost.css = css }
+            SiteStyles.shared.set(boost, on: host)
+            if request["reset"] as? Bool == true { SiteStyles.shared.remove(on: host) }
+            if let open = request["open"] as? String {
+                if let section = BoostPanel.Section(rawValue: open) { browser.openBoost(section) } else { browser.boosting = nil }
+            }
+            let now = SiteStyles.shared.boost(on: host)
+            let door = BoostDoor.host(for: browser.active)
+            answer(["host": host, "tint": now.tint ?? "", "brightness": now.brightness, "contrast": now.contrast,
+                    "font": now.font.rawValue, "size": now.size, "written": now.css,
+                    "css": SiteStyles.shared.css(on: host) ?? "", "boosted": SiteStyles.shared.boosted(host),
+                    "door": door ?? "", "count": BoostDoor.count(door, curtain: browser.curtain),
+                    "strong": BoostDoor.strong(door, curtain: browser.curtain, styles: .shared),
+                    "open": browser.boosting ?? "", "section": browser.boostSection.rawValue])
 
         case "extensions", "ext-add", "ext-crx", "ext-fetches", "ext-folder", "ext-safari", "ext-press", "ext-remove", "ext-reload", "ext-page", "ext-popup", "ext-menu", "ext-pin", "ext-shot", "ext-answer", "ext-check", "ext-enable", "ext-private", "ext-sites", "capture", "capture-stop":
             guard #available(macOS 15.4, *) else {

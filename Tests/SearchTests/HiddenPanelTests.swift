@@ -3,8 +3,8 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// View › Hidden on This Site… (idea 1064): a row restored leaves the list at
-/// once, and the panel opens away from where the hidden things sat.
+/// Boost's Zap, what is hidden on a site (idea 1064): a row restored leaves
+/// the list at once, and the panel opens away from where the hidden things sat.
 @MainActor
 final class HiddenPanelTests: XCTestCase {
     override class func setUp() {
@@ -29,7 +29,7 @@ final class HiddenPanelTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 500, height: 700),
                               styleMask: [.borderless], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        let view = NSHostingView(rootView: HiddenPanel(browser: browser))
+        let view = NSHostingView(rootView: ZapList(browser: browser).frame(width: 340))
         view.sizingOptions = [.intrinsicContentSize]
         window.contentView = view
         defer { window.contentView = nil; window.close() }
@@ -52,25 +52,25 @@ final class HiddenPanelTests: XCTestCase {
 
     func testOpensAwayFromWhereTheHiddenThingsSat() {
         func veil(_ note: String?) -> Veil { Veil(selector: UUID().uuidString, label: "x", note: note, date: Date()) }
-        XCTAssertFalse(HiddenPanel.leading(for: []), "the right edge, as before")
-        XCTAssertFalse(HiddenPanel.leading(for: [veil("10×10 · top left"), veil(nil)]))
-        XCTAssertTrue(HiddenPanel.leading(for: [veil("10×10 · top right")]), "a thing on the right: the left edge")
-        XCTAssertTrue(HiddenPanel.leading(for: [veil("1×1 · middle right"), veil("1×1 · bottom right"), veil("1×1 · top left")]))
-        XCTAssertFalse(HiddenPanel.leading(for: [veil("1×1 · top centre")]))
+        XCTAssertFalse(BoostPlace.leading(for: []), "the right edge, as before")
+        XCTAssertFalse(BoostPlace.leading(for: [veil("10×10 · top left"), veil(nil)]))
+        XCTAssertTrue(BoostPlace.leading(for: [veil("10×10 · top right")]), "a thing on the right: the left edge")
+        XCTAssertTrue(BoostPlace.leading(for: [veil("1×1 · middle right"), veil("1×1 · bottom right"), veil("1×1 · top left")]))
+        XCTAssertFalse(BoostPlace.leading(for: [veil("1×1 · top centre")]))
     }
 
     func testDraggedStaysInTheWindow() {
         let room = CGSize(width: 1000, height: 700)
-        let right = HiddenPanelPlace.Spot(leading: false, offset: .zero)
-        XCTAssertEqual(HiddenPanelPlace.kept(right, moved: CGSize(width: -200, height: 100), in: room),
+        let right = BoostPlace.Spot(leading: false, offset: .zero)
+        XCTAssertEqual(BoostPlace.kept(right, moved: CGSize(width: -200, height: 100), in: room),
                        CGSize(width: -200, height: 100))
-        XCTAssertEqual(HiddenPanelPlace.kept(right, moved: CGSize(width: 500, height: 0), in: room).width, 0,
+        XCTAssertEqual(BoostPlace.kept(right, moved: CGSize(width: 500, height: 0), in: room).width, 0,
                        "no further right than its corner")
-        XCTAssertEqual(HiddenPanelPlace.kept(right, moved: CGSize(width: -5000, height: 0), in: room).width,
+        XCTAssertEqual(BoostPlace.kept(right, moved: CGSize(width: -5000, height: 0), in: room).width,
                        -(1000 - 380 - 28), "across to the left edge at most")
-        let left = HiddenPanelPlace.Spot(leading: true, offset: CGSize(width: 50, height: 0))
-        XCTAssertEqual(HiddenPanelPlace.kept(left, moved: CGSize(width: -500, height: 0), in: room).width, 0)
-        XCTAssertLessThan(HiddenPanelPlace.kept(left, moved: CGSize(width: 0, height: 5000), in: room).height, 700,
+        let left = BoostPlace.Spot(leading: true, offset: CGSize(width: 50, height: 0))
+        XCTAssertEqual(BoostPlace.kept(left, moved: CGSize(width: -500, height: 0), in: room).width, 0)
+        XCTAssertLessThan(BoostPlace.kept(left, moved: CGSize(width: 0, height: 5000), in: room).height, 700,
                           "its title stays in the window")
     }
 }

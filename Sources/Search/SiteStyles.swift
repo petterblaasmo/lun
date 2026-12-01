@@ -2,68 +2,82 @@ import Combine
 import Foundation
 import SwiftUI
 
-// Your own style for a site, as Arc's Boosts are: CSS you write, put on
-// every page of that site. CSS only — Search never runs script you type
-// into a page.
+// What a page of a site wears from its Boost (Boost.swift): the controls'
+// rules and your own CSS, as one stylesheet. CSS only — Lun never runs
+// script you type into a page.
 //
-// Off until Settings › Browsing › Pages › Your own style for a site. Then
-// View › Edit Site Style… writes the site you're on, and what you type is on
-// the page as you type it. Kept by site the way hidden elements are (no
-// www.), in styles.json beside hidden.json, and put in the same way: a
-// stylesheet before the page has drawn, so nothing is seen changing. Turning
-// the setting off takes every style off the pages and keeps them all.
+// Kept by site the way hidden elements are (no www.), in boosts.json beside
+// hidden.json, and put in the same way: a stylesheet before the page has
+// drawn, so nothing is seen changing. A site's CSS from before Boost, in
+// styles.json, is read once into the site's own CSS; styles.json is left
+// as it was. `on` is Settings' old switch, fixed on now (RetiredSettings):
+// off, every page goes without and every Boost is kept.
 
 @MainActor
 final class SiteStyles: ObservableObject {
-    static let shared = SiteStyles(file: Store.file("styles.json"))
+    static let shared = SiteStyles(file: Store.file("boosts.json"), legacy: Store.file("styles.json"))
 
     /// The element the sheet lives in, apart from the one that hides things.
     static let element = "office-style"
 
-    /// Settings › Browsing › Pages. Off, pages get nothing at all.
+    /// Off, pages get nothing at all.
     var on = false {
         didSet { if on != oldValue { changed.send(nil) } }
     }
 
-    @Published private(set) var byHost: [String: String] = [:]
+    @Published private(set) var byHost: [String: Boost] = [:]
 
-    /// A site whose style changed, for every window to pass on to its open
+    /// A site whose Boost changed, for every window to pass on to its open
     /// pages of that site; nil for all of them, when the switch moved.
     let changed = PassthroughSubject<String?, Never>()
 
     private let file: URL
     private var saving = false
 
-    init(file: URL) {
+    /// `legacy`: styles.json, CSS by site, read when there is no `file` yet.
+    init(file: URL, legacy: URL? = nil) {
         self.file = file
-        load()
+        load(legacy: legacy)
     }
 
     /// The same host hidden elements and dark pages are kept by: no www., and
     /// only for a website.
     static func host(of url: URL?) -> String? { Dusk.host(of: url) }
 
-    /// What a page of this site is to wear: nothing while the setting is off.
+    /// What a page of this site is to wear: nothing while the switch is off.
     func css(on host: String?) -> String? {
-        guard on, let host, let css = byHost[host], !css.isEmpty else { return nil }
-        return css
+        guard on, let host, let sheet = byHost[host]?.sheet, !sheet.isEmpty else { return nil }
+        return sheet
     }
 
-    /// What was written for a site, on or off.
-    func written(on host: String) -> String { byHost[host] ?? "" }
+    /// The CSS written for a site, on or off.
+    func written(on host: String) -> String { byHost[host]?.css ?? "" }
+
+    /// A site's Boost; an empty one for a site with none.
+    func boost(on host: String) -> Boost { byHost[host] ?? Boost() }
+
+    /// Whether a site has anything changed by its Boost.
+    func boosted(_ host: String?) -> Bool { host.map { byHost[$0] != nil } ?? false }
 
     var hosts: [String] { byHost.keys.sorted() }
 
-    /// Nothing but whitespace is no style at all, and the site is forgotten.
+    /// Nothing but whitespace is no CSS.
     func set(_ css: String, on host: String) {
-        let kept = css.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : css
+        var boost = boost(on: host)
+        boost.css = css
+        set(boost, on: host)
+    }
+
+    /// A Boost that changes nothing is none, and the site is forgotten.
+    func set(_ boost: Boost, on host: String) {
+        let kept = boost.isEmpty ? nil : boost.kept
         guard byHost[host] != kept else { return }
         byHost[host] = kept
         save()
         changed.send(host)
     }
 
-    func remove(on host: String) { set("", on: host) }
+    func remove(on host: String) { set(Boost(), on: host) }
 
     // MARK: - into the page
 
@@ -110,11 +124,26 @@ final class SiteStyles: ObservableObject {
 
     // MARK: - the file
 
-    private func load() {
-        guard let data = try? Data(contentsOf: file),
-              let stored = try? JSONDecoder().decode([String: String].self, from: data)
-        else { return }
-        byHost = stored
+    /// The file as Boost writes it; or, before it, CSS by site, as
+    /// styles.json has it, which becomes each site's own CSS and is written
+    /// out as Boosts at once.
+    private func load(legacy: URL?) {
+        if let data = try? Data(contentsOf: file) {
+            byHost = Self.decode(data) ?? [:]
+            return
+        }
+        guard let legacy, let data = try? Data(contentsOf: legacy), let found = Self.decode(data), !found.isEmpty else { return }
+        byHost = found
+        writeNow()
+    }
+
+    nonisolated static func decode(_ data: Data) -> [String: Boost]? {
+        if let boosts = try? JSONDecoder().decode([String: Boost].self, from: data) { return boosts }
+        guard let styles = try? JSONDecoder().decode([String: String].self, from: data) else { return nil }
+        return styles.reduce(into: [:]) { found, pair in
+            let boost = Boost(css: pair.value)
+            if !boost.isEmpty { found[pair.key] = boost.kept }
+        }
     }
 
     /// Typing writes a few times a second; the file is written once it stops.
@@ -133,146 +162,12 @@ final class SiteStyles: ObservableObject {
     /// Now rather than in a moment, for a test.
     func writeNow() { Self.write(byHost, to: file) }
 
-    nonisolated private static func write(_ styles: [String: String], to file: URL) {
-        guard let data = try? JSONEncoder().encode(styles) else { return }
+    nonisolated private static func write(_ boosts: [String: Boost], to file: URL) {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        guard let data = try? encoder.encode(boosts) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: file, options: .atomic)
-    }
-}
-
-/// View › Edit Site Style…: the CSS for the site in front, on the page as
-/// you type. Done closes it; there is nothing to save, it already is.
-/// Its bottom corner, away from the corner it hangs from, makes it larger
-/// or smaller, the editor taking the room; the size is kept for next time.
-struct StylePanel: View {
-    @ObservedObject var browser: Browser
-    let host: String
-
-    @State private var text = ""
-    @State private var pending: DispatchWorkItem?
-    @FocusState private var typing: Bool
-    /// The card's width and the editor's height, as last left.
-    @State private var size = StylePanel.kept
-    @State private var start: CGSize?
-    @State private var over = false
-
-    /// What it opens at the first time, and the least it is made.
-    static let first = CGSize(width: 420, height: 220)
-    static let least = CGSize(width: 340, height: 120)
-
-    static var kept: CGSize {
-        let width = Store.settings.double(forKey: "sitestyle.width")
-        let height = Store.settings.double(forKey: "sitestyle.height")
-        guard width > 0, height > 0 else { return first }
-        return CGSize(width: max(width, least.width), height: max(height, least.height))
-    }
-
-    static func keep(_ size: CGSize) {
-        Store.settings.set(Double(size.width), forKey: "sitestyle.width")
-        Store.settings.set(Double(size.height), forKey: "sitestyle.height")
-    }
-
-    /// The most it may take: the window, less the margins round the card,
-    /// its title and its foot.
-    static func most(in room: CGSize?) -> CGSize {
-        guard let room, room.width > 0, room.height > 0 else { return CGSize(width: 1200, height: 900) }
-        return CGSize(width: max(least.width, room.width - 28),
-                      height: max(least.height, room.height - Metrics.strip - 8 - 14 - 150))
-    }
-
-    /// `from` pulled by `moved` at the corner under the card's left edge:
-    /// left and down make it larger.
-    static func pulled(_ from: CGSize, by moved: CGSize, room: CGSize?) -> CGSize {
-        let most = most(in: room)
-        return CGSize(width: min(max(from.width - moved.width, least.width), most.width),
-                      height: min(max(from.height + moved.height, least.height), most.height))
-    }
-
-    private var room: CGSize? { browser.window?.contentView?.bounds.size }
-
-    var body: some View {
-        let most = Self.most(in: room)
-        let shown = CGSize(width: min(size.width, most.width), height: min(size.height, most.height))
-        return Plate(host, width: shown.width, close: close) {
-            VStack(alignment: .leading, spacing: 6) {
-                Caption("CSS for every page of this site")
-                TextEditor(text: $text)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(Palette.ink)
-                    .scrollContentBackground(.hidden)
-                    .autocorrectionDisabled()
-                    .focused($typing)
-                    .padding(8)
-                    .frame(height: shown.height)
-                    .background(Palette.wash, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            }
-        } foot: {
-            HStack(spacing: 8) {
-                Pill("Done", filled: true, action: close)
-                if !text.isEmpty {
-                    Pill("Clear") { text = "" }
-                }
-                Spacer()
-            }
-        }
-        .overlay(alignment: .bottomLeading) { corner }
-        .onAppear {
-            text = SiteStyles.shared.written(on: host)
-            typing = true
-        }
-        .onChange(of: text) { _, now in
-            // A moment after the last key, so a half-typed rule isn't sent
-            // to every open page of the site on each letter.
-            pending?.cancel()
-            let work = DispatchWorkItem { SiteStyles.shared.set(now, on: host) }
-            pending = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
-        }
-    }
-
-    /// The corner that resizes it: a small mark, the pointer's resize arrow
-    /// over it; a double-click puts it back to its first size.
-    private var corner: some View {
-        Image(systemName: "arrow.down.left.and.arrow.up.right")
-            .font(.system(size: 8, weight: .semibold))
-            .foregroundStyle(over || start != nil ? Palette.muted : Palette.muted)
-            .frame(width: 22, height: 22)
-            .contentShape(Rectangle())
-            .onHover { inside in
-                guard inside != over else { return }
-                over = inside
-                if inside { Self.cursor.push() } else { NSCursor.pop() }
-            }
-            .gesture(
-                DragGesture(minimumDistance: 1, coordinateSpace: .global)
-                    .onChanged { drag in
-                        let from = start ?? size
-                        if start == nil { start = from }
-                        size = Self.pulled(from, by: drag.translation, room: room)
-                    }
-                    .onEnded { _ in
-                        start = nil
-                        Self.keep(size)
-                    }
-            )
-            .onTapGesture(count: 2) {
-                size = Self.first
-                Self.keep(size)
-            }
-            .help("Drag to resize")
-            .accessibilityHidden(true)
-    }
-
-    /// The diagonal resize arrow where macOS has one to give.
-    private static var cursor: NSCursor {
-        if #available(macOS 15, *) { return .frameResize(position: .bottomLeft, directions: .all) }
-        return .crosshair
-    }
-
-    private func close() {
-        pending?.cancel()
-        SiteStyles.shared.set(text, on: host)
-        browser.styling = nil
     }
 }
 
@@ -288,7 +183,7 @@ struct SiteStylesControl: View {
                 Menu(styles.hosts.count == 1 ? "1 site" : "\(styles.hosts.count) sites") {
                     ForEach(styles.hosts, id: \.self) { host in
                         Menu(host) {
-                            Button("Remove Style") { styles.remove(on: host) }
+                            Button("Remove Boost") { styles.remove(on: host) }
                         }
                     }
                 }

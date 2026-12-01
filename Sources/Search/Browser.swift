@@ -113,7 +113,7 @@ final class Browser: NSObject, ObservableObject {
             }
             if veiling { stopHiding() }
             if snapping { stopSnapping() }
-            if styling != nil { styling = nil }
+            if boosting != nil { boosting = nil }
             if displayTab?.id == oldValue { cancelDisplay() }
             if decideTab?.id == oldValue { settleCapture() }
             clearTabSelection()
@@ -260,11 +260,11 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// What comes up over the page when asked for and holds the keyboard
-    /// while it is up: Welcome, the list of what is hidden on a site, the
+    /// while it is up: Welcome, a site's Boost (with what is hidden on it), the
     /// bookmarks' list off its button, ⌘K's field, the pointer picking
     /// things to hide, the card for a new space, and a tab's own field
     /// (its address or its name).
-    enum Overlay { case welcome, hiddenList, bookmarks, switcher, picker, newSpace, tabField }
+    enum Overlay { case welcome, boost, bookmarks, switcher, picker, newSpace, tabField }
 
     /// `overlay` is coming up: whichever of the others is up goes, as its
     /// own key would put it away. Each was a flag of its own, so two could
@@ -280,7 +280,7 @@ final class Browser: NSObject, ObservableObject {
     @discardableResult
     private func sole(_ overlay: Overlay) -> Bool {
         if overlay != .welcome, welcoming { return false }
-        if overlay != .hiddenList, reviewing { reviewing = false }
+        if overlay != .boost, boosting != nil { boosting = nil }
         if overlay != .bookmarks, bookmarksOpen { bookmarksOpen = false }
         if overlay != .switcher, summoning { putAway() }
         if overlay != .picker, veiling { stopHiding() }
@@ -940,43 +940,57 @@ final class Browser: NSObject, ObservableObject {
     @Published var snapping = false
     /// The tab it is over.
     weak var snapTab: Tab?
-    /// True while the list of what is hidden here is up.
-    @Published var reviewing = false {
+    /// The site whose Boost is up, while it is (see BoostPanel.swift).
+    @Published var boosting: String? {
         didSet {
             // One overlay at a time (see `sole`).
-            if reviewing, !oldValue, !sole(.hiddenList) { reviewing = false }
-            if !reviewing { stopPeeking() }
+            if boosting != nil, oldValue == nil, !sole(.boost) { boosting = nil }
+            if boosting == nil { stopPeeking() }
         }
     }
+    /// The part of Boost in front: the one last used in this window.
+    @Published var boostSection: BoostPanel.Section = .colour
 
-    /// Where the list was dragged to in this window, kept while it is open;
-    /// nil, a top corner (see HiddenPanelPlace).
-    var hiddenPanelSpot: HiddenPanelPlace.Spot?
+    /// Whether Boost is up at its list of what is hidden here: ⇧⌘U, and
+    /// the bench's name for it from when the list was a panel of its own.
+    var reviewing: Bool {
+        get { boosting != nil && boostSection == .zap }
+        set { if newValue { openBoost(.zap) } else if boosting != nil { boosting = nil } }
+    }
+
+    /// Where Boost was dragged to in this window, kept while it is open;
+    /// nil, a top corner (see BoostPlace).
+    var boostSpot: BoostPlace.Spot?
 
     var hereHost: String? { curtain.host(of: active?.address) }
     var hereVeils: [Veil] { curtain.veils(on: hereHost) }
 
-    /// The site whose style is being written, while View › Edit Site Style…
-    /// is up (see SiteStyles.swift).
-    @Published var styling: String?
-
-    /// View › Edit Site Style…. Not from a private tab, which writes nothing
-    /// down; a style written elsewhere is still worn there, as hidden
-    /// elements are.
-    func editSiteStyle() {
-        guard styling == nil else { styling = nil; return }
-        guard prefs.sitesStyles, let tab = active, tab.isWeb else { return }
+    /// Boost for the site in front, at `section`. Not in a private tab,
+    /// which keeps nothing: a Boost made elsewhere is still worn there, as
+    /// hidden elements are, but none is made or changed from one.
+    func openBoost(_ section: BoostPanel.Section? = nil) {
+        guard let tab = active, tab.isWeb else { return }
         guard !tab.shy else { return announce("Not in a private tab") }
-        guard let host = SiteStyles.host(of: tab.address) else { return }
+        guard let host = BoostDoor.host(for: tab) else { return }
         if veiling { stopHiding() }
-        reviewing = false
-        styling = host
+        if let section { boostSection = section }
+        boosting = host
     }
 
-    /// A site's style as it now stands, into the next page and the page up
+    /// The button, View › Boost This Site…, the site card: up, or put away.
+    func toggleBoost(_ section: BoostPanel.Section? = nil) {
+        guard boosting == nil else { boosting = nil; return }
+        openBoost(section)
+    }
+
+    /// ⇧⌘U: Boost at what is hidden here; put away from there.
+    func toggleHidden() {
+        if reviewing { boosting = nil } else { openBoost(.zap) }
+    }
+
+    /// A site's Boost as it now stands, into the next page and the page up
     /// now of every tab on that site; `host` nil, every tab.
     private func restyle(_ host: String?) {
-        if !SiteStyles.shared.on, styling != nil { styling = nil }
         for tab in tabs + parkedTabs + [peekTab].compactMap({ $0 }) {
             let here = SiteStyles.host(of: tab.pageAddress)
             guard host == nil || here == host else { continue }
@@ -1055,7 +1069,6 @@ final class Browser: NSObject, ObservableObject {
         guard let host = hereHost else { return }
         curtain.restoreAll(on: host)
         redress()
-        reviewing = false
         announce("Everything is back")
     }
 
