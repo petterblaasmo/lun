@@ -124,9 +124,17 @@ struct SettingsPanel: View {
     private static let column: CGFloat = 600
     private static let width: CGFloat = 720
     private static let height: CGFloat = 540
-    /// Where a row's words start. What goes under a row's words (lists,
-    /// fields) starts there too.
-    static let textInset: CGFloat = 16
+    /// A row's icon: the column it stands in at the row's leading edge,
+    /// and the air between it and the words. The same in every row, so the
+    /// icons stand in one line down a card.
+    static let iconColumn: CGFloat = 18
+    static let iconGap: CGFloat = 10
+    /// Where a row's words start, past its icon. What goes under a row's
+    /// words (lists, fields, a wide control) starts there too.
+    static let textInset: CGFloat = 16 + iconColumn + iconGap
+    /// The row on top of Appearance, in a card of its own: the space's
+    /// colour, its field drawn in the card (see `after`).
+    static let spaceColour = "space.colour"
 
     var body: some View {
         Group {
@@ -203,7 +211,7 @@ struct SettingsPanel: View {
                 .padding(.bottom, 10)
             ForEach(Page.blocks.flatMap { $0 }) { item in
                 PageRow(page: item, on: !searching && page == item,
-                        count: searching ? counts[item] ?? 0 : nil, chosen: chosen) {
+                        count: searching ? counts[item] ?? 0 : nil, look: browser.wash, chosen: chosen) {
                     query = ""
                     page = item
                 }
@@ -299,15 +307,22 @@ struct SettingsPanel: View {
         let on: Bool
         /// While searching: how many rows of this section match.
         let count: Int?
+        /// What the space wears: the chosen page wears it, as the column's
+        /// live tab does on the column, and nothing else in Settings does.
+        let look: SpaceLook?
         let chosen: Namespace.ID
         let act: () -> Void
         @State private var hovering = false
+        @Environment(\.greys) private var greys
 
         var body: some View {
             Button(action: act) {
-                HStack(spacing: 9) {
+                HStack(spacing: 8) {
+                    Image(systemName: page.icon)
+                        .font(.system(size: 13))
+                        .frame(width: 16)
                     Text(page.title)
-                        .font(.system(size: 13, weight: on ? .medium : .regular))
+                        .font(.system(size: 13, weight: on ? .semibold : .regular))
                     Spacer(minLength: 0)
                     if let count, count > 0 {
                         Text("\(count)")
@@ -324,9 +339,15 @@ struct SettingsPanel: View {
                 .frame(height: 30)
                 .background {
                     if on {
-                        RoundedRectangle(cornerRadius: 10, style: .continuous)
-                            .fill(Palette.fill)
-                            .matchedGeometryEffect(id: "chosen", in: chosen)
+                        // The column's ground under the space's colour, and
+                        // the live tab's wash over it: with no colour, the
+                        // grey it always was.
+                        ZStack {
+                            SpaceWash(look: look)
+                            greys.wash
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        .matchedGeometryEffect(id: "chosen", in: chosen)
                     } else if hovering {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(Palette.hover)
@@ -345,8 +366,11 @@ struct SettingsPanel: View {
     private var content: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
+                // Bold and tight, as lunbrowser.com's headlines, with no
+                // full stop: a page's name, not a sentence.
                 Text(searching ? "Settings matching “\(query.trimmingCharacters(in: .whitespaces))”" : page.title)
-                    .font(.system(size: 17, weight: .semibold))
+                    .font(.system(size: 20, weight: .bold))
+                    .tracking(-0.4)
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
                 Spacer()
@@ -388,6 +412,7 @@ struct SettingsPanel: View {
         }
         .animation(Motion.dissolve, value: page)
         .animation(Motion.dissolve, value: searching)
+        .environment(\.cardRadius, Radius.float)
         .padding(.top, 18)
         .padding(.bottom, 0)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -421,7 +446,13 @@ struct SettingsPanel: View {
         // no heading either.
         let every = SettingsIndex.groups(of: page).filter { !SettingsIndex.items(in: $0.id).isEmpty }
         let groups = every.filter { $0.id != SettingsIndex.developer }
-        let all = groups.flatMap { SettingsIndex.items(in: $0.id).filter(shown) }
+        // The space's colour, first on its page in a card with no heading,
+        // and none of More options' to count.
+        let first = groups.flatMap { SettingsIndex.items(in: $0.id).filter { $0.id == SettingsPanel.spaceColour } }.filter(shown)
+        if !first.isEmpty {
+            Card { rows(first, searched: false) }
+        }
+        let all = groups.flatMap { SettingsIndex.items(in: $0.id).filter(shown).filter(listed) }
         let rest = all.filter { !SettingsIndex.essential.contains($0.id) }
         // Nothing to open on, or one row at most to open: every row, as
         // before. A line that hides a single row takes the room it saves.
@@ -474,7 +505,7 @@ struct SettingsPanel: View {
     /// with none has no heading either.
     private func blocks(_ groups: [SettingsGroup], keeping keep: @escaping (SettingsItem) -> Bool) -> some View {
         ForEach(groups) { group in
-            let items = SettingsIndex.items(in: group.id).filter(shown).filter(keep)
+            let items = SettingsIndex.items(in: group.id).filter(shown).filter(listed).filter(keep)
             if !items.isEmpty {
                 GroupBlock(title: group.title, icon: group.icon) {
                     Card { rows(items, searched: false) }
@@ -544,6 +575,10 @@ struct SettingsPanel: View {
     /// In its section, a dependent row is there only while it counts.
     private func shown(_ item: SettingsItem) -> Bool { SettingsIndex.applies(item, prefs) }
 
+    /// In its group's card, every row but the space's colour, which has a
+    /// card of its own on top of the page.
+    private func listed(_ item: SettingsItem) -> Bool { item.id != SettingsPanel.spaceColour }
+
     private func rows(_ items: [SettingsItem], searched: Bool) -> some View {
         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
             if index > 0 { Rule() }
@@ -595,8 +630,8 @@ struct SettingsPanel: View {
                     page = group.page
                     lit = first?.findOnly == false ? first?.id : nil
                     // One under More options: opened, or there is no row
-                    // to light.
-                    if let lit, !SettingsIndex.essential.contains(lit) {
+                    // to light. The space's colour is on top of the page.
+                    if let lit, !SettingsIndex.essential.contains(lit), lit != SettingsPanel.spaceColour {
                         more.insert(group.id == SettingsIndex.developer ? group.id : group.page.rawValue)
                     }
                     DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { withAnimation(Motion.quick) { lit = nil } }
@@ -870,12 +905,6 @@ struct SettingsPanel: View {
                         get: { prefs.bookmarksPlace },
                         set: { place in withAnimation(Motion.glide) { prefs.bookmarksPlace = place } }
                       ))
-        case "space.colour":
-            Pill("Colour…") {
-                // Hung from here, not from where the space's menu last was.
-                SpaceLookPopover.anchor = NSEvent.mouseLocation
-                SpaceLookPopover.show(for: browser)
-            }
         case "bookmarks.iconsOnly": Switch(on: $prefs.bookmarksIconsOnly)
         case "bookmarks.newTabOnly": Switch(on: $prefs.bookmarksNewTabOnly)
         case "bookmarks.side":
@@ -1149,6 +1178,17 @@ struct SettingsPanel: View {
     @ViewBuilder
     private func after(_ item: SettingsItem, searched: Bool) -> some View {
         switch item.id {
+        case SettingsPanel.spaceColour:
+            // The space menu's Colour…, in the card rather than behind a
+            // button: the same picker on the same space, so a change made
+            // in either is in the other. A space of its own each time the
+            // window goes to another, which opens on that one's looks.
+            if SettingsIndex.applies(item, prefs) {
+                SpaceLookPicker(browser: browser, id: browser.space.id)
+                    .id(browser.space.id)
+                    .padding(.top, -12)
+                    .frame(maxWidth: .infinity)
+            }
         case "search.engine":
             if prefs.engine == .custom {
                 templateField($prefs.customEngine, suggest: $prefs.customSuggest)
@@ -1511,6 +1551,8 @@ struct MoreOptions: View {
     var title: String? = nil
     let act: () -> Void
     @State private var hovering = false
+    /// The cards' corners, so the line reads as one more of them.
+    @Environment(\.cardRadius) private var radius
 
     var body: some View {
         Button(action: act) {
@@ -1531,8 +1573,8 @@ struct MoreOptions: View {
             .foregroundStyle(Palette.ink)
             .padding(.horizontal, 16)
             .frame(height: 36)
-            .background(hovering ? Palette.fillHover : Palette.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .background(hovering ? Palette.fillHover : Palette.fill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
         }
         .buttonStyle(Pressed())
         .onHover { hovering = $0 }
@@ -1563,7 +1605,7 @@ struct GroupBlock<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.system(size: 12))
+                .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(Palette.muted)
                 .padding(.leading, 16)
                 .accessibilityAddTraits(.isHeader)
@@ -1572,9 +1614,8 @@ struct GroupBlock<Content: View>: View {
     }
 }
 
-/// One setting: what it is, one line on what it
-/// does (the rest behind the (i)), and its control. A wide control goes
-/// under the words.
+/// One setting: its icon, what it is, one line on what it does (the rest
+/// behind the (i)), and its control. A wide control goes under the words.
 struct SettingRow<Control: View>: View {
     let icon: String
     let title: String
@@ -1595,6 +1636,17 @@ struct SettingRow<Control: View>: View {
                             .font(.system(size: 13))
                             .foregroundStyle(Palette.ink)
                             .fixedSize(horizontal: false, vertical: true)
+                            // Out in the row's margin, level with the
+                            // title's line however many lines are under it
+                            // and however tall the control beside them.
+                            .overlay(alignment: Alignment(horizontal: .leading, vertical: .firstTextBaseline)) {
+                                Image(systemName: icon)
+                                    .font(.system(size: 13))
+                                    .foregroundStyle(Palette.muted)
+                                    .frame(width: SettingsPanel.iconColumn)
+                                    .offset(x: -(SettingsPanel.iconColumn + SettingsPanel.iconGap))
+                                    .accessibilityHidden(true)
+                            }
                         if more != nil {
                             Button { withAnimation(Motion.quick) { open.toggle() } } label: {
                                 Image(systemName: open ? "info.circle.fill" : "info.circle")
@@ -1630,11 +1682,13 @@ struct SettingRow<Control: View>: View {
                             .transition(.opacity)
                     }
                 }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
                 Spacer(minLength: 8)
                 if !wide { control() }
             }
             if wide {
                 control()
+                    .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
         }
         .padding(.horizontal, 16)
