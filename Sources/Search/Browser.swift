@@ -948,8 +948,9 @@ final class Browser: NSObject, ObservableObject {
             if boosting == nil { stopPeeking() }
         }
     }
-    /// The part of Boost in front: the one last used in this window.
-    @Published var boostSection: BoostPanel.Section = .colour
+    /// The page of Boost in front: the panel itself, or one of the pages
+    /// it opens (advanced colour, Zap, Code, Share).
+    @Published var boostSection: BoostPanel.Section = .main
 
     /// Whether Boost is up at its list of what is hidden here: ⇧⌘U, and
     /// the bench's name for it from when the list was a panel of its own.
@@ -962,6 +963,11 @@ final class Browser: NSObject, ObservableObject {
     /// nil, a top corner (see BoostPlace).
     var boostSpot: BoostPlace.Spot?
 
+    /// Pages a dragged colour is on its way to, and the move waiting for
+    /// each (see `preview`).
+    private var previewing: Set<ObjectIdentifier> = []
+    private var previewNext: [ObjectIdentifier: [String: Any]] = [:]
+
     var hereHost: String? { curtain.host(of: active?.address) }
     var hereVeils: [Veil] { curtain.veils(on: hereHost) }
 
@@ -973,7 +979,7 @@ final class Browser: NSObject, ObservableObject {
         guard !tab.shy else { return announce("Not in a private tab") }
         guard let host = BoostDoor.host(for: tab) else { return }
         if veiling { stopHiding() }
-        if let section { boostSection = section }
+        boostSection = section ?? .main
         boosting = host
     }
 
@@ -981,6 +987,30 @@ final class Browser: NSObject, ObservableObject {
     func toggleBoost(_ section: BoostPanel.Section? = nil) {
         guard boosting == nil else { boosting = nil; return }
         openBoost(section)
+    }
+
+    /// A Boost file opened, waiting for a yes (BoostReceiveCard).
+    @Published var receiving: BoostFile?
+
+    /// A Boost file from the Finder or Boost's menu: asked about first.
+    func receiveBoost(from url: URL) {
+        guard let file = BoostFile.read(at: url) else { return announce("Couldn't open this boost") }
+        boosting = nil
+        receiving = file
+    }
+
+    /// Yes: the Boost is the site's, what it hides is hidden there, and the
+    /// site opens in a new tab to show it.
+    func addReceived() {
+        guard let file = receiving else { return }
+        receiving = nil
+        SiteStyles.shared.set(file.boost, on: file.site)
+        for hidden in file.hidden {
+            curtain.hide(Veil(selector: hidden.selector, label: hidden.label, note: nil, date: Date()), on: file.site)
+        }
+        reveil(file.site)
+        if let url = URL(string: "https://\(file.site)/") { _ = open(url, foreground: true) }
+        announce("Boost added")
     }
 
     /// ⇧⌘U: Boost at what is hidden here; put away from there.
@@ -995,7 +1025,41 @@ final class Browser: NSObject, ObservableObject {
             let here = SiteStyles.host(of: tab.pageAddress)
             guard host == nil || here == host else { continue }
             tab.arm(hiding: curtain.css(on: curtain.host(of: tab.address)))
-            tab.built?.callInSearch(SiteStyles.live, arguments: ["css": SiteStyles.shared.css(on: here) ?? ""])
+            guard let web = tab.built else { continue }
+            web.callInSearch(SiteStyles.live, arguments: ["css": SiteStyles.shared.css(on: here) ?? ""])
+            web.callInSearch(BoostColours.live, arguments: ["config": BoostColours.config(SiteStyles.shared.tint(on: here))])
+            // Dark by the Boost, or back to what Darken This Site says.
+            if Dusk.shared.unsure(here) { duskLook(tab) } else { web.evaluateInSearch(Dusk.shared.update(for: here)) }
+            // What is hidden, back or gone again with the switch.
+            tab.applyVeils(curtain.css(on: here) + passingCSS(tab.id))
+        }
+    }
+
+    /// A colour being dragged on Boost's pad, on the site's open pages. One
+    /// call in flight per page at a time: a move made while one is on its
+    /// way waits, and only the last such move is sent after it, so a page
+    /// that is slow to restyle is never sent a queue of colours.
+    private func preview(_ tint: Tint?, on host: String) {
+        for tab in tabs + parkedTabs + [peekTab].compactMap({ $0 }) where SiteStyles.host(of: tab.pageAddress) == host {
+            guard let web = tab.built else { continue }
+            let config = BoostColours.config(tint)
+            if previewing.contains(ObjectIdentifier(web)) {
+                previewNext[ObjectIdentifier(web)] = config
+                continue
+            }
+            send(config, to: web)
+        }
+    }
+
+    private func send(_ config: [String: Any], to web: PageView) {
+        let id = ObjectIdentifier(web)
+        previewing.insert(id)
+        web.callInSearch(BoostColours.live, arguments: ["config": config]) { [weak self, weak web] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.previewing.remove(id)
+                if let web, let next = self.previewNext.removeValue(forKey: id) { self.send(next, to: web) }
+            }
         }
     }
 
@@ -4003,6 +4067,9 @@ final class Browser: NSObject, ObservableObject {
         // A site's own style (see SiteStyles.swift), written or switched off.
         SiteStyles.shared.changed
             .sink { [weak self] host in self?.restyle(host) }
+            .store(in: &bag)
+        SiteStyles.shared.previewed
+            .sink { [weak self] change in self?.preview(change.tint, on: change.host) }
             .store(in: &bag)
 
         // Dark pages (see Dusk.swift), turned on or off, paused, or switched

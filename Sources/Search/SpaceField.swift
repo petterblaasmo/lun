@@ -266,7 +266,8 @@ struct SpaceColourField: View {
         return out
     }
 
-    private static func dotted(_ size: CGSize) -> some View {
+    /// Boost's pad lays the same wheel under its dots (BoostPad).
+    static func dotted(_ size: CGSize) -> some View {
         let dots = dots(size)
         return Canvas { context, _ in
             for (at, colour) in dots {

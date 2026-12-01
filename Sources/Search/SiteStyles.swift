@@ -3,8 +3,9 @@ import Foundation
 import SwiftUI
 
 // What a page of a site wears from its Boost (Boost.swift): the controls'
-// rules and your own CSS, as one stylesheet. CSS only — Lun never runs
-// script you type into a page.
+// rules and your own CSS, as one stylesheet; its colour, by Lun's own
+// script (BoostColours.swift); and dark, by Darken This Site (Dusk). Lun
+// never runs script you type into a page.
 //
 // Kept by site the way hidden elements are (no www.), in boosts.json beside
 // hidden.json, and put in the same way: a stylesheet before the page has
@@ -31,6 +32,10 @@ final class SiteStyles: ObservableObject {
     /// pages of that site; nil for all of them, when the switch moved.
     let changed = PassthroughSubject<String?, Never>()
 
+    /// A colour being dragged on the pad: on the site's open pages as it
+    /// moves, kept nowhere until it is let go (`set`).
+    let previewed = PassthroughSubject<(host: String, tint: Tint?), Never>()
+
     private let file: URL
     private var saving = false
 
@@ -53,11 +58,36 @@ final class SiteStyles: ObservableObject {
     /// The CSS written for a site, on or off.
     func written(on host: String) -> String { byHost[host]?.css ?? "" }
 
+    /// The colour a page of this site is taken toward: none while the
+    /// switch is off, or the site's Boost is.
+    func tint(on host: String?) -> Tint? {
+        guard on, let host, let boost = byHost[host], !boost.off else { return nil }
+        return boost.colour
+    }
+
+    /// Whether the site's Boost has it dark (Dusk.boosted).
+    func darkens(_ host: String) -> Bool {
+        guard on, let boost = byHost[host], !boost.off else { return false }
+        return boost.dark
+    }
+
+    /// Whether the site's Boost is kept but not worn: nothing of it shows,
+    /// what is hidden on the site included (Curtain).
+    func isOff(_ host: String?) -> Bool {
+        guard let host else { return false }
+        return byHost[host]?.off ?? false
+    }
+
+    /// A colour on the site's open pages, not kept.
+    func preview(_ tint: Tint?, on host: String) {
+        previewed.send((host, tint?.kept))
+    }
+
     /// A site's Boost; an empty one for a site with none.
     func boost(on host: String) -> Boost { byHost[host] ?? Boost() }
 
-    /// Whether a site has anything changed by its Boost.
-    func boosted(_ host: String?) -> Bool { host.map { byHost[$0] != nil } ?? false }
+    /// Whether a site has anything changed by its Boost, and worn.
+    func boosted(_ host: String?) -> Bool { host.map { byHost[$0].map { !$0.off } ?? false } ?? false }
 
     var hosts: [String] { byHost.keys.sorted() }
 
@@ -68,7 +98,8 @@ final class SiteStyles: ObservableObject {
         set(boost, on: host)
     }
 
-    /// A Boost that changes nothing is none, and the site is forgotten.
+    /// A Boost that changes nothing is none, and the site is forgotten,
+    /// its name with it.
     func set(_ boost: Boost, on host: String) {
         let kept = boost.isEmpty ? nil : boost.kept
         guard byHost[host] != kept else { return }

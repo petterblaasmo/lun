@@ -1216,6 +1216,13 @@ struct ContentView: View {
                 })
             } close: { browser.iphoneAsking = false }
         }
+        // A Boost file opened (BoostShare.swift).
+        if let file = browser.receiving {
+            sheet {
+                BoostReceiveCard(file: file, replaces: SiteStyles.shared.boosted(file.site),
+                                 add: { browser.addReceived() }, close: { browser.receiving = nil })
+            } close: { browser.receiving = nil }
+        }
         if let host = browser.boosting {
             // No dimming: the whole point is to keep looking at the page
             // while it changes, and while the list offers to put things

@@ -95,6 +95,7 @@ final class Dusk: ObservableObject {
     /// paused, Search dark, and the site switched on by hand or measured
     /// light already this session. Nothing goes into any other page.
     func wanted(_ host: String?) -> Bool {
+        if boosted(host) { return true }
         guard active, Dusk.frameIsDark, let host else { return false }
         if let chosen = sites[host] { return chosen }
         return seen[host] == false
@@ -103,13 +104,14 @@ final class Dusk: ObservableObject {
     /// Whether a page on `host` is still to be looked at, from outside it
     /// (see look): on, Search dark, and neither switched nor known light.
     func unsure(_ host: String?) -> Bool {
-        guard active, Dusk.frameIsDark, let host, sites[host] == nil else { return false }
+        guard !boosted(host), active, Dusk.frameIsDark, let host, sites[host] == nil else { return false }
         return seen[host] != false
     }
 
     /// For each new document on `host`, or nil. `light`: what the page up
     /// now was just seen to be, for a private tab, which keeps nothing.
     func script(for host: String?, light: Bool = false) -> String? {
+        if let host, boosted(host) { return Dusk.page(config(for: host, chosen: true, always: true)) }
         guard let host, wanted(host) || light && active && Dusk.frameIsDark && sites[host] != false else { return nil }
         return Dusk.page(config(for: host, light: light))
     }
@@ -126,14 +128,22 @@ final class Dusk: ObservableObject {
         on ? Dusk.page(config(for: host, chosen: true)) : "window.__officeDusk && window.__officeDusk.force(false)"
     }
 
+    /// Whether a site's Boost has it dark (Boost.dark): darkened whatever
+    /// Settings say, paused or not, in a light frame too.
+    func boosted(_ host: String?) -> Bool {
+        guard let host else { return false }
+        return SiteStyles.shared.darkens(host)
+    }
+
     /// Only the one site's answers, never the list of every site switched
-    /// or measured: a page is told what it needs about itself.
-    private func config(for host: String, light: Bool = false, chosen: Bool? = nil) -> String {
+    /// or measured: a page is told what it needs about itself. `always`:
+    /// dark in a light frame as well (a Boost's).
+    private func config(for host: String, light: Bool = false, chosen: Bool? = nil, always: Bool = false) -> String {
         // "filter" keeps a page to the filter even where the browser can do
         // colours: for comparing the two, set by hand.
         let mode = Store.settings.string(forKey: "dusk.mode") ?? "colours"
         let known: Bool? = light ? false : seen[host]
-        let config: [String: Any] = ["on": true, "host": host, "mode": mode, "filter": Dusk.filters(host),
+        let config: [String: Any] = ["on": true, "host": host, "mode": mode, "filter": Dusk.filters(host), "always": always,
                                      "choice": (chosen ?? sites[host]).map { $0 as Any } ?? NSNull(),
                                      "known": known.map { $0 as Any } ?? NSNull()]
         guard let data = try? JSONSerialization.data(withJSONObject: config),
@@ -253,9 +263,11 @@ final class Dusk: ObservableObject {
       };
 
       var wanted = function () {
-        if (framed) return config.on && scheme.matches && topOn && native === false;
+        // A Boost's dark (always) is dark in a light frame too.
+        var dusk = scheme.matches || config.always === true;
+        if (framed) return config.on && dusk && topOn && native === false;
         var chosen = ours() ? config.choice : null;
-        if (!config.on || !scheme.matches || chosen === false) return false;
+        if (!config.on || !dusk || chosen === false) return false;
         return chosen === true || native === false;
       };
 

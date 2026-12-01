@@ -1511,6 +1511,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if let style = SiteStyles.shared.css(on: SiteStyles.host(of: url ?? pageAddress)) {
             add(SiteStyles.script(style), .atDocumentStart, mainFrameOnly: true, in: Web.world)
         }
+        // Its colour, from the document's start (BoostColours.swift).
+        if let colour = BoostColours.script(SiteStyles.shared.tint(on: SiteStyles.host(of: url ?? pageAddress))) {
+            add(colour, .atDocumentStart, mainFrameOnly: true, in: Web.world)
+        }
         // A woken page's sessionStorage, back before its scripts (KeptSession).
         if let kept = KeptSession.script(for: self) {
             add(kept, .atDocumentStart, mainFrameOnly: true, in: Web.world)

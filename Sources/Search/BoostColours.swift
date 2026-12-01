@@ -1,0 +1,167 @@
+import Foundation
+
+// Boost's colour on a page: every colour the page gives, taken toward the
+// one picked on the pad, as Zen browser does it (BoostTint.swift).
+//
+// Zen recolours as Gecko paints. WebKit can't, so the page's own colours
+// are twinned, as Darken This Site twins them (DuskColours.swift, the same
+// engine): each rule of the page's that sets a colour gets a twin after it
+// that sets the same colour taken through Zen's maths, and what a sheet
+// from another site colours is read off the elements it lands on. The
+// maths itself is written once, as custom properties on the page's root;
+// every twin only refers to them. So a drag on the pad changes those few
+// properties and nothing else, and the browser works the page out again
+// once a frame.
+//
+// The page's own script never sees any of it: Lun's own world, sheets the
+// document adopts rather than elements in it, and a few marks on elements
+// a sheet from another site colours, all gone when the colour is.
+
+enum BoostColours {
+    /// The root's properties are --office-boost-…, the marks
+    /// data-office-boost-….
+    static let prefix = "office-boost"
+
+    /// What a page is told: the colour on, and its maths; or off.
+    static func config(_ tint: Tint?) -> [String: Any] {
+        guard let tint else { return ["on": false] }
+        return ["on": true, "properties": tint.properties]
+    }
+
+    /// For a page about to load, with a colour; nil without one.
+    static func script(_ tint: Tint?) -> String? {
+        guard tint != nil, let data = try? JSONSerialization.data(withJSONObject: config(tint)),
+              let json = String(data: data, encoding: .utf8) else { return nil }
+        return "(\(whole))(\(json));"
+    }
+
+    /// For the page up now (Tab.callInSearch), with `config` as an argument.
+    static let live = "(\(whole))(config);"
+
+    /// How it stands on the page, for the bench.
+    static let state = "return window.__officeBoost ? window.__officeBoost.state() : null"
+
+    private static let whole = page.replacingOccurrences(of: DuskColours.slot, with: DuskColours.engine)
+
+    /// The page script, run as a function of its config. The main frame
+    /// only: a frame inside keeps its own colours.
+    static let page = #"""
+    function (config) {
+      if (window.__officeBoost) { window.__officeBoost.update(config); return; }
+      if (!config.on || window.top !== window) return;
+      var doc = document, P = '--office-boost-';
+      // A colour as the pad takes it: its own channels through the root's
+      // maths, its alpha kept.
+      var tint = function (v) { return 'oklab(from ' + v + ' var(' + P + 'l) var(' + P + 'a) var(' + P + 'b) / alpha)'; };
+      // The maths, and the ground a page leaves to the browser.
+      var maths = new CSSStyleSheet(), canvas = new CSSStyleSheet();
+      // What no rule of the page's names: its writing and links as the
+      // browser colours them. At no weight, so any rule of the page's wins,
+      // and its twin with it.
+      var base = ':where(:root) { color: ' + tint('CanvasText') + '; }'
+        + ':where(:any-link) { color: ' + tint('LinkText') + '; }';
+      var look = {
+        name: 'office-boost', tint: tint, made: 'oklab(', base: base,
+        // Darken This Site's sheets come after ours and darken our twins in
+        // turn; ours never twin theirs.
+        after: function (s) { var m = window.__officeEngineSheets; return !!m && m.get(s) === 'office-dusk'; }
+      };
+      var paint = (/*COLOURS*/)(doc, [maths, canvas], look);
+      // Before macOS 15 there are no relative colours: the site keeps its own.
+      if (!paint) return;
+      var shown = false, written = '', bare = null, spent = 0, writes = 0;
+
+      var attach = function (on) {
+        var list = doc.adoptedStyleSheets.filter(function (s) { return s !== maths && s !== canvas; });
+        doc.adoptedStyleSheets = on ? [maths, canvas].concat(list) : list;
+      };
+
+      // The page left its ground to the browser (nothing on the root or the
+      // body): the canvas is white, and no twin reaches it. Only then is the
+      // root given one, so a body's own ground still reaches the canvas.
+      var ground = function () {
+        if (!doc.body) return;
+        canvas.disabled = true;
+        var clear = paint.aside(function () {
+          var see = function (el) { var c = getComputedStyle(el).backgroundColor; return c === 'transparent' || /^rgba\(.*,\s*0\)$/.test(c); };
+          return see(doc.documentElement) && see(doc.body);
+        });
+        canvas.disabled = false;
+        if (clear === bare) return;
+        bare = clear;
+        canvas.replaceSync(clear ? ':where(html) { background-color: ' + tint('Canvas') + '; }' : '');
+      };
+
+      // The maths into the root: the only thing a drag changes.
+      var write = function () {
+        var text = ':root { ' + config.properties + ' }';
+        if (text === written) return;
+        var t = performance.now();
+        written = text;
+        maths.replaceSync(text);
+        spent += performance.now() - t;
+        writes++;
+      };
+
+      // From the document's start: each sheet is twinned as it arrives, so
+      // the page is seen in its own colours for as short a time as can be.
+      var ready = function () { return !!doc.documentElement; };
+      var start = function () {
+        if (!shown || paint.started() || !ready()) return;
+        paint.start(function () { ground(); tell(); });
+      };
+      // Darken This Site twins our twins: told when ours come or go.
+      var tell = function () { if (window.__officeDusk && window.__officeDusk.again) window.__officeDusk.again(); };
+
+      var apply = function () {
+        var on = !!config.on;
+        if (on) {
+          write();
+          attach(true);
+          paint.show(true);
+          start();
+          ground();
+        } else {
+          paint.show(false);
+          attach(false);
+          written = '';
+        }
+        if (on !== shown) { shown = on; tell(); }
+      };
+
+      // A drag sends a colour a frame or more; the last one each frame is
+      // the one written.
+      var pending = null, frame = 0;
+      var later = function (next) {
+        pending = next;
+        if (frame) return;
+        if (doc.hidden) { frame = 0; config = pending; pending = null; apply(); return; }
+        frame = requestAnimationFrame(function () {
+          frame = 0;
+          if (!pending) return;
+          config = pending;
+          pending = null;
+          apply();
+        });
+      };
+
+      window.__officeBoost = {
+        update: function (next) {
+          // Only the colour moved: as a drag's, once a frame.
+          if (shown && next.on && config.on) return later(next);
+          if (frame) { cancelAnimationFrame(frame); frame = 0; pending = null; }
+          config = next;
+          apply();
+        },
+        state: function () {
+          return { shown: shown, bare: bare, writes: writes, ms: Math.round(spent * 10) / 10,
+                   colours: paint.stats() };
+        }
+      };
+
+      apply();
+      if (doc.readyState === 'loading') doc.addEventListener('DOMContentLoaded', function () { start(); if (shown) ground(); }, { once: true });
+      addEventListener('load', function () { if (shown) ground(); }, { once: true });
+    }
+    """#
+}

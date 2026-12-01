@@ -111,7 +111,7 @@ struct BoostPlace: View {
 
     struct Spot { var leading: Bool; var offset: CGSize }
 
-    static let width: CGFloat = 380, margin: CGFloat = 14
+    static let width: CGFloat = 268, margin: CGFloat = 14
 
     init(browser: Browser, host: String, top: CGFloat) {
         self.browser = browser
