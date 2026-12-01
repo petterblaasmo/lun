@@ -7840,6 +7840,37 @@ final class Browser: NSObject, ObservableObject {
         return tab
     }
 
+    /// A coding agent's headless pages (AgentControl): in none of this
+    /// window's rows, its session, its history or its menus, but answered
+    /// for by it as its own tabs are — what they may load, download or ask
+    /// for (tab(for:) finds them) — so every rule for an agent's tab holds.
+    private(set) var agentPages: [Tab] = []
+
+    /// A headless page for an agent: `store`, its connection's own, never
+    /// yours; none of your extensions; and never slowed for being out of
+    /// sight, as a page in a window nobody sees otherwise is.
+    func openAgentPage(_ url: URL, store: WKWebsiteDataStore) -> Tab {
+        let configuration = Web.configuration(store: store, extensions: false)
+        configuration.preferences.inactiveSchedulingPolicy = .none
+        let tab = Tab(bench: true, configuration: configuration)
+        tab.agent = true
+        prepare(tab)
+        agentPages.append(tab)
+        tab.go(to: Browser.page(url))
+        return tab
+    }
+
+    /// One of them closed: its page, and anything it had asked.
+    func closeAgentPage(_ tab: Tab) {
+        guard let index = agentPages.firstIndex(where: { $0 === tab }) else { return }
+        heldDialogs.removeValue(forKey: tab.id)?.forEach { $0.dismiss() }
+        dropQuestions(for: tab.id)
+        dropCertificateAsks(for: tab.id)
+        forgetCertificates(for: tab.id)
+        tab.close()
+        agentPages.remove(at: index)
+    }
+
     /// A link from another app. A blank tab with nothing typed in it takes
     /// the page rather than staying behind as an empty one; otherwise the
     /// page gets a tab of its own, in front.
@@ -10353,9 +10384,16 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             tab.opener = from
             if clicked { opener.popupGesture.opened(tab.id) }
             prepare(tab)
-            tabs.append(tab)
+            // A headless page's: headless too, with its store (WebKit's
+            // copy of the opener's configuration) and out of the row.
+            let headless = agentPages.contains { $0 === opener }
+            if headless { agentPages.append(tab) } else { tabs.append(tab) }
             if let url = action.request.url { tab.setAddressOptimistically(url) }
             AgentControl.shared.adopted(tab, from: opener)
+            if headless {
+                PageRoom.headless.house(tab)
+                PageRoom.seen(tab.web)
+            }
             return tab.web
         }
         // A new window a pin's page asked for on a click — a target="_blank"
@@ -11318,7 +11356,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     }
 
     func tab(for webView: WKWebView) -> Tab? {
-        tabs.first { $0.built === webView }
+        tabs.first { $0.built === webView } ?? agentPages.first { $0.built === webView }
     }
 
     /// A small window's tab (see Little.swift). This browser looks after its

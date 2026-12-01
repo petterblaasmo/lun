@@ -99,7 +99,10 @@ enum Web {
     /// screen — a parked row made ahead of time (see Spaces.swift).
     /// `store`: a shy tab's own, for one opened from it — a link followed
     /// out of a private page is still signed in to whatever that page was.
-    static func configuration(shy: Bool = false, space: UUID? = nil, store: WKWebsiteDataStore? = nil) -> WKWebViewConfiguration {
+    /// `extensions`: false for a coding agent's headless page, which none of
+    /// your extensions, and what they know of you, ever sees.
+    static func configuration(shy: Bool = false, space: UUID? = nil, store: WKWebsiteDataStore? = nil,
+                              extensions: Bool = true) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         // The real store, not the ephemeral one: staying signed in between
         // launches is the difference between a browser and a preview pane. A
@@ -122,7 +125,7 @@ enum Web {
         // › Extensions lets one in, and WebKit then lets in only that one.
         // The controller has to be there when the view is made; it can't be
         // added after.
-        if #available(macOS 15.4, *) {
+        if #available(macOS 15.4, *), extensions {
             MainActor.assumeIsolated {
                 if !shy || Extensions.shared.contexts.values.contains(where: \.hasAccessToPrivateData) { Extensions.attach(config) }
             }
