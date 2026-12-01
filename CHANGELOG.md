@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Boost a site from the paintbrush beside your extensions (⌥⌘B): tint its colours, change its brightness, contrast, font and text size, see and put back everything you hid on it, and add your own CSS. Edit Site Style and Hidden on This Site are part of it now, and your existing site styles carry over.
 - The address bar above the page is slimmer, 36 points instead of 48, and dragging it moves the window; a click still edits the address.
 - Put to Sleep works on a pin in the space you're in, from its menu, Tabs › Put to Sleep or a few tabs picked together. The pin keeps its spot in the row and wakes when you click it; a pin whose site may send notifications still stays awake, and pins are never put to sleep on their own.
 - A tab a page opens while ⌘ is held goes behind, as a ⌘-clicked link's does and as in Safari: a command palette's ⌘↵ or a ⌘-click on a row that opens a tab. ⇧ as well brings it forward, for the middle button too.
