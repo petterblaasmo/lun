@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- History, Downloads, Bookmarks, Passwords, Archived Tabs, Extensions and Bring Things Over look like Settings: its title and headings, and the chosen line down the side in your space's colour. Downloads is a list of files like the column's tabs, with how far a download has come under its name; it says "2 hr ago" in English on a Mac in any language, and Remove on a password asks first.
 - The address bar above the page is slimmer, 36 points instead of 48, and dragging it moves the window; a click still edits the address.
 - Put to Sleep works on a pin in the space you're in, from its menu, Tabs › Put to Sleep or a few tabs picked together. The pin keeps its spot in the row and wakes when you click it; a pin whose site may send notifications still stays awake, and pins are never put to sleep on their own.
 - A tab a page opens while ⌘ is held goes behind, as a ⌘-clicked link's does and as in Safari: a command palette's ⌘↵ or a ⌘-click on a row that opens a tab. ⇧ as well brings it forward, for the middle button too.
