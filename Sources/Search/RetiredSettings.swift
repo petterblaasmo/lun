@@ -13,7 +13,7 @@ import Foundation
 // Retired, not deleted: the code behind each switch, its property on
 // Preferences and its tests are left as they were, so what comes from
 // upstream still fits. Lun's difference is this one file, and the few
-// lines that read it (SettingsIndex.offered, Preferences.init, WhatsNew).
+// lines that read it (SettingsIndex.offered, Preferences.init).
 // A switch brought back (`returned`, 27 Nov 2026) gets its row again and
 // the choice that was put aside.
 
@@ -106,26 +106,6 @@ enum RetiredSettings {
         "links.little",
         // Roomier tabs: the one height (see `rows`).
         "sidebar.roomy",
-    ]
-
-    /// What's New's switches for the same things, by the title its card
-    /// gives them: not offered there either.
-    static let offers: Set<String> = [
-        "Links from pins open in a new tab", "Keep the window when its last tab closes",
-        "Clicking the tab you're on keeps its name", "Fade scroll bars", "Update ready, in the window",
-        "Bookmarks bar only on new tabs",
-        "Click the tab you're on to edit its address", "Sidebar button",
-        "One button per space", "Buttons at the top", "Dim sleeping tabs", "High contrast tab text",
-        "Keep the card in full screen", "⌘-click on a pin opens a new tab", "Close goes back",
-        "Tab numbers while ⌘ is held", "Escape twice to leave full screen", "Pins keep their site",
-        "Pages at 120 Hz", "Roomier tabs",
-        // Always on.
-        "Space and arrow keys control videos", "The field in the middle of the window",
-        "Smooth scrolling with a mouse wheel",
-        "Unread counts on pinned tabs", "Narrow to icons", "Swipe back closes a link's tab",
-        "⌘T finds your open tabs", "Try HTTPS first", "⌥-click a link opens it in Split View",
-        "Bounce at the top and bottom", "Slide the column in and out", "Commands in the address field",
-        "Folders in pinned rows", "Always show the downloads button",
     ]
 
     /// Where a put-aside choice is kept, should its switch ever come back.

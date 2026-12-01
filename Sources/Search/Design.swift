@@ -99,6 +99,17 @@ enum Palette {
     /// At the strongest a space can have, so it reads at a glance.
     static let privateStrength = SpaceStrength.vivid
 
+    // MARK: lunbrowser.com's, for the changelog card (WhatsNew.swift)
+
+    /// The small word over a heading, as the site's eyebrow (--eyebrow in
+    /// its css/tokens.css): the warm of its paper, deepened in a light
+    /// window and lifted in a dark one, so "New in Lun" reads in the
+    /// site's voice. Nothing else in the app wears it.
+    static let eyebrow = Color(nsColor: NS.eyebrow)
+    /// Over a painting in a dark window, as the site's --art-dim: the
+    /// picture a little quieter, so it doesn't glare beside the greys.
+    static let artDim = Color(nsColor: NS.artDim)
+
     /// The same colours for the AppKit corners of the app — a text field's
     /// ink, a window's background — which want an NSColor and keep it.
     enum NS {
@@ -133,6 +144,11 @@ enum Palette {
         static let resting = pair(0.80, 0.30)
         static let safe = tint(light: (0.08, 0.50, 0.24), dark: (0.29, 0.87, 0.50))
         static let unsafe = tint(light: (0.71, 0.33, 0.04), dark: (0.98, 0.75, 0.14))
+        // #A8521B and #F0A46E, the site's.
+        static let eyebrow = tint(light: (168.0 / 255, 82.0 / 255, 27.0 / 255), dark: (240.0 / 255, 164.0 / 255, 110.0 / 255))
+        static let artDim = NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 0, alpha: 0.28) : .clear
+        }
 
         private static func tint(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> NSColor {
             NSColor(name: nil) { appearance in

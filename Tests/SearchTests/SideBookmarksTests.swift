@@ -98,6 +98,5 @@ final class SideBookmarksTests: XCTestCase {
         XCTAssertFalse(SideBookmarks.tiles(prefs, compact: true), "the column icons only: every bookmark a tile already")
         let item = try XCTUnwrap(SettingsIndex.item("bookmarks.iconsOnly"))
         XCTAssertTrue(SettingsIndex.applies(item, prefs), "the switch applies with the bookmarks in the sidebar")
-        XCTAssertTrue(WhatsNew.toggles.contains { $0.title == "Icons only on the bookmarks bar" && $0.shown(prefs) })
     }
 }

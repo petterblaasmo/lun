@@ -109,18 +109,6 @@ final class AutoconsentTests: XCTestCase {
         }
     }
 
-    func testWhatsNewOffersItUnderTheRowsName() throws {
-        let row = try XCTUnwrap(SettingsIndex.item("privacy.cookieBanners"))
-        let offer = try XCTUnwrap(WhatsNew.toggles.first { $0.title == row.title })
-        let prefs = Shared.prefs
-        prefs.refusesCookieBanners = false
-        XCTAssertFalse(offer.get(prefs))
-        offer.set(prefs, true)
-        XCTAssertTrue(prefs.refusesCookieBanners)
-        XCTAssertTrue(Autoconsent.on)
-        XCTAssertEqual(Store.settings.object(forKey: "privacy.cookieBanners") as? Bool, true)
-    }
-
     // MARK: - what a page gets
 
     func testOffNothingIsPutInAPage() async throws {

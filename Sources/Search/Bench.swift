@@ -1103,11 +1103,12 @@ final class Bench {
 
         case "news":
             // The card after an update (see WhatsNew.swift), drawn off screen
-            // to a PNG — the newest release's, whatever this build's version —
-            // or every version's notes; "on" shows the card in the window, and
-            // false puts it away.
+            // to a PNG — the newest release's, whatever this build's version,
+            // or "version"'s — in the window's space; "on" shows the card in
+            // the window, and false puts it away.
             guard Store.testing else { answer(["error": "news only works on a --test run"]); return }
-            guard let release = WhatsNew.releases.first else { answer(["error": "no release has a card"]); return }
+            let asked = (request["version"] as? String).flatMap { version in WhatsNew.releases.first { $0.version == version } }
+            guard let release = asked ?? WhatsNew.releases.first else { answer(["error": "no release has a card"]); return }
             if let on = request["on"] as? Bool {
                 browser.newsShowing = on
                 answer(["showing": on])
@@ -1130,18 +1131,16 @@ final class Bench {
                 }
                 return
             }
-            // "rows": the card's switches, in its order, as it would open now.
-            if request["rows"] as? Bool == true {
-                let rows = WhatsNew.rows(for: release, prefs: browser.prefs)
-                answer(["version": release.version, "first": (rows.leading + rows.own).map(\.title), "earlier": rows.earlier.map(\.title)])
+            // "features": the card's three things, in its order.
+            if request["features"] as? Bool == true {
+                answer(["version": release.version, "features": release.features.map(\.title)])
                 return
             }
             guard let path = request["path"] as? String else { answer(["error": "news needs a path"]); return }
             let root: AnyView = request["about"] as? Bool == true
                 ? AnyView(AboutView(whatsNew: {}))
-                : request["notes"] as? Bool == true
-                ? AnyView(ReleaseNotesPanel {}.padding(40).background(Palette.ground))
-                : AnyView(WhatsNewCard(release: release, prefs: browser.prefs, close: {}, notes: {}).padding(40).background(Palette.ground))
+                : AnyView(WhatsNewCard(release: release, prefs: browser.prefs, look: browser.wash, browser: browser, close: {})
+                    .padding(40).background(Palette.ground))
             let host = NSHostingView(rootView: root)
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)

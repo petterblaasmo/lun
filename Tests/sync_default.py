@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Sync with iCloud and Handoff on for a new install, after the welcome, and
-left alone for one from before, which the What's New card offers them to
-first (SyncDefault.swift), in hidden probes.
+left alone for one from before (SyncDefault.swift), in hidden probes.
 
 Build first (`./build.sh debug`), then `python3 Tests/sync_default.py`.
 It uses split_view.py's harness: started hidden in a world of its own,
@@ -67,25 +66,17 @@ try:
     t.ok("a world from before is existing", s["new"] is False and not s["welcoming"], s)
     t.ok("its sync stays off", nothing_runs(s), s)
     t.ok("its Handoff stays off", (s["handoff"], s["handoffStored"]) == (False, False), s)
-    rows = sv.cmd({"do": "news", "rows": True})
-    t.ok("the card offers Sync with iCloud first, then Handoff",
-         rows["first"][:2] == ["Sync with iCloud", "Handoff to your iPhone"], rows)
-    t.ok("and not again under earlier versions",
-         not {"Sync with iCloud", "Handoff to your iPhone"} & set(rows["earlier"]), rows["earlier"])
     shot = "/private/tmp/claude-501/syncdef-shots/card-probe.png"
     t.ok("the card drawn off screen", "saved" in sv.cmd({"do": "news", "path": shot}), shot)
     sv.quit(); sv.launch()
     s = state()
     t.ok("next launch: still off", nothing_runs(s) and s["handoff"] is False, s)
 
-    # An install from before, sync on: stays on, and the card doesn't ask.
+    # An install from before, sync on: stays on.
     sv.setup(**{"passkeys.for": True, "icloud.sync": True, "handoff": True})
     sv.launch()
     s = state()
     t.ok("existing with sync on stays on", (s["new"], s["on"], s["stored"], s["handoff"]) == (False, True, True, True), s)
-    rows = sv.cmd({"do": "news", "rows": True})
-    t.ok("the card doesn't offer what is on",
-         not {"Sync with iCloud", "Handoff to your iPhone"} & set(rows["first"] + rows["earlier"]), rows)
 finally:
     t.done(); sv.finish()
 sys.exit(1 if t.failed else 0)
