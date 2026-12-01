@@ -156,6 +156,7 @@ struct BoostPanel: View {
                 Steps(stops: Boost.sizes.map(Double.init),
                       value: Binding(get: { Double(boost.size) }, set: { now in change { $0.size = Int(now.rounded()) } }),
                       home: 0, label: { "\(Boost.percent(Int($0.rounded())))%" })
+                    .fixedSize()
             }
         }
     }
@@ -288,7 +289,7 @@ struct BoostPanel: View {
                         .font(sample)
                         .foregroundStyle(Palette.ink)
                         .frame(height: 22)
-                    Text(face == .site ? "Site's" : face.title)
+                    Text(face.title)
                         .font(.system(size: 11))
                         .foregroundStyle(chosen || hovering ? Palette.ink : Palette.muted)
                         .lineLimit(1)
@@ -362,15 +363,18 @@ struct BoostDoor: View {
                 }
                 .overlay(alignment: .bottomTrailing) {
                     if let said = BoostDoor.said(count) {
+                        // In the button's corner, off the brush, ringed in
+                        // the ground so it stands clear of it.
                         Text(said)
-                            .font(.system(size: 8.5, weight: .bold).monospacedDigit())
+                            .font(.system(size: 8, weight: .bold).monospacedDigit())
                             .foregroundStyle(Palette.ground)
                             .lineLimit(1)
                             .fixedSize()
-                            .padding(.horizontal, 3)
-                            .frame(minWidth: 12, minHeight: 12)
+                            .padding(.horizontal, 2.5)
+                            .frame(minWidth: 11, minHeight: 11)
                             .background(Capsule().fill(Palette.ink))
-                            .offset(x: 1, y: 1)
+                            .background(Capsule().fill(Palette.ground).padding(-1.5))
+                            .offset(x: 2, y: 2)
                             .allowsHitTesting(false)
                             .accessibilityLabel(Text("\(count) hidden"))
                     }
