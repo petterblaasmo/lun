@@ -493,7 +493,23 @@ enum PageHands {
 @MainActor
 final class PageRoom {
     static let shared = PageRoom()
+    /// The room for agents' headless pages: the same, but it stays when
+    /// the app is hidden (⌘H, or opened hidden). A hidden app's windows are
+    /// put away, and a page in one counts as out of sight: no animation
+    /// frames, timers once a second. This one is off every screen anyway.
+    static let headless = PageRoom(hides: false)
     private(set) var window: NSWindow?
+    private let hides: Bool
+
+    init(hides: Bool = true) {
+        self.hides = hides
+    }
+
+    /// Whether a window is one of the rooms.
+    static func holds(_ window: NSWindow?) -> Bool {
+        guard let window else { return false }
+        return window === shared.window || window === headless.window
+    }
 
     /// The room, made the first time it is needed.
     func made() -> NSWindow {
@@ -514,16 +530,17 @@ final class PageRoom {
         // Clicks reach its pages straight from Search (PageHands.click):
         // the window itself never takes one, even if it is ever seen.
         window.ignoresMouseEvents = true
+        window.canHide = hides
         window.orderBack(nil)
         self.window = window
         // A screen plugged in or out moves windows that are off every
         // screen, and pulls them onto the one left: the room showed as a
         // grey rectangle on the desktop until Search quit (#1421). Put back
         // far off each time the screens change.
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { PageRoom.shared.putBack() }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.putBack() }
             // And once the window server has settled the new layout.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { PageRoom.shared.putBack() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.putBack() }
         }
         return window
     }
@@ -537,12 +554,34 @@ final class PageRoom {
     }
 
     /// Only a script's or an agent's tab, and only while it has no window.
-    func house(_ tab: Tab) {
+    /// `size`: an agent's headless page laid out at a size of its own,
+    /// rather than the room's.
+    func house(_ tab: Tab, size: NSSize? = nil) {
         guard tab.bench, tab.web.window == nil else { return }
         let window = made()
-        tab.web.frame = window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        tab.web.autoresizingMask = [.width, .height]
+        if let size {
+            tab.web.frame = NSRect(origin: .zero, size: size)
+            tab.web.autoresizingMask = []
+        } else {
+            tab.web.frame = window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+            tab.web.autoresizingMask = [.width, .height]
+        }
         window.contentView?.addSubview(tab.web)
+    }
+
+    /// A page in the room counted as seen, as a page on screen is: WebKit
+    /// otherwise takes a window off every screen as covered, and slows its
+    /// timers and stops its animation frames, which an agent waiting on the
+    /// page would wait out. The name is outside the public framework, so it
+    /// is asked first.
+    static func seen(_ web: WKWebView) {
+        let occlusion = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        guard web.responds(to: occlusion) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(web.method(for: occlusion), to: Setter.self)(web, occlusion, false)
+        // WebKit looks again when the view is shown, as Bench's "stage" does.
+        web.isHidden = true
+        web.isHidden = false
     }
 }
 
