@@ -120,6 +120,22 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertTrue(FetchDoor.shows(fetches, prefs), "nothing coming in, and the button is there")
     }
 
+    /// A tab asleep looks as it does awake: Dim sleeping tabs, fixed on in
+    /// 0.1.7, is fixed off, and the "on" written then is turned off.
+    func testSleepingTabsAreNotDimmed() throws {
+        XCTAssertNil(SettingsIndex.item("tabs.sleep.dim"))
+        XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "tabs.sleep.dim" && $0.value as? Bool == false })
+
+        let name = "sleep-dim-\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        store.set(true, forKey: "tabs.sleep.dim")
+        RetiredSettings.settle(store)
+        XCTAssertEqual(store.object(forKey: "tabs.sleep.dim") as? Bool, false)
+        RetiredSettings.settle(store)
+        XCTAssertEqual(store.object(forKey: "tabs.sleep.dim") as? Bool, false)
+    }
+
     /// Roomier tabs is retired at off: no row, nothing found, a stored "on"
     /// put aside, and a tab's row the one height. The code behind it stays.
     func testRoomierTabsIsRetiredAtTheOneHeight() throws {

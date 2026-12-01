@@ -2420,9 +2420,6 @@ private struct PinSquare: View, Equatable {
         return selected ? greys.wash : hovering ? greys.hover : greys.tile
     }
 
-    /// Faded while asleep, unless the squares are in colour (PinColour).
-    private var dim: Bool { PinColour.dims(asleep: tab.asleep, inColour: prefs.pinColours) }
-
     /// The pin's letter: full ink with High contrast text, otherwise the
     /// ground's soft grey (see Door) until the square is live or under the
     /// pointer.
@@ -2441,12 +2438,11 @@ private struct PinSquare: View, Equatable {
                 // Its page on the way, as a row's ring says.
                 Ring(size: glyph * 11 / 16)
             } else if prefs.glyph == .icons, let icon = tab.icon {
-                Mark(icon: icon, letter: tab.pin ?? "", size: glyph, dim: dim,
-                     contrast: prefs.highContrastText)
+                Mark(icon: icon, letter: tab.pin ?? "", size: glyph, contrast: prefs.highContrastText)
             } else {
                 Text(tab.pin ?? "")
                     .font(.system(size: glyph * 12 / 16, weight: .medium))
-                    .foregroundStyle(pinLetter.opacity(dim ? 0.45 : 1))
+                    .foregroundStyle(pinLetter)
             }
         }
         .frame(width: glyph, height: glyph)
@@ -2641,8 +2637,9 @@ private struct SideRow: View, Equatable {
     /// Read from the tab here, not when the column made the row: the column
     /// isn't drawn again when one of its tabs lets its page go.
     private var putAway: Bool { grouped && tab.asleep && !live }
-    /// Any other tab asleep, with Settings › Tabs › Dim sleeping tabs on:
-    /// faded until the pointer is on it.
+    /// Any other tab asleep, with Dim sleeping tabs on: faded until the
+    /// pointer is on it. Fixed off (RetiredSettings): asleep or awake, a
+    /// row looks the same, as in Arc.
     private var dim: Bool { prefs.dimsSleepingTabs && tab.asleep && !live && !hovering && !putAway }
 
     var body: some View {
