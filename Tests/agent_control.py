@@ -4,7 +4,8 @@
 Build first (`./build.sh`), then `python3 Tests/agent_control.py`. The split
 suite's harness starts the build hidden in a world of its own with
 "Let coding agents use Search" on, and removes everything afterwards. The
-agent's side is ./search-mcp, spoken to over stdio as Claude Code would.
+agent's side is the app's own helper (Contents/Helpers/lun mcp), spoken to
+over stdio as Claude Code would.
 The window's question is answered through the bench's `agents` verb, which
 only a test run has.
 
@@ -43,9 +44,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 sv.use("agent-control")
-ROOT = Path(__file__).resolve().parents[1]
 VERBOSE = "-v" in sys.argv
 AGENT_SOCK = f"{sv.SUPPORT}/Agent/agent.sock"
+# What an agent runs: the helper inside the build (build.sh).
+HELPER = str(Path(sv.APP) / "Contents" / "Helpers" / "lun")
 
 FORM = """<!doctype html><title>form</title>
 <h1>Sign in</h1>
@@ -102,13 +104,13 @@ BASE = f"http://127.0.0.1:{srv.server_port}"
 
 
 class Client:
-    """./search-mcp, as an agent runs it."""
+    """`lun mcp`, as an agent runs it."""
 
     def __init__(self, name="claude-code", via=None):
-        # `via`: a program that starts search-mcp as its child, standing in
+        # `via`: a program that starts the helper as its child, standing in
         # for claude as its parent.
         self.p = subprocess.Popen(
-            ([via] if via else []) + [str(ROOT / "search-mcp"), "--world", sv.W],
+            ([via] if via else []) + [HELPER, "mcp", "--world", sv.W],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
             # A group of its own: closed, the launcher's child goes with it.
             start_new_session=True,
@@ -116,7 +118,7 @@ class Client:
         self.n = 0
         init = self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                        "clientInfo": {"name": name}})
-        assert init["serverInfo"]["name"] == "search", init
+        assert init["serverInfo"]["name"] == "lun", init
 
     def send(self, method, params=None):
         self.n += 1
@@ -207,7 +209,7 @@ int main(int argc, char **argv) {
 
 
 def make_launcher():
-    """An ad-hoc signed program that starts search-mcp as its child: the
+    """An ad-hoc signed program that starts the helper as its child: the
     parent a client is known by, as claude is Claude Code's. Its own
     requirement (a cdhash) is what `agents trust` is given."""
     folder = tempfile.mkdtemp(prefix="agent-launcher-")
@@ -555,7 +557,7 @@ def main():
             t.ok("always: and the agent hears it", err and code(x) == "stopped", x)
             t.ok("always: Stop suspends what let it in", [e["suspended"] for e in agents().get("trusted", [])] == [True],
                  agents().get("trusted"))
-            # It calls again, as search-mcp does: asked, not let back in.
+            # It calls again, as the helper does: asked, not let back in.
             time.sleep(11)
             n = h.send("tools/call", {"name": "list_tabs", "arguments": {}})
             t.ok("always: after Stop, the next connection is asked",
@@ -634,13 +636,13 @@ def main():
         finally:
             subprocess.run(["rm", "-rf", folder])
 
-        # ---- L4: search-mcp won't speak to a socket that isn't Search's
+        # ---- L4: the helper won't speak to a socket that isn't Lun's
         fake_world = f"agent-fake-{os.getpid()}"
         fake = f"{os.path.expanduser('~')}/Library/Application Support/Lun ({fake_world})"
         try:
             os.makedirs(f"{fake}/Agent", mode=0o700)
             open(f"{fake}/Agent/agent.sock", "w").close()
-            p = subprocess.Popen([str(ROOT / "search-mcp"), "--world", fake_world], stdin=subprocess.PIPE,
+            p = subprocess.Popen([HELPER, "mcp", "--world", fake_world], stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
             lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "x"}}},
                      {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_tabs", "arguments": {}}}]

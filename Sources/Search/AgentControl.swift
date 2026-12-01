@@ -10,8 +10,9 @@ import WebKit
 // some other program wrote is put back to off at launch. On, Search listens
 // on a Unix socket, Agent/agent.sock in its own folder: the folder 0700 and
 // this user's, the socket 0600, and the other end checked for the same uid
-// before a byte is read. Never on the network. `search-mcp` at the root of
-// the repository is the client an agent runs.
+// before a byte is read. Never on the network. `lun mcp`, the helper the
+// app carries (Contents/Helpers/lun, Sources/LunAgent), is the client an
+// agent runs.
 //
 // Each connection asks first. Its first line says who it is, and the window
 // shows "<name> wants to use Search" with Allow and Don't Allow; nothing
