@@ -124,6 +124,13 @@ final class Browser: NSObject, ObservableObject {
             linkStatus.dismiss()
             let left = tabs.first { $0.id == old }
             left?.touch()
+            // An empty new tab left with nothing typed in it goes, once
+            // whatever moved off it is through (see dropLeftBlank). Words
+            // typed in it stay with it, as select() keeps them.
+            if let left, left.isBlank {
+                if left.draft.isEmpty, !typed.isEmpty { left.draft = typed }
+                DispatchQueue.main.async { [weak self] in self?.dropLeftBlank(old) }
+            }
             if prefs.splitView, let pair = splits.first(where: { $0.contains(old) }),
                activeID.map({ !pair.contains($0) }) ?? true {
                 for other in tabs where pair.others(than: old).contains(other.id) { other.touch() }
@@ -5812,7 +5819,9 @@ final class Browser: NSObject, ObservableObject {
         if peekTab != nil, tab.id != activeID, !prefs.peekStays { closePeek() }
         // Before ⌘K is put away below: its words were for finding a tab, not
         // a draft for the blank one it was pressed on.
-        if tab.id != activeID, !summoning, let here = active, here.isBlank { here.draft = typed }
+        if tab.id != activeID, let here = active, here.isBlank {
+            if summoning { typed = "" } else { here.draft = typed }
+        }
         cancelTabEdit()
         summoning = false
         suggesting = nil
@@ -6173,6 +6182,43 @@ final class Browser: NSObject, ObservableObject {
             select(partner ?? itsPin ?? openPin ?? before ?? tabs[min(index, tabs.count - 1)])
         }
         rememberSession()
+    }
+
+    /// Whether an empty new tab goes when it is left, as in Arc and Safari:
+    /// another tab picked, another space, a link landing in a tab of its
+    /// own. Not with words typed in it, nor pinned, in a split, a script's
+    /// or an agent's; and never the row's only tab, which would leave the
+    /// window (a private one too) or the space empty.
+    func goesWhenLeft(_ tab: Tab) -> Bool {
+        tab.isBlank && tab.draft.isEmpty && tab.pin == nil && !tab.bench && !tab.agent
+            && split(for: tab) == nil && tabs.count > 1 && tabs.contains { $0 === tab }
+    }
+
+    /// The empty tab just left, if it is still out of sight and still
+    /// empty: closed. It has no page, so nothing is kept for ⇧⌘T or ⌘Z
+    /// (see remember). It lingered before, a second "New Tab" above the
+    /// "+ New Tab" row, from ⌘T and then another tab clicked.
+    private func dropLeftBlank(_ id: Tab.ID) {
+        guard id != activeID, !visibleTabIDs.contains(id),
+              let blank = tabs.first(where: { $0.id == id }), goesWhenLeft(blank) else { return }
+        close(blank)
+    }
+
+    /// The space on screen being left, with an empty new tab in front: with
+    /// words typed in it, it keeps them for when you come back; with none,
+    /// it goes (see goesWhenLeft), and the space comes back on the tab you
+    /// were on before it. Taken out of the row as the row is parked, not
+    /// closed through close(), which would wake that tab here. The tab the
+    /// row is parked with in front.
+    func leaveBlankForSpace() -> Tab.ID? {
+        guard let blank = active, blank.isBlank else { return activeID }
+        if blank.draft.isEmpty { blank.draft = typed }
+        guard goesWhenLeft(blank) else { return activeID }
+        let back = tabBefore(blank)?.id
+        tabs.removeAll { $0.id == blank.id }
+        blank.close()
+        removeEmptyGroup(blank.groupID)
+        return back ?? (tabs.first { $0.pin == nil } ?? tabs.first)?.id
     }
 
     /// The empty tab left where closing it would close the window: its

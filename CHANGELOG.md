@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- An empty new tab closes when you leave it with nothing typed in it, as in Arc and Safari: click another tab, switch space or open a link, and no stray "New Tab" stays behind. One with something typed in it stays, and so does the window's only tab.
 - A tab put to sleep looks the same as one that's awake, as in Arc: its title, icon and pin are no longer greyed out.
 - Boost a site from the paintbrush beside your extensions (⌥⌘B), laid out as Arc's: drag a colour on its pad and the whole site takes it (Zen browser's recolouring), make it dark, pick one of twenty Mac faces, a text size and case, see and put back everything you hid on it (Zap), add your own CSS (Code), turn it off for the site, and share it as a file that Lun opens with a yes or no. Edit Site Style and Hidden on This Site are part of it now, and your existing site styles and boosts carry over.
 - Your space's colour picker is laid out around its pad: light, auto and dark under it, every look as a round chip, and Strength and Grain as tracks that show what they do. In Settings it sits beside a larger pad.
