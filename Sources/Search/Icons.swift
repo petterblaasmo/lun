@@ -437,7 +437,7 @@ final class Favicons {
         }
         save()
         arrived?(site)
-        return cached(site) != nil
+        return true
     }
 
     /// Asks the page which icon it wants to be known by, fetches it, and keeps
