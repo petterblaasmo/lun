@@ -6852,7 +6852,11 @@ final class Bench {
             if let c = now.colour {
                 colour = ["hue": c.hue, "saturation": c.saturation, "brightness": c.brightness, "contrast": c.contrast, "turn": c.turn]
             }
+            // "recolour": colours (#rrggbb) as Zen's maths in Swift takes
+            // them with the site's colour, to hold the page's against.
+            let recoloured = (request["recolour"] as? [String] ?? []).map { now.colour?.recolour($0) ?? $0 }
             answer(["host": host, "name": now.name, "title": now.title(for: host), "colour": colour, "dark": now.dark,
+                    "recoloured": recoloured,
                     "off": now.off, "font": now.font.rawValue, "size": now.size, "case": now.textCase.rawValue,
                     "written": now.css, "css": SiteStyles.shared.css(on: host) ?? "", "boosted": SiteStyles.shared.boosted(host),
                     "darkens": SiteStyles.shared.darkens(host), "properties": now.colour?.properties ?? "",

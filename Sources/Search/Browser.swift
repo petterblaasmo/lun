@@ -963,6 +963,10 @@ final class Browser: NSObject, ObservableObject {
     /// nil, a top corner (see BoostPlace).
     var boostSpot: BoostPlace.Spot?
 
+    /// A colour being dragged in Boost (BoostPad, BoostFiner): only they
+    /// read it, so a move draws them and nothing else.
+    let boostDraft = BoostDraft()
+
     /// Pages a dragged colour is on its way to, and the move waiting for
     /// each (see `preview`).
     private var previewing: Set<ObjectIdentifier> = []

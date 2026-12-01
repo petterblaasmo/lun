@@ -19,7 +19,7 @@ struct BoostPanel: View {
 
     /// A colour being dragged on the pad or the sliders: read by those two
     /// alone, so a move draws them and nothing else.
-    @State private var draft = BoostDraft()
+    private var draft: BoostDraft { browser.boostDraft }
     @State private var renaming = false
     @State private var newName = ""
     @FocusState private var naming: Bool
@@ -63,7 +63,8 @@ struct BoostPanel: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        let _ = Bench.count("boostpanel")
+        return VStack(spacing: 0) {
             head
             Group {
                 switch section {
@@ -296,6 +297,7 @@ struct BoostPad: View {
     static let small: CGFloat = 20
 
     var body: some View {
+        let _ = Bench.count("boostpad")
         let shown = draft.tint ?? colour
         let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
         return ZStack {
