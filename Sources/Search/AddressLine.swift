@@ -70,6 +70,9 @@ struct AddressLine: View {
     /// and goes under the pointer: the pinned extensions and the puzzle, in
     /// the column (ExtensionsAtAddress). After it, so they stay put.
     var trailing: AnyView? = nil
+    /// In the row above the page (Toolbar): carried off, a press on it moves
+    /// the window rather than editing the address, as Arc's does (#396).
+    var movesWindow = false
 
     /// The bench pictures the line as it is under the pointer.
     @MainActor static var benchHovering = false
@@ -77,9 +80,10 @@ struct AddressLine: View {
     var body: some View {
         // The tab says when its address changes; the browser only which tab.
         if let tab = browser.active {
-            Shown(browser: browser, tab: tab, height: height, inColumn: inColumn, row: row, trailing: trailing).id(tab.id)
+            Shown(browser: browser, tab: tab, height: height, inColumn: inColumn, row: row, trailing: trailing,
+                  movesWindow: movesWindow).id(tab.id)
         } else {
-            Empty(browser: browser, height: height, row: row, trailing: trailing)
+            Empty(browser: browser, height: height, row: row, trailing: trailing, movesWindow: movesWindow)
         }
     }
 
@@ -102,6 +106,7 @@ struct AddressLine: View {
         let height: CGFloat
         let row: Bool
         let trailing: AnyView?
+        let movesWindow: Bool
         @Environment(\.greys) private var greys
         @State private var hovering = false
 
@@ -119,6 +124,7 @@ struct AddressLine: View {
             .background(row ? (hovering ? greys.hover : .clear) : hovering ? greys.pinLive : greys.tile, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
+            .overlay { if movesWindow { DragOrClick { browser.newTab() } } }
             .onTapGesture { browser.newTab() }
             .animation(Motion.quick, value: hovering)
             .accessibilityElement()
@@ -134,6 +140,7 @@ struct AddressLine: View {
         let inColumn: Bool
         let row: Bool
         let trailing: AnyView?
+        let movesWindow: Bool
         @Environment(\.greys) private var greys
         /// The line and its site button, for the site card to hang under.
         @State private var line = ViewAnchor.Box()
@@ -209,15 +216,9 @@ struct AddressLine: View {
             .background(ViewAnchor(box: line))
             .contentShape(Rectangle())
             .hovers($hovering)
-            .onTapGesture {
-                // An empty tab's field is the one in the middle of the window.
-                if tab.isBlank {
-                    browser.askFocus()
-                } else if !browser.editing {
-                    browser.edit()
-                    browser.inlineEdit = true
-                }
-            }
+            // Not while the card is open over it, which takes its own presses.
+            .overlay { if movesWindow { DragOrClick(armed: !editing) { press() } } }
+            .onTapGesture { press() }
             .shortcutHelp("Type an address or a search", "file.openAddress")
             // The button is only there under the pointer.
             .contextMenu {
@@ -237,6 +238,16 @@ struct AddressLine: View {
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         }
 
+        private func press() {
+            // An empty tab's field is the one in the middle of the window.
+            if tab.isBlank {
+                browser.askFocus()
+            } else if !browser.editing {
+                browser.edit()
+                browser.inlineEdit = true
+            }
+        }
+
         private func siteCard() {
             guard let under = line.view else { return }
             SiteCardPanel.toggle(for: tab, in: browser, under: under, button: options.view ?? under)
@@ -253,14 +264,19 @@ struct AddressLine: View {
 /// row of the page's card, on its ground.
 struct AddressRow: View {
     @ObservedObject var browser: Browser
+    /// Above the page with the tabs down a side (Toolbar): the address and
+    /// the air after the three doors move the window too (#396).
+    var movesWindow = false
     private var bookmarks: Bookmarks { browser.bookmarks }
 
     var body: some View {
         HStack(spacing: 2) {
             if browser.prefs.helmDoors > 0 {
-                Helm(browser: browser).padding(.trailing, 6)
+                Helm(browser: browser)
+                    .padding(.trailing, 6)
+                    .background(alignment: .trailing) { if movesWindow { DragStrip().frame(width: 6) } }
             }
-            AddressLine(browser: browser, height: 28, row: true)
+            AddressLine(browser: browser, height: 28, row: true, movesWindow: movesWindow)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .zIndex(1)
             if let tab = browser.active, tab.isWeb {

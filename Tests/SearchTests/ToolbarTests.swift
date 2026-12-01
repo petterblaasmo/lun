@@ -139,7 +139,7 @@ final class ToolbarTests: XCTestCase {
         let prefs = Shared.prefs
         prefs.sidebar = true
         XCTAssertEqual(Metrics.cardGap + Toolbar.inCard / 2, Metrics.strip / 2)
-        XCTAssertEqual(Toolbar.height, Metrics.strip)
+        XCTAssertLessThan(Toolbar.height, Metrics.strip, "edge to edge it is slimmer than the column's top row (#396)")
         XCTAssertGreaterThanOrEqual(Toolbar.inCard, 30, "room for the 28 point address and the buttons' band")
     }
 }

@@ -14,11 +14,12 @@ import SwiftUI
 // the tabs across the top: the card starts above it and the page's own edge
 // is the line between the two (ContentView.rowsInCard). Its middle is on
 // the lights' line, so it reads as one title bar with the column's top row.
-// Edge to edge it has its own ground and is as tall as the column's top
-// row. It stays when the column folds away (⌘S), which is what it is for:
-// the page's address and the way back with no column in the window, where
-// the card from the top edge came down for them before (EdgeBar, which
-// keeps away while this row is up). A page filling the screen takes it away.
+// Edge to edge it has its own ground and is as tall as the address and
+// a little air (#396). It stays when the column folds away (⌘S), which is
+// what it is for: the page's address and the way back with no column in
+// the window, where the card from the top edge came down for them before
+// (EdgeBar, which keeps away while this row is up). A page filling the
+// screen takes it away.
 
 struct Toolbar: View {
     @ObservedObject var browser: Browser
@@ -27,15 +28,17 @@ struct Toolbar: View {
     /// edge; otherwise on its own ground, a hairline under it.
     var inCard = false
 
-    /// The column's top row's height (Metrics.strip).
-    @MainActor static var height: CGFloat { Metrics.strip }
+    /// Edge to edge: the 28-point address and four points above and below,
+    /// as Arc's row is. As tall as the column's top row (Metrics.strip) it
+    /// had ten above and below, and read as a toolbar, not a line (#396).
+    static let height: CGFloat = 36
     /// Inside the card, from the card's top down, centred on the lights'
     /// line as the column's top row is.
     @MainActor static var inCard: CGFloat { 2 * (Metrics.strip / 2 - Metrics.cardGap) }
 
     var body: some View {
         HStack(spacing: 2) {
-            AddressRow(browser: browser)
+            AddressRow(browser: browser, movesWindow: true)
                 // Its suggestions hang over the page below.
                 .zIndex(1)
             FetchDoor(browser: browser, fetches: browser.fetches)
@@ -43,10 +46,20 @@ struct Toolbar: View {
         }
         .padding(.horizontal, 8)
         .frame(height: inCard ? Toolbar.inCard : Toolbar.height)
+        // The padding at either end is title bar all the way down: nothing
+        // there to press (#396).
+        .background {
+            HStack(spacing: 0) {
+                DragStrip().frame(width: 8)
+                Spacer(minLength: 0)
+                DragStrip().frame(width: 8)
+            }
+        }
         .frame(maxWidth: .infinity)
         // Title bar above and below the row's controls, as the column's top
         // row is: a press there moves the window and a double-click does
-        // what the title bar's does. The band the controls sit in is theirs.
+        // what the title bar's does. The band the controls sit in is theirs;
+        // the address in it moves the window too, carried off (DragOrClick).
         .background(DragStrip(reserved: .greatestFiniteMagnitude, band: 30))
         .background {
             if !inCard {
