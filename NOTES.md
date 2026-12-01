@@ -1,1 +1,1 @@
-Lun 0.1.7: a Settings page down to the choices that matter, with your space's colour first; a calmer column foot with extensions by the address; and a What's New card for every version.
+Lun 0.1.8: Boost, to recolour a site, darken it, change its type or hide what's in the way; links from other apps that always show their page; History, Downloads and Lun's own questions in Lun's look; pins that stay in their space; and a smoother colour picker.

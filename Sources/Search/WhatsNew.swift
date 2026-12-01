@@ -93,12 +93,29 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.1.8",
+            date: "1 December",
+            headline: "Make any site yours.",
+            lead: "Boost recolours a site, makes it dark, changes its type or hides what's in the way, and keeps it for that site.",
+            painting: "astrup-midsummer-900.jpg",
+            hero: Picture(light: "boost-light.jpg", dark: "boost-dark.jpg"),
+            features: [
+                Feature(symbol: "paintbrush", title: "Boost", keys: ["⌥", "⌘", "B"],
+                        line: ", or the paintbrush beside your extensions"),
+                Feature(symbol: "arrow.up.forward.app", title: "Links from other apps",
+                        line: "Always show their page, with Lun hidden, in full screen or on another desktop"),
+                Feature(symbol: "macwindow", title: "Lun's own pages",
+                        line: "History, Downloads and Lun's questions look like Settings"),
+            ],
+            more: ["Pins stay in their space", "A smoother colour picker", "Sleeping tabs look awake",
+                   "No stray New Tab", "Site icons in History and Downloads", "Translate, redrawn"]
+        ),
+        Release(
             version: "0.1.7",
             date: "1 December",
             headline: "Fewer settings, better ones.",
             lead: "Settings opens on the few choices that matter, with your space's colour first. Lun decides the rest.",
             painting: "fearnley-labro-900.jpg",
-            hero: Picture(light: "settings-light.jpg", dark: "settings-dark.jpg"),
             features: [
                 Feature(symbol: "paintpalette", title: "Your space's colour, in Settings",
                         line: "Colour, strength and grain on Appearance, with or without Spaces",
