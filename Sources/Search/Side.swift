@@ -2839,16 +2839,25 @@ private struct SideRow: View, Equatable {
     private var ground: some View {
         if live {
             ZStack(alignment: .leading) {
-                // Under a pane of Liquid Glass, the glass is its ground.
-                if !liquid { LiveGround() }
+                // Under a pane of Liquid Glass, the glass is its ground: a
+                // clear one here still gives the ground the row's size,
+                // which says where the glass goes (LiveLensKey). With
+                // nothing in it, the ground was nothing in size, in the
+                // middle of the row, and the glass shrank to a grey disc
+                // just after the title.
+                if liquid { Color.clear } else { LiveGround() }
                 if prefs.showsReading {
                     GeometryReader { geo in
                         ReadingFill(meter: tab.meter, width: geo.size.width)
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
-                // Where the tab in front is drawn, for the bench
-                // (`columnscroll`'s "live"): the rows are lazy. Test runs only.
+            }
+            // Where the tab in front is drawn, for the bench (`columnscroll`'s
+            // "live"): the rows are lazy. Test runs only. Behind the ground,
+            // so it measures the ground rather than giving it a size: inside
+            // it, it hid a ground with nothing in it from every test.
+            .background {
                 if Store.testing && interactive {
                     Color.clear
                         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { SideBar.liveRows[tab.id] = $0 }
