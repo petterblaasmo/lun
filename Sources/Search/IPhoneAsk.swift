@@ -183,26 +183,75 @@ struct IPhoneAskNewTab: View {
     }
 }
 
-/// Help › Search for iPhone…: the line, opened, on a small card.
+/// Help › Lun for iPhone…: a card of its own, set as What's New is: the
+/// small word, a headline, one line on what it is, then the field.
+///
+/// The form is drawn here, not through IPhoneAskLine: the line draws
+/// nothing while the switch is off or the Mac is offline, and the card,
+/// built from it, was left with its fine print and "Not now". Offline, the
+/// press says it couldn't reach the site, as everywhere else.
 struct IPhoneAskCard: View {
     let close: () -> Void
     var open: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// For pictures: where the form starts, and what is typed in it.
+    var start: OptInForm.Phase = .idle
+    var email = ""
+
+    @State private var joined = false
+
+    static let width: CGFloat = 420
+    static let eyebrow = "Coming to iPhone"
+    static let lead = "Your tabs, spaces and pins on your phone, in sync with this Mac. Leave your email and we'll send you the beta."
 
     var body: some View {
-        Plate(IPhoneAsk.cardTitle, width: 400, close: close) {
-            VStack(alignment: .leading, spacing: 10) {
-                IPhoneAskLine(spot: .help, opened: true)
+        let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
+        let thanked = joined || start == .done
+        VStack(alignment: .leading, spacing: 0) {
+            Text(Self.eyebrow)
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Palette.eyebrow)
+            Text(IPhoneAsk.cardTitle + ".")
+                .font(.system(size: 24, weight: .bold))
+                .kerning(-0.72)
+                .foregroundStyle(Palette.ink)
+                .padding(.top, 5)
+                .padding(.bottom, 7)
+                .accessibilityAddTraits(.isHeader)
+            Text(Self.lead)
+                .font(.system(size: 13.5))
+                .lineSpacing(3)
+                .foregroundStyle(Palette.muted)
+                .fixedSize(horizontal: false, vertical: true)
+            OptInForm(source: IPhoneAsk.Spot.help.source, betaOnly: true, button: IPhoneAsk.action, offersBeta: false,
+                      large: true, start: start, email: email) { _ in joined = true }
+                .padding(.top, 20)
+            if !thanked {
                 OptInFinePrint(open: open)
+                    .padding(.top, 10)
             }
-        } foot: {
             HStack {
                 Spacer()
-                Quick(IPhoneAsk.notNow, tint: Palette.muted) {
-                    IPhoneAsk.dismiss()
-                    close()
+                if thanked {
+                    Pill("Done", filled: true, large: true, action: close)
+                } else {
+                    TextLink(IPhoneAsk.notNow, size: 12.5) {
+                        IPhoneAsk.dismiss()
+                        close()
+                    }
                 }
             }
+            .padding(.top, 20)
         }
+        .padding(.horizontal, 24)
+        .padding(.top, 24)
+        .padding(.bottom, 18)
+        .frame(width: Self.width, alignment: .leading)
+        .overlay(alignment: .topTrailing) {
+            Door(icon: "xmark", help: "Done   esc", act: close)
+                .padding(14)
+        }
+        .animation(Motion.settle, value: thanked)
+        .elevated(.overlay, in: shape, fill: Palette.ground)
     }
 }
 
