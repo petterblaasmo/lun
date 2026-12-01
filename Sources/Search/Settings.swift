@@ -1137,7 +1137,7 @@ struct SettingsPanel: View {
         case "updates.notice": Switch(on: $prefs.showsUpdateReady)
         case "about.licences": Pill("Show Licences…") { LicencesWindow.show() }
         case "about.feedback": Pill("Send Feedback…") { Links.writeFeedback() }
-        case "about.notes": Pill("What's New…") { browser.lead(to: InternalPage(.notes)) }
+        case "about.notes": Pill("What's New…") { WhatsNew.showAgain(in: browser) }
         case "developer.local": Switch(on: $prefs.developerLocal)
         case "bench": Switch(on: $prefs.bench)
         case "agents": Switch(on: $prefs.agents)

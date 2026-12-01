@@ -99,6 +99,5 @@ final class SideBookmarksTests: XCTestCase {
         // Lun's call now, titles: no row, and not offered.
         XCTAssertNil(SettingsIndex.item("bookmarks.iconsOnly"))
         XCTAssertTrue(RetiredSettings.keys.contains("bookmarks.iconsOnly"))
-        XCTAssertFalse(WhatsNew.toggles.contains { $0.title == "Icons only on the bookmarks bar" })
     }
 }

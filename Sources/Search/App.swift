@@ -540,7 +540,6 @@ struct SearchApp: App {
                 Button("About Lun") { AboutWindow.show() }
                 if Updater.available { UpdateMenuItem() }
                 Button("What's New…") { WhatsNew.showAgain(in: browser) }
-                    .disabled(WhatsNew.current == nil)
             }
             CommandGroup(after: .appSettings) {
                 Button("Settings…") { browser.tuning = true }
@@ -1196,17 +1195,12 @@ struct ContentView: View {
             WelcomePanel(browser: browser, prefs: browser.prefs)
                 .ignoresSafeArea()
         }
-        // What's new, once after an update (see WhatsNew.swift). The
-        // version's notes are a tab.
-        if browser.newsShowing, let release = WhatsNew.current {
+        // What's new, once after an update (see WhatsNew.swift), in the
+        // space's colour.
+        if browser.newsShowing {
             sheet {
-                WhatsNewCard(release: release, prefs: browser.prefs, close: { browser.newsShowing = false }, notes: {
-                    browser.newsShowing = false
-                    if let notes = WhatsNew.notes(release) { _ = browser.open(notes, foreground: true) }
-                }, open: { url in
-                    browser.newsShowing = false
-                    _ = browser.open(url, foreground: true)
-                })
+                WhatsNewCard(release: WhatsNew.latest, prefs: browser.prefs, look: browser.wash, browser: browser,
+                             close: { browser.newsShowing = false }, opening: { WhatsNew.open($0, in: browser) })
             } close: { browser.newsShowing = false }
         }
         // A newer Lun, once a build, in the page's bottom corner when no

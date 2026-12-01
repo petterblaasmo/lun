@@ -60,10 +60,8 @@ struct AboutView: View {
                 .foregroundStyle(Palette.muted)
                 .textSelection(.enabled)
                 .help(AboutView.versionLine)
-            if WhatsNew.current != nil {
-                Pill("What's New", action: whatsNew)
-                    .padding(.top, 12)
-            }
+            Pill("What's New", action: whatsNew)
+                .padding(.top, 12)
             // For now: the iPhone beta's waitlist (IPhoneAsk.swift).
             IPhoneAskLine(spot: .about, centred: true)
                 .padding(.top, 16)

@@ -5,7 +5,8 @@ developer tools packages, which Search downloads only when asked (Settings ›
 About › Developer), are adapted from the projects below, under their own
 licenses. Each package carries this file in its bundle
 (Contents/Resources/THIRD_PARTY_NOTICES.md). One part of the app itself is
-another project's, unchanged, under its own license: autoconsent, below.
+another project's, unchanged, under its own license: autoconsent, below;
+and two paintings in the public domain.
 
 ## In the app
 
@@ -20,6 +21,29 @@ published on npm (@duckduckgo/autoconsent) and unchanged: its script
 kept in Autoconsent/ and in the app at Contents/Resources/Autoconsent/,
 beside their license. The source they are built from is at the address
 above, under the tag v18.14.0.
+
+### Paintings on the What's New card
+
+In the public domain (the painters died long ago), from Wikimedia Commons,
+as lunbrowser.com shows them: 900 px wide, as WebP, kept in WhatsNew/ and in
+the app at Contents/Resources/WhatsNew/.
+
+- `gude-bridal-900.webp`: Bridal Procession on the Hardangerfjord, by Adolph
+  Tidemand and Hans Gude, 1848.
+  https://commons.wikimedia.org/wiki/File:Adolph_Tidemand_%26_Hans_Gude_-_Bridal_Procession_on_the_Hardangerfjord_-_Google_Art_Project.jpg
+- `gude-winter-900.webp`: Winter Afternoon, by Hans Gude, 1847.
+  https://commons.wikimedia.org/wiki/File:Hans_Gude--Vinterettermiddag--1847.jpg
+- `kielland-summer-900.webp`: Summer Night, by Kitty Kielland, 1886.
+  https://commons.wikimedia.org/wiki/File:Kitty_Kielland_-_Summer_Night_-_NG.M.00357_-_National_Museum_of_Art,_Architecture_and_Design.jpg
+- `dahl-stalheim-900.webp`: View from Stalheim, by Johan Christian Dahl, 1842.
+  https://commons.wikimedia.org/wiki/File:Johan_Christian_Claussen_Dahl_%E2%80%93_View_from_Stalheim_%E2%80%93_Google_Art_Project.jpg
+- `nielsen-hellesund-900.webp`: Morning in Ny-Hellesund, by Amaldus Nielsen,
+  1885.
+  https://commons.wikimedia.org/wiki/File:Amaldus_Nielsen_-_Morning_in_Ny-Hellesund_-_NG.M.00326_-_National_Museum_of_Art,_Architecture_and_Design.jpg
+- `balke-nordkapp-900.webp`: North Cape, by Peder Balke, 1845.
+  https://commons.wikimedia.org/wiki/File:Nordkapp_(North_Cape)_by_Peder_Balke,_1845,_oil_on_canvas.JPG
+- `munch-starry-900.webp`: Starry Night, by Edvard Munch, 1893.
+  https://commons.wikimedia.org/wiki/File:%27Starry_Night%27_by_Edvard_Munch,_1893,_Getty_Center.JPG
 
 ## Developer Tools Lite (Sources/DevToolsLite)
 

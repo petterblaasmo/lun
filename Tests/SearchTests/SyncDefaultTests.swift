@@ -251,42 +251,4 @@ final class SyncDefaultTests: XCTestCase {
         next.turnOff()
         XCTAssertNil(store.object(forKey: ICloudSync.askedKey))
     }
-
-    func testAskingFirstTheCardDoesNotOfferSync() {
-        SyncDefault.asksFirst = true
-        let prefs = Shared.prefs
-        let handoff = prefs.handoff
-        defer { prefs.handoff = handoff }
-        prefs.handoff = false
-        let titles = WhatsNew.toggles.filter { $0.lead && !$0.get(prefs) && $0.shown(prefs) }.map(\.title)
-        XCTAssertFalse(titles.contains("Sync with iCloud"))
-        XCTAssertTrue(titles.contains("Handoff to your iPhone"))
-    }
-
-    // MARK: - the What's New card
-
-    func testTheCardOffersSyncFirstThenHandoffWhileTheyAreOff() {
-        let prefs = Shared.prefs
-        let handoff = prefs.handoff
-        defer { prefs.handoff = handoff }
-        prefs.handoff = false
-        XCTAssertFalse(ICloudSync.shared.on)
-        for version in ["0.1.3", "0.1.4"] {
-            let rows = WhatsNew.rows(for: WhatsNew.Release(version: version), prefs: prefs)
-            let first = (rows.leading + rows.own).map(\.title)
-            XCTAssertEqual(Array(first.prefix(2)), ["Sync with iCloud", "Handoff to your iPhone"], version)
-            XCTAssertFalse(rows.earlier.map(\.title).contains("Sync with iCloud"), version)
-            XCTAssertFalse(rows.earlier.map(\.title).contains("Handoff to your iPhone"), version)
-        }
-        prefs.handoff = true
-        let rows = WhatsNew.rows(for: WhatsNew.Release(version: "0.1.4"), prefs: prefs)
-        XCTAssertEqual(rows.leading.map(\.title), ["Sync with iCloud"])
-    }
-
-    func testEachSwitchIsOnTheCardOnce() {
-        let titles = WhatsNew.toggles.map(\.title)
-        XCTAssertEqual(titles.filter { $0 == "Sync with iCloud" }.count, 1)
-        XCTAssertEqual(titles.filter { $0 == "Handoff to your iPhone" }.count, 1)
-        XCTAssertEqual(Array(WhatsNew.toggles.prefix(2)).map(\.lead), [true, true])
-    }
 }

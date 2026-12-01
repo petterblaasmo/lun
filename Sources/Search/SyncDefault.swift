@@ -3,7 +3,7 @@ import Foundation
 /// Sync with iCloud and Handoff, on for a new install (Drice, 22 Nov 2026),
 /// as on the iPhone, so people find their tabs there without looking for a
 /// switch. Nobody already using Search finds either turned on by an update:
-/// they keep what they had, and the What's New card offers both first.
+/// they keep what they had.
 ///
 /// A new install meets the two switches, on, on the welcome's first page
 /// (Welcome.swift), and nothing starts before the welcome is left: Skip,
@@ -18,12 +18,11 @@ enum SyncDefault {
     /// For now (29 Nov 2026), Sync with iCloud starts only where somebody
     /// turned its switch on in a build that can sync: the welcome's switch
     /// starts off, a choice that waited in a build that couldn't sync is
-    /// not taken up (ICloudSync.start), and the What's New card doesn't
-    /// lead with it. The first builds signed for iCloud have had no test
-    /// between two Macs against the real thing, and what can go wrong
-    /// there is one Mac's pins or spaces replaced by another's, so nobody
-    /// meets it who didn't go looking for the switch. Back to false, and
-    /// all three are as described below.
+    /// not taken up (ICloudSync.start). The first builds signed for iCloud
+    /// have had no test between two Macs against the real thing, and what
+    /// can go wrong there is one Mac's pins or spaces replaced by
+    /// another's, so nobody meets it who didn't go looking for the switch.
+    /// Back to false, and both are as described below.
     nonisolated(unsafe) static var asksFirst = true
 
     static let key = "icloud.default"

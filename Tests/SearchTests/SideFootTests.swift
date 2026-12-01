@@ -1,0 +1,186 @@
+import XCTest
+@testable import Search
+
+/// The column's foot as Arc's: Bookmarks at one end, the spaces in the
+/// middle, Downloads at the other, and the extensions moved out of it, by
+/// the address or right of reload.
+@MainActor
+final class SideFootTests: XCTestCase {
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    private let keys = ["sidebar", "sidebar.icons", "sidebar.narrowIcons", "sidebar.narrowed", "sidebar.position",
+                        "sidebar.foldButton", "address.shown", "address.place", "spaces", Preferences.spaceButtonsKey,
+                        "foot.extensions.hidden", "foot.bookmarks.hidden", "foot.profile.hidden",
+                        "helm.back.hidden", "helm.forward.hidden", "helm.reload.hidden"]
+    private var saved: [(String, Any?)] = []
+
+    override func setUp() async throws {
+        saved = keys.map { ($0, Store.settings.object(forKey: $0)) }
+    }
+
+    override func tearDown() async throws {
+        for (key, value) in saved { Store.settings.set(value, forKey: key) }
+    }
+
+    private func laidOut() -> Preferences {
+        let prefs = Preferences()
+        prefs.sidebar = true
+        prefs.sideIcons = false
+        prefs.narrowsToIcons = false
+        prefs.narrowed = false
+        prefs.foldButton = false
+        prefs.addressLine = true
+        prefs.addressPlace = .side
+        prefs.usesSpaces = true
+        prefs.spaceButtons = true
+        prefs.hidesExtensionsDoor = false
+        prefs.hidesBookmarksDoor = false
+        prefs.hidesProfileDoor = true
+        prefs.hidesBack = false
+        prefs.hidesForward = false
+        prefs.hidesReload = false
+        return prefs
+    }
+
+    // MARK: - the foot's order
+
+    func testBookmarksFirstTheSpacesBetweenDownloadsLast() {
+        let row = SideFoot.row(laidOut(), isPrivate: false, extensions: false)
+        XCTAssertEqual(row.lead, [.bookmarks])
+        XCTAssertEqual(row.middle, [.spaces])
+        XCTAssertEqual(row.end, [.downloads])
+    }
+
+    func testNoExtensionsInTheFootWhereTheyHaveAPlaceUpTop() {
+        let prefs = laidOut()
+        for width: CGFloat in [176, 248, 400] {
+            XCTAssertEqual(SideBar.extensionsPlace(prefs, width: width, fullScreen: false), .address, "\(width)")
+        }
+        prefs.addressLine = false
+        XCTAssertNotEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .foot)
+        let row = SideFoot.row(prefs, isPrivate: false, extensions: false)
+        XCTAssertFalse((row.lead + row.middle + row.end).contains(.extensions))
+    }
+
+    func testOneSpaceDotWithoutAButtonPerSpaceAndTheProfileFirst() {
+        let prefs = laidOut()
+        prefs.spaceButtons = false
+        prefs.hidesProfileDoor = false
+        let row = SideFoot.row(prefs, isPrivate: false, extensions: false)
+        if prefs.showsProfileDoor {
+            XCTAssertEqual(row.lead, [.profile, .bookmarks], "the profile before Bookmarks")
+        } else {
+            XCTAssertEqual(row.lead, [.bookmarks], "one profile: no badge")
+        }
+        XCTAssertEqual(row.middle, [.spaceDot])
+        XCTAssertEqual(SideFoot.row(prefs, isPrivate: true, extensions: false).middle, [.privateMark])
+    }
+
+    func testSpacesOffLeavesTheTwoEnds() {
+        let prefs = laidOut()
+        prefs.usesSpaces = false
+        let row = SideFoot.row(prefs, isPrivate: false, extensions: false)
+        XCTAssertEqual(row.lead, [.bookmarks])
+        XCTAssertEqual(row.middle, [])
+        XCTAssertEqual(row.end, [.downloads])
+    }
+
+    func testAddressAboveThePageKeepsDownloadsAndExtensionsInItsRow() {
+        let prefs = laidOut()
+        prefs.addressPlace = .page
+        XCTAssertTrue(prefs.toolbar)
+        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .elsewhere)
+        let row = SideFoot.row(prefs, isPrivate: false, extensions: false)
+        XCTAssertEqual(row.lead, [.bookmarks])
+        XCTAssertEqual(row.middle, [.spaces])
+        XCTAssertEqual(row.end, [], "Downloads are in the row above the page")
+    }
+
+    func testExtensionsAtTheFootGoBeforeDownloads() {
+        let row = SideFoot.row(laidOut(), isPrivate: false, extensions: true)
+        XCTAssertEqual(row.end, [.extensions, .downloads], "Downloads keep the far end")
+    }
+
+    // MARK: - where the extensions are
+
+    func testWithTheAddressHiddenRightOfReloadAsRoomAllows() {
+        let prefs = laidOut()
+        prefs.addressLine = false
+        // 248 - 16 of insets - 80 of lights - 90 of back, forward and reload: 62, two doors.
+        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .top(room: 1), "the puzzle and one")
+        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: true), .top(room: 4), "no lights in full screen")
+        prefs.hidesExtensionsDoor = true
+        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .top(room: 2), "the puzzle hidden: its room too")
+    }
+
+    func testNoRoomRightOfReloadKeepsThemAtTheFoot() {
+        let prefs = laidOut()
+        prefs.addressLine = false
+        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: Metrics.sideMin, fullScreen: false), .foot)
+        prefs.hidesBack = true
+        prefs.hidesForward = true
+        XCTAssertNotEqual(SideBar.extensionsPlace(prefs, width: Metrics.sideMin, fullScreen: false), .foot,
+                          "with reload alone there is room")
+    }
+
+    func testTheColumnOfIconsKeepsItsOwn() {
+        let prefs = laidOut()
+        prefs.sideIcons = true
+        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .foot)
+    }
+
+    // MARK: - at the address
+
+    func testHowManyFitBesideTheAddress() {
+        XCTAssertEqual(ExtensionsAtAddress.beside(width: 156), 0, "the narrowest column: none")
+        XCTAssertEqual(ExtensionsAtAddress.beside(width: 220), 2)
+        XCTAssertEqual(ExtensionsAtAddress.beside(width: 300), 5)
+    }
+
+    func testThePuzzleCountsForTheRoomBesideTheAddress() {
+        let field = Metrics.side - 2 * Metrics.sideInset
+        XCTAssertTrue(ExtensionsAtAddress.fits(2, puzzle: true, width: field))
+        XCTAssertFalse(ExtensionsAtAddress.fits(3, puzzle: true, width: field), "under the address")
+        XCTAssertTrue(ExtensionsAtAddress.fits(3, puzzle: false, width: field))
+        XCTAssertTrue(ExtensionsAtAddress.fits(0, puzzle: true, width: 156), "the puzzle alone is never sent under")
+    }
+
+    func testFiveColumnsAtMostAndFortyPointsAtLeast() {
+        XCTAssertEqual(columns(10, width: 260), 5)
+        XCTAssertEqual(columns(10, width: 600), 5, "never more than five")
+        XCTAssertEqual(columns(10, width: 156), 3, "the narrowest column: three of 40 or more")
+        XCTAssertTrue(ExtensionsAtAddress.cells(10, width: 156).allSatisfy { $0.width >= ExtensionsAtAddress.narrowest })
+    }
+
+    func testRowsAreEvenedOutAndEachFillsTheLine() {
+        let cells = ExtensionsAtAddress.cells(7, width: 156)
+        let rows = Dictionary(grouping: cells, by: \.minY).sorted { $0.key < $1.key }.map(\.value)
+        XCTAssertEqual(rows.map(\.count), [3, 2, 2])
+        for row in rows {
+            XCTAssertEqual(row.map(\.minX).min() ?? -1, 0, accuracy: 0.01)
+            XCTAssertEqual(row.map(\.maxX).max() ?? 0, 156, accuracy: 0.01)
+        }
+        XCTAssertEqual(rows[1][0].width, (156 - ExtensionsAtAddress.gap) / 2, accuracy: 0.01)
+        XCTAssertEqual(rows[1][0].minY, ExtensionsAtAddress.height + ExtensionsAtAddress.gap)
+        XCTAssertEqual(ExtensionsAtAddress.cells(0, width: 240), [])
+    }
+
+    private func columns(_ count: Int, width: CGFloat) -> Int {
+        ExtensionsAtAddress.cells(count, width: width).filter { $0.minY == 0 }.count
+    }
+
+    // MARK: - popups
+
+    func testPopupsHangDownFromTheTopAndUpFromTheFoot() throws {
+        guard #available(macOS 15.4, *) else { throw XCTSkip("extensions need macOS 15.4") }
+        let window = NSRect(x: 0, y: 0, width: 248, height: 600)
+        let top = NSRect(x: 200, y: 560, width: 26, height: 26), foot = NSRect(x: 10, y: 10, width: 26, height: 26)
+        XCTAssertTrue(ExtensionPopup.hangsUnder(top, in: window, flipped: false))
+        XCTAssertFalse(ExtensionPopup.hangsUnder(foot, in: window, flipped: false))
+        XCTAssertTrue(ExtensionPopup.hangsUnder(NSRect(x: 200, y: 14, width: 26, height: 26), in: window, flipped: true),
+                      "a flipped window's top is at its minY")
+    }
+}

@@ -66,6 +66,10 @@ struct AddressLine: View {
     /// In the row under the tabs across the top (AddressRow): on the page's
     /// own ground, its path always said, and no button of its own.
     var row = false
+    /// At the field's far end, after the site card's button, which comes
+    /// and goes under the pointer: the pinned extensions and the puzzle, in
+    /// the column (ExtensionsAtAddress). After it, so they stay put.
+    var trailing: AnyView? = nil
 
     /// The bench pictures the line as it is under the pointer.
     @MainActor static var benchHovering = false
@@ -73,9 +77,9 @@ struct AddressLine: View {
     var body: some View {
         // The tab says when its address changes; the browser only which tab.
         if let tab = browser.active {
-            Shown(browser: browser, tab: tab, height: height, inColumn: inColumn, row: row).id(tab.id)
+            Shown(browser: browser, tab: tab, height: height, inColumn: inColumn, row: row, trailing: trailing).id(tab.id)
         } else {
-            Empty(browser: browser, height: height, row: row)
+            Empty(browser: browser, height: height, row: row, trailing: trailing)
         }
     }
 
@@ -97,6 +101,7 @@ struct AddressLine: View {
         let browser: Browser
         let height: CGFloat
         let row: Bool
+        let trailing: AnyView?
         @Environment(\.greys) private var greys
         @State private var hovering = false
 
@@ -104,10 +109,11 @@ struct AddressLine: View {
             HStack(spacing: 6) {
                 Ask()
                 Spacer(minLength: 0)
+                if let trailing { trailing }
             }
             .font(.system(size: 13))
             .padding(.leading, row ? 8 : 12)
-            .padding(.trailing, 12)
+            .padding(.trailing, trailing == nil ? 12 : 4)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: height)
             .background(row ? (hovering ? greys.hover : .clear) : hovering ? greys.pinLive : greys.tile, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -127,6 +133,7 @@ struct AddressLine: View {
         let height: CGFloat
         let inColumn: Bool
         let row: Bool
+        let trailing: AnyView?
         @Environment(\.greys) private var greys
         /// The line and its site button, for the site card to hang under.
         @State private var line = ViewAnchor.Box()
@@ -188,10 +195,11 @@ struct AddressLine: View {
                     }
                     .background(ViewAnchor(box: options))
                 }
+                if let trailing { trailing }
             }
             .font(.system(size: 13))
             .padding(.leading, row ? 8 : 12)
-            .padding(.trailing, tab.isWeb && lit && !row ? 4 : 12)
+            .padding(.trailing, trailing != nil || tab.isWeb && lit && !row ? 4 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: height)
             .background(row ? (lit ? greys.hover : .clear) : lit ? greys.pinLive : greys.tile, in: RoundedRectangle(cornerRadius: 10, style: .continuous))

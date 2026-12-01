@@ -38,6 +38,16 @@ final class DownloadsAnchorTests: XCTestCase {
                           "the doors are at the foot: the card hangs beside them, not from the top")
     }
 
+    /// Downloads is the foot's last door, at the column's far end (SideFoot):
+    /// the card stands out from there, over the page, not from the middle.
+    func testCardStandsOutFromTheFootsFarEnd() async throws {
+        let panel = try await hang(columnWidth: 250, doorsUp: false)
+        let column = try XCTUnwrap(window)
+        XCTAssertLessThan(panel.frame.midY, column.frame.midY, "at the foot")
+        XCTAssertGreaterThan(panel.frame.minX, column.frame.maxX - 40,
+                             "beside the button at the column's right end")
+    }
+
     func testCardHangsFromTheDoorsUpWhenTheyFit() async throws {
         let panel = try await hang(columnWidth: 420)
         let column = try XCTUnwrap(window)
@@ -80,7 +90,7 @@ final class DownloadsAnchorTests: XCTestCase {
         XCTAssertGreaterThan(panel.frame.midX, window.frame.midX, "at the row's far end, where its button is")
     }
 
-    private func hang(columnWidth: CGFloat) async throws -> NSWindow {
+    private func hang(columnWidth: CGFloat, doorsUp: Bool = true) async throws -> NSWindow {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
@@ -91,7 +101,7 @@ final class DownloadsAnchorTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         self.browser = browser
         browser.prefs.sidebar = true
-        browser.prefs.doorsUp = true
+        browser.prefs.doorsUp = doorsUp
         browser.prefs.alwaysShowsDownloads = true
         browser.prefs.downloadsOpening = .popover
         browser.prefs.sideWidth = columnWidth
