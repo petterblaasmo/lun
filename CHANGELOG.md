@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A video call keeps going with Lun's window covered by another app: the camera stalled, and Google Meet's mini window froze with it. With another app in front, the first click on a button in Meet's mini window is a click on it; it took two.
 - Teams' Shared and Files tabs show SharePoint instead of "We can't show this content here", with Prevent cross-site tracking still on: a few sites one company runs under two names (Teams and SharePoint, YouTube and Google) keep their cookies inside each other, as Safari does for Microsoft's sign-in. Every other site stays as it was. Microsoft's sign-in asks on Lun's own card now, not the Mac's alert.
 - Sites that keep you signed in with a session cookie keep you signed in after you quit and open Lun again, after a crash, and when a tab wakes from sleep after macOS ended WebKit's network process: Lun saves those cookies (for you alone, out of backups, never synced) and puts back only the ones that are missing, so a cookie a site has since renewed is never replaced by an old copy. Sign out of everything, a deleted space or profile, and Start with a fresh window take them with them. Private windows keep nothing.
 - Raycast, BetterTouchTool and other hot key apps keep working after you type a password in Lun. The Mac's lock on the keyboard while a password is typed (Secure Event Input) is let go of as you switch or close the tab, switch app or an agent finishes typing, instead of staying on until Lun quits.
