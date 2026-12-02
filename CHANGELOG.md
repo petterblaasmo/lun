@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- MetaMask gets past its loading screen: it stayed on "Loading is taking longer than usual" for good. Its sandbox takes away, as it starts, every global it doesn't list, and Lun's extension layer looked some of them up only later, so MetaMask's page couldn't reach its worker, its saves failed and its worker heard nothing. Lun now takes them as it starts.
+
 ## 0.1.10
 
 - Adding a passkey on a site that asks for attestation, as mathjobs.org does, brings up the Mac's passkey window: macOS refused the whole request ("Passkeys do not support attestation") and the page said it timed out. A passkey from the Mac is now asked for none, as in Safari; a security key still gets what the site asked for.
