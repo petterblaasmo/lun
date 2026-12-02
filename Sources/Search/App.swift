@@ -1978,10 +1978,8 @@ struct ContentView: View {
     /// them to scroll the page sideways and never hands them back, so
     /// passing them on left them dead for going back and forward (#324).
     private func pageFirst(_ event: NSEvent, key: String, shifted: Bool) -> Bool {
-        let reserved = (key == "t") || (key == "w") || (key == "n" && shifted)
-            || ((key == "[" || key == "]" || key == "{" || key == "}") && shifted)
+        let reserved = ContentView.keptFromPage(key, shifted: shifted, option: event.modifierFlags.contains(.option))
             || (key == "z" && browser.veiling)
-            || (key == "k" && !shifted)
             || (!shifted && (event.keyCode == 123 || event.keyCode == 124) && !caretIn(event))
         guard !reserved, event.window?.firstResponder is PageView else { return false }
         if let passed = ContentView.passed, PageView.same(passed, event) {
@@ -1990,6 +1988,19 @@ struct ContentView: View {
         }
         ContentView.passed = event
         return true
+    }
+
+    /// The keys a page never gets first, whatever it is doing: making,
+    /// closing and moving between tabs, ⌘K, and ⌘R. Google Sheets takes ⌘R
+    /// for Fill Right, and given it first kept it, so the page never
+    /// reloaded (#500); Safari reloads. With Reload Page's key cleared in
+    /// Settings › Shortcuts the key is freed before it gets here, and is
+    /// the page's again. ⌥⌘R, Reading Mode, still goes to the page first.
+    static func keptFromPage(_ key: String, shifted: Bool, option: Bool) -> Bool {
+        (key == "t") || (key == "w") || (key == "n" && shifted)
+            || ((key == "[" || key == "]" || key == "{" || key == "}") && shifted)
+            || (key == "k" && !shifted)
+            || (key == "r" && !shifted && !option)
     }
 
     /// Whether the caret is in something editable: the address field or a
