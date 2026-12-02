@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- An extension's rule for one tab stays in that tab. Lun's engine has no tabs in its rules and carried such a rule out in every tab: with Mobile Simulator on, every page in every tab was asked for with a phone's User-Agent and without the cache, so pages loaded slowly or came out wrong. Such a rule is now left out, and listed among the extension's errors.
+
 ## 0.1.10
 
 - Adding a passkey on a site that asks for attestation, as mathjobs.org does, brings up the Mac's passkey window: macOS refused the whole request ("Passkeys do not support attestation") and the page said it timed out. A passkey from the Mac is now asked for none, as in Safari; a security key still gets what the site asked for.
