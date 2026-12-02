@@ -35,6 +35,11 @@ import WebKit
 //
 // When macOS says memory is short, the wait shrinks, whatever was chosen: to
 // five minutes on a warning, to nothing when it is critical.
+//
+// A page that played sound and was paused, a track on SoundCloud or a
+// podcast, waits at least Later's two hours from when it was last heard:
+// woken, its page starts again and the player is back at the start of the
+// track. Memory running short doesn't wait for it.
 
 /// How soon tabs sleep, as chosen in Settings. Three levels rather than
 /// numbers: what someone decides is how much a waking tab bothers them, not
@@ -122,7 +127,7 @@ extension Browser {
         let now = Date()
         // The rows of the other spaces too: parked is not the same as used.
         let idle = (tabs + parkedTabs)
-            .filter { now.timeIntervalSince($0.touched) >= wait && awake(because: $0) == nil }
+            .filter { leftLongEnough($0, wait, pressed: given != nil, now: now) && awake(because: $0) == nil }
             .sorted { $0.touched < $1.touched }
         // One after another, not all at once: each is pictured at the screen's
         // pixels first, and under memory pressure every idle tab pictured
@@ -133,7 +138,7 @@ extension Browser {
             guard let tab = rest.popFirst() else { return }
             // Looked at since the list was made, while the ones before it
             // slept: not idle any more.
-            guard Date().timeIntervalSince(tab.touched) >= wait else { return next() }
+            guard leftLongEnough(tab, wait, pressed: given != nil, now: Date()) else { return next() }
             var moved = false
             let onward = {
                 guard !moved else { return }
@@ -144,6 +149,43 @@ extension Browser {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { onward() }
         }
         next()
+    }
+
+    /// Whether a tab has been left long enough to sleep: `wait` since it
+    /// was last looked at, and, for a page whose sound played this visit,
+    /// at least Later's wait since it was last heard, so a track paused
+    /// mid-way is still where it was when you come back. Under memory
+    /// pressure (`pressed`) the look alone counts.
+    func leftLongEnough(_ tab: Tab, _ wait: TimeInterval, pressed: Bool = false, now: Date = Date()) -> Bool {
+        guard now.timeIntervalSince(tab.touched) >= wait else { return false }
+        guard !pressed, let heard = tab.lastHeard else { return true }
+        return now.timeIntervalSince(heard) >= max(wait, SleepPace.later.wait)
+    }
+
+    /// The last window closed with the app running (Browsers.closing):
+    /// the sound its tabs play stops, as closing the window stops it in
+    /// Safari and Chrome (#540). A playing tab is kept awake, so a video
+    /// went on with no window to show it. One still on screen, floated out
+    /// or in a small window, plays on, and so does a call or a screen
+    /// recording. The tabs it paused, for the caller and the tests.
+    @discardableResult
+    func hushShut() -> [Tab] {
+        guard shut else { return [] }
+        let hushed = (tabs + parkedTabs).filter(hushesOnShut)
+        // An empty handler, not nil: see Tab.discard (#1031).
+        for tab in hushed { tab.built?.pauseAllMediaPlayback {} }
+        return hushed
+    }
+
+    /// Whether closing the last window stops this tab's sound (hushShut).
+    func hushesOnShut(_ tab: Tab) -> Bool {
+        guard tab.noisy, LittleWindow.holding(tab.id) == nil else { return false }
+        if tab.floating || floating == tab.id || pictured == tab.id { return false }
+        if let web = tab.built {
+            if web.cameraCaptureState != .none || web.microphoneCaptureState != .none { return false }
+            if #available(macOS 15.4, *), ExtensionCapture.screen(web) { return false }
+        }
+        return true
     }
 
     /// The last window closed with the app running (Browsers.closing):
