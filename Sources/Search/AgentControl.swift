@@ -1458,7 +1458,7 @@ final class AgentControl: ObservableObject {
                     options["level"] = level
                 }
                 if let text = request["text"] as? String { options["text"] = String(text.prefix(500)) }
-                inspector.call("return lunAgent.consoleMessages(options);", ["options": options]) { [weak self] in
+                inspector.call("return await lunAgent.consoleMessages(options);", ["options": options]) { [weak self] in
                     self?.said($0, tab, session, answer)
                 }
             case "network":
@@ -1468,7 +1468,7 @@ final class AgentControl: ObservableObject {
                                               "failed": request["failed"] as? Bool == true]
                 if let text = request["text"] as? String { options["text"] = String(text.prefix(500)) }
                 if let type = request["type"] as? String { options["type"] = String(type.prefix(40)) }
-                inspector.call("return lunAgent.networkRequests(options);", ["options": options]) { [weak self] in
+                inspector.call("return await lunAgent.networkRequests(options);", ["options": options]) { [weak self] in
                     self?.said($0, tab, session, answer)
                 }
             case "request":
