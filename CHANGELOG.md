@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Close Tab in a pinned tab's right-click menu (and Close N Tabs for picked pins) is greyed out once the pin is already asleep on its own page: closing a pin only puts it to sleep, so there was nothing left for it to do and it seemed broken. Unpin takes a pin away.
+
 ## 0.1.9
 
 - Sites that keep you signed in with a session cookie keep you signed in after you quit and open Lun again, after a crash, and when a tab wakes from sleep after macOS ended WebKit's network process: Lun saves those cookies (for you alone, out of backups, never synced) and puts back only the ones that are missing, so a cookie a site has since renewed is never replaced by an old copy. Sign out of everything, a deleted space or profile, and Start with a fresh window take them with them. Private windows keep nothing.
