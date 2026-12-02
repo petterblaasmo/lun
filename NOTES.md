@@ -1,1 +1,1 @@
-Lun 0.1.9: sites that keep you signed in after you quit; a playlist in a tab behind that goes on by itself; hot key apps that keep working after you type a password; Teams' Shared tab; a quieter address field; and What's New says which updates you missed.
+Lun 0.1.10: passkeys that work where they didn't, with access asked for from Settings; ⌘R that reloads even in Google Sheets; closing the last window stops its sound; a paused player that keeps its place; smoother scrolling on power; and a sharper Peek.
