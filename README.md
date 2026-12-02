@@ -130,6 +130,18 @@ It is early: version 0.1.8. Expect rough edges, and [say what you find](https://
 
 Every key can be changed in Settings › Shortcuts.
 
+## Coding agents
+
+Claude Code, Codex and other coding agents can use Lun over MCP once you turn on Settings › About › Developer › Let coding agents use Lun. Lun asks in its window before each one starts, and you can stop it there. An agent works in headless tabs of its own, with the console, the network, mocks, Lighthouse, a check for what's wrong with a page, screenshots at every width in light and dark, and visual baselines.
+
+For Claude Code, the plugin adds Lun and a skill that teaches the workflow:
+
+```
+/plugin install lun --marketplace petterblaasmo/lun
+```
+
+For another agent, add `/Applications/Lun.app/Contents/Helpers/lun mcp` as an MCP server, such as `codex mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp`. The same helper runs the checks from a terminal or a script: `lun check`, `lun shot`, `lun compare`, `lun lighthouse` and `lun open` (`lun help` lists them).
+
 ## Not yet
 
 | | Needs |
