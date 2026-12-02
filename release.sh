@@ -76,7 +76,7 @@ export SEARCH_BUILD="$(date +%Y%m%d%H%M)"
 SEARCH_ARCH=x86_64 ./build.sh release "$STEP"
 
 # Each app carries its Dock tile plug-in, built for its own chip and signed
-# inside it: the Dock loads an Intel app's plug-in under Rosetta.
+# inside it: the Dock on an Intel Mac loads only an Intel plug-in.
 for PAIR in "build/Lun.app arm64" "build/intel/Lun.app x86_64"; do
   set -- $PAIR
   TILE="$1/Contents/PlugIns/LunDockTile.docktileplugin"

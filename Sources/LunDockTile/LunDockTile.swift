@@ -25,6 +25,7 @@ final class LunDockTilePlugIn: NSObject, NSDockTilePlugIn {
         tile = dockTile
         guard dockTile != nil else {
             DistributedNotificationCenter.default().removeObserver(self)
+            NSWorkspace.shared.notificationCenter.removeObserver(self)
             listening = false
             return
         }
@@ -32,9 +33,23 @@ final class LunDockTilePlugIn: NSObject, NSDockTilePlugIn {
             DistributedNotificationCenter.default().addObserver(self, selector: #selector(changed(_:)),
                                                                 name: AppIconChoice.changed, object: path,
                                                                 suspensionBehavior: .deliverImmediately)
+            // The Dock hands over the tile once, when it loads the plug-in,
+            // and the app's word may not reach it: read the choice again
+            // when this copy of Lun quits, which is when the tile shows.
+            NSWorkspace.shared.notificationCenter.addObserver(self, selector: #selector(quit(_:)),
+                                                              name: NSWorkspace.didTerminateApplicationNotification, object: nil)
             listening = true
         }
         show(stored())
+    }
+
+    @objc private func quit(_ note: Notification) {
+        guard let gone = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
+              let path = app?.bundleURL.standardizedFileURL.path,
+              gone.bundleURL?.standardizedFileURL.path == path
+        else { return }
+        let choice = stored()
+        DispatchQueue.main.async { self.show(choice) }
     }
 
     /// What Lun's defaults say it chose.
