@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Adding a passkey on a site that asks for attestation, as mathjobs.org does, brings up the Mac's passkey window: macOS refused the whole request ("Passkeys do not support attestation") and the page said it timed out. A passkey from the Mac is now asked for none, as in Safari; a security key still gets what the site asked for.
 - A SoundCloud track, or any player you paused, is still where you left it when you come back to its tab: a tab whose page played sound now waits at least two hours from when it was last heard before it sleeps, since a woken page starts the track again from the top. When the Mac runs short of memory it sleeps as before.
 - Closing the last window with its red button stops the sound its tabs play, as Safari and Chrome do: a video went on playing with no window to show it, since a tab playing sound is kept awake. The tabs it paused sleep with the others. A video floated out of the window, in Picture in Picture or in a small window plays on, and so does a call or a screen recording.
 - With several tabs picked, Tab › Pin Tab and Pin Tab as Row, and their keys, pin all of them, as their right-click menu does: they pinned only the tab in front.
