@@ -3,7 +3,7 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// Boost, drawn: its button at rest and with a count, each part of its
+/// Boost, drawn: the site controls at rest and boosted, each part of its
 /// panel, and its row in the site card, light and dark, in a borderless
 /// window far off every screen. LUN_PICTURES keeps the pictures.
 @MainActor
@@ -75,18 +75,22 @@ final class BoostDrawnTests: XCTestCase {
         return rep
     }
 
-    func testTheButtonAtRestAndWithACount() async throws {
+    /// Boost has no button of its own: the site controls wear a dot in
+    /// the space's colour for a boosted site, the puzzle beside them.
+    func testTheSiteControlsAtRestAndBoosted() async throws {
         dress()
         Shared.curtain.restoreAll(on: quiet)
         SiteStyles.shared.remove(on: quiet)
-        let (lit, _) = try browser(on: host)
-        let (still, _) = try browser(on: quiet)
+        let (lit, litTab) = try browser(on: host)
+        let (still, stillTab) = try browser(on: quiet)
         XCTAssertTrue(BoostDoor.strong(host, curtain: Shared.curtain, styles: .shared))
         XCTAssertFalse(BoostDoor.strong(quiet, curtain: Shared.curtain, styles: .shared))
+        XCTAssertTrue(SiteDoor.boosted(litTab, curtain: Shared.curtain, styles: .shared))
+        XCTAssertFalse(SiteDoor.boosted(stillTab, curtain: Shared.curtain, styles: .shared))
         for dark in [false, true] {
-            for (browser, name) in [(still, "boost-button-rest"), (lit, "boost-button-active")] {
+            for (browser, tab, name) in [(still, stillTab, "site-controls-rest"), (lit, litTab, "site-controls-boosted")] {
                 let row = HStack(spacing: 2) {
-                    BoostDoor(browser: browser)
+                    SiteDoor(browser: browser, tab: tab) {}
                     Door(icon: "puzzlepiece.extension", help: "Extensions", nudge: 1) {}
                 }
                 .padding(.horizontal, 10)

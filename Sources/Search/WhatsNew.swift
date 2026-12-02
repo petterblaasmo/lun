@@ -101,7 +101,7 @@ enum WhatsNew {
             hero: Picture(light: "boost-light.jpg", dark: "boost-dark.jpg"),
             features: [
                 Feature(symbol: "paintbrush", title: "Boost", keys: ["⌥", "⌘", "B"],
-                        line: ", or the paintbrush beside your extensions"),
+                        line: ", or Boost in the site's controls"),
                 Feature(symbol: "arrow.up.forward.app", title: "Links from other apps",
                         line: "Always show their page, with Lun hidden, in full screen or on another desktop"),
                 Feature(symbol: "macwindow", title: "Lun's own pages",
