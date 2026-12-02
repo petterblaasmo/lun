@@ -213,7 +213,7 @@ enum SettingsIndex {
               more: "Off, it follows Appearance. Chrome's colors, when they're on, follow this too.",
               keys: ["inspector.dark"], words: ["devtools", "inspect", "console", "dark"], parent: "look"),
         .init(id: "app.icon", group: "theme", icon: "dock.rectangle",
-              title: "App icon", detail: "Lun's icon in the Dock and ⌘Tab: Papir, as it comes, or one of 36 others",
+              title: "App icon", detail: "In the Dock and ⌘Tab: Papir, as it comes, or one of 36 others",
               more: "Each is drawn on this Mac. Kept in the Dock, Lun shows the one you chose after it quits too. Finder and Launchpad keep the icon Lun comes with. Romfarge wears the colour of the space you're in.",
               keys: ["app.icon"],
               words: ["icon", "app icon", "dock", "dock icon", "logo", "alternate icon", "custom icon", "colour", "color",
