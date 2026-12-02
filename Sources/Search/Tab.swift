@@ -181,11 +181,23 @@ enum Web {
     /// Closes the page of a view nobody should be using any more, if
     /// something still holds the view after `delay` (#1806). The view is
     /// never shown again: a tab builds a new one when it wakes.
+    ///
+    /// Held here until then, and let go here. Left to whatever held it last,
+    /// a view could be freed inside one of WebKit's own callbacks, a picture
+    /// or a presentation update coming back, and the process died in
+    /// DisplayLink::notifyObserversDisplayDidRefresh (see keepPastCallback).
+    /// An extension's new tab page that sends the tab straight on to a
+    /// website has its view let go a moment after it drew (#451).
     @MainActor static func close(_ web: WKWebView, ifHeldFor delay: TimeInterval) {
         weak let held = web
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            MainActor.assumeIsolated {
-                if let held { close(held) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [web] in
+            MainActor.assumeIsolated { withExtendedLifetime(web) {} }
+            // A turn later, once this block has let go of it: still there,
+            // something else holds it.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let held { close(held) }
+                }
             }
         }
     }
@@ -2683,7 +2695,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // on has its page closed by hand: its process, with no page left,
         // ends (one too stuck to hear is ended by WebKit ten seconds later),
         // and whatever still waits on the page hears it is gone and lets the
-        // view go. One freed by then went the usual way, untouched.
+        // view go. One nothing else holds is simply freed then.
         Web.close(web, ifHeldFor: Web.heldGrace)
     }
 }

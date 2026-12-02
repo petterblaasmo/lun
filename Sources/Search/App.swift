@@ -1210,7 +1210,8 @@ struct ContentView: View {
         if browser.newsShowing {
             sheet {
                 WhatsNewCard(release: WhatsNew.latest, prefs: browser.prefs, look: browser.wash, browser: browser,
-                             close: { browser.newsShowing = false }, opening: { WhatsNew.open($0, in: browser) })
+                             close: { browser.newsShowing = false }, opening: { WhatsNew.open($0, in: browser) },
+                             missed: WhatsNew.missed)
             } close: { browser.newsShowing = false }
         }
         // A newer Lun, once a build, in the page's bottom corner when no
