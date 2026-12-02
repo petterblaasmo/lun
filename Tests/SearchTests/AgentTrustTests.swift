@@ -104,6 +104,20 @@ final class AgentTrustTests: XCTestCase {
         XCTAssertNil(AgentIdentity.examine(token, against: [mine]), "a client that is gone has no chain")
     }
 
+    func testAProgramNamedForItsVersionIsCalledByItsFolder() {
+        XCTAssertEqual(AgentLauncher.called("/Users/someone/.local/share/claude/versions/2.1.332"), "claude")
+        XCTAssertEqual(AgentLauncher.called("/opt/tool/1.0.3-beta/bin/1.0.3-beta"), "tool")
+        XCTAssertEqual(AgentLauncher.called("/opt/homebrew/bin/tmux"), "tmux")
+        XCTAssertEqual(AgentLauncher.called("/opt/homebrew/bin/7z"), "7z", "a digit first isn't a version")
+        XCTAssertEqual(AgentLauncher.called("/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14"), "python3.14")
+        XCTAssertEqual(AgentLauncher.called("/2.1.332"), "2.1.332", "nothing above it to name it by")
+        XCTAssertEqual(AgentLauncher.called(""), "")
+        let launcher = AgentLauncher(path: "/Users/someone/.local/share/claude/versions/2.1.332")
+        XCTAssertEqual(launcher.name, "claude")
+        XCTAssertEqual(AgentLauncher.refusal(signed: false, adhoc: false, team: "", identifier: "", path: launcher.path),
+                       "claude, which started it, isn't signed")
+    }
+
     func testUnsignedOrSharedLaunchersAreNeverOffered() {
         XCTAssertNotNil(AgentLauncher.refusal(signed: false, adhoc: false, team: "", identifier: "", path: "/tmp/run"))
         XCTAssertNotNil(AgentLauncher.refusal(signed: true, adhoc: true, team: "", identifier: "run-55", path: "/tmp/run"),
