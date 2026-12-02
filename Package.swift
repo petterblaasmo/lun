@@ -6,6 +6,9 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "Search", targets: ["Search"]),
+        // What a coding agent runs to use Lun: `lun mcp`. In the app, at
+        // Contents/Helpers/lun (build.sh).
+        .executable(name: "lun", targets: ["LunAgent"]),
         // A developer tools package: downloaded on request, never in the
         // app (build.sh devtools, DevToolsPackages.swift).
         .library(name: "DevToolsLite", type: .dynamic, targets: ["DevToolsLite"]),
@@ -43,6 +46,13 @@ let package = Package(
             // Same reasoning as the canvas app next door: the whole interface is
             // main-thread by nature, and Swift 6's strict isolation buys nothing
             // here but ceremony.
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // The agent's side of AgentControl: an MCP server over stdio that
+        // speaks to the Lun that's open. Foundation only.
+        .executableTarget(
+            name: "LunAgent",
+            path: "Sources/LunAgent",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         // Test-only: keeps every window the unit tests make off the screen.
