@@ -10,6 +10,7 @@
 - Sites that keep you signed in with a session cookie keep you signed in after you quit and open Lun again, after a crash, and when a tab wakes from sleep after macOS ended WebKit's network process: Lun saves those cookies (for you alone, out of backups, never synced) and puts back only the ones that are missing, so a cookie a site has since renewed is never replaced by an old copy. Sign out of everything, a deleted space or profile, and Start with a fresh window take them with them. Private windows keep nothing.
 - Teams' Shared and Files tabs show SharePoint instead of "We can't show this content here", with Prevent cross-site tracking still on: a few sites one company runs under two names (Teams and SharePoint, YouTube and Google) keep their cookies inside each other, as Safari does for Microsoft's sign-in. Every other site stays as it was. Microsoft's sign-in asks on Lun's own card now, not the Mac's alert.
 - A video call keeps going with Lun's window covered by another app: the camera stalled, and Google Meet's mini window froze with it. With another app in front, the first click on a button in Meet's mini window is a click on it; it took two.
+- A YouTube playlist, or any player, in a tab behind another or with Lun behind another app goes on to the next video by itself. WebKit slowed the hidden page and let it be suspended between two videos, so the next one waited until you went back to the tab, and YouTube could say it wasn't connected. A tab playing sound now keeps running at full pace until 30 seconds after its sound stops.
 
 ## 0.1.8
 

@@ -870,6 +870,12 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private var quiet: Timer?
     /// For the bench.
     var hushing: Bool { quiet != nil }
+    /// Its hidden page kept running at full pace (keepPace): while it plays,
+    /// and for `paceGrace` after.
+    private(set) var pacing = false
+    private var paceLeft: Timer?
+    /// The scheduling a hidden page had before keepPace took it over.
+    private var paceKept: WKPreferences.InactiveSchedulingPolicy?
     private let shop = StoreRelay()
     private let iconChanges = IconRelay()
     private let middles = MiddleRelay()
@@ -2553,8 +2559,17 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         }
         quiet?.invalidate()
         quiet = nil
-        if on { MediaKeysKeeper.shared.played(self) }
+        paceLeft?.invalidate()
+        paceLeft = nil
+        if on { MediaKeysKeeper.shared.played(self); keepPace(true) }
         guard was, !on else { return }
+        paceLeft = Timer.scheduledTimer(withTimeInterval: Self.paceGrace, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.noisy else { return }
+                self.paceLeft = nil
+                self.keepPace(false)
+            }
+        }
         // The tab that kept the keys while Search was in front gives them
         // up: this one is paused last now (see MediaKeys.swift).
         MediaKeysKeeper.shared.paused(self)?.handBack()
@@ -2650,6 +2665,35 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         }
     }
 
+    /// How long a page that played keeps its pace once its sound stops:
+    /// long enough for a player to load the next track and start it.
+    static let paceGrace: TimeInterval = 30
+
+    /// A page that plays sound keeps running out of sight, as Chrome keeps
+    /// an audible tab: timers at full pace, and its process never suspended.
+    /// WebKit slows a hidden page's timers to one a second even while it
+    /// plays, and once the sound stops between two videos it lets the
+    /// page's process be suspended. A YouTube playlist in a tab behind, or
+    /// with Lun behind another app, then never started the next video until
+    /// the tab was shown, and its requests cut off midway made YouTube say
+    /// it wasn't connected (#487). A hidden page still draws nothing.
+    private func keepPace(_ on: Bool) {
+        guard let built, pacing != on else { return }
+        pacing = on
+        let preferences = built.configuration.preferences
+        if on {
+            paceKept = preferences.inactiveSchedulingPolicy
+            preferences.inactiveSchedulingPolicy = .none
+        } else if let kept = paceKept {
+            paceKept = nil
+            preferences.inactiveSchedulingPolicy = kept
+        }
+        let selector = NSSelectorFromString("_setHiddenPageDOMTimerThrottlingEnabled:")
+        guard preferences.responds(to: selector) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(preferences.method(for: selector), to: Setter.self)(preferences, selector, !on)
+    }
+
     /// Quiet long enough: the paused media muted, in the page and in each
     /// frame that played, so the Mac hands the media keys back.
     private func hush() {
@@ -2693,6 +2737,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         onCall = false
         if pausedOcclusion, let web = built { Web.occlusionDetection(web, enabled: true) }
         pausedOcclusion = false
+        paceLeft?.invalidate()
+        paceLeft = nil
+        pacing = false
+        paceKept = nil
         ears.stop()
         noisy = false
         quiet?.invalidate()
