@@ -1120,7 +1120,9 @@ final class Bench {
             // The card after an update (see WhatsNew.swift), drawn off screen
             // to a PNG — the newest release's, whatever this build's version,
             // or "version"'s — in the window's space; "on" shows the card in
-            // the window, and false puts it away.
+            // the window, and false puts it away. "missed": the versions an
+            // update jumped over, from that one ("0.1.5"); "listing" draws
+            // their list open.
             guard Store.testing else { answer(["error": "news only works on a --test run"]); return }
             let asked = (request["version"] as? String).flatMap { version in WhatsNew.releases.first { $0.version == version } }
             guard let release = asked ?? WhatsNew.releases.first else { answer(["error": "no release has a card"]); return }
@@ -1154,12 +1156,19 @@ final class Bench {
             guard let path = request["path"] as? String else { answer(["error": "news needs a path"]); return }
             let root: AnyView = request["about"] as? Bool == true
                 ? AnyView(AboutView(whatsNew: {}))
-                : AnyView(WhatsNewCard(release: release, prefs: browser.prefs, look: browser.wash, browser: browser, close: {})
+                : AnyView(WhatsNewCard(release: release, prefs: browser.prefs, look: browser.wash, browser: browser, close: {},
+                                       missed: WhatsNew.missed(from: request["missed"] as? String, to: release.version),
+                                       listing: request["listing"] as? Bool ?? false)
                     .padding(40).background(Palette.ground))
             let host = NSHostingView(rootView: root)
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.appearance = NSApp.effectiveAppearance
+            // "appearance": "light" or "dark" rather than the Mac's.
+            switch request["appearance"] as? String {
+            case "dark": window.appearance = NSAppearance(named: .darkAqua)
+            case "light": window.appearance = NSAppearance(named: .aqua)
+            default: window.appearance = NSApp.effectiveAppearance
+            }
             window.contentView = host
             host.layoutSubtreeIfNeeded()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {

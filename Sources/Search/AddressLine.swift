@@ -28,6 +28,13 @@ import SwiftUI
 // as tabs opened and closed. A click on it then is a click in the field in
 // the middle of the window, which is that tab's.
 
+// At rest it is the address and the pinned extensions, nothing else, as in
+// Arc: the site controls and the puzzle come under the pointer, and stay
+// while one of their cards or lists is up (Wakes). Their room is kept for
+// them at rest, so the address doesn't move as they come. A site with a
+// Boost keeps its controls in sight, a dot in the space's colour on them
+// (SiteDoor): Boost lives in their card now, not on a paintbrush of its own.
+
 enum AddressWidth: String, CaseIterable, Identifiable {
     case small, medium
 
@@ -127,6 +134,7 @@ struct AddressLine: View {
             .overlay { if movesWindow { DragOrClick { browser.newTab() } } }
             .onTapGesture { browser.newTab() }
             .animation(Motion.quick, value: hovering)
+            .modifier(Wakes(browser: browser, hovering: hovering))
             .accessibilityElement()
             .accessibilityLabel("Search or enter address")
             .accessibilityAddTraits(.isButton)
@@ -194,19 +202,18 @@ struct AddressLine: View {
                     Ask()
                 }
                 Spacer(minLength: 0)
-                if tab.isWeb, lit, !row {
-                    // The site card (#1240), for a page on the web, under
-                    // the pointer.
-                    button("slider.horizontal.3", help: "Site Settings") {
-                        siteCard()
-                    }
-                    .background(ViewAnchor(box: options))
+                if tab.isWeb, !row {
+                    // The site card (#1240), for a page on the web: its
+                    // room kept at rest, the button itself under the
+                    // pointer or for a boosted site (SiteDoor).
+                    SiteDoor(browser: browser, tab: tab) { siteCard() }
+                        .background(ViewAnchor(box: options))
                 }
                 if let trailing { trailing }
             }
             .font(.system(size: 13))
             .padding(.leading, row ? 8 : 12)
-            .padding(.trailing, trailing != nil || tab.isWeb && lit && !row ? 4 : 12)
+            .padding(.trailing, trailing != nil || tab.isWeb && !row ? 4 : 12)
             .frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: height)
             .background(row ? (lit ? greys.hover : .clear) : lit ? greys.pinLive : greys.tile, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -216,11 +223,12 @@ struct AddressLine: View {
             .background(ViewAnchor(box: line))
             .contentShape(Rectangle())
             .hovers($hovering)
+            .modifier(Wakes(browser: browser, hovering: hovering))
             // Not while the card is open over it, which takes its own presses.
             .overlay { if movesWindow { DragOrClick(armed: !editing) { press() } } }
             .onTapGesture { press() }
             .shortcutHelp("Type an address or a search", "file.openAddress")
-            // The button is only there under the pointer.
+            // The button waits for the pointer.
             .contextMenu {
                 if tab.isWeb { Button("Site Settings") { siteCard() } }
                 // The page's link to another device or app, as from its tab (Sharing.swift).
@@ -252,9 +260,122 @@ struct AddressLine: View {
             guard let under = line.view else { return }
             SiteCardPanel.toggle(for: tab, in: browser, under: under, button: options.view ?? under)
         }
+    }
+}
 
-        private func button(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
-            IconButton(symbol, label: help, tint: Palette.ink, action: action)
+/// Whether the row the address is in is awake: under the pointer, or with
+/// the site card, Boost or the puzzle's list up. Nil outside such a row,
+/// where the buttons that wait for it are always there (the tabs across
+/// the top, the column's top row with no address).
+private struct AddressAwake: EnvironmentKey {
+    static let defaultValue: Bool? = nil
+}
+
+extension EnvironmentValues {
+    var addressAwake: Bool? {
+        get { self[AddressAwake.self] }
+        set { self[AddressAwake.self] = newValue }
+    }
+}
+
+/// Whether the puzzle's list is up, said up to the row it is in (Wakes).
+struct PuzzleListed: PreferenceKey {
+    static let defaultValue = false
+    static func reduce(value: inout Bool, nextValue: () -> Bool) { value = value || nextValue() }
+}
+
+/// The row an address is in, awake while the pointer is over it or one of
+/// its cards or lists is up: the site controls and the puzzle in it show
+/// then, and at rest only the address and the pinned extensions do.
+struct Wakes: ViewModifier {
+    @ObservedObject var browser: Browser
+    /// Under the pointer, as the row's own hover says.
+    var hovering: Bool? = nil
+    @ObservedObject private var card = SiteCardPanel.up
+    /// A row inside a row that is awake (the address in Toolbar's).
+    @Environment(\.addressAwake) private var outer
+    @State private var under = false
+    @State private var listed = false
+
+    func body(content: Content) -> some View {
+        let awake = outer == true || (hovering ?? under) || AddressLine.benchHovering || listed
+            || (card.tab != nil && card.tab == browser.activeID) || browser.boosting != nil
+        content
+            .environment(\.addressAwake, awake)
+            .onHover { under = $0 }
+            .onPreferenceChange(PuzzleListed.self) { listed = $0 }
+    }
+}
+
+/// The site's controls, the sliders (#1240): the site card, with Boost
+/// first in it. Waits for the pointer in an address's row (Wakes), but
+/// stays in sight while its card is up, while it has the keyboard's focus,
+/// and for a site that is boosted, with a dot in the space's colour so a
+/// boosted site still says so at rest. Hidden, it keeps its room and
+/// VoiceOver still finds it.
+struct SiteDoor: View {
+    @ObservedObject var browser: Browser
+    @ObservedObject var tab: Tab
+    @ObservedObject var curtain: Curtain
+    @ObservedObject var styles: SiteStyles
+    let act: () -> Void
+    @ObservedObject private var card = SiteCardPanel.up
+    @Environment(\.addressAwake) private var awake
+    @FocusState private var focused: Bool
+
+    init(browser: Browser, tab: Tab, act: @escaping () -> Void) {
+        self.browser = browser
+        self.tab = tab
+        self.curtain = browser.curtain
+        self.styles = .shared
+        self.act = act
+    }
+
+    /// Whether `tab`'s site wears the dot.
+    @MainActor static func boosted(_ tab: Tab, curtain: Curtain, styles: SiteStyles) -> Bool {
+        BoostDoor.strong(BoostDoor.host(for: tab), curtain: curtain, styles: styles)
+    }
+
+    /// Whether it is in sight, in a row awake or not (nil: no such row).
+    static func shown(awake: Bool?, boosted: Bool, open: Bool, focused: Bool) -> Bool {
+        awake != false || boosted || open || focused
+    }
+
+    var body: some View {
+        let boosted = SiteDoor.boosted(tab, curtain: curtain, styles: styles)
+        let open = card.tab == tab.id
+        let shown = SiteDoor.shown(awake: awake, boosted: boosted, open: open, focused: focused)
+        Door(icon: "slider.horizontal.3", on: open, help: "Site Settings", act: act)
+            .focused($focused)
+            .overlay(alignment: .topTrailing) {
+                if boosted {
+                    Circle()
+                        .fill(Palette.accent(browser.washSpace.tint))
+                        .frame(width: 6, height: 6)
+                        .padding(2)
+                        .allowsHitTesting(false)
+                }
+            }
+            .accessibilityValue(boosted ? "Boosted" : "")
+            .opacity(shown ? 1 : 0)
+            .animation(Motion.quick, value: shown)
+    }
+}
+
+/// The site controls for the tab in front, hanging their card from
+/// themselves: in a row of doors with no address to have them (the tabs
+/// across the top with no address row, the column's top row).
+struct SiteDoorHere: View {
+    @ObservedObject var browser: Browser
+    @State private var here = ViewAnchor.Box()
+
+    var body: some View {
+        if let tab = browser.active, tab.isWeb {
+            SiteDoor(browser: browser, tab: tab) {
+                guard let view = here.view else { return }
+                SiteCardPanel.toggle(for: tab, in: browser, under: view, button: view)
+            }
+            .background(ViewAnchor(box: here))
         }
     }
 }
@@ -283,6 +404,8 @@ struct AddressRow: View {
                 Page(browser: browser, tab: tab, kept: tab.address.map { bookmarks.bookmark(for: $0) != nil } ?? false)
             }
         }
+        // The site controls wait for the pointer here too (Wakes).
+        .modifier(Wakes(browser: browser))
         .environment(\.greys, .white)
     }
 
@@ -302,7 +425,7 @@ struct AddressRow: View {
                     Door(icon: "rectangle.split.2x1", help: "Open in Split View", shortcut: "tabs.split") { browser.splitKey() }
                 }
                 Door(icon: "link", help: "Copy Address", shortcut: "tabs.copyAddress") { browser.copyAddress() }
-                Door(icon: "slider.horizontal.3", help: "Site Settings") {
+                SiteDoor(browser: browser, tab: tab) {
                     guard let view = here.view else { return }
                     SiteCardPanel.toggle(for: tab, in: browser, under: view, button: view)
                 }
