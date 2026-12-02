@@ -1541,7 +1541,7 @@ struct DeveloperPerformanceView: View {
         }
     }
 
-    // MARK: Annotations and AI
+    // MARK: Annotations
 
 
     /// An entries link from one Main track entry to another.
