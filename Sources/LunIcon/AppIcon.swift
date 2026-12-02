@@ -187,7 +187,7 @@ public enum AppIconChoice {
     public static let washKey = "app.icon.wash"
     public static let angleKey = "app.icon.wash.angle"
     /// Posted by the app when it changes, its bundle's path as the object,
-    /// so only that copy's plug-in listens (a scratch build shares Lun's
+    /// so only that copy's plug-in acts on it (a scratch build shares Lun's
     /// identifier). The user info carries the same three values.
     public static let changed = Notification.Name("com.lunbrowser.lun.appIcon")
 

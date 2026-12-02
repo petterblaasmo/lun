@@ -29,9 +29,12 @@ final class LunDockTilePlugIn: NSObject, NSDockTilePlugIn {
             listening = false
             return
         }
-        if !listening, let path = app?.bundlePath {
+        if !listening {
+            // Any sender, sorted out in changed(_:): the same app can be
+            // spelled two ways (/tmp and /private/tmp), and an exact match
+            // on the object heard nothing.
             DistributedNotificationCenter.default().addObserver(self, selector: #selector(changed(_:)),
-                                                                name: AppIconChoice.changed, object: path,
+                                                                name: AppIconChoice.changed, object: nil,
                                                                 suspensionBehavior: .deliverImmediately)
             // The Dock hands over the tile once, when it loads the plug-in,
             // and the app's word may not reach it: read the choice again
@@ -43,10 +46,15 @@ final class LunDockTilePlugIn: NSObject, NSDockTilePlugIn {
         show(stored())
     }
 
+    /// Whether `path` is this plug-in's app, however it is spelled.
+    private func isMine(_ path: String?) -> Bool {
+        guard let path, let mine = app?.bundleURL else { return false }
+        return URL(fileURLWithPath: path).resolvingSymlinksInPath().path == mine.resolvingSymlinksInPath().path
+    }
+
     @objc private func quit(_ note: Notification) {
         guard let gone = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication,
-              let path = app?.bundleURL.standardizedFileURL.path,
-              gone.bundleURL?.standardizedFileURL.path == path
+              isMine(gone.bundleURL?.path)
         else { return }
         let choice = stored()
         DispatchQueue.main.async { self.show(choice) }
@@ -62,6 +70,7 @@ final class LunDockTilePlugIn: NSObject, NSDockTilePlugIn {
     }
 
     @objc private func changed(_ note: Notification) {
+        guard isMine(note.object as? String) else { return }
         let info = note.userInfo
         let choice = info?[AppIconChoice.key] == nil ? stored()
             : AppIconChoice.read(icon: info?[AppIconChoice.key], wash: info?[AppIconChoice.washKey], angle: info?[AppIconChoice.angleKey])
