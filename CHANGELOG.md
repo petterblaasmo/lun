@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A private window shows none of your pinned folders, as it shows none of your pins: the space's folders were drawn there, empty. No folder is made from a private window either, and nothing it does changes the folders in your other windows.
 - ⇧Return in Find on Page goes back to the previous match, as in Safari; Return still goes to the next.
 
 ## 0.1.9
