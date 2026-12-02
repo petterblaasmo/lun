@@ -3,6 +3,9 @@
 ## Unreleased
 
 - An extension's new tab page that sends the tab straight on to a website no longer risks Lun quitting: a tab's page that is let go of is held a moment and let go by Lun itself, never in the middle of the page drawing.
+- An extension that waits for its Mac app to speak first, as Bitwarden does, no longer leaves that app's helper running each time the extension's background starts again: they piled up while the Mac sat idle, over a hundred overnight.
+- What's New says when an update jumped over versions: "You missed 2 updates on the way here", with Show for a list of them, each going to its own card. Lun has always updated straight to the newest version, never one at a time.
+- The address field is quieter, as in Arc: at rest it shows the address and your pinned extensions; the site controls and the extensions puzzle appear when you point at it. Boost moved from its paintbrush into the site controls, as their first row (⌥⌘B still opens it), and a boosted site shows a dot in your space's colour on them.
 
 ## 0.1.8
 
