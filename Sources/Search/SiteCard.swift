@@ -25,6 +25,13 @@ enum SiteCardPanel {
     /// The tab the card that is up is about.
     private(set) static weak var shownTab: Tab?
 
+    /// Which tab's card is up, for the buttons that open it: the site
+    /// controls stay in sight while their card is (SiteDoor).
+    final class Up: ObservableObject {
+        @Published fileprivate(set) var tab: Tab.ID?
+    }
+    static let up = Up()
+
     // MARK: - a pin's square
 
     /// A pin drawn as a square has no address to open, so the card hangs
@@ -244,6 +251,7 @@ enum SiteCardPanel {
         guard let window = field.window else { return }
         hide()
         shownTab = tab
+        up.tab = tab.id
         let card = SiteCard(browser: browser, tab: tab) {
             SiteCardPanel.hide()
             browser.cancelTabEdit()
@@ -279,6 +287,7 @@ enum SiteCardPanel {
 
     static func hide() {
         shownTab = nil
+        if up.tab != nil { up.tab = nil }
         follower?.invalidate()
         follower = nil
         if let resign { NotificationCenter.default.removeObserver(resign) }
@@ -398,6 +407,17 @@ struct SiteCard: View {
                 .padding(.top, 12)
                 .padding(.bottom, 8)
             }
+            // Boost first: the site's colour, font, what is hidden on it
+            // and CSS of yours (BoostPanel.swift), with what is hidden
+            // here counted. Its paintbrush beside the extensions is gone,
+            // as in Arc: the card is the way in, and ⌥⌘B. Not in a
+            // private tab.
+            if let host = BoostDoor.host(for: tab) {
+                Row("Boost This Site…", note: BoostDoor.said(BoostDoor.count(host, curtain: browser.curtain)).map { "\($0) hidden" },
+                    keys: ShortcutStore.shared.key(for: "view.style")?.display ?? "") {
+                    after { browser.openBoost() }
+                }
+            }
             Lines {
                 zoom
                 blocker
@@ -429,13 +449,6 @@ struct SiteCard: View {
                 Row("Print…", keys: ShortcutStore.shared.key(for: "file.print")?.display ?? "") { after { browser.printPage() } }
                 if origin != nil {
                     Row("Site Permissions", submenu: true) { showingPermissions = true }
-                }
-                // Boost: the site's colour, font, what is hidden on it and
-                // CSS of yours (BoostPanel.swift). Not in a private tab.
-                if BoostDoor.host(for: tab) != nil {
-                    Row("Boost This Site…", keys: ShortcutStore.shared.key(for: "view.style")?.display ?? "") {
-                        after { browser.openBoost() }
-                    }
                 }
             }
         }
@@ -864,6 +877,8 @@ struct SiteCard: View {
     /// card's Clear List is one too, so the two cards read as one kind.
     struct Row: View {
         let title: String
+        /// A word more after the title, in grey.
+        var note: String? = nil
         var keys = ""
         var submenu = false
         /// The way back out of a face a step in: an arrow before it.
@@ -872,8 +887,9 @@ struct SiteCard: View {
 
         @State private var hovering = false
 
-        init(_ title: String, keys: String = "", submenu: Bool = false, back: Bool = false, act: @escaping () -> Void) {
+        init(_ title: String, note: String? = nil, keys: String = "", submenu: Bool = false, back: Bool = false, act: @escaping () -> Void) {
             self.title = title
+            self.note = note
             self.keys = keys
             self.submenu = submenu
             self.back = back
@@ -901,6 +917,14 @@ struct SiteCard: View {
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
                     .fixedSize()
+                if let note {
+                    Text(note)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
+                        .fixedSize()
+                        .padding(.leading, 6)
+                }
                 Spacer(minLength: 24)
                 if !keys.isEmpty {
                     Text(keys)

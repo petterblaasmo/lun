@@ -110,7 +110,7 @@ final class SideFootTests: XCTestCase {
         let prefs = laidOut()
         prefs.addressLine = false
         // 248 - 16 of insets - 80 of lights - 90 of back, forward and reload: 62, two doors.
-        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .top(room: 0), "Boost and the puzzle")
+        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .top(room: 0), "the site controls and the puzzle")
         XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: true), .top(room: 3), "no lights in full screen")
         prefs.hidesExtensionsDoor = true
         XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .top(room: 1), "the puzzle hidden: its room too")
@@ -123,10 +123,10 @@ final class SideFootTests: XCTestCase {
         prefs.hidesBack = true
         prefs.hidesForward = true
         XCTAssertEqual(SideBar.extensionsPlace(prefs, width: Metrics.sideMin, fullScreen: false), .foot,
-                       "with reload alone, room for one door: not Boost and the puzzle both")
+                       "with reload alone, room for one door: not the site controls and the puzzle both")
         prefs.hidesExtensionsDoor = true
         XCTAssertEqual(SideBar.extensionsPlace(prefs, width: Metrics.sideMin, fullScreen: false), .top(room: 0),
-                       "the puzzle hidden: Boost alone")
+                       "the puzzle hidden: the site controls alone")
     }
 
     func testTheColumnOfIconsKeepsItsOwn() {
@@ -143,12 +143,14 @@ final class SideFootTests: XCTestCase {
         XCTAssertEqual(ExtensionsAtAddress.beside(width: 300), 5)
     }
 
-    func testBoostAndThePuzzleCountForTheRoomBesideTheAddress() {
+    /// Boost has no button beside the address any more: the puzzle counts
+    /// for the room, and the site controls are in addressRoom.
+    func testThePuzzleCountsForTheRoomBesideTheAddress() {
         let field = Metrics.side - 2 * Metrics.sideInset
-        XCTAssertTrue(ExtensionsAtAddress.fits(1, puzzle: true, width: field))
-        XCTAssertFalse(ExtensionsAtAddress.fits(2, puzzle: true, width: field), "under the address")
-        XCTAssertTrue(ExtensionsAtAddress.fits(2, puzzle: false, width: field))
-        XCTAssertTrue(ExtensionsAtAddress.fits(0, puzzle: true, width: 156), "Boost and the puzzle are never sent under")
+        XCTAssertTrue(ExtensionsAtAddress.fits(2, puzzle: true, width: field))
+        XCTAssertFalse(ExtensionsAtAddress.fits(3, puzzle: true, width: field), "under the address")
+        XCTAssertTrue(ExtensionsAtAddress.fits(3, puzzle: false, width: field))
+        XCTAssertTrue(ExtensionsAtAddress.fits(0, puzzle: true, width: 156), "the puzzle is never sent under")
     }
 
     func testFiveColumnsAtMostAndFortyPointsAtLeast() {

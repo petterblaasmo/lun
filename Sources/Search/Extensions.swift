@@ -2659,6 +2659,10 @@ struct ExtensionSlot: View {
     /// The puzzle with the list; Settings can hide it, leaving the pinned
     /// extensions' buttons (idea 426).
     var puzzle = true
+    /// Before the pinned ones rather than after: in an address's row, where
+    /// it waits for the pointer and the pinned ones keep the far end
+    /// (Wakes), so nothing moves as it comes and goes.
+    var puzzleFirst = false
     /// Whether this is the copy in sight. With Buttons at the top on, the
     /// column draws its row of doors twice, up top and at the foot, and
     /// hides the one not in use (see FetchDoor.live).
@@ -2666,7 +2670,8 @@ struct ExtensionSlot: View {
 
     var body: some View {
         if #available(macOS 15.4, *) {
-            ExtensionButtons(browser: browser, extensions: .shared, edge: edge, room: room, puzzle: puzzle, live: live)
+            ExtensionButtons(browser: browser, extensions: .shared, edge: edge, room: room, puzzle: puzzle,
+                             puzzleFirst: puzzleFirst, live: live)
         }
     }
 
@@ -2694,22 +2699,15 @@ struct ExtensionsAtAddress: View {
     var live = true
 
     var body: some View {
-        if beside {
-            // Boost's button first, beside the address at any width as the
-            // puzzle is (BoostDoor).
-            HStack(spacing: 2) {
-                if let browser { BoostDoor(browser: browser) }
-                if #available(macOS 15.4, *) {
-                    Placed(browser: browser, extensions: .shared, width: width, beside: beside, puzzle: puzzle, live: live)
-                }
-            }
-        } else if #available(macOS 15.4, *) {
+        if #available(macOS 15.4, *) {
             Placed(browser: browser, extensions: .shared, width: width, beside: beside, puzzle: puzzle, live: live)
         }
     }
 
-    /// Boost's button, which is always beside the address: the room it takes.
-    static let boost = 1
+    /// The site controls' button, first in the column's top row where there
+    /// is no address to have it (SideBar.extensionsPlace): the room it
+    /// takes there. In the field it is part of addressRoom.
+    static let site = 1
 
     static let height: CGFloat = 28
     static let gap: CGFloat = 8
@@ -2717,7 +2715,7 @@ struct ExtensionsAtAddress: View {
     static let narrowest: CGFloat = 40
     static let most = 5
     /// 96 points of address text, its padding, the gaps between its parts
-    /// and the site card's button.
+    /// and the site card's button, whose room is kept whether it shows or not.
     static let addressRoom: CGFloat = 96 + 10 + 4 + 3 * 6 + 22
 
     /// How many buttons the field has room for beside the address.
@@ -2725,11 +2723,11 @@ struct ExtensionsAtAddress: View {
         max(0, Int(((width - addressRoom + ExtensionSlot.step - 26) / ExtensionSlot.step).rounded(.down)))
     }
 
-    /// Whether `pinned` extensions go beside the address with Boost and the
-    /// puzzle, rather than in rows under it. Boost and the puzzle stay
-    /// beside it at any width.
+    /// Whether `pinned` extensions go beside the address with the puzzle,
+    /// rather than in rows under it. The puzzle stays beside it at any
+    /// width.
     static func fits(_ pinned: Int, puzzle: Bool, width: CGFloat) -> Bool {
-        pinned == 0 || pinned + boost + (puzzle ? 1 : 0) <= beside(width: width)
+        pinned == 0 || pinned + (puzzle ? 1 : 0) <= beside(width: width)
     }
 
     /// The rows under the address: as few as five to a row allow, evened
@@ -2758,7 +2756,7 @@ struct ExtensionsAtAddress: View {
                 // Down from the top of the column, the list and the popups
                 // hang under their button.
                 ExtensionButtons(browser: browser, extensions: extensions, edge: .bottom,
-                                 room: fit ? nil : 0, puzzle: puzzle, live: live)
+                                 room: fit ? nil : 0, puzzle: puzzle, puzzleFirst: true, live: live)
             } else if !fit, !pinned.isEmpty {
                 ExtensionButtons.PinnedExtensions(browser: browser, extensions: extensions, buttons: pinned,
                                                   cells: ExtensionsAtAddress.cells(pinned.count, width: width), plated: true)
@@ -2801,34 +2799,54 @@ private struct ExtensionButtons: View {
     let edge: Edge
     var room: Int?
     var puzzle = true
+    var puzzleFirst = false
     var live = true
+    /// In an address's row: whether it is awake (Wakes). Nil elsewhere.
+    @Environment(\.addressAwake) private var awake
+    @FocusState private var focused: Bool
 
     var body: some View {
         do {
             HStack(spacing: 2) {
                 let pinned = Array(extensions.pinnedButtons.prefix(room ?? .max))
+                if puzzleFirst { puzzleDoor }
                 if !pinned.isEmpty {
                     PinnedExtensions(browser: browser, extensions: extensions, buttons: pinned, cells: ExtensionSlot.cells(pinned.count))
                 }
-                let key = Extensions.menuKey(browser)
-                Door(icon: "puzzlepiece.extension", on: PuzzleList.open(owner: extensions.menuOwner, key: key, live: live),
-                     help: "Extensions", nudge: 1) {
-                    extensions.menuOwner = PuzzleList.pressed(owner: extensions.menuOwner, key: key, live: live)
-                }
-                .background(Anchor(id: Extensions.menuAnchor, browser: browser))
-                // This window's list, from the copy in sight only: closing,
-                // it lets go of the flag only if the list was its own.
-                .popover(isPresented: Binding(get: { PuzzleList.open(owner: extensions.menuOwner, key: key, live: live) },
-                                              set: { if !$0 { extensions.menuOwner = PuzzleList.closed(owner: extensions.menuOwner, key: key, live: live) } }),
-                         hangingFrom: edge) {
-                    ExtensionMenu(browser: browser, extensions: extensions)
-                }
-                // Hidden, it stays as a point to hang the list and popups
-                // from: an extension's own key still opens them.
-                .opacity(puzzle ? 1 : 0)
-                .frame(width: puzzle ? nil : 0)
-                .allowsHitTesting(puzzle)
+                if !puzzleFirst { puzzleDoor }
             }
+        }
+    }
+
+    /// The puzzle. In an address's row it waits for the pointer, its room
+    /// kept, and stays while its list is up or it has the keyboard's
+    /// focus; hidden, VoiceOver still finds it.
+    @ViewBuilder private var puzzleDoor: some View {
+        do {
+            let key = Extensions.menuKey(browser)
+            let listed = PuzzleList.open(owner: extensions.menuOwner, key: key, live: live)
+            let shown = awake != false || listed || focused
+            Door(icon: "puzzlepiece.extension", on: listed,
+                 help: "Extensions", nudge: 1) {
+                extensions.menuOwner = PuzzleList.pressed(owner: extensions.menuOwner, key: key, live: live)
+            }
+            .focused($focused)
+            .opacity(shown ? 1 : 0)
+            .animation(Motion.quick, value: shown)
+            .preference(key: PuzzleListed.self, value: listed)
+            .background(Anchor(id: Extensions.menuAnchor, browser: browser))
+            // This window's list, from the copy in sight only: closing,
+            // it lets go of the flag only if the list was its own.
+            .popover(isPresented: Binding(get: { PuzzleList.open(owner: extensions.menuOwner, key: key, live: live) },
+                                          set: { if !$0 { extensions.menuOwner = PuzzleList.closed(owner: extensions.menuOwner, key: key, live: live) } }),
+                     hangingFrom: edge) {
+                ExtensionMenu(browser: browser, extensions: extensions)
+            }
+            // Hidden, it stays as a point to hang the list and popups
+            // from: an extension's own key still opens them.
+            .opacity(puzzle ? 1 : 0)
+            .frame(width: puzzle ? nil : 0)
+            .allowsHitTesting(puzzle)
         }
     }
 

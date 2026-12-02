@@ -238,9 +238,9 @@ struct SideBar: View {
     /// doors). Out of the foot, as Arc has them, so the foot is Bookmarks,
     /// the spaces and Downloads: by the address in the column, or, with no
     /// address there, at the far end of the top row, right of reload. Where
-    /// that row has no room even for Boost and the puzzle, at the foot as
-    /// before, without Boost's button (the site card and the View menu
-    /// still have it).
+    /// that row has no room even for the site controls and the puzzle, at
+    /// the foot as before, without the site controls (a click on the tab's
+    /// address and its menu still have the site card, ⌥⌘B Boost).
     enum ExtensionsPlace: Equatable {
         /// In the row above the page (Toolbar), which has them already.
         case elsewhere
@@ -258,9 +258,9 @@ struct SideBar: View {
         if prefs.addressLine { return .address }
         let free = beyondHelm(width, fullScreen: fullScreen, fold: folds(prefs, width: width, fullScreen: fullScreen), prefs: prefs)
         let doors = Int(((free + 2) / ExtensionSlot.step).rounded(.down))
-        // Boost's button and the puzzle come first; the pinned ones get
+        // The site controls and the puzzle come first; the pinned ones get
         // what they leave.
-        let fixed = ExtensionsAtAddress.boost + (prefs.hidesExtensionsDoor ? 0 : 1)
+        let fixed = ExtensionsAtAddress.site + (prefs.hidesExtensionsDoor ? 0 : 1)
         return doors >= fixed ? .top(room: doors - fixed) : .foot
     }
 
@@ -328,7 +328,8 @@ struct SideBar: View {
                         // air Metrics.helm counts after reload, then them.
                         if let room = extensionsTop {
                             HStack(spacing: 2) {
-                                BoostDoor(browser: browser)
+                                // No address up here to have them (SiteDoor).
+                                SiteDoorHere(browser: browser)
                                 ExtensionSlot(browser: browser, edge: .bottom, room: room, puzzle: !prefs.hidesExtensionsDoor)
                             }
                             .padding(.leading, 4)
