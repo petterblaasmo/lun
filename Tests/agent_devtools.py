@@ -27,6 +27,7 @@ None of it for a live tab.
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -92,6 +93,21 @@ body { background: #fff; color: #000; margin: 0 } main { padding: 24px }
 @media (max-width: 600px) { h1 { font-size: 14px } }
 </style><main><h1>Themed</h1><p>Light and dark.</p></main>"""
 
+FLOW = """<!doctype html><html lang=en><title>flow</title><main>
+<label>Item <input id=item></label> <label>Password <input type=password id=pw></label>
+<select id=size aria-label="Size"><option value=s>Small</option><option value=l>Large</option></select>
+<button id=add>Add</button> <button data-testid="clear">Clear all</button>
+<ul id=list></ul><p id=said></p>
+<script>
+add.onclick = () => {
+  const li = document.createElement('li'); li.textContent = item.value + ' (' + size.value + ')'; list.append(li);
+  fetch('/api/items', {method: 'POST', body: item.value}).then(r => r.json()).then(j => said.textContent = 'saved ' + j.saved);
+};
+document.querySelector('[data-testid=clear]').onclick = () => {
+  if (confirm('Clear the list?')) { list.replaceChildren(); said.textContent = 'cleared'; }
+};
+</script></main>"""
+
 CLIPPED = """<!doctype html><html lang=en><title>clipped</title><style>body { overflow-x: hidden }</style>
 <main><h1>Clipped</h1><div id=wide style="width:3000px;height:10px"></div></main>"""
 
@@ -132,6 +148,8 @@ class Page(BaseHTTPRequestHandler):
             self.reply(200, "text/html", BROKEN.encode())
         elif self.path == "/tidy":
             self.reply(200, "text/html", TIDY.encode())
+        elif self.path == "/flow":
+            self.reply(200, "text/html", FLOW.encode())
         elif self.path == "/themed":
             self.reply(200, "text/html", THEMED.encode())
         elif self.path == "/clipped":
@@ -457,6 +475,66 @@ def main():
             for key in ("file", "diffFile", "actualFile"):
                 if key in x and x[key].startswith(tempfile.gettempdir()) and os.path.exists(x[key]):
                     os.remove(x[key])
+
+        # ---- what was done, as a Playwright test
+        flow, err = a.tool("open_tab", url=f"{BASE}/flow", width=1024, height=700)
+        flow_page = flow.get("page", "")
+        a.tool("mock_request", page=flow_page, url="/api/items", json={"saved": 1})
+        a.tool("check", page=flow_page, accessibility=False)
+        nodes = a.tool("read_page", page=flow_page)[0].get("nodes", [])
+        def handle(role, name):
+            return next((n["element"] for n in nodes if n["role"] == role and n["name"] == name), "")
+        a.tool("type", element=handle("textbox", "Item"), text="milk")
+        a.tool("type", element=handle("textbox", "Password"), text="hunter2")
+        a.tool("select_option", element=handle("combobox", "Size"), value="Large")
+        a.tool("click", element=handle("button", "Add"))
+        a.tool("wait_for", page=flow_page, text="saved 1")
+        a.tool("click", element=handle("button", "Clear all"))
+        a.tool("handle_dialog", page=flow_page, accept=True)
+        a.tool("wait_for", page=flow_page, text="cleared")
+        folder = tempfile.mkdtemp(prefix="lun-export-")
+        spec = os.path.join(folder, "flow.spec.ts")
+        exported, err = a.tool("export_test", page=flow_page, file=spec, name="adds and clears")
+        code_ = exported.get("code", "")
+        t.ok("export_test: the steps as a Playwright test", not err and exported.get("steps", 0) >= 10
+             and "import { test, expect } from '@playwright/test';" in code_ and 'test("adds and clears"' in code_, exported)
+        t.ok("each element as Playwright finds it",
+             all(x in code_ for x in ('page.getByRole("textbox", { name: "Item", exact: true }).fill("milk")',
+                                      'page.getByRole("combobox", { name: "Size", exact: true }).selectOption("Large")',
+                                      'page.getByRole("button", { name: "Add", exact: true }).click()',
+                                      'page.getByTestId("clear").click()')), code_)
+        t.ok("a password never kept", "hunter2" not in code_ and "LUN_SECRET_1" in code_
+             and 'page.getByLabel("Password", { exact: true })' in code_, code_)
+        lines = [line.strip() for line in code_.splitlines()]
+        handler = next((i for i, line in enumerate(lines) if line.startswith("page.once('dialog'")), -1)
+        t.ok("the dialog answered, set up before the click that opened it",
+             handler >= 0 and "getByTestId(\"clear\").click()" in lines[handler + 1], code_)
+        t.ok("waits as expect, the mock as page.route, the viewport set, check's load again",
+             'await expect(page.getByText("saved 1").first()).toBeVisible();' in code_
+             and 'await page.route((url) => url.href.includes("/api/items")' in code_
+             and "await page.setViewportSize({ width: 1024, height: 700 });" in code_
+             and "await page.reload();" in code_, code_)
+        t.ok("written to file", exported.get("file") and open(spec).read() == code_, exported.get("file"))
+        again, err = a.tool("export_test", page=flow_page, file=spec)
+        t.ok("never over a file already there", err and code(again) == "file_exists", again)
+        # The test run for real, when PLAYWRIGHT_DIR names a folder with
+        # @playwright/test and its WebKit installed.
+        runner = os.environ.get("PLAYWRIGHT_DIR")
+        if runner:
+            config = os.path.join(folder, "playwright.config.mjs")
+            open(config, "w").write("export default { testDir: '.', use: { browserName: 'webkit' }, reporter: 'line' };\n")
+            ran = subprocess.run([os.path.join(runner, "node_modules", ".bin", "playwright"), "test", "--config", config],
+                                 cwd=runner, capture_output=True, text=True, timeout=180,
+                                 env={**os.environ, "LUN_SECRET_1": "hunter2", "NODE_PATH": os.path.join(runner, "node_modules")})
+            t.ok("and it passes in Playwright's WebKit", ran.returncode == 0 and "1 passed" in ran.stdout,
+                 (ran.stdout[-1500:], ran.stderr[-800:]))
+        else:
+            print("  skip  running the exported test: set PLAYWRIGHT_DIR")
+        shutil.rmtree(folder, ignore_errors=True)
+        fresh, err = a.tool("open_tab", url=f"{BASE}/plain")
+        a.tool("close_tab", page=fresh.get("page", ""))
+        gone_, err = a.tool("export_test", page=fresh.get("page", ""))
+        t.ok("a closed tab has nothing to export", err, gone_)
 
         # ---- read straight after a click, on a page left alone a while:
         # WebKit slows its hidden inspector page, and what the click logged
