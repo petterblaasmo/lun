@@ -35,6 +35,10 @@ The `lun` MCP server is the person's own Lun browser, used with their permission
 - A change you didn't mean: fix it, then compare again.
 - Commit baselines with the change they belong to. Use `tolerance` (percent) only for pages with moving parts, such as dates.
 
+## When the person points at something
+
+When they mean an element on a page ("this button", "the card that's off"), ask them to right-click it in Lun and choose **Send to** you, then call `get_selection` with `wait` (say 60). You get a picture of it, its selector and Playwright locator, its text, box, styles and parents, and its source file, line and components when the page's framework says (React, Vue, Svelte). In a tab of yours you have read, you also get an element handle to click or type into straight away. Go to the source file it names before you search the codebase.
+
 ## Turn it into a test
 
 When you've clicked through a flow that should keep working, `export_test` writes what you did in that tab as a Playwright test: `file` such as `tests/e2e/checkout.spec.ts`, and `name`. Your waits become `expect`s, so `wait_for` the result of each step you care about. Your mocks become `page.route`, and text typed into a password or card field comes from `LUN_SECRET_1` onward in the environment, never the file. Read the test before you hand it over: check each element is found the way a person would describe it, and add the assertions only you know.
