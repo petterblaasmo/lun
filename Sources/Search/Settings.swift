@@ -1251,7 +1251,10 @@ struct SettingsPanel: View {
                 }
             }
         case "agents":
-            if !searched, prefs.agents { RememberedAgents() }
+            if !searched, prefs.agents {
+                ConnectAgents(browser: browser)
+                RememberedAgents()
+            }
         case "devtools":
             DevToolsPackageList().under()
         case "passwords.apple":
@@ -2102,6 +2105,32 @@ private struct PermissionSiteRow: View {
             return status + " · Notifications are off"
         }
         return status
+    }
+}
+
+/// The line that connects each kind of agent to this copy of Lun
+/// (AgentSetup), with Copy. Under "Let coding agents use Lun", while it is on.
+private struct ConnectAgents: View {
+    let browser: Browser
+
+    var body: some View {
+        let helper = AgentSetup.helper
+        if FileManager.default.isExecutableFile(atPath: helper.path) {
+            ForEach(AgentSetup.clients(helper: helper.path)) { client in
+                Rule()
+                SettingRow(icon: "terminal", title: client.name, detail: client.text, more: client.more) {
+                    Pill("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(client.text, forType: .string)
+                        browser.announce("Copied: paste it into \(client.paste)")
+                    }
+                }
+            }
+        } else {
+            Rule()
+            SettingRow(icon: "terminal", title: "No helper in this copy of Lun",
+                       detail: "./build.sh puts it in Contents/Helpers/lun") { EmptyView() }
+        }
     }
 }
 
