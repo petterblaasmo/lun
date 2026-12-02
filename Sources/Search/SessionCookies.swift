@@ -201,7 +201,7 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
     /// it was, without what had changed since the last look (#700).
     nonisolated static let quitLimit: TimeInterval = 3
 
-    /// A moment after the last change: sites set cookies in bursts.
+    /// A moment after a change: sites set cookies in bursts (see changed).
     private static let quiet: Duration = .milliseconds(400)
 
     /// Stores read again every few seconds after activity (CookiePolls).
@@ -412,13 +412,19 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
         }
     }
 
+    /// A moment after the first change, not the last: WebKit tells the
+    /// default store of every cookie a page sets, and one still loading
+    /// sets them more often than `quiet`. Waiting for the last put the
+    /// save off until the next poll, and Lun ended meanwhile (a crash, a
+    /// TERM) lost the sign-in (#700). A change during the save asks for
+    /// another.
     private func changed(_ key: String) {
-        guard watched[key] != nil else { return }
-        waiting[key]?.cancel()
+        guard watched[key] != nil, waiting[key] == nil else { return }
         waiting[key] = Task { @MainActor [weak self] in
             try? await Task.sleep(for: Self.quiet)
-            guard !Task.isCancelled else { return }
-            await self?.save(key)
+            guard !Task.isCancelled, let self else { return }
+            self.waiting[key] = nil
+            await self.save(key)
         }
     }
 
