@@ -918,7 +918,8 @@ final class Preferences: ObservableObject {
         }
     }
     /// Pages draw at 120 frames a second on a screen that can (see FrameRate.swift).
-    /// On power unless chosen otherwise.
+    /// Never, as in Safari: on power, busy pages such as YouTube's home
+    /// stuttered as they scrolled (#507).
     @Published var fastPages: FastPages {
         didSet {
             store.set(fastPages.rawValue, forKey: "pages.120.mode")
@@ -1788,11 +1789,14 @@ final class Preferences: ObservableObject {
         bounces = bouncing
         Swipe.bounces = bouncing
         // "pages.120" was a switch before it was three choices: on is now
-        // always, an explicit off never. Never touched: On power (24 Oct
-        // 2026), which changes nothing on battery.
+        // always, an explicit off never. Never touched: Never. On power
+        // turned off WebKit's hold near 60 on the power adapter, and busy
+        // pages such as YouTube's home stuttered as they scrolled (#507).
+        // The row is retired, so its stored choice is put aside and this
+        // is what everyone gets.
         let fast = store.string(forKey: "pages.120.mode").flatMap(FastPages.init)
             ?? (store.object(forKey: "pages.120") as? Bool).map { $0 ? FastPages.always : .never }
-            ?? .onPower
+            ?? .never
         fastPages = fast
         FrameRate.mode = fast
         // On for everyone who never touched it (Drice, 25 Nov 2026).
