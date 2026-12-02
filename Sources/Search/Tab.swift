@@ -2667,7 +2667,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.setMicrophoneCaptureState(.none) {}
         web.navigationDelegate = nil
         web.uiDelegate = nil
+        // The keys first, or a password field in it keeps the Mac's
+        // password lock on with the page gone (#693).
+        SecureInput.resign(web)
         web.removeFromSuperview()
+        SecureInput.scheduleRelease()
         // WebKit closes a page only when its view is freed, and a view let
         // go here can still be held a long while: by a call into the page
         // still waiting for its answer (going to sleep asks the page three
