@@ -119,6 +119,24 @@ final class PrivateWindowTests: XCTestCase {
         XCTAssertFalse(normal.movesTo.contains { $0 === shy })
     }
 
+    /// #728: pins stayed out of a private window, but its home space's pin
+    /// folders were drawn there, empty.
+    func testItShowsNoneOfTheSpacesPinFolders() {
+        let normal = window(privately: false)
+        let shy = window(privately: true)
+        let before = PinFolders.folders(normal.spaceID)
+        defer { PinFolders.set(normal.spaceID, before, from: nil) }
+        PinFolders.set(normal.spaceID, [PinFolder(id: UUID(), name: "Work")], from: nil)
+
+        XCTAssertEqual(shy.spaceID, normal.spaceID, "the private window sits in the same home space")
+        XCTAssertEqual(normal.pinFolders.map(\.name), ["Work"])
+        XCTAssertTrue(shy.pinFolders.isEmpty)
+        XCTAssertFalse(shy.showsPinFolderRows)
+        XCTAssertNil(shy.newPinFolder(rename: false), "no folder is made from a private window")
+        XCTAssertEqual(PinFolders.folders(normal.spaceID).map(\.name), ["Work"],
+                       "nor are the home space's folders written over")
+    }
+
     // MARK: - nothing written
 
     func testNothingOfItIsWrittenDown() throws {
