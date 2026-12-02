@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On a Mac that has never been asked whether Lun may use its passkeys, sign-in fields no longer offer none with no way to change it short of pressing some site's own passkey button: Settings › Privacy & Passwords has Allow… under Offer passkeys until macOS has been asked, and says where to change it if the answer is no.
+
 ## 0.1.9
 
 - Sites that keep you signed in with a session cookie keep you signed in after you quit and open Lun again, after a crash, and when a tab wakes from sleep after macOS ended WebKit's network process: Lun saves those cookies (for you alone, out of backups, never synced) and puts back only the ones that are missing, so a cookie a site has since renewed is never replaced by an old copy. Sign out of everything, a deleted space or profile, and Start with a fresh window take them with them. Private windows keep nothing.

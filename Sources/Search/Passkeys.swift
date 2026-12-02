@@ -69,6 +69,19 @@ final class Passkeys: NSObject {
         }
     }
 
+    /// The same question, put from Settings › Privacy & Passwords. The
+    /// field never puts it (see wait), so without this a Mac that has never
+    /// been asked offers no passkeys under any field until some site's own
+    /// passkey button happens to be pressed.
+    static func ask(_ then: @escaping () -> Void) { ensure(then) }
+
+    /// Whether Settings shows the row that puts it: only while macOS has
+    /// never been asked, with passkeys on and a build that may use them.
+    static func asksInSettings(possible: Bool, on: Bool,
+                               access: ASAuthorizationWebBrowserPublicKeyCredentialManager.AuthorizationState) -> Bool {
+        possible && on && access == .notDetermined
+    }
+
     // MARK: - a ceremony
 
     /// How many a page has asked for, and the last as it was checked — for
