@@ -24,9 +24,12 @@ import WebKit
 // you ticked "Always allow" for it: then it is let in without asking while
 // the program that started it still passes the code signature remembered,
 // and it gives the same name (AgentTrust) — still with Stop, "allowed
-// automatically". One agent at a time; after Don't Allow, Stop, or
-// a question left unanswered, nobody asks again for a few seconds, so a
-// client can't bury you in questions.
+// automatically". Several agents at once (eight at most), each asked in
+// turn: one question up at a time, the next once it is answered. In your
+// windows' rows only one at a time; beside it, the others work in headless
+// pages. Stop stops them all. After Don't Allow, Stop, or a question left
+// unanswered, nobody asks again for a few seconds, so a client can't bury
+// you in questions.
 //
 // It works in tabs of its own, headless unless it asks for one in your
 // window. A headless page is in no row: laid out off every screen at the
@@ -495,8 +498,18 @@ final class AgentControl: ObservableObject {
     /// Where the element lists live in each page, apart from the bench's.
     private static let key = "__searchAgent"
 
-    /// The one connection there is, asking or allowed.
+    /// Every connection there is: saying hello, asking, or allowed. Several
+    /// agents at once, each in its own headless pages; in your windows'
+    /// rows only one at a time (`busy_window`).
+    @Published private(set) var sessions: [AgentSession] = []
+    /// The one the column, the strip and File › Stop Agent name: the first
+    /// allowed, or the first there is.
     @Published private(set) var session: AgentSession?
+    /// The one whose question is up. One at a time: the next comes up once
+    /// it is answered, and waits until then.
+    @Published private(set) var asking: AgentSession?
+    /// No more than this many at once.
+    static let crowd = 8
     private(set) var running = false
     private var listener: Int32 = -1
     private var accepting: DispatchSourceRead?
@@ -572,7 +585,7 @@ final class AgentControl: ObservableObject {
     }
 
     func stop() {
-        if let session { end(session, "the setting was turned off") }
+        for each in sessions { end(each, "the setting was turned off") }
         guard running else { return }
         accepting?.cancel()
         accepting = nil
@@ -598,12 +611,12 @@ final class AgentControl: ObservableObject {
         var quietly = Int32(1)
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &quietly, socklen_t(MemoryLayout<Int32>.size))
         fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
-        if session != nil || Date() < quietUntil {
-            let busy = session != nil
+        if sessions.count >= Self.crowd || Date() < quietUntil {
+            let busy = sessions.count >= Self.crowd
             let refusal = AgentRefusal(
                 code: busy ? "busy" : "not_now",
-                message: busy ? "Another agent is using Lun" : "Lun was just told no, or stopped",
-                hint: busy ? "Wait for it to finish." : "Ask again in a few seconds, once."
+                message: busy ? "\(Self.crowd) agents are using Lun already" : "Lun was just told no, or stopped",
+                hint: busy ? "Wait for one to finish." : "Ask again in a few seconds, once."
             )
             Self.write(refusal.said, to: fd)
             close(fd)
@@ -620,12 +633,13 @@ final class AgentControl: ObservableObject {
         // writes a number that may already be someone else's.
         source.setCancelHandler { close(fd) }
         session.source = source
-        self.session = session
+        sessions.append(session)
+        show()
         source.resume()
         // A client that connects and says nothing doesn't keep the only
         // place: hello within a few seconds, or it is let go.
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak session] in
-            guard let self, let session, self.session === session, !session.greeted else { return }
+            guard let self, let session, has(session), !session.greeted else { return }
             end(session, "it said nothing")
         }
         Self.log.notice("connected: \(session.program, privacy: .public)")
@@ -685,7 +699,7 @@ final class AgentControl: ObservableObject {
     }
 
     private func say(_ answer: [String: Any], to session: AgentSession) {
-        guard self.session === session else { return }
+        guard has(session) else { return }
         var out = (try? JSONSerialization.data(withJSONObject: answer)) ?? Data(#"{"error":{"code":"internal","message":"unwritable answer"}}"#.utf8)
         out.append(0x0A)
         session.outbox.append(out)
@@ -704,7 +718,7 @@ final class AgentControl: ObservableObject {
             if sent > 0 { session.outbox.removeFirst(sent); continue }
             if sent < 0, errno == EAGAIN { break }
             session.outbox = Data()
-            if self.session === session, session.consent.state != .ended { end(session, "the connection closed") }
+            if has(session), session.consent.state != .ended { end(session, "the connection closed") }
             return
         }
         if session.outbox.isEmpty {
@@ -729,7 +743,7 @@ final class AgentControl: ObservableObject {
 
     /// The next request, once the one before has its answer, at the pace.
     private func pump(_ session: AgentSession) {
-        guard self.session === session, !session.working, let request = session.inbox.first else { return }
+        guard has(session), !session.working, let request = session.inbox.first else { return }
         let verb = request["do"] as? String ?? ""
         switch session.consent.verdict(for: verb) {
         case .wait:
@@ -751,7 +765,7 @@ final class AgentControl: ObservableObject {
         }
         let delay = verb == "hello" ? 0 : session.pace.delay(at: ProcessInfo.processInfo.systemUptime)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak session] in
-            guard let self, let session, self.session === session else { return }
+            guard let self, let session, has(session) else { return }
             var answered = false
             let answer: ([String: Any]) -> Void = { [weak self, weak session] out in
                 guard !answered, let self, let session else { return }
@@ -793,14 +807,40 @@ final class AgentControl: ObservableObject {
 
     // MARK: ending
 
-    /// Stop: the column's foot, the strip, File › Stop Agent.
+    /// Stop: the column's foot, the strip, File › Stop Agent. Every agent
+    /// there is, and any question still up.
     func stopSession() {
-        if let session { end(session, "stopped from the window") }
+        for each in sessions { end(each, "stopped from the window") }
+    }
+
+    /// Whether a connection is still one of them.
+    private func has(_ session: AgentSession) -> Bool { sessions.contains { $0 === session } }
+
+    /// What the window shows, after anything changed: the first question
+    /// waiting, and the first agent allowed. A question come up after
+    /// another was answered starts its half second afresh, so the click
+    /// that answered the one before can't answer it too.
+    private func show() {
+        let next = sessions.first { $0.consent.state == .asking }
+        if next !== asking {
+            if let next {
+                next.asked = Date()
+                next.askedUptime = ProcessInfo.processInfo.systemUptime
+            }
+            asking = next
+        }
+        let allowed = sessions.first { $0.consent.state == .allowed }
+        let shown = allowed ?? sessions.first
+        if shown !== session { session = shown }
+        let room = allowed?.browser.map(ObjectIdentifier.init)
+        if room != shownIn { shownIn = room }
     }
 
     private func end(_ session: AgentSession, _ why: String) {
-        guard self.session === session else { return }
+        guard has(session) else { return }
         let was = session.consent.state
+        // A question still waiting its turn was never put to you.
+        let seen = was != .asking || asking === session
         // Stopped, let in without asking or not: never let in again without
         // asking, until you tick "Always allow" for it again in the question.
         if why.hasPrefix("stopped"), was == .allowed {
@@ -826,13 +866,15 @@ final class AgentControl: ObservableObject {
             for tab in browser.agentPages where session.own.contains(tab.id) { browser.closeAgentPage(tab) }
         }
         session.store = nil
-        self.session = nil
-        watch?.invalidate()
-        watch = nil
-        shownIn = nil
+        sessions.removeAll { $0 === session }
+        if !sessions.contains(where: { $0.consent.state == .allowed }) {
+            watch?.invalidate()
+            watch = nil
+        }
+        show()
         // A question you said no to, walked away from, or an agent you
         // stopped, doesn't come straight back.
-        if was == .refused || was == .asking || (was == .allowed && why.hasPrefix("stopped")) {
+        if was == .refused || (was == .asking && seen) || (was == .allowed && why.hasPrefix("stopped")) {
             quietUntil = Date().addingTimeInterval(Self.quiet)
         }
         Self.log.notice("ended: \(why, privacy: .public)")
@@ -842,7 +884,7 @@ final class AgentControl: ObservableObject {
     /// Asked again before every step that touches a page, so nothing it
     /// asked for runs after Stop.
     private func live(_ session: AgentSession) -> Bool {
-        self.session === session && session.consent.state == .allowed
+        has(session) && session.consent.state == .allowed
     }
 
     // MARK: answering the question
@@ -865,7 +907,7 @@ final class AgentControl: ObservableObject {
     /// Allow or Don't Allow, from the question in the window: only a fresh
     /// mouse click on that button (AgentRules.isClick).
     func answer(allow: Bool, event: NSEvent?) {
-        guard let session, session.consent.state == .asking,
+        guard let session = asking, session.consent.state == .asking,
               clicked(event, on: allow ? allowButton : refuseButton, session) else { return }
         decide(allow: allow, seesTabs: session.wantsTabs, now: Date())
     }
@@ -873,14 +915,14 @@ final class AgentControl: ObservableObject {
     /// "Let it see my open tabs", ticked or unticked: the same click, on
     /// the box.
     func toggleTabs(event: NSEvent?) {
-        guard let session, session.consent.state == .asking, clicked(event, on: tabsBox, session) else { return }
+        guard let session = asking, session.consent.state == .asking, clicked(event, on: tabsBox, session) else { return }
         session.wantsTabs.toggle()
     }
 
     /// "Always allow", ticked or unticked: the same click, on that box, and
     /// only where it is offered.
     func toggleAlways(event: NSEvent?) {
-        guard let session, session.consent.state == .asking, session.noAlways == nil,
+        guard let session = asking, session.consent.state == .asking, session.noAlways == nil,
               clicked(event, on: alwaysBox, session) else { return }
         session.wantsAlways.toggle()
     }
@@ -895,7 +937,7 @@ final class AgentControl: ObservableObject {
         case "always": alwaysBox
         default: refuseButton
         }
-        guard let session, let view, let window = view.window else { return nil }
+        guard let session = asking, let view, let window = view.window else { return nil }
         let middle = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
         let spot = inside ? middle : NSPoint(x: middle.x, y: middle.y + view.bounds.height + 40)
         let when = stale ? session.askedUptime + 0.2 : ProcessInfo.processInfo.systemUptime
@@ -909,7 +951,7 @@ final class AgentControl: ObservableObject {
     func showForTest(_ client: String?, in browser: Browser? = nil, busy: Bool = true,
                      auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false) {
         guard Store.testing else { return }
-        guard let client, let browser else { session = nil; shownIn = nil; return }
+        guard let client, let browser else { sessions = []; show(); return }
         let session = AgentSession(fd: -1, program: "test")
         session.client = client
         session.browser = browser
@@ -918,21 +960,22 @@ final class AgentControl: ObservableObject {
         session.busy = busy
         session.auto = auto
         session.justAdmitted = justAdmitted
-        self.session = session
+        sessions = [session]
+        show()
         shownIn = ObjectIdentifier(browser)
     }
 
     /// The bench's answer, in a test run (Bench `agents`).
     func answerForTest(allow: Bool, seesTabs: Bool, always: Bool = false, simulate: Bool = false) {
         guard Store.testing else { return }
-        if always, let session, session.noAlways == nil { session.wantsAlways = true }
+        if always, let session = asking, session.noAlways == nil { session.wantsAlways = true }
         // "Always" ticked for the launcher a harness can't sign (see decide).
-        if simulate, let session { session.wantsAlways = true; session.simulated = true }
+        if simulate, let session = asking { session.wantsAlways = true; session.simulated = true }
         decide(allow: allow, seesTabs: seesTabs, now: .distantFuture)
     }
 
     private func decide(allow: Bool, seesTabs: Bool, now: Date) {
-        guard let session, session.consent.state == .asking, now.timeIntervalSince(session.asked) > 0.5 else { return }
+        guard let session = asking, session.consent.state == .asking, now.timeIntervalSince(session.asked) > 0.5 else { return }
         session.consent.answer(allow: allow, seesTabs: seesTabs)
         Self.log.notice("\(allow ? "allowed" : "not allowed", privacy: .public)\(allow && seesTabs ? ", with your tabs" : "", privacy: .public)")
         // Remembered only as ticked, and only a program that can be: the
@@ -979,6 +1022,7 @@ final class AgentControl: ObservableObject {
             if !trust.requirements(for: session.client).isEmpty {
                 Self.log.notice("\(session.client, privacy: .public) is remembered, but what started it didn't pass: asking")
             }
+            show()
             return
         }
         session.auto = true
@@ -1021,12 +1065,12 @@ final class AgentControl: ObservableObject {
     private func began(_ session: AgentSession) {
         session.stirred = Date()
         session.busy = true
-        shownIn = session.browser.map(ObjectIdentifier.init)
-        watch?.invalidate()
-        watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self, weak session] _ in
+        show()
+        guard watch == nil else { return }
+        watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let session, self.session === session, session.consent.state == .allowed else { return }
-                self.look(at: session, now: Date())
+                guard let self else { return }
+                for each in self.sessions where each.consent.state == .allowed { self.look(at: each, now: Date()) }
             }
         }
     }
@@ -1071,7 +1115,8 @@ final class AgentControl: ObservableObject {
         // Every headless page there is, whoever's.
         let pages = Browsers.all.reduce(0) { $0 + $1.agentPages.count }
         guard let session else {
-            return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked, "pages": pages]
+            return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked, "pages": pages,
+                    "sessions": 0]
         }
         let state: String = switch session.consent.state {
         case .connected: "connected"
@@ -1083,7 +1128,9 @@ final class AgentControl: ObservableObject {
         return ["running": running, "connected": true, "state": state, "client": session.client,
                 "program": session.program, "seesTabs": session.consent.seesTabs, "wantsTabs": session.wantsTabs,
                 "drawn": allowButton?.window != nil && tabsBox?.window != nil,
-                "own": session.own.count, "pages": pages, "headless": session.browser?.agentPages.filter { session.own.contains($0.id) }.count ?? 0,
+                "own": session.own.count, "pages": pages, "sessions": sessions.count,
+                "allowedCount": sessions.filter { $0.consent.state == .allowed }.count,
+                "asking": asking?.client ?? "", "stopTitle": AgentWords.stop, "headless": session.browser?.agentPages.filter { session.own.contains($0.id) }.count ?? 0,
                 "auto": session.auto, "justAdmitted": session.justAdmitted, "admissions": admissions, "wantsAlways": session.wantsAlways,
                 "offersAlways": session.noAlways == nil, "noAlways": session.noAlways ?? "",
                 "alwaysDrawn": alwaysBox?.window != nil, "busy": session.busy,
@@ -1095,7 +1142,7 @@ final class AgentControl: ObservableObject {
 
     /// A tab an agent's tab opened (Browser's createWebViewWith): its own too.
     func adopted(_ tab: Tab, from opener: Tab) {
-        guard let session, session.own.contains(opener.id) else { return }
+        guard let session = sessions.first(where: { $0.own.contains(opener.id) }) else { return }
         session.own.insert(tab.id)
     }
 
@@ -1127,7 +1174,7 @@ final class AgentControl: ObservableObject {
             DispatchQueue.global(qos: .userInitiated).async { [weak self, weak session] in
                 let seen = token.flatMap { AgentIdentity.examine($0, against: requirements) }
                 DispatchQueue.main.async {
-                    guard let self, let session, self.session === session, session.consent.state == .connected else { return }
+                    guard let self, let session, self.has(session), session.consent.state == .connected else { return }
                     session.launcher = seen?.launcher
                     self.greet(session, passed: seen?.passed ?? [])
                 }
@@ -1148,6 +1195,12 @@ final class AgentControl: ObservableObject {
             case "open":
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
                 if request["live"] as? Bool == true {
+                    // Your rows have one agent at a time in them.
+                    let rows = Set(Browsers.all.flatMap(\.tabs).map(\.id))
+                    if let other = sessions.first(where: { $0 !== session && !$0.own.isDisjoint(with: rows) }) {
+                        throw AgentRefusal(code: "busy_window", message: "\(other.client) is working in the person's window",
+                                           hint: "Leave out live: a headless tab of your own works beside it.")
+                    }
                     let tab = browser.benchOpen(url, agent: true)
                     session.own.insert(tab.id)
                     work(on: tab, session)

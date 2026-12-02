@@ -25,12 +25,12 @@ struct AgentBar: View {
         Group {
             // Which window it asked in is the session's to say, once it has
             // said hello: watched there, not here.
-            if let session = agents.session {
+            if let session = agents.asking {
                 AgentSessionBar(session: session, browser: browser)
                     .transition(.bar(.bottom))
             }
         }
-        .animation(Motion.settle, value: agents.session?.id)
+        .animation(Motion.settle, value: agents.asking?.id)
     }
 }
 
@@ -221,7 +221,7 @@ struct StopAgentMenuItem: View {
     @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
-        Button(agents.shownIn == nil ? "Stop Agent" : "Stop \(agents.session?.client ?? "Agent")") {
+        Button(agents.shownIn == nil ? "Stop Agent" : AgentWords.stop) {
             AgentControl.shared.stopSession()
         }
         .shortcut("file.stopAgent")
@@ -233,7 +233,22 @@ struct StopAgentMenuItem: View {
 enum AgentWords {
     @MainActor
     static func line(_ session: AgentSession) -> String {
-        session.busy ? "\(session.client) is using Lun" : "\(session.client), idle"
+        let more = others
+        guard more > 0 else { return session.busy ? "\(session.client) is using Lun" : "\(session.client), idle" }
+        return "\(session.client) and \(more) more are using Lun"
+    }
+
+    /// Agents allowed besides the one named: Stop stops them all.
+    @MainActor
+    static var others: Int {
+        max(0, AgentControl.shared.sessions.filter { $0.consent.state == .allowed }.count - 1)
+    }
+
+    /// File › Stop Agent's title: the agent by name, or how many.
+    @MainActor
+    static var stop: String {
+        let named = AgentControl.shared.session?.client ?? "Agent"
+        return others > 0 ? "Stop \(others + 1) Agents" : "Stop \(named)"
     }
 
     /// Said for a few seconds once let in without asking.
