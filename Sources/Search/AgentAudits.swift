@@ -186,6 +186,68 @@ enum AgentAudits {
         return rows;
         """
 
+    /// Images that didn't load (complete, nothing decoded, and decode()
+    /// refuses: an SVG with no size of its own decodes fine), and, when the
+    /// page is wider than its window, the outermost elements reaching past
+    /// its right side that no box of theirs clips. `hidden` when the page
+    /// itself clips the overflow: cut off, not scrolled to.
+    static let pageProblems = #"""
+        const selector = (el) => {
+            const parts = [];
+            let current = el;
+            while (current && current.nodeType === 1 && parts.length < 4) {
+                let part = current.localName;
+                if (current.id) { parts.unshift(part + "#" + current.id); break; }
+                const parent = current.parentElement;
+                if (parent) {
+                    const same = Array.from(parent.children).filter((child) => child.localName === current.localName);
+                    if (same.length > 1) part += ":nth-of-type(" + (same.indexOf(current) + 1) + ")";
+                }
+                parts.unshift(part);
+                current = parent;
+            }
+            return parts.join(" > ");
+        };
+        const snippet = (el) => {
+            const html = el.outerHTML || "";
+            const close = html.indexOf(">");
+            const open = close >= 0 ? html.slice(0, close + 1) : html;
+            return open.length > 200 ? open.slice(0, 196) + "…\">" : open;
+        };
+        const brokenImages = [];
+        for (const img of Array.from(document.images).slice(0, 2000)) {
+            const src = img.currentSrc || img.src;
+            if (!src || !img.complete || img.naturalWidth > 0) continue;
+            if (!(await img.decode().then(() => false, () => true))) continue;
+            brokenImages.push({src: src.slice(0, 500), selector: selector(img), alt: img.getAttribute("alt")});
+            if (brokenImages.length >= 20) break;
+        }
+        const root = document.documentElement;
+        const viewportWidth = root.clientWidth;
+        const pageWidth = Math.max(root.scrollWidth, document.body ? document.body.scrollWidth : 0);
+        let overflow = null;
+        if (document.body && pageWidth > viewportWidth + 1) {
+            const clipped = (el) => {
+                for (let box = el.parentElement; box && box !== document.body && box !== root; box = box.parentElement)
+                    if (getComputedStyle(box).overflowX !== "visible") return true;
+                return false;
+            };
+            const found = [];
+            const all = document.body.getElementsByTagName("*");
+            for (let index = 0; index < all.length && index < 20000 && found.length < 10; index++) {
+                const el = all[index];
+                const box = el.getBoundingClientRect();
+                if (!box.width || !box.height || box.right + scrollX <= viewportWidth + 1) continue;
+                if (found.some((item) => item.el.contains(el)) || clipped(el)) continue;
+                found.push({el, right: Math.round(box.right + scrollX), width: Math.round(box.width)});
+            }
+            const hides = (el) => ["hidden", "clip"].includes(getComputedStyle(el).overflowX);
+            overflow = {pageWidth, viewportWidth, hidden: hides(root) || hides(document.body),
+                        elements: found.map(({el, right, width}) => ({selector: selector(el), snippet: snippet(el), right, width}))};
+        }
+        return {brokenImages, overflow};
+        """#
+
     static func call(_ web: WKWebView, _ body: String) async -> Any? {
         try? await web.callAsyncJavaScript(body, arguments: [:], in: nil, contentWorld: world)
     }

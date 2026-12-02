@@ -1511,6 +1511,8 @@ final class AgentControl: ObservableObject {
                 try coverage(request, session, browser, answer)
             case "lighthouse":
                 try lighthouse(request, session, browser, answer)
+            case "check":
+                try check(request, session, browser, answer)
             case "hover":
                 try hover(request, session, browser, answer)
             case "select":
@@ -2047,6 +2049,109 @@ final class AgentControl: ObservableObject {
             if let data = LighthouseJSON.data(report) { out["report"] = String(decoding: data, as: UTF8.self) }
             answer(out)
         }
+    }
+
+    /// What is wrong with a headless page of its own, in one look: it loads
+    /// again (reload: false: as it is, since its last load), then its
+    /// console errors, the requests that failed, images that didn't load,
+    /// what reaches past its right side, and the accessibility audits
+    /// that didn't pass (Lighthouse's, on the page as it is).
+    private func check(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, inspector) = try inspected(request, session, browser, "check")
+        let reload = request["reload"] as? Bool ?? true
+        let extra = Double(AgentRules.count(request["seconds"], 1, 0...30))
+        let audit = request["accessibility"] as? Bool ?? true
+        if reload, !["http", "https"].contains(tab.web.url?.scheme ?? "") {
+            throw AgentRefusal(code: "bad_request", message: "check loads an http or https page again")
+        }
+        try measure(tab, "check")
+        func ask(_ body: String, _ arguments: [String: Any] = [:]) async -> Result<Any?, AgentRefusal> {
+            await withCheckedContinuation { done in inspector.call(body, arguments) { done.resume(returning: $0) } }
+        }
+        Task { @MainActor [weak self] in
+            let marked = await ask("return await lunAgent.mark();")
+            guard let self else { return }
+            let finish: ([String: Any]) -> Void = { out in
+                self.measuring.remove(tab.id)
+                answer(self.live(session) ? out : AgentRefusal(code: "stopped", message: "Stopped in Lun").said)
+            }
+            guard case .success(let value) = marked, let mark = value as? [String: Any],
+                  let since = mark[reload ? "now" : "load"] as? Int else {
+                if case .failure(let refusal) = marked { return finish(refusal.said) }
+                return finish(AgentRefusal(code: "inspector", message: "The inspector gave nothing back").said)
+            }
+            if reload {
+                tab.web.reload()
+                await AgentAudits.settle(tab.web, timeout: 30, quiet: extra)
+            }
+            guard self.live(session) else { return finish([:]) }
+            let console = await ask("return await lunAgent.consoleMessages(options);",
+                                    ["options": ["since": since, "level": "error", "max": 30, "budget": 20000]])
+            let network = await ask("return await lunAgent.networkRequests(options);",
+                                    ["options": ["since": since, "failed": true, "max": 30, "budget": 20000]])
+            let page = await AgentAudits.call(tab.web, AgentAudits.pageProblems) as? [String: Any]
+            var accessibility: [String: Any]?
+            if audit, ["http", "https"].contains(tab.web.url?.scheme ?? ""),
+               let report = await AgentAudits.lighthouse(tab, categories: [.accessibility], mode: .snapshot, form: .desktop, response: { _ in nil }) {
+                accessibility = AgentAudits.summary(report)
+            }
+            var out = Self.checked(console: (try? console.get()) as? [String: Any], network: (try? network.get()) as? [String: Any],
+                                   page: page, accessibility: accessibility)
+            out["page"] = session.handle(for: tab)
+            out["url"] = AgentRules.url(tab.address?.absoluteString ?? "")
+            out["reloaded"] = reload
+            finish(out)
+        }
+    }
+
+    /// check's answer from what each look found: the problems, how many,
+    /// and ok when there are none. A failed request WebKit also logged
+    /// ("Failed to load resource") is said once, as the request. What
+    /// couldn't be read says so.
+    static func checked(console: [String: Any]?, network: [String: Any]?, page: [String: Any]?,
+                        accessibility: [String: Any]?) -> [String: Any] {
+        var out: [String: Any] = [:]
+        var problems = 0
+        var unread: [String] = []
+        let failedURLs = Set((network?["requests"] as? [[String: Any]] ?? []).compactMap { $0["url"] as? String })
+        if let console {
+            let errors = (console["messages"] as? [[String: Any]] ?? []).filter { message in
+                !(message["source"] as? String == "network" && failedURLs.contains(message["url"] as? String ?? ""))
+            }
+            out["consoleErrors"] = errors
+            let omitted = console["omitted"] as? Int ?? 0
+            if omitted > 0 { out["consoleErrorsOmitted"] = omitted }
+            problems += errors.count + omitted
+        } else { unread.append("console") }
+        if let network {
+            let failed = network["requests"] as? [[String: Any]] ?? []
+            out["failedRequests"] = failed
+            let omitted = network["omitted"] as? Int ?? 0
+            if omitted > 0 { out["failedRequestsOmitted"] = omitted }
+            problems += failed.count + omitted
+        } else { unread.append("network") }
+        if let page {
+            let broken = page["brokenImages"] as? [[String: Any]] ?? []
+            out["brokenImages"] = broken
+            problems += broken.count
+            if let overflow = page["overflow"] as? [String: Any] {
+                out["overflow"] = overflow
+                if overflow["hidden"] as? Bool != true { problems += 1 }
+            }
+        } else { unread.append("page") }
+        if let accessibility {
+            let failing = (accessibility["failing"] as? [[String: Any]] ?? []).map { audit in
+                audit.filter { $0.key != "category" }
+            }
+            var shown: [String: Any] = ["failing": failing]
+            if let score = (accessibility["scores"] as? [String: Any])?["accessibility"] { shown["score"] = score }
+            out["accessibility"] = shown
+            problems += failing.count
+        }
+        if !unread.isEmpty { out["unread"] = unread }
+        out["problems"] = problems
+        out["ok"] = problems == 0 && unread.isEmpty
+        return out
     }
 
     /// The kinds of stored data `storage` can clear, as WebKit names them.

@@ -916,8 +916,20 @@ enum AgentInspectorScript {
         await Promise.race([roundTrip(target), new Promise((resolve) => setTimeout(resolve, 1500))]);
     }
 
+    // Where the page's current load begins in the count: just before the
+    // newest main document asked for ahead of the newest navigation (a
+    // navigation is noted once its document answers), or the navigation.
+    function loadStart() {
+        const navigation = messages.findLast((entry) => entry.source === "navigation");
+        if (!navigation)
+            return 0;
+        const asked = requests.findLast((entry) => entry.n < navigation.n && entry.type === "Document");
+        return (asked ?? navigation).n - 1;
+    }
+
     globalThis.lunAgent = Object.freeze({
         ready,
+        mark: async () => { await caughtUp(); return {now: counter, load: loadStart()}; },
         consoleMessages: async (options) => { await caughtUp(); return consoleMessages(options); },
         networkRequests: async (options) => { await caughtUp(); return networkRequests(options); },
         networkRequest: async (id, body) => { await caughtUp(); return networkRequest(id, body); },

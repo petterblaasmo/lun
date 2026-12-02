@@ -642,4 +642,31 @@ final class AgentControlTests: XCTestCase {
         XCTAssertNil(out["more"])
     }
 
+    func testACheckCountsWhatItFound() {
+        let found = AgentControl.checked(
+            console: ["messages": [["text": "ReferenceError: Can't find variable: x", "level": "error"],
+                                   ["text": "Failed to load resource: 500", "source": "network", "url": "/api"]], "omitted": 2],
+            network: ["requests": [["url": "/api", "status": 500]], "omitted": 0],
+            page: ["brokenImages": [["src": "/a.png"]], "overflow": ["pageWidth": 900, "viewportWidth": 800, "hidden": false]],
+            accessibility: ["scores": ["accessibility": 74],
+                            "failing": [["id": "image-alt", "category": "accessibility"], ["id": "html-has-lang", "category": "accessibility"]]])
+        XCTAssertEqual(found["problems"] as? Int, 3 + 1 + 1 + 1 + 2)
+        XCTAssertEqual(found["ok"] as? Bool, false)
+        XCTAssertEqual(found["consoleErrorsOmitted"] as? Int, 2)
+        XCTAssertEqual((found["consoleErrors"] as? [[String: Any]])?.count, 1, "a failed request is said once, as the request")
+        XCTAssertNil(found["failedRequestsOmitted"])
+        let accessibility = found["accessibility"] as? [String: Any]
+        XCTAssertEqual(accessibility?["score"] as? Int, 74)
+        XCTAssertEqual((accessibility?["failing"] as? [[String: Any]])?.first?.keys.sorted(), ["id"])
+
+        let clean = AgentControl.checked(console: ["messages": []], network: ["requests": []],
+                                         page: ["brokenImages": [], "overflow": ["hidden": true]], accessibility: nil)
+        XCTAssertEqual(clean["problems"] as? Int, 0, "overflow the page clips is cut off, not scrolled to")
+        XCTAssertEqual(clean["ok"] as? Bool, true)
+
+        let blind = AgentControl.checked(console: nil, network: ["requests": []], page: nil, accessibility: nil)
+        XCTAssertEqual(blind["unread"] as? [String], ["console", "page"])
+        XCTAssertEqual(blind["ok"] as? Bool, false, "what couldn't be read isn't ok")
+    }
+
 }
