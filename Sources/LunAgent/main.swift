@@ -32,15 +32,19 @@ import Foundation
 // the field; wait_for waits on a named condition; one controller at a time.
 //
 //     lun mcp --world NAME    a test world's Lun (SEARCH_PROBE=NAME)
+//
+// The same tools from a terminal or a script, one page and one answer a
+// run (Verbs): lun check, shot, compare, lighthouse and open.
 
 let usage = """
     usage: lun mcp [--world NAME]
+           lun check|shot|compare|lighthouse|open URL [options] [--json] [--world NAME]
 
-      mcp            an MCP server over stdio, for a coding agent:
-                       claude mcp add lun -- \(LunVersion.helperPath) mcp
-                       codex mcp add lun -- \(LunVersion.helperPath) mcp
-      --world NAME   a test world's Lun instead of yours (or SEARCH_PROBE=NAME)
-      --version      Lun's version
+      mcp                 an MCP server over stdio, for a coding agent:
+                            claude mcp add lun -- \(LunVersion.helperPath) mcp
+                            codex mcp add lun -- \(LunVersion.helperPath) mcp
+    \(Verbs.usage)  --world NAME        a test world's Lun instead of yours (or SEARCH_PROBE=NAME)
+      --version           Lun's version
 
     Turn on Settings › About › Developer › “Let coding agents use Lun” first.
 
@@ -59,6 +63,8 @@ switch arguments.first {
 case "mcp":
     let lun = LunConnection(world: world(from: arguments))
     MCPServer(lun: lun).serve()
+case let verb? where Verbs.names.contains(verb):
+    exit(Verbs.run(verb, Array(arguments.dropFirst()), world: world(from: arguments)))
 case "--version", "version":
     print(LunVersion.current)
 case "help", "--help", "-h":
