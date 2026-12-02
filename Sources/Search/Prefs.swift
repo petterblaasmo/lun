@@ -1,3 +1,4 @@
+import LunIcon
 import Security
 import SwiftUI
 import WebKit
@@ -392,6 +393,10 @@ final class Preferences: ObservableObject {
     }
     @Published var glyph: Glyph {
         didSet { store.set(glyph.rawValue, forKey: "glyph") }
+    }
+    /// The icon in the Dock and ⌘Tab (AppIcons.swift). Papir is the bundled one.
+    @Published var appIcon: AppIcon {
+        didSet { store.set(appIcon.rawValue, forKey: "app.icon") }
     }
     @Published var engine: Engine {
         didSet { store.set(engine.rawValue, forKey: "search.engine") }
@@ -1534,6 +1539,7 @@ final class Preferences: ObservableObject {
         glassClear = (store.object(forKey: "window.glass.clear") as? Double).map { min(1, max(0, $0)) } ?? 0.5
         glassStyle = store.string(forKey: "window.glass.style").flatMap(GlassStyle.init) ?? .frosted
         liquidTabs = store.bool(forKey: "tabs.liquid")
+        appIcon = store.string(forKey: "app.icon").flatMap(AppIcon.init) ?? .standard
         // Site icons for everyone: its row is gone (RetiredSettings), and
         // the key is left where it is, as the mark of an install from before.
         glyph = Store.testing ? store.string(forKey: "glyph").flatMap(Glyph.init) ?? Glyph.standard : Glyph.standard
@@ -1918,6 +1924,7 @@ final class Preferences: ObservableObject {
         take(\.glassClear, "window.glass.clear", (store.object(forKey: "window.glass.clear") as? Double).map { min(1, max(0, $0)) }, or: 0.5)
         take(\.glassStyle, "window.glass.style", store.string(forKey: "window.glass.style").flatMap(GlassStyle.init), or: .frosted)
         take(\.liquidTabs, store.bool(forKey: "tabs.liquid"))
+        take(\.appIcon, "app.icon", store.string(forKey: "app.icon").flatMap(AppIcon.init), or: .standard)
         take(\.bounces, store.bool(forKey: "pages.bounce"))
         Swipe.bounces = bounces
         // As launch reads it: a line from before, letters among them, is

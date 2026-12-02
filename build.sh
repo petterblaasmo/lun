@@ -208,10 +208,37 @@ fi
 swift build "${SWIFTFLAGS[@]}" --product Search
 BINARY="$(swift build "${SWIFTFLAGS[@]}" --show-bin-path)/Search"
 [ "$(lipo -archs "$BINARY")" = "$ARCH" ] || { echo "$BINARY is not a $ARCH binary" >&2; exit 1; }
+# The Dock tile plug-in (Sources/LunDockTile): the icon chosen in Settings
+# stays in the Dock after Lun quits. The Dock loads it from Contents/PlugIns,
+# named by the NSDockTilePlugIn key below; it draws with the app's own code
+# (Sources/LunIcon), built for the same chip as the app.
+swift build "${SWIFTFLAGS[@]}" --product LunDockTile
+TILE_LIB="$(swift build "${SWIFTFLAGS[@]}" --show-bin-path)/libLunDockTile.dylib"
+[ "$(lipo -archs "$TILE_LIB")" = "$ARCH" ] || { echo "$TILE_LIB is not a $ARCH library" >&2; exit 1; }
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BINARY" "$APP/Contents/MacOS/$NAME"
+TILE="$APP/Contents/PlugIns/LunDockTile.docktileplugin"
+TILE_ID="com.lunbrowser.lun.docktile"
+mkdir -p "$TILE/Contents/MacOS"
+cp "$TILE_LIB" "$TILE/Contents/MacOS/LunDockTile"
+cat > "$TILE/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>CFBundleIdentifier</key><string>$TILE_ID</string>
+  <key>CFBundleExecutable</key><string>LunDockTile</string>
+  <key>CFBundleName</key><string>LunDockTile</string>
+  <key>CFBundlePackageType</key><string>BNDL</string>
+  <key>CFBundleShortVersionString</key><string>$VERSION</string>
+  <key>CFBundleVersion</key><string>$BUILD</string>
+  <key>LSMinimumSystemVersion</key><string>$MINIMUM</string>
+  <key>NSPrincipalClass</key><string>LunDockTilePlugIn</string>
+</dict>
+</plist>
+PLIST
 # The binary says which SDK it was built with, and AppKit draws the app the
 # way that SDK's macOS drew it: built with the macOS 27 SDK, a Mac on 27 gets
 # 27's window buttons and controls; said to be built with an older one, it
@@ -248,6 +275,7 @@ if [ "$CONFIG" = "release" ]; then
   rm -rf "$APP.dSYM"
   dsymutil "$BINARY" -o "$APP.dSYM" 2>/dev/null || echo "no dSYM this time" >&2
   strip -x "$APP/Contents/MacOS/$NAME"
+  strip -x "$TILE/Contents/MacOS/LunDockTile"
 fi
 
 # The icon, drawn fresh each time — it is thirty lines of Swift, not an asset
@@ -306,6 +334,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
   <key>NSAppleScriptEnabled</key><true/>
   <key>OSAScriptingDefinition</key><string>Search.sdef</string>
+  <key>NSDockTilePlugIn</key><string>LunDockTile.docktileplugin</string>
   <!-- Handoff of web pages (Handoff.swift): a page picked up from another
        device opens here when Search is the default browser. -->
   <key>NSUserActivityTypes</key>
@@ -484,8 +513,14 @@ if [ -f "Search.provisionprofile" ]; then
   ENTITLEMENTS="build/Search.signing.entitlements"
   rm -f "$PROFILE_PLIST"
 fi
+# The Dock tile plug-in first, under its own identifier and with no
+# entitlements, then the app around it. Not --deep: that would sign the
+# plug-in again with the app's entitlements, passkeys and iCloud included,
+# which only the app's profile covers.
 if [ -n "$IDENTITY" ]; then
-  codesign --force --deep --timestamp --options runtime \
+  codesign --force --timestamp --options runtime --identifier "$TILE_ID" \
+    --sign "$IDENTITY" "$TILE"
+  codesign --force --timestamp --options runtime \
     --entitlements "$ENTITLEMENTS" \
     --sign "$IDENTITY" "$APP"
   echo "signed as: $IDENTITY"
@@ -493,10 +528,12 @@ else
   # A build that cannot sign at all is not a build: `|| true` here let one
   # through as though it had finished, leaving a bundle that would not open.
   # set -e stops it now, with codesign's own words above.
-  codesign --force --deep --sign - "$APP"
+  codesign --force --identifier "$TILE_ID" --sign - "$TILE"
+  codesign --force --sign - "$APP"
   [ "$STEP" != "app" ] && echo "no Developer ID certificate found — the DMG will only open on this Mac" >&2
 fi
 
+codesign --verify --strict "$TILE"
 echo "built: $APP as $SHOWN ($VERSION, $ARCH, build $BUILD)"
 [ "$STEP" = "app" ] && exit 0
 
