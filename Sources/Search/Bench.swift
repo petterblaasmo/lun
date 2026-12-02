@@ -704,7 +704,7 @@ final class Bench {
             let reply: Reply = { active, registered, title, _, _, _ in
                 MainActor.assumeIsolated {
                     answer(["active": active.boolValue, "registered": registered.boolValue, "title": (title as String?) ?? "",
-                            "hushing": tab.hushing])
+                            "hushing": tab.hushing, "pacing": tab.pacing])
                 }
             }
             unsafeBitCast(imp, to: Ask.self)(tab.web, ask, reply)
