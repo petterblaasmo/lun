@@ -1,3 +1,4 @@
+import LunIcon
 import SwiftUI
 
 // Every line of Settings, written down once.
@@ -1387,6 +1388,7 @@ extension SettingsIndex {
     @MainActor static func values(_ prefs: Preferences) -> [String: Any] {
         [
             "glyph": prefs.glyph.rawValue,
+            "app.icon": prefs.appIcon.rawValue,
             "tabs.layout": prefs.tabsLayout.rawValue,
             "tabs.sleep": prefs.sleepChoice.rawValue,
             "bookmarks.bar": prefs.bookmarksPlace.rawValue,
@@ -1460,6 +1462,9 @@ extension SettingsIndex {
         case "links.peek":
             guard let choice = (value as? String).flatMap(PeekChoice.init) else { return false }
             prefs.peekChoice = choice
+        case "app.icon":
+            guard let icon = (value as? String).flatMap(AppIcon.init) else { return false }
+            prefs.appIcon = icon
         case "arc.setup":
             LikeArc.shared.setUp(prefs)
         case "arc.undo":

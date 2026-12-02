@@ -2,6 +2,7 @@ import AppKit
 import AuthenticationServices
 import Combine
 import LocalAuthentication
+import LunIcon
 import SwiftUI
 import WebKit
 
@@ -3290,6 +3291,39 @@ final class Bench {
             if let path = request["path"] as? String { out["said"] = browser.exportSpaces(to: URL(fileURLWithPath: path)) }
             out["spaces"] = (try? JSONSerialization.jsonObject(with: SpacesExport.json(SpacesExport.gather()))) ?? [:]
             answer(out)
+
+        case "appicon":
+            // The icon in the Dock (AppIcons.swift, Tests/app_icon.py): what
+            // was chosen and handed to AppKit, Romfarge's colours, how many
+            // pictures have been drawn so far, and whether what AppKit
+            // shows is that picture, or the bundle's own icon for Papir.
+            // Test runs only.
+            guard Store.testing else { answer(["error": "appicon only works on a --test run"]); return }
+            let keeper = AppIconKeeper.shared
+            func pixels(_ image: NSImage?) -> Data? {
+                guard let image, let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 128, pixelsHigh: 128, bitsPerSample: 8,
+                                                            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                            bytesPerRow: 128 * 4, bitsPerPixel: 32) else { return nil }
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                image.draw(in: NSRect(x: 0, y: 0, width: 128, height: 128))
+                NSGraphicsContext.restoreGraphicsState()
+                return rep.bitmapData.map { Data(bytes: $0, count: 128 * 128 * 4) }
+            }
+            // How far apart two pictures are, 0 to 1, mean over the bytes;
+            // at 128 pixels, where every size has the whole word.
+            func apart(_ a: Data?, _ b: Data?) -> Double {
+                guard let a, let b, a.count == b.count else { return 1 }
+                return zip(a, b).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(a.count) / 255
+            }
+            let shown = pixels(NSApp.applicationIconImage)
+            answer(["chosen": browser.prefs.appIcon.rawValue,
+                    "shown": keeper.shown?.icon.rawValue ?? "",
+                    "docked": keeper.docked != nil,
+                    "fromDocked": keeper.docked.map { apart(shown, pixels($0)) } ?? 1,
+                    "fromBundled": apart(shown, pixels(NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))),
+                    "wash": keeper.wash.stops.map(\.hex),
+                    "drawn": AppIconArt.drawn])
 
         case "settings-file":
             // File › Export Settings… and Import Settings… without their
