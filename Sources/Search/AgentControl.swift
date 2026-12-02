@@ -346,6 +346,86 @@ enum AgentRules {
         return Int(min(max(given.rounded(.down), Double(range.lowerBound)), Double(range.upperBound)))
     }
 
+    /// Whether text has a control character in it: none belongs in a header
+    /// or a user agent. Scalars, not characters: "\r\n" is one character,
+    /// and neither "\r" nor "\n".
+    static func controlled(_ text: String) -> Bool {
+        text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+
+    /// A mock as an agent asked for it, checked, as the inspector's script
+    /// takes it: an address (a part of it, or /a pattern/), and a status,
+    /// headers and body to answer with, or a failure; a delay, a method and
+    /// a number of uses if it gives them.
+    static func mock(_ request: [String: Any]) throws -> [String: Any] {
+        guard let url = request["url"] as? String, !url.isEmpty, url.count <= 2000 else {
+            throw AgentRefusal(code: "bad_request", message: "mock_request needs url: part of an address, or /a pattern/")
+        }
+        if url.count > 2, url.hasPrefix("/"), let end = url.lastIndex(of: "/"), end != url.startIndex {
+            let body = String(url[url.index(after: url.startIndex)..<end])
+            guard (try? NSRegularExpression(pattern: body)) != nil else {
+                throw AgentRefusal(code: "bad_request", message: "That pattern isn't a regular expression")
+            }
+        }
+        var spec: [String: Any] = ["url": url, "status": count(request["status"], 200, 100...599),
+                                   "delay": count(request["delay"], 0, 0...60000)]
+        if let method = request["method"] as? String {
+            guard method.range(of: "^[A-Za-z]{1,16}$", options: .regularExpression) != nil else {
+                throw AgentRefusal(code: "bad_request", message: "method is a word, such as GET or POST")
+            }
+            spec["method"] = method.uppercased()
+        }
+        if request["times"] != nil { spec["times"] = count(request["times"], 1, 1...10000) }
+        if let fail = request["fail"] {
+            let kinds = ["General", "AccessControl", "Cancellation", "Timeout"]
+            if fail as? Bool == true {
+                spec["fail"] = "General"
+            } else if let kind = fail as? String, let found = kinds.first(where: { $0.lowercased() == kind.lowercased() }) {
+                spec["fail"] = found
+            } else if fail as? Bool != false {
+                throw AgentRefusal(code: "bad_request", message: "fail is true, or General, AccessControl, Cancellation or Timeout")
+            }
+        }
+        var headers: [String: String] = [:]
+        if let given = request["headers"] {
+            guard let given = given as? [String: Any], given.count <= 100 else {
+                throw AgentRefusal(code: "bad_request", message: "headers is an object of names and values")
+            }
+            for (name, value) in given {
+                let text = (value as? String) ?? (value as? NSNumber)?.stringValue ?? ""
+                guard name.range(of: "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$", options: .regularExpression) != nil,
+                      !AgentRules.controlled(text), text.count <= 8000 else {
+                    throw AgentRefusal(code: "bad_request", message: "A header \(name.prefix(100)) that can't be sent")
+                }
+                headers[name] = text
+            }
+        }
+        let typed = headers.first { $0.key.lowercased() == "content-type" }?.value
+        if let json = request["json"] {
+            guard JSONSerialization.isValidJSONObject(["v": json]),
+                  let data = try? JSONSerialization.data(withJSONObject: json, options: [.fragmentsAllowed, .withoutEscapingSlashes]) else {
+                throw AgentRefusal(code: "bad_request", message: "json couldn't be written as JSON")
+            }
+            spec["body"] = String(decoding: data, as: UTF8.self)
+            spec["mimeType"] = typed ?? "application/json"
+        } else if let body = request["body"] {
+            guard let text = body as? String else { throw AgentRefusal(code: "bad_request", message: "body is text; json takes anything else") }
+            spec["body"] = text
+            spec["base64"] = request["base64"] as? Bool == true
+            spec["mimeType"] = typed ?? "text/plain"
+        } else {
+            spec["mimeType"] = typed ?? "text/plain"
+        }
+        guard ((spec["body"] as? String)?.utf8.count ?? 0) <= 10 << 20 else {
+            throw AgentRefusal(code: "bad_request", message: "A mock's body is 10 MB at most")
+        }
+        if let type = spec["mimeType"] as? String {
+            spec["mimeType"] = type.split(separator: ";").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? type
+        }
+        spec["headers"] = headers
+        return spec
+    }
+
     /// The name a client gives itself, as it may be shown: printable, short,
     /// and never empty. It is the client's word, and the question says whose
     /// program asked beside it.
@@ -1404,6 +1484,27 @@ final class AgentControl: ObservableObject {
                 }
             case "storage":
                 try storage(request, session, browser, answer)
+            case "mock":
+                let (tab, inspector) = try inspected(request, session, browser, "mock_request")
+                let spec = try AgentRules.mock(request)
+                inspector.call("return await lunAgent.addMock(spec);", ["spec": spec]) { [weak self] in
+                    self?.said($0, tab, session, answer)
+                }
+            case "unmock":
+                let (tab, inspector) = try inspected(request, session, browser, "clear_mocks")
+                let id = request["mock"] as? String
+                inspector.call("return await lunAgent.clearMocks(id);", ["id": id.map { $0 as Any } ?? NSNull()]) { [weak self] in
+                    self?.said($0, tab, session, answer)
+                }
+            case "throttle":
+                let (tab, inspector) = try inspected(request, session, browser, "throttle")
+                let conditions: [String: Any] = ["latency": AgentRules.count(request["latency"], 0, 0...30000),
+                                                 "offline": request["offline"] as? Bool == true]
+                inspector.call("return await lunAgent.setConditions(conditions);", ["conditions": conditions]) { [weak self] in
+                    self?.said($0, tab, session, answer)
+                }
+            case "emulate":
+                try emulate(request, session, browser, answer)
             case "hover":
                 try hover(request, session, browser, answer)
             case "select":
@@ -1736,6 +1837,60 @@ final class AgentControl: ObservableObject {
         let kept: Any = JSONSerialization.isValidJSONObject(["v": value]) ? value : String(describing: value)
         guard let data = try? JSONSerialization.data(withJSONObject: ["v": kept]), data.count > 100_000 else { return kept }
         return ["truncated": true, "json": String(decoding: data.prefix(100_000), as: UTF8.self)]
+    }
+
+    /// How a headless page of its own is shown: its media type, user agent
+    /// and size, kept by the view itself; its colour scheme, reduced motion
+    /// and more contrast through its inspector, kept on each page WebKit
+    /// makes for it. A value left out stays as it is; "none" or "" puts one
+    /// back.
+    private func emulate(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, inspector) = try inspected(request, session, browser, "emulate")
+        let web = tab.web
+        func choice(_ key: String, _ allowed: [String]) throws -> String? {
+            guard let value = request[key] else { return nil }
+            guard let text = value as? String, allowed.contains(text) else {
+                throw AgentRefusal(code: "bad_request", message: "\(key) is \(allowed.joined(separator: ", "))")
+            }
+            return text
+        }
+        let scheme = try choice("color_scheme", ["light", "dark", "none"])
+        let motion = try choice("reduced_motion", ["reduce", "none"])
+        let contrast = try choice("contrast", ["more", "none"])
+        let media = try choice("media", ["screen", "print", "none"])
+        let agent = request["user_agent"].map { $0 as? String }
+        if let agent, agent == nil || agent!.count > 1000 || AgentRules.controlled(agent!) {
+            throw AgentRefusal(code: "bad_request", message: "user_agent is one line of text, up to 1000 characters")
+        }
+        if let media { web.mediaType = media == "none" ? nil : media }
+        if let agent { web.customUserAgent = agent?.isEmpty == false ? agent : nil }
+        if request["width"] != nil || request["height"] != nil {
+            let size = AgentRules.viewport(width: request["width"] ?? Double(web.frame.width),
+                                           height: request["height"] ?? Double(web.frame.height))
+            web.setFrameSize(size)
+        }
+        // Page.UserPreferenceValue's names; null puts the page's own back.
+        func value(_ chosen: String?) -> Any { chosen.map { $0 as Any } ?? NSNull() }
+        var changes: [String: Any] = [:]
+        if let scheme { changes["PrefersColorScheme"] = value(scheme == "none" ? nil : scheme.capitalized) }
+        if let motion { changes["PrefersReducedMotion"] = value(motion == "reduce" ? "Reduce" : nil) }
+        if let contrast { changes["PrefersContrast"] = value(contrast == "more" ? "More" : nil) }
+        inspector.call("return await lunAgent.setPreferences(changes);", ["changes": changes]) { [weak self] result in
+            guard let self else { return }
+            let preferences = (try? result.get()) as? [String: Any]
+            if case .failure(let refusal) = result { return answer(refusal.said) }
+            var out: [String: Any] = [
+                "page": session.handle(for: tab),
+                "color_scheme": (preferences?["PrefersColorScheme"] as? String)?.lowercased() ?? "none",
+                "media": web.mediaType ?? "none",
+                "width": Int(web.frame.width), "height": Int(web.frame.height),
+                "reduced_motion": preferences?["PrefersReducedMotion"] != nil ? "reduce" : "none",
+                "contrast": preferences?["PrefersContrast"] != nil ? "more" : "none",
+            ]
+            if let agent = web.customUserAgent, !agent.isEmpty { out["user_agent"] = agent }
+            guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            answer(out)
+        }
     }
 
     /// The kinds of stored data `storage` can clear, as WebKit names them.

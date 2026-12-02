@@ -12,8 +12,12 @@ strings filled in, values written as a console prints them, uncaught errors
 with their stack, failed loads and navigations; levels, words and `since`.
 Its requests from the document on: status, type, failures, what was posted,
 headers and bodies, a long body saved to a file. Its storage: cookies,
-local and session storage and IndexedDB, cleared and a cookie set. None of
-it for a live tab.
+local and session storage and IndexedDB, cleared and a cookie set. Mocks
+answering fetches (JSON, a pattern, a failure, a delay, a number of uses),
+marked in the list and cleared; latency and offline; a colour scheme,
+reduced motion, print media, a size and a user agent. Mocks and preferences
+kept through a navigation to another site, which WebKit gives a process of
+its own. None of it for a live tab.
 """
 
 import json
@@ -80,6 +84,10 @@ class Page(BaseHTTPRequestHandler):
             self.reply(200, "image/png", DOT)
         elif self.path == "/big":
             self.reply(200, "text/plain", BIG.encode())
+        elif self.path == "/early":
+            # What a page asks for as it loads, written into it.
+            self.reply(200, "text/html", b"<!doctype html><title>early</title><p id=out>waiting</p><script>"
+                       b"fetch('/api/data').then(r => r.text()).then(t => document.getElementById('out').textContent = t)</script>")
         elif self.path == "/plain":
             self.reply(200, "text/html", b"<!doctype html><title>plain</title><p>plain</p>")
         else:
@@ -201,9 +209,93 @@ def main():
         wrong, err = a.tool("storage", page=store_page, clear="everything")
         t.ok("an unknown kind is refused", err and code(wrong) == "bad_request", wrong)
 
+        # ---- mocks
+        mocked, err = a.tool("mock_request", page=page, url="/api/data", json={"items": ["mocked"]}, headers={"X-Mock": "1"})
+        t.ok("a mock", not err and mocked.get("mock", {}).get("id") == "m1" and mocked["mock"].get("status") == 200, mocked)
+        failing, err = a.tool("mock_request", page=page, url="/\\/fail$/", fail=True)
+        t.ok("a failing mock, by a pattern", not err and failing.get("mock", {}).get("fail") == "General", failing)
+        slow, err = a.tool("mock_request", page=page, url="/slow", status=503, body="busy", delay=400, times=1)
+        t.ok("a slow one, used once", not err and slow.get("mock", {}).get("times") == 1, slow)
+        bad, err = a.tool("mock_request", page=page, url="/(/")
+        t.ok("a pattern that isn't one is refused", err and code(bad) == "bad_request", bad)
+        got, err = a.tool("evaluate", page=page, js="""(async () => {
+            const first = await fetch('/api/data');
+            const data = await first.json();
+            let failed = 'no';
+            try { await fetch('/fail'); } catch (e) { failed = e.name; }
+            const started = performance.now();
+            const slow = await fetch('/slow');
+            const ms = performance.now() - started;
+            const again = await fetch('/slow');
+            return {data, header: first.headers.get('x-mock'), type: first.headers.get('content-type'), failed,
+                    slow: slow.status, said: await slow.text(), ms, again: again.status};
+        })()""")
+        v = got.get("value", {}) if not err else {}
+        t.ok("a fetch gets the mock's JSON and headers", v.get("data") == {"items": ["mocked"]} and v.get("header") == "1"
+             and v.get("type") == "application/json", got)
+        t.ok("a failing mock fails the fetch", v.get("failed") == "TypeError", got)
+        t.ok("a slow mock, after its delay", v.get("slow") == 503 and v.get("said") == "busy" and v.get("ms", 0) >= 380, got)
+        t.ok("used up, the network answers", v.get("again") == 404, got)
+        listed, err = a.tool("network_requests", page=page, text="/api/data", since=logged.get("last", 0))
+        t.ok("the list marks what a mock answered", not err and listed["requests"]
+             and listed["requests"][-1].get("mocked") == "m1", listed)
+        cleared, err = a.tool("clear_mocks", page=page)
+        t.ok("clear_mocks removes them all", not err and cleared.get("removed") == 3 and cleared.get("mocks") == [], cleared)
+        real, err = a.tool("evaluate", page=page, js="fetch('/api/data').then(r => r.json())")
+        t.ok("and the network answers again", not err and real.get("value") == {"items": [1, 2, 3]}, real)
+
+        # ---- throttling
+        held, err = a.tool("throttle", page=page, latency=500)
+        t.ok("latency", not err and held.get("throttle") == {"latency": 500, "offline": False}, held)
+        timed = "(async () => { const s = performance.now(); await fetch('/api/data'); return performance.now() - s; })()"
+        slowed, err = a.tool("evaluate", page=page, js=timed)
+        t.ok("holds each request that long", not err and 480 <= slowed.get("value", 0) < 1500, slowed)
+        a.tool("throttle", page=page, offline=True)
+        cut, err = a.tool("evaluate", page=page, js="fetch('/api/data').then(() => 'answered', e => e.name)")
+        t.ok("offline fails it", not err and cut.get("value") == "TypeError", cut)
+        a.tool("throttle", page=page)
+        quick, err = a.tool("evaluate", page=page, js=timed)
+        t.ok("and back", not err and quick.get("value", 9999) < 300, quick)
+
+        # ---- emulation
+        shown, err = a.tool("emulate", page=page, color_scheme="dark", reduced_motion="reduce", media="print",
+                            width=500, height=400, user_agent="LunProbe/1.0")
+        t.ok("emulate says what it emulates", not err and shown.get("color_scheme") == "dark" and shown.get("reduced_motion") == "reduce"
+             and shown.get("media") == "print" and shown.get("width") == 500 and shown.get("user_agent") == "LunProbe/1.0", shown)
+        media = """({dark: matchMedia('(prefers-color-scheme: dark)').matches,
+                     reduce: matchMedia('(prefers-reduced-motion: reduce)').matches,
+                     print: matchMedia('print').matches, size: innerWidth + 'x' + innerHeight, agent: navigator.userAgent})"""
+        seen, err = a.tool("evaluate", page=page, js=media)
+        v = seen.get("value", {}) if not err else {}
+        # Printed, a page is light whatever it prefers: dark is seen on screen.
+        t.ok("the page sees them", v.get("reduce") is True and v.get("print") is True and v.get("size") == "500x400", seen)
+        a.tool("emulate", page=page, media="none")
+        seen, err = a.tool("evaluate", page=page, js=media)
+        t.ok("dark, on screen", not err and seen["value"].get("dark") is True and seen["value"].get("print") is False, seen)
+
+        # ---- kept on another site's page, in a process of its own
+        a.tool("mock_request", page=page, url="/api/data", json={"moved": True})
+        other = BASE.replace("127.0.0.1", "localhost")
+        moved, err = a.tool("navigate", page=page, url=f"{other}/early")
+        t.ok("to another site", not err and moved.get("url", "").startswith(other), moved)
+        early, err = a.tool("wait_for", page=page, text="moved", timeout=5)
+        t.ok("a mock answers what its page asks for as it loads", not err, early)
+        seen, err = a.tool("evaluate", page=page, js=media)
+        v = seen.get("value", {}) if not err else {}
+        t.ok("the preferences come along", v.get("dark") is True and v.get("reduce") is True, seen)
+        t.ok("the user agent from the next load", v.get("agent") == "LunProbe/1.0", seen)
+        still, err = a.tool("evaluate", page=page, js="fetch('/api/data').then(r => r.json())")
+        t.ok("and the mocks", not err and still.get("value") == {"moved": True}, still)
+        back, err = a.tool("emulate", page=page, color_scheme="none", reduced_motion="none", media="none", user_agent="")
+        seen, err = a.tool("evaluate", page=page, js=media)
+        v = seen.get("value", {}) if not err else {}
+        t.ok("none puts them back", back.get("color_scheme") == "none" and v.get("reduce") is False and v.get("print") is False
+             and "user_agent" not in back, (back, seen))
+        a.tool("clear_mocks", page=page)
+
         # ---- never for a live tab
         live, err = a.tool("open_tab", url=f"{BASE}/plain", live=True)
-        for tool in ("console_messages", "network_requests", "storage"):
+        for tool in ("console_messages", "network_requests", "storage", "throttle", "emulate"):
             out, err = a.tool(tool, page=live.get("page", ""))
             t.ok(f"{tool} refused in a live tab", err and code(out) == "not_headless", out)
         a.tool("disconnect")

@@ -2,7 +2,9 @@
 /// (AgentInspector): `lunAgent`, beside WebKit's own frontend, which owns
 /// the protocol connection, its targets and their process swaps. It sees
 /// each event the page sends the frontend, as it comes, and keeps the last
-/// console messages and requests until asked. Nothing of it runs in the
+/// console messages and requests until asked. It answers requests with an
+/// agent's mocks, holds them for its throttling, and keeps its emulated
+/// preferences on each page target WebKit makes. Nothing of it runs in the
 /// site's page.
 enum AgentInspectorScript {
     static let source = ##"""
@@ -216,6 +218,11 @@ enum AgentInspectorScript {
             entry.initiator = cut(initiator.url, most.url) + (initiator.lineNumber ? ":" + initiator.lineNumber : "");
         else if (initiator?.stackTrace)
             entry.initiator = frames(initiator.stackTrace)?.[0];
+        const mocked = mockedEarly.get(id);
+        if (mocked) {
+            entry.mocked = mocked;
+            mockedEarly.delete(id);
+        }
         current.set(id, entry);
         requestsDropped += keep(requests, entry, most.requests);
         return entry;
@@ -320,6 +327,273 @@ enum AgentInspectorScript {
         return out;
     }
 
+    // MARK: mocks, throttling and preferences
+
+    // Every http(s) request of the page, at the request stage, while any
+    // mock or throttling is on; each is answered, held or let go here.
+    const interceptionRule = {url: "^https?://", stage: "request", isRegex: true, caseSensitive: false};
+    const mocks = [];
+    let mockCount = 0;
+    let conditions = {latency: 0, offline: false};
+    // Page.UserPreferenceName → value, kept on every page target.
+    const preferences = {};
+    // The targets the rule is in, and those this script turned interception
+    // on in (WebKit's frontend has it on in the first).
+    let armed = new Set;
+    let switchedOn = new Set;
+    // Requests answered with a mock before their entry was made.
+    const mockedEarly = new Map;
+    // Requests held for throttling: their timers, and how to let them go.
+    const held = new Map;
+    const statusTexts = {200: "OK", 201: "Created", 202: "Accepted", 204: "No Content", 301: "Moved Permanently",
+        302: "Found", 303: "See Other", 304: "Not Modified", 307: "Temporary Redirect", 308: "Permanent Redirect",
+        400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed",
+        409: "Conflict", 410: "Gone", 422: "Unprocessable Content", 429: "Too Many Requests",
+        500: "Internal Server Error", 502: "Bad Gateway", 503: "Service Unavailable", 504: "Gateway Timeout"};
+
+    function intercepting() {
+        return mocks.length > 0 || conditions.latency > 0 || conditions.offline;
+    }
+
+    function pageTargets() {
+        const all = Array.from(WI.targetManager?.targets ?? []);
+        for (const target of [WI.pageTarget, WI.mainTarget]) {
+            if (target && !all.includes(target))
+                all.push(target);
+        }
+        return all.filter((target) => target && !target.isDestroyed && !target.isProvisional &&
+            target.hasCommand?.("Network.addInterception"));
+    }
+
+    function invoke(target, domain, command, params) {
+        const call = target?.[domain + "Agent"]?.[command];
+        if (typeof call?.invoke !== "function")
+            return Promise.reject(new Error("WebKit does not support " + domain + "." + command + " here."));
+        return call.invoke(params);
+    }
+
+    // The rule into a target, with interception on.
+    function arm(target) {
+        if (!intercepting() || !target || target.isDestroyed || armed.has(target.identifier) ||
+            !target.hasCommand?.("Network.addInterception"))
+            return [];
+        armed.add(target.identifier);
+        return [switchOn(target), invoke(target, "Network", "addInterception", interceptionRule)];
+    }
+
+    // Interception on in a target: refused when it is on already.
+    function switchOn(target) {
+        return invoke(target, "Network", "setInterceptionEnabled", {enabled: true})
+            .then(() => switchedOn.add(target.identifier), () => {});
+    }
+
+    // The preferences onto a page target.
+    function prefer(target) {
+        if (!target || target.isDestroyed || !target.hasCommand?.("Page.overrideUserPreference"))
+            return [];
+        return Object.entries(preferences).map(([name, value]) => invoke(target, "Page", "overrideUserPreference", {name, value}));
+    }
+
+    // A page target WebKit makes for another site's page, in a process of
+    // its own, while it is still provisional: the rule goes in before its
+    // document asks for anything. WebKit carries interception over to it as
+    // on, but it isn't until turned off and on again.
+    function provisional(target) {
+        if (target?.type !== "page" || target.isDestroyed)
+            return;
+        if (intercepting() && target.hasCommand?.("Network.addInterception") && !armed.has(target.identifier)) {
+            armed.add(target.identifier);
+            invoke(target, "Network", "setInterceptionEnabled", {enabled: false}).catch(() => {});
+            switchOn(target);
+            invoke(target, "Network", "addInterception", interceptionRule).catch(() => {});
+        }
+        for (const call of prefer(target))
+            call.catch(() => {});
+    }
+
+    // The page target last heard from. The preferences sent to one while
+    // it was provisional don't last: they go again the first time it is
+    // heard from committed, as its document starts to load.
+    let pageHeard = null;
+
+    function heard(target) {
+        if (target?.type !== "page" || target.isProvisional || target.isDestroyed || target.identifier === pageHeard)
+            return;
+        pageHeard = target.identifier;
+        for (const call of [...prefer(target), ...arm(target)])
+            call.catch(() => {});
+    }
+
+    // WebKit's frontend makes its target manager a moment after its page
+    // loads, maybe after this script is in: listened to once it is there.
+    let listening = false;
+
+    function listen() {
+        const added = WI.TargetManager?.Event?.TargetAdded;
+        if (listening || !added || typeof WI.targetManager?.addEventListener !== "function")
+            return;
+        WI.targetManager.addEventListener(added, (event) => provisional(event?.data?.target), globalThis);
+        listening = true;
+    }
+
+    function release() {
+        for (const {timer, go} of Array.from(held.values())) {
+            clearTimeout(timer);
+            go();
+        }
+    }
+
+    async function rearm() {
+        if (intercepting()) {
+            await Promise.all(pageTargets().flatMap(arm));
+            return;
+        }
+        // Nothing to catch: every held request goes on.
+        release();
+        const calls = [];
+        for (const target of pageTargets()) {
+            if (!armed.has(target.identifier))
+                continue;
+            calls.push(invoke(target, "Network", "removeInterception", interceptionRule).catch(() => {}));
+            if (switchedOn.has(target.identifier))
+                calls.push(invoke(target, "Network", "setInterceptionEnabled", {enabled: false}).catch(() => {}));
+        }
+        armed = new Set;
+        switchedOn = new Set;
+        await Promise.all(calls);
+    }
+
+    try {
+        listen();
+    } catch {
+        // A page WebKit moves to another process keeps none of it then.
+    }
+
+    function matches(mock, request) {
+        if (mock.method && mock.method !== String(request.method ?? "GET").toUpperCase())
+            return false;
+        const url = String(request.url ?? "");
+        return mock.pattern ? mock.pattern.test(url) : url.includes(mock.url);
+    }
+
+    // A request the rule caught: answered with a mock, failed while
+    // offline, or let go, after the throttling's delay. True when it is
+    // this script's, kept from WebKit's frontend.
+    function intercepted(message, target) {
+        if (message?.method !== "Network.requestIntercepted" || !armed.has(target?.identifier))
+            return false;
+        const {requestId, request} = message.params ?? {};
+        if (typeof requestId !== "string")
+            return false;
+        const id = key(target, requestId);
+        const mock = conditions.offline ? null :
+            mocks.find((item) => (item.times == null || item.used < item.times) && matches(item, request ?? {}));
+        if (mock) {
+            mock.used += 1;
+            const entry = current.get(id);
+            if (entry)
+                entry.mocked = mock.id;
+            else
+                mockedEarly.set(id, mock.id);
+        }
+        const go = () => {
+            if (!held.has(id) && wait > 0)
+                return;
+            held.delete(id);
+            let call;
+            if (conditions.offline || mock?.fail)
+                call = invoke(target, "Network", "interceptRequestWithError", {requestId, errorType: mock?.fail ?? "General"});
+            else if (mock)
+                call = invoke(target, "Network", "interceptRequestWithResponse", {requestId, content: mock.body,
+                    base64Encoded: mock.base64, mimeType: mock.mimeType, status: mock.status,
+                    statusText: mock.statusText, headers: mock.headers});
+            else
+                call = invoke(target, "Network", "interceptContinue", {requestId, stage: "request"});
+            call.catch(() => invoke(target, "Network", "interceptContinue", {requestId, stage: "request"}).catch(() => {}));
+        };
+        const wait = conditions.offline ? 0 : conditions.latency + (mock?.delay ?? 0);
+        if (wait > 0)
+            held.set(id, {timer: setTimeout(go, wait), go});
+        else
+            go();
+        return true;
+    }
+
+    function mockRow(mock) {
+        const out = {id: mock.id, url: mock.url, used: mock.used};
+        for (const name of ["method", "times", "delay"]) {
+            if (mock[name])
+                out[name] = mock[name];
+        }
+        if (mock.fail)
+            out.fail = mock.fail;
+        else
+            out.status = mock.status;
+        return out;
+    }
+
+    async function addMock(spec) {
+        const literal = /^\/(.+)\/([dgimsuy]*)$/.exec(spec.url ?? "");
+        const pattern = literal ? new RegExp(literal[1], literal[2].replace("g", "")) : null;
+        const status = spec.status ?? 200;
+        const headers = {...(spec.headers ?? {})};
+        if (!Object.keys(headers).some((name) => name.toLowerCase() === "content-type"))
+            headers["Content-Type"] = spec.mimeType ?? "text/plain";
+        const mock = {id: "m" + ++mockCount, url: spec.url, pattern, method: spec.method ? String(spec.method).toUpperCase() : null,
+            status, statusText: statusTexts[status] ?? "", headers, body: spec.body ?? "", base64: !!spec.base64,
+            mimeType: spec.mimeType ?? "text/plain", fail: spec.fail ?? null, delay: spec.delay ?? 0,
+            times: spec.times ?? null, used: 0};
+        mocks.push(mock);
+        try {
+            await rearm();
+        } catch (error) {
+            mocks.splice(mocks.indexOf(mock), 1);
+            await rearm().catch(() => {});
+            throw new Error("WebKit couldn't catch this page's requests: " + (error?.message ?? error));
+        }
+        return {mock: mockRow(mock), mocks: mocks.map(mockRow)};
+    }
+
+    async function clearMocks(id = null) {
+        const before = mocks.length;
+        for (let index = mocks.length - 1; index >= 0; index--) {
+            if (id == null || mocks[index].id === id)
+                mocks.splice(index, 1);
+        }
+        await rearm();
+        return {removed: before - mocks.length, mocks: mocks.map(mockRow)};
+    }
+
+    async function setConditions({latency = 0, offline = false} = {}) {
+        conditions = {latency, offline};
+        try {
+            await rearm();
+        } catch (error) {
+            conditions = {latency: 0, offline: false};
+            await rearm().catch(() => {});
+            throw new Error("WebKit couldn't hold this page's requests: " + (error?.message ?? error));
+        }
+        return {throttle: {...conditions}};
+    }
+
+    async function setPreferences(changes) {
+        for (const [name, value] of Object.entries(changes ?? {})) {
+            if (value)
+                preferences[name] = value;
+            else
+                delete preferences[name];
+        }
+        const calls = [];
+        for (const target of pageTargets()) {
+            if (!target.hasCommand?.("Page.overrideUserPreference"))
+                continue;
+            for (const [name, value] of Object.entries(changes ?? {}))
+                calls.push(invoke(target, "Page", "overrideUserPreference", value ? {name, value} : {name}));
+        }
+        await Promise.all(calls);
+        return {...preferences};
+    }
+
     // MARK: the hook
 
     function capture(message, target) {
@@ -366,9 +640,17 @@ enum AgentInspectorScript {
     const dispatchEvent = connection._dispatchEvent;
     connection._dispatchEvent = function(message) {
         try {
+            listen();
+            heard(this.target);
             capture(message, this.target);
         } catch {
             // What is kept for the agent must never stop WebKit's own frontend.
+        }
+        try {
+            if (intercepted(message, this.target))
+                return;
+        } catch {
+            // WebKit's frontend lets the request go on.
         }
         return dispatchEvent.apply(this, arguments);
     };
@@ -380,6 +662,7 @@ enum AgentInspectorScript {
         const target = WI.pageTarget ?? WI.mainTarget;
         if (!target?.NetworkAgent || !target.ConsoleAgent)
             return false;
+        listen();
         try {
             if (typeof target.ConsoleAgent.getLoggingChannels?.invoke === "function")
                 await target.ConsoleAgent.getLoggingChannels.invoke({});
@@ -391,7 +674,11 @@ enum AgentInspectorScript {
         return true;
     }
 
-    globalThis.lunAgent = Object.freeze({ready, consoleMessages, networkRequests, networkRequest});
+    globalThis.lunAgent = Object.freeze({
+        ready, consoleMessages, networkRequests, networkRequest,
+        addMock, clearMocks, mocks: () => mocks.map(mockRow), setConditions, setPreferences,
+        preferences: () => ({...preferences}), conditions: () => ({...conditions}),
+    });
     return true;
 })()
 """##
