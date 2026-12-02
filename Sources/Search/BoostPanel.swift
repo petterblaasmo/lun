@@ -699,20 +699,13 @@ extension Color {
     }
 }
 
-/// Boost's button, in the row with the pinned extensions and the puzzle.
-/// Quiet at rest, as every door is; drawn in ink, filled, once the site has
-/// a Boost or something hidden, with the count of what is hidden on it.
-/// Only on a website in a tab that keeps things: not on Lun's own pages, a
-/// file, or in a private tab.
-struct BoostDoor: View {
-    @ObservedObject var browser: Browser
-
-    var body: some View {
-        if let tab = browser.active {
-            Shown(browser: browser, tab: tab, curtain: browser.curtain, styles: .shared)
-        }
-    }
-
+/// Whether a site has a Boost to speak of, for the site controls' button
+/// (SiteDoor), which wears a dot for it, and the site card's Boost row,
+/// which says what is hidden. Boost had a paintbrush of its own beside the
+/// extensions; it opens from the site controls now, as in Arc, and from
+/// ⌥⌘B. Only on a website in a tab that keeps things: not on Lun's own
+/// pages, a file, or in a private tab.
+enum BoostDoor {
     /// The site a tab's Boost is for; nil where there is none to have.
     @MainActor static func host(for tab: Tab?) -> String? {
         guard let tab, tab.isWeb, !tab.shy else { return nil }
@@ -722,50 +715,14 @@ struct BoostDoor: View {
     /// How many things are hidden on a site.
     @MainActor static func count(_ host: String?, curtain: Curtain) -> Int { curtain.veils(on: host).count }
 
-    /// Whether the button stands out: the site has a Boost worn, or
-    /// something hidden, and the Boost isn't off.
+    /// Whether the site is boosted: it has a Boost worn, or something
+    /// hidden, and the Boost isn't off.
     @MainActor static func strong(_ host: String?, curtain: Curtain, styles: SiteStyles) -> Bool {
         !styles.isOff(host) && (styles.boosted(host) || count(host, curtain: curtain) > 0)
     }
 
-    /// The count as the button wears it.
+    /// The count as it is said.
     static func said(_ count: Int) -> String? {
         count <= 0 ? nil : count > 99 ? "99+" : "\(count)"
-    }
-
-    private struct Shown: View {
-        @ObservedObject var browser: Browser
-        @ObservedObject var tab: Tab
-        @ObservedObject var curtain: Curtain
-        @ObservedObject var styles: SiteStyles
-
-        var body: some View {
-            if let host = BoostDoor.host(for: tab) {
-                let strong = BoostDoor.strong(host, curtain: curtain, styles: styles)
-                let count = strong ? BoostDoor.count(host, curtain: curtain) : 0
-                Door(icon: strong ? "paintbrush.fill" : "paintbrush", on: browser.boosting != nil, help: "Boost This Site",
-                     shortcut: "view.style", strong: strong) {
-                    browser.toggleBoost()
-                }
-                .overlay(alignment: .bottomTrailing) {
-                    if let said = BoostDoor.said(count) {
-                        // In the button's corner, off the brush, ringed in
-                        // the ground so it stands clear of it.
-                        Text(said)
-                            .font(.system(size: 8, weight: .bold).monospacedDigit())
-                            .foregroundStyle(Palette.ground)
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, 2.5)
-                            .frame(minWidth: 11, minHeight: 11)
-                            .background(Capsule().fill(Palette.ink))
-                            .background(Capsule().fill(Palette.ground).padding(-1.5))
-                            .offset(x: 2, y: 2)
-                            .allowsHitTesting(false)
-                            .accessibilityLabel(Text("\(count) hidden"))
-                    }
-                }
-            }
-        }
     }
 }

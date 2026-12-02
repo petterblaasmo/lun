@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import Search
 
@@ -359,6 +360,49 @@ final class WhatsNewTests: XCTestCase {
                            "once: \(seen ?? "nothing")")
         }
         XCTAssertFalse(due("0.1.6", seen: "0.1.6"))
+    }
+
+    // MARK: - versions an update jumped over
+
+    func testAnUpdateThatJumpedSaysWhichItMissedNewestFirst() {
+        WhatsNew.missed = []
+        XCTAssertTrue(due("0.1.8", seen: "0.1.5"))
+        XCTAssertEqual(WhatsNew.missed.map(\.version), ["0.1.7", "0.1.6"])
+        XCTAssertEqual(WhatsNew.missed(from: "0.1.0", to: "0.1.3").map(\.version), ["0.1.2", "0.1.1"])
+    }
+
+    func testOneStepMissesNothing() {
+        XCTAssertTrue(due("0.1.8", seen: "0.1.7"))
+        XCTAssertEqual(WhatsNew.missed.map(\.version), [])
+    }
+
+    func testOnlyOneOfLunsOwnVersionsCountsFromWhereItWas() {
+        // Nothing kept (before 0.1.4), upstream's numbers, a build with no
+        // card: the card is still shown, with no line about missed ones.
+        for seen in [nil, "1.0.20", "0.1.99", "dev"] {
+            XCTAssertEqual(WhatsNew.missed(from: seen, to: "0.1.8").map(\.version), [], seen ?? "nothing")
+        }
+        XCTAssertEqual(WhatsNew.missed(from: "0.1.8", to: "0.1.5").map(\.version), [], "nothing missed going back")
+    }
+
+    func testANewInstallMissesNothing() {
+        WhatsNew.missed = []
+        XCTAssertFalse(due("0.1.8", seen: "0.1.5", welcoming: true))
+        XCTAssertEqual(WhatsNew.missed.map(\.version), [])
+    }
+
+    func testTheCardDrawsTheLineOnlyWhenSomethingWasMissed() {
+        let newest = WhatsNew.releases[0]
+        func height(_ missed: [WhatsNew.Release], listing: Bool = false) -> CGFloat {
+            let card = WhatsNewCard(release: newest, prefs: Shared.prefs, close: {}, missed: missed, listing: listing)
+            return NSHostingView(rootView: card).fittingSize.height
+        }
+        let two = WhatsNew.missed(from: "0.1.5", to: "0.1.8")
+        let plain = height([])
+        let shut = height(two)
+        let open = height(two, listing: true)
+        XCTAssertGreaterThan(shut, plain, "the line is drawn")
+        XCTAssertGreaterThan(open, shut + 50, "and its list, a row a version, once opened")
     }
 
     func testAVersionWithNoCardShowsNone() {

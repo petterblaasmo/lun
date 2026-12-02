@@ -994,7 +994,7 @@ final class Browser: NSObject, ObservableObject {
         boosting = host
     }
 
-    /// The button, View › Boost This Site…, the site card: up, or put away.
+    /// View › Boost This Site…, ⌥⌘B: up, or put away.
     func toggleBoost(_ section: BoostPanel.Section? = nil) {
         guard boosting == nil else { boosting = nil; return }
         openBoost(section)
