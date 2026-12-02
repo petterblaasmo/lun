@@ -81,7 +81,7 @@ final class LoadTurns {
     /// (PageRoom).
     static func inSight(_ view: PageView) -> Bool {
         guard let window = view.window else { return false }
-        return window !== PageRoom.shared.window
+        return !PageRoom.holds(window)
     }
 
     /// `load` for `view`: now, if the page is `wanted` on screen, in sight
