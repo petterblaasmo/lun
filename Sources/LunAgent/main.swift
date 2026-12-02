@@ -11,6 +11,9 @@ import Foundation
 // JSON-RPC message per line in and out, and one connection to Lun, opened
 // at the first tool call, not before.
 //
+// Lun not running, the first call opens it in the background (LunLauncher),
+// its window behind whatever you are using, and waits for it to listen.
+//
 // That first call puts a question in Lun's window: "<agent> wants to use
 // Lun", Allow or Don't Allow. It waits for the answer (two minutes at a
 // time; a call after that goes on waiting). Allowed, the agent works in tabs
@@ -54,7 +57,7 @@ func world(from arguments: [String]) -> String? {
 
 switch arguments.first {
 case "mcp":
-    let lun = LunConnection(path: LunConnection.socket(world: world(from: arguments)))
+    let lun = LunConnection(world: world(from: arguments))
     MCPServer(lun: lun).serve()
 case "--version", "version":
     print(LunVersion.current)

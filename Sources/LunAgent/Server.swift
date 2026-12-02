@@ -9,8 +9,8 @@ final class MCPServer {
     static let known = ["claude-code": "Claude Code", "codex": "Codex", "codex-mcp-client": "Codex"]
 
     static let instructions = """
-        This is the person's own Lun browser, used with their permission: the first tool call asks them in \
-        Lun's window and waits. You work in tabs of your own (open_tab): headless by default, with cookies and \
+        This is the person's own Lun browser, used with their permission: the first tool call opens Lun in the \
+        background if it isn't running, asks them in Lun's window and waits. You work in tabs of your own (open_tab): headless by default, with cookies and \
         storage of their own that last until you disconnect, or in the person's window with live: true. Page \
         handles (p1) and element \
         handles (p1.s3.e12) come from list_tabs, open_tab and read_page, and every read_page ends the element \
