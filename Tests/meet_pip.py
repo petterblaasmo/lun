@@ -174,6 +174,8 @@ try:
     w = mp()["windows"][0] if mp()["windows"] else {}
     t.ok("it is a floating panel, for this tab, not opened by a switch",
          w.get("level") == 3 and not w.get("auto"), w)
+    # With another app in front, the first click on Meet's buttons is a click on them (#691).
+    t.ok("its first click reaches the page, and makes it key", w.get("firstMouse") is True and w.get("keyOnClick") is True, w)
     t.ok("it is never on screen in a test run", nothing_on_screen(), mp())
     t.ok("the page heard enter, with the window", until(lambda: sv.ev(call, "window.entered") == entered0 + 1 and sv.ev(call, "window.enterWindowOK")), sv.ev(call, "JSON.stringify([entered, enterWindowOK, log])"))
     t.ok("the page's tile moved into it", until(lambda: pev("!!document.querySelector('#tile video#v')")), pev("document.body.innerHTML.slice(0,300)"))

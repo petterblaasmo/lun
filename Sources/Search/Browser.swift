@@ -994,7 +994,7 @@ final class Browser: NSObject, ObservableObject {
         boosting = host
     }
 
-    /// The button, View › Boost This Site…, the site card: up, or put away.
+    /// View › Boost This Site…, ⌥⌘B: up, or put away.
     func toggleBoost(_ section: BoostPanel.Section? = nil) {
         guard boosting == nil else { boosting = nil; return }
         openBoost(section)
@@ -2172,12 +2172,20 @@ final class Browser: NSObject, ObservableObject {
     /// Cookies, caches, local storage — everything a site left on this Mac,
     /// in every space. Clearing it signs you out of everything, which is
     /// the point.
-    func clearSites() {
+    func clearSites(then done: @escaping () -> Void = {}) {
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let cleared = DispatchGroup()
         // This profile's: another profile is another browser.
         for store in Spaces.stores(of: profileID) {
-            store.removeData(ofTypes: types, modifiedSince: .distantPast) {}
+            // The session cookies kept for the next launch go with the rest.
+            SessionCookies.forget(store)
+            cleared.enter()
+            store.removeData(ofTypes: types, modifiedSince: .distantPast) {
+                SessionCookies.forgotten(store)
+                cleared.leave()
+            }
         }
+        cleared.notify(queue: .main, execute: done)
         announce("Signed out of everything")
     }
 
@@ -10179,6 +10187,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        SessionCookies.activity(in: webView.configuration.websiteDataStore)
         guard let navigation, let tab = tab(for: webView) else { return }
         let redirect = tab.extensionReturn.redirected(navigation, to: webView.url)
         guard let redirect, #available(macOS 15.4, *),
@@ -11038,6 +11047,23 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }, drop: { completionHandler(false) })
     }
 
+    /// The same question for a pair on a list of sites one company runs
+    /// (SameOwnerSites): WebKit asks it as a frame of one is made in a page
+    /// of the other, before the frame loads. One of Lun's own groups (Teams
+    /// and SharePoint) is allowed without asking, in a page kept on disk;
+    /// WebKit then keeps the pair's cookies together on every page from then
+    /// on. Apple's own entries (Microsoft's sign-in), and anything in a
+    /// private window, are asked about on the card as above, instead of the
+    /// Mac's alert WebKit put up when this wasn't answered here.
+    @objc(_webView:requestStorageAccessPanelForDomain:underCurrentDomain:forQuirkDomains:completionHandler:)
+    func askedForStorageAccess(_ webView: WKWebView, domain: String, under current: String,
+                               quirkDomains: [String: [String]], completionHandler: @escaping (Bool) -> Void) {
+        if SameOwnerSites.covers(quirkDomains), webView.configuration.websiteDataStore.isPersistent {
+            return completionHandler(anyTab(for: webView)?.agent != true)
+        }
+        askedForStorageAccess(webView, domain: domain, under: current, completionHandler: completionHandler)
+    }
+
     /// "scheme://host[:port]", the way an origin is kept for its answers.
     static func origin(_ scheme: String, _ host: String, _ port: Int) -> String {
         let scheme = scheme.lowercased(), host = host.lowercased()
@@ -11108,6 +11134,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        SessionCookies.activity(in: webView.configuration.websiteDataStore)
         // Another page now: what the one before was asked goes with it.
         // (Not at the start of a load: WebKit opens the connection before
         // that, and its certificate question would be taken down under you.)
@@ -11203,6 +11230,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // A page with nothing to lay out never has a first frame. Done is
         // done, and it is shown.
         (webView as? PageView)?.showFirstFrame()
+        SessionCookies.pageFinished(in: webView.configuration.websiteDataStore)
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
         if ownBoxWatch == tab.id { watchOwnBox(tab) }
         let typed = typedTo.removeValue(forKey: tab.id)

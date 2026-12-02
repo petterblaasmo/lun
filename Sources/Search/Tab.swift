@@ -181,11 +181,23 @@ enum Web {
     /// Closes the page of a view nobody should be using any more, if
     /// something still holds the view after `delay` (#1806). The view is
     /// never shown again: a tab builds a new one when it wakes.
+    ///
+    /// Held here until then, and let go here. Left to whatever held it last,
+    /// a view could be freed inside one of WebKit's own callbacks, a picture
+    /// or a presentation update coming back, and the process died in
+    /// DisplayLink::notifyObserversDisplayDidRefresh (see keepPastCallback).
+    /// An extension's new tab page that sends the tab straight on to a
+    /// website has its view let go a moment after it drew (#451).
     @MainActor static func close(_ web: WKWebView, ifHeldFor delay: TimeInterval) {
         weak let held = web
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            MainActor.assumeIsolated {
-                if let held { close(held) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [web] in
+            MainActor.assumeIsolated { withExtendedLifetime(web) {} }
+            // A turn later, once this block has let go of it: still there,
+            // something else holds it.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let held { close(held) }
+                }
             }
         }
     }
@@ -196,6 +208,22 @@ enum Web {
         let key = "_webProcessIdentifier"
         guard web.responds(to: NSSelectorFromString(key)) else { return false }
         return (web.value(forKey: key) as? Int ?? 0) <= 0
+    }
+
+    /// Whether WebKit counts the page as unseen once its window is covered.
+    /// The name is outside the public framework, so it is asked first.
+    @MainActor static func occlusionDetection(_ web: WKWebView) -> Bool {
+        let get = NSSelectorFromString("_windowOcclusionDetectionEnabled")
+        guard web.responds(to: get) else { return false }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(web.method(for: get), to: Getter.self)(web, get)
+    }
+
+    @MainActor static func occlusionDetection(_ web: WKWebView, enabled: Bool) {
+        let set = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        guard web.responds(to: set) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(web.method(for: set), to: Setter.self)(web, set, enabled)
     }
 
     /// WebKit's "developer extras": Inspect Element in a page's right-click
@@ -880,6 +908,15 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private let passkeyRelay = PasskeyRelay()
     private let hovered = HoveredLink()
     private let ears = AudioWatch()
+    /// Whether the page is using the camera, the microphone or the screen
+    /// (StageView.onCall), kept current by `callWatch`.
+    private(set) var onCall = false
+    private var callWatch: CallWatch?
+    /// Held while on a call (settleCall), so App Nap leaves the page be.
+    private var callActivity: NSObjectProtocol?
+    /// Occlusion detection turned off for a call (settleCall), so only what
+    /// was turned off is turned back on.
+    private var pausedOcclusion = false
 
     // Private exceptions belong only to this tab, never its session record.
     @Published var awakeSites: Set<String> = []
@@ -1208,6 +1245,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.navigationDelegate = delegate
         web.uiDelegate = uiDelegate(delegate)
         if #available(macOS 15.4, *) { ExtensionCapture.shared.watchScreen(web) }
+        callWatch?.stop()
+        callWatch = CallWatch(web) { [weak self, weak web] in
+            guard let self, let web, web === self.built else { return }
+            self.settleCall()
+        }
         if !shy { PageNotifications.provide(web) }
 
         // Each name is cleared before being claimed — registering one twice is
@@ -2146,9 +2188,16 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         loadGeneration &+= 1
         let token = loadGeneration
         let view = web
+        // A slept tab waking, or a page brought back after a crash: its
+        // sign-ins first. Session cookies lost with a network process that
+        // ended meanwhile come back before it loads (#700); at once when
+        // the process is the one it was.
+        let store = view.configuration.websiteDataStore
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         Shield.shared.whenReady { [weak self] in
-            self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
+            SessionCookies.beforeLoad(in: store) { [weak self] in
+                self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
+            }
         }
     }
 
@@ -2589,6 +2638,33 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         built.setAllMediaPlaybackSuspended(false) {}
     }
 
+    /// A page on a call stays awake with its window covered: out of App Nap,
+    /// and with WebKit's occlusion detection off until the call ends.
+    /// Covered by another app, the window made the page one nobody sees,
+    /// and a call site's own camera loop stalled, as it did with the page
+    /// out of the window (see StageView.calls). Google Meet's mini window,
+    /// drawn from that page, froze with it.
+    func settleCall() {
+        let now = built.map(StageView.onCall) ?? false
+        onCall = now
+        if now, callActivity == nil {
+            callActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Call")
+        } else if !now, let token = callActivity {
+            callActivity = nil
+            ProcessInfo.processInfo.endActivity(token)
+        }
+        guard let web = built else { return }
+        if now {
+            if !pausedOcclusion, Web.occlusionDetection(web) {
+                Web.occlusionDetection(web, enabled: false)
+                pausedOcclusion = true
+            }
+        } else if pausedOcclusion {
+            pausedOcclusion = false
+            Web.occlusionDetection(web, enabled: true)
+        }
+    }
+
     /// How long a page that played keeps its pace once its sound stops:
     /// long enough for a player to load the next track and start it.
     static let paceGrace: TimeInterval = 30
@@ -2654,6 +2730,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // first: its stopLoading below is heard by no one. Left set, a pin
         // put down mid-load spun on its row for good.
         if loading { loading = false }
+        callWatch?.stop()
+        callWatch = nil
+        if let token = callActivity { ProcessInfo.processInfo.endActivity(token) }
+        callActivity = nil
+        onCall = false
+        if pausedOcclusion, let web = built { Web.occlusionDetection(web, enabled: true) }
+        pausedOcclusion = false
         paceLeft?.invalidate()
         paceLeft = nil
         pacing = false
@@ -2715,7 +2798,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.setMicrophoneCaptureState(.none) {}
         web.navigationDelegate = nil
         web.uiDelegate = nil
+        // The keys first, or a password field in it keeps the Mac's
+        // password lock on with the page gone (#693).
+        SecureInput.resign(web)
         web.removeFromSuperview()
+        SecureInput.scheduleRelease()
         // WebKit closes a page only when its view is freed, and a view let
         // go here can still be held a long while: by a call into the page
         // still waiting for its answer (going to sleep asks the page three
@@ -2727,7 +2814,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // on has its page closed by hand: its process, with no page left,
         // ends (one too stuck to hear is ended by WebKit ten seconds later),
         // and whatever still waits on the page hears it is gone and lets the
-        // view go. One freed by then went the usual way, untouched.
+        // view go. One nothing else holds is simply freed then.
         Web.close(web, ifHeldFor: Web.heldGrace)
     }
 }

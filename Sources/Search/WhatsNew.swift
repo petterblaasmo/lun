@@ -10,6 +10,11 @@ import SwiftUI
 // welcome is for that. ‹ and › at its foot step through every version
 // before, back to 0.1.0, in the same card.
 //
+// The updater always goes straight to the newest version, however many
+// came out in between. When it jumped several, a quiet line at the card's
+// foot says how many were missed, and opens, only if asked, on a list of
+// them; each one goes to its own card.
+//
 // The card wears the window's space: its ground is the column's, the
 // space's colour at its strength and grain, and its small word, its pills
 // and its arrows take that colour. A space without one leaves it plain.
@@ -101,7 +106,7 @@ enum WhatsNew {
             hero: Picture(light: "boost-light.jpg", dark: "boost-dark.jpg"),
             features: [
                 Feature(symbol: "paintbrush", title: "Boost", keys: ["⌥", "⌘", "B"],
-                        line: ", or the paintbrush beside your extensions"),
+                        line: ", or Boost in the site's controls"),
                 Feature(symbol: "arrow.up.forward.app", title: "Links from other apps",
                         line: "Always show their page, with Lun hidden, in full screen or on another desktop"),
                 Feature(symbol: "macwindow", title: "Lun's own pages",
@@ -279,6 +284,18 @@ enum WhatsNew {
 
     static let seenKey = "whatsnew.seen"
 
+    /// The versions an update jumped over, newest first, for the card shown
+    /// at this launch: set by `due`, empty when there were none.
+    @MainActor static var missed: [Release] = []
+
+    /// The versions with a card between SEEN and VERSION, newest first.
+    /// None unless SEEN is one of Lun's: a Lun before 0.1.4 kept no version,
+    /// and upstream's 1.0.x are no versions of Lun's.
+    static func missed(from seen: String?, to version: String) -> [Release] {
+        guard let seen, releases.contains(where: { $0.version == seen }) else { return [] }
+        return releases.filter { $0.says && older(seen, than: $0.version) && older($0.version, than: version) }
+    }
+
     /// At launch, once: whether the card is due. Not on a fresh install (the
     /// welcome is up, and this version counts as seen), nor in a test world
     /// unless the bench asks; otherwise once per version that has a card,
@@ -293,8 +310,9 @@ enum WhatsNew {
         guard let release = releases.first(where: { $0.version == version }), !testing else { return false }
         let seen = store.string(forKey: seenKey)
         store.set(release.version, forKey: seenKey)
-        guard !welcoming, seen != release.version else { return false }
-        return release.says
+        guard !welcoming, seen != release.version, release.says else { return false }
+        missed = missed(from: seen, to: release.version)
+        return true
     }
 
     /// Search › What's New…, the About window's button (idea 968) and
@@ -407,6 +425,9 @@ struct WhatsNewCard: View {
     let close: () -> Void
     /// What a feature's pill opens (WhatsNew.Opening): the window's to do.
     var opening: (WhatsNew.Opening) -> Void = { _ in }
+    /// The versions the update jumped over (WhatsNew.missed), said on
+    /// `release`'s own page.
+    var missed: [WhatsNew.Release] = []
 
     @Environment(\.colorScheme) private var scheme
     /// Watched for Sync with iCloud's pill, which reads iCloud's switch,
@@ -416,6 +437,9 @@ struct WhatsNewCard: View {
     @State private var stepped: String?
     /// Which way the last step went, for the page to slide that way.
     @State private var back = true
+    /// Whether the list of missed versions is open: shut until asked for,
+    /// open from the start only in the bench's pictures.
+    @State var listing = false
 
     /// As wide as the site's card, a little narrower than a panel: it has
     /// a column of text, not a list.
@@ -442,6 +466,9 @@ struct WhatsNewCard: View {
             page(release)
                 .id(release.version)
                 .transition(.page(forward: !back))
+            if release.version == self.release.version && !missed.isEmpty {
+                Missed(missed: missed, since: self.release.version, look: look, listing: $listing) { go(to: $0) }
+            }
             foot(release)
         }
         .frame(width: Self.width, alignment: .leading)
@@ -460,6 +487,13 @@ struct WhatsNewCard: View {
         // first, so it leaves the way this step goes.
         self.back = back
         DispatchQueue.main.async { stepped = next.version }
+    }
+
+    /// To a missed version's card, sliding back as ‹ does: › comes up again.
+    private func go(to version: String) {
+        guard !back else { stepped = version; return }
+        back = true
+        DispatchQueue.main.async { stepped = version }
     }
 
     // MARK: - a version's page
@@ -663,6 +697,88 @@ struct WhatsNewCard: View {
         .padding(.horizontal, 22)
         .padding(.top, 16)
         .padding(.bottom, 18)
+    }
+
+    /// "You missed 2 updates", above the foot when the update jumped over
+    /// some: Show opens the list, a version and its headline a row each,
+    /// and a row goes to that version's card.
+    private struct Missed: View {
+        let missed: [WhatsNew.Release]
+        let since: String
+        let look: SpaceLook?
+        @Binding var listing: Bool
+        let go: (String) -> Void
+
+        private var count: String {
+            missed.count == 1 ? "1 update" : "\(missed.count) updates"
+        }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                Rule(inset: 0)
+                HStack(spacing: 8) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Palette.soft)
+                    Text("You missed \(count) on the way here")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.muted)
+                    Spacer(minLength: 8)
+                    Offer(title: listing ? "Hide" : "Show", done: false, look: look) {
+                        withAnimation(Motion.glide) { listing.toggle() }
+                    }
+                    .accessibilityLabel(listing ? "Hide the missed updates" : "Show the missed updates")
+                }
+                .padding(.top, 11)
+                if listing {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(missed, id: \.version) { release in
+                            Row(release: release, look: look) { go(release.version) }
+                        }
+                    }
+                    .padding(.top, 8)
+                    .transition(.opacity)
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 16)
+        }
+
+        /// One missed version: its number, its headline, and an arrow to its card.
+        private struct Row: View {
+            let release: WhatsNew.Release
+            let look: SpaceLook?
+            let action: () -> Void
+            @State private var hovering = false
+
+            var body: some View {
+                Button(action: action) {
+                    HStack(spacing: 10) {
+                        Text(release.version)
+                            .font(.system(size: 12.5).monospacedDigit())
+                            .foregroundStyle(Palette.muted)
+                            .frame(width: 40, alignment: .leading)
+                        Text(release.headline)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Palette.soft)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 30)
+                    .background(hovering ? WhatsNew.fill(look, hovering: false) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(Gives(to: 0.98))
+                .hovers($hovering)
+                .padding(.horizontal, -8)
+                .accessibilityLabel("Lun \(release.version): \(release.headline)")
+            }
+        }
     }
 
     /// A small round arrow at the foot, dimmed at the end of the list.

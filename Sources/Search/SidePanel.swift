@@ -363,7 +363,10 @@ final class SidePanelPages: NSObject {
         let key = ObjectIdentifier(browser)
         guard let page = pages.removeValue(forKey: key) else { return }
         guard page.owner != nil else { return close(page) }
+        // The keys first, or a password field in it keeps the lock (#693).
+        SecureInput.resign(page.web)
         page.web.removeFromSuperview()
+        SecureInput.scheduleRelease()
         var kept = (parked[key] ?? []).filter { old in
             guard old.tab == tab else { return true }
             close(old.page)
@@ -381,7 +384,9 @@ final class SidePanelPages: NSObject {
         page.web.stopLoading()
         page.web.navigationDelegate = nil
         page.web.uiDelegate = nil
+        SecureInput.resign(page.web)
         page.web.removeFromSuperview()
+        SecureInput.scheduleRelease()
     }
 
     /// A website, in a page made as a tab's is in `space` (Web.configuration):
