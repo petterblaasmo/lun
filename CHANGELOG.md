@@ -3,6 +3,12 @@
 ## Unreleased
 
 - Teams' Shared and Files tabs show SharePoint instead of "We can't show this content here", with Prevent cross-site tracking still on: a few sites one company runs under two names (Teams and SharePoint, YouTube and Google) keep their cookies inside each other, as Safari does for Microsoft's sign-in. Every other site stays as it was. Microsoft's sign-in asks on Lun's own card now, not the Mac's alert.
+- Sites that keep you signed in with a session cookie keep you signed in after you quit and open Lun again, after a crash, and when a tab wakes from sleep after macOS ended WebKit's network process: Lun saves those cookies (for you alone, out of backups, never synced) and puts back only the ones that are missing, so a cookie a site has since renewed is never replaced by an old copy. Sign out of everything, a deleted space or profile, and Start with a fresh window take them with them. Private windows keep nothing.
+- Raycast, BetterTouchTool and other hot key apps keep working after you type a password in Lun. The Mac's lock on the keyboard while a password is typed (Secure Event Input) is let go of as you switch or close the tab, switch app or an agent finishes typing, instead of staying on until Lun quits.
+- An extension's new tab page that sends the tab straight on to a website no longer risks Lun quitting: a tab's page that is let go of is held a moment and let go by Lun itself, never in the middle of the page drawing.
+- An extension that waits for its Mac app to speak first, as Bitwarden does, no longer leaves that app's helper running each time the extension's background starts again: they piled up while the Mac sat idle, over a hundred overnight.
+- What's New says when an update jumped over versions: "You missed 2 updates on the way here", with Show for a list of them, each going to its own card. Lun has always updated straight to the newest version, never one at a time.
+- The address field is quieter, as in Arc: at rest it shows the address and your pinned extensions; the site controls and the extensions puzzle appear when you point at it. Boost moved from its paintbrush into the site controls, as their first row (⌥⌘B still opens it), and a boosted site shows a dot in your space's colour on them.
 
 ## 0.1.8
 

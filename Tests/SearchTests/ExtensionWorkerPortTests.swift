@@ -238,6 +238,76 @@ final class ExtensionWorkerPortTests: XCTestCase {
         XCTAssertEqual(js.evaluateScript("closed.readyState")?.toInt32(), 3)
     }
 
+    /// A worker's port to an app that it only listens on (Bitwarden's waits
+    /// for desktop_proxy to speak first) is asked about as the app first
+    /// speaks, so the browser knows it as the worker's: stopped when the
+    /// worker starts again, and kept alive meanwhile (#511).
+    func testWorkerPortThatOnlyListensIsAskedAboutWhenItsAppSpeaks() throws {
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("ExtensionWorkerRecovery/shim-harness.js")
+        let harness = try String(contentsOf: fixture, encoding: .utf8)
+        let js = try XCTUnwrap(JSContext())
+        js.evaluateScript("const console = { log() {}, error() {} };\n" + harness)
+        // WebKit's ports and events keep their methods on shared
+        // prototypes, which is where the shim finds them; the harness's own
+        // are plain objects. Listeners are called with the port after the
+        // message, as WebKit calls them.
+        js.evaluateScript("""
+        const fixture = recoveryFixture(false);
+        Object.assign(globalThis, fixture.root);
+        window = globalThis; top = globalThis;
+        class ServiceWorkerGlobalScope { static [Symbol.hasInstance](x) { return x === globalThis; } }
+        class PortEvent {
+          constructor() { this.listeners = []; }
+          addListener(f) { this.listeners.push(f); }
+          removeListener(f) { this.listeners = this.listeners.filter((g) => g !== f); }
+          hasListener(f) { return this.listeners.includes(f); }
+        }
+        class Port {
+          constructor(name, sender) { this.name = name; this.sender = sender; this.onMessage = new PortEvent(); this.onDisconnect = new PortEvent(); this.posts = []; }
+          postMessage(m) { this.posts.push(m); }
+          disconnect() {}
+          arrive(m) { for (const f of this.onMessage.listeners.slice()) f(m, this); }
+        }
+        chrome.runtime.connectNative = (name) => new Port(name, null);
+        """)
+        js.evaluateScript(ExtensionShims.script.replacingOccurrences(of: "__SEARCH_WORKER_GENERATION__", with: "0"))
+        XCTAssertNil(js.exception?.toString())
+        js.evaluateScript("""
+        globalThis.heard = [];
+        const app = chrome.runtime.connectNative("com.8bit.bitwarden");
+        app.onMessage.addListener((m) => heard.push(m));
+        globalThis.quiet = chrome.runtime.connectNative("com.example.quiet");
+        quiet.onMessage.addListener(() => {});
+        globalThis.page = new Port("from-a-page", { id: "fixture" });
+        page.onMessage.addListener((m) => heard.push(m));
+        globalThis.before = app.posts.length;
+        app.arrive({ command: "connected" });
+        page.arrive({ hello: true });
+        """)
+        drain(js)
+        XCTAssertEqual(js.evaluateScript("before")?.toInt32(), 0, "Nothing is said before the app speaks")
+        XCTAssertEqual(js.evaluateScript("JSON.stringify(app.posts)")?.toString(), #"[{"__searchNative":"here?"}]"#)
+        XCTAssertEqual(js.evaluateScript("quiet.posts.length")?.toInt32(), 0, "A port nothing arrived on is left as it was")
+        XCTAssertEqual(js.evaluateScript("page.posts.length")?.toInt32(), 0, "A page's port to the worker is no app's")
+        // The browser's answer and its keep-alive never reach the extension;
+        // the keep-alive is answered on the port.
+        js.evaluateScript("""
+        app.arrive({ __searchNative: "here" });
+        app.arrive({ __searchNative: "alive" });
+        app.arrive({ command: "biometricUnlock" });
+        """)
+        drain(js)
+        XCTAssertNil(js.exception?.toString())
+        XCTAssertEqual(js.evaluateScript("JSON.stringify(heard)")?.toString(),
+                       #"[{"command":"connected"},{"hello":true},{"command":"biometricUnlock"}]"#)
+        XCTAssertEqual(js.evaluateScript("JSON.stringify(app.posts)")?.toString(),
+                       #"[{"__searchNative":"here?"},{"__searchNative":"beat"}]"#)
+        // What the extension posts once the port is known goes straight on.
+        js.evaluateScript(#"app.postMessage({ command: "unlock" });"#)
+        XCTAssertEqual(js.evaluateScript("JSON.stringify(app.posts[2])")?.toString(), #"{"command":"unlock"}"#)
+    }
+
     @MainActor
     func testLiveFixtureParsesWithoutWebKitErrors() async throws {
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

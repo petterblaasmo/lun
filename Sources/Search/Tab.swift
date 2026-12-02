@@ -181,11 +181,23 @@ enum Web {
     /// Closes the page of a view nobody should be using any more, if
     /// something still holds the view after `delay` (#1806). The view is
     /// never shown again: a tab builds a new one when it wakes.
+    ///
+    /// Held here until then, and let go here. Left to whatever held it last,
+    /// a view could be freed inside one of WebKit's own callbacks, a picture
+    /// or a presentation update coming back, and the process died in
+    /// DisplayLink::notifyObserversDisplayDidRefresh (see keepPastCallback).
+    /// An extension's new tab page that sends the tab straight on to a
+    /// website has its view let go a moment after it drew (#451).
     @MainActor static func close(_ web: WKWebView, ifHeldFor delay: TimeInterval) {
         weak let held = web
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            MainActor.assumeIsolated {
-                if let held { close(held) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [web] in
+            MainActor.assumeIsolated { withExtendedLifetime(web) {} }
+            // A turn later, once this block has let go of it: still there,
+            // something else holds it.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let held { close(held) }
+                }
             }
         }
     }
@@ -2140,9 +2152,16 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         loadGeneration &+= 1
         let token = loadGeneration
         let view = web
+        // A slept tab waking, or a page brought back after a crash: its
+        // sign-ins first. Session cookies lost with a network process that
+        // ended meanwhile come back before it loads (#700); at once when
+        // the process is the one it was.
+        let store = view.configuration.websiteDataStore
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         Shield.shared.whenReady { [weak self] in
-            self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
+            SessionCookies.beforeLoad(in: store) { [weak self] in
+                self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
+            }
         }
     }
 
@@ -2667,7 +2686,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.setMicrophoneCaptureState(.none) {}
         web.navigationDelegate = nil
         web.uiDelegate = nil
+        // The keys first, or a password field in it keeps the Mac's
+        // password lock on with the page gone (#693).
+        SecureInput.resign(web)
         web.removeFromSuperview()
+        SecureInput.scheduleRelease()
         // WebKit closes a page only when its view is freed, and a view let
         // go here can still be held a long while: by a call into the page
         // still waiting for its answer (going to sleep asks the page three
@@ -2679,7 +2702,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // on has its page closed by hand: its process, with no page left,
         // ends (one too stuck to hear is ended by WebKit ten seconds later),
         // and whatever still waits on the page hears it is gone and lets the
-        // view go. One freed by then went the usual way, untouched.
+        // view go. One nothing else holds is simply freed then.
         Web.close(web, ifHeldFor: Web.heldGrace)
     }
 }

@@ -42,10 +42,13 @@ struct Toolbar: View {
                 // Its suggestions hang over the page below.
                 .zIndex(1)
             FetchDoor(browser: browser, fetches: browser.fetches)
-            // Boost, first in the row with the extensions (BoostDoor).
-            BoostDoor(browser: browser)
-            ExtensionSlot(browser: browser, edge: .bottom, puzzle: !prefs.hidesExtensionsDoor)
+            // The puzzle before the pinned ones: it waits for the pointer,
+            // as the site controls in the address do (Wakes).
+            ExtensionSlot(browser: browser, edge: .bottom, puzzle: !prefs.hidesExtensionsDoor, puzzleFirst: true)
         }
+        // At rest the address and the pinned extensions; the site controls
+        // and the puzzle under the pointer, as in the column (AddressLine).
+        .modifier(Wakes(browser: browser))
         .padding(.horizontal, 8)
         .frame(height: inCard ? Toolbar.inCard : Toolbar.height)
         // The padding at either end is title bar all the way down: nothing
