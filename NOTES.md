@@ -1,1 +1,1 @@
-Lun 0.1.8: Boost, to recolour a site, darken it, change its type or hide what's in the way; links from other apps that always show their page; History, Downloads and Lun's own questions in Lun's look; pins that stay in their space; and a smoother colour picker.
+Lun 0.1.9: sites that keep you signed in after you quit; a playlist in a tab behind that goes on by itself; hot key apps that keep working after you type a password; Teams' Shared tab; a quieter address field; and What's New says which updates you missed.

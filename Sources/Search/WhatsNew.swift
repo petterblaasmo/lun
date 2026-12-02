@@ -98,12 +98,29 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.1.9",
+            date: "2 December",
+            headline: "Stay signed in.",
+            lead: "Sites keep you signed in after you quit, a playlist behind goes on by itself, and the address field shows only what you need.",
+            painting: "thaulow-simoa-900.jpg",
+            hero: Picture(light: "address-light.jpg", dark: "address-dark.jpg"),
+            features: [
+                Feature(symbol: "person.badge.key", title: "Signed in, still",
+                        line: "After you quit Lun, after a crash and when a tab wakes from sleep"),
+                Feature(symbol: "play.rectangle", title: "Playlists play on",
+                        line: "In a tab behind, or with Lun behind another app"),
+                Feature(symbol: "link", title: "A quieter address field",
+                        line: "Site controls and extensions appear when you point at it"),
+            ],
+            more: ["Hot key apps keep working after a password", "Teams' Shared tab", "Meet with Lun covered",
+                   "Missed updates, listed", "No pile of Bitwarden helpers"]
+        ),
+        Release(
             version: "0.1.8",
             date: "1 December",
             headline: "Make any site yours.",
             lead: "Boost recolours a site, makes it dark, changes its type or hides what's in the way, and keeps it for that site.",
             painting: "astrup-midsummer-900.jpg",
-            hero: Picture(light: "boost-light.jpg", dark: "boost-dark.jpg"),
             features: [
                 Feature(symbol: "paintbrush", title: "Boost", keys: ["⌥", "⌘", "B"],
                         line: ", or Boost in the site's controls"),
