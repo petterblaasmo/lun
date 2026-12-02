@@ -37,7 +37,7 @@ The `lun` MCP server is the person's own Lun browser, used with their permission
 
 ## When the person points at something
 
-When they mean an element on a page ("this button", "the card that's off"), ask them to right-click it in Lun and choose **Send to** you, then call `get_selection` with `wait` (say 60). You get a picture of it, its selector and Playwright locator, its text, box, styles and parents, and its source file, line and components when the page's framework says (React, Vue, Svelte). In a tab of yours you have read, you also get an element handle to click or type into straight away. Go to the source file it names before you search the codebase.
+When they mean an element on a page ("this button", "the card that's off"), call `get_selection` with `pick: true`: Lun puts a picker on the page they're looking at, they point at it (↑ for what holds it) and click, and you get it. Tell them first that the picker is coming. They can also right-click it in Lun and choose **Send to** you; then call `get_selection` with `wait` (say 60). You get a picture of it, its selector and Playwright locator, its text, box, styles and parents, and its source file, line and components when the page's framework says (React, Vue, Svelte). In a tab of yours you have read, you also get an element handle to click or type into straight away. Go to the source file it names before you search the codebase.
 
 ## Turn it into a test
 
