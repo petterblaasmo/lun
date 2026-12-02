@@ -26,7 +26,9 @@ None of it for a live tab.
 
 import json
 import os
+import shutil
 import sys
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -84,6 +86,12 @@ BROKEN = """<!doctype html><html lang=en><title>broken</title><main><h1>Broken</
 
 TIDY = """<!doctype html><html lang=en><title>tidy</title><main><h1>Tidy</h1><img src="/dot.png" alt="A dot"></main>"""
 
+THEMED = """<!doctype html><html lang=en><title>themed</title><style>
+body { background: #fff; color: #000; margin: 0 } main { padding: 24px }
+@media (prefers-color-scheme: dark) { body { background: #111; color: #eee } }
+@media (max-width: 600px) { h1 { font-size: 14px } }
+</style><main><h1>Themed</h1><p>Light and dark.</p></main>"""
+
 CLIPPED = """<!doctype html><html lang=en><title>clipped</title><style>body { overflow-x: hidden }</style>
 <main><h1>Clipped</h1><div id=wide style="width:3000px;height:10px"></div></main>"""
 
@@ -124,6 +132,8 @@ class Page(BaseHTTPRequestHandler):
             self.reply(200, "text/html", BROKEN.encode())
         elif self.path == "/tidy":
             self.reply(200, "text/html", TIDY.encode())
+        elif self.path == "/themed":
+            self.reply(200, "text/html", THEMED.encode())
         elif self.path == "/clipped":
             self.reply(200, "text/html", CLIPPED.encode())
         elif self.path == "/early":
@@ -411,6 +421,43 @@ def main():
         t.ok("overflow the page clips is said, not counted", not err and (cut.get("overflow") or {}).get("hidden") is True
              and cut.get("problems") == 0 and "accessibility" not in cut, cut)
 
+        # ---- screenshots at several widths and schemes, and a baseline
+        themed, err = a.tool("open_tab", url=f"{BASE}/themed")
+        themed_page = themed.get("page", "")
+        many, err = a.tool("screenshots", page=themed_page, widths=[375, 1280])
+        listed = json.loads(many[-1]["text"]) if isinstance(many, list) and many and many[-1].get("type") == "text" else {}
+        shots = listed.get("shots", [])
+        t.ok("screenshots: each width in light and dark", not err and [(x["width"], x["color_scheme"]) for x in shots]
+             == [(375, "light"), (375, "dark"), (1280, "light"), (1280, "dark")], listed)
+        t.ok("sent, and saved", sum(1 for c in many if c.get("type") == "image") == 4
+             and all(os.path.exists(x["file"]) for x in shots), [x.get("file") for x in shots])
+        across = [int(x["pixels"].split("x")[0]) for x in shots]
+        t.ok("laid out at each width", len(across) == 4 and abs(across[2] / across[0] - 1280 / 375) < 0.05, across)
+        back, err = a.tool("emulate", page=themed_page)
+        t.ok("and put back as it was", back.get("width") == 1280 and back.get("color_scheme") == "none", back)
+        folder = tempfile.mkdtemp(prefix="lun-baselines-")
+        base = os.path.join(folder, "visual", "themed-375.png")
+        first, err = a.tool("compare_screenshot", page=themed_page, file=base, width=375, color_scheme="light")
+        t.ok("compare_screenshot: saved the first time", not err and first.get("created") is True and os.path.exists(base), first)
+        again, err = a.tool("compare_screenshot", page=themed_page, file=base, width=375, color_scheme="light")
+        t.ok("the same page is the same", not err and again.get("same") is True and again.get("changedPercent") == 0
+             and "diffFile" not in again, again)
+        dark, err = a.tool("compare_screenshot", page=themed_page, file=base, width=375, color_scheme="dark")
+        told_dark = json.loads(dark[-1]["text"]) if isinstance(dark, list) else dark
+        t.ok("dark is a change: how much, where, and a picture of it", not err and told_dark.get("same") is False
+             and told_dark.get("changedPercent", 0) > 50 and os.path.exists(told_dark.get("diffFile", ""))
+             and told_dark.get("changedBox", {}).get("width", 0) > 0
+             and isinstance(dark, list) and dark[0].get("type") == "image", told_dark)
+        updated, err = a.tool("compare_screenshot", page=themed_page, file=base, width=375, color_scheme="dark", update=True)
+        t.ok("update saves it as the baseline", not err and updated.get("updated") is True, updated)
+        wrong_file, err = a.tool("compare_screenshot", page=themed_page, file=os.path.join(folder, "x.jpg"))
+        t.ok("a baseline is a .png", err and code(wrong_file) == "bad_request", wrong_file)
+        shutil.rmtree(folder, ignore_errors=True)
+        for x in shots + [told_dark]:
+            for key in ("file", "diffFile", "actualFile"):
+                if key in x and x[key].startswith(tempfile.gettempdir()) and os.path.exists(x[key]):
+                    os.remove(x[key])
+
         # ---- read straight after a click, on a page left alone a while:
         # WebKit slows its hidden inspector page, and what the click logged
         # and asked for is still caught up with before the answer
@@ -433,7 +480,8 @@ def main():
 
         # ---- never for a live tab
         live, err = a.tool("open_tab", url=f"{BASE}/plain", live=True)
-        for tool in ("console_messages", "network_requests", "storage", "throttle", "emulate", "lighthouse", "check"):
+        for tool in ("console_messages", "network_requests", "storage", "throttle", "emulate", "lighthouse", "check",
+                     "screenshots"):
             out, err = a.tool(tool, page=live.get("page", ""))
             t.ok(f"{tool} refused in a live tab", err and code(out) == "not_headless", out)
         a.tool("disconnect")
