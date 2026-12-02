@@ -12,6 +12,7 @@
 - ⌘R reloads the page in Google Sheets, as in Safari, instead of filling cells to the right. To give the key back to a page, clear Reload Page in Settings › Shortcuts.
 - On a Mac that has never been asked whether Lun may use its passkeys, sign-in fields no longer offer none with no way to change it short of pressing some site's own passkey button: Settings › Privacy & Passwords has Allow… under Save and fill passwords until macOS has been asked, and says where to change it if the answer is no.
 - Pages scroll at about 60 frames a second, as in Safari: on the power adapter they went to 120, and busy pages such as YouTube's home stuttered as they scrolled.
+- ⌘V pastes into the text fields in Settings, Find a setting and a search engine's keyword and address among them: there it did nothing. ⇧⌘V and ⌥⇧⌘V are as before.
 
 ## 0.1.9
 
