@@ -163,6 +163,32 @@ extension Browser {
     }
 
     /// The last window closed with the app running (Browsers.closing):
+    /// the sound its tabs play stops, as closing the window stops it in
+    /// Safari and Chrome (#540). A playing tab is kept awake, so a video
+    /// went on with no window to show it. One still on screen, floated out
+    /// or in a small window, plays on, and so does a call or a screen
+    /// recording. The tabs it paused, for the caller and the tests.
+    @discardableResult
+    func hushShut() -> [Tab] {
+        guard shut else { return [] }
+        let hushed = (tabs + parkedTabs).filter(hushesOnShut)
+        // An empty handler, not nil: see Tab.discard (#1031).
+        for tab in hushed { tab.built?.pauseAllMediaPlayback {} }
+        return hushed
+    }
+
+    /// Whether closing the last window stops this tab's sound (hushShut).
+    func hushesOnShut(_ tab: Tab) -> Bool {
+        guard tab.noisy, LittleWindow.holding(tab.id) == nil else { return false }
+        if tab.floating || floating == tab.id || pictured == tab.id { return false }
+        if let web = tab.built {
+            if web.cameraCaptureState != .none || web.microphoneCaptureState != .none { return false }
+            if #available(macOS 15.4, *), ExtensionCapture.screen(web) { return false }
+        }
+        return true
+    }
+
+    /// The last window closed with the app running (Browsers.closing):
     /// nothing is on screen any more, so every tab the rules here let go
     /// sleeps now rather than half an hour on, as Safari and Chrome close
     /// theirs. The tabs stay, with their history, place and picture, for
