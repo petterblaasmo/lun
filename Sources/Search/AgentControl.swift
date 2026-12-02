@@ -346,6 +346,13 @@ enum AgentRules {
         return Int(min(max(given.rounded(.down), Double(range.lowerBound)), Double(range.upperBound)))
     }
 
+    /// Whether text has a control character in it: none belongs in a header
+    /// or a user agent. Scalars, not characters: "\r\n" is one character,
+    /// and neither "\r" nor "\n".
+    static func controlled(_ text: String) -> Bool {
+        text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+
     /// A mock as an agent asked for it, checked, as the inspector's script
     /// takes it: an address (a part of it, or /a pattern/), and a status,
     /// headers and body to answer with, or a failure; a delay, a method and
@@ -387,7 +394,7 @@ enum AgentRules {
             for (name, value) in given {
                 let text = (value as? String) ?? (value as? NSNumber)?.stringValue ?? ""
                 guard name.range(of: "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$", options: .regularExpression) != nil,
-                      !text.contains("\n"), !text.contains("\r"), text.count <= 8000 else {
+                      !AgentRules.controlled(text), text.count <= 8000 else {
                     throw AgentRefusal(code: "bad_request", message: "A header \(name.prefix(100)) that can't be sent")
                 }
                 headers[name] = text
@@ -1858,7 +1865,7 @@ final class AgentControl: ObservableObject {
         let contrast = try choice("contrast", ["more", "none"])
         let media = try choice("media", ["screen", "print", "none"])
         let agent = request["user_agent"].map { $0 as? String }
-        if let agent, agent == nil || agent!.count > 1000 || !AgentRules.typeable(agent!) || agent!.contains("\n") {
+        if let agent, agent == nil || agent!.count > 1000 || AgentRules.controlled(agent!) {
             throw AgentRefusal(code: "bad_request", message: "user_agent is one line of text, up to 1000 characters")
         }
         if let media { web.mediaType = media == "none" ? nil : media }
