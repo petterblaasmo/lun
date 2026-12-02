@@ -83,6 +83,7 @@ def main():
         menu = sv.cmd({"do": "linkmenu", "id": yours["id"], "x": box[0] + 20, "y": box[1] + box[3] / 2,
                        "pick": "Send to Claude Code"}).get("menu", [])
         t.ok("the page's menu: Send to Claude Code and Copy for Agent", "Send to Claude Code" in menu and "Copy for Agent" in menu, menu)
+        menu_seen = menu
         sent, err = a.tool("get_selection", wait=10)
         told = json.loads(sent[-1]["text"]) if isinstance(sent, list) else sent
         t.ok("get_selection: the heading you right-clicked", not err and told.get("tag") == "h2" and told.get("text") == "Team", told)
@@ -123,12 +124,53 @@ def main():
         waited, err2 = a.tool("wait_for", page=page, text="chosen", timeout=5)
         t.ok("a handle it can click straight away", not err and not err2 and waited.get("met") is True,
              (told.get("element"), clicked, waited))
+        # The picker: started by the agent on the page you're looking at.
+        t.ok("the menu: Pick for Claude Code…", "Pick for Claude Code…" in menu_seen, menu_seen)
+        sv.cmd({"do": "select", "id": yours["id"]})
+        picked = {}
+        def pick(into):
+            into["said"] = a.tool("get_selection", pick=True, wait=20)
+        thread = threading.Thread(target=pick, args=(picked,), daemon=True)
+        thread.start()
+        state = lambda: sv.cmd({"do": "eval", "id": yours["id"], "world": "search", "js": "window.__lunPickerState || ''"}).get("value")
+        t.ok("pick: the picker on your page", until(lambda: state() == "picking", 10), state())
+        sv.cmd({"do": "tap", "id": yours["id"], "selector": "#buy"})
+        thread.join(15)
+        said = picked.get("said", ({}, True))
+        told = json.loads(said[0][-1]["text"]) if isinstance(said[0], list) else said[0]
+        t.ok("a click picks what is under it", not said[1] and told.get("tag") == "button"
+             and told.get("attributes", {}).get("id") == "buy", told)
+        page_said = sv.cmd({"do": "eval", "id": yours["id"], "js": "document.getElementById('said').textContent"}).get("value")
+        t.ok("and the page never gets that click", page_said == "", page_said)
+        stopped = {}
+        thread = threading.Thread(target=pick, args=(stopped,), daemon=True)
+        thread.start()
+        until(lambda: state() == "picking", 10)
+        sv.cmd({"do": "key", "id": yours["id"], "text": "\u001b"})
+        thread.join(15)
+        said = stopped.get("said", ({}, False))
+        t.ok("Esc stops picking", said[1] and code(said[0]) == "cancelled", said)
+        # From the menu: on what was right-clicked; ↑ to what holds it, Enter.
+        sv.cmd({"do": "linkmenu", "id": yours["id"], "x": box[0] + 20, "y": box[1] + box[3] / 2, "pick": "Pick for Claude Code…"})
+        t.ok("Pick for…: the picker on the heading right-clicked", until(lambda: state() == "picking", 10), state())
+        sv.cmd({"do": "key", "id": yours["id"], "text": "\uf700"})
+        time.sleep(0.3)
+        sv.cmd({"do": "key", "id": yours["id"], "text": "\r"})
+        climbed = until(lambda: state() == "picked", 10)
+        last, err = a.tool("get_selection")
+        last = json.loads(last[-1]["text"]) if isinstance(last, list) else last
+        t.ok("↑ to the card that holds it, Enter to send it", climbed and last.get("attributes", {}).get("id") == "team"
+             and last.get("seenBefore") is None, (state(), last.get("attributes")))
+        headless, err = a.tool("open_tab", url=f"{BASE}/cards")
+        unseen, err = a.tool("get_selection", pick=True, page=headless.get("page", ""), wait=2)
+        t.ok("nobody can pick in a headless tab", err and code(unseen) == "not_shown", unseen)
+
         quiet, err = a.tool("get_selection", wait=1)
         t.ok("waiting for something new: nothing came", err and code(quiet) == "nothing_sent", quiet)
         last, err = a.tool("get_selection")
         last = json.loads(last[-1]["text"]) if isinstance(last, list) else last
         t.ok("without wait: the last again, seen before", not err and last.get("seenBefore") is True
-             and last.get("attributes", {}).get("id") == "buy", last)
+             and last.get("attributes", {}).get("id") == "team", last)
         a.tool("disconnect")
     finally:
         if a:
