@@ -269,8 +269,10 @@ extension AppIcon {
             s.plate(c("F4EEE6"))
             s.grained(0.8, rgb: (0.3, 0.25, 0.2), a: 1.2, b: -0.52, opacity: 0.4)
             s.mark(c("FFFFFF", 0.8), Stroke(dy: 3))
-            s.mark(c("E0D5C4"))
-            s.innerShadow(Stroke(), dy: 9, deviation: 6, colour: c("4A3820", 0.6))
+            // The l alone pressed deeper than the word: at 16 points the
+            // gallery's pale press was all but gone into the paper.
+            s.mark(c(small ? "CFC0A8" : "E0D5C4"))
+            s.innerShadow(Stroke(), dy: 9, deviation: 6, colour: c("4A3820", small ? 0.8 : 0.6))
         case .neon:
             s.onPlate { s.radial([(0, c("2D1733")), (1, c("0E0A12"))], in: Wordmark.plate, r: 0.75) }
             s.put(s.blurred(s.layer { $0.mark(c("FF2E88", 0.85), Stroke(k: 1.4)) }, 20))
@@ -339,8 +341,15 @@ extension AppIcon {
                 s.text("r20", at: CGPoint(x: n.x + 24, y: n.y + 40), size: 30, colour: c("E8F1FF", 0.8))
             }
             s.mark(c("E8F1FF"))
-            s.mark(c("1F4F8C"), Stroke(dw: -12))
-            s.mark(c("E8F1FF", 0.7), Stroke(k: 0, dw: 2.5, cap: .butt, dash: [10, 8]))
+            if small {
+                // The l alone drawn solid, its centreline dashed in the
+                // plate's blue: the outline's rim is half a pixel at 16
+                // points, and the l it drew was a faint blue bar.
+                s.mark(c("1F4F8C", 0.8), Stroke(k: 0.12, cap: .butt, dash: [14, 11]))
+            } else {
+                s.mark(c("1F4F8C"), Stroke(dw: -12))
+                s.mark(c("E8F1FF", 0.7), Stroke(k: 0, dw: 2.5, cap: .butt, dash: [10, 8]))
+            }
         case .barel:
             s.plate(c("F4EEE6")); s.mark(c("171717"), Stroke(l: true))
         case .lys:
