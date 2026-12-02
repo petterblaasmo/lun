@@ -11038,6 +11038,23 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }, drop: { completionHandler(false) })
     }
 
+    /// The same question for a pair on a list of sites one company runs
+    /// (SameOwnerSites): WebKit asks it as a frame of one is made in a page
+    /// of the other, before the frame loads. One of Lun's own groups (Teams
+    /// and SharePoint) is allowed without asking, in a page kept on disk;
+    /// WebKit then keeps the pair's cookies together on every page from then
+    /// on. Apple's own entries (Microsoft's sign-in), and anything in a
+    /// private window, are asked about on the card as above, instead of the
+    /// Mac's alert WebKit put up when this wasn't answered here.
+    @objc(_webView:requestStorageAccessPanelForDomain:underCurrentDomain:forQuirkDomains:completionHandler:)
+    func askedForStorageAccess(_ webView: WKWebView, domain: String, under current: String,
+                               quirkDomains: [String: [String]], completionHandler: @escaping (Bool) -> Void) {
+        if SameOwnerSites.covers(quirkDomains), webView.configuration.websiteDataStore.isPersistent {
+            return completionHandler(anyTab(for: webView)?.agent != true)
+        }
+        askedForStorageAccess(webView, domain: domain, under: current, completionHandler: completionHandler)
+    }
+
     /// "scheme://host[:port]", the way an origin is kept for its answers.
     static func origin(_ scheme: String, _ host: String, _ port: Int) -> String {
         let scheme = scheme.lowercased(), host = host.lowercased()

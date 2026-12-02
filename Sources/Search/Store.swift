@@ -140,6 +140,7 @@ enum Store {
     @MainActor static func network() {
         guard !networking else { return }
         networking = true
+        SameOwnerSites.install()
         if let monitor = firstInput { NSEvent.removeMonitor(monitor) }
         firstInput = nil
         let signIns = owedSignIns.allObjects
