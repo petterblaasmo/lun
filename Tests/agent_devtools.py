@@ -78,6 +78,15 @@ h1:hover { color: blue; }"""
 
 POOR = """<!doctype html><title>poor</title><img src="/dot.png"><button></button><p>Words</p>"""
 
+BROKEN = """<!doctype html><html lang=en><title>broken</title><main><h1>Broken</h1>
+<img src="/missing.png" alt="gone"><div id=wide style="width:3000px;height:10px"></div>
+<script>fetch('/api/missing'); console.error('boom from the page');</script></main>"""
+
+TIDY = """<!doctype html><html lang=en><title>tidy</title><main><h1>Tidy</h1><img src="/dot.png" alt="A dot"></main>"""
+
+CLIPPED = """<!doctype html><html lang=en><title>clipped</title><style>body { overflow-x: hidden }</style>
+<main><h1>Clipped</h1><div id=wide style="width:3000px;height:10px"></div></main>"""
+
 DOT = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c63f8cfc0f01f0005000201a5b3d0c30000000049454e44ae426082")
 
@@ -111,6 +120,12 @@ class Page(BaseHTTPRequestHandler):
             self.reply(200, "text/css", STYLE.encode())
         elif self.path == "/poor":
             self.reply(200, "text/html", POOR.encode())
+        elif self.path == "/broken":
+            self.reply(200, "text/html", BROKEN.encode())
+        elif self.path == "/tidy":
+            self.reply(200, "text/html", TIDY.encode())
+        elif self.path == "/clipped":
+            self.reply(200, "text/html", CLIPPED.encode())
         elif self.path == "/early":
             # What a page asks for as it loads, written into it.
             self.reply(200, "text/html", b"<!doctype html><title>early</title><p id=out>waiting</p><script>"
@@ -372,6 +387,30 @@ def main():
         wrong, err = a.tool("lighthouse", page=poor_page, categories=["speed"])
         t.ok("a category Lighthouse hasn't is refused", err and code(wrong) == "bad_request", wrong)
 
+        # ---- check: what's wrong, in one call
+        broken, err = a.tool("open_tab", url=f"{BASE}/broken")
+        broken_page = broken.get("page", "")
+        found, err = a.tool("check", page=broken_page)
+        said = " ".join(m.get("text", "") for m in found.get("consoleErrors", []))
+        failed_urls = " ".join(r.get("url", "") for r in found.get("failedRequests", []))
+        t.ok("check: the page's console error", not err and "boom from the page" in said, found)
+        t.ok("its failed requests", "/api/missing" in failed_urls and "/missing.png" in failed_urls, found.get("failedRequests"))
+        t.ok("the image that didn't load", any(i.get("src", "").endswith("/missing.png") for i in found.get("brokenImages", [])),
+             found.get("brokenImages"))
+        wide = found.get("overflow") or {}
+        t.ok("what sticks out past the page's side", wide.get("hidden") is False and wide.get("pageWidth", 0) > 2000
+             and any("#wide" in e.get("selector", "") for e in wide.get("elements", [])), wide)
+        t.ok("an accessibility score", isinstance(found.get("accessibility", {}).get("score"), int), found.get("accessibility"))
+        t.ok("not ok, with the count", found.get("ok") is False and found.get("problems", 0) >= 5 and found.get("reloaded") is True,
+             {k: found.get(k) for k in ("ok", "problems", "reloaded")})
+        tidy, err = a.tool("open_tab", url=f"{BASE}/tidy")
+        clean, err = a.tool("check", page=tidy.get("page", ""))
+        t.ok("a tidy page is ok", not err and clean.get("ok") is True and clean.get("problems") == 0, clean)
+        clipped, err = a.tool("open_tab", url=f"{BASE}/clipped")
+        cut, err = a.tool("check", page=clipped.get("page", ""), accessibility=False)
+        t.ok("overflow the page clips is said, not counted", not err and (cut.get("overflow") or {}).get("hidden") is True
+             and cut.get("problems") == 0 and "accessibility" not in cut, cut)
+
         # ---- read straight after a click, on a page left alone a while:
         # WebKit slows its hidden inspector page, and what the click logged
         # and asked for is still caught up with before the answer
@@ -386,10 +425,15 @@ def main():
              right_after)
         asked, err = a.tool("network_requests", page=clicky_page, text="/after-click")
         t.ok("and its request", len(asked.get("requests", [])) == 1, asked)
+        as_is, err = a.tool("check", page=clicky_page, reload=False, accessibility=False)
+        t.ok("check as it is: since its load, the click's error and request",
+             not err and as_is.get("reloaded") is False
+             and any("notDefined" in m.get("text", "") for m in as_is.get("consoleErrors", []))
+             and any(r.get("url", "").endswith("/after-click") for r in as_is.get("failedRequests", [])), as_is)
 
         # ---- never for a live tab
         live, err = a.tool("open_tab", url=f"{BASE}/plain", live=True)
-        for tool in ("console_messages", "network_requests", "storage", "throttle", "emulate", "lighthouse"):
+        for tool in ("console_messages", "network_requests", "storage", "throttle", "emulate", "lighthouse", "check"):
             out, err = a.tool(tool, page=live.get("page", ""))
             t.ok(f"{tool} refused in a live tab", err and code(out) == "not_headless", out)
         a.tool("disconnect")
