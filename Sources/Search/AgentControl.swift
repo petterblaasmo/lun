@@ -512,6 +512,21 @@ final class AgentControl: ObservableObject {
     @Published private(set) var asking: AgentSession?
     /// No more than this many at once.
     static let crowd = 8
+    /// A question a headless page asked — alert, confirm, prompt — held for
+    /// its agent to answer (handle_dialog): nobody else can see the page.
+    struct HeldDialog {
+        let id = UUID()
+        let kind: String
+        let message: String
+        let initial: String?
+        let answer: (Bool, String?) -> Void
+    }
+    private var dialogs: [Tab.ID: HeldDialog] = [:]
+    /// How long a page's question waits for its agent before it is
+    /// dismissed, so a page left asking holds nothing for ever.
+    static let dialogPatience: TimeInterval = 120
+    /// The tallest whole-page picture, in points: a longer page is cut.
+    static let tallest: CGFloat = 8000
     private(set) var running = false
     private var listener: Int32 = -1
     private var accepting: DispatchSourceRead?
@@ -864,6 +879,7 @@ final class AgentControl: ObservableObject {
         work(on: nil, session)
         // Its headless pages go with it, and their store: nobody else can
         // see them, and nothing of them is kept.
+        for tab in session.own { dismissDialog(tab) }
         if let browser = session.browser {
             for tab in browser.agentPages where session.own.contains(tab.id) { browser.closeAgentPage(tab) }
         }
@@ -1142,6 +1158,27 @@ final class AgentControl: ObservableObject {
                                                      "adhoc": $0.adhoc, "signed": $0.signed] } ?? [:]]
     }
 
+    /// A headless page's question, from its window (Dialogs): held for the
+    /// agent whose page it is, or answered as dismissed when there is none.
+    func hold(_ tab: Tab, kind: String, message: String, initial: String? = nil, answer: @escaping (Bool, String?) -> Void) {
+        guard sessions.contains(where: { $0.own.contains(tab.id) && $0.consent.state == .allowed }), dialogs[tab.id] == nil else {
+            return answer(false, nil)
+        }
+        let held = HeldDialog(kind: kind, message: String(message.prefix(2000)), initial: initial.map { String($0.prefix(2000)) },
+                              answer: answer)
+        dialogs[tab.id] = held
+        Self.log.notice("a headless page asked: \(kind, privacy: .public)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.dialogPatience) { [weak self] in
+            guard let self, dialogs[tab.id]?.id == held.id else { return }
+            dismissDialog(tab.id)
+        }
+    }
+
+    /// A page's question answered as dismissed: it was closed, or its agent went.
+    private func dismissDialog(_ tab: Tab.ID) {
+        dialogs.removeValue(forKey: tab)?.answer(false, nil)
+    }
+
     /// A tab an agent's tab opened (Browser's createWebViewWith): its own too.
     func adopted(_ tab: Tab, from opener: Tab) {
         guard let session = sessions.first(where: { $0.own.contains(opener.id) }) else { return }
@@ -1233,6 +1270,7 @@ final class AgentControl: ObservableObject {
             case "close":
                 let tab = try self.tab(request, session, browser, .drive)
                 let handle = request["page"] as? String ?? ""
+                dismissDialog(tab.id)
                 if browser.agentPages.contains(where: { $0 === tab }) { browser.closeAgentPage(tab) } else { browser.close(tab) }
                 session.own.remove(tab.id)
                 session.forget(handle)
@@ -1243,6 +1281,29 @@ final class AgentControl: ObservableObject {
                 try outline(request, session, browser, answer)
             case "evaluate":
                 try evaluate(request, session, browser, answer)
+            case "hover":
+                try hover(request, session, browser, answer)
+            case "select":
+                try select(request, session, browser, answer)
+            case "dialog":
+                let tab = try self.tab(request, session, browser, .drive)
+                guard let held = dialogs[tab.id] else {
+                    throw AgentRefusal(code: "no_dialog", message: "That page isn't asking anything")
+                }
+                let text = (request["text"] as? String).map { String($0.prefix(10000)) }
+                if let text, !AgentRules.typeable(text) {
+                    throw AgentRefusal(code: "bad_text", message: "No control characters but tab and newline")
+                }
+                dialogs[tab.id] = nil
+                let accept = request["accept"] as? Bool ?? true
+                held.answer(accept, text ?? held.initial)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                    self?.settle(tab, session, timeout: request["timeout"] as? Double ?? 10) { out in
+                        var out = out
+                        out["answered"] = held.kind
+                        answer(out)
+                    }
+                }
             case "click":
                 try click(request, session, browser, answer)
             case "type":
@@ -1378,6 +1439,11 @@ final class AgentControl: ObservableObject {
         var out: [String: Any] = ["page": session.handle(for: tab), "url": AgentRules.url(tab.address?.absoluteString ?? ""),
                                   "title": tab.title, "loading": tab.loading]
         if session.browser?.agentPages.contains(where: { $0 === tab }) == true { out["headless"] = true }
+        if let held = dialogs[tab.id] {
+            var said: [String: Any] = ["kind": held.kind, "message": AgentRules.scrubbed(held.message)]
+            if let initial = held.initial { said["default"] = initial }
+            out["dialog"] = said
+        }
         if let failure = tab.failure { out["failure"] = AgentRules.scrubbed(failure) }
         return out
     }
@@ -1386,6 +1452,8 @@ final class AgentControl: ObservableObject {
     private func settle(_ tab: Tab, _ session: AgentSession, timeout: Double, _ answer: @escaping ([String: Any]) -> Void) {
         let limit = Date().addingTimeInterval(min(max(timeout, 0), 30))
         func look() {
+            // A page asking something waits on the answer: said now.
+            if dialogs[tab.id] != nil { return answer(describe(tab, session)) }
             if !tab.loading, tab.address != nil {
                 // A beat for the document's own scripts to settle.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
@@ -1547,6 +1615,35 @@ final class AgentControl: ObservableObject {
         return ["truncated": true, "json": String(decoding: data.prefix(100_000), as: UTF8.self)]
     }
 
+    /// The pointer over an element, as over a menu that opens under it:
+    /// the events a pointer moving onto its middle fires, after the same
+    /// checks a click makes (attached, visible, not covered).
+    private func hover(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, page, snap, index) = try element(request, session, browser)
+        self.page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: "hover", text: nil, replace: true, strict: true)) { result in
+            switch result {
+            case .failure(let refusal): answer(refusal.said)
+            case .success:
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { answer(["page": page, "hovered": true]) }
+            }
+        }
+    }
+
+    /// One option of a list chosen, by its value or the words it shows.
+    private func select(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, page, snap, index) = try element(request, session, browser)
+        let value = String((request["value"] as? String ?? "").prefix(1000))
+        self.page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: "select", text: value, replace: true, strict: true)) { result in
+            switch result {
+            case .failure(let refusal): answer(refusal.said)
+            case .success(var out):
+                out["page"] = page
+                out.removeValue(forKey: "ok")
+                answer(out)
+            }
+        }
+    }
+
     private func click(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
         let (tab, page, snap, index) = try element(request, session, browser)
         let before = tab.address
@@ -1691,6 +1788,39 @@ final class AgentControl: ObservableObject {
     private func shot(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
         let tab = try self.tab(request, session, browser, .drive)
         let width = (request["width"] as? Double).map { min(max($0, 200), 2560) }
+        guard request["full"] as? Bool == true else { return picture(tab, session, width, answer) }
+        // The whole page: a headless page laid out as tall as its document
+        // for the picture, then put back. Nobody sees it in between.
+        guard browser.agentPages.contains(where: { $0 === tab }) else {
+            throw AgentRefusal(code: "not_headless", message: "A whole-page picture is of a headless tab of your own",
+                               hint: "Leave out full for this tab.")
+        }
+        page(tab, session, PageScripts.measured) { [weak self] result in
+            guard let self else { return }
+            guard case .success(let size) = result else {
+                if case .failure(let refusal) = result { answer(refusal.said) }
+                return
+            }
+            let before = tab.web.frame
+            let tall = (size["height"] as? Double).map { CGFloat($0) } ?? before.height
+            tab.web.frame = NSRect(origin: before.origin, size: NSSize(width: before.width, height: min(max(tall, before.height), Self.tallest)))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.picture(tab, session, width) { out in
+                    tab.web.frame = before
+                    var out = out
+                    if out["png"] != nil {
+                        out["full"] = true
+                        if tall > Self.tallest { out["cut"] = true }
+                    }
+                    answer(out)
+                }
+            }
+        }
+    }
+
+    /// A picture of the tab as it is laid out, every secret field and card
+    /// form blacked out before it leaves.
+    private func picture(_ tab: Tab, _ session: AgentSession, _ width: Double?, _ answer: @escaping ([String: Any]) -> Void) {
         let key = Self.key + "Hidden"
         // Put back whatever happens, alive or not: the page is yours too.
         func putBack() {
