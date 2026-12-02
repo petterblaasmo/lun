@@ -198,6 +198,22 @@ enum Web {
         return (web.value(forKey: key) as? Int ?? 0) <= 0
     }
 
+    /// Whether WebKit counts the page as unseen once its window is covered.
+    /// The name is outside the public framework, so it is asked first.
+    @MainActor static func occlusionDetection(_ web: WKWebView) -> Bool {
+        let get = NSSelectorFromString("_windowOcclusionDetectionEnabled")
+        guard web.responds(to: get) else { return false }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(web.method(for: get), to: Getter.self)(web, get)
+    }
+
+    @MainActor static func occlusionDetection(_ web: WKWebView, enabled: Bool) {
+        let set = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        guard web.responds(to: set) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(web.method(for: set), to: Setter.self)(web, set, enabled)
+    }
+
     /// WebKit's "developer extras": Inspect Element in a page's right-click
     /// menu, and the Web Inspector the View menu opens (see Inspector.swift).
     /// isInspectable alone only lets Safari's Develop menu reach the page.
@@ -874,6 +890,15 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private let passkeyRelay = PasskeyRelay()
     private let hovered = HoveredLink()
     private let ears = AudioWatch()
+    /// Whether the page is using the camera, the microphone or the screen
+    /// (StageView.onCall), kept current by `callWatch`.
+    private(set) var onCall = false
+    private var callWatch: CallWatch?
+    /// Held while on a call (settleCall), so App Nap leaves the page be.
+    private var callActivity: NSObjectProtocol?
+    /// Occlusion detection turned off for a call (settleCall), so only what
+    /// was turned off is turned back on.
+    private var pausedOcclusion = false
 
     // Private exceptions belong only to this tab, never its session record.
     @Published var awakeSites: Set<String> = []
@@ -1202,6 +1227,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.navigationDelegate = delegate
         web.uiDelegate = uiDelegate(delegate)
         if #available(macOS 15.4, *) { ExtensionCapture.shared.watchScreen(web) }
+        callWatch?.stop()
+        callWatch = CallWatch(web) { [weak self, weak web] in
+            guard let self, let web, web === self.built else { return }
+            self.settleCall()
+        }
         if !shy { PageNotifications.provide(web) }
 
         // Each name is cleared before being claimed — registering one twice is
@@ -2574,6 +2604,33 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         built.setAllMediaPlaybackSuspended(false) {}
     }
 
+    /// A page on a call stays awake with its window covered: out of App Nap,
+    /// and with WebKit's occlusion detection off until the call ends.
+    /// Covered by another app, the window made the page one nobody sees,
+    /// and a call site's own camera loop stalled, as it did with the page
+    /// out of the window (see StageView.calls). Google Meet's mini window,
+    /// drawn from that page, froze with it.
+    func settleCall() {
+        let now = built.map(StageView.onCall) ?? false
+        onCall = now
+        if now, callActivity == nil {
+            callActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Call")
+        } else if !now, let token = callActivity {
+            callActivity = nil
+            ProcessInfo.processInfo.endActivity(token)
+        }
+        guard let web = built else { return }
+        if now {
+            if !pausedOcclusion, Web.occlusionDetection(web) {
+                Web.occlusionDetection(web, enabled: false)
+                pausedOcclusion = true
+            }
+        } else if pausedOcclusion {
+            pausedOcclusion = false
+            Web.occlusionDetection(web, enabled: true)
+        }
+    }
+
     /// Quiet long enough: the paused media muted, in the page and in each
     /// frame that played, so the Mac hands the media keys back.
     private func hush() {
@@ -2610,6 +2667,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // first: its stopLoading below is heard by no one. Left set, a pin
         // put down mid-load spun on its row for good.
         if loading { loading = false }
+        callWatch?.stop()
+        callWatch = nil
+        if let token = callActivity { ProcessInfo.processInfo.endActivity(token) }
+        callActivity = nil
+        onCall = false
+        if pausedOcclusion, let web = built { Web.occlusionDetection(web, enabled: true) }
+        pausedOcclusion = false
         ears.stop()
         noisy = false
         quiet?.invalidate()

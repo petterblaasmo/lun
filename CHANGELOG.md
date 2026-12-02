@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A video call keeps going with Lun's window covered by another app: the camera stalled, and Google Meet's mini window froze with it. With another app in front, the first click on a button in Meet's mini window is a click on it; it took two.
+
 ## 0.1.8
 
 - Boost a site from the paintbrush beside your extensions (⌥⌘B), laid out as Arc's: drag a colour on its pad and the whole site takes it (Zen browser's recolouring), make it dark, pick one of twenty Mac faces, a text size and case, see and put back everything you hid on it (Zap), add your own CSS (Code), turn it off for the site, and share it as a file that Lun opens with a yes or no. Edit Site Style and Hidden on This Site are part of it now, and your existing site styles and boosts carry over.
