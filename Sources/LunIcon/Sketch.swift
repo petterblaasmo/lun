@@ -190,14 +190,14 @@ final class Sketch {
     /// edge above it shadowed down by `dy`, blurred by `deviation`.
     func innerShadow(_ s: Stroke, dy: CGFloat, deviation: CGFloat, colour: CGColor) {
         let shape = outline(s)
+        // Everything but the stroke: the sheet filled, then the stroke
+        // cleared out of it. Not an even-odd fill, which would leave colour
+        // where the u and the n cross their own stems.
         let around = layer { sheet in
-            let all = CGMutablePath()
-            all.addRect(CGRect(x: 0, y: 0, width: 1024, height: 1024))
-            all.addPath(shape)
-            sheet.fill(all, evenOdd: true) {
-                sheet.ctx.setFillColor(colour)
-                sheet.ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
-            }
+            sheet.ctx.setFillColor(colour)
+            sheet.ctx.fill(CGRect(x: 0, y: 0, width: 1024, height: 1024))
+            sheet.ctx.setBlendMode(.clear)
+            sheet.fill(shape, colour)
         }
         put(blurred(around, deviation), dy: dy, clip: shape)
     }
@@ -291,15 +291,23 @@ final class Sketch {
     func grain(frequency: Double, seed: Int, rgb: (Double, Double, Double), a: Double, b: Double,
                frequencyY: Double? = nil) -> CGImage? {
         let noise = Turbulence(seed: seed, baseX: frequency, baseY: frequencyY ?? frequency, octaves: 2)
+        // An SVG filter works in linear light: the matrix's colour is a
+        // linear one, and comes out lighter once turned back into sRGB.
+        let colour = (Self.srgb(rgb.0), Self.srgb(rgb.1), Self.srgb(rgb.2))
         var out = Pixels(side: pixels)
         plated { index, x, y in
             let alpha = min(max(a * noise.value(3, x: x, y: y) + b, 0), 1)
-            out.bytes[index] = UInt8((rgb.0 * alpha * 255).rounded())
-            out.bytes[index + 1] = UInt8((rgb.1 * alpha * 255).rounded())
-            out.bytes[index + 2] = UInt8((rgb.2 * alpha * 255).rounded())
+            out.bytes[index] = UInt8((colour.0 * alpha * 255).rounded())
+            out.bytes[index + 1] = UInt8((colour.1 * alpha * 255).rounded())
+            out.bytes[index + 2] = UInt8((colour.2 * alpha * 255).rounded())
             out.bytes[index + 3] = UInt8((alpha * 255).rounded())
         }
         return out.image()
+    }
+
+    /// A linear-light channel in sRGB's curve.
+    static func srgb(_ linear: Double) -> Double {
+        linear <= 0.003_130_8 ? 12.92 * linear : 1.055 * pow(linear, 1 / 2.4) - 0.055
     }
 
     /// Kritt's chalk: the layer pushed about by noise (feDisplacementMap,
