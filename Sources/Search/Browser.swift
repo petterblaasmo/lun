@@ -5341,6 +5341,17 @@ final class Browser: NSObject, ObservableObject {
         selectableTabs.filter { selectedTabIDs.contains($0.id) }
     }
 
+    /// What Tab › Pin Tab and Pin Tab as Row, and their keys, pin: the tab
+    /// in front, or every picked tab when it is one of several that can all
+    /// be pinned, as their right-click menu does. They pinned the tab in
+    /// front alone (#510).
+    func pinTargets() -> [Tab] {
+        guard let tab = active else { return [] }
+        guard tab.pin == nil, isPickedAmongOthers(tab) else { return [tab] }
+        let picked = pickedTabs
+        return picked.allSatisfy({ $0.pin == nil && $0.isWeb && !$0.shy }) ? picked : [tab]
+    }
+
     /// One of several picked: a press on it waits for the release, as a
     /// click, rather than bringing it forward as the button goes down (see
     /// TabPress), which would drop the others before the drag could take them.
@@ -5970,6 +5981,22 @@ final class Browser: NSObject, ObservableObject {
     func putsAway(_ tab: Tab) -> Bool {
         prefs.usesTabGroups && group(of: tab) != nil && !tab.asleep && !tab.isBlank && !tab.bench
             && tab.address != nil && !(tab.putAwayAt.map { Browser.samePage($0, tab.address) } ?? false)
+    }
+
+    /// Whether Close Tab from a tab's menu would do anything. A loose or
+    /// grouped tab always closes; a pin is only put down (see `close(_:)`),
+    /// so once it, and its pinned split partner, is asleep at its resting
+    /// address and not on screen, the item did nothing at all (#716).
+    func canClose(_ tab: Tab) -> Bool {
+        guard tab.pin != nil else { return true }
+        let members = pinnedPair(of: tab)
+            .map { pair in tabs.filter { pair.contains($0.id) } }
+            ?? [tab]
+        return members.contains { each in
+            if !each.asleep || each.id == activeID { return true }
+            guard prefs.pinsGoHome || prefs.pinsPeek, let home = each.home else { return false }
+            return !Browser.samePage(home, each.address)
+        }
     }
 
     /// A grouped tab's page let go where it stands, as a pin is put down:

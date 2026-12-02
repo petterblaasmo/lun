@@ -3,6 +3,10 @@
 ## Unreleased
 
 - Closing the last window with its red button stops the sound its tabs play, as Safari and Chrome do: a video went on playing with no window to show it, since a tab playing sound is kept awake. The tabs it paused sleep with the others. A video floated out of the window, in Picture in Picture or in a small window plays on, and so does a call or a screen recording.
+- With several tabs picked, Tab › Pin Tab and Pin Tab as Row, and their keys, pin all of them, as their right-click menu does: they pinned only the tab in front.
+- Close Tab in a pinned tab's right-click menu (and Close N Tabs for picked pins) is greyed out once the pin is already asleep on its own page: closing a pin only puts it to sleep, so there was nothing left for it to do and it seemed broken. Unpin takes a pin away.
+- A private window shows none of your pinned folders, as it shows none of your pins: the space's folders were drawn there, empty. No folder is made from a private window either, and nothing it does changes the folders in your other windows.
+- ⇧Return in Find on Page goes back to the previous match, as in Safari; Return still goes to the next.
 
 ## 0.1.9
 
