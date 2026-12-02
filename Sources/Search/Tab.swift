@@ -2152,9 +2152,16 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         loadGeneration &+= 1
         let token = loadGeneration
         let view = web
+        // A slept tab waking, or a page brought back after a crash: its
+        // sign-ins first. Session cookies lost with a network process that
+        // ended meanwhile come back before it loads (#700); at once when
+        // the process is the one it was.
+        let store = view.configuration.websiteDataStore
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         Shield.shared.whenReady { [weak self] in
-            self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
+            SessionCookies.beforeLoad(in: store) { [weak self] in
+                self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
+            }
         }
     }
 
