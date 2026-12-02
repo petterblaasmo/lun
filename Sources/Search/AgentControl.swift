@@ -45,7 +45,9 @@ import WebKit
 //
 // What it can do is the list of verbs below, each checked here, not in the
 // client: no script or CSS of its own runs in a page, only Search's
-// (PageScripts), in Search's own world. Values of password, card and
+// (PageScripts), in Search's own world — but for `evaluate`, its own
+// script, and only in a headless page of its own, where everything is its
+// connection's: no cookie, sign-in or extension of yours is there. Values of password, card and
 // one-time-code fields never leave the page — those it fills itself, and
 // any box seen as a password, stay secret for good — and pictures black out
 // those, every frame, and whatever can't be read. Secret-looking values are
@@ -1237,6 +1239,10 @@ final class AgentControl: ObservableObject {
                 answer(["closed": handle])
             case "read":
                 try read(request, session, browser, answer)
+            case "outline":
+                try outline(request, session, browser, answer)
+            case "evaluate":
+                try evaluate(request, session, browser, answer)
             case "click":
                 try click(request, session, browser, answer)
             case "type":
@@ -1441,6 +1447,104 @@ final class AgentControl: ObservableObject {
                 answer(out)
             }
         }
+    }
+
+    /// The page as an outline (PageOutline): "see" is outline_page, "read"
+    /// read_section, "seek" find_in_page. A see or a seek is a read, as
+    /// read_page is: its controls get handles on its own tabs, none on
+    /// yours, and it ends the handles of the read before.
+    private func outline(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let tab = try self.tab(request, session, browser, .read)
+        let handle = session.handle(for: tab)
+        let mode = request["mode"] as? String ?? "see"
+        guard ["see", "read", "seek"].contains(mode) else { throw AgentRefusal(code: "bad_request", message: "No such reading") }
+        let words = String((request["words"] as? String ?? "").prefix(200))
+        if mode == "seek", words.trimmingCharacters(in: .whitespaces).isEmpty {
+            throw AgentRefusal(code: "bad_request", message: "find_in_page needs words")
+        }
+        func number(_ key: String, _ fallback: Int, _ range: ClosedRange<Int>) -> Int {
+            min(max((request[key] as? NSNumber)?.intValue ?? fallback, range.lowerBound), range.upperBound)
+        }
+        let named = (request["section"] as? String).map { [$0] } ?? (request["section"] as? [String] ?? [])
+        let numbered = mode != "read"
+        let snap = numbered ? (session.snaps[handle] ?? 0) + 1 : (session.snaps[handle] ?? 0)
+        // What brackets an element's number in the text, made afresh so the
+        // page can't write a handle of its own into what it says.
+        let mark = UUID().uuidString.prefix(8).lowercased() + ":"
+        let options: [String: Any] = [
+            "mode": mode, "open": named.prefix(20).map { String($0.prefix(80)) }, "want": words,
+            "most": number("max_lines", 60, 1...400), "depth": number("depth", 1, 1...6),
+            "chars": number("max_chars", 4000, 100...50000), "mark": mark,
+        ]
+        page(tab, session, PageScripts.outline(key: Self.key, snap: snap, options: options)) { result in
+            switch result {
+            case .failure(let refusal): answer(refusal.said)
+            case .success(let out):
+                let own = session.own.contains(tab.id)
+                var text = out["text"] as? String ?? ""
+                if let marked = try? NSRegularExpression(pattern: "\u{1}" + NSRegularExpression.escapedPattern(for: mark) + "(\\d+)\u{2}") {
+                    // Your tabs are read, never touched: no handles to touch them by.
+                    text = marked.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
+                                                           withTemplate: own ? "\(handle).s\(snap).e$1" : "")
+                }
+                var said: [String: Any] = ["page": handle]
+                if numbered {
+                    session.snaps[handle] = snap
+                    said["elements"] = own ? (out["elements"] ?? 0) : 0
+                }
+                said[mode == "see" ? "outline" : mode == "read" ? "text" : "found"] = AgentRules.scrubbed(text)
+                answer(said)
+            }
+        }
+    }
+
+    /// The agent's own script, in the page's own world, its promise
+    /// awaited: only in a headless page of its own, whose cookies and
+    /// storage are its connection's and nobody else's. Never in your tabs,
+    /// nor a live tab of its own, which is signed in as you are.
+    private func evaluate(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let tab = try self.tab(request, session, browser, .drive)
+        guard browser.agentPages.contains(where: { $0 === tab }) else {
+            throw AgentRefusal(code: "not_headless", message: "evaluate runs only in a headless tab of your own",
+                               hint: "Open the address with open_tab, without live.")
+        }
+        let js = request["js"] as? String ?? ""
+        guard !js.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, js.utf8.count <= 200_000 else {
+            throw AgentRefusal(code: "bad_request", message: "evaluate needs js, up to 200 KB")
+        }
+        guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+        // An expression first, as a console takes one; statements if it isn't.
+        func run(_ body: String, _ done: @escaping (Result<Any, Error>) -> Void) {
+            tab.web.callAsyncJavaScript(body, arguments: [:], in: nil, in: .page) { done($0) }
+        }
+        func said(_ result: Result<Any, Error>) {
+            guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            switch result {
+            case .success(let value):
+                answer(["page": session.handle(for: tab), "value": Self.plain(value)])
+            case .failure(let error):
+                let info = (error as NSError).userInfo
+                let message = info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
+                answer(AgentRefusal(code: "js_error", message: String(message.prefix(2000))).said)
+            }
+        }
+        run("return (\n" + js + "\n);") { result in
+            if case .failure(let error) = result,
+               ((error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? "").contains("SyntaxError") {
+                run(js, said)
+            } else {
+                said(result)
+            }
+        }
+    }
+
+    /// A script's answer as JSON can hold it: what can't be (a node, a
+    /// function) as its description, and nothing past 100 KB.
+    static func plain(_ value: Any?) -> Any {
+        guard let value, !(value is NSNull) else { return NSNull() }
+        let kept: Any = JSONSerialization.isValidJSONObject(["v": value]) ? value : String(describing: value)
+        guard let data = try? JSONSerialization.data(withJSONObject: ["v": kept]), data.count > 100_000 else { return kept }
+        return ["truncated": true, "json": String(decoding: data.prefix(100_000), as: UTF8.self)]
     }
 
     private func click(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
