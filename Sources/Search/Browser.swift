@@ -7878,15 +7878,16 @@ final class Browser: NSObject, ObservableObject {
 
     /// A headless page for an agent: `store`, its connection's own, never
     /// yours; none of your extensions; and never slowed for being out of
-    /// sight, as a page in a window nobody sees otherwise is.
-    func openAgentPage(_ url: URL, store: WKWebsiteDataStore) -> Tab {
+    /// sight, as a page in a window nobody sees otherwise is. Not loaded
+    /// yet unless `load`: its inspector can go in first (AgentInspector).
+    func openAgentPage(_ url: URL, store: WKWebsiteDataStore, load: Bool = true) -> Tab {
         let configuration = Web.configuration(store: store, extensions: false)
         configuration.preferences.inactiveSchedulingPolicy = .none
         let tab = Tab(bench: true, configuration: configuration)
         tab.agent = true
         prepare(tab)
         agentPages.append(tab)
-        tab.go(to: Browser.page(url))
+        if load { tab.go(to: Browser.page(url)) }
         return tab
     }
 

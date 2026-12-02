@@ -336,6 +336,16 @@ enum AgentRules {
         return NSSize(width: wide, height: high)
     }
 
+    /// A whole number an agent gave, within `range`, or `fallback` when it
+    /// gave none: a number or one written as text, never true or false.
+    static func count(_ value: Any?, _ fallback: Int, _ range: ClosedRange<Int>) -> Int {
+        var given: Double?
+        if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() { given = number.doubleValue }
+        if let text = value as? String { given = Double(text) }
+        guard let given, given.isFinite else { return fallback }
+        return Int(min(max(given.rounded(.down), Double(range.lowerBound)), Double(range.upperBound)))
+    }
+
     /// The name a client gives itself, as it may be shown: printable, short,
     /// and never empty. It is the client's word, and the question says whose
     /// program asked beside it.
@@ -522,6 +532,9 @@ final class AgentControl: ObservableObject {
         let answer: (Bool, String?) -> Void
     }
     private var dialogs: [Tab.ID: HeldDialog] = [:]
+    /// Each headless page's inspector (AgentInspector), recording its
+    /// console and network from before its first load.
+    private var inspectors: [Tab.ID: AgentInspector] = [:]
     /// How long a page's question waits for its agent before it is
     /// dismissed, so a page left asking holds nothing for ever.
     static let dialogPatience: TimeInterval = 120
@@ -881,7 +894,10 @@ final class AgentControl: ObservableObject {
         // see them, and nothing of them is kept.
         for tab in session.own { dismissDialog(tab) }
         if let browser = session.browser {
-            for tab in browser.agentPages where session.own.contains(tab.id) { browser.closeAgentPage(tab) }
+            for tab in browser.agentPages where session.own.contains(tab.id) {
+                forgetInspector(tab.id)
+                browser.closeAgentPage(tab)
+            }
         }
         session.store = nil
         sessions.removeAll { $0 === session }
@@ -1183,6 +1199,66 @@ final class AgentControl: ObservableObject {
     func adopted(_ tab: Tab, from opener: Tab) {
         guard let session = sessions.first(where: { $0.own.contains(opener.id) }) else { return }
         session.own.insert(tab.id)
+        // A headless page's popup is headless, and recorded too: from just
+        // after WebKit has made its page, as connecting before would start
+        // a process of its own for it, apart from its opener's.
+        guard inspectors[opener.id] != nil else { return }
+        DispatchQueue.main.async { [weak self, weak tab] in
+            guard let self, let tab, self.live(session), session.own.contains(tab.id) else { return }
+            self.inspect(tab) {}
+        }
+    }
+
+    /// A headless page's inspector, connected; `done` once it records, or
+    /// once it is clear it won't.
+    private func inspect(_ tab: Tab, _ done: @escaping () -> Void) {
+        guard let inspector = AgentInspector(tab.web) else { return done() }
+        inspectors[tab.id] = inspector
+        inspector.connect { [weak self] ok in
+            if !ok {
+                Self.log.notice("a headless page's inspector didn't answer")
+                if self?.inspectors[tab.id] === inspector { self?.forgetInspector(tab.id) }
+            }
+            done()
+        }
+    }
+
+    private func forgetInspector(_ id: Tab.ID) {
+        inspectors.removeValue(forKey: id)?.close()
+    }
+
+    /// The tab a request names, and its inspector: only a headless page of
+    /// the agent's own has one.
+    private func inspected(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ tool: String) throws -> (Tab, AgentInspector) {
+        let tab = try self.tab(request, session, browser, .drive)
+        guard browser.agentPages.contains(where: { $0 === tab }) else {
+            throw AgentRefusal(code: "not_headless", message: "\(tool) works only in a headless tab of your own",
+                               hint: "Open the address with open_tab, without live.")
+        }
+        // Pages gone some other way (a page closing itself) let theirs go.
+        let open = Set(Browsers.all.flatMap(\.agentPages).map(\.id))
+        for id in inspectors.keys where !open.contains(id) { forgetInspector(id) }
+        guard let inspector = inspectors[tab.id], inspector.ready else {
+            throw AgentRefusal(code: "no_inspector", message: "This page has no inspector: this macOS's WebKit doesn't give Lun one")
+        }
+        guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+        return (tab, inspector)
+    }
+
+    /// What the inspector's script said, as an answer for the page.
+    private func said(_ result: Result<Any?, AgentRefusal>, _ tab: Tab, _ session: AgentSession,
+                      missing: AgentRefusal? = nil, _ answer: @escaping ([String: Any]) -> Void) {
+        guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+        switch result {
+        case .failure(let refusal):
+            answer(refusal.said)
+        case .success(let value):
+            guard var out = value as? [String: Any] else {
+                return answer((missing ?? AgentRefusal(code: "inspector", message: "The inspector gave nothing back")).said)
+            }
+            out["page"] = session.handle(for: tab)
+            answer(out)
+        }
     }
 
     // MARK: - the verbs
@@ -1246,12 +1322,21 @@ final class AgentControl: ObservableObject {
                     PageRoom.shared.house(tab)
                     settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
                 } else {
-                    let tab = browser.openAgentPage(url, store: headlessStore(session))
+                    let tab = browser.openAgentPage(url, store: headlessStore(session), load: false)
                     session.own.insert(tab.id)
                     work(on: tab, session)
                     PageRoom.headless.house(tab, size: AgentRules.viewport(width: request["width"], height: request["height"]))
                     PageRoom.seen(tab.web)
-                    settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
+                    // Its inspector before its first request, so all of
+                    // them are recorded; a WebKit without one loads it all
+                    // the same.
+                    inspect(tab) { [weak self] in
+                        guard let self, self.live(session) else {
+                            return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said)
+                        }
+                        tab.go(to: Browser.page(url))
+                        self.settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
+                    }
                 }
             case "go":
                 let tab = try self.tab(request, session, browser, .drive)
@@ -1271,6 +1356,7 @@ final class AgentControl: ObservableObject {
                 let tab = try self.tab(request, session, browser, .drive)
                 let handle = request["page"] as? String ?? ""
                 dismissDialog(tab.id)
+                forgetInspector(tab.id)
                 if browser.agentPages.contains(where: { $0 === tab }) { browser.closeAgentPage(tab) } else { browser.close(tab) }
                 session.own.remove(tab.id)
                 session.forget(handle)
@@ -1281,6 +1367,43 @@ final class AgentControl: ObservableObject {
                 try outline(request, session, browser, answer)
             case "evaluate":
                 try evaluate(request, session, browser, answer)
+            case "console":
+                let (tab, inspector) = try inspected(request, session, browser, "console_messages")
+                var options: [String: Any] = ["since": AgentRules.count(request["since"], 0, 0...1_000_000_000),
+                                              "max": AgentRules.count(request["max"], 100, 1...1000)]
+                if let level = request["level"] as? String {
+                    guard ["debug", "log", "info", "warning", "error"].contains(level) else {
+                        throw AgentRefusal(code: "bad_request", message: "level is debug, log, info, warning or error")
+                    }
+                    options["level"] = level
+                }
+                if let text = request["text"] as? String { options["text"] = String(text.prefix(500)) }
+                inspector.call("return lunAgent.consoleMessages(options);", ["options": options]) { [weak self] in
+                    self?.said($0, tab, session, answer)
+                }
+            case "network":
+                let (tab, inspector) = try inspected(request, session, browser, "network_requests")
+                var options: [String: Any] = ["since": AgentRules.count(request["since"], 0, 0...1_000_000_000),
+                                              "max": AgentRules.count(request["max"], 100, 1...1000),
+                                              "failed": request["failed"] as? Bool == true]
+                if let text = request["text"] as? String { options["text"] = String(text.prefix(500)) }
+                if let type = request["type"] as? String { options["type"] = String(type.prefix(40)) }
+                inspector.call("return lunAgent.networkRequests(options);", ["options": options]) { [weak self] in
+                    self?.said($0, tab, session, answer)
+                }
+            case "request":
+                let (tab, inspector) = try inspected(request, session, browser, "network_request")
+                let id = request["request"] as? String ?? ""
+                guard id.range(of: #"^r?[0-9]{1,10}$"#, options: .regularExpression) != nil else {
+                    throw AgentRefusal(code: "bad_request", message: "A request looks like r12, from network_requests")
+                }
+                let missing = AgentRefusal(code: "stale_request", message: "No request \(id) is kept for that page",
+                                           hint: "Call network_requests again: only the last thousand are kept.")
+                inspector.call("return await lunAgent.networkRequest(id, body);", ["id": id, "body": request["body"] as? Bool ?? true]) { [weak self] in
+                    self?.said($0, tab, session, missing: missing, answer)
+                }
+            case "storage":
+                try storage(request, session, browser, answer)
             case "hover":
                 try hover(request, session, browser, answer)
             case "select":
@@ -1613,6 +1736,113 @@ final class AgentControl: ObservableObject {
         let kept: Any = JSONSerialization.isValidJSONObject(["v": value]) ? value : String(describing: value)
         guard let data = try? JSONSerialization.data(withJSONObject: ["v": kept]), data.count > 100_000 else { return kept }
         return ["truncated": true, "json": String(decoding: data.prefix(100_000), as: UTF8.self)]
+    }
+
+    /// The kinds of stored data `storage` can clear, as WebKit names them.
+    static let storedKinds: [String: Set<String>] = [
+        "cookies": [WKWebsiteDataTypeCookies],
+        "local": [WKWebsiteDataTypeLocalStorage],
+        "session": [WKWebsiteDataTypeSessionStorage],
+        "indexeddb": [WKWebsiteDataTypeIndexedDBDatabases],
+        "cache": [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache],
+        "all": WKWebsiteDataStore.allWebsiteDataTypes(),
+    ]
+
+    /// What a headless page of its own keeps: the cookies of its store,
+    /// which is its connection's and nobody else's, and the page's local
+    /// and session storage and IndexedDB databases. `clear` empties the
+    /// kinds named, in every site of that store, first; `cookie` then sets
+    /// one.
+    private func storage(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let tab = try self.tab(request, session, browser, .drive)
+        let store = tab.web.configuration.websiteDataStore
+        guard browser.agentPages.contains(where: { $0 === tab }), !store.isPersistent else {
+            throw AgentRefusal(code: "not_headless", message: "storage works only in a headless tab of your own",
+                               hint: "Open the address with open_tab, without live.")
+        }
+        let clear = (request["clear"] as? [String]) ?? (request["clear"] as? String).map { [$0] } ?? []
+        var kinds = Set<String>()
+        for name in clear {
+            guard let named = Self.storedKinds[name.lowercased()] else {
+                throw AgentRefusal(code: "bad_request", message: "clear takes cookies, local, session, indexeddb, cache or all")
+            }
+            kinds.formUnion(named)
+        }
+        var cookie: HTTPCookie?
+        if let given = request["cookie"] as? [String: Any] {
+            cookie = try Self.cookie(given, on: tab.address)
+        }
+        guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+        let read = """
+            const kept = (place) => {
+                const out = {};
+                for (let index = 0; place && index < place.length && index < 500; index++) {
+                    const key = place.key(index);
+                    out[key] = String(place.getItem(key)).slice(0, 4000);
+                }
+                return out;
+            };
+            let local = {}, session = {}, databases = [];
+            try { local = kept(localStorage); } catch {}
+            try { session = kept(sessionStorage); } catch {}
+            try { databases = (await indexedDB.databases()).map((item) => item.name); } catch {}
+            return {origin: location.origin, local, session, indexedDB: databases};
+            """
+        func look() {
+            store.httpCookieStore.getAllCookies { [weak self] cookies in
+                guard let self else { return }
+                tab.web.callAsyncJavaScript(read, arguments: [:], in: nil, in: Web.world) { [weak self] result in
+                    guard let self, self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                    var out = (try? result.get()) as? [String: Any] ?? [:]
+                    out["page"] = session.handle(for: tab)
+                    out["cookies"] = cookies.prefix(500).map(Self.described)
+                    if !clear.isEmpty { out["cleared"] = clear }
+                    answer(out)
+                }
+            }
+        }
+        func set() {
+            guard let cookie else { return look() }
+            store.httpCookieStore.setCookie(cookie) { look() }
+        }
+        if kinds.isEmpty { set() } else { store.removeData(ofTypes: kinds, modifiedSince: .distantPast) { set() } }
+    }
+
+    /// A cookie as an agent gave it: name and value, and the page's site
+    /// unless it gives a domain.
+    static func cookie(_ given: [String: Any], on page: URL?) throws -> HTTPCookie {
+        guard let name = given["name"] as? String, !name.isEmpty, let value = given["value"] as? String,
+              name.count <= 4096, value.count <= 4096 else {
+            throw AgentRefusal(code: "bad_request", message: "A cookie needs a name and a value")
+        }
+        guard let domain = (given["domain"] as? String) ?? page?.host(), !domain.isEmpty else {
+            throw AgentRefusal(code: "bad_request", message: "A cookie needs a domain on a page with no site")
+        }
+        var properties: [HTTPCookiePropertyKey: Any] = [.name: name, .value: value, .domain: domain,
+                                                        .path: given["path"] as? String ?? "/"]
+        if let seconds = (given["expires"] as? NSNumber)?.doubleValue { properties[.expires] = Date(timeIntervalSince1970: seconds) }
+        if given["secure"] as? Bool == true { properties[.secure] = "TRUE" }
+        if given["httpOnly"] as? Bool == true { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
+        if let policy = given["sameSite"] as? String {
+            switch policy.lowercased() {
+            case "lax": properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteLax
+            case "strict": properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteStrict
+            case "none": break
+            default: throw AgentRefusal(code: "bad_request", message: "sameSite is lax, strict or none")
+            }
+        }
+        guard let cookie = HTTPCookie(properties: properties) else {
+            throw AgentRefusal(code: "bad_request", message: "That cookie couldn't be made")
+        }
+        return cookie
+    }
+
+    static func described(_ cookie: HTTPCookie) -> [String: Any] {
+        var out: [String: Any] = ["name": cookie.name, "value": String(cookie.value.prefix(4000)), "domain": cookie.domain,
+                                  "path": cookie.path, "secure": cookie.isSecure, "httpOnly": cookie.isHTTPOnly]
+        if let date = cookie.expiresDate { out["expires"] = Int(date.timeIntervalSince1970) }
+        if let policy = cookie.sameSitePolicy { out["sameSite"] = policy.rawValue.lowercased() }
+        return out
     }
 
     /// The pointer over an element, as over a menu that opens under it:
