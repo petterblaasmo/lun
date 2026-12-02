@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A YouTube playlist, or any player, in a tab behind another or with Lun behind another app goes on to the next video by itself. WebKit slowed the hidden page and let it be suspended between two videos, so the next one waited until you went back to the tab, and YouTube could say it wasn't connected. A tab playing sound now keeps running at full pace until 30 seconds after its sound stops.
+
 ## 0.1.8
 
 - Boost a site from the paintbrush beside your extensions (⌥⌘B), laid out as Arc's: drag a colour on its pad and the whole site takes it (Zen browser's recolouring), make it dark, pick one of twenty Mac faces, a text size and case, see and put back everything you hid on it (Zap), add your own CSS (Code), turn it off for the site, and share it as a file that Lun opens with a yes or no. Edit Site Style and Hidden on This Site are part of it now, and your existing site styles and boosts carry over.
