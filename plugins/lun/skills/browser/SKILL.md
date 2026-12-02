@@ -35,6 +35,10 @@ The `lun` MCP server is the person's own Lun browser, used with their permission
 - A change you didn't mean: fix it, then compare again.
 - Commit baselines with the change they belong to. Use `tolerance` (percent) only for pages with moving parts, such as dates.
 
+## Turn it into a test
+
+When you've clicked through a flow that should keep working, `export_test` writes what you did in that tab as a Playwright test: `file` such as `tests/e2e/checkout.spec.ts`, and `name`. Your waits become `expect`s, so `wait_for` the result of each step you care about. Your mocks become `page.route`, and text typed into a password or card field comes from `LUN_SECRET_1` onward in the environment, never the file. Read the test before you hand it over: check each element is found the way a person would describe it, and add the assertions only you know.
+
 ## Debugging
 
 - `console_messages` (`level: "error"`) and `network_requests` (`failed: true`) cover everything since the tab opened; `since` reads only what's new. `network_request` gives one request's headers and body.
