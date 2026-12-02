@@ -40,6 +40,15 @@ enum LunVersion {
         return contents.lastPathComponent == "Contents" ? contents : nil
     }
 
+    /// The app itself, Lun.app, when this program is inside one.
+    static var app: URL? { contents?.deletingLastPathComponent() }
+
+    /// The app's identifier, as its Info.plist gives it.
+    static var bundleID: String? {
+        guard let plist = contents?.appendingPathComponent("Info.plist") else { return nil }
+        return NSDictionary(contentsOf: plist)?["CFBundleIdentifier"] as? String
+    }
+
     /// The app's version, or "dev" for a build that isn't inside one.
     static var current: String {
         guard let plist = contents?.appendingPathComponent("Info.plist"),
@@ -61,6 +70,8 @@ final class LunConnection {
     static let asking: TimeInterval = 120
 
     let path: String
+    /// A test world's name, or nil for the Lun you use.
+    let world: String?
     /// The name the window's question gives the agent.
     var client = "A coding agent"
 
@@ -70,8 +81,9 @@ final class LunConnection {
     /// The hello whose answer hasn't come: the person hasn't answered yet.
     private var asking: Int?
 
-    init(path: String) {
-        self.path = path
+    init(world: String?) {
+        self.world = world
+        path = Self.socket(world: world)
     }
 
     var connected: Bool { fd >= 0 }
@@ -111,7 +123,15 @@ final class LunConnection {
         }
         let notListening = Refusal("not_listening", "Lun isn't open for coding agents",
                                    "Ask the person to turn on Settings › About › Developer › “Let coding agents use Lun”.")
-        guard stat(path, &info) == 0 else { throw notListening }
+        if stat(path, &info) != 0 {
+            // No Lun running at all: this one opened in the background.
+            guard let app = LunVersion.app, let id = LunVersion.bundleID,
+                  !LunLauncher.running(world: world, bundleID: id) else { throw notListening }
+            guard LunLauncher.open(app, world: world, socket: path) else {
+                throw Refusal("not_listening", "Lun opened, but isn't open for coding agents",
+                              "Ask the person to turn on Settings › About › Developer › “Let coding agents use Lun”.")
+            }
+        }
         let s = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
         guard s >= 0 else { throw notListening }
         var address = sockaddr_un()
