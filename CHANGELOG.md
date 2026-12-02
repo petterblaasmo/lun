@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- On a Mac that has never been asked whether Lun may use its passkeys, sign-in fields no longer offer none with no way to change it short of pressing some site's own passkey button: Settings › Privacy & Passwords has Allow… under Save and fill passwords until macOS has been asked, and says where to change it if the answer is no.
 - ⌘R reloads the page in Google Sheets, as in Safari, instead of filling cells to the right. To give the key back to a page, clear Reload Page in Settings › Shortcuts.
 - Adding a passkey on a site that asks for attestation, as mathjobs.org does, brings up the Mac's passkey window: macOS refused the whole request ("Passkeys do not support attestation") and the page said it timed out. A passkey from the Mac is now asked for none, as in Safari; a security key still gets what the site asked for.
 - A SoundCloud track, or any player you paused, is still where you left it when you come back to its tab: a tab whose page played sound now waits at least two hours from when it was last heard before it sleeps, since a woken page starts the track again from the top. When the Mac runs short of memory it sleeps as before.
