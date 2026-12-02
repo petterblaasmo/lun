@@ -98,12 +98,29 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.1.10",
+            date: "2 December",
+            headline: "Passkeys, asked for.",
+            lead: "Lun asks the Mac for its passkeys from Settings, adds one even where a site asks for proof, and ⌘R reloads Google Sheets.",
+            painting: "kittelsen-soria-900.jpg",
+            hero: Picture(light: "passkeys-light.jpg", dark: "passkeys-dark.jpg"),
+            features: [
+                Feature(symbol: "person.badge.key", title: "This Mac's passkeys",
+                        line: "Allow them once in Privacy & Passwords; mathjobs.org and the like work too"),
+                Feature(symbol: "arrow.clockwise", title: "Reload", keys: ["⌘", "R"],
+                        line: ", even in Google Sheets"),
+                Feature(symbol: "speaker.slash", title: "Quiet when you close",
+                        line: "Closing the last window stops the sound in its tabs"),
+            ],
+            more: ["A paused player keeps its place", "Smoother scrolling on power", "A sharper Peek",
+                   "⇧Return finds backwards", "Pin every picked tab", "⌘V in Settings"]
+        ),
+        Release(
             version: "0.1.9",
             date: "2 December",
             headline: "Stay signed in.",
             lead: "Sites keep you signed in after you quit, a playlist behind goes on by itself, and the address field shows only what you need.",
             painting: "thaulow-simoa-900.jpg",
-            hero: Picture(light: "address-light.jpg", dark: "address-dark.jpg"),
             features: [
                 Feature(symbol: "person.badge.key", title: "Signed in, still",
                         line: "After you quit Lun, after a crash and when a tab wakes from sleep"),
