@@ -31,7 +31,9 @@ let package = Package(
         ),
         // Developer Tools Full: the Chrome-style panels. Its Lighthouse,
         // Recorder and device toolbar are Lite's, the same sources compiled
-        // into each (Sources/DevToolsShared, linked in as Shared/).
+        // into each (Sources/DevToolsShared, linked in as Shared/). Its link
+        // to WebKit's inspector is Lun's own, compiled into both
+        // (Sources/InspectorShared, linked in as InspectorShared/).
         .target(
             name: "DevToolsFull",
             dependencies: ["SearchPluginAPI"],

@@ -14,6 +14,11 @@ import WebKit
 // that changed them leaves those panels saying "Not available on this
 // macOS" rather than the app falling over. Lighthouse, the Recorder and the
 // device toolbar don't use it.
+//
+// The same source is compiled into Lun itself, for an agent's headless
+// pages (AgentInspector), and into Developer Tools Full, for its panels:
+// each links Sources/InspectorShared in. An agent gets a page's console
+// and network without the package; the panels stay in it.
 
 @MainActor
 final class DeveloperInspectorLink {
