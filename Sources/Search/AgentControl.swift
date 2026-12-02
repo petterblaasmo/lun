@@ -1505,6 +1505,12 @@ final class AgentControl: ObservableObject {
                 }
             case "emulate":
                 try emulate(request, session, browser, answer)
+            case "trace":
+                try trace(request, session, browser, answer)
+            case "coverage":
+                try coverage(request, session, browser, answer)
+            case "lighthouse":
+                try lighthouse(request, session, browser, answer)
             case "hover":
                 try hover(request, session, browser, answer)
             case "select":
@@ -1889,6 +1895,156 @@ final class AgentControl: ObservableObject {
             ]
             if let agent = web.customUserAgent, !agent.isEmpty { out["user_agent"] = agent }
             guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            answer(out)
+        }
+    }
+
+    /// Headless pages being measured: one measurement a page at a time.
+    private var measuring = Set<Tab.ID>()
+
+    private func measure(_ tab: Tab, _ tool: String) throws {
+        guard !measuring.contains(tab.id) else {
+            throw AgentRefusal(code: "busy", message: "\(tool) waits for the measurement already running on that page")
+        }
+        measuring.insert(tab.id)
+    }
+
+    /// A performance trace of a headless page of its own: WebKit's timeline
+    /// and script profiler, while the page loads again (unless reload is
+    /// false: then for `seconds`), summed up as time spent scripting, on
+    /// style, layout and paint, the long tasks, and the functions and
+    /// scripts that took the most; and the load's own timing.
+    private func trace(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, inspector) = try inspected(request, session, browser, "performance_trace")
+        let reload = request["reload"] as? Bool ?? true
+        let extra = Double(AgentRules.count(request["seconds"], reload ? 1 : 3, 0...30))
+        try measure(tab, "performance_trace")
+        let done: ([String: Any]) -> Void = { [weak self] out in
+            self?.measuring.remove(tab.id)
+            answer(out)
+        }
+        inspector.call("return await lunAgent.startTrace();") { [weak self] started in
+            guard let self else { return }
+            if case .failure(let refusal) = started { return done(refusal.said) }
+            Task { @MainActor in
+                if reload {
+                    tab.web.reload()
+                    await AgentAudits.settle(tab.web, timeout: 30, quiet: extra)
+                } else {
+                    try? await Task.sleep(nanoseconds: UInt64(extra * 1_000_000_000))
+                }
+                inspector.call("return await lunAgent.stopTrace();") { stopped in
+                    Task { @MainActor in
+                        let timing = reload ? await AgentAudits.call(tab.web, AgentAudits.pageMetrics) : nil
+                        self.said(stopped.map { value in
+                            guard var out = value as? [String: Any] else { return value }
+                            if let timing { out["load"] = timing }
+                            out["reloaded"] = reload
+                            return out
+                        }, tab, session, done)
+                    }
+                }
+            }
+        }
+    }
+
+    /// What of a headless page's scripts and stylesheets it used, loading
+    /// again: JavaScriptCore's control flow profiler for scripts (it only
+    /// instruments code compiled after it starts, so the page is reloaded),
+    /// and selectors that match something now for CSS. Each address with
+    /// its size and unused part, in characters, the most unused first.
+    private func coverage(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, inspector) = try inspected(request, session, browser, "coverage")
+        let extra = Double(AgentRules.count(request["seconds"], 1, 0...30))
+        try measure(tab, "coverage")
+        let done: ([String: Any]) -> Void = { [weak self] out in
+            self?.measuring.remove(tab.id)
+            answer(out)
+        }
+        inspector.call("return await lunAgent.startCoverage();") { [weak self] started in
+            guard let self else { return }
+            guard case .success(let value) = started, let since = (value as? [String: Any])?["since"] as? Int else {
+                if case .failure(let refusal) = started { return done(refusal.said) }
+                return done(AgentRefusal(code: "inspector", message: "Coverage couldn't start").said)
+            }
+            Task { @MainActor in
+                tab.web.reload()
+                await AgentAudits.settle(tab.web, timeout: 30, quiet: extra)
+                inspector.call("return await lunAgent.stopCoverage(since);", ["since": since]) { scripts in
+                    Task { @MainActor in
+                        let css = await AgentAudits.call(tab.web, AgentAudits.cssCoverage) as? [[String: Any]] ?? []
+                        guard self.live(session) else { return done(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                        if case .failure(let refusal) = scripts { return done(refusal.said) }
+                        let rows = ((try? scripts.get()) as? [[String: Any]] ?? []) + css
+                        done(["page": session.handle(for: tab)].merging(Self.covered(rows)) { $1 })
+                    }
+                }
+            }
+        }
+    }
+
+    /// Coverage's rows, the most unused first, with totals for each kind.
+    static func covered(_ rows: [[String: Any]]) -> [String: Any] {
+        var totals: [String: [String: Int]] = [:]
+        var shown: [[String: Any]] = []
+        for row in rows {
+            guard let kind = row["type"] as? String else { continue }
+            var row = row
+            if let total = row["total"] as? Int, let unused = row["unused"] as? Int {
+                totals[kind, default: ["total": 0, "unused": 0]]["total"]! += total
+                totals[kind, default: ["total": 0, "unused": 0]]["unused"]! += unused
+                row["unusedPercent"] = total > 0 ? Int((Double(unused) / Double(total) * 100).rounded()) : 0
+            }
+            shown.append(row)
+        }
+        shown.sort { ($0["unused"] as? Int ?? -1) > ($1["unused"] as? Int ?? -1) }
+        var out: [String: Any] = ["files": Array(shown.prefix(50)), "totals": totals]
+        if shown.count > 50 { out["more"] = shown.count - 50 }
+        return out
+    }
+
+    /// Lighthouse on a headless page of its own (AgentAudits): its scores,
+    /// load metrics and every audit that didn't pass, and the whole report
+    /// as Lighthouse's JSON.
+    private func lighthouse(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, inspector) = try inspected(request, session, browser, "lighthouse")
+        let named = (request["categories"] as? [String]) ?? (request["categories"] as? String).map { [$0] } ?? []
+        var categories: [LighthouseCategory] = []
+        for name in named {
+            guard let category = LighthouseCategory(rawValue: name.lowercased().replacingOccurrences(of: "_", with: "-")) else {
+                throw AgentRefusal(code: "bad_request", message: "categories are performance, accessibility, best-practices and seo")
+            }
+            if !categories.contains(category) { categories.append(category) }
+        }
+        if categories.isEmpty { categories = LighthouseCategory.allCases }
+        guard let mode = LighthouseMode(rawValue: request["mode"] as? String ?? "navigation"),
+              let form = LighthouseFormFactor(rawValue: request["form_factor"] as? String ?? "desktop") else {
+            throw AgentRefusal(code: "bad_request", message: "mode is navigation or snapshot; form_factor is desktop or mobile")
+        }
+        guard let url = tab.web.url, ["http", "https"].contains(url.scheme ?? "") else {
+            throw AgentRefusal(code: "bad_request", message: "Lighthouse audits an http or https page")
+        }
+        try measure(tab, "lighthouse")
+        Task { @MainActor [weak self] in
+            let report = await AgentAudits.lighthouse(tab, categories: categories, mode: mode, form: form) { url in
+                await withCheckedContinuation { (done: CheckedContinuation<HTTPURLResponse?, Never>) in
+                    inspector.call("return lunAgent.documentResponse(url);", ["url": url.absoluteString]) { result in
+                        guard case .success(let value) = result, let found = value as? [String: Any],
+                              let status = found["status"] as? Int else { return done.resume(returning: nil) }
+                        done.resume(returning: HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                                               headerFields: found["headers"] as? [String: String] ?? [:]))
+                    }
+                }
+            }
+            guard let self else { return }
+            self.measuring.remove(tab.id)
+            guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            guard let report else {
+                return answer(AgentRefusal(code: "lighthouse", message: "The page couldn't be audited").said)
+            }
+            var out = AgentAudits.summary(report)
+            out["page"] = session.handle(for: tab)
+            if let data = LighthouseJSON.data(report) { out["report"] = String(decoding: data, as: UTF8.self) }
             answer(out)
         }
     }

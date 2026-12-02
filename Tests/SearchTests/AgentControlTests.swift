@@ -569,4 +569,77 @@ final class AgentControlTests: XCTestCase {
         XCTAssertEqual(AgentRules.viewport(width: "wide", height: true), NSSize(width: 1280, height: 800))
     }
 
+    /// Numbers as agents give them: whole, within range, written as text
+    /// too, and never true or false.
+    func testCountsAsAgentsGiveThem() {
+        XCTAssertEqual(AgentRules.count(nil, 100, 1...1000), 100)
+        XCTAssertEqual(AgentRules.count(5, 100, 1...1000), 5)
+        XCTAssertEqual(AgentRules.count("12", 100, 1...1000), 12)
+        XCTAssertEqual(AgentRules.count(7.9, 100, 1...1000), 7)
+        XCTAssertEqual(AgentRules.count(0, 100, 1...1000), 1)
+        XCTAssertEqual(AgentRules.count(1e12, 100, 1...1000), 1000)
+        XCTAssertEqual(AgentRules.count(true, 100, 1...1000), 100)
+        XCTAssertEqual(AgentRules.count("many", 100, 1...1000), 100)
+        XCTAssertEqual(AgentRules.count(Double.nan, 100, 1...1000), 100)
+    }
+
+    /// A mock as the inspector's script takes it, and the ones refused
+    /// before anything reaches the page.
+    func testMocksAreCheckedBeforeTheyReachThePage() throws {
+        let json = try AgentRules.mock(["url": "/api", "json": ["ok": true], "status": 201, "method": "post"])
+        XCTAssertEqual(json["body"] as? String, #"{"ok":true}"#)
+        XCTAssertEqual(json["mimeType"] as? String, "application/json")
+        XCTAssertEqual(json["status"] as? Int, 201)
+        XCTAssertEqual(json["method"] as? String, "POST")
+        let typed = try AgentRules.mock(["url": "/x", "body": "<p>", "headers": ["Content-Type": "text/html; charset=utf-8"]])
+        XCTAssertEqual(typed["mimeType"] as? String, "text/html")
+        XCTAssertEqual((typed["headers"] as? [String: String])?["Content-Type"], "text/html; charset=utf-8")
+        XCTAssertEqual(try AgentRules.mock(["url": "/x", "fail": true])["fail"] as? String, "General")
+        XCTAssertEqual(try AgentRules.mock(["url": "/x", "fail": "timeout"])["fail"] as? String, "Timeout")
+        XCTAssertEqual(try AgentRules.mock(["url": "/x", "status": 9999])["status"] as? Int, 599)
+        XCTAssertEqual(try AgentRules.mock(["url": "/^\\/api\\/v[0-9]+$/i"])["url"] as? String, "/^\\/api\\/v[0-9]+$/i")
+        let refused: [[String: Any]] = [
+            [:], ["url": ""], ["url": "/(/"], ["url": "/x", "fail": "sometimes"], ["url": "/x", "method": "GET /"],
+            ["url": "/x", "headers": ["Bad Name": "v"]], ["url": "/x", "headers": ["X": "a\r\nSet-Cookie: b"]],
+            ["url": "/x", "body": 5], ["url": "/x", "headers": "Content-Type: text/plain"],
+        ]
+        for bad in refused { XCTAssertThrowsError(try AgentRules.mock(bad), "\(bad)") }
+        // "\r\n" is one character in Swift: looked for as scalars.
+        XCTAssertTrue(AgentRules.controlled("a\r\nb"))
+        XCTAssertTrue(AgentRules.controlled("a\u{0}"))
+        XCTAssertFalse(AgentRules.controlled("Mozilla/5.0 (Macintosh) Lun/1.0"))
+    }
+
+    /// A cookie an agent sets: on the page's site unless it names a domain,
+    /// and only one that can be made.
+    func testCookiesAnAgentSets() throws {
+        let page = URL(string: "https://example.com/a")
+        let cookie = try AgentControl.cookie(["name": "s", "value": "1", "httpOnly": true, "sameSite": "Lax"], on: page)
+        XCTAssertEqual(cookie.domain, "example.com")
+        XCTAssertEqual(cookie.path, "/")
+        XCTAssertTrue(cookie.isHTTPOnly)
+        XCTAssertEqual(cookie.sameSitePolicy, .sameSiteLax)
+        XCTAssertEqual(AgentControl.described(cookie)["sameSite"] as? String, "lax")
+        XCTAssertEqual(try AgentControl.cookie(["name": "s", "value": "1", "domain": ".other.org"], on: page).domain, ".other.org")
+        XCTAssertThrowsError(try AgentControl.cookie(["name": "s"], on: page))
+        XCTAssertThrowsError(try AgentControl.cookie(["name": "s", "value": "1"], on: nil))
+        XCTAssertThrowsError(try AgentControl.cookie(["name": "s", "value": "1", "sameSite": "loose"], on: page))
+        XCTAssertEqual(Set(AgentControl.storedKinds.keys), ["cookies", "local", "session", "indexeddb", "cache", "all"])
+    }
+
+    /// Coverage's rows, the most unused first, with totals for each kind;
+    /// a stylesheet that can't be read is listed, not counted.
+    func testCoverageMostUnusedFirst() {
+        let out = AgentControl.covered([
+            ["url": "a.js", "type": "js", "total": 100, "unused": 10],
+            ["url": "b.css", "type": "css", "total": 50, "unused": 40],
+            ["url": "c.css", "type": "css", "unreadable": true],
+        ])
+        let files = out["files"] as? [[String: Any]] ?? []
+        XCTAssertEqual(files.map { $0["url"] as? String }, ["b.css", "a.js", "c.css"])
+        XCTAssertEqual(files.first?["unusedPercent"] as? Int, 80)
+        XCTAssertEqual((out["totals"] as? [String: [String: Int]])?["css"], ["total": 50, "unused": 40])
+        XCTAssertNil(out["more"])
+    }
+
 }

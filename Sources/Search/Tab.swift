@@ -1585,6 +1585,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // Only while a developer tools package has a tool open on this tab
         // (DevToolsPackages.swift).
         scripts += DevToolsPackages.scripts(for: self)
+        // Only while Lighthouse loads an agent's headless page (AgentAudits).
+        if agent { scripts += AgentAudits.scripts(for: self) }
         // The same scripts as the document before's, the usual case, are
         // left where they are: taken out and put back, every one was sent to
         // the page's process again on every link followed.

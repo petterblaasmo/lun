@@ -4,8 +4,9 @@
 /// each event the page sends the frontend, as it comes, and keeps the last
 /// console messages and requests until asked. It answers requests with an
 /// agent's mocks, holds them for its throttling, and keeps its emulated
-/// preferences on each page target WebKit makes. Nothing of it runs in the
-/// site's page.
+/// preferences on each page target WebKit makes. It records a performance
+/// trace, and what of the page's scripts ran, when asked. Nothing of it
+/// runs in the site's page.
 enum AgentInspectorScript {
     static let source = ##"""
 (() => {
@@ -594,6 +595,220 @@ enum AgentInspectorScript {
         return {...preferences};
     }
 
+    // MARK: performance
+
+    // Timeline's records and the script profiler's samples, from start to
+    // stop: summed up, never kept past the answer.
+    let trace = null;
+    const scriptsCategory = new Set(["EvaluateScript", "FunctionCall", "TimerFire", "TimerInstall", "TimerRemove",
+        "EventDispatch", "FireAnimationFrame", "RequestAnimationFrame", "CancelAnimationFrame", "ObserverCallback",
+        "ConsoleProfile", "ProbeSample", "TimeStamp", "Time", "TimeEnd", "GarbageCollected"]);
+    const layoutCategory = {RecalculateStyles: "style", InvalidateStyles: "style", ScheduleStyleRecalculation: "style",
+        Layout: "layout", InvalidateLayout: "layout", Paint: "paint", Composite: "paint"};
+
+    function mainPageTarget() {
+        return WI.pageTarget ?? WI.mainTarget;
+    }
+
+    async function startTrace() {
+        const target = mainPageTarget();
+        let done = null;
+        const complete = new Promise((resolve) => { done = resolve; });
+        const state = {records: [], samples: null, complete, done, dropped: 0};
+        trace = state;
+        try {
+            await invoke(target, "Timeline", "setInstruments", {instruments: ["Timeline"]});
+            await invoke(target, "Timeline", "start", {maxCallStackDepth: 5});
+            // The sampling profiler on its own: as a timeline instrument it
+            // sends nothing here.
+            await invoke(target, "ScriptProfiler", "startTracking", {includeSamples: true}).catch(() => state.done());
+        } catch (error) {
+            trace = null;
+            throw error;
+        }
+        return true;
+    }
+
+    function noteRecord(record) {
+        if (!trace || trace.stopped || !record)
+            return;
+        if (trace.records.length < 100000)
+            trace.records.push(record);
+        else
+            trace.dropped += 1;
+    }
+
+    function duration(record) {
+        return Math.max(0, ((record.endTime ?? record.startTime ?? 0) - (record.startTime ?? 0)) * 1000);
+    }
+
+    function what(record) {
+        const data = record.data ?? {};
+        const place = data.url ? cut(data.url, 300) + (data.lineNumber ? ":" + data.lineNumber : "") :
+            data.scriptName ? cut(data.scriptName, 300) + (data.scriptLine ? ":" + data.scriptLine : "") : null;
+        switch (record.type) {
+        case "EventDispatch":
+            return "event " + (data.type ?? "");
+        case "TimerFire":
+            return "timer" + (place ? " " + place : "");
+        case "FireAnimationFrame":
+            return "animation frame" + (place ? " " + place : "");
+        default:
+            return record.type + (place ? " " + place : "");
+        }
+    }
+
+    function summarize(state) {
+        const totals = {scripting: 0, style: 0, layout: 0, paint: 0, other: 0};
+        const counts = {styleRecalcs: 0, layouts: 0, paints: 0, frames: 0, records: 0};
+        const tasks = [];
+        let first = Infinity, last = 0;
+        const walk = (record, top) => {
+            counts.records += 1;
+            const length = duration(record);
+            const children = Array.isArray(record.children) ? record.children : [];
+            const own = Math.max(0, length - children.reduce((sum, child) => sum + duration(child), 0));
+            const category = scriptsCategory.has(record.type) ? "scripting" : layoutCategory[record.type] ?? "other";
+            if (record.type !== "RenderingFrame")
+                totals[category] += own;
+            if (record.type === "RecalculateStyles")
+                counts.styleRecalcs += 1;
+            else if (record.type === "Layout")
+                counts.layouts += 1;
+            else if (record.type === "Paint")
+                counts.paints += 1;
+            else if (record.type === "RenderingFrame")
+                counts.frames += 1;
+            if (top) {
+                first = Math.min(first, record.startTime ?? first);
+                last = Math.max(last, record.endTime ?? record.startTime ?? last);
+                const busy = record.type === "RenderingFrame" ? children.reduce((sum, child) => sum + duration(child), 0) : length;
+                if (busy >= 50) {
+                    const inner = record.type === "RenderingFrame"
+                        ? children.slice().sort((a, b) => duration(b) - duration(a))[0] : record;
+                    tasks.push({at: record.startTime, ms: Math.round(busy), what: inner ? what(inner) : record.type});
+                }
+            }
+            for (const child of children)
+                walk(child, false);
+        };
+        for (const record of state.records)
+            walk(record, true);
+        for (const task of tasks)
+            task.at = Math.round((task.at - first) * 1000);
+        // The sampling profiler's samples, each counted for the function it
+        // caught running: time in a built-in (performance.now, a DOM call)
+        // is its caller's, the innermost frame with an address. Shares of
+        // the samples, as its timestamps don't add up to the time.
+        const functions = new Map, scripts = new Map;
+        const traces = state.samples?.stackTraces ?? [];
+        let counted = 0;
+        for (const sample of traces) {
+            const frames = sample.stackFrames ?? [];
+            const frame = frames.find((item) => item.url) ?? frames[0];
+            if (!frame)
+                continue;
+            counted += 1;
+            const name = frame.name || "(anonymous)";
+            const where = frame.url ? cut(frame.url, 300) : "";
+            const id = name + "\n" + where + "\n" + frame.line;
+            const entry = functions.get(id) ?? {name, url: where, line: frame.line, samples: 0};
+            entry.samples += 1;
+            functions.set(id, entry);
+            if (where)
+                scripts.set(where, (scripts.get(where) ?? 0) + 1);
+        }
+        const share = (samples) => Math.round(samples / Math.max(1, counted) * 1000) / 10;
+        for (const name of Object.keys(totals))
+            totals[name] = Math.round(totals[name]);
+        return {
+            ms: Number.isFinite(first) ? Math.round((last - first) * 1000) : 0,
+            totals, counts,
+            longTasks: tasks.sort((a, b) => b.ms - a.ms).slice(0, 15),
+            functions: Array.from(functions.values()).sort((a, b) => b.samples - a.samples).slice(0, 20)
+                .map((entry) => ({...entry, percent: share(entry.samples)})),
+            scripts: Array.from(scripts.entries()).sort((a, b) => b[1] - a[1]).slice(0, 10)
+                .map(([url, samples]) => ({url, samples, percent: share(samples)})),
+            samples: counted,
+            dropped: state.dropped,
+        };
+    }
+
+    async function stopTrace() {
+        if (!trace)
+            throw new Error("No trace is being recorded.");
+        const state = trace;
+        try {
+            await invoke(mainPageTarget(), "ScriptProfiler", "stopTracking", {}).catch(() => state.done());
+            await invoke(mainPageTarget(), "Timeline", "stop", {});
+            await Promise.race([state.complete, new Promise((resolve) => setTimeout(resolve, 3000))]);
+        } finally {
+            state.stopped = true;
+            trace = null;
+        }
+        return summarize(state);
+    }
+
+    // MARK: coverage
+
+    // The page's scripts as WebKit parses them, with an address: the ones
+    // parsed since `since` are what coverage reads.
+    const parsed = [];
+
+    function noteScript(params, target) {
+        if (!params.url || params.isContentScript || parsed.length >= 5000)
+            return;
+        parsed.push({n: ++counter, id: params.scriptId, url: cut(params.url, most.url), target: target?.identifier ?? null,
+            inline: (params.startLine ?? 0) > 0 || (params.startColumn ?? 0) > 0});
+    }
+
+    // How much of a script ran: the innermost block decides its own text;
+    // text no block covers ran with the code around it.
+    function used(blocks, length) {
+        if (!Array.isArray(blocks) || !blocks.length || !length)
+            return null;
+        const marks = new Uint8Array(length).fill(1);
+        const sorted = blocks.slice().sort((a, b) => (b.endOffset - b.startOffset) - (a.endOffset - a.startOffset));
+        for (const block of sorted)
+            marks.fill(block.hasExecuted ? 1 : 0, Math.max(0, block.startOffset), Math.min(length, block.endOffset + 1));
+        let count = 0;
+        for (const mark of marks)
+            count += mark;
+        return count;
+    }
+
+    async function startCoverage() {
+        await invoke(mainPageTarget(), "Runtime", "enableControlFlowProfiler", {});
+        return {since: counter};
+    }
+
+    async function stopCoverage(since) {
+        const rows = new Map;
+        try {
+            for (const script of parsed.filter((item) => item.n > since)) {
+                const target = targetById(script.target) ?? mainPageTarget();
+                let source = "", blocks = [];
+                try {
+                    source = (await invoke(target, "Debugger", "getScriptSource", {scriptId: script.id}))?.scriptSource ?? "";
+                    blocks = (await invoke(target, "Runtime", "getBasicBlocks", {sourceID: script.id}))?.basicBlocks ?? [];
+                } catch {
+                    continue;
+                }
+                const ran = used(blocks, source.length);
+                if (ran == null)
+                    continue;
+                const name = script.url + (script.inline ? " (inline)" : "");
+                const row = rows.get(name) ?? {url: name, type: "js", total: 0, unused: 0};
+                row.total += source.length;
+                row.unused += source.length - ran;
+                rows.set(name, row);
+            }
+        } finally {
+            await invoke(mainPageTarget(), "Runtime", "disableControlFlowProfiler", {}).catch(() => {});
+        }
+        return Array.from(rows.values());
+    }
+
     // MARK: the hook
 
     function capture(message, target) {
@@ -632,6 +847,16 @@ enum AgentInspectorScript {
             return failed(params, target);
         case "Network.requestServedFromMemoryCache":
             return fromMemory(params, target);
+        case "Timeline.eventRecorded":
+            return noteRecord(params.record);
+        case "ScriptProfiler.trackingComplete":
+            if (trace) {
+                trace.samples = params.samples ?? null;
+                trace.done?.();
+            }
+            return;
+        case "Debugger.scriptParsed":
+            return noteScript(params, target);
         }
     }
 
@@ -678,6 +903,11 @@ enum AgentInspectorScript {
         ready, consoleMessages, networkRequests, networkRequest,
         addMock, clearMocks, mocks: () => mocks.map(mockRow), setConditions, setPreferences,
         preferences: () => ({...preferences}), conditions: () => ({...conditions}),
+        startTrace, stopTrace, startCoverage, stopCoverage,
+        documentResponse: (url) => {
+            const entry = requests.slice().reverse().find((item) => item.type === "Document" && item.url === url && item.status);
+            return entry ? {status: entry.status, headers: entry.responseHeaders ?? {}} : null;
+        },
     });
     return true;
 })()
