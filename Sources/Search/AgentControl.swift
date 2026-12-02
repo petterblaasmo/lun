@@ -588,7 +588,7 @@ final class AgentControl: ObservableObject {
     /// let in again, if remembered) on its next request.
     static let letGo: TimeInterval = 300
     /// Where the element lists live in each page, apart from the bench's.
-    private static let key = "__searchAgent"
+    static let key = "__searchAgent"
 
     /// Every connection there is: saying hello, asking, or allowed. Several
     /// agents at once, each in its own headless pages; in your windows'
@@ -1008,6 +1008,7 @@ final class AgentControl: ObservableObject {
             dismissDialog(tab)
             trails[tab] = nil
         }
+        AgentPicks.shared.forget(session.id)
         if let browser = session.browser {
             for tab in browser.agentPages where session.own.contains(tab.id) {
                 forgetInspector(tab.id)
@@ -1563,6 +1564,8 @@ final class AgentControl: ObservableObject {
                 try lighthouse(request, session, browser, answer)
             case "check":
                 try check(request, session, browser, answer)
+            case "selection":
+                selection(request, session, answer)
             case "export":
                 let tab = try self.tab(request, session, browser, .drive)
                 guard let trail = trails[tab.id], !trail.isEmpty else {
@@ -2236,6 +2239,55 @@ final class AgentControl: ObservableObject {
         if !unread.isEmpty { out["unread"] = unread }
         out["problems"] = problems
         out["ok"] = problems == 0 && unread.isEmpty
+        return out
+    }
+
+    /// What the person sent this agent (AgentPicks) that it hasn't had
+    /// yet; with nothing new, the next thing they send within `wait`
+    /// seconds, or without `wait` the last again (seenBefore).
+    private func selection(_ request: [String: Any], _ session: AgentSession, _ answer: @escaping ([String: Any]) -> Void) {
+        let picks = AgentPicks.shared
+        let wait = min(max(request["wait"] as? Double ?? 0, 0), 120)
+        let after = request["after"] as? Int ?? picks.given[session.id] ?? 0
+        if wait == 0, request["after"] == nil, let pick = picks.sent[session.id], pick.id <= after {
+            var out = selected(pick, session)
+            out["seenBefore"] = true
+            return answer(out)
+        }
+        let started = Date()
+        func look() {
+            guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            if let pick = picks.sent[session.id], pick.id > after {
+                picks.given[session.id] = max(picks.given[session.id] ?? 0, pick.id)
+                return answer(selected(pick, session))
+            }
+            guard Date().timeIntervalSince(started) < wait else {
+                let said = wait > 0 ? "Nothing was sent to you within \(Int(wait)) s" : "Nothing has been sent to you yet"
+                return answer(AgentRefusal(code: "nothing_sent", message: said,
+                                           hint: "Ask the person to right-click the element in Lun and choose Send to \(session.client).").said)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { look() }
+        }
+        look()
+    }
+
+    private func selected(_ pick: AgentPicks.Pick, _ session: AgentSession) -> [String: Any] {
+        var out = pick.details
+        out["viewBox"] = nil
+        if let url = out["url"] as? String { out["url"] = AgentRules.url(url) }
+        out["secondsAgo"] = Int(Date().timeIntervalSince(pick.at))
+        if let tab = Browsers.all.flatMap({ $0.tabs + $0.agentPages }).first(where: { $0.id == pick.tab }) {
+            if session.own.contains(tab.id) || session.consent.seesTabs {
+                let handle = session.handle(for: tab)
+                out["page"] = handle
+                if session.own.contains(tab.id), let snap = pick.snap, let index = pick.index, session.snaps[handle] == snap {
+                    out["element"] = "\(handle).s\(snap).e\(index)"
+                }
+            }
+        } else {
+            out["closed"] = true
+        }
+        if let png = pick.png { out["png"] = png.base64EncodedString() }
         return out
     }
 

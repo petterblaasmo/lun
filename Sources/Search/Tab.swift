@@ -1176,6 +1176,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             guard let self else { return [] }
             return self.onPictureItems?(self, url) ?? []
         }
+        web.agentItems = { [weak self] in
+            guard let self else { return [] }
+            return AgentPicks.shared.items(for: self)
+        }
         web.onSearch = { [weak self] text in
             guard let self else { return }
             self.onSearch?(self, text)
@@ -1424,6 +1428,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             add(ImageRelay.keepMenu, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
         add(ImageRelay.watch, .atDocumentStart, mainFrameOnly: false, in: Web.world)
+        // The element under a right-click of yours, for Send to Agent.
+        if Shared.prefs.agents {
+            add(AgentPicks.watch, .atDocumentStart, mainFrameOnly: true, in: Web.world)
+        }
         // Every frame, in Search's world: a paused video gives the media keys
         // back (see MediaKeys.swift).
         add(MediaKeys.watch, .atDocumentStart, mainFrameOnly: false, in: Web.world)
@@ -3035,6 +3043,20 @@ final class PageView: WKWebView {
             clean.representedObject = url
             menu.insertItem(clean, at: index + 1)
         }
+        // Send to Agent and Copy for Agent (AgentPicks), above Inspect
+        // Element, set apart.
+        if let items = agentItems?(), !items.isEmpty {
+            var at = menu.items.firstIndex(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierInspectElement" }) ?? menu.items.count
+            if at > 0, !menu.items[at - 1].isSeparatorItem {
+                menu.insertItem(.separator(), at: at)
+                at += 1
+            }
+            for item in items {
+                menu.insertItem(item, at: at)
+                at += 1
+            }
+            if at < menu.items.count, !menu.items[at].isSeparatorItem { menu.insertItem(.separator(), at: at) }
+        }
         // The bench's linkmenu: the item it names is chosen as the menu
         // comes up, the way a hand would choose it, and the menu goes.
         if Store.testing, let title = PageView.picking {
@@ -3180,6 +3202,8 @@ final class PageView: WKWebView {
 
     /// The picture menu's items for a picture (Browser.pictureItems).
     var pictureItems: ((URL) -> [NSMenuItem])?
+    /// Send to Agent and Copy for Agent (AgentPicks), at the menu's end.
+    var agentItems: (() -> [NSMenuItem])?
     /// Copy Image, Download Image or Add Image to Photos, this app's own.
     var onImage: ((URL, ImageAction) -> Void)?
 

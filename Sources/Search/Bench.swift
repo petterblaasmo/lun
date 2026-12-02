@@ -796,12 +796,27 @@ final class Bench {
                 default: agents.answer(allow: which == "allow", event: made)
                 }
             case "stop": agents.stopSession()
+            // Send to Agent in an agent's own tab (the bench never right-clicks
+            // one): the element a right-click there would have found, by
+            // selector, sent to the connected agent.
+            case "pick":
+                let url = request["url"] as? String ?? ""
+                if !url.isEmpty, let selector = request["selector"] as? String,
+                   let tab = Browsers.all.flatMap({ $0.tabs + $0.agentPages }).first(where: { $0.address?.absoluteString.hasPrefix(url) == true }),
+                   let session = agents.sessions.first(where: { $0.consent.state == .allowed }) {
+                    let found = "window.__lunPicked = document.querySelector(\(AgentRecorder.string(selector))); window.__lunPickedAt = Date.now(); true"
+                    tab.web.evaluateJavaScript(found, in: nil, in: Web.world) { _ in
+                        MainActor.assumeIsolated { AgentPicks.shared.send(tab, to: session) }
+                    }
+                }
             // The switch in Settings turned off, as its click would.
             case "off": browser.prefs.agents = false
             default: break
             }
             var out = agents.state
             out["usable"] = AgentTrust.shared.usable
+            // What Copy for Agent last put on this run's own clipboard.
+            out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
             out["trusted"] = AgentTrust.shared.remembered.map { ["client": $0.client, "requirement": $0.requirement,
                                                                  "team": $0.team, "suspended": $0.suspended ?? false,
                                                                  "expires": $0.expires.timeIntervalSince1970,
