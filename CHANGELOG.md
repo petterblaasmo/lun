@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- At a page zoom other than 100%, a frame a page loads hidden and shows later, such as a sign-in prompt or a password manager's list, is drawn at the zoom: it came out at 100% inside a box sized for the zoom, too small or cut off.
+- At a page zoom other than 100%, a frame a page loads hidden and shows later, such as a sign-in prompt or a password manager's list, is drawn at the zoom: it came out at another size than its box, too small or cut off at its edge.
 
 ## 0.1.9
 
