@@ -53,6 +53,8 @@ final class FollowFileTests: XCTestCase {
             "addressPlace",
             // The New Tab row under the tabs in the column (#359).
             "showsNewTabRow",
+            // The app icon in the Dock is part of the look.
+            "appIcon",
         ])
     }
 
