@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A SoundCloud track, or any player you paused, is still where you left it when you come back to its tab: a tab whose page played sound now waits at least two hours from when it was last heard before it sleeps, since a woken page starts the track again from the top. When the Mac runs short of memory it sleeps as before.
+
 ## 0.1.9
 
 - Sites that keep you signed in with a session cookie keep you signed in after you quit and open Lun again, after a crash, and when a tab wakes from sleep after macOS ended WebKit's network process: Lun saves those cookies (for you alone, out of backups, never synced) and puts back only the ones that are missing, so a cookie a site has since renewed is never replaced by an old copy. Sign out of everything, a deleted space or profile, and Start with a fresh window take them with them. Private windows keep nothing.
