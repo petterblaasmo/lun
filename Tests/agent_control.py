@@ -204,6 +204,15 @@ def until(check, within=10):
     return False
 
 
+def raw_hold(client="other"):
+    """A second program connecting while one is asking: held, not answered."""
+    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    c.settimeout(5)
+    c.connect(AGENT_SOCK)
+    c.sendall(json.dumps({"do": "hello", "client": client}).encode() + b"\n")
+    return c
+
+
 def raw_connect():
     """A second program connecting while one is there: what it hears."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
@@ -280,8 +289,11 @@ def main():
         tabs_before = {x["id"] for x in sv.cmd({"do": "tabs"})["tabs"]}
         t.ok("no agent tab yet", not any(x.get("bench") and x["id"] not in (yours,) for x in sv.cmd({"do": "tabs"})["tabs"]
                                         if x["url"].endswith("/form")), tabs_before)
-        other = raw_connect()
-        t.ok("a second agent is turned away", code(other) == "busy", other)
+        other = raw_hold()
+        t.ok("a second agent waits its turn", until(lambda: agents().get("sessions") == 2, 3)
+             and agents().get("asking") == "Claude Code", agents())
+        other.close()
+        t.ok("and goes when it hangs up", until(lambda: agents().get("sessions") == 1, 3), agents())
         agents("allow")
         opened, err = said("open_tab", {}, a.answer(n))
         t.ok("allowed: its tab opens", not err and opened.get("page") == "p1" and opened["url"].endswith("/form"), opened)
@@ -527,7 +539,7 @@ def main():
             agents("allow")
             reader = c.makefile("rb")
             json.loads(reader.readline())
-            c.sendall(b"".join(json.dumps({"do": "open", "url": f"{BASE}/burst?{i}", "n": i + 1}).encode() + b"\n"
+            c.sendall(b"".join(json.dumps({"do": "open", "url": f"{BASE}/burst?{i}", "live": True, "n": i + 1}).encode() + b"\n"
                                for i in range(20)))
             for _ in range(3):
                 json.loads(reader.readline())
@@ -536,6 +548,39 @@ def main():
             at_stop = burst()
             time.sleep(5)
             t.ok("L1: what was queued didn't run after Stop", burst() == at_stop and at_stop < 20, (at_stop, burst()))
+
+        # ---- several at once, each in headless pages of its own
+        time.sleep(11)
+        p1 = Client("claude-code"); clients.append(p1)
+        n1 = p1.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/setcookie"}})
+        t.ok("several: the first is asked", until(lambda: agents().get("asking") == "Claude Code"), agents())
+        p2 = Client("codex"); clients.append(p2)
+        n2 = p2.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/cookie?who=2"}})
+        t.ok("several: the second waits its turn", until(lambda: agents().get("sessions") == 2, 5)
+             and agents().get("asking") == "Claude Code", agents())
+        agents("allow")
+        x1, err1 = said("open_tab", {}, p1.answer(n1))
+        t.ok("several: the first is let in", not err1 and x1.get("headless") is True, x1)
+        t.ok("several: then the second is asked", until(lambda: agents().get("asking") == "Codex"), agents())
+        agents("allow")
+        x2, err2 = said("open_tab", {}, p2.answer(n2))
+        t.ok("several: the second is let in too", not err2 and x2.get("headless") is True, x2)
+        t.ok("several: both at once", agents().get("allowedCount") == 2, agents())
+        read, _ = p2.tool("read_page", page=x2.get("page"))
+        t.ok("several: neither sees the other's cookies", "cookie=[]" in read.get("text", ""), read.get("text"))
+        y, err = p1.tool("open_tab", url=f"{BASE}/form?live=1", live=True)
+        t.ok("several: one may work in your window", not err, y)
+        y, err = p2.tool("open_tab", url=f"{BASE}/form?live=2", live=True)
+        t.ok("several: but only one at a time", err and code(y) == "busy_window", y)
+        t.ok("several: Stop says how many", agents().get("stopTitle") == "Stop 2 Agents", agents())
+        agents("stop")
+        t.ok("several: Stop stops them all", until(lambda: agents().get("connected") is False), agents())
+        for who in (p1, p2):
+            x, err = who.tool("list_tabs")
+            t.ok("several: and each hears it", err and code(x) == "stopped", x)
+        t.ok("several: their headless pages gone", agents().get("pages") == 0, agents())
+        p1.close()
+        p2.close()
 
         # ---- L5: its window closing ends it
         time.sleep(11)
