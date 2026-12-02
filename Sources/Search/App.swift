@@ -273,16 +273,6 @@ struct SearchApp: App {
                     ))
                     .shortcut("view.duskPause")
                 }
-                // The AI add-on's, only once it is on (Settings › AI).
-                if browser.prefs.ai {
-                    Divider()
-                    Button("Summarize Page") { browser.summarizePage() }
-                        .shortcut("view.summarize")
-                        .disabled(!(browser.active?.isWeb ?? false))
-                    Button("Ask About This Page…") { browser.askAboutPage() }
-                        .shortcut("view.ask")
-                        .disabled(!(browser.active?.isWeb ?? false))
-                }
                 Divider()
                 // Only once it is on (Settings › Browsing › Pages).
                 if browser.prefs.capturesPages {
@@ -914,15 +904,6 @@ struct ContentView: View {
                 }
                 // Outside the `if`: on the bar itself nothing carried it in.
                 .animation(Motion.settle, value: browser.finding)
-                .overlay(alignment: .topTrailing) {
-                    if let assistant = browser.assisting, assistant.tab == tab.id {
-                        AssistantPanel(browser: browser, assistant: assistant)
-                            .padding(.top, browser.finding ? 64 : 14)
-                            .padding(.trailing, 14)
-                            .transition(.bar(.trailing))
-                    }
-                }
-                .animation(Motion.settle, value: browser.assisting?.id)
                 .overlay(alignment: .topLeading) {
                     if let asked = browser.suggesting, asked.tab == tab.id {
                         AccountList(browser: browser, asked: asked)
@@ -2182,10 +2163,6 @@ struct ContentView: View {
                 browser.dropChoice()
                 return true
             }
-            if browser.assisting != nil {
-                browser.closeAssistant()
-                return true
-            }
             if browser.veiling {
                 browser.toggleHiding()
                 return true
@@ -2326,7 +2303,6 @@ struct ContentView: View {
                 if command.section == .spaces, !browser.showsSpaces { return false }
                 if command.section == .profiles, !Profiles.shared.several { return false }
                 if Command.split.contains(command.id), !browser.prefs.splitView { return false }
-                if Command.ai.contains(command.id), !browser.prefs.ai { return false }
                 if Command.dusk.contains(command.id), !browser.prefs.darkensPages { return false }
                 if Command.archive.contains(command.id), browser.prefs.tabLife == .never { return false }
                 if Command.capture.contains(command.id), !browser.prefs.capturesPages { return false }

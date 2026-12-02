@@ -59,7 +59,7 @@ struct SettingsPanel: View {
     /// list of shortcuts it mostly was. The raw values are the ones kept
     /// in addresses and in the settings file, so they stay as they were.
     enum Page: String, CaseIterable, Identifiable {
-        case general, appearance, tabs, browsing, privacy, ai, extensions, keyboard, about
+        case general, appearance, tabs, browsing, privacy, extensions, keyboard, about
         var id: String { rawValue }
         var title: String {
             switch self {
@@ -68,7 +68,6 @@ struct SettingsPanel: View {
             case .tabs: return "Tabs & Spaces"
             case .browsing: return "Browsing"
             case .privacy: return "Privacy & Passwords"
-            case .ai: return "AI"
             case .extensions: return "Extensions"
             case .keyboard: return "Shortcuts"
             case .about: return "About"
@@ -81,7 +80,6 @@ struct SettingsPanel: View {
             case .tabs: return "square.on.square"
             case .browsing: return "globe"
             case .privacy: return "hand.raised"
-            case .ai: return "sparkles"
             case .extensions: return "puzzlepiece.extension"
             case .keyboard: return "keyboard"
             case .about: return "info.circle"
@@ -114,7 +112,7 @@ struct SettingsPanel: View {
         /// The rail's three blocks: the browser, your data and tools, About.
         static var blocks: [[Page]] {
             [[.general, .appearance, .tabs, .browsing],
-             [.privacy] + (AI.shipped ? [.ai] : []) + [.extensions, .keyboard],
+             [.privacy, .extensions, .keyboard],
              [.about]]
         }
     }
@@ -180,7 +178,7 @@ struct SettingsPanel: View {
     }
 
     private func follow(_ asked: String?) {
-        guard let asked, let wanted = Page.named(asked), wanted != .ai || AI.shipped, wanted != page else { return }
+        guard let asked, let wanted = Page.named(asked), wanted != page else { return }
         page = wanted
     }
 
@@ -425,8 +423,6 @@ struct SettingsPanel: View {
             ShortcutsPage(browser: browser, store: .shared, prefs: prefs)
         case .extensions:
             ExtensionsPage(browser: browser)
-        case .ai:
-            if AI.shipped { AISettings(browser: browser, prefs: prefs) }
         default:
             groups(of: page)
         }

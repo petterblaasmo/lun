@@ -241,14 +241,15 @@ final class RetiredSettingsTests: XCTestCase {
     }
 
     func testEightPagesAndTheOldNamesStillOpenOne() {
-        XCTAssertEqual(rail.filter { $0 != .ai }, [.general, .appearance, .tabs, .browsing, .privacy, .extensions, .keyboard, .about])
+        XCTAssertEqual(rail, [.general, .appearance, .tabs, .browsing, .privacy, .extensions, .keyboard, .about])
         XCTAssertEqual(SettingsPanel.Page.named("themes"), .appearance)
         XCTAssertEqual(SettingsPanel.Page.named("spaces"), .tabs)
         XCTAssertEqual(SettingsPanel.Page.named("passwords"), .privacy)
         XCTAssertEqual(SettingsPanel.Page.named("mouse"), .browsing)
         XCTAssertEqual(SettingsPanel.Page.named("keyboard"), .keyboard)
         XCTAssertEqual(SettingsPanel.Page.keyboard.title, "Shortcuts")
-        for item in SettingsIndex.items { XCTAssertTrue(rail.contains(item.page) || item.page == .ai, item.id) }
+        XCTAssertNil(SettingsPanel.Page.named("ai"), "Lun has no AI page")
+        for item in SettingsIndex.items { XCTAssertTrue(rail.contains(item.page), item.id) }
     }
 
     func testThemingIsAllOnAppearance() {
