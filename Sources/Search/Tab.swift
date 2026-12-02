@@ -494,6 +494,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     func didCommit() {
         documentGeneration &+= 1
+        lastHeard = nil
         built?.draftFrames.removeAll()
         popupGesture.clear()
         // A woken page has its sessionStorage and its place back; later
@@ -764,6 +765,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// True while something on the page is making noise, so the row can say
     /// which tab it is coming from.
     @Published var noisy = false
+    /// When this page's sound last stopped, or last started: a player left
+    /// paused in the middle of a track waits longer to sleep (see
+    /// Browser.leftLongEnough). Dropped with the document.
+    var lastHeard: Date?
     /// A video of the page's own document is playing, as the page last
     /// said (see MediaKeys.watch). Sound or none: a muted one counts.
     var playingVideo = false
@@ -1444,6 +1449,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         add(KeptScroll.script, .atDocumentStart, mainFrameOnly: true, in: Web.world)
         add(Veiling.picker, .atDocumentStart, mainFrameOnly: true, in: Web.world)
         add(PageDrafts.script, .atDocumentStart, mainFrameOnly: false, in: Web.world)
+        // Every frame: one that loaded while hidden takes the page's zoom
+        // once shown (see FrameZoom.swift).
+        add(FrameZoom.script, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         // Every frame: one of the page's own origin offers its sign-in's
         // boxes the page's accounts; any other returns at once (see the
         // script's first lines).
@@ -2548,6 +2556,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private func heard(_ on: Bool) {
         let was = noisy
         noisy = on
+        if on || was { lastHeard = Date() }
         // Playing again, from the player or from the page: nothing paused,
         // and nothing left suspended.
         if on {

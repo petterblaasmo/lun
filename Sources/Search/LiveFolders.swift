@@ -103,7 +103,9 @@ extension Browser {
     /// A live folder made from a feed read, inside `parent` if one may be
     /// made there, else at the top.
     @discardableResult
-    func newLiveFolder(_ read: Feed.Read, in parent: UUID? = nil) -> UUID {
+    func newLiveFolder(_ read: Feed.Read, in parent: UUID? = nil) -> UUID? {
+        // None from a private window, which keeps no folders (#728).
+        guard !isPrivate else { return nil }
         var folders = pinFolders
         let parent = PinTree.canMake(in: parent, in: folders) ? parent : nil
         let made = PinFolder(id: UUID(), name: String(read.title.prefix(200)), parent: parent,

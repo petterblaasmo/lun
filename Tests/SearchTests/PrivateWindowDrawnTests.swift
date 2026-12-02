@@ -66,4 +66,23 @@ final class PrivateWindowDrawnTests: XCTestCase {
             try await draw(browser, name: "private-after", dark: dark)
         }
     }
+
+    /// #728: the home space's pin folders stay out of a private window, as
+    /// its pins do. They were drawn there, empty.
+    func testAPrivateWindowDrawsNoPinFolders() async throws {
+        _ = NSApplication.shared
+        let space = Browser(record: WindowRecord()).spaceID
+        let before = PinFolders.folders(space)
+        defer { PinFolders.set(space, before, from: nil) }
+        PinFolders.set(space, [PinFolder(id: UUID(), name: "Work"), PinFolder(id: UUID(), name: "Reading")], from: nil)
+        for dark in [false, true] {
+            let browser = Browser(record: WindowRecord(), privately: true)
+            dressed(browser)
+            browser.prefs.listsPins = true
+            browser.prefs.pinFolders = true
+            browser.tabs.last?.restore(url: URL(string: "about:blank#one")!, title: "Gift ideas")
+            XCTAssertFalse(browser.showsPinFolderRows)
+            try await draw(browser, name: "private-folders", dark: dark)
+        }
+    }
 }

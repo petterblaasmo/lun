@@ -3,6 +3,18 @@
 ## Unreleased
 
 - A peek's page is as sharp as the same page in a tab: its text was a little soft, most of all on a 1x screen, until the window next changed size. WebKit's drawing was left a fraction of a pixel off as the peek grew in.
+- At a page zoom other than 100%, a frame a page loads hidden and shows later, such as a sign-in prompt or a password manager's list, is drawn at the zoom: it came out at another size than its box, too small or cut off at its edge.
+- ⌘V pastes into the text fields in Settings, Find a setting and a search engine's keyword and address among them: there it did nothing. ⇧⌘V and ⌥⇧⌘V are as before.
+- Pages scroll at about 60 frames a second, as in Safari: on the power adapter they went to 120, and busy pages such as YouTube's home stuttered as they scrolled.
+- On a Mac that has never been asked whether Lun may use its passkeys, sign-in fields no longer offer none with no way to change it short of pressing some site's own passkey button: Settings › Privacy & Passwords has Allow… under Save and fill passwords until macOS has been asked, and says where to change it if the answer is no.
+- ⌘R reloads the page in Google Sheets, as in Safari, instead of filling cells to the right. To give the key back to a page, clear Reload Page in Settings › Shortcuts.
+- Adding a passkey on a site that asks for attestation, as mathjobs.org does, brings up the Mac's passkey window: macOS refused the whole request ("Passkeys do not support attestation") and the page said it timed out. A passkey from the Mac is now asked for none, as in Safari; a security key still gets what the site asked for.
+- A SoundCloud track, or any player you paused, is still where you left it when you come back to its tab: a tab whose page played sound now waits at least two hours from when it was last heard before it sleeps, since a woken page starts the track again from the top. When the Mac runs short of memory it sleeps as before.
+- Closing the last window with its red button stops the sound its tabs play, as Safari and Chrome do: a video went on playing with no window to show it, since a tab playing sound is kept awake. The tabs it paused sleep with the others. A video floated out of the window, in Picture in Picture or in a small window plays on, and so does a call or a screen recording.
+- With several tabs picked, Tab › Pin Tab and Pin Tab as Row, and their keys, pin all of them, as their right-click menu does: they pinned only the tab in front.
+- Close Tab in a pinned tab's right-click menu (and Close N Tabs for picked pins) is greyed out once the pin is already asleep on its own page: closing a pin only puts it to sleep, so there was nothing left for it to do and it seemed broken. Unpin takes a pin away.
+- A private window shows none of your pinned folders, as it shows none of your pins: the space's folders were drawn there, empty. No folder is made from a private window either, and nothing it does changes the folders in your other windows.
+- ⇧Return in Find on Page goes back to the previous match, as in Safari; Return still goes to the next.
 
 ## 0.1.9
 
