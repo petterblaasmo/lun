@@ -139,6 +139,10 @@ extension Browser {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping () -> Void
     ) {
+        // A coding agent's headless page: its agent answers (handle_dialog).
+        if let page = agentPages.first(where: { $0.built === webView }) {
+            return AgentControl.shared.hold(page, kind: "alert", message: message) { _, _ in completionHandler() }
+        }
         if let tab = paneAsking(webView) {
             return askInPane(tab, frame: frame, message: message, kind: .alert) { _, _ in completionHandler() }
         }
@@ -153,6 +157,9 @@ extension Browser {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping (Bool) -> Void
     ) {
+        if let page = agentPages.first(where: { $0.built === webView }) {
+            return AgentControl.shared.hold(page, kind: "confirm", message: message) { ok, _ in completionHandler(ok) }
+        }
         if let tab = paneAsking(webView) {
             return askInPane(tab, frame: frame, message: message, kind: .confirm) { ok, _ in completionHandler(ok) }
         }
@@ -168,6 +175,11 @@ extension Browser {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping (String?) -> Void
     ) {
+        if let page = agentPages.first(where: { $0.built === webView }) {
+            return AgentControl.shared.hold(page, kind: "prompt", message: prompt, initial: defaultText ?? "") { ok, text in
+                completionHandler(ok ? (text ?? "") : nil)
+            }
+        }
         if let tab = paneAsking(webView) {
             return askInPane(tab, frame: frame, message: prompt, kind: .prompt(defaultText ?? "")) { ok, text in
                 completionHandler(ok ? (text ?? "") : nil)

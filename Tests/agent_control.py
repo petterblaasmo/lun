@@ -99,6 +99,24 @@ class Page(BaseHTTPRequestHandler):
               setTimeout(function () { clearInterval(each);
                 document.getElementById('out').textContent = 'frames=' + frames + ' timers=' + timers + ' done'; }, 1000);
             </script>"""
+        elif url.path == "/hover":
+            body = """<!doctype html><title>hover</title><button id=b>Menu</button><p id=out>none</p><script>
+              document.getElementById('b').addEventListener('mouseover', function () {
+                document.getElementById('out').textContent = 'hovered'; });</script>"""
+        elif url.path == "/select":
+            body = """<!doctype html><title>select</title><label>Size <select id=s><option value=s>Small</option>
+              <option value=m>Medium</option><option value=l>Large</option></select></label><p id=out>none</p><script>
+              var s = document.getElementById('s');
+              s.addEventListener('change', function () { document.getElementById('out').textContent = 'chose ' + s.value; });
+            </script>"""
+        elif url.path == "/ask":
+            body = """<!doctype html><title>ask</title><button id=b>Ask</button><p id=out>none</p><script>
+              document.getElementById('b').addEventListener('click', function () {
+                var sure = confirm('Delete it?'), name = prompt('Name?', 'x');
+                document.getElementById('out').textContent = 'confirmed ' + sure + ' ' + name; });</script>"""
+        elif url.path == "/tall":
+            body = """<!doctype html><title>tall</title><body style="margin:0">
+              <div style="height:3000px;background:linear-gradient(#c00,#00c)">tall</div></body>"""
         elif url.path == "/opener":
             body = """<!doctype html><title>opener</title><a href="/form?popped=1" target="_blank">Pop</a>"""
         elif url.path == "/frames":
@@ -474,6 +492,47 @@ def main():
         t.ok("evaluate: an error says so", err and code(x) == "js_error" and "nothingCalledThis" in x["error"]["message"], x)
         x, err = a.tool("evaluate", page="p1", js="document.cookie")
         t.ok("evaluate: never in a live tab, signed in as you", err and code(x) == "not_headless", x)
+
+        # ---- hover, a list, a page's questions, the whole page
+        hv, _ = a.tool("open_tab", url=f"{BASE}/hover")
+        read, _ = a.tool("read_page", page=hv.get("page"))
+        x, err = a.tool("hover", element=node(read, "button", "Menu")["element"])
+        read, _ = a.tool("read_page", page=hv.get("page"))
+        t.ok("hover: the page hears the pointer", not err and "hovered" in read.get("text", ""), (x, read.get("text")))
+        sl, _ = a.tool("open_tab", url=f"{BASE}/select")
+        read, _ = a.tool("read_page", page=sl.get("page"))
+        box = next((nd for nd in read.get("nodes", []) if nd.get("name") == "Size"), None)
+        x, err = a.tool("select_option", element=box["element"] if box else "", value="Large")
+        read, _ = a.tool("read_page", page=sl.get("page"))
+        t.ok("select_option: by the words it shows", not err and x.get("chosen") == "Large" and "chose l" in read.get("text", ""), (x, read.get("text")))
+        box = next((nd for nd in read.get("nodes", []) if nd.get("name") == "Size"), None)
+        x, err = a.tool("select_option", element=box["element"] if box else "", value="m")
+        t.ok("select_option: by its value", not err and x.get("value") == "m", x)
+        x, err = a.tool("select_option", element=box["element"] if box else "", value="XL")
+        t.ok("select_option: one it hasn't", err and code(x) == "no_option", x)
+        ak, _ = a.tool("open_tab", url=f"{BASE}/ask")
+        read, _ = a.tool("read_page", page=ak.get("page"))
+        x, err = a.tool("click", element=node(read, "button", "Ask")["element"])
+        asked_ = x.get("dialog", {}) if not err else {}
+        t.ok("dialog: a headless page's confirm comes to its agent", asked_.get("kind") == "confirm"
+             and asked_.get("message") == "Delete it?", x)
+        x, err = a.tool("handle_dialog", page=ak.get("page"), accept=False)
+        asked_ = x.get("dialog", {}) if not err else {}
+        t.ok("dialog: answered, then the prompt", not err and x.get("answered") == "confirm" and asked_.get("kind") == "prompt"
+             and asked_.get("default") == "x", x)
+        x, err = a.tool("handle_dialog", page=ak.get("page"), text="Ada")
+        read, _ = a.tool("read_page", page=ak.get("page"))
+        t.ok("dialog: the page has its answers", not err and "confirmed false Ada" in read.get("text", ""), read.get("text"))
+        x, err = a.tool("handle_dialog", page=ak.get("page"))
+        t.ok("dialog: nothing to answer", err and code(x) == "no_dialog", x)
+        tl, _ = a.tool("open_tab", url=f"{BASE}/tall")
+        shot, err = a.tool("screenshot", page=tl.get("page"))
+        seen_ = json.loads(next((c["text"] for c in shot if c["type"] == "text"), "{}")) if not err else {}
+        shot, err = a.tool("screenshot", page=tl.get("page"), full=True)
+        whole = json.loads(next((c["text"] for c in shot if c["type"] == "text"), "{}")) if not err else {}
+        t.ok("screenshot: the whole page", whole.get("full") is True and whole.get("height", 0) > 3 * seen_.get("height", 1), (seen_, whole))
+        x, err = a.tool("screenshot", page="p1", full=True)
+        t.ok("screenshot: whole pages only of headless tabs", err and code(x) == "not_headless", x)
 
         # ---- Stop
         agents("stop")
