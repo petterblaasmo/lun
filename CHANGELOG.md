@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- ⌘R reloads the page in Google Sheets, as in Safari, instead of filling cells to the right. To give the key back to a page, clear Reload Page in Settings › Shortcuts.
+
 ## 0.1.9
 
 - Sites that keep you signed in with a session cookie keep you signed in after you quit and open Lun again, after a crash, and when a tab wakes from sleep after macOS ended WebKit's network process: Lun saves those cookies (for you alone, out of backups, never synced) and puts back only the ones that are missing, so a cookie a site has since renewed is never replaced by an old copy. Sign out of everything, a deleted space or profile, and Start with a fresh window take them with them. Private windows keep nothing.
