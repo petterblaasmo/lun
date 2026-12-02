@@ -1,0 +1,16 @@
+{
+  "name": "lun",
+  "owner": {
+    "name": "Lun"
+  },
+  "metadata": {
+    "description": "Lun's own Claude Code plugins."
+  },
+  "plugins": [
+    {
+      "name": "lun",
+      "source": "./plugins/lun",
+      "description": "Lun's browser for Claude Code: headless tabs, developer tools, checks, screenshots at every width and visual baselines, in the Lun you have open."
+    }
+  ]
+}

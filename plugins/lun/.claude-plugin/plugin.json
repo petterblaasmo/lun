@@ -1,0 +1,9 @@
+{
+  "name": "lun",
+  "version": "0.1.0",
+  "description": "Lun's browser for Claude Code: the MCP server inside the Lun you have (headless tabs, console, network, mocks, Lighthouse, check, screenshots and visual baselines), and a skill that teaches the workflow.",
+  "author": {
+    "name": "Lun"
+  },
+  "homepage": "https://lunbrowser.com"
+}
