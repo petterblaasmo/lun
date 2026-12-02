@@ -28,6 +28,7 @@ import json
 import os
 import sys
 import threading
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -114,6 +115,9 @@ class Page(BaseHTTPRequestHandler):
             # What a page asks for as it loads, written into it.
             self.reply(200, "text/html", b"<!doctype html><title>early</title><p id=out>waiting</p><script>"
                        b"fetch('/api/data').then(r => r.text()).then(t => document.getElementById('out').textContent = t)</script>")
+        elif self.path == "/clicky":
+            self.reply(200, "text/html", b"<!doctype html><title>clicky</title><button id=b>Go</button><script>"
+                       b"document.getElementById('b').onclick = () => { fetch('/after-click'); notDefined(); };</script>")
         elif self.path == "/plain":
             self.reply(200, "text/html", b"<!doctype html><title>plain</title><p>plain</p>")
         else:
@@ -367,6 +371,21 @@ def main():
                 os.remove(path)
         wrong, err = a.tool("lighthouse", page=poor_page, categories=["speed"])
         t.ok("a category Lighthouse hasn't is refused", err and code(wrong) == "bad_request", wrong)
+
+        # ---- read straight after a click, on a page left alone a while:
+        # WebKit slows its hidden inspector page, and what the click logged
+        # and asked for is still caught up with before the answer
+        clicky, err = a.tool("open_tab", url=f"{BASE}/clicky")
+        clicky_page = clicky.get("page", "")
+        button = next((n["element"] for n in a.tool("read_page", page=clicky_page)[0].get("nodes", [])
+                       if n["role"] == "button"), "")
+        time.sleep(20)
+        a.tool("click", element=button)
+        right_after, err = a.tool("console_messages", page=clicky_page, level="error")
+        t.ok("a click's error, read straight after it", any("notDefined" in m["text"] for m in right_after.get("messages", [])),
+             right_after)
+        asked, err = a.tool("network_requests", page=clicky_page, text="/after-click")
+        t.ok("and its request", len(asked.get("requests", [])) == 1, asked)
 
         # ---- never for a live tab
         live, err = a.tool("open_tab", url=f"{BASE}/plain", live=True)
