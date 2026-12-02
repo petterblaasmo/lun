@@ -40,7 +40,8 @@ final class PeekCrispTests: XCTestCase {
         defer { window.close() }
         web.setFrameSize(NSSize(width: 839, height: 683))
         XCTAssertNotEqual(inner.frame, web.bounds, "a Split View side half a point wide keeps AppKit's whole pixels")
-        XCTAssertEqual(inner.frame.width, web.bounds.width - 0.5, accuracy: 0.001)
+        // A pixel is half a point on a Retina screen, a whole one at 1x (CI).
+        XCTAssertEqual(inner.frame.width, web.bounds.width - 1 / window.backingScaleFactor, accuracy: 0.001)
     }
 
     func testAViewNotMeantToFillThePageIsLeftAlone() {
