@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- An extension's new tab page that sends the tab straight on to a website no longer risks Lun quitting: a tab's page that is let go of is held a moment and let go by Lun itself, never in the middle of the page drawing.
+
 ## 0.1.8
 
 - Boost a site from the paintbrush beside your extensions (⌥⌘B), laid out as Arc's: drag a colour on its pad and the whole site takes it (Zen browser's recolouring), make it dark, pick one of twenty Mac faces, a text size and case, see and put back everything you hid on it (Zap), add your own CSS (Code), turn it off for the site, and share it as a file that Lun opens with a yes or no. Edit Site Style and Hidden on This Site are part of it now, and your existing site styles and boosts carry over.
