@@ -134,6 +134,75 @@ final class ExtensionSiteGrantTests: XCTestCase {
         XCTAssertTrue(context.grantedPermissionMatchPatterns.isEmpty)
     }
 
+    /// An extension's frame inside a website asking for every HTTPS site
+    /// (#430): WebKit says yes and puts the question off, so Search asks it,
+    /// once, within 10 s of a click, and grants only HTTPS.
+    func testAllHostsConfirmationNeedsPendingRequestAndApproval() async throws {
+        let pattern = "https://*/*"
+        let (folder, ext) = try await fixture([pattern], optional: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = WKWebExtensionContext(for: ext)
+        let browser = Browser(record: WindowRecord())
+        Browsers.register(browser)
+        defer { browser.closeAll() }
+        let owner = Extensions.shared
+        let previousAnswer = owner.answerForTests
+        defer { owner.answerForTests = previousAnswer }
+        let previousTouch = Extensions.pageTouched
+        defer { Extensions.pageTouched = previousTouch }
+        func confirm() async throws -> [String: Any]? {
+            try await ExtensionShims.answer([
+                "api": "permissions.confirmAllHosts", "args": [[], [pattern]],
+            ], from: context, owner: owner) as? [String: Any]
+        }
+
+        Extensions.pageTouched = Date()
+        let unasked = try await confirm()
+        XCTAssertNotNil(unasked?["error"], "no request WebKit put off")
+
+        context.hasRequestedOptionalAccessToAllHosts = true
+        Extensions.pageTouched = Date(timeIntervalSinceNow: -11)
+        let stale = try await confirm()
+        XCTAssertNotNil(stale?["error"], "longer ago than a click's 10 s")
+        XCTAssertFalse(context.hasRequestedOptionalAccessToAllHosts, "a stale mark is let go")
+
+        context.hasRequestedOptionalAccessToAllHosts = true
+        Extensions.pageTouched = Date()
+        owner.answerForTests = false
+        let declined = try await confirm()
+        XCTAssertEqual(declined?["value"] as? Bool, false, String(describing: declined))
+        XCTAssertFalse(context.hasAccessToAllHosts)
+
+        context.hasRequestedOptionalAccessToAllHosts = true
+        Extensions.pageTouched = Date()
+        owner.answerForTests = true
+        let approved = try await confirm()
+        XCTAssertEqual(approved?["value"] as? Bool, true, String(describing: approved))
+        XCTAssertTrue(context.hasAccess(to: try XCTUnwrap(URL(string: "https://example.com/article"))))
+        XCTAssertTrue(context.hasAccess(to: try XCTUnwrap(URL(string: "https://second.example.org/"))))
+        XCTAssertFalse(context.hasAccess(to: try XCTUnwrap(URL(string: "http://example.com/article"))))
+
+        let again = try await confirm()
+        XCTAssertEqual(again?["value"] as? Bool, true, "held already: nothing asked")
+    }
+
+    func testAllHostsConfirmationTakesOnlyAllHostPatterns() async throws {
+        let (folder, ext) = try await fixture(["https://*/*"], optional: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let context = WKWebExtensionContext(for: ext)
+        let previousAnswer = Extensions.shared.answerForTests
+        Extensions.shared.answerForTests = true
+        defer { Extensions.shared.answerForTests = previousAnswer }
+        context.hasRequestedOptionalAccessToAllHosts = true
+        Extensions.pageTouched = Date()
+        defer { Extensions.pageTouched = nil }
+        let reply = try await ExtensionShims.answer([
+            "api": "permissions.confirmAllHosts", "args": [[], ["https://example.com/*"]],
+        ], from: context, owner: Extensions.shared) as? [String: Any]
+        XCTAssertNotNil(reply?["error"])
+        XCTAssertTrue(context.grantedPermissionMatchPatterns.isEmpty)
+    }
+
     func testDifferentPathsAndSchemesAreKept() async throws {
         let patterns = ["https://*.example.com/one/*", "https://example.com/two/*", "http://example.com/one/*"]
         let (folder, ext) = try await fixture(patterns)

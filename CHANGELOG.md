@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- An extension's button inside a website that asks for every HTTPS site, such as Allow all sites, opens Lun's question and, once you say yes, lets the extension reach other HTTPS sites: Lun waited on a check of its own first, which cost WebKit the click, so the request failed with "Must be called during a user gesture".
+
 ## 0.1.10
 
 - Adding a passkey on a site that asks for attestation, as mathjobs.org does, brings up the Mac's passkey window: macOS refused the whole request ("Passkeys do not support attestation") and the page said it timed out. A passkey from the Mac is now asked for none, as in Safari; a security key still gets what the site asked for.
