@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- What's New says when an update jumped over versions: "You missed 2 updates on the way here", with Show for a list of them, each going to its own card. Lun has always updated straight to the newest version, never one at a time.
+
 ## 0.1.8
 
 - Boost a site from the paintbrush beside your extensions (⌥⌘B), laid out as Arc's: drag a colour on its pad and the whole site takes it (Zen browser's recolouring), make it dark, pick one of twenty Mac faces, a text size and case, see and put back everything you hid on it (Zap), add your own CSS (Code), turn it off for the site, and share it as a file that Lun opens with a yes or no. Edit Site Style and Hidden on This Site are part of it now, and your existing site styles and boosts carry over.
