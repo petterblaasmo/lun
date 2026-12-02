@@ -17,7 +17,11 @@ answering fetches (JSON, a pattern, a failure, a delay, a number of uses),
 marked in the list and cleared; latency and offline; a colour scheme,
 reduced motion, print media, a size and a user agent. Mocks and preferences
 kept through a navigation to another site, which WebKit gives a process of
-its own. None of it for a live tab.
+its own. A performance trace with a long task and the function that took
+it, and the load's timing; coverage of a script and a stylesheet, used and
+unused; Lighthouse on a page missing alt text, a button's name and its
+language, as a snapshot, and a whole navigation run with its report saved.
+None of it for a live tab.
 """
 
 import json
@@ -59,6 +63,20 @@ STORE = """<!doctype html><title>store</title><p id=out>working</p><script>
   open.onsuccess = function () { document.getElementById('out').textContent = 'done'; };
 </script>"""
 
+HEAVY = """<!doctype html><html lang=en><title>heavy</title><link rel=stylesheet href="/style.css">
+<h1 class=used>Heavy</h1><script src="/app.js"></script>"""
+
+APP = """function busyWork() { const end = performance.now() + 150; let n = 0; while (performance.now() < end) n++; return n; }
+function neverCalled() { const list = []; for (let i = 0; i < 10; i++) list.push(i * 2); return list.join(','); }
+function alsoNever() { return [1, 2, 3].map(function (x) { return x * x; }).reduce(function (a, b) { return a + b; }); }
+busyWork();
+"""
+
+STYLE = """.used { color: #222; } .unused-one { color: red; padding: 4px; } .unused-two { margin: 10px; border: 1px solid; }
+h1:hover { color: blue; }"""
+
+POOR = """<!doctype html><title>poor</title><img src="/dot.png"><button></button><p>Words</p>"""
+
 DOT = bytes.fromhex("89504e470d0a1a0a0000000d4948445200000001000000010806000000"
                     "1f15c4890000000d49444154789c63f8cfc0f01f0005000201a5b3d0c30000000049454e44ae426082")
 
@@ -84,6 +102,14 @@ class Page(BaseHTTPRequestHandler):
             self.reply(200, "image/png", DOT)
         elif self.path == "/big":
             self.reply(200, "text/plain", BIG.encode())
+        elif self.path == "/heavy":
+            self.reply(200, "text/html", HEAVY.encode())
+        elif self.path == "/app.js":
+            self.reply(200, "text/javascript", APP.encode())
+        elif self.path == "/style.css":
+            self.reply(200, "text/css", STYLE.encode())
+        elif self.path == "/poor":
+            self.reply(200, "text/html", POOR.encode())
         elif self.path == "/early":
             # What a page asks for as it loads, written into it.
             self.reply(200, "text/html", b"<!doctype html><title>early</title><p id=out>waiting</p><script>"
@@ -293,9 +319,58 @@ def main():
              and "user_agent" not in back, (back, seen))
         a.tool("clear_mocks", page=page)
 
+        # ---- a performance trace
+        heavy, err = a.tool("open_tab", url=f"{BASE}/heavy")
+        heavy_page = heavy.get("page", "")
+        traced, err = a.tool("performance_trace", page=heavy_page)
+        tasks = traced.get("longTasks", [])
+        t.ok("a trace, reloading", not err and traced.get("reloaded") is True and traced.get("totals", {}).get("scripting", 0) >= 100, traced)
+        t.ok("the long task, as long as it was", any(task["ms"] >= 140 for task in tasks), tasks)
+        t.ok("the function that took it", any(f["name"] == "busyWork" and f["url"].endswith("/app.js") and f["percent"] >= 50
+                                              for f in traced.get("functions", [])), traced.get("functions"))
+        t.ok("and the load's timing", (traced.get("load") or {}).get("fcp") is not None
+             and traced["load"].get("load") is not None, traced.get("load"))
+        still, err = a.tool("performance_trace", page=heavy_page, reload=False, seconds=1)
+        t.ok("a trace as it is, quiet", not err and still.get("reloaded") is False and not still.get("longTasks"), still)
+
+        # ---- coverage
+        covered, err = a.tool("coverage", page=heavy_page)
+        files = {f["url"].rsplit("/", 1)[-1]: f for f in covered.get("files", [])}
+        js, css = files.get("app.js", {}), files.get("style.css", {})
+        t.ok("a script's unused part", not err and js.get("type") == "js" and 0 < js.get("unused", 0) < js.get("total", 0), covered)
+        t.ok("a stylesheet's unused rules", css.get("type") == "css" and 0 < css.get("unused", 0) < css.get("total", 0), covered)
+        t.ok("and totals", "js" in covered.get("totals", {}) and "css" in covered["totals"], covered.get("totals"))
+
+        # ---- Lighthouse
+        poor, err = a.tool("open_tab", url=f"{BASE}/poor")
+        poor_page = poor.get("page", "")
+        audit, err = a.tool("lighthouse", page=poor_page, categories=["accessibility"], mode="snapshot")
+        failing = {f["id"] for f in audit.get("failing", [])}
+        t.ok("Lighthouse: an accessibility score", not err and isinstance(audit.get("scores", {}).get("accessibility"), int)
+             and audit["scores"]["accessibility"] < 100, audit.get("scores"))
+        t.ok("what fails: alt text, a button's name, the page's language",
+             {"image-alt", "button-name", "html-has-lang"} <= failing, failing)
+        alt = next((f for f in audit.get("failing", []) if f["id"] == "image-alt"), {})
+        t.ok("with the element it found", any("img" in i.get("snippet", "") for i in alt.get("items", [])), alt)
+        report = audit.get("reportFile", "")
+        t.ok("the report saved as Lighthouse's JSON", report and os.path.exists(report)
+             and "categories" in json.load(open(report)), report)
+        whole, err = a.tool("lighthouse", page=heavy_page, form_factor="mobile")
+        scores = whole.get("scores", {})
+        t.ok("a navigation run: every category scored", not err and all(isinstance(scores.get(c), int) for c in
+             ("performance", "accessibility", "best-practices", "seo")), whole)
+        t.ok("with its load metrics", "first-contentful-paint" in whole.get("metrics", {}), whole.get("metrics"))
+        size, err = a.tool("evaluate", page=heavy_page, js="innerWidth")
+        t.ok("and the page back at its size", not err and size.get("value") == 1280, size)
+        for path in (report, whole.get("reportFile", "")):
+            if path and os.path.exists(path):
+                os.remove(path)
+        wrong, err = a.tool("lighthouse", page=poor_page, categories=["speed"])
+        t.ok("a category Lighthouse hasn't is refused", err and code(wrong) == "bad_request", wrong)
+
         # ---- never for a live tab
         live, err = a.tool("open_tab", url=f"{BASE}/plain", live=True)
-        for tool in ("console_messages", "network_requests", "storage", "throttle", "emulate"):
+        for tool in ("console_messages", "network_requests", "storage", "throttle", "emulate", "lighthouse"):
             out, err = a.tool(tool, page=live.get("page", ""))
             t.ok(f"{tool} refused in a live tab", err and code(out) == "not_headless", out)
         a.tool("disconnect")
