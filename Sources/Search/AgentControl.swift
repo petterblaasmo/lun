@@ -612,6 +612,38 @@ final class AgentControl: ObservableObject {
         let answer: (Bool, String?) -> Void
     }
     private var dialogs: [Tab.ID: HeldDialog] = [:]
+    /// What each agent did in each tab of its own, for export_test
+    /// (AgentRecorder).
+    private var trails: [Tab.ID: [[String: Any]]] = [:]
+
+    private func note(_ tab: Tab, _ step: [String: Any]) {
+        var trail = trails[tab.id, default: []]
+        guard trail.count < AgentRecorder.most else { return }
+        trail.append(step)
+        trails[tab.id] = trail
+    }
+
+    /// An element's verb, with the element described just before it acts
+    /// and the step kept once it has worked.
+    private func recorded(_ verb: String, _ request: [String: Any], _ session: AgentSession, _ browser: Browser,
+                          _ answer: @escaping ([String: Any]) -> Void,
+                          _ act: @escaping (@escaping ([String: Any]) -> Void) throws -> Void) throws {
+        let (tab, _, snap, index) = try element(request, session, browser)
+        page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: index)) { [weak self] found in
+            let at = (try? found.get()) ?? [:]
+            let kept: ([String: Any]) -> Void = { out in
+                if out["error"] == nil { self?.note(tab, AgentRecorder.step(verb, request, at: at)) }
+                answer(out)
+            }
+            do {
+                try act(kept)
+            } catch let refusal as AgentRefusal {
+                answer(refusal.said)
+            } catch {
+                answer(AgentRefusal(code: "internal", message: error.localizedDescription).said)
+            }
+        }
+    }
     /// Each headless page's inspector (AgentInspector), recording its
     /// console and network from before its first load.
     private var inspectors: [Tab.ID: AgentInspector] = [:]
@@ -972,7 +1004,10 @@ final class AgentControl: ObservableObject {
         work(on: nil, session)
         // Its headless pages go with it, and their store: nobody else can
         // see them, and nothing of them is kept.
-        for tab in session.own { dismissDialog(tab) }
+        for tab in session.own {
+            dismissDialog(tab)
+            trails[tab] = nil
+        }
         if let browser = session.browser {
             for tab in browser.agentPages where session.own.contains(tab.id) {
                 forgetInspector(tab.id)
@@ -1398,12 +1433,16 @@ final class AgentControl: ObservableObject {
                     }
                     let tab = browser.benchOpen(url, agent: true)
                     session.own.insert(tab.id)
+                    note(tab, ["do": "goto", "url": url.absoluteString])
                     work(on: tab, session)
                     PageRoom.shared.house(tab)
                     settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
                 } else {
                     let tab = browser.openAgentPage(url, store: headlessStore(session), load: false)
                     session.own.insert(tab.id)
+                    let size = AgentRules.viewport(width: request["width"], height: request["height"])
+                    note(tab, ["do": "viewport", "width": Int(size.width), "height": Int(size.height)])
+                    note(tab, ["do": "goto", "url": url.absoluteString])
                     work(on: tab, session)
                     PageRoom.headless.house(tab, size: AgentRules.viewport(width: request["width"], height: request["height"]))
                     PageRoom.seen(tab.web)
@@ -1422,6 +1461,7 @@ final class AgentControl: ObservableObject {
                 let tab = try self.tab(request, session, browser, .drive)
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
                 tab.go(to: url)
+                note(tab, ["do": "goto", "url": url.absoluteString])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
                     self?.settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
                 }
@@ -1429,6 +1469,7 @@ final class AgentControl: ObservableObject {
                 let tab = try self.tab(request, session, browser, .drive)
                 PageRoom.shared.house(tab)
                 if verb == "back" { tab.web.goBack() } else { tab.web.goForward() }
+                note(tab, ["do": verb])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                     self?.settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
                 }
@@ -1437,6 +1478,7 @@ final class AgentControl: ObservableObject {
                 let handle = request["page"] as? String ?? ""
                 dismissDialog(tab.id)
                 forgetInspector(tab.id)
+                trails[tab.id] = nil
                 if browser.agentPages.contains(where: { $0 === tab }) { browser.closeAgentPage(tab) } else { browser.close(tab) }
                 session.own.remove(tab.id)
                 session.forget(handle)
@@ -1487,21 +1529,29 @@ final class AgentControl: ObservableObject {
             case "mock":
                 let (tab, inspector) = try inspected(request, session, browser, "mock_request")
                 let spec = try AgentRules.mock(request)
-                inspector.call("return await lunAgent.addMock(spec);", ["spec": spec]) { [weak self] in
-                    self?.said($0, tab, session, answer)
+                inspector.call("return await lunAgent.addMock(spec);", ["spec": spec]) { [weak self] result in
+                    if case .success = result { self?.note(tab, ["do": "route", "spec": spec]) }
+                    self?.said(result, tab, session, answer)
                 }
             case "unmock":
                 let (tab, inspector) = try inspected(request, session, browser, "clear_mocks")
                 let id = request["mock"] as? String
-                inspector.call("return await lunAgent.clearMocks(id);", ["id": id.map { $0 as Any } ?? NSNull()]) { [weak self] in
-                    self?.said($0, tab, session, answer)
+                inspector.call("return await lunAgent.clearMocks(id);", ["id": id.map { $0 as Any } ?? NSNull()]) { [weak self] result in
+                    if case .success = result { self?.note(tab, ["do": "unroute", "mock": id.map { $0 as Any } ?? NSNull()]) }
+                    self?.said(result, tab, session, answer)
                 }
             case "throttle":
                 let (tab, inspector) = try inspected(request, session, browser, "throttle")
                 let conditions: [String: Any] = ["latency": AgentRules.count(request["latency"], 0, 0...30000),
                                                  "offline": request["offline"] as? Bool == true]
-                inspector.call("return await lunAgent.setConditions(conditions);", ["conditions": conditions]) { [weak self] in
-                    self?.said($0, tab, session, answer)
+                inspector.call("return await lunAgent.setConditions(conditions);", ["conditions": conditions]) { [weak self] result in
+                    if case .success = result {
+                        if request["offline"] != nil { self?.note(tab, ["do": "offline", "offline": conditions["offline"] as? Bool == true]) }
+                        if let latency = conditions["latency"] as? Int, latency > 0 {
+                            self?.note(tab, ["do": "note", "text": "The agent added \(latency) ms to every request here; Playwright has no such setting."])
+                        }
+                    }
+                    self?.said(result, tab, session, answer)
                 }
             case "emulate":
                 try emulate(request, session, browser, answer)
@@ -1513,10 +1563,21 @@ final class AgentControl: ObservableObject {
                 try lighthouse(request, session, browser, answer)
             case "check":
                 try check(request, session, browser, answer)
+            case "export":
+                let tab = try self.tab(request, session, browser, .drive)
+                guard let trail = trails[tab.id], !trail.isEmpty else {
+                    throw AgentRefusal(code: "nothing_recorded", message: "Nothing has been done in that tab yet",
+                                       hint: "Steps are kept from open_tab on, in a tab of your own.")
+                }
+                let host = tab.address?.host ?? "a page"
+                let given = (request["name"] as? String).map { String($0.prefix(200)) }
+                let name = given?.isEmpty == false ? given! : "what \(session.client) did on \(host)"
+                answer(["page": session.handle(for: tab), "steps": trail.count,
+                        "code": AgentRecorder.playwright(trail, name: name)])
             case "hover":
-                try hover(request, session, browser, answer)
+                try recorded(verb, request, session, browser, answer) { try self.hover(request, session, browser, $0) }
             case "select":
-                try select(request, session, browser, answer)
+                try recorded(verb, request, session, browser, answer) { try self.select(request, session, browser, $0) }
             case "dialog":
                 let tab = try self.tab(request, session, browser, .drive)
                 guard let held = dialogs[tab.id] else {
@@ -1529,6 +1590,9 @@ final class AgentControl: ObservableObject {
                 dialogs[tab.id] = nil
                 let accept = request["accept"] as? Bool ?? true
                 held.answer(accept, text ?? held.initial)
+                var answered: [String: Any] = ["do": "dialog", "accept": accept]
+                if held.kind == "prompt", let typed = text ?? held.initial { answered["text"] = typed }
+                note(tab, answered)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                     self?.settle(tab, session, timeout: request["timeout"] as? Double ?? 10) { out in
                         var out = out
@@ -1537,9 +1601,9 @@ final class AgentControl: ObservableObject {
                     }
                 }
             case "click":
-                try click(request, session, browser, answer)
+                try recorded(verb, request, session, browser, answer) { try self.click(request, session, browser, $0) }
             case "type":
-                try type(request, session, browser, answer)
+                try recorded(verb, request, session, browser, answer) { try self.type(request, session, browser, $0) }
             case "press":
                 let tab = try self.tab(request, session, browser, .drive)
                 guard let key = AgentRules.key(request["key"] as? String ?? "") else {
@@ -1549,13 +1613,22 @@ final class AgentControl: ObservableObject {
                 guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
                 PageRoom.shared.house(tab)
                 PageHands.key(tab.web, code: key.code, characters: key.characters, flags: key.flags)
+                note(tab, ["do": "press", "key": request["key"] as? String ?? ""])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                     self?.settle(tab, session, timeout: 10, answer)
                 }
             case "scroll":
                 try scroll(request, session, browser, answer)
             case "wait_for":
-                try waitFor(request, session, browser, answer)
+                let tab = try self.tab(request, session, browser, .read)
+                try waitFor(request, session, browser) { [weak self] out in
+                    if out["met"] as? Bool == true, session.own.contains(tab.id) {
+                        var step: [String: Any] = ["do": "expect", "gone": request["gone"] as? Bool == true]
+                        for key in ["text", "role", "name", "url", "title"] { if let value = request[key] as? String { step[key] = value } }
+                        self?.note(tab, step)
+                    }
+                    answer(out)
+                }
             case "shot":
                 try shot(request, session, browser, answer)
             case "bye":
@@ -1897,6 +1970,14 @@ final class AgentControl: ObservableObject {
             ]
             if let agent = web.customUserAgent, !agent.isEmpty { out["user_agent"] = agent }
             guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            var step: [String: Any] = ["do": "media"]
+            for key in ["color_scheme", "reduced_motion", "contrast", "media"] where request[key] != nil { step[key] = request[key] }
+            if let agent = request["user_agent"] as? String { step["user_agent"] = agent }
+            if request["width"] != nil || request["height"] != nil {
+                step["width"] = Int(web.frame.width)
+                step["height"] = Int(web.frame.height)
+            }
+            if step.count > 1 { self.note(tab, step) }
             answer(out)
         }
     }
@@ -1931,6 +2012,7 @@ final class AgentControl: ObservableObject {
             Task { @MainActor in
                 if reload {
                     tab.web.reload()
+                    self.note(tab, ["do": "reload"])
                     await AgentAudits.settle(tab.web, timeout: 30, quiet: extra)
                 } else {
                     try? await Task.sleep(nanoseconds: UInt64(extra * 1_000_000_000))
@@ -1971,6 +2053,7 @@ final class AgentControl: ObservableObject {
             }
             Task { @MainActor in
                 tab.web.reload()
+                self.note(tab, ["do": "reload"])
                 await AgentAudits.settle(tab.web, timeout: 30, quiet: extra)
                 inspector.call("return await lunAgent.stopCoverage(since);", ["since": since]) { scripts in
                     Task { @MainActor in
@@ -2027,6 +2110,7 @@ final class AgentControl: ObservableObject {
             throw AgentRefusal(code: "bad_request", message: "Lighthouse audits an http or https page")
         }
         try measure(tab, "lighthouse")
+        if mode == .navigation { note(tab, ["do": "reload"]) }
         Task { @MainActor [weak self] in
             let report = await AgentAudits.lighthouse(tab, categories: categories, mode: mode, form: form) { url in
                 await withCheckedContinuation { (done: CheckedContinuation<HTTPURLResponse?, Never>) in
@@ -2082,6 +2166,7 @@ final class AgentControl: ObservableObject {
             }
             if reload {
                 tab.web.reload()
+                self.note(tab, ["do": "reload"])
                 await AgentAudits.settle(tab.web, timeout: 30, quiet: extra)
             }
             guard self.live(session) else { return finish([:]) }
