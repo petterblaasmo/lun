@@ -29,6 +29,7 @@ The world's own keychain item is all that is touched, and is emptied.
 import base64
 import json
 import os
+import re
 import socket
 import stat
 import subprocess
@@ -445,6 +446,35 @@ def main():
         x, err = a.tool("close_tab", page=s.get("page"))
         t.ok("headless: closed", not err and agents().get("headless") == 6, agents())
 
+        # ---- the page in a few lines, and its own script in a headless page
+        f, _ = a.tool("open_tab", url=f"{BASE}/form?o=1")
+        fp = f.get("page")
+        ol, err = a.tool("outline_page", page=fp)
+        outline = ol.get("outline", "") if not err else ""
+        handle = re.search(rf"{fp}\.s\d+\.e\d+", outline)
+        t.ok("outline: a few lines with handles", not err and "Sign in" in outline and handle, ol)
+        t.ok("outline: the password's value kept in the page", "hunter2" not in outline, outline)
+        name_line = next((line for line in outline.splitlines() if "Name" in line), "")
+        name_handle = re.search(rf"{fp}\.s\d+\.e\d+", name_line)
+        typed, err = a.tool("type", element=name_handle.group(0) if name_handle else "", text="Grace")
+        t.ok("outline: its handles type like read_page's", not err and typed.get("verified") is True, (name_line, typed))
+        found, err = a.tool("find_in_page", page=fp, words="Password")
+        t.ok("find_in_page: where the words are", not err and "Password" in found.get("found", "")
+             and "hunter2" not in json.dumps(found), found)
+        sect, err = a.tool("read_section", page=fp)
+        t.ok("read_section: the words, no handles", not err and "Sign in" in sect.get("text", "")
+             and not re.search(r"p\d+\.s\d+\.e\d+", sect.get("text", "")), sect)
+        x, err = a.tool("evaluate", page=fp, js="document.title")
+        t.ok("evaluate: an expression", not err and x.get("value") == "form", x)
+        x, err = a.tool("evaluate", page=fp, js="new Promise(r => setTimeout(() => r(41 + 1), 50))")
+        t.ok("evaluate: a promise, awaited", not err and x.get("value") == 42, x)
+        x, err = a.tool("evaluate", page=fp, js="const twice = n => n * 2; return twice(21)")
+        t.ok("evaluate: statements", not err and x.get("value") == 42, x)
+        x, err = a.tool("evaluate", page=fp, js="nothingCalledThis()")
+        t.ok("evaluate: an error says so", err and code(x) == "js_error" and "nothingCalledThis" in x["error"]["message"], x)
+        x, err = a.tool("evaluate", page="p1", js="document.cookie")
+        t.ok("evaluate: never in a live tab, signed in as you", err and code(x) == "not_headless", x)
+
         # ---- Stop
         agents("stop")
         t.ok("Stop: disconnected in Search", until(lambda: agents().get("connected") is False), agents())
@@ -484,6 +514,11 @@ def main():
             read, err = b.tool("read_page", page=theirs["page"])
             t.ok("your tab can be read", not err and read.get("title") == "form", read)
             t.ok("but gives no handles to touch it by", not err and all("element" not in nd for nd in read["nodes"]), read)
+            ol, err = b.tool("outline_page", page=theirs["page"])
+            t.ok("outline: your tab, without handles", not err and "Sign in" in ol.get("outline", "")
+                 and not re.search(r"p\d+\.s\d+\.e\d+", ol.get("outline", "")), ol)
+            x, err = b.tool("evaluate", page=theirs["page"], js="1")
+            t.ok("evaluate: never in your tab", err and code(x) == "not_yours", x)
             x, err = b.tool("navigate", page=theirs["page"], url=f"{BASE}/elsewhere")
             t.ok("and is never used", err and code(x) == "not_yours", x)
             x, err = b.tool("screenshot", page=theirs["page"])
