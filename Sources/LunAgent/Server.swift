@@ -376,8 +376,13 @@ final class MCPServer {
     /// a picture of it.
     static func getSelection(_ server: MCPServer, _ arguments: [String: Any]) throws -> Any {
         var request: [String: Any] = ["do": "selection"]
-        let wait = min(max(number(arguments["wait"]) ?? 0, 0), 120)
+        let picking = arguments["pick"] as? Bool == true
+        let wait = min(max(number(arguments["wait"]) ?? (picking ? 60 : 0), 0), 120)
         if wait > 0 { request["wait"] = wait }
+        if picking {
+            request["pick"] = true
+            if let page = arguments["page"] { request["page"] = page }
+        }
         if let after = arguments["after"] { request["after"] = after }
         var answer = try server.lun.ask(request, patience: wait + 30)
         guard let png = (answer.removeValue(forKey: "png") as? String).flatMap({ Data(base64Encoded: $0) }), !png.isEmpty else {
@@ -729,9 +734,13 @@ final class MCPServer {
                  + "start of its HTML, box, computed styles, parents), and its source file, line and components when the "
                  + "page's framework says (React, Vue, Svelte). Something you haven't had comes at once; with nothing "
                  + "new, wait is how many seconds to wait for the next (ask them first), and without it the last comes "
-                 + "again with seenBefore. Lun can't tell you when something is sent.",
+                 + "again with seenBefore. pick: true puts a picker on the page the person is looking at (or page, a "
+                 + "tab of yours shown in their window): they point, ↑ ↓ for the parent, and click; it returns what they "
+                 + "picked, or cancelled if they press Esc. Lun can't tell you when something is sent.",
              schema: ["type": "object", "properties": [
-                 "wait": ["type": "number", "description": "Seconds to wait for something new, up to 120"],
+                 "pick": ["type": "boolean", "description": "Let the person pick on the page they're looking at"],
+                 "page": ["type": "string", "description": "With pick: a tab of yours in their window to pick in"],
+                 "wait": ["type": "number", "description": "Seconds to wait, up to 120 (60 with pick)"],
                  "after": ["type": "integer", "description": "Only something sent after this id"],
              ]],
              run: getSelection),

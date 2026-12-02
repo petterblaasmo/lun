@@ -1565,7 +1565,11 @@ final class AgentControl: ObservableObject {
             case "check":
                 try check(request, session, browser, answer)
             case "selection":
-                selection(request, session, answer)
+                if request["pick"] as? Bool == true {
+                    try picking(request, session, browser, answer)
+                } else {
+                    selection(request, session, answer)
+                }
             case "export":
                 let tab = try self.tab(request, session, browser, .drive)
                 guard let trail = trails[tab.id], !trail.isEmpty else {
@@ -2269,6 +2273,46 @@ final class AgentControl: ObservableObject {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { look() }
         }
         look()
+    }
+
+    /// The picker on a page the person can see — the tab named, or the
+    /// window's front one — until they pick something (then it is theirs to
+    /// have sent), stop, or `wait` seconds (60) run out.
+    private func picking(_ request: [String: Any], _ session: AgentSession, _ browser: Browser,
+                         _ answer: @escaping ([String: Any]) -> Void) throws {
+        let tab: Tab
+        if request["page"] != nil {
+            tab = try self.tab(request, session, browser, .read)
+        } else if let front = browser.activeID.flatMap({ id in browser.tabs.first { $0.id == id } }) {
+            tab = front
+        } else {
+            throw AgentRefusal(code: "no_tab", message: "Lun's window has no tab in front")
+        }
+        guard !browser.agentPages.contains(where: { $0 === tab }) else {
+            throw AgentRefusal(code: "not_shown", message: "Nobody can see a headless tab to pick in it",
+                               hint: "Open the page with live: true, or ask the person to pick in a tab of theirs.")
+        }
+        guard tab.web.configuration.websiteDataStore.isPersistent || session.own.contains(tab.id) else {
+            throw AgentRefusal(code: "private", message: "That is a private tab")
+        }
+        if session.own.contains(tab.id), browser.tabs.contains(where: { $0 === tab }) { browser.select(tab) }
+        let wait = min(max(request["wait"] as? Double ?? 60, 1), 120)
+        Task { @MainActor [weak self] in
+            let picked = await AgentPicks.shared.pick(tab, for: session, timeout: wait)
+            guard let self else { return }
+            guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            switch picked {
+            case .picked(let pick):
+                AgentPicks.shared.given[session.id] = max(AgentPicks.shared.given[session.id] ?? 0, pick.id)
+                answer(self.selected(pick, session))
+            case .cancelled:
+                answer(AgentRefusal(code: "cancelled", message: "The person stopped picking").said)
+            case .timedOut:
+                answer(AgentRefusal(code: "nothing_sent", message: "Nothing was picked within \(Int(wait)) s").said)
+            case .failed:
+                answer(AgentRefusal(code: "no_picker", message: "The picker couldn't start on that page").said)
+            }
+        }
     }
 
     private func selected(_ pick: AgentPicks.Pick, _ session: AgentSession) -> [String: Any] {

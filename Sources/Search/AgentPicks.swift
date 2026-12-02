@@ -80,17 +80,23 @@ final class AgentPicks {
                 guard let tab, let session else { return }
                 self?.send(tab, to: session)
             })
+            out.append(Item(title: "Pick for \(session.client)…") { [weak self, weak tab, weak session] in
+                guard let tab, let session else { return }
+                self?.startPicking(tab, for: session)
+            })
         } else if reachable.count > 1 {
-            let item = NSMenuItem(title: "Send to Agent", action: nil, keyEquivalent: "")
-            let menu = NSMenu(title: "Send to Agent")
-            for session in reachable {
-                menu.addItem(Item(title: session.client) { [weak self, weak tab, weak session] in
-                    guard let tab, let session else { return }
-                    self?.send(tab, to: session)
-                })
+            for (title, picking) in [("Send to Agent", false), ("Pick for Agent", true)] {
+                let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+                let menu = NSMenu(title: title)
+                for session in reachable {
+                    menu.addItem(Item(title: session.client + (picking ? "…" : "")) { [weak self, weak tab, weak session] in
+                        guard let tab, let session else { return }
+                        if picking { self?.startPicking(tab, for: session) } else { self?.send(tab, to: session) }
+                    })
+                }
+                item.submenu = menu
+                out.append(item)
             }
-            item.submenu = menu
-            out.append(item)
         }
         out.append(Item(title: "Copy for Agent") { [weak self, weak tab] in
             guard let tab else { return }
@@ -425,6 +431,157 @@ final class AgentPicks {
       setTimeout(function () { frame.style.opacity = '0'; }, 1100);
       setTimeout(function () { host.remove(); }, 1600);
       return JSON.stringify({ ok: true });
+    })
+    """#
+}
+
+// MARK: - the picker
+
+// Picking on the page instead of right-clicking: started by an agent
+// (get_selection with pick) or from the menu (Pick for <agent>…, which
+// starts on the element right-clicked, ↑ for what holds it). Moving
+// the pointer outlines the element under it with its size; ↑ goes to its
+// parent and ↓ back; a click or Enter picks it, and Esc stops. While
+// picking, the page gets none of the clicks and keys the picker takes, and
+// only yours count: a page's own made-up events are ignored.
+
+extension AgentPicks {
+    enum Picked {
+        case picked(Pick)
+        case cancelled
+        case timedOut
+        case failed
+    }
+
+    /// The picker on the tab's page until something is picked, stopped or
+    /// `timeout` runs out; picked, it is sent to `session`.
+    func pick(_ tab: Tab, for session: AgentSession, timeout: TimeInterval, fromRightClick: Bool = false) async -> Picked {
+        let web = tab.web
+        let words = "Click what to send to \(session.client)"
+        guard await Self.run(web, PageScripts.call(Self.picker, [words, fromRightClick ? Self.fresh * 1000 : 0])) as? String == "picking" else {
+            return .failed
+        }
+        let ends = Date().addingTimeInterval(timeout)
+        while Date() < ends {
+            try? await Task.sleep(nanoseconds: 200_000_000)
+            guard AgentControl.shared.sessions.contains(where: { $0 === session }) else { break }
+            switch await Self.run(web, "window.__lunPickerState || ''") as? String ?? "" {
+            case "picking":
+                continue
+            case "picked":
+                guard let pick = await take(tab) else { return .failed }
+                sent[session.id] = pick
+                await flash(tab, pick, label: "Sent to \(session.client)")
+                return .picked(pick)
+            case "cancelled":
+                return .cancelled
+            default:
+                // The page went: a new document has no picker.
+                return .cancelled
+            }
+        }
+        _ = await Self.run(web, "window.__lunPicker && window.__lunPicker.stop('timeout'); true")
+        return .timedOut
+    }
+
+    /// From the menu: picking on this tab, for `session`.
+    func startPicking(_ tab: Tab, for session: AgentSession) {
+        Task { @MainActor in
+            if case .failed = await pick(tab, for: session, timeout: 120, fromRightClick: true) { NSSound.beep() }
+        }
+    }
+
+    private static let picker = #"""
+    (function (words, fresh) {
+      if (window.__lunPicker) window.__lunPicker.stop('replaced');
+      var host = document.createElement('div');
+      host.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:2147483647';
+      var root = host.attachShadow({ mode: 'closed' });
+      var style = document.createElement('style');
+      style.textContent =
+        '.box{position:fixed;box-sizing:border-box;border:2px solid #2563eb;background:rgba(37,99,235,.10);border-radius:3px;display:none}' +
+        '.tag{position:absolute;left:-2px;top:-22px;background:#2563eb;color:#fff;font:600 11px -apple-system,system-ui,sans-serif;' +
+        'padding:2px 6px;border-radius:3px;white-space:nowrap}' +
+        '.bar{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:rgba(20,20,22,.92);color:#fff;' +
+        'font:500 13px -apple-system,system-ui,sans-serif;padding:8px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);white-space:nowrap}' +
+        '.bar b{font-weight:600}.bar span{opacity:.7;margin-left:10px}';
+      var box = document.createElement('div'); box.className = 'box';
+      var tag = document.createElement('div'); tag.className = 'tag'; box.appendChild(tag);
+      var bar = document.createElement('div'); bar.className = 'bar';
+      var said = document.createElement('b'); said.textContent = words; bar.appendChild(said);
+      var keys = document.createElement('span'); keys.textContent = '↑ ↓ parent and back · Esc to stop'; bar.appendChild(keys);
+      root.appendChild(style); root.appendChild(box); root.appendChild(bar);
+      document.documentElement.appendChild(host);
+      var current = null, trail = [];
+      function hit(x, y) {
+        var el = document.elementFromPoint(x, y);
+        while (el && el.shadowRoot) {
+          var deeper = el.shadowRoot.elementFromPoint(x, y);
+          if (!deeper || deeper === el) break;
+          el = deeper;
+        }
+        return el === document.documentElement ? null : el;
+      }
+      function show(el) {
+        current = el;
+        var r = el.getBoundingClientRect();
+        box.style.display = 'block';
+        box.style.left = r.left + 'px'; box.style.top = r.top + 'px';
+        box.style.width = Math.max(r.width, 2) + 'px'; box.style.height = Math.max(r.height, 2) + 'px';
+        var name = el.tagName.toLowerCase() + (el.id ? '#' + el.id : '');
+        if (typeof el.className === 'string' && el.className.trim()) name += '.' + el.className.trim().split(/\s+/).slice(0, 2).join('.');
+        tag.textContent = name + '  ' + Math.round(r.width) + ' × ' + Math.round(r.height);
+        tag.style.top = r.top < 24 ? (Math.max(r.height, 2) + 2) + 'px' : '-22px';
+      }
+      function moved(e) {
+        if (!e.isTrusted) return;
+        var el = hit(e.clientX, e.clientY);
+        if (el && el !== current && trail.indexOf(el) < 0) { trail = []; show(el); }
+      }
+      function keyed(e) {
+        if (!e.isTrusted) return;
+        if (e.key === 'Escape') finish('cancelled');
+        else if (e.key === 'ArrowUp' && current && current.parentElement && current.parentElement !== document.documentElement) {
+          trail.push(current); show(current.parentElement);
+        } else if (e.key === 'ArrowDown' && trail.length) show(trail.pop());
+        else if (e.key === 'Enter' && current) finish('picked');
+        else return;
+        e.preventDefault(); e.stopImmediatePropagation();
+      }
+      // A click picks; it and the presses around it never reach the page.
+      function clicked(e) {
+        if (!e.isTrusted) return;
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (e.type !== 'click') return;
+        if (!trail.length) { var el = hit(e.clientX, e.clientY); if (el) current = el; }
+        if (current) finish('picked');
+      }
+      var taken = ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'click', 'dblclick', 'auxclick', 'contextmenu'];
+      function stop(state) {
+        removeEventListener('mousemove', moved, true);
+        removeEventListener('keydown', keyed, true);
+        taken.forEach(function (type) { removeEventListener(type, clicked, true); });
+        host.remove();
+        window.__lunPicker = null;
+        if (state) window.__lunPickerState = state;
+      }
+      function finish(state) {
+        if (state === 'picked') { window.__lunPicked = current; window.__lunPickedAt = Date.now(); }
+        // The click's own up and click are still to come: taken a moment longer.
+        setTimeout(function () { stop(state); }, 250);
+        removeEventListener('mousemove', moved, true);
+        removeEventListener('keydown', keyed, true);
+        box.style.display = 'none'; bar.style.display = 'none';
+      }
+      addEventListener('mousemove', moved, true);
+      addEventListener('keydown', keyed, true);
+      taken.forEach(function (type) { addEventListener(type, clicked, true); });
+      // From the right-click menu: on what was right-clicked, ↑ for what holds it.
+      var right = window.__lunPicked;
+      if (fresh && right && right.isConnected && Date.now() - (window.__lunPickedAt || 0) < fresh) show(right);
+      window.__lunPickerState = 'picking';
+      window.__lunPicker = { stop: stop };
+      return 'picking';
     })
     """#
 }
