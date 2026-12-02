@@ -5972,6 +5972,22 @@ final class Browser: NSObject, ObservableObject {
             && tab.address != nil && !(tab.putAwayAt.map { Browser.samePage($0, tab.address) } ?? false)
     }
 
+    /// Whether Close Tab from a tab's menu would do anything. A loose or
+    /// grouped tab always closes; a pin is only put down (see `close(_:)`),
+    /// so once it, and its pinned split partner, is asleep at its resting
+    /// address and not on screen, the item did nothing at all (#716).
+    func canClose(_ tab: Tab) -> Bool {
+        guard tab.pin != nil else { return true }
+        let members = pinnedPair(of: tab)
+            .map { pair in tabs.filter { pair.contains($0.id) } }
+            ?? [tab]
+        return members.contains { each in
+            if !each.asleep || each.id == activeID { return true }
+            guard prefs.pinsGoHome || prefs.pinsPeek, let home = each.home else { return false }
+            return !Browser.samePage(home, each.address)
+        }
+    }
+
     /// A grouped tab's page let go where it stands, as a pin is put down:
     /// out of its pair, if it was in one, the row left in the group, and you
     /// on whatever you were looking at before. It comes back at the address
