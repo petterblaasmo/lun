@@ -29,6 +29,9 @@ final class AppIconKeeper: ObservableObject {
 
     /// What was last put in the Dock, so the same is never put there twice.
     private(set) var shown: Shown?
+    /// The picture handed to the Dock; nil while it shows the bundled icon.
+    /// AppKit keeps a copy of its own, so this is what can be compared.
+    private(set) var docked: NSImage?
     private var chosen: AnyCancellable?
     private var following: AnyCancellable?
     private var drawing: Task<Void, Never>?
@@ -73,12 +76,14 @@ final class AppIconKeeper: ObservableObject {
         drawing?.cancel()
         guard icon != .standard else {
             drawing = nil
+            docked = nil
             NSApplication.shared.applicationIconImage = nil
             return
         }
         drawing = Task { [weak self] in
             let image = await Task.detached(priority: .userInitiated) { AppIconArt.dock(icon, wash: wash) }.value
             guard let self, !Task.isCancelled, self.shown == next else { return }
+            self.docked = image
             NSApplication.shared.applicationIconImage = image
         }
     }

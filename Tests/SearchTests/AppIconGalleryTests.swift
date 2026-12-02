@@ -269,6 +269,32 @@ final class AppIconGalleryTests: XCTestCase {
         }
     }
 
+    /// All 37 at 16 points, pixel for pixel, at 1x and at 2x: each pixel
+    /// drawn as a square eight (1x) or four (2x) wide, so the sheet shows
+    /// what a 16-point icon really has to work with.
+    func testAllAtSixteenPointsPixelForPixel() throws {
+        let icons = AppIcon.allCases, across = 10, zoom = 8, cell = 16 * zoom, gap = 12
+        let rows = (icons.count + across - 1) / across
+        for dark in [false, true] {
+            let width = across * (cell * 2 + gap * 3), height = rows * (cell + gap * 2)
+            let ctx = try XCTUnwrap(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                              space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                              bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            ctx.setFillColor(dark ? CGColor(gray: 0.12, alpha: 1) : CGColor(gray: 0.96, alpha: 1))
+            ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            ctx.interpolationQuality = .none
+            for (index, icon) in icons.enumerated() {
+                let x = (index % across) * (cell * 2 + gap * 3), y = height - (index / across + 1) * (cell + gap * 2) + gap
+                for (scale, offset) in [(1, gap), (2, gap * 2 + cell)] {
+                    let image = try XCTUnwrap(AppIconArt.image(icon, pixels: 16 * scale, small: true))
+                    XCTAssertEqual(image.width, 16 * scale)
+                    ctx.draw(image, in: CGRect(x: x + offset, y: y, width: cell, height: cell))
+                }
+            }
+            keep(ctx.makeImage(), "app-icons-16pt-pixels-\(dark ? "dark" : "light")")
+        }
+    }
+
     /// All 37 at 16 points as the Dock and ⌘Tab get them, on light and dark.
     func testAllAtSixteenPoints() async throws {
         for dark in [false, true] {

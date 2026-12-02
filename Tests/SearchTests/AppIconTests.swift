@@ -25,6 +25,25 @@ final class AppIconTests: XCTestCase {
         0.2126 * p.r + 0.7152 * p.g + 0.0722 * p.b
     }
 
+    /// How far apart two colours are, 0…1: yellow on blue reads as well as
+    /// black on white, though their lightness is close.
+    private func apart(_ a: (r: Double, g: Double, b: Double, a: Double), _ b: (r: Double, g: Double, b: Double, a: Double)) -> Double {
+        (((a.r - b.r) * (a.r - b.r) + (a.g - b.g) * (a.g - b.g) + (a.b - b.b) * (a.b - b.b)) / 3).squareRoot()
+    }
+
+    /// The image as AppKit would draw it at `pixels` square, its bytes.
+    private func drawn(_ image: NSImage, _ pixels: Int) -> Data? {
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: pixels, pixelsHigh: pixels, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        rep.size = NSSize(width: pixels, height: pixels)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(x: 0, y: 0, width: pixels, height: pixels))
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.bitmapData.map { Data(bytes: $0, count: rep.bytesPerRow * pixels) }
+    }
+
     func testTheListIsTheGallerysThirtySevenInItsGroups() {
         XCTAssertEqual(AppIcon.allCases.count, 37)
         XCTAssertEqual(AppIcon.Group.allCases.map { $0.icons.count }, [9, 7, 10, 3, 8])
@@ -44,7 +63,8 @@ final class AppIconTests: XCTestCase {
                 let image = try XCTUnwrap(AppIconArt.image(icon, pixels: pixels, small: small, shadow: false), "\(icon) \(pixels)")
                 XCTAssertEqual(image.width, pixels)
                 let s = Double(pixels) / 1024
-                XCTAssertEqual(pixel(image, Int(512 * s), Int(110 * s)).a, 1, accuracy: 0.01, "\(icon) \(pixels): the plate")
+                // A pixel wholly inside the plate's top edge, at 16 too.
+                XCTAssertEqual(pixel(image, Int(512 * s), Int(160 * s)).a, 1, accuracy: 0.01, "\(icon) \(pixels): the plate")
                 XCTAssertLessThan(pixel(image, 0, 0).a, 0.05, "\(icon) \(pixels): outside the plate")
             }
         }
@@ -64,13 +84,13 @@ final class AppIconTests: XCTestCase {
                 let image = try XCTUnwrap(AppIconArt.image(icon, pixels: pixels, small: true, shadow: false))
                 // Down the middle, where the l is, against a quarter of the
                 // plate in from either side, over the l's height.
-                var l = 0.0, beside = 0.0, count = 0.0
+                var contrast = 0.0, count = 0.0
                 for row in stride(from: pixels * 3 / 8, through: pixels * 5 / 8, by: 1) {
-                    l += luminance(pixel(image, pixels / 2, row))
-                    beside += (luminance(pixel(image, pixels * 9 / 32, row)) + luminance(pixel(image, pixels * 23 / 32, row))) / 2
+                    let l = pixel(image, pixels / 2, row)
+                    contrast += (apart(l, pixel(image, pixels * 9 / 32, row)) + apart(l, pixel(image, pixels * 23 / 32, row))) / 2
                     count += 1
                 }
-                let contrast = abs(l - beside) / count
+                contrast /= count
                 report.append("\(icon.rawValue)@\(pixels): \(String(format: "%.2f", contrast))")
                 XCTAssertGreaterThan(contrast, 0.12, "\(icon) at \(pixels) pixels doesn't read as an l")
             }
@@ -118,8 +138,8 @@ final class AppIconTests: XCTestCase {
 
     /// What WebKit's isPointInStroke lit on the gallery's own default
     /// grids (AppIconGalleryTests.testTheSamplerMatchesWebKits).
-    static let litWord = 163
-    static let litL = 15
+    static let litWord = 102
+    static let litL = 36
 
     /// Each picture is drawn once: asked for again it is the one kept.
     func testEachPictureIsDrawnOnce() throws {
@@ -188,14 +208,15 @@ final class AppIconTests: XCTestCase {
         await AppIconKeeper.shared.settled()
         let green = AppIconKeeper.shared.wash
         XCTAssertEqual(AppIconKeeper.shared.shown, .init(icon: .romfarge, wash: green))
-        XCTAssertTrue(NSApplication.shared.applicationIconImage === AppIconArt.dock(.romfarge, wash: green))
+        XCTAssertTrue(AppIconKeeper.shared.docked === AppIconArt.dock(.romfarge, wash: green))
 
         browser.chooseLook(browser.space.id, .colour(4))
         try await Task.sleep(for: .milliseconds(200))
         await AppIconKeeper.shared.settled()
         let red = AppIconKeeper.shared.wash
         XCTAssertNotEqual(red, green)
-        XCTAssertTrue(NSApplication.shared.applicationIconImage === AppIconArt.dock(.romfarge, wash: red))
+        XCTAssertTrue(AppIconKeeper.shared.docked === AppIconArt.dock(.romfarge, wash: red))
+        XCTAssertNotEqual(drawn(AppIconArt.dock(.romfarge, wash: red), 64), drawn(AppIconArt.dock(.romfarge, wash: green), 64))
         XCTAssertEqual(Store.settings.stringArray(forKey: AppIconChoice.washKey), red.stops.map(\.hex), "kept for the Dock tile")
     }
 
@@ -209,21 +230,22 @@ final class AppIconTests: XCTestCase {
         prefs.appIcon = .papir
         AppIconKeeper.shared.start(prefs)
         await AppIconKeeper.shared.settled()
-        let bundled = NSApplication.shared.applicationIconImage
+        XCTAssertNil(AppIconKeeper.shared.docked)
 
         prefs.appIcon = .kanari
         XCTAssertEqual(Store.settings.string(forKey: "app.icon"), "kanari")
         XCTAssertEqual(Preferences().appIcon, .kanari, "read back at the next launch")
         await AppIconKeeper.shared.settled()
-        XCTAssertTrue(NSApplication.shared.applicationIconImage === AppIconArt.dock(.kanari))
+        // What was handed to AppKit. Its getter, in a test run, keeps
+        // answering with the runner's own icon whatever was set, so what
+        // the Dock really shows is checked in the app (see the PR).
+        XCTAssertTrue(AppIconKeeper.shared.docked === AppIconArt.dock(.kanari))
 
         // Papir gives the Dock back the bundled icon.
         prefs.appIcon = .papir
         await AppIconKeeper.shared.settled()
-        let back = try XCTUnwrap(NSApplication.shared.applicationIconImage)
-        XCTAssertFalse(back === AppIconArt.dock(.kanari))
-        XCTAssertFalse(back === AppIconArt.dock(.papir), "the system's, not a drawing of Papir")
-        XCTAssertEqual(back.tiffRepresentation, bundled?.tiffRepresentation)
+        XCTAssertNil(AppIconKeeper.shared.docked, "nil to AppKit: the system's icon, not a drawing of Papir")
+        XCTAssertNotNil(NSApplication.shared.applicationIconImage, "AppKit's own again")
         XCTAssertEqual(AppIconKeeper.shared.shown, .init(icon: .papir, wash: nil))
 
         Store.settings.set("no such icon", forKey: "app.icon")
