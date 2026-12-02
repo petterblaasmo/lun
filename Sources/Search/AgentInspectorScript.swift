@@ -373,25 +373,47 @@ enum AgentInspectorScript {
         return dispatchEvent.apply(this, arguments);
     };
 
-    // Recording, once the page's target has answered a command: it
-    // carries them out in order, so the frontend's own, sent as it made the
-    // target, turned its console and network on before it.
-    async function ready() {
-        const target = WI.pageTarget ?? WI.mainTarget;
-        if (!target?.NetworkAgent || !target.ConsoleAgent)
-            return false;
+    // One command to the page's target, answered: it carries them out in
+    // order, and its answer comes after every event it sent before.
+    async function roundTrip(target) {
         try {
-            if (typeof target.ConsoleAgent.getLoggingChannels?.invoke === "function")
+            if (typeof target.ConsoleAgent?.getLoggingChannels?.invoke === "function")
                 await target.ConsoleAgent.getLoggingChannels.invoke({});
             else
                 await target.PageAgent?.getResourceTree?.invoke({});
         } catch {
-            // An answer, even a refusal, came after the frontend's commands.
+            // An answer, even a refusal, came after what was sent before it.
         }
+    }
+
+    // Recording, once the page's target has answered a command: the
+    // frontend's own, sent as it made the target, turned its console and
+    // network on before it.
+    async function ready() {
+        const target = WI.pageTarget ?? WI.mainTarget;
+        if (!target?.NetworkAgent || !target.ConsoleAgent)
+            return false;
+        await roundTrip(target);
         return true;
     }
 
-    globalThis.lunAgent = Object.freeze({ready, consoleMessages, networkRequests, networkRequest});
+    // Caught up with the page before a read: what it logged or asked for
+    // just now (a click's error, its request) can still be on its way here,
+    // most of all once WebKit has slowed this hidden page. A page too busy
+    // to answer within a second and a half is read as things are.
+    async function caughtUp() {
+        const target = WI.pageTarget ?? WI.mainTarget;
+        if (!target || target.isDestroyed)
+            return;
+        await Promise.race([roundTrip(target), new Promise((resolve) => setTimeout(resolve, 1500))]);
+    }
+
+    globalThis.lunAgent = Object.freeze({
+        ready,
+        consoleMessages: async (options) => { await caughtUp(); return consoleMessages(options); },
+        networkRequests: async (options) => { await caughtUp(); return networkRequests(options); },
+        networkRequest: async (id, body) => { await caughtUp(); return networkRequest(id, body); },
+    });
     return true;
 })()
 """##
