@@ -1222,12 +1222,13 @@ struct SettingsPanel: View {
                 .under()
                 .transition(.row(from: .top))
             }
-        case "passkeys":
-            // Until macOS has been asked, the field offers none and never
-            // asks (Passkeys.wait), so the question is put from here.
+        case "passwords.save":
+            // Until macOS has been asked, the field offers no passkeys and
+            // never asks (Passkeys.wait), so the question is put from here.
+            // Under passwords, since passkeys have no row of their own.
             if !searched, Passkeys.asksInSettings(possible: prefs.passkeysPossible, on: prefs.passkeys, access: passkeyAccess) {
                 Rule()
-                SettingRow(icon: "lock.open", title: "Let Lun use this Mac's passkeys",
+                SettingRow(icon: "person.badge.key", title: "Let Lun use this Mac's passkeys",
                            detail: "macOS asks once. Until then, sign-in fields offer no passkeys") {
                     Pill("Allow…") {
                         Passkeys.ask {
@@ -1239,7 +1240,6 @@ struct SettingsPanel: View {
                     }
                 }
             }
-        case "passwords.save":
             if !searched, !Vault.never.isEmpty {
                 Rule()
                 SettingRow(icon: "hand.raised.slash", title: "Sites never asked",

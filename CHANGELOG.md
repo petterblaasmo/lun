@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- On a Mac that has never been asked whether Lun may use its passkeys, sign-in fields no longer offer none with no way to change it short of pressing some site's own passkey button: Settings › Privacy & Passwords has Allow… under Offer passkeys until macOS has been asked, and says where to change it if the answer is no.
+- On a Mac that has never been asked whether Lun may use its passkeys, sign-in fields no longer offer none with no way to change it short of pressing some site's own passkey button: Settings › Privacy & Passwords has Allow… under Save and fill passwords until macOS has been asked, and says where to change it if the answer is no.
 
 ## 0.1.9
 
