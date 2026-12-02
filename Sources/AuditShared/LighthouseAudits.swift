@@ -100,6 +100,14 @@ struct LighthouseInput {
 }
 
 enum LighthouseAudits {
+    /// The same report, timed from `started`: how long the run took, as
+    /// its JSON gives it.
+    static func report(_ input: LighthouseInput, categories: [LighthouseCategory], since started: Date) -> LighthouseReport {
+        var report = report(input, categories: categories)
+        report.duration = Date().timeIntervalSince(started) * 1000
+        return report
+    }
+
     static func report(_ input: LighthouseInput, categories: [LighthouseCategory], at date: Date = Date()) -> LighthouseReport {
         var audits: [String: LighthouseAudit] = [:]
         let wanted = Set(categories)

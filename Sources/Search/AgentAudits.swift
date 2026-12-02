@@ -69,9 +69,7 @@ enum AgentAudits {
         let answered = await response(web.url ?? url)
         let input = LighthouseInput(mode: mode, form: form, page: page, metrics: metrics,
                                     speedIndex: SpeedIndex.index(frames), response: answered, robots: robots)
-        var report = LighthouseAudits.report(input, categories: categories)
-        report.duration = Date().timeIntervalSince(started) * 1000
-        return report
+        return LighthouseAudits.report(input, categories: categories, since: started)
     }
 
     /// The report as an agent reads it: each category's score out of 100,
