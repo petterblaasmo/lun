@@ -4,7 +4,8 @@
 Build first (`./build.sh`), then `python3 Tests/agent_control.py`. The split
 suite's harness starts the build hidden in a world of its own with
 "Let coding agents use Search" on, and removes everything afterwards. The
-agent's side is ./search-mcp, spoken to over stdio as Claude Code would.
+agent's side is the app's own helper (Contents/Helpers/lun mcp), spoken to
+over stdio as Claude Code would.
 The window's question is answered through the bench's `agents` verb, which
 only a test run has.
 
@@ -28,6 +29,7 @@ The world's own keychain item is all that is touched, and is emptied.
 import base64
 import json
 import os
+import re
 import socket
 import stat
 import subprocess
@@ -43,9 +45,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
 sv.use("agent-control")
-ROOT = Path(__file__).resolve().parents[1]
 VERBOSE = "-v" in sys.argv
 AGENT_SOCK = f"{sv.SUPPORT}/Agent/agent.sock"
+# What an agent runs: the helper inside the build (build.sh).
+HELPER = str(Path(sv.APP) / "Contents" / "Helpers" / "lun")
 
 FORM = """<!doctype html><title>form</title>
 <h1>Sign in</h1>
@@ -61,6 +64,7 @@ FORM = """<!doctype html><title>form</title>
 class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         url = urlparse(self.path)
+        extra = []
         if url.path == "/done":
             name = parse_qs(url.query).get("name", [""])[0]
             body = f"<!doctype html><title>done</title><p>Hello {name}</p>"
@@ -76,6 +80,45 @@ class Page(BaseHTTPRequestHandler):
               navigator.geolocation.getCurrentPosition(function () { say('where', 'granted'); },
                 function (e) { say('where', 'denied' + e.code); });
             </script>"""
+        elif url.path == "/cookie":
+            # The cookies the request came with, written into the page.
+            body = f"<!doctype html><title>cookie</title><p>cookie=[{self.headers.get('Cookie', '')}]</p>"
+        elif url.path == "/setcookie":
+            body = "<!doctype html><title>set</title><p>set</p>"
+            extra.append(("Set-Cookie", "agent=1; Path=/"))
+        elif url.path == "/size":
+            body = """<!doctype html><title>size</title><p id=out></p><script>
+              document.getElementById('out').textContent = 'size=' + innerWidth + 'x' + innerHeight;</script>"""
+        elif url.path == "/tick":
+            # Animation frames and timers in one second: none of either, or
+            # one a second, is a page slowed for being out of sight.
+            body = """<!doctype html><title>tick</title><p id=out>counting</p><script>
+              var frames = 0, timers = 0;
+              (function f() { frames++; requestAnimationFrame(f); })();
+              var each = setInterval(function () { timers++; }, 10);
+              setTimeout(function () { clearInterval(each);
+                document.getElementById('out').textContent = 'frames=' + frames + ' timers=' + timers + ' done'; }, 1000);
+            </script>"""
+        elif url.path == "/hover":
+            body = """<!doctype html><title>hover</title><button id=b>Menu</button><p id=out>none</p><script>
+              document.getElementById('b').addEventListener('mouseover', function () {
+                document.getElementById('out').textContent = 'hovered'; });</script>"""
+        elif url.path == "/select":
+            body = """<!doctype html><title>select</title><label>Size <select id=s><option value=s>Small</option>
+              <option value=m>Medium</option><option value=l>Large</option></select></label><p id=out>none</p><script>
+              var s = document.getElementById('s');
+              s.addEventListener('change', function () { document.getElementById('out').textContent = 'chose ' + s.value; });
+            </script>"""
+        elif url.path == "/ask":
+            body = """<!doctype html><title>ask</title><button id=b>Ask</button><p id=out>none</p><script>
+              document.getElementById('b').addEventListener('click', function () {
+                var sure = confirm('Delete it?'), name = prompt('Name?', 'x');
+                document.getElementById('out').textContent = 'confirmed ' + sure + ' ' + name; });</script>"""
+        elif url.path == "/tall":
+            body = """<!doctype html><title>tall</title><body style="margin:0">
+              <div style="height:3000px;background:linear-gradient(#c00,#00c)">tall</div></body>"""
+        elif url.path == "/opener":
+            body = """<!doctype html><title>opener</title><a href="/form?popped=1" target="_blank">Pop</a>"""
         elif url.path == "/frames":
             body = """<!doctype html><title>frames</title>
               <label>Password <input type=password value="frame-secret"></label>
@@ -89,6 +132,8 @@ class Page(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(data)))
+        for name, value in extra:
+            self.send_header(name, value)
         self.end_headers()
         self.wfile.write(data)
 
@@ -102,13 +147,13 @@ BASE = f"http://127.0.0.1:{srv.server_port}"
 
 
 class Client:
-    """./search-mcp, as an agent runs it."""
+    """`lun mcp`, as an agent runs it."""
 
     def __init__(self, name="claude-code", via=None):
-        # `via`: a program that starts search-mcp as its child, standing in
+        # `via`: a program that starts the helper as its child, standing in
         # for claude as its parent.
         self.p = subprocess.Popen(
-            ([via] if via else []) + [str(ROOT / "search-mcp"), "--world", sv.W],
+            ([via] if via else []) + [HELPER, "mcp", "--world", sv.W],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
             # A group of its own: closed, the launcher's child goes with it.
             start_new_session=True,
@@ -116,7 +161,7 @@ class Client:
         self.n = 0
         init = self.rpc("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
                                        "clientInfo": {"name": name}})
-        assert init["serverInfo"]["name"] == "search", init
+        assert init["serverInfo"]["name"] == "lun", init
 
     def send(self, method, params=None):
         self.n += 1
@@ -178,6 +223,15 @@ def until(check, within=10):
     return False
 
 
+def raw_hold(client="other"):
+    """A second program connecting while one is asking: held, not answered."""
+    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    c.settimeout(5)
+    c.connect(AGENT_SOCK)
+    c.sendall(json.dumps({"do": "hello", "client": client}).encode() + b"\n")
+    return c
+
+
 def raw_connect():
     """A second program connecting while one is there: what it hears."""
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
@@ -207,7 +261,7 @@ int main(int argc, char **argv) {
 
 
 def make_launcher():
-    """An ad-hoc signed program that starts search-mcp as its child: the
+    """An ad-hoc signed program that starts the helper as its child: the
     parent a client is known by, as claude is Claude Code's. Its own
     requirement (a cdhash) is what `agents trust` is given."""
     folder = tempfile.mkdtemp(prefix="agent-launcher-")
@@ -244,7 +298,7 @@ def main():
 
         # ---- the first agent: nothing until allowed
         a = Client("claude-code"); clients.append(a)
-        n = a.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/form"}})
+        n = a.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/form", "live": True}})
         t.ok("the question is up", until(lambda: agents().get("state") == "asking"), agents())
         st = agents()
         t.ok("it names the client", st.get("client") == "Claude Code", st)
@@ -254,8 +308,11 @@ def main():
         tabs_before = {x["id"] for x in sv.cmd({"do": "tabs"})["tabs"]}
         t.ok("no agent tab yet", not any(x.get("bench") and x["id"] not in (yours,) for x in sv.cmd({"do": "tabs"})["tabs"]
                                         if x["url"].endswith("/form")), tabs_before)
-        other = raw_connect()
-        t.ok("a second agent is turned away", code(other) == "busy", other)
+        other = raw_hold()
+        t.ok("a second agent waits its turn", until(lambda: agents().get("sessions") == 2, 3)
+             and agents().get("asking") == "Claude Code", agents())
+        other.close()
+        t.ok("and goes when it hangs up", until(lambda: agents().get("sessions") == 1, 3), agents())
         agents("allow")
         opened, err = said("open_tab", {}, a.answer(n))
         t.ok("allowed: its tab opens", not err and opened.get("page") == "p1" and opened["url"].endswith("/form"), opened)
@@ -324,7 +381,7 @@ def main():
         t.ok("wait_for the page it led to", not err and x.get("met") is True, x)
 
         # ---- M1: no camera, microphone, location or notifications
-        x, err = a.tool("open_tab", url=f"{BASE}/perm")
+        x, err = a.tool("open_tab", url=f"{BASE}/perm", live=True)
         perm = x.get("page")
         st = agents()
         t.ok("the dot moves to the tab it works in now", st.get("workingOn") not in ("", first_tab)
@@ -343,7 +400,7 @@ def main():
         t.ok("M1: no question raised for it", st.get("asking", "") == "", st.get("asking"))
 
         # ---- M2: frames and closed roots blacked out
-        x, err = a.tool("open_tab", url=f"{BASE}/frames")
+        x, err = a.tool("open_tab", url=f"{BASE}/frames", live=True)
         shot, err = a.tool("screenshot", page=x.get("page"))
         about = json.loads(next((c["text"] for c in shot if c["type"] == "text"), "{}")) if not err else {}
         t.ok("M2: the password, the frame and the closed root blacked out", about.get("blackedOut") == 3, about)
@@ -372,6 +429,111 @@ def main():
         mine = [x for x in sv.cmd({"do": "tabs"})["tabs"] if x["url"].startswith(BASE + "/done")]
         t.ok("its tab is a bench tab, never selected", mine and mine[0]["bench"] and not mine[0]["active"], mine)
 
+        # ---- headless: in no row, a store of its own, never slowed
+        sv.ev(yours, "document.cookie = 'who=you; path=/'; document.cookie")
+        h, err = a.tool("open_tab", url=f"{BASE}/cookie?h=1")
+        t.ok("headless: opened by default", not err and h.get("headless") is True and h.get("page"), h)
+        t.ok("headless: not in your row", not any("h=1" in x["url"] for x in sv.cmd({"do": "tabs"})["tabs"]))
+        t.ok("headless: counted as its own", agents().get("headless") == 1, agents())
+        read, _ = a.tool("read_page", page=h.get("page"))
+        t.ok("headless: none of your cookies", "cookie=[]" in read.get("text", ""), read.get("text"))
+        a.tool("open_tab", url=f"{BASE}/setcookie")
+        h2, _ = a.tool("open_tab", url=f"{BASE}/cookie?h=2")
+        read, _ = a.tool("read_page", page=h2.get("page"))
+        t.ok("headless: its tabs share a store of their own", "agent=1" in read.get("text", "")
+             and "who=you" not in read.get("text", ""), read.get("text"))
+        t.ok("headless: and yours never gets its cookies", "agent=1" not in (sv.ev(yours, "document.cookie") or ""))
+        s, err = a.tool("open_tab", url=f"{BASE}/size", width=390, height=844)
+        read, _ = a.tool("read_page", page=s.get("page"))
+        t.ok("headless: laid out at the size asked for", "size=390x844" in read.get("text", ""), read.get("text"))
+        k, _ = a.tool("open_tab", url=f"{BASE}/tick")
+        x, err = a.tool("wait_for", page=k.get("page"), text="done", timeout=5)
+        read, _ = a.tool("read_page", page=k.get("page"))
+        ticks = dict(w.split("=") for w in read.get("text", "").split() if "=" in w)
+        t.ok("headless: timers not slowed out of sight", int(ticks.get("timers", 0)) > 30, read.get("text"))
+        t.ok("headless: animation frames keep coming", int(ticks.get("frames", 0)) > 20, read.get("text"))
+        o, _ = a.tool("open_tab", url=f"{BASE}/opener")
+        read, _ = a.tool("read_page", page=o.get("page"))
+        a.tool("click", element=node(read, "link", "Pop")["element"])
+        time.sleep(1)
+        listed, _ = a.tool("list_tabs")
+        popped = [p for p in listed.get("tabs", []) if "popped=1" in p.get("url", "")]
+        t.ok("headless: a page it opens is headless too", popped and popped[0].get("headless") is True
+             and popped[0].get("mine") is True, listed)
+        t.ok("headless: and not in your row either", not any("popped=1" in x["url"] for x in sv.cmd({"do": "tabs"})["tabs"]))
+        x, err = a.tool("close_tab", page=s.get("page"))
+        t.ok("headless: closed", not err and agents().get("headless") == 6, agents())
+
+        # ---- the page in a few lines, and its own script in a headless page
+        f, _ = a.tool("open_tab", url=f"{BASE}/form?o=1")
+        fp = f.get("page")
+        ol, err = a.tool("outline_page", page=fp)
+        outline = ol.get("outline", "") if not err else ""
+        handle = re.search(rf"{fp}\.s\d+\.e\d+", outline)
+        t.ok("outline: a few lines with handles", not err and "Sign in" in outline and handle, ol)
+        t.ok("outline: the password's value kept in the page", "hunter2" not in outline, outline)
+        name_line = next((line for line in outline.splitlines() if "Name" in line), "")
+        name_handle = re.search(rf"{fp}\.s\d+\.e\d+", name_line)
+        typed, err = a.tool("type", element=name_handle.group(0) if name_handle else "", text="Grace")
+        t.ok("outline: its handles type like read_page's", not err and typed.get("verified") is True, (name_line, typed))
+        found, err = a.tool("find_in_page", page=fp, words="Password")
+        t.ok("find_in_page: where the words are", not err and "Password" in found.get("found", "")
+             and "hunter2" not in json.dumps(found), found)
+        sect, err = a.tool("read_section", page=fp)
+        t.ok("read_section: the words, no handles", not err and "Sign in" in sect.get("text", "")
+             and not re.search(r"p\d+\.s\d+\.e\d+", sect.get("text", "")), sect)
+        x, err = a.tool("evaluate", page=fp, js="document.title")
+        t.ok("evaluate: an expression", not err and x.get("value") == "form", x)
+        x, err = a.tool("evaluate", page=fp, js="new Promise(r => setTimeout(() => r(41 + 1), 50))")
+        t.ok("evaluate: a promise, awaited", not err and x.get("value") == 42, x)
+        x, err = a.tool("evaluate", page=fp, js="const twice = n => n * 2; return twice(21)")
+        t.ok("evaluate: statements", not err and x.get("value") == 42, x)
+        x, err = a.tool("evaluate", page=fp, js="nothingCalledThis()")
+        t.ok("evaluate: an error says so", err and code(x) == "js_error" and "nothingCalledThis" in x["error"]["message"], x)
+        x, err = a.tool("evaluate", page="p1", js="document.cookie")
+        t.ok("evaluate: never in a live tab, signed in as you", err and code(x) == "not_headless", x)
+
+        # ---- hover, a list, a page's questions, the whole page
+        hv, _ = a.tool("open_tab", url=f"{BASE}/hover")
+        read, _ = a.tool("read_page", page=hv.get("page"))
+        x, err = a.tool("hover", element=node(read, "button", "Menu")["element"])
+        read, _ = a.tool("read_page", page=hv.get("page"))
+        t.ok("hover: the page hears the pointer", not err and "hovered" in read.get("text", ""), (x, read.get("text")))
+        sl, _ = a.tool("open_tab", url=f"{BASE}/select")
+        read, _ = a.tool("read_page", page=sl.get("page"))
+        box = next((nd for nd in read.get("nodes", []) if nd.get("name") == "Size"), None)
+        x, err = a.tool("select_option", element=box["element"] if box else "", value="Large")
+        read, _ = a.tool("read_page", page=sl.get("page"))
+        t.ok("select_option: by the words it shows", not err and x.get("chosen") == "Large" and "chose l" in read.get("text", ""), (x, read.get("text")))
+        box = next((nd for nd in read.get("nodes", []) if nd.get("name") == "Size"), None)
+        x, err = a.tool("select_option", element=box["element"] if box else "", value="m")
+        t.ok("select_option: by its value", not err and x.get("value") == "m", x)
+        x, err = a.tool("select_option", element=box["element"] if box else "", value="XL")
+        t.ok("select_option: one it hasn't", err and code(x) == "no_option", x)
+        ak, _ = a.tool("open_tab", url=f"{BASE}/ask")
+        read, _ = a.tool("read_page", page=ak.get("page"))
+        x, err = a.tool("click", element=node(read, "button", "Ask")["element"])
+        asked_ = x.get("dialog", {}) if not err else {}
+        t.ok("dialog: a headless page's confirm comes to its agent", asked_.get("kind") == "confirm"
+             and asked_.get("message") == "Delete it?", x)
+        x, err = a.tool("handle_dialog", page=ak.get("page"), accept=False)
+        asked_ = x.get("dialog", {}) if not err else {}
+        t.ok("dialog: answered, then the prompt", not err and x.get("answered") == "confirm" and asked_.get("kind") == "prompt"
+             and asked_.get("default") == "x", x)
+        x, err = a.tool("handle_dialog", page=ak.get("page"), text="Ada")
+        read, _ = a.tool("read_page", page=ak.get("page"))
+        t.ok("dialog: the page has its answers", not err and "confirmed false Ada" in read.get("text", ""), read.get("text"))
+        x, err = a.tool("handle_dialog", page=ak.get("page"))
+        t.ok("dialog: nothing to answer", err and code(x) == "no_dialog", x)
+        tl, _ = a.tool("open_tab", url=f"{BASE}/tall")
+        shot, err = a.tool("screenshot", page=tl.get("page"))
+        seen_ = json.loads(next((c["text"] for c in shot if c["type"] == "text"), "{}")) if not err else {}
+        shot, err = a.tool("screenshot", page=tl.get("page"), full=True)
+        whole = json.loads(next((c["text"] for c in shot if c["type"] == "text"), "{}")) if not err else {}
+        t.ok("screenshot: the whole page", whole.get("full") is True and whole.get("height", 0) > 3 * seen_.get("height", 1), (seen_, whole))
+        x, err = a.tool("screenshot", page="p1", full=True)
+        t.ok("screenshot: whole pages only of headless tabs", err and code(x) == "not_headless", x)
+
         # ---- Stop
         agents("stop")
         t.ok("Stop: disconnected in Search", until(lambda: agents().get("connected") is False), agents())
@@ -382,6 +544,7 @@ def main():
         a.close()
         t.ok("its tab stays for you to look at",
              any(x["url"].startswith(BASE + "/done") for x in sv.cmd({"do": "tabs"})["tabs"]))
+        t.ok("its headless pages close with it", agents().get("pages") == 0, agents())
 
         # ---- a second agent, allowed to see your tabs
         time.sleep(11)
@@ -410,6 +573,11 @@ def main():
             read, err = b.tool("read_page", page=theirs["page"])
             t.ok("your tab can be read", not err and read.get("title") == "form", read)
             t.ok("but gives no handles to touch it by", not err and all("element" not in nd for nd in read["nodes"]), read)
+            ol, err = b.tool("outline_page", page=theirs["page"])
+            t.ok("outline: your tab, without handles", not err and "Sign in" in ol.get("outline", "")
+                 and not re.search(r"p\d+\.s\d+\.e\d+", ol.get("outline", "")), ol)
+            x, err = b.tool("evaluate", page=theirs["page"], js="1")
+            t.ok("evaluate: never in your tab", err and code(x) == "not_yours", x)
             x, err = b.tool("navigate", page=theirs["page"], url=f"{BASE}/elsewhere")
             t.ok("and is never used", err and code(x) == "not_yours", x)
             x, err = b.tool("screenshot", page=theirs["page"])
@@ -429,7 +597,7 @@ def main():
 
         # ---- Don't Allow
         c = Client("someone"); clients.append(c)
-        n = c.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/form"}})
+        n = c.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/form", "live": True}})
         t.ok("asked a third time", until(lambda: agents().get("state") == "asking"), agents())
         agents("deny")
         x, err = said("open_tab", {}, c.answer(n))
@@ -465,7 +633,7 @@ def main():
             agents("allow")
             reader = c.makefile("rb")
             json.loads(reader.readline())
-            c.sendall(b"".join(json.dumps({"do": "open", "url": f"{BASE}/burst?{i}", "n": i + 1}).encode() + b"\n"
+            c.sendall(b"".join(json.dumps({"do": "open", "url": f"{BASE}/burst?{i}", "live": True, "n": i + 1}).encode() + b"\n"
                                for i in range(20)))
             for _ in range(3):
                 json.loads(reader.readline())
@@ -474,6 +642,39 @@ def main():
             at_stop = burst()
             time.sleep(5)
             t.ok("L1: what was queued didn't run after Stop", burst() == at_stop and at_stop < 20, (at_stop, burst()))
+
+        # ---- several at once, each in headless pages of its own
+        time.sleep(11)
+        p1 = Client("claude-code"); clients.append(p1)
+        n1 = p1.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/setcookie"}})
+        t.ok("several: the first is asked", until(lambda: agents().get("asking") == "Claude Code"), agents())
+        p2 = Client("codex"); clients.append(p2)
+        n2 = p2.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{BASE}/cookie?who=2"}})
+        t.ok("several: the second waits its turn", until(lambda: agents().get("sessions") == 2, 5)
+             and agents().get("asking") == "Claude Code", agents())
+        agents("allow")
+        x1, err1 = said("open_tab", {}, p1.answer(n1))
+        t.ok("several: the first is let in", not err1 and x1.get("headless") is True, x1)
+        t.ok("several: then the second is asked", until(lambda: agents().get("asking") == "Codex"), agents())
+        agents("allow")
+        x2, err2 = said("open_tab", {}, p2.answer(n2))
+        t.ok("several: the second is let in too", not err2 and x2.get("headless") is True, x2)
+        t.ok("several: both at once", agents().get("allowedCount") == 2, agents())
+        read, _ = p2.tool("read_page", page=x2.get("page"))
+        t.ok("several: neither sees the other's cookies", "cookie=[]" in read.get("text", ""), read.get("text"))
+        y, err = p1.tool("open_tab", url=f"{BASE}/form?live=1", live=True)
+        t.ok("several: one may work in your window", not err, y)
+        y, err = p2.tool("open_tab", url=f"{BASE}/form?live=2", live=True)
+        t.ok("several: but only one at a time", err and code(y) == "busy_window", y)
+        t.ok("several: Stop says how many", agents().get("stopTitle") == "Stop 2 Agents", agents())
+        agents("stop")
+        t.ok("several: Stop stops them all", until(lambda: agents().get("connected") is False), agents())
+        for who in (p1, p2):
+            x, err = who.tool("list_tabs")
+            t.ok("several: and each hears it", err and code(x) == "stopped", x)
+        t.ok("several: their headless pages gone", agents().get("pages") == 0, agents())
+        p1.close()
+        p2.close()
 
         # ---- L5: its window closing ends it
         time.sleep(11)
@@ -555,7 +756,7 @@ def main():
             t.ok("always: and the agent hears it", err and code(x) == "stopped", x)
             t.ok("always: Stop suspends what let it in", [e["suspended"] for e in agents().get("trusted", [])] == [True],
                  agents().get("trusted"))
-            # It calls again, as search-mcp does: asked, not let back in.
+            # It calls again, as the helper does: asked, not let back in.
             time.sleep(11)
             n = h.send("tools/call", {"name": "list_tabs", "arguments": {}})
             t.ok("always: after Stop, the next connection is asked",
@@ -634,13 +835,13 @@ def main():
         finally:
             subprocess.run(["rm", "-rf", folder])
 
-        # ---- L4: search-mcp won't speak to a socket that isn't Search's
+        # ---- L4: the helper won't speak to a socket that isn't Lun's
         fake_world = f"agent-fake-{os.getpid()}"
         fake = f"{os.path.expanduser('~')}/Library/Application Support/Lun ({fake_world})"
         try:
             os.makedirs(f"{fake}/Agent", mode=0o700)
             open(f"{fake}/Agent/agent.sock", "w").close()
-            p = subprocess.Popen([str(ROOT / "search-mcp"), "--world", fake_world], stdin=subprocess.PIPE,
+            p = subprocess.Popen([HELPER, "mcp", "--world", fake_world], stdin=subprocess.PIPE,
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
             lines = [{"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {"clientInfo": {"name": "x"}}},
                      {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_tabs", "arguments": {}}}]

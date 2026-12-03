@@ -6,7 +6,9 @@ import XCTest
 /// The glow under an empty tab's field (Breath) never ends on its own. It
 /// went on in a window nobody could be looking at: behind another app's,
 /// covered, minimised. It rests there now, goes on from where it rested, and
-/// asks for no more frames than a breath that slow needs.
+/// asks for no more frames than a breath that slow needs. In front, it takes
+/// a few breaths and rests too: breathing for ever kept the window server
+/// drawing the window while an empty tab was in front (#493).
 @MainActor
 final class EndlessAnimationTests: XCTestCase {
     private var windows: [NSWindow] = []
@@ -24,6 +26,7 @@ final class EndlessAnimationTests: XCTestCase {
     override func tearDown() async throws {
         Breath.looked = looked
         Motion.testReduceMotion = nil
+        Motion.breaths = 3
         for window in windows { window.contentView = nil; window.close() }
         windows.removeAll()
         try await super.tearDown()
@@ -85,6 +88,43 @@ final class EndlessAnimationTests: XCTestCase {
         XCTAssertNotNil(animation(in: window))
     }
 
+    /// Looked at, it takes its breaths and rests at the top of the last:
+    /// as strong and as large as a breath goes. A change of size doesn't
+    /// wake it; a look away and back does, from the top.
+    func testInFrontItRestsAtTheTopOfItsLastBreath() async throws {
+        Motion.breaths = 0
+        var seen = true
+        Breath.looked = { _ in seen }
+        let window = makeWindow()
+        try await settle()
+        XCTAssertNotNil(animation(in: window), "Looked at, it breathes")
+        try await Task.sleep(for: .milliseconds(2_700))
+        XCTAssertNil(animation(in: window), "Its breaths taken, it rests")
+        let still = try XCTUnwrap(glow(in: window))
+        XCTAssertEqual(still.opacity, 1, accuracy: 0.01)
+        XCTAssertEqual(still.transform.m11, 1.03, accuracy: 0.003)
+
+        window.setContentSize(NSSize(width: 360, height: 70))
+        (window.contentView as? NSHostingView<AnyView>)?.rootView = AnyView(Breath().frame(width: 340, height: 50))
+        window.contentView?.layoutSubtreeIfNeeded()
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertNil(animation(in: window), "A new size doesn't wake it")
+
+        seen = false
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        seen = true
+        NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+        let again = try XCTUnwrap(animation(in: window), "Looked at again, it breathes again")
+        XCTAssertEqual(again.timeOffset, 2.6, accuracy: 0.2, "from the top, where it rested")
+    }
+
+    func testItRestsAtATop() {
+        XCTAssertEqual(Breath.untilRest(from: 0, stroke: 2.6, breaths: 3), 18.2, accuracy: 1e-9)
+        XCTAssertEqual(Breath.untilRest(from: 2.6, stroke: 2.6, breaths: 3), 15.6, accuracy: 1e-9)
+        XCTAssertEqual(Breath.untilRest(from: 4, stroke: 2.6, breaths: 1), 9, accuracy: 1e-9)
+        XCTAssertEqual(Breath.untilRest(from: 1, stroke: 2.6, breaths: 0), 1.6, accuracy: 1e-9)
+    }
+
     /// As before: with Reduce Motion on it holds still at its full strength,
     /// wherever a rest had left it.
     func testReduceMotionStillsItAtFullStrength() async throws {
@@ -112,7 +152,7 @@ final class EndlessAnimationTests: XCTestCase {
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 320, height: 60),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
-        window.contentView = NSHostingView(rootView: Breath().frame(width: 300, height: 40))
+        window.contentView = NSHostingView(rootView: AnyView(Breath().frame(width: 300, height: 40)))
         window.orderFrontRegardless()
         windows.append(window)
         return window

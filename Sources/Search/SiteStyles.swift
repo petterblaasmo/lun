@@ -71,6 +71,19 @@ final class SiteStyles: ObservableObject {
         return boost.dark
     }
 
+    /// The site darkened by its Boost, or let go: the other way from how
+    /// it shows now. Whether it is dark now. A Boost kept but not worn is
+    /// worn again, as any change on Boost's pad does.
+    @discardableResult
+    func toggleDark(on host: String) -> Bool {
+        let dark = !darkens(host)
+        var boost = boost(on: host)
+        boost.dark = dark
+        boost.off = false
+        set(boost, on: host)
+        return dark
+    }
+
     /// Whether the site's Boost is kept but not worn: nothing of it shows,
     /// what is hidden on the site included (Curtain).
     func isOff(_ host: String?) -> Bool {

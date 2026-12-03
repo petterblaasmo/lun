@@ -69,6 +69,19 @@ final class Passkeys: NSObject {
         }
     }
 
+    /// The same question, put from Settings › Privacy & Passwords. The
+    /// field never puts it (see wait), so without this a Mac that has never
+    /// been asked offers no passkeys under any field until some site's own
+    /// passkey button happens to be pressed.
+    static func ask(_ then: @escaping () -> Void) { ensure(then) }
+
+    /// Whether Settings shows the row that puts it: only while macOS has
+    /// never been asked, with passkeys on and a build that may use them.
+    static func asksInSettings(possible: Bool, on: Bool,
+                               access: ASAuthorizationWebBrowserPublicKeyCredentialManager.AuthorizationState) -> Bool {
+        possible && on && access == .notDetermined
+    }
+
     // MARK: - a ceremony
 
     /// How many a page has asked for, and the last as it was checked — for
@@ -488,7 +501,7 @@ final class Passkeys: NSObject {
         else { return nil }
         let display = (user["displayName"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? name
         let verification = Passkeys.verification(body["userVerification"])
-        let attestation = Passkeys.attestation(body["attestation"])
+        let attestation = Passkeys.attestation(body["attestation"], platform: false)
         let excluded = Passkeys.descriptors(body["excludeCredentials"])
         let attachment = body["authenticatorAttachment"] as? String
         // No list means ES256 or RS256, as the standard has it.
@@ -501,7 +514,7 @@ final class Passkeys: NSObject {
                 .createCredentialRegistrationRequest(clientData: clientData, name: name, userID: userID)
             platform.displayName = display
             platform.userVerificationPreference = verification
-            platform.attestationPreference = attestation
+            platform.attestationPreference = Passkeys.attestation(body["attestation"], platform: true)
             if #available(macOS 14.4, *) {
                 platform.excludedCredentials = excluded.map { ASAuthorizationPlatformPublicKeyCredentialDescriptor(credentialID: $0.id) }
             }
@@ -930,7 +943,13 @@ final class Passkeys: NSObject {
         }
     }
 
-    private static func attestation(_ value: Any?) -> ASAuthorizationPublicKeyCredentialAttestationKind {
+    /// The attestation a site asks for. A passkey from the Mac (`platform`)
+    /// has none to give: asked for any, macOS refused the whole request
+    /// ("Passkeys do not support attestation", AuthorizationError 1004)
+    /// and no window came up. Asked for none instead, as Safari does; a
+    /// security key is still asked for what the site wants.
+    static func attestation(_ value: Any?, platform: Bool) -> ASAuthorizationPublicKeyCredentialAttestationKind {
+        if platform { return .none }
         switch value as? String {
         case "direct": return .direct
         case "indirect": return .indirect

@@ -31,9 +31,14 @@ import WebKit
 // Gone through for real, unseen, in a hidden run (Tests/fullscreen_in_place.py,
 // macOS 26.6, 28 Nov 2026): the page and a player in a frame from another
 // site go in and come back, by Escape and by the page's own button, and a
-// tab closed while in it closes the window. Not for a window that is itself
-// in macOS full screen: a second window can't join its Space this way, so
-// WebKit's own is kept.
+// tab closed while in it closes the window.
+//
+// From a window that is itself in macOS full screen it is always so, the
+// switch on or off (#708): the screen is the window's already, and WebKit's
+// own sent the video to a Space of its own, a desktop away, and left the
+// window behind it unusable. WebKit's window joins the full-screen window's
+// Space instead (fullScreenAuxiliary) and fills it, as Safari's video does.
+// The menu bar and the Dock are already away there.
 @MainActor
 enum FullScreenInPlace {
     /// Settings › Browsing › Video › Full screen stays on this desktop, as
@@ -58,6 +63,10 @@ enum FullScreenInPlace {
         weak var window: NSWindow?
         /// The style WebKit gave it, for a Space of its own.
         let style: NSWindow.StyleMask
+        /// Where WebKit let it go, for the same.
+        let behavior: NSWindow.CollectionBehavior
+        /// Over a window in macOS full screen, in that window's Space.
+        var inFullScreen = false
         var stage = Stage.home
         var strip: NSWindow?
         var closes: NSObjectProtocol?
@@ -65,6 +74,7 @@ enum FullScreenInPlace {
         init(_ window: NSWindow) {
             self.window = window
             style = window.styleMask
+            behavior = window.collectionBehavior
         }
     }
 
@@ -79,19 +89,36 @@ enum FullScreenInPlace {
     /// window or ask macOS for the Space.
     static func entering(_ page: WKWebView) {
         guard let window = page.window, NSStringFromClass(type(of: window)) == "WebCoreFullScreenWindow" else { return }
-        // Already on screen: the order this leans on isn't the one WebKit
-        // kept, and the window is left alone.
-        wait(for: window, inPlace: on && !window.isVisible && !besideFullScreenWindow)
+        let beside = besideFullScreenWindow(on: window.screen)
+        wait(for: window, inPlace: stays(on: on, shown: window.isVisible, besideFullScreen: beside), inFullScreen: beside)
     }
 
-    /// One of the app's windows is in macOS full screen, in the Space in view.
-    private static var besideFullScreenWindow: Bool {
-        NSApp.windows.contains { $0.styleMask.contains(.fullScreen) && $0.isOnActiveSpace }
+    /// Whether a video stays where it was asked from: with the switch on,
+    /// and always from a window in macOS full screen. One already on
+    /// screen is left alone: the order this leans on isn't the one WebKit
+    /// kept.
+    static func stays(on: Bool, shown: Bool, besideFullScreen: Bool) -> Bool {
+        (on || besideFullScreen) && !shown
     }
+
+    /// One of the app's windows is in macOS full screen, in the Space in
+    /// view on `screen`, where WebKit has laid the video. One full screen on
+    /// another display leaves this one's video as on any desktop; with no
+    /// screen known, any display counts, as before.
+    private static func besideFullScreenWindow(on screen: NSScreen?) -> Bool {
+        besideForTests || NSApp.windows.contains {
+            $0.styleMask.contains(.fullScreen) && $0.isOnActiveSpace && (screen == nil || $0.screen == screen)
+        }
+    }
+
+    /// A hidden probe's window can't go into macOS full screen: the bench
+    /// says it is, to see what WebKit does with its window then.
+    static var besideForTests = false
 
     /// `window`, about to be asked into full screen: to stay in place, or
-    /// to go as WebKit sends it.
-    static func wait(for window: NSWindow, inPlace: Bool) {
+    /// to go as WebKit sends it. `inFullScreen`: in place in the Space of a
+    /// window in macOS full screen.
+    static func wait(for window: NSWindow, inPlace: Bool, inFullScreen: Bool = false) {
         let key = ObjectIdentifier(window)
         let known = holds[key].flatMap { $0.window === window ? $0 : nil }
         guard known?.stage != .filling else { return }
@@ -103,6 +130,11 @@ enum FullScreenInPlace {
         }
         let held = known ?? hold(window)
         held.stage = .waiting
+        held.inFullScreen = inFullScreen
+        // Only a window that may join another's full-screen Space is shown
+        // there; any other is taken to a desktop.
+        let behavior = inFullScreen ? held.behavior.union(.fullScreenAuxiliary).subtracting(.fullScreenPrimary) : held.behavior
+        if window.collectionBehavior != behavior { window.collectionBehavior = behavior }
         // No title bar: outside macOS full screen it would lie over the top
         // of the video, take the clicks there and round the screen's corners.
         if window.styleMask != [.borderless] { window.styleMask = [.borderless] }
@@ -110,7 +142,9 @@ enum FullScreenInPlace {
 
     private static func asMade(_ held: Held, _ window: NSWindow) {
         held.stage = .home
+        held.inFullScreen = false
         if window.styleMask != held.style { window.styleMask = held.style }
+        if window.collectionBehavior != held.behavior { window.collectionBehavior = held.behavior }
     }
 
     private static func hold(_ window: NSWindow) -> Held {
@@ -177,8 +211,12 @@ enum FullScreenInPlace {
             return false
         }
         held.stage = .filling
-        hideBars()
-        cover(above: window, for: held)
+        // In a full-screen Space the bars are away already, and the strip
+        // beside a camera housing is black.
+        if !held.inFullScreen {
+            hideBars()
+            cover(above: window, for: held)
+        }
         let length = Motion.duration(.settle)
         delegate.window?(window, startCustomAnimationToEnterFullScreenWithDuration: max(length, 0.01))
         after(length) { [weak window] in

@@ -94,6 +94,7 @@ enum KeptSettings {
         keep("liquidTabs", \.liquidTabs)
         keep("glassStyle", \.glassStyle)
         keep("glyph", \.glyph)
+        keep("appIcon", \.appIcon)
         keep("engine", \.engine)
         keep("customEngine", \.customEngine)
         keep("customSuggest", \.customSuggest)

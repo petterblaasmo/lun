@@ -6,7 +6,9 @@ import Security
 // Knowing when there is a newer one, and having it ready.
 //
 // No framework, no background daemon: one small JSON file next to the
-// download, read at launch, every hour and whenever asked. If it names a build newer
+// download, read at launch, when you come back to Lun or the Mac wakes,
+// every quarter of an hour while it is open, and whenever asked — never
+// twice within five minutes but by hand. If it names a build newer
 // than this one, the ZIP it points at is fetched quietly, checked, and put
 // where this bundle is — so the next time the app opens, it is the new one.
 // Chrome's way, without Chrome's machinery. Nothing relaunches on its own; a
@@ -165,31 +167,63 @@ final class Updater: ObservableObject {
         ) { _ in Swap.sweep() }
     }
 
-    /// At launch, then every hour, quietly. A test run, pointed at its own feed,
-    /// checks every time.
+    /// A look at the feed holds this long: a chance to look within it is
+    /// let go. A new version is wanted the moment it is out, and a look is
+    /// one small signed file.
+    nonisolated static let fresh: TimeInterval = 5 * 60
+    /// How often a Lun left open looks on its own.
+    nonisolated static let beat: TimeInterval = 15 * 60
+    /// After the Mac wakes, a moment for the network to come back first.
+    nonisolated static let afterWake: TimeInterval = 10
+
+    /// At launch, then when you come back to Lun, when the Mac wakes and
+    /// every quarter of an hour, quietly. A test run, pointed at its own
+    /// feed, checks every time.
     func checkIfDue(then say: @escaping (String) -> Void) {
         self.say = say
         guard Updater.available else { return }
         Swap.sweep()
-        // And again every hour for as long as the app is up — a browser that
-        // is left open for a week would otherwise never look.
+        // Again for as long as the app is up — a browser that is left open
+        // for a week would otherwise never look.
         if clock == nil {
-            clock = Timer.scheduledTimer(withTimeInterval: 60 * 60, repeats: true) { [weak self] _ in
+            clock = Timer.scheduledTimer(withTimeInterval: Updater.beat, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated { self?.checkIfDue() }
             }
-            clock?.tolerance = 60 * 5
+            clock?.tolerance = 60
+            // The moments someone looks for a new version: coming back to
+            // Lun, and the Mac waking, which a timer sleeps through.
+            watchers.append(NotificationCenter.default.addObserver(
+                forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.checkIfDue() }
+            })
+            watchers.append(NSWorkspace.shared.notificationCenter.addObserver(
+                forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+            ) { [weak self] _ in
+                DispatchQueue.main.asyncAfter(deadline: .now() + Updater.afterWake) {
+                    MainActor.assumeIsolated { self?.checkIfDue() }
+                }
+            })
         }
         // At every launch, whenever the last look was.
         check { _ in }
     }
 
     private var clock: Timer?
+    private var watchers: [NSObjectProtocol] = []
 
-    /// Every hour, give or take the clock's tolerance: one small signed file.
+    /// Unless the last look was a moment ago: one small signed file.
     private func checkIfDue() {
-        let last = Store.settings.object(forKey: lastKey) as? Date ?? .distantPast
-        guard Updater.overridden || Date().timeIntervalSince(last) > 60 * 50 else { return }
+        let last = Store.settings.object(forKey: lastKey) as? Date
+        guard Updater.overridden || Updater.due(last: last, now: Date()) else { return }
         check { _ in }
+    }
+
+    /// Whether a look last made at `last` is old enough to make again. A
+    /// clock set back counts it as old.
+    nonisolated static func due(last: Date?, now: Date) -> Bool {
+        guard let last else { return true }
+        return now.timeIntervalSince(last) >= fresh || now < last
     }
 
     /// Search › Check for Updates…: the result is said in the line at the

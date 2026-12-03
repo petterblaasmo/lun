@@ -10,6 +10,11 @@ import SwiftUI
 // welcome is for that. ‹ and › at its foot step through every version
 // before, back to 0.1.0, in the same card.
 //
+// The updater always goes straight to the newest version, however many
+// came out in between. When it jumped several, a quiet line at the card's
+// foot says how many were missed, and opens, only if asked, on a list of
+// them; each one goes to its own card.
+//
 // The card wears the window's space: its ground is the column's, the
 // space's colour at its strength and grain, and its small word, its pills
 // and its arrows take that colour. A space without one leaves it plain.
@@ -93,15 +98,99 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.1.13",
+            date: "3 December",
+            headline: "Profiles, side by side.",
+            lead: "Swipe from one profile's space to the next in one slide, pages run faster, and iCloud keeps every space.",
+            painting: "hertervig-tarn-900.jpg",
+            hero: Picture(light: "swipe-light.jpg", dark: "swipe-dark.jpg"),
+            features: [
+                Feature(symbol: "arrow.left.arrow.right", title: "Across profiles",
+                        line: "One slide to the next profile's space, and the window keeps its size"),
+                Feature(symbol: "speedometer", title: "Faster pages",
+                        line: "Speedometer 3.1 among them"),
+                Feature(symbol: "icloud", title: "Sync with iCloud",
+                        line: "Spaces and colours made on two Macs are both kept"),
+            ],
+            more: ["A new tab lets the Mac rest", "Videos stay in Lun's full screen", "The space menu opens at its button"]
+        ),
+        Release(
+            version: "0.1.12",
+            date: "3 December",
+            headline: "Little Lun, for everyone.",
+            lead: "Links from other apps open in Little Lun unless you turn it off, ⇧⌘D darkens a site, and Zen's tabs keep their spaces.",
+            painting: "peterssen-summer-900.jpg",
+            features: [
+                Feature(symbol: "rectangle.on.rectangle", title: "Little Lun, on",
+                        line: "Opens where you left it; turn it off in Settings › Browsing"),
+                Feature(symbol: "moon", title: "Darken this site", keys: ["⇧", "⌘", "D"],
+                        line: ", and again to let it go"),
+                Feature(symbol: "square.and.arrow.down", title: "From Zen",
+                        line: "Open tabs land in their own space, beside its pins"),
+            ],
+            more: ["A ✕ on the screen-sharing pill", "Copy Image Address on a linked picture", "Pins light up under the pointer",
+                   "The page keeps still as you pull the column", "Site search kept apart by port"]
+        ),
+        Release(
+            version: "0.1.11",
+            date: "3 December",
+            headline: "Little Lun.",
+            lead: "Links from other apps can open in a little window, coding agents can use Lun, and you can pick from 37 app icons.",
+            painting: "sohlberg-rondane-900.jpg",
+            features: [
+                Feature(symbol: "rectangle.on.rectangle", title: "Little Lun",
+                        line: "A small window for links from other apps: Settings › Browsing"),
+                Feature(symbol: "cursorarrow.rays", title: "Coding agents",
+                        line: "Claude Code, Codex and others browse and test in tabs of their own"),
+                Feature(symbol: "dock.rectangle", title: "App icons",
+                        line: "37 to choose from in Settings › Appearance"),
+            ],
+            more: ["Links stay in your full-screen window", "MetaMask gets past loading", "A tab dragged into the pins stays put",
+                   "Extension rules stay in their tab", "Allow all sites from an extension's page"]
+        ),
+        Release(
+            version: "0.1.10",
+            date: "2 December",
+            headline: "Passkeys, asked for.",
+            lead: "Lun asks the Mac for its passkeys from Settings, adds one even where a site asks for proof, and ⌘R reloads Google Sheets.",
+            painting: "kittelsen-soria-900.jpg",
+            features: [
+                Feature(symbol: "person.badge.key", title: "This Mac's passkeys",
+                        line: "Allow them once in Privacy & Passwords; mathjobs.org and the like work too"),
+                Feature(symbol: "arrow.clockwise", title: "Reload", keys: ["⌘", "R"],
+                        line: ", even in Google Sheets"),
+                Feature(symbol: "speaker.slash", title: "Quiet when you close",
+                        line: "Closing the last window stops the sound in its tabs"),
+            ],
+            more: ["A paused player keeps its place", "Smoother scrolling on power", "A sharper Peek",
+                   "⇧Return finds backwards", "Pin every picked tab", "⌘V in Settings"]
+        ),
+        Release(
+            version: "0.1.9",
+            date: "2 December",
+            headline: "Stay signed in.",
+            lead: "Sites keep you signed in after you quit, a playlist behind goes on by itself, and the address field shows only what you need.",
+            painting: "thaulow-simoa-900.jpg",
+            features: [
+                Feature(symbol: "person.badge.key", title: "Signed in, still",
+                        line: "After you quit Lun, after a crash and when a tab wakes from sleep"),
+                Feature(symbol: "play.rectangle", title: "Playlists play on",
+                        line: "In a tab behind, or with Lun behind another app"),
+                Feature(symbol: "link", title: "A quieter address field",
+                        line: "Site controls and extensions appear when you point at it"),
+            ],
+            more: ["Hot key apps keep working after a password", "Teams' Shared tab", "Meet with Lun covered",
+                   "Missed updates, listed", "No pile of Bitwarden helpers"]
+        ),
+        Release(
             version: "0.1.8",
             date: "1 December",
             headline: "Make any site yours.",
             lead: "Boost recolours a site, makes it dark, changes its type or hides what's in the way, and keeps it for that site.",
             painting: "astrup-midsummer-900.jpg",
-            hero: Picture(light: "boost-light.jpg", dark: "boost-dark.jpg"),
             features: [
                 Feature(symbol: "paintbrush", title: "Boost", keys: ["⌥", "⌘", "B"],
-                        line: ", or the paintbrush beside your extensions"),
+                        line: ", or Boost in the site's controls"),
                 Feature(symbol: "arrow.up.forward.app", title: "Links from other apps",
                         line: "Always show their page, with Lun hidden, in full screen or on another desktop"),
                 Feature(symbol: "macwindow", title: "Lun's own pages",
@@ -279,6 +368,18 @@ enum WhatsNew {
 
     static let seenKey = "whatsnew.seen"
 
+    /// The versions an update jumped over, newest first, for the card shown
+    /// at this launch: set by `due`, empty when there were none.
+    @MainActor static var missed: [Release] = []
+
+    /// The versions with a card between SEEN and VERSION, newest first.
+    /// None unless SEEN is one of Lun's: a Lun before 0.1.4 kept no version,
+    /// and upstream's 1.0.x are no versions of Lun's.
+    static func missed(from seen: String?, to version: String) -> [Release] {
+        guard let seen, releases.contains(where: { $0.version == seen }) else { return [] }
+        return releases.filter { $0.says && older(seen, than: $0.version) && older($0.version, than: version) }
+    }
+
     /// At launch, once: whether the card is due. Not on a fresh install (the
     /// welcome is up, and this version counts as seen), nor in a test world
     /// unless the bench asks; otherwise once per version that has a card,
@@ -293,8 +394,9 @@ enum WhatsNew {
         guard let release = releases.first(where: { $0.version == version }), !testing else { return false }
         let seen = store.string(forKey: seenKey)
         store.set(release.version, forKey: seenKey)
-        guard !welcoming, seen != release.version else { return false }
-        return release.says
+        guard !welcoming, seen != release.version, release.says else { return false }
+        missed = missed(from: seen, to: release.version)
+        return true
     }
 
     /// Search › What's New…, the About window's button (idea 968) and
@@ -407,6 +509,9 @@ struct WhatsNewCard: View {
     let close: () -> Void
     /// What a feature's pill opens (WhatsNew.Opening): the window's to do.
     var opening: (WhatsNew.Opening) -> Void = { _ in }
+    /// The versions the update jumped over (WhatsNew.missed), said on
+    /// `release`'s own page.
+    var missed: [WhatsNew.Release] = []
 
     @Environment(\.colorScheme) private var scheme
     /// Watched for Sync with iCloud's pill, which reads iCloud's switch,
@@ -416,6 +521,9 @@ struct WhatsNewCard: View {
     @State private var stepped: String?
     /// Which way the last step went, for the page to slide that way.
     @State private var back = true
+    /// Whether the list of missed versions is open: shut until asked for,
+    /// open from the start only in the bench's pictures.
+    @State var listing = false
 
     /// As wide as the site's card, a little narrower than a panel: it has
     /// a column of text, not a list.
@@ -442,6 +550,9 @@ struct WhatsNewCard: View {
             page(release)
                 .id(release.version)
                 .transition(.page(forward: !back))
+            if release.version == self.release.version && !missed.isEmpty {
+                Missed(missed: missed, since: self.release.version, look: look, listing: $listing) { go(to: $0) }
+            }
             foot(release)
         }
         .frame(width: Self.width, alignment: .leading)
@@ -460,6 +571,13 @@ struct WhatsNewCard: View {
         // first, so it leaves the way this step goes.
         self.back = back
         DispatchQueue.main.async { stepped = next.version }
+    }
+
+    /// To a missed version's card, sliding back as ‹ does: › comes up again.
+    private func go(to version: String) {
+        guard !back else { stepped = version; return }
+        back = true
+        DispatchQueue.main.async { stepped = version }
     }
 
     // MARK: - a version's page
@@ -663,6 +781,88 @@ struct WhatsNewCard: View {
         .padding(.horizontal, 22)
         .padding(.top, 16)
         .padding(.bottom, 18)
+    }
+
+    /// "You missed 2 updates", above the foot when the update jumped over
+    /// some: Show opens the list, a version and its headline a row each,
+    /// and a row goes to that version's card.
+    private struct Missed: View {
+        let missed: [WhatsNew.Release]
+        let since: String
+        let look: SpaceLook?
+        @Binding var listing: Bool
+        let go: (String) -> Void
+
+        private var count: String {
+            missed.count == 1 ? "1 update" : "\(missed.count) updates"
+        }
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 0) {
+                Rule(inset: 0)
+                HStack(spacing: 8) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Palette.soft)
+                    Text("You missed \(count) on the way here")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.muted)
+                    Spacer(minLength: 8)
+                    Offer(title: listing ? "Hide" : "Show", done: false, look: look) {
+                        withAnimation(Motion.glide) { listing.toggle() }
+                    }
+                    .accessibilityLabel(listing ? "Hide the missed updates" : "Show the missed updates")
+                }
+                .padding(.top, 11)
+                if listing {
+                    VStack(alignment: .leading, spacing: 2) {
+                        ForEach(missed, id: \.version) { release in
+                            Row(release: release, look: look) { go(release.version) }
+                        }
+                    }
+                    .padding(.top, 8)
+                    .transition(.opacity)
+                }
+            }
+            .padding(.horizontal, 22)
+            .padding(.top, 16)
+        }
+
+        /// One missed version: its number, its headline, and an arrow to its card.
+        private struct Row: View {
+            let release: WhatsNew.Release
+            let look: SpaceLook?
+            let action: () -> Void
+            @State private var hovering = false
+
+            var body: some View {
+                Button(action: action) {
+                    HStack(spacing: 10) {
+                        Text(release.version)
+                            .font(.system(size: 12.5).monospacedDigit())
+                            .foregroundStyle(Palette.muted)
+                            .frame(width: 40, alignment: .leading)
+                        Text(release.headline)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundStyle(Palette.ink)
+                            .lineLimit(1)
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(Palette.soft)
+                    }
+                    .padding(.horizontal, 8)
+                    .frame(height: 30)
+                    .background(hovering ? WhatsNew.fill(look, hovering: false) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(Gives(to: 0.98))
+                .hovers($hovering)
+                .padding(.horizontal, -8)
+                .accessibilityLabel("Lun \(release.version): \(release.headline)")
+            }
+        }
     }
 
     /// A small round arrow at the foot, dimmed at the end of the list.

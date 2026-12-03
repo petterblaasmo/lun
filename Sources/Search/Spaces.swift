@@ -389,6 +389,8 @@ enum Spaces {
     /// it go: a space's own, or a profile's (see Profiles.delete).
     /// `store`: nil for one never opened this run, removed by its id alone.
     @MainActor static func eraseStore(_ store: WKWebsiteDataStore?, id: UUID) {
+        // Its saved session cookies, by id: the store may never have been opened.
+        SessionCookies.forget(identifier: id)
         if let store {
             guard store !== Store.websites else { return }
             Browsers.all.first?.forgetDownloads(of: store)
@@ -1984,7 +1986,7 @@ enum SpaceMenu {
 
     static func show(for browser: Browser) {
         SpaceLookPopover.anchor = NSEvent.mouseLocation
-        menu(for: browser).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        menu(for: browser).popUp(atScreen: NSEvent.mouseLocation, over: browser.window)
     }
 
     /// The menu itself, for show() to pop up, and for the bench to read.

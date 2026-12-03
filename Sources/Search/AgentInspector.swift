@@ -1,0 +1,109 @@
+import AppKit
+import WebKit
+
+// WebKit's inspector on a coding agent's headless page: connected without a
+// window before the page's first load, so what the page logs, what it
+// throws and what it asks the network for are recorded from its first
+// request. Only an agent's headless pages have one. Their cookies and
+// storage are the agent's connection's, and nothing of yours is in them, so
+// all the inspector sees is the agent's own. Your tabs never get one, nor
+// does a live tab of the agent's, which is signed in as you are.
+//
+// The link is DeveloperInspectorLink, shared with Developer Tools Full. The
+// script (AgentInspectorScript) runs in WebKit's hidden inspector page,
+// never in the site's, and keeps the page's last messages and requests
+// there until the agent asks for them. A WebKit without the names the link
+// asks for gives no inspector, and the tools that need one say so.
+
+@MainActor
+final class AgentInspector {
+    private let link: DeveloperInspectorLink
+    private weak var web: WKWebView?
+    /// Whether the script answered once: recording.
+    private(set) var ready = false
+    /// Calls waiting for the script to be put in.
+    private var waiting: [(Bool) -> Void] = []
+    private var connecting = false
+
+    /// The page's inspector, if this WebKit has every name the link asks for.
+    init?(_ web: WKWebView) {
+        guard let link = DeveloperInspectorLink(web) else { return nil }
+        self.link = link
+        self.web = web
+    }
+
+    /// Connected, with the script in, within `patience`; true once it
+    /// answers. A page with no process yet gets one: connecting starts it.
+    func connect(patience: TimeInterval = 3, _ done: @escaping (Bool) -> Void) {
+        if ready { return done(true) }
+        waiting.append(done)
+        guard !connecting else { return }
+        connecting = true
+        link.connect()
+        install(until: Date().addingTimeInterval(patience))
+    }
+
+    private func install(until deadline: Date) {
+        guard let frontend = link.frontend(besides: web) else { return again(until: deadline) }
+        frontend.evaluateJavaScript(AgentInspectorScript.source) { [weak self] result, _ in
+            guard let self else { return }
+            guard result as? Bool == true else { return self.again(until: deadline) }
+            frontend.callAsyncJavaScript("return await lunAgent.ready();", arguments: [:], in: nil, in: .page) { [weak self] ready in
+                guard let self else { return }
+                if (try? ready.get()) as? Bool == true {
+                    self.finish(true)
+                } else {
+                    self.again(until: deadline)
+                }
+            }
+        }
+    }
+
+    private func again(until deadline: Date) {
+        guard Date() < deadline else { return finish(false) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self] in self?.install(until: deadline) }
+    }
+
+    private func finish(_ ok: Bool) {
+        connecting = false
+        ready = ok
+        let calls = waiting
+        waiting = []
+        for call in calls { call(ok) }
+    }
+
+    /// The script's answer, as callAsyncJavaScript gives it: `body` runs in
+    /// the inspector page with `arguments` as its variables. A frontend
+    /// WebKit made afresh (it does, now and then) gets the script again
+    /// first; what the old one recorded is gone with it.
+    func call(_ body: String, _ arguments: [String: Any] = [:], _ done: @escaping (Result<Any?, AgentRefusal>) -> Void) {
+        guard let frontend = link.frontend(besides: web) else {
+            return done(.failure(AgentRefusal(code: "no_inspector", message: "The page's inspector is gone")))
+        }
+        frontend.callAsyncJavaScript(body, arguments: arguments, in: nil, in: .page) { [weak self] result in
+            switch result {
+            case .success(let value):
+                done(.success(value))
+            case .failure(let error):
+                let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
+                if message.contains("Can't find variable: lunAgent"), let self, self.ready {
+                    self.ready = false
+                    self.connect { ok in
+                        guard ok else {
+                            return done(.failure(AgentRefusal(code: "no_inspector", message: "The page's inspector couldn't be reached")))
+                        }
+                        self.call(body, arguments, done)
+                    }
+                    return
+                }
+                done(.failure(AgentRefusal(code: "inspector", message: String(message.prefix(2000)))))
+            }
+        }
+    }
+
+    func close() {
+        if connecting { finish(false) }
+        ready = false
+        link.close()
+    }
+}

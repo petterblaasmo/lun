@@ -991,7 +991,7 @@ final class Browser: NSObject, ObservableObject {
         boosting = host
     }
 
-    /// The button, View › Boost This Site…, the site card: up, or put away.
+    /// View › Boost This Site…, ⌥⌘B: up, or put away.
     func toggleBoost(_ section: BoostPanel.Section? = nil) {
         guard boosting == nil else { boosting = nil; return }
         openBoost(section)
@@ -2169,12 +2169,20 @@ final class Browser: NSObject, ObservableObject {
     /// Cookies, caches, local storage — everything a site left on this Mac,
     /// in every space. Clearing it signs you out of everything, which is
     /// the point.
-    func clearSites() {
+    func clearSites(then done: @escaping () -> Void = {}) {
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let cleared = DispatchGroup()
         // This profile's: another profile is another browser.
         for store in Spaces.stores(of: profileID) {
-            store.removeData(ofTypes: types, modifiedSince: .distantPast) {}
+            // The session cookies kept for the next launch go with the rest.
+            SessionCookies.forget(store)
+            cleared.enter()
+            store.removeData(ofTypes: types, modifiedSince: .distantPast) {
+                SessionCookies.forgotten(store)
+                cleared.leave()
+            }
         }
+        cleared.notify(queue: .main, execute: done)
         announce("Signed out of everything")
     }
 
@@ -3433,6 +3441,10 @@ final class Browser: NSObject, ObservableObject {
     let cardPull = CardPull()
     /// Told when a space is drawn out of its order in the map (comingSlot).
     let mapDrawn = SwipeSide()
+    /// Told as the window comes on screen, for the other profiles' spaces
+    /// drawn beside its first and last (neighbour) to be drawn again as
+    /// their windows have them now.
+    let besideDrawn = SwipeSide()
     /// How far the column's rows are scrolled, in which space, and how far
     /// down the map draws each space's, its tab in front in the middle
     /// (SideBar.mapPage).
@@ -5330,6 +5342,17 @@ final class Browser: NSObject, ObservableObject {
         selectableTabs.filter { selectedTabIDs.contains($0.id) }
     }
 
+    /// What Tab › Pin Tab and Pin Tab as Row, and their keys, pin: the tab
+    /// in front, or every picked tab when it is one of several that can all
+    /// be pinned, as their right-click menu does. They pinned the tab in
+    /// front alone (#510).
+    func pinTargets() -> [Tab] {
+        guard let tab = active else { return [] }
+        guard tab.pin == nil, isPickedAmongOthers(tab) else { return [tab] }
+        let picked = pickedTabs
+        return picked.allSatisfy({ $0.pin == nil && $0.isWeb && !$0.shy }) ? picked : [tab]
+    }
+
     /// One of several picked: a press on it waits for the release, as a
     /// click, rather than bringing it forward as the button goes down (see
     /// TabPress), which would drop the others before the drag could take them.
@@ -5957,6 +5980,22 @@ final class Browser: NSObject, ObservableObject {
     func putsAway(_ tab: Tab) -> Bool {
         prefs.usesTabGroups && group(of: tab) != nil && !tab.asleep && !tab.isBlank && !tab.bench
             && tab.address != nil && !(tab.putAwayAt.map { Browser.samePage($0, tab.address) } ?? false)
+    }
+
+    /// Whether Close Tab from a tab's menu would do anything. A loose or
+    /// grouped tab always closes; a pin is only put down (see `close(_:)`),
+    /// so once it, and its pinned split partner, is asleep at its resting
+    /// address and not on screen, the item did nothing at all (#716).
+    func canClose(_ tab: Tab) -> Bool {
+        guard tab.pin != nil else { return true }
+        let members = pinnedPair(of: tab)
+            .map { pair in tabs.filter { pair.contains($0.id) } }
+            ?? [tab]
+        return members.contains { each in
+            if !each.asleep || each.id == activeID { return true }
+            guard prefs.pinsGoHome || prefs.pinsPeek, let home = each.home else { return false }
+            return !Browser.samePage(home, each.address)
+        }
     }
 
     /// A grouped tab's page let go where it stands, as a pin is put down:
@@ -7835,6 +7874,38 @@ final class Browser: NSObject, ObservableObject {
         return tab
     }
 
+    /// A coding agent's headless pages (AgentControl): in none of this
+    /// window's rows, its session, its history or its menus, but answered
+    /// for by it as its own tabs are — what they may load, download or ask
+    /// for (tab(for:) finds them) — so every rule for an agent's tab holds.
+    private(set) var agentPages: [Tab] = []
+
+    /// A headless page for an agent: `store`, its connection's own, never
+    /// yours; none of your extensions; and never slowed for being out of
+    /// sight, as a page in a window nobody sees otherwise is. Not loaded
+    /// yet unless `load`: its inspector can go in first (AgentInspector).
+    func openAgentPage(_ url: URL, store: WKWebsiteDataStore, load: Bool = true) -> Tab {
+        let configuration = Web.configuration(store: store, extensions: false)
+        configuration.preferences.inactiveSchedulingPolicy = .none
+        let tab = Tab(bench: true, configuration: configuration)
+        tab.agent = true
+        prepare(tab)
+        agentPages.append(tab)
+        if load { tab.go(to: Browser.page(url)) }
+        return tab
+    }
+
+    /// One of them closed: its page, and anything it had asked.
+    func closeAgentPage(_ tab: Tab) {
+        guard let index = agentPages.firstIndex(where: { $0 === tab }) else { return }
+        heldDialogs.removeValue(forKey: tab.id)?.forEach { $0.dismiss() }
+        dropQuestions(for: tab.id)
+        dropCertificateAsks(for: tab.id)
+        forgetCertificates(for: tab.id)
+        tab.close()
+        agentPages.remove(at: index)
+    }
+
     /// A link from another app. A blank tab with nothing typed in it takes
     /// the page rather than staying behind as an empty one; otherwise the
     /// page gets a tab of its own, in front.
@@ -9263,13 +9334,15 @@ final class Browser: NSObject, ObservableObject {
     /// Never in a private tab, whose field says nothing of where you have been.
     private func searchedBefore(on site: SearchSite) -> [String] {
         guard active?.shy != true else { return [] }
-        if let pastSearches, pastSearches.site == site.id { return pastSearches.words }
+        // By template, not host: two shortcuts on one host, on two ports
+        // say, have searches of their own.
+        if let pastSearches, pastSearches.template == site.template { return pastSearches.words }
         let host = site.host.split(separator: "/").first.map(String.init) ?? site.host
         let words = SiteSearch.pastSearches(on: site, in: history.everything(matching: host))
-        pastSearches = (site.id, words)
+        pastSearches = (site.template, words)
         return words
     }
-    private var pastSearches: (site: SearchSite.ID, words: [String])?
+    private var pastSearches: (template: String, words: [String])?
 
     private func askEngine() {
         guard let question = engineQuestion(for: typed) else {
@@ -9404,7 +9477,7 @@ final class Browser: NSObject, ObservableObject {
             else { return place }
             if site.template == engine, words.lowercased() == asked { return nil }
             // "naruto+vs" and "naruto%20vs" are two pages but one search.
-            guard seen.insert(site.host + " " + words.lowercased()).inserted else { return nil }
+            guard seen.insert(site.template + " " + words.lowercased()).inserted else { return nil }
             return Suggestion(key: words, title: site.name, url: place.url, kind: .searched)
         }
     }
@@ -9801,8 +9874,17 @@ final class Browser: NSObject, ObservableObject {
     /// ⇧⌘D: the site you're on, darkened or left as it is, the other way
     /// from now. Kept for the site; in a private tab, for this page alone.
     func toggleDusk() {
+        guard prefs.darkensPages else { return darkenByBoost() }
         guard canDusk, let tab = active else { return }
         dusk(!tab.dusked, tab)
+    }
+
+    /// With dark pages off, as Lun has them (RetiredSettings), ⇧⌘D did
+    /// nothing at all (#524). A site is darkened by its Boost then, so the
+    /// key turns the Boost's Dark on and off, whatever look Lun has.
+    private func darkenByBoost() {
+        guard let host = BoostDoor.host(for: active) else { return }
+        announce(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is")
     }
 
     func dusk(_ on: Bool, _ tab: Tab) {
@@ -10173,6 +10255,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didReceiveServerRedirectForProvisionalNavigation navigation: WKNavigation!) {
+        SessionCookies.activity(in: webView.configuration.websiteDataStore)
         guard let navigation, let tab = tab(for: webView) else { return }
         let redirect = tab.extensionReturn.redirected(navigation, to: webView.url)
         guard let redirect, #available(macOS 15.4, *),
@@ -10347,9 +10430,16 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             tab.opener = from
             if clicked { opener.popupGesture.opened(tab.id) }
             prepare(tab)
-            tabs.append(tab)
+            // A headless page's: headless too, with its store (WebKit's
+            // copy of the opener's configuration) and out of the row.
+            let headless = agentPages.contains { $0 === opener }
+            if headless { agentPages.append(tab) } else { tabs.append(tab) }
             if let url = action.request.url { tab.setAddressOptimistically(url) }
             AgentControl.shared.adopted(tab, from: opener)
+            if headless {
+                PageRoom.headless.house(tab)
+                PageRoom.seen(tab.web)
+            }
             return tab.web
         }
         // A new window a pin's page asked for on a click — a target="_blank"
@@ -11032,6 +11122,23 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }, drop: { completionHandler(false) })
     }
 
+    /// The same question for a pair on a list of sites one company runs
+    /// (SameOwnerSites): WebKit asks it as a frame of one is made in a page
+    /// of the other, before the frame loads. One of Lun's own groups (Teams
+    /// and SharePoint) is allowed without asking, in a page kept on disk;
+    /// WebKit then keeps the pair's cookies together on every page from then
+    /// on. Apple's own entries (Microsoft's sign-in), and anything in a
+    /// private window, are asked about on the card as above, instead of the
+    /// Mac's alert WebKit put up when this wasn't answered here.
+    @objc(_webView:requestStorageAccessPanelForDomain:underCurrentDomain:forQuirkDomains:completionHandler:)
+    func askedForStorageAccess(_ webView: WKWebView, domain: String, under current: String,
+                               quirkDomains: [String: [String]], completionHandler: @escaping (Bool) -> Void) {
+        if SameOwnerSites.covers(quirkDomains), webView.configuration.websiteDataStore.isPersistent {
+            return completionHandler(anyTab(for: webView)?.agent != true)
+        }
+        askedForStorageAccess(webView, domain: domain, under: current, completionHandler: completionHandler)
+    }
+
     /// "scheme://host[:port]", the way an origin is kept for its answers.
     static func origin(_ scheme: String, _ host: String, _ port: Int) -> String {
         let scheme = scheme.lowercased(), host = host.lowercased()
@@ -11102,6 +11209,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     }
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+        SessionCookies.activity(in: webView.configuration.websiteDataStore)
         // Another page now: what the one before was asked goes with it.
         // (Not at the start of a load: WebKit opens the connection before
         // that, and its certificate question would be taken down under you.)
@@ -11197,6 +11305,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // A page with nothing to lay out never has a first frame. Done is
         // done, and it is shown.
         (webView as? PageView)?.showFirstFrame()
+        SessionCookies.pageFinished(in: webView.configuration.websiteDataStore)
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
         if ownBoxWatch == tab.id { watchOwnBox(tab) }
         let typed = typedTo.removeValue(forKey: tab.id)
@@ -11312,7 +11421,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     }
 
     func tab(for webView: WKWebView) -> Tab? {
-        tabs.first { $0.built === webView }
+        tabs.first { $0.built === webView } ?? agentPages.first { $0.built === webView }
     }
 
     /// A small window's tab (see Little.swift). This browser looks after its

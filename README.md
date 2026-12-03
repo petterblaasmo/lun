@@ -22,7 +22,7 @@
   <a href="https://github.com/petterblaasmo/lun/issues/new/choose">Say what you find</a>
 </p>
 
-<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.1.8 · MIT</sub></p>
+<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.1.13 · MIT</sub></p>
 
 <p align="center">
   <picture>
@@ -112,7 +112,7 @@ brew install petterblaasmo/tap/lun
 
 **Leaving Arc?** It closes on 22 December 2026. On first launch Lun offers to bring over Arc's spaces and pins, in Arc's order and with their folders, its open tabs, bookmarks, history and passwords, and Set up like Arc lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
-It is early: version 0.1.8. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
+It is early: version 0.1.13. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 ## A few keys
 
@@ -129,6 +129,18 @@ It is early: version 0.1.8. Expect rough edges, and [say what you find](https://
 | `⌥⌘R` | Reading mode |
 
 Every key can be changed in Settings › Shortcuts.
+
+## Coding agents
+
+Claude Code, Codex and other coding agents can use Lun over MCP once you turn on Settings › About › Developer › Let coding agents use Lun. Lun asks in its window before each one starts, and you can stop it there. An agent works in headless tabs of its own, with the console, the network, mocks, Lighthouse, a check for what's wrong with a page, screenshots at every width in light and dark, and visual baselines.
+
+For Claude Code, the plugin adds Lun and a skill that teaches the workflow:
+
+```
+/plugin install lun --marketplace petterblaasmo/lun
+```
+
+For another agent, add `/Applications/Lun.app/Contents/Helpers/lun mcp` as an MCP server, such as `codex mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp`. The same helper runs the checks from a terminal or a script: `lun check`, `lun shot`, `lun compare`, `lun lighthouse` and `lun open` (`lun help` lists them).
 
 ## Not yet
 

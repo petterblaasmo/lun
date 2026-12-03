@@ -192,6 +192,9 @@ enum SiteSearch {
     /// Where a template puts the words, to find them again in an address.
     private struct Shape {
         let host: String
+        /// localhost:3000 and localhost:4000 are two sites; an explicit
+        /// :80 or :443 is the same as none.
+        let port: Int?
         let path: String
         /// The query item that holds them, or nil when the path ends with them.
         let item: String?
@@ -200,6 +203,7 @@ enum SiteSearch {
             guard let parts = URLComponents(string: template.replacingOccurrences(of: "%s", with: "SEARCHWORDS")),
                   let host = parts.host?.lowercased() else { return nil }
             self.host = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+            port = Self.port(in: parts)
             if let item = parts.queryItems?.first(where: { $0.value == "SEARCHWORDS" }) {
                 path = parts.path
                 self.item = item.name
@@ -218,7 +222,7 @@ enum SiteSearch {
             guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
                   var host = parts.host?.lowercased() else { return nil }
             if host.hasPrefix("www.") { host = String(host.dropFirst(4)) }
-            guard host == self.host else { return nil }
+            guard host == self.host, Self.port(in: parts) == port else { return nil }
             if let item {
                 guard parts.path == path || parts.path == path + "/" || path == parts.path + "/" else { return nil }
                 // A form's own submit writes spaces as +.
@@ -229,6 +233,15 @@ enum SiteSearch {
             let rest = String(parts.percentEncodedPath.dropFirst(path.count))
             guard !rest.isEmpty, !rest.contains("/") else { return nil }
             return rest.removingPercentEncoding
+        }
+
+        /// The port, unless it is the scheme's own.
+        private static func port(in parts: URLComponents) -> Int? {
+            guard let port = parts.port else { return nil }
+            switch (parts.scheme?.lowercased(), port) {
+            case ("http", 80), ("https", 443): return nil
+            default: return port
+            }
         }
     }
 

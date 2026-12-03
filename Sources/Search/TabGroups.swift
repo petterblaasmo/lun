@@ -152,7 +152,7 @@ struct GroupHeading: View {
         .frame(maxWidth: .infinity)
         .frame(height: Self.compactHeight)
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(dropping ? greys.wash : (hovering ? greys.hover : greys.tile)))
+            .fill(dropping ? greys.wash : (hovering ? greys.tileHover : greys.tile)))
         .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .onTapGesture { withAnimation(Motion.settle) { browser.toggleTabGroup(group.id) } }
         .modifier(GroupHeadingShared(browser: browser, group: group, dragSpace: dragSpace, dropping: $dropping,

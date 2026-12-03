@@ -1,3 +1,4 @@
+import LunIcon
 import SwiftUI
 
 /// Everything there is to set. Sections down the left, under a field that
@@ -32,12 +33,18 @@ struct SettingsPanel: View {
     /// Whether Search opens email links, and which app does now.
     @State private var mailDefault = Mail.isDefault
     @State private var mailHandler = Mail.handlerName
+    /// Whether macOS lets Lun use its passkeys, kept here so the row that
+    /// asks goes away once it has been answered: macOS says nothing when it
+    /// changes.
+    @State private var passkeyAccess = Passkeys.access
     /// A site shortcut being written, kept out of Preferences until it's saved.
     @State private var draft: Keyword?
     @State private var page: Page = Page.named(Store.settings.string(forKey: "settings.page") ?? "") ?? .general
-    /// The chosen section's white, slid from one to the next as the tab
-    /// column slides its live tab's (Side.swift).
-    @Namespace private var chosen
+    /// The chosen section's white: one, slid from row to row as the tab
+    /// column slides its live tab's (Side.swift). Made again under each row
+    /// picked, it was there at once while the old one slid down to meet it,
+    /// so two showed for the length of the glide.
+    @State private var whiteAt: Page?
     /// What is typed in Find a setting.
     @State private var query = ""
     @FocusState private var finding: Bool
@@ -48,6 +55,9 @@ struct SettingsPanel: View {
     /// Privacy › Show Sites…: the list of what each site was answered, let
     /// down under its row. Shut again each time Settings opens.
     @State private var showsSites = false
+    /// Appearance › App icon: the picker, let down under its row when
+    /// asked for. Shut again each time Settings opens.
+    @State private var showsIcons = false
 
     /// Eight entries in the rail, where there were eleven: Themes is part
     /// of Appearance, Spaces & Pins of Tabs, Passwords of Privacy, and the
@@ -201,15 +211,32 @@ struct SettingsPanel: View {
             FindField(text: $query, focus: $finding)
                 .padding(.bottom, 10)
             ForEach(Page.blocks.flatMap { $0 }) { item in
-                PageRow(page: item, on: !searching && page == item,
-                        count: searching ? counts[item] ?? 0 : nil, look: browser.wash, chosen: chosen) {
+                PageRow(page: item, on: !searching && (whiteAt ?? page) == item,
+                        count: searching ? counts[item] ?? 0 : nil) {
                     query = ""
                     page = item
                 }
+                .anchorPreference(key: RowSpots.self, value: .bounds) { [item: $0] }
             }
             Spacer(minLength: 0)
         }
-        .animation(slide, value: page)
+        .backgroundPreferenceValue(RowSpots.self) { spots in
+            GeometryReader { geo in
+                if let spot = spots[whiteAt ?? page] {
+                    let frame = geo[spot]
+                    ChosenWhite(look: browser.wash)
+                        .frame(width: frame.width, height: frame.height)
+                        .offset(x: frame.minX, y: frame.minY)
+                        // Searching, the counts say where to look: no white.
+                        .opacity(searching ? 0 : 1)
+                        .animation(Motion.quick, value: searching)
+                }
+            }
+        }
+        .onAppear { whiteAt = page }
+        // The white sets off, and on the same glide the words it leaves dim
+        // as the ones it goes to light.
+        .onChange(of: page) { _, page in withAnimation(slide) { whiteAt = page } }
         .padding(.top, asTab ? 32 : 16)
         .padding(.leading, asTab ? 0 : 16)
         .frame(width: SettingsPanel.rail + (asTab ? 0 : 16), alignment: .leading)
@@ -221,6 +248,31 @@ struct SettingsPanel: View {
     /// Low Power Mode.
     private var slide: Animation? {
         Motion.glide
+    }
+
+    /// Where each section's row is, for the white to go to.
+    private struct RowSpots: PreferenceKey {
+        static let defaultValue: [Page: Anchor<CGRect>] = [:]
+        static func reduce(value: inout [Page: Anchor<CGRect>], nextValue: () -> [Page: Anchor<CGRect>]) {
+            value.merge(nextValue()) { $1 }
+        }
+    }
+
+    /// The column's ground under the space's colour, and the live tab's
+    /// wash over it: with no colour, the grey it always was. The space
+    /// wears it here, as the column's live tab does, and nowhere else in
+    /// Settings.
+    private struct ChosenWhite: View {
+        let look: SpaceLook?
+        @Environment(\.greys) private var greys
+
+        var body: some View {
+            ZStack {
+                SpaceWash(look: look)
+                greys.wash
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
     }
 
     /// Find a setting: the wash, the glass, ⌘F beside it until something
@@ -298,13 +350,8 @@ struct SettingsPanel: View {
         let on: Bool
         /// While searching: how many rows of this section match.
         let count: Int?
-        /// What the space wears: the chosen page wears it, as the column's
-        /// live tab does on the column, and nothing else in Settings does.
-        let look: SpaceLook?
-        let chosen: Namespace.ID
         let act: () -> Void
         @State private var hovering = false
-        @Environment(\.greys) private var greys
 
         var body: some View {
             Button(action: act) {
@@ -329,17 +376,10 @@ struct SettingsPanel: View {
                 .padding(.horizontal, 10)
                 .frame(height: 30)
                 .background {
-                    if on {
-                        // The column's ground under the space's colour, and
-                        // the live tab's wash over it: with no colour, the
-                        // grey it always was.
-                        ZStack {
-                            SpaceWash(look: look)
-                            greys.wash
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .matchedGeometryEffect(id: "chosen", in: chosen)
-                    } else if hovering {
+                    // The white is the rail's, laid under the rows (pages).
+                    // No grey where it is or is going: drawn over it, the
+                    // grey covered it as it came.
+                    if hovering && !on {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(Palette.hover)
                     }
@@ -484,6 +524,7 @@ struct SettingsPanel: View {
     /// What the row's pill says: the board's "Show Sites…" until the list
     /// is down, then what puts it away.
     static func sitesPill(shown: Bool) -> String { shown ? "Hide Sites" : "Show Sites…" }
+    static func iconsPill(shown: Bool) -> String { shown ? "Done" : "Choose…" }
 
     /// Asks before something that can't be undone, and does it on a yes.
     /// At once in a test run, which has nobody to answer.
@@ -783,6 +824,11 @@ struct SettingsPanel: View {
         switch id {
         case "look":
             Segmented(options: Look.allCases.map { ($0, $0 == .system ? "Auto" : $0.title) }, selection: $prefs.look)
+        case "app.icon":
+            HStack(spacing: 10) {
+                AppIconPicture(icon: prefs.appIcon, points: 28, wash: AppIconKeeper.shared.wash, small: false)
+                Pill(SettingsPanel.iconsPill(shown: showsIcons)) { withAnimation(Motion.settle) { showsIcons.toggle() } }
+            }
         case "pages.dusk": Switch(on: $prefs.darkensPages)
         case "inspector.chrome": Switch(on: $prefs.inspectorChrome)
         case "inspector.dark": Switch(on: $prefs.inspectorDark)
@@ -1203,6 +1249,17 @@ struct SettingsPanel: View {
                 }
                 .under()
             }
+        case "app.icon":
+            // Under a found row too, as Show Sites… is: the pill is there.
+            if showsIcons {
+                AppIconPicker(prefs: prefs)
+                    .padding(.leading, SettingsPanel.textInset)
+                    .padding(.trailing, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.row(from: .top))
+            }
         case "privacy.forget":
             // Under a found row too: the pill is there, and has to do
             // what it says.
@@ -1215,6 +1272,23 @@ struct SettingsPanel: View {
                 .transition(.row(from: .top))
             }
         case "passwords.save":
+            // Until macOS has been asked, the field offers no passkeys and
+            // never asks (Passkeys.wait), so the question is put from here.
+            // Under passwords, since passkeys have no row of their own.
+            if !searched, Passkeys.asksInSettings(possible: prefs.passkeysPossible, on: prefs.passkeys, access: passkeyAccess) {
+                Rule()
+                SettingRow(icon: "person.badge.key", title: "Let Lun use this Mac's passkeys",
+                           detail: "macOS asks once. Until then, sign-in fields offer no passkeys") {
+                    Pill("Allow…") {
+                        Passkeys.ask {
+                            passkeyAccess = Passkeys.access
+                            if passkeyAccess == .denied {
+                                browser.announce("macOS was told no: System Settings › Privacy & Security › Passkeys")
+                            }
+                        }
+                    }
+                }
+            }
             if !searched, !Vault.never.isEmpty {
                 Rule()
                 SettingRow(icon: "hand.raised.slash", title: "Sites never asked",
@@ -1226,7 +1300,11 @@ struct SettingsPanel: View {
                 }
             }
         case "agents":
-            if !searched, prefs.agents { RememberedAgents() }
+            if !searched, prefs.agents {
+                ConnectAgents(browser: browser)
+                RememberedAgents()
+                AgentProfileList()
+            }
         case "devtools":
             DevToolsPackageList().under()
         case "passwords.apple":
@@ -2080,7 +2158,65 @@ private struct PermissionSiteRow: View {
     }
 }
 
+/// The line that connects each kind of agent to this copy of Lun
+/// (AgentSetup), with Copy. Under "Let coding agents use Lun", while it is on.
+private struct ConnectAgents: View {
+    let browser: Browser
+
+    var body: some View {
+        let helper = AgentSetup.helper
+        if FileManager.default.isExecutableFile(atPath: helper.path) {
+            ForEach(AgentSetup.clients(helper: helper.path)) { client in
+                Rule()
+                SettingRow(icon: "terminal", title: client.name, detail: client.text, more: client.more) {
+                    Pill("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(client.text, forType: .string)
+                        browser.announce("Copied: paste it into \(client.paste)")
+                    }
+                }
+            }
+            // Apps that add Lun themselves, after asking you.
+            ForEach(AgentSetup.installers.filter { AgentSetup.installed($0) != nil }) { installer in
+                Rule()
+                SettingRow(icon: "plus.app", title: installer.name, detail: "Add Lun to \(installer.name)", more: installer.more) {
+                    Pill("Add") {
+                        do {
+                            try AgentSetup.install(installer, helper: helper.path)
+                            browser.announce("\(installer.name) asks you before it adds Lun")
+                        } catch {
+                            browser.announce("Couldn't hand Lun to \(installer.name): \(error.localizedDescription)")
+                        }
+                    }
+                }
+            }
+        } else {
+            Rule()
+            SettingRow(icon: "terminal", title: "No helper in this copy of Lun",
+                       detail: "./build.sh puts it in Contents/Helpers/lun") { EmptyView() }
+        }
+    }
+}
+
 /// The coding agents you said to always allow (AgentTrust), each with who
+/// Agents' kept profiles (AgentProfiles): each one's name, when it was last
+/// used and by which agent, and Delete, which closes its pages and takes
+/// every sign-in it kept. Under "Let coding agents use Lun".
+private struct AgentProfileList: View {
+    @ObservedObject private var profiles = AgentProfiles.shared
+
+    var body: some View {
+        ForEach(profiles.profiles) { profile in
+            Rule()
+            SettingRow(icon: "person.crop.square", title: "Profile “\(profile.name)”",
+                       detail: "Last used by \(profile.usedBy) \(RememberedAgents.when(profile.used)) · kept since \(RememberedAgents.day(profile.created))",
+                       more: "An agent's own cookies and storage, kept on this Mac between connections so a sign-in lasts. Never your browsing data. Delete closes its pages and takes everything it kept; turning off Let coding agents use Lun deletes every profile.") {
+                Pill("Delete") { Task { @MainActor in await profiles.delete(profile.id) } }
+            }
+        }
+    }
+}
+
 /// signed the program that starts it and when it was last let in, and
 /// Forget. Under "Let coding agents use Search".
 private struct RememberedAgents: View {
@@ -2092,17 +2228,17 @@ private struct RememberedAgents: View {
             SettingRow(icon: "checkmark.shield", title: entry.client,
                        detail: (entry.suspended == true ? "Asked again since you stopped it" : "Allowed without asking")
                            + " · signed by \(entry.signer) · last used \(Self.when(entry.used)) · until \(Self.day(entry.expires))",
-                       more: entry.path.isEmpty ? nil : "Started by \((entry.path as NSString).lastPathComponent) (\(entry.identifier), team \(entry.team)), last seen at \(entry.path). Let in only while that program still passes its code signature and it calls itself “\(entry.client)”.") {
+                       more: entry.path.isEmpty ? nil : "Started by \(AgentLauncher.called(entry.path)) (\(entry.identifier), team \(entry.team)), last seen at \(entry.path). Let in only while that program still passes its code signature and it calls itself “\(entry.client)”.") {
                 Pill("Forget") { trust.forget(entry.id) }
             }
         }
     }
 
-    private static func day(_ date: Date) -> String {
+    static func day(_ date: Date) -> String {
         date.formatted(.dateTime.day().month(.abbreviated))
     }
 
-    private static func when(_ date: Date) -> String {
+    static func when(_ date: Date) -> String {
         let format = RelativeDateTimeFormatter()
         format.unitsStyle = .full
         return Date().timeIntervalSince(date) < 60 ? "just now" : format.localizedString(for: date, relativeTo: Date())

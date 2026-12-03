@@ -319,6 +319,74 @@ final class PinDragTests: XCTestCase {
         XCTAssertEqual(browser.squarePins.map(\.id), [t[0].id])
     }
 
+    /// A tab carried up from the tabs into the pinned rows stays under the
+    /// hand, drawn once, and the pinned rows open by one row however far up
+    /// it goes. Held above its own rows, it was laid out there: the rows
+    /// grew to hold it, it stayed under the pinned rows beside the place
+    /// opened for it, and the gap under it grew with the hand.
+    func testRowCarriedIntoThePinnedRowsStaysUnderTheHand() async throws {
+        let browser = makeBrowser(count: 5, rows: true)
+        let t = browser.tabs
+        browser.pin(t[0], listed: true); browser.pin(t[1], listed: true)
+        browser.select(t[3])
+        let window = makeWindow(browser)
+        try await settle()
+        let row = try XCTUnwrap(SideBar.liveRows[t[3].id], "the carried row is drawn")
+        let rows = try XCTUnwrap(SideBar.drawnRows)
+        let step = row.height + 2
+        let start = point(x: 70, y: row.midY, in: window)
+        // Past the line and the first tab, into the pinned rows, then up
+        // over the first of them.
+        let heights = [row.midY - 2 * step - 20, row.midY - 3 * step - 20]
+        var last = try await carry(from: start, through: [point(x: 70, y: heights[0], in: window)], in: window)
+        try await Task.sleep(for: .milliseconds(300))
+        for (index, y) in heights.enumerated() {
+            if index > 0 {
+                last = try await carry(from: last, through: [point(x: 70, y: y, in: window)], in: window, pressed: true)
+                try await Task.sleep(for: .milliseconds(300))
+            }
+            // A hand never rests quite still. The place opening among the
+            // pins moves the tabs down as it grows, and the last move came
+            // before it was done: the row is where the next move puts it.
+            try await send(.leftMouseDragged, at: last, in: window)
+            try await Task.sleep(for: .milliseconds(100))
+            let held = try XCTUnwrap(SideBar.liveRows[t[3].id])
+            let now = try XCTUnwrap(SideBar.drawnRows)
+            XCTAssertEqual(held.midY, y, accuracy: 2, "carried \(index): the row is under the hand")
+            XCTAssertEqual(now.height, rows.height, accuracy: 1, "carried \(index): the tabs' block keeps its height")
+            XCTAssertEqual(now.minY - rows.minY, step, accuracy: 1, "carried \(index): the pinned rows open by one row")
+        }
+        try await send(.leftMouseUp, at: last, in: window)
+        try await settle()
+        XCTAssertTrue(t[3].listed, "a pinned row")
+        XCTAssertEqual(browser.listedPins.map(\.id), [t[0], t[3], t[1]].map(\.id))
+        XCTAssertEqual(try XCTUnwrap(SideBar.drawnRows).height, rows.height - step, accuracy: 1, "one tab fewer below")
+    }
+
+    /// The other way: a pinned row carried down among the tabs stays under
+    /// the hand, and the tabs open by one row.
+    func testPinnedRowCarriedIntoTheTabsStaysUnderTheHand() async throws {
+        let browser = makeBrowser(count: 5, rows: true)
+        let t = browser.tabs
+        browser.pin(t[0], listed: true); browser.pin(t[1], listed: true)
+        browser.select(t[1])
+        let window = makeWindow(browser)
+        try await settle()
+        let row = try XCTUnwrap(SideBar.liveRows[t[1].id], "the carried row is drawn")
+        let rows = try XCTUnwrap(SideBar.drawnRows)
+        let step = row.height + 2
+        let y = row.midY + 2 * step + 20
+        let last = try await carry(from: point(x: 70, y: row.midY, in: window), through: [point(x: 70, y: y, in: window)], in: window)
+        try await Task.sleep(for: .milliseconds(300))
+        let held = try XCTUnwrap(SideBar.liveRows[t[1].id])
+        XCTAssertEqual(held.midY, y, accuracy: 2, "the row is under the hand")
+        XCTAssertEqual(try XCTUnwrap(SideBar.drawnRows).height, rows.height + step, accuracy: 1, "the tabs open by one row")
+        try await send(.leftMouseUp, at: last, in: window)
+        try await settle()
+        XCTAssertNil(t[1].pin)
+        XCTAssertEqual(browser.listedPins.map(\.id), [t[0].id])
+    }
+
     func testAPairRowGetsNoPlaceInTheGrid() async throws {
         let browser = makeBrowser(count: 4)
         let t = browser.tabs
@@ -420,8 +488,10 @@ final class PinDragTests: XCTestCase {
         try await settle()
     }
 
-    private func carry(from start: NSPoint, through points: [NSPoint], in window: NSWindow) async throws -> NSPoint {
-        try await send(.leftMouseDown, at: start, in: window)
+    /// `pressed`: the button is already down, the carry goes on from `start`.
+    private func carry(from start: NSPoint, through points: [NSPoint], in window: NSWindow,
+                       pressed: Bool = false) async throws -> NSPoint {
+        if !pressed { try await send(.leftMouseDown, at: start, in: window) }
         var last = start
         for target in points {
             // As a hand moves: a few points at a time.
@@ -476,6 +546,36 @@ final class PinDragTests: XCTestCase {
             try await send(.leftMouseUp, at: last, in: window)
             try await settle()
             try await shoot(name + "-after", window)
+            for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }
+            window.contentView = nil
+            window.close()
+        }
+    }
+
+    /// A tab carried up into the pinned rows, held there, in light and in
+    /// dark: only when PIN_DRAG_SHOTS names a folder.
+    func testCarriedIntoThePinnedRowsLooks() async throws {
+        guard let folder = ProcessInfo.processInfo.environment["PIN_DRAG_SHOTS"] else { return }
+        for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            let browser = makeBrowser(count: 5, rows: true)
+            let t = browser.tabs
+            browser.pin(t[0], listed: true); browser.pin(t[1], listed: true)
+            browser.select(t[3])
+            let window = makeWindow(browser)
+            window.appearance = NSAppearance(named: appearance)
+            try await settle()
+            let row = try XCTUnwrap(SideBar.liveRows[t[3].id])
+            let step = row.height + 2
+            let last = try await carry(from: point(x: 70, y: row.midY, in: window), through: [
+                point(x: 70, y: row.midY - 2 * step - 20, in: window),
+                point(x: 70, y: row.midY - 3 * step - 20, in: window)], in: window)
+            try await Task.sleep(for: .milliseconds(350))
+            let view = try XCTUnwrap(window.contentView)
+            let rep = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: view.bounds))
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(folder)/into-pinned-rows-\(name).png"))
+            try await send(.leftMouseUp, at: last, in: window)
+            try await settle()
             for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }
             window.contentView = nil
             window.close()

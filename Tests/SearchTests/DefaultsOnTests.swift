@@ -16,7 +16,7 @@ final class DefaultsOnTests: XCTestCase {
     static let keys = ["tabs.undoReopens", "video.keys", "tabs.popupWindows", "tabs.frontBeside",
                        "tabs.swipeBackCloses", "wheel.smooth", "reader.follows", "pages.capture", "sites.styles",
                        "home.grid", Motion.lightKey, "pins.folders", "commandbar",
-                       "sidebar.player", "tabs.pinCounts"]
+                       "sidebar.player", "tabs.pinCounts", "links.little"]
     /// Still off unless turned on. The loading line was on from 25 Nov
     /// 2026 until 27 Nov (221e0ba7): it showed by itself.
     static let offKeys = ["fold.loadingLine", "search.suggest", "pages.bounce", "passwords.fill.prove", "tabs.lazy", "links.little.tabs"]
@@ -40,7 +40,8 @@ final class DefaultsOnTests: XCTestCase {
          "pins.folders": prefs.pinFolders,
          "commandbar": prefs.commandBar,
          "sidebar.player": prefs.showsPlayer,
-         "tabs.pinCounts": prefs.showsPinCounts]
+         "tabs.pinCounts": prefs.showsPinCounts,
+         "links.little": prefs.littleLinks]
     }
 
     func testOnWithNoLineOffWithALineSayingOff() {

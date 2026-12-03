@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 import XCTest
 @testable import Search
 
@@ -49,7 +50,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testEveryVersionOfLunHasACardNewestFirst() {
         let versions = WhatsNew.releases.map(\.version)
-        XCTAssertEqual(versions, ["0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.1.2", "0.1.1", "0.1.0"])
+        XCTAssertEqual(versions, ["0.1.13", "0.1.12", "0.1.11", "0.1.10", "0.1.9", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.1.2", "0.1.1", "0.1.0"])
         for (newer, older) in zip(versions, versions.dropFirst()) {
             XCTAssertTrue(WhatsNew.older(older, than: newer), "\(older) before \(newer)")
         }
@@ -80,7 +81,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testEachVersionsDateAsItCameOut() {
         XCTAssertEqual(WhatsNew.releases.map(\.date),
-                       ["1 December", "1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
+                       ["3 December", "3 December", "3 December", "2 December", "2 December", "1 December", "1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
     }
 
     func testTheMockedUpCardsSayWhatTheMockupSays() throws {
@@ -115,7 +116,7 @@ final class WhatsNewTests: XCTestCase {
     // MARK: - stepping through the versions
 
     func testStepsGoBackAndForthAndStopAtTheEnds() {
-        var version = "0.1.8"
+        var version = "0.1.13"
         XCTAssertNil(WhatsNew.step(from: version, back: false), "nothing newer than the newest")
         var seen = [version]
         while let older = WhatsNew.step(from: version, back: true) {
@@ -300,7 +301,7 @@ final class WhatsNewTests: XCTestCase {
         let folder = try XCTUnwrap(WhatsNew.pictures)
         XCTAssertEqual(folder.standardizedFileURL, root.appendingPathComponent("WhatsNew").standardizedFileURL)
         let paintings = WhatsNew.releases.map(\.painting)
-        XCTAssertEqual(paintings, ["astrup-midsummer-900.jpg", "fearnley-labro-900.jpg", "gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
+        XCTAssertEqual(paintings, ["hertervig-tarn-900.jpg", "peterssen-summer-900.jpg", "sohlberg-rondane-900.jpg", "kittelsen-soria-900.jpg", "thaulow-simoa-900.jpg", "astrup-midsummer-900.jpg", "fearnley-labro-900.jpg", "gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
                                    "dahl-stalheim-900.webp", "nielsen-hellesund-900.webp", "balke-nordkapp-900.webp",
                                    "munch-starry-900.webp"])
         XCTAssertEqual(Set(paintings).count, paintings.count, "one painting each")
@@ -309,7 +310,7 @@ final class WhatsNewTests: XCTestCase {
     }
 
     func testOnlyTheNewestHasAPictureOfItsOwn() throws {
-        let hero = try XCTUnwrap(try release("0.1.8").hero)
+        let hero = try XCTUnwrap(try release("0.1.13").hero)
         XCTAssertNotNil(WhatsNew.image(hero.light))
         XCTAssertNotNil(WhatsNew.image(hero.dark))
         XCTAssertTrue(WhatsNew.releases.dropFirst().allSatisfy { $0.hero == nil })
@@ -326,7 +327,7 @@ final class WhatsNewTests: XCTestCase {
         }
         // A painting and a picture of its own for each release: the newest
         // only keeps its picture, so it grows by about a painting a version.
-        XCTAssertLessThan(bytes, 460_000)
+        XCTAssertLessThan(bytes, 600_000)
         let build = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
         XCTAssertTrue(build.contains("WhatsNew/"), "build.sh copies them into the app")
         XCTAssertFalse(build.contains("CHANGELOG.md"), "the changelog is no longer in the app")
@@ -359,6 +360,49 @@ final class WhatsNewTests: XCTestCase {
                            "once: \(seen ?? "nothing")")
         }
         XCTAssertFalse(due("0.1.6", seen: "0.1.6"))
+    }
+
+    // MARK: - versions an update jumped over
+
+    func testAnUpdateThatJumpedSaysWhichItMissedNewestFirst() {
+        WhatsNew.missed = []
+        XCTAssertTrue(due("0.1.8", seen: "0.1.5"))
+        XCTAssertEqual(WhatsNew.missed.map(\.version), ["0.1.7", "0.1.6"])
+        XCTAssertEqual(WhatsNew.missed(from: "0.1.0", to: "0.1.3").map(\.version), ["0.1.2", "0.1.1"])
+    }
+
+    func testOneStepMissesNothing() {
+        XCTAssertTrue(due("0.1.8", seen: "0.1.7"))
+        XCTAssertEqual(WhatsNew.missed.map(\.version), [])
+    }
+
+    func testOnlyOneOfLunsOwnVersionsCountsFromWhereItWas() {
+        // Nothing kept (before 0.1.4), upstream's numbers, a build with no
+        // card: the card is still shown, with no line about missed ones.
+        for seen in [nil, "1.0.20", "0.1.99", "dev"] {
+            XCTAssertEqual(WhatsNew.missed(from: seen, to: "0.1.8").map(\.version), [], seen ?? "nothing")
+        }
+        XCTAssertEqual(WhatsNew.missed(from: "0.1.8", to: "0.1.5").map(\.version), [], "nothing missed going back")
+    }
+
+    func testANewInstallMissesNothing() {
+        WhatsNew.missed = []
+        XCTAssertFalse(due("0.1.8", seen: "0.1.5", welcoming: true))
+        XCTAssertEqual(WhatsNew.missed.map(\.version), [])
+    }
+
+    func testTheCardDrawsTheLineOnlyWhenSomethingWasMissed() {
+        let newest = WhatsNew.releases[0]
+        func height(_ missed: [WhatsNew.Release], listing: Bool = false) -> CGFloat {
+            let card = WhatsNewCard(release: newest, prefs: Shared.prefs, close: {}, missed: missed, listing: listing)
+            return NSHostingView(rootView: card).fittingSize.height
+        }
+        let two = WhatsNew.missed(from: "0.1.5", to: "0.1.8")
+        let plain = height([])
+        let shut = height(two)
+        let open = height(two, listing: true)
+        XCTAssertGreaterThan(shut, plain, "the line is drawn")
+        XCTAssertGreaterThan(open, shut + 50, "and its list, a row a version, once opened")
     }
 
     func testAVersionWithNoCardShowsNone() {

@@ -39,7 +39,7 @@ struct PinFolderHeading: View {
             if compact { short } else { long }
         }
         .background(RoundedRectangle(cornerRadius: compact ? 6 : 9, style: .continuous)
-            .fill(target ? greys.wash : (hovering ? greys.hover : (compact ? greys.tile : .clear))))
+            .fill(target ? greys.wash : (hovering ? (compact ? greys.tileHover : greys.hover) : (compact ? greys.tile : .clear))))
         .contentShape(RoundedRectangle(cornerRadius: compact ? 6 : 9, style: .continuous))
         .onTapGesture { if interactive && !editing { withAnimation(Motion.settle) { browser.togglePinFolder(folder.id) } } }
         .onHover { hovering = interactive && $0 }

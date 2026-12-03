@@ -109,6 +109,52 @@ final class RecordingPillTests: XCTestCase {
         XCTAssertEqual(window.frame.origin, CGPoint(x: 870, y: 584))
     }
 
+    /// A website's share has a ✕ (#453): its line leaves the pill while the
+    /// share goes on, and comes back for a new share or a new thing shared.
+    /// An extension's recording has none and can't be put away.
+    func testASitesShareCanBeHiddenAndComesBackNew() throws {
+        let indicator = RecordingIndicator()
+        defer { indicator.update([]) }
+        let meet = RecordingLine(id: "meet", name: "meet.google.com", what: "is sharing your screen", dismissible: true)
+        let loom = RecordingLine(id: "loom", name: "Loom", what: "is recording your screen")
+        indicator.update([meet, loom])
+        indicator.dismiss("meet")
+        indicator.dismiss("loom")
+        XCTAssertEqual(indicator.shown.map(\.id), ["loom"], "an extension's line stays")
+        XCTAssertEqual(indicator.lines.map(\.id), ["meet", "loom"], "nothing stopped")
+        indicator.update([meet, loom])
+        XCTAssertEqual(indicator.shown.map(\.id), ["loom"], "the same share told again stays hidden")
+        indicator.update([RecordingLine(id: "meet", name: "meet.google.com", what: "is using your camera", dismissible: true)])
+        XCTAssertEqual(indicator.shown.map(\.id), ["meet"], "something new shared shows again")
+        indicator.dismiss("meet")
+        indicator.update([])
+        indicator.update([meet])
+        XCTAssertEqual(indicator.shown.map(\.id), ["meet"], "a new share shows again")
+    }
+
+    /// The ✕ is pressed, not taken for the grip.
+    func testTheCrossIsNoGrip() throws {
+        let indicator = RecordingIndicator()
+        indicator.update([RecordingLine(id: "meet", name: "meet.google.com", what: "is sharing your screen", dismissible: true)])
+        defer { indicator.update([]) }
+        let host = NSHostingView(rootView: PillView(indicator: indicator))
+        let fitted = host.fittingSize
+        host.frame = CGRect(origin: .zero, size: fitted)
+        let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+        func hit(_ x: CGFloat) -> NSView? {
+            let point = CGPoint(x: x, y: fitted.height / 2)
+            return host.hitTest(host.superview.map { host.convert(point, to: $0) } ?? point)
+        }
+        // 7 points of edge, then the ✕'s 22, then Stop 8 points before it.
+        XCTAssertTrue(hit(fitted.width - 18) === host, "✕: \(String(describing: hit(fitted.width - 18)))")
+        XCTAssertTrue(hit(fitted.width - 50) === host, "Stop: \(String(describing: hit(fitted.width - 50)))")
+        XCTAssertTrue(hit(fitted.width - 3) is PillGrip.Handle)
+        XCTAssertTrue(hit(60) is PillGrip.Handle)
+    }
+
     /// The pill as it is drawn: a press on its words or its ground is the
     /// grip's, one on Stop is not.
     func testAnywhereButStopTakesThePill() throws {

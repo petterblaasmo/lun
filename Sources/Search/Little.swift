@@ -1,14 +1,20 @@
+import Combine
 import SwiftUI
 
-// A small window for a link from another app, and for a tab you already
-// have (Open in Small Window): the page, and a thin line over it with the
-// site, Open in Search and nothing else — to read and close, or to keep.
-// Arc calls it Little Arc; the idea came to Search as #227.
+// Little Lun: a small window for a link from another app, and for a tab you
+// already have (Open in Small Window): the page, and a line over it with
+// Back, the site and Open in — to read and close, or to keep. Arc calls it
+// Little Arc; the idea came to Search as #227. It looks and behaves as Zen's
+// Little Zen (zen-browser/desktop, src/zen/little-window, MPL-2.0), ported:
+// a 1200 by 800 window around the pointer the first time, then where and
+// at the size it was last left (Zen keeps only the size), opening as an
+// alert does, its address centred in a field, and a split Open in
+// button naming the space the page goes to, with a menu of the others
+// (#681). Closed, it hands the front back to the app the link came from.
 //
-// On for a new install, in Settings › General; an install from before it
-// was the default keeps it off, and a link from Mail opens in the browser's
-// window, as it always did, until it is turned on (see
-// Preferences.settleLittleLinks).
+// On unless turned off, in Settings › Browsing (Links from other apps open
+// in Little Lun); off, a link from Mail opens as a tab in the browser's
+// window.
 //
 // The page is a tab of its own, as a peek is (see Peek.swift), only in a
 // window of its own: Open in Search moves it into the browser's row, where
@@ -36,29 +42,38 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     let chosenSpace: UUID?
     private let window: NSWindow
     private var kept = false
-    /// Placed a step down from another one, not where anybody put it: the
-    /// place is not worth keeping until it is moved or resized. Closed in
-    /// any order, a stack of them walked the kept place across the screen.
-    private var cascaded = false
     /// What it says for a moment at its foot: "Address copied".
     private let note = LittleNote()
-    /// No smaller than this, by hand or from a kept place.
-    private static let smallest = NSSize(width: 420, height: 320)
+    /// What Open in says, and the spaces its menu offers.
+    let openIn = LittleOpenIn()
+    /// The app a link came from, given the front back when this window
+    /// closes while it has it, as Zen does; nil once another of Lun's
+    /// windows takes the front, or the page is kept.
+    private var returnsTo: NSRunningApplication?
+    private var titling: AnyCancellable?
+    /// No smaller than this, by hand or from a kept size: Zen's least.
+    static let smallest = NSSize(width: 400, height: 300)
+    /// Its size until one is left by hand: Zen's.
+    static let standard = NSSize(width: 1200, height: 800)
+    /// Its name in the Window menu and Mission Control, after the page's.
+    static let name = "Little Lun"
 
     /// A link from another app, in a small window in front of it.
     /// `front: false` makes it without showing it — for the bench, which
-    /// must never put a window on screen.
-    static func show(_ url: URL, for browser: Browser, front: Bool = true, space: UUID? = nil) {
+    /// must never put a window on screen. `from`: the app it came from,
+    /// where it is known.
+    static func show(_ url: URL, for browser: Browser, front: Bool = true, space: UUID? = nil, from: pid_t? = nil) {
         let tab = Tab(configuration: Web.configuration(space: space ?? browser.spaceID))
         browser.prepare(tab)
         tab.go(to: url)
-        show(tab, for: browser, front: front, space: space)
+        show(tab, for: browser, front: front, space: space, from: from)
     }
 
     /// A page already made for it: a new window a small window's page asked
     /// for (see Browser's createWebViewWith), which WebKit loads itself, or
     /// a tab lifted out of the row (`lifted`).
-    static func show(_ tab: Tab, for browser: Browser, front: Bool = true, lifted: Bool = false, space: UUID? = nil) {
+    static func show(_ tab: Tab, for browser: Browser, front: Bool = true, lifted: Bool = false, space: UUID? = nil,
+                     from: pid_t? = nil) {
         // Not in the row until kept: extensions are told of it here, as of a
         // peek (see Extensions.openedAside). A tab lifted from the row is
         // told once the row has let it go (Extensions.follow), not twice.
@@ -74,18 +89,24 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // on top of four.
         if let last = open.last(where: { $0.window.isVisible }) {
             little.window.cascadeTopLeft(from: last.window.cascadeTopLeft(from: .zero))
-            little.cascaded = true
         }
         open.append(little)
+        little.openIn.read(chosen: space)
         watchKeys()
         watch()
         // Never a test run's in front: a probe started hidden stays off every screen.
         guard front, !Store.testing else { return }
+        // The app it came from: the sender of a link, or the app in front
+        // of the address field raised over it. Not Lun, for a tab of its own.
+        let came = from.flatMap(NSRunningApplication.init(processIdentifier:)) ?? NSWorkspace.shared.frontmostApplication
+        if !lifted, let came, came != NSRunningApplication.current { little.returnsTo = came }
         little.window.makeKeyAndOrderFront(nil)
-        // Asked again if the app in front didn't hand the front over: the
-        // address field from any app is a panel that never made Search the
-        // app in front, so a plain activate() left the window behind (#1494).
-        Links.comeForward()
+        // Lun in front with only this window: the browser's stay behind the
+        // app the link came from until Open in asks for one. Asked again if
+        // the app in front didn't hand the front over: the address field
+        // from any app is a panel that never made Search the app in front,
+        // so a plain activate() left the window behind (#1494).
+        Links.comeForward(alone: little.window)
     }
 
     /// The small windows open now, newest last — for the bench.
@@ -232,14 +253,27 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.minSize = Self.smallest
-        if let frame = Self.remembered {
+        // Where it was last left, at the size it was left; the first time,
+        // or with that screen gone, around the pointer on the screen it is
+        // on, where the link was clicked, as Zen opens it.
+        let pointer = NSEvent.mouseLocation
+        let pointed = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? NSScreen.main
+        if let frame = Self.opening(kept: Self.rememberedFrame, around: pointer, on: pointed?.visibleFrame,
+                                    screens: NSScreen.screens.map(\.visibleFrame)) {
             window.setFrame(frame, display: false)
         } else {
             window.center()
         }
+        // Grows in from nothing, as an alert does: Zen asks macOS for the
+        // same (macanimationtype="alert").
+        window.animationBehavior = .alertPanel
+        // Over another app's full screen, rather than taking the Mac to a
+        // desktop of its own (Zen's float-over-fullscreen).
+        window.collectionBehavior.insert(.fullScreenAuxiliary)
         window.delegate = self
         let id = tab.id
-        window.contentView = NSHostingView(rootView: LittleView(tab: tab, note: note, keep: { [weak self] in self?.keep() })
+        window.contentView = NSHostingView(rootView: LittleView(tab: tab, note: note, keep: { [weak self] in self?.keep() },
+                                                                openIn: openIn, keepIn: { [weak self] in self?.keep(in: $0) })
             .overlay {
                 TabSwitcherOverlay(
                     switcher: LittleWindow.switcher,
@@ -255,6 +289,48 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // where Browser.prepare pointed it; kept, the tab is prepared again
         // and says it there.
         tab.onZoom = { [weak note] _, value in note?.say("\(Int((value * 100).rounded()))%") }
+        // The lights centred in the line over the page, which is taller
+        // than the browser's strip.
+        Lights.keep(window, centreX: { _ in Lights.centre.x }, strip: { _ in LittleBar.height }) {}
+        retitle()
+        titling = tab.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
+            MainActor.assumeIsolated { self?.retitle() }
+        }
+    }
+
+    /// "Page — Little Lun", as Zen names its window: the Window menu, the
+    /// Dock's list and Mission Control tell it from the browser's.
+    private func retitle() {
+        let page = tab.label
+        let title = page.isEmpty ? Self.name : "\(page) — \(Self.name)"
+        if window.title != title { window.title = title }
+    }
+
+    /// Where it opens: `kept`, the frame it was last left at, on the screen
+    /// it was on and kept inside it; without one, or with its screen gone,
+    /// the size kept (or the standard one) around `pointer` on `pointed`.
+    static func opening(kept: NSRect?, around pointer: NSPoint, on pointed: NSRect?, screens: [NSRect]) -> NSRect? {
+        func overlap(_ screen: NSRect) -> CGFloat {
+            let shared = screen.intersection(kept ?? .zero)
+            return shared.isNull ? 0 : shared.width * shared.height
+        }
+        if let kept, let screen = screens.max(by: { overlap($0) < overlap($1) }), overlap(screen) > 0 {
+            let width = min(kept.width, screen.width), height = min(kept.height, screen.height)
+            let x = min(max(kept.minX, screen.minX), screen.maxX - width)
+            let y = min(max(kept.minY, screen.minY), screen.maxY - height)
+            return NSRect(x: x.rounded(), y: y.rounded(), width: width, height: height)
+        }
+        guard let pointed else { return nil }
+        return placed(kept?.size ?? standard, around: pointer, in: pointed)
+    }
+
+    /// Where it opens without a place kept: `size` centred on `pointer`,
+    /// kept inside `visible`, and no larger than it.
+    static func placed(_ size: NSSize, around pointer: NSPoint, in visible: NSRect) -> NSRect {
+        let width = min(size.width, visible.width), height = min(size.height, visible.height)
+        let x = min(max(pointer.x - width / 2, visible.minX), visible.maxX - width)
+        let y = min(max(pointer.y - height / 2, visible.minY), visible.maxY - height)
+        return NSRect(x: x.rounded(), y: y.rounded(), width: width, height: height)
     }
 
     /// Its own key monitor, the only one that handles a small window's keys.
@@ -454,9 +530,13 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// a small window brings the browser's window: the window in front, or
     /// one brought back for it, or the one showing the space chosen for it.
     /// With no window for that space, it isn't kept (see askAgain).
-    func keep() {
-        guard let browser = destination() else { return askAgain() }
+    ///
+    /// `space`: one picked from Open in's menu, in place of the one it was
+    /// going to (#681).
+    func keep(in space: UUID? = nil) {
+        guard let browser = destination(space) else { return askAgain() }
         kept = true
+        returnsTo = nil
         // In the row, back from the first page goes nowhere, as any tab's.
         tab.leave = nil
         // As a tab moved from another window is: this window's delegate,
@@ -472,7 +552,8 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// A page opened in a space chosen for it goes to a window showing that
     /// space, not the one on screen, so it keeps those sign-ins. Nil once
     /// that space is gone, and while spaces are off.
-    private func destination() -> Browser? {
+    private func destination(_ asked: UUID?) -> Browser? {
+        if let asked { return Browsers.window(showing: asked) }
         guard let chosenSpace else { return Browsers.ensureWindow() }
         return Browsers.window(showing: chosenSpace)
     }
@@ -492,31 +573,38 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// greyed by the page they would act on.
     func windowDidBecomeKey(_ notification: Notification) {
         Front.shared.objectWillChange.send()
+        // The space it goes to may have changed while it was behind.
+        openIn.read(chosen: chosenSpace)
     }
 
     /// Stepping away puts the switcher away, and makes this the one ⌃Tab
     /// comes back to first.
     func windowDidResignKey(_ notification: Notification) {
         Front.shared.objectWillChange.send()
+        // Another of Lun's windows in front now: closing this one later
+        // leaves Lun where it is (Zen's onDeactivated).
+        DispatchQueue.main.async { [weak self] in
+            guard let self, NSApp.isActive, let key = NSApp.keyWindow, key !== self.window else { return }
+            self.returnsTo = nil
+        }
         let switcher = LittleWindow.switcher
         if switcher.home == tab.id { switcher.cancel() }
         guard !kept else { return }
         switcher.left(tab, alive: Set(LittleWindow.open.map(\.tab.id)))
     }
 
-    /// The last place used, given back only while a screen still shows most
-    /// of it, as the floating video's is: a screen removed since the last
-    /// visit must not strand the next link off screen.
-    private static var remembered: NSRect? {
+    /// The frame it was last left at, moved or resized; nil before it has
+    /// been, or for one too small to be a window.
+    static var rememberedFrame: NSRect? {
         guard let text = Store.settings.string(forKey: "little.frame") else { return nil }
         let frame = NSRectFromString(text)
-        guard [frame.minX, frame.minY, frame.width, frame.height].allSatisfy(\.isFinite),
+        guard frame.minX.isFinite, frame.minY.isFinite, frame.width.isFinite, frame.height.isFinite,
               frame.width >= smallest.width, frame.height >= smallest.height else { return nil }
-        return NSScreen.screens.contains {
-            let seen = $0.visibleFrame.intersection(frame)
-            return !seen.isNull && seen.width * seen.height > 0.6 * frame.width * frame.height
-        } ? frame : nil
+        return frame
     }
+
+    /// The size last left, or the standard one.
+    static var rememberedSize: NSSize { rememberedFrame?.size ?? standard }
 
     /// Not in full screen: the screen's whole size, given back to a window
     /// that is not in full screen, covered the menu bar.
@@ -525,19 +613,27 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         Store.settings.set(NSStringFromRect(window.frame), forKey: "little.frame")
     }
 
-    func windowDidMove(_ notification: Notification) {
-        guard window.isVisible else { return }
-        cascaded = false
+    func windowDidEndLiveResize(_ notification: Notification) {
         rememberFrame()
     }
 
-    func windowDidEndLiveResize(_ notification: Notification) {
-        cascaded = false
+    /// Moved where you want it: kept for the next one. Only once it is on
+    /// screen: a new one stepped down from the last (show) is not a place
+    /// anyone chose.
+    func windowDidMove(_ notification: Notification) {
+        guard window.isVisible else { return }
         rememberFrame()
     }
 
     func windowWillClose(_ notification: Notification) {
-        if !cascaded { rememberFrame() }
+        rememberFrame()
+        titling = nil
+        // Back to the app the link came from, if this window still had the
+        // front: Zen's returnToPreviousApplication.
+        if let app = returnsTo, !kept, window.isKeyWindow, NSApp.isActive, Links.live {
+            NSApp.yieldActivation(to: app)
+            app.activate()
+        }
         // Quitting writes a lifted page back into the row (see
         // Browser.writeSession). Taking it off the list here would forget it.
         if Browsers.quitting { return }
@@ -557,19 +653,52 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     }
 }
 
-/// The page, and the line over it: the site, and Open in Search when there
-/// is somewhere to keep it (an extension's popup window has no such button).
+/// The page, and the line over it. Little Lun's (`openIn`): Back, the site
+/// in a field of its own and the split Open in button, as Zen's Little Zen
+/// lays them out (zen-little-window.css). A website's pop-up or an
+/// extension's popup window has no such button: a thin line with the site.
 struct LittleView: View {
     @ObservedObject var tab: Tab
     /// Its window's line at the foot; an extension's popup has none.
     var note: LittleNote? = nil
     let keep: (() -> Void)?
+    /// What Open in says and offers, and the page kept in a space picked
+    /// from its menu. Nil for a pop-up's window.
+    var openIn: LittleOpenIn? = nil
+    var keepIn: ((UUID) -> Void)? = nil
     /// The browser whose window this is, for the accounts under a sign-in
     /// box and the code card, laid over the page (CardsOverPage); none for
     /// a window that has no such list.
     var cards: Browser? = nil
 
     var body: some View {
+        if let keep, let openIn {
+            little(keep: keep, openIn: openIn)
+        } else {
+            popup
+        }
+    }
+
+    /// Little Lun: the page a card on the window's ground, under its line.
+    private func little(keep: @escaping () -> Void, openIn: LittleOpenIn) -> some View {
+        VStack(spacing: 0) {
+            LittleBar(tab: tab, site: site, openIn: openIn, keep: keep, keepIn: keepIn ?? { _ in },
+                      copy: { note?.say($0) })
+            page(corner: Radius.card)
+                // The page's card before WebKit has drawn into it, as
+                // Zen's is the page's white while it loads.
+                .background(Palette.ground, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+                .padding([.horizontal, .bottom], Metrics.cardGap)
+                .overlay(alignment: .topTrailing) {
+                    LittleIntro(tint: openIn.current.flatMap { Spaces.known[$0]?.tint }).padding(Metrics.cardGap * 2)
+                }
+        }
+        .background(Palette.frame)
+        .overlay(alignment: .bottom) { if let note { LittleToast(note: note) } }
+        .ignoresSafeArea()
+    }
+
+    private var popup: some View {
         VStack(spacing: 0) {
             HStack(spacing: 10) {
                 // Room for the window's own buttons, which sit on this line.
@@ -583,30 +712,29 @@ struct LittleView: View {
                     // registrable domain, which a cut tail would lose.
                     .truncationMode(.head)
                 Spacer(minLength: 0)
-                if let keep {
-                    Pill("Open in Lun", action: keep)
-                        .help("Open in Lun   ⌘O")
-                } else {
-                    Spacer().frame(width: 64)
-                }
+                Spacer().frame(width: 64)
             }
             .padding(.horizontal, 10)
             .frame(height: 34)
-            ZStack {
-                WebStage(page: tab.built ?? tab.web)
-                if let cards { CardsOverPage(browser: cards, tab: tab.id) }
-                // A page that never came says so, with Try again, as in a tab.
-                if let failure = tab.failure {
-                    Trouble(message: failure) { tab.reload() }
-                        .transition(.opacity)
-                }
-                Swiping(pulling: tab.pulling)
-            }
-            .animation(Motion.quick, value: tab.failure)
+            page(corner: 0)
         }
         .background(Palette.ground)
         .overlay(alignment: .bottom) { if let note { LittleToast(note: note) } }
         .ignoresSafeArea()
+    }
+
+    private func page(corner: CGFloat) -> some View {
+        ZStack {
+            WebStage(page: tab.built ?? tab.web, corner: corner)
+            if let cards { CardsOverPage(browser: cards, tab: tab.id) }
+            // A page that never came says so, with Try again, as in a tab.
+            if let failure = tab.failure {
+                Trouble(message: failure) { tab.reload() }
+                    .transition(.opacity)
+            }
+            Swiping(pulling: tab.pulling)
+        }
+        .animation(Motion.quick, value: tab.failure)
     }
 
     /// The page on screen — not one still on its way, which a page can
@@ -615,11 +743,14 @@ struct LittleView: View {
     /// what has arrived (`committed`): the address a pop-up was asked to
     /// open is not on screen until its page is. A page with nothing of its
     /// own yet, about:blank or blob:, is its opener's, and named as that.
+    /// A link's first page, which nothing on the web opened, is named as
+    /// it loads, as Zen's field shows it: it is the address you clicked.
     private var site: String {
         let arrived = tab.committed.flatMap { url -> URL? in
             ["about", "blob"].contains(url.scheme?.lowercased() ?? "") ? nil : url
         }
-        guard let url = arrived ?? opened else { return "" }
+        let clicked = openIn != nil && tab.committed == nil && tab.opener == nil ? tab.address : nil
+        guard let url = arrived ?? opened ?? clicked else { return "" }
         switch url.scheme?.lowercased() {
         case "https": return SiteCard.site(url)
         case "http": return "Not secure — " + SiteCard.site(url)
@@ -632,6 +763,264 @@ struct LittleView: View {
     private var opened: URL? {
         guard let id = tab.opener else { return nil }
         return Browsers.all.lazy.flatMap { $0.tabs }.first { $0.id == id }?.committed
+    }
+}
+
+/// What Open in says: the space a kept page goes to, and the others its
+/// menu offers, read as the window opens and each time it comes forward.
+@MainActor
+final class LittleOpenIn: ObservableObject {
+    struct Choice: Identifiable, Equatable {
+        let id: UUID
+        let name: String
+    }
+
+    /// The space's name, cut to fit the button; nil while spaces are off,
+    /// when it is Open in Lun, as Zen says Open in Zen with no space.
+    @Published private(set) var name: String?
+    /// The whole name, for the tooltip.
+    @Published private(set) var full = ""
+    @Published private(set) var current: UUID?
+    @Published private(set) var choices: [Choice] = []
+
+    /// `chosen`: the space picked for the link before it opened (see
+    /// Links.open); else the space of the window it would go to.
+    func read(chosen: UUID?) {
+        guard Shared.prefs.usesSpaces else {
+            (name, full, current, choices) = (nil, "", nil, [])
+            return
+        }
+        let id = chosen ?? Browsers.frontBrowser.spaceID
+        let space = Spaces.known[id]
+        current = id
+        full = space?.name ?? ""
+        name = space.map { Self.shortened($0.name) }
+        choices = SpaceRoutes.choices.map { Choice(id: $0.id, name: $0.name) }
+    }
+
+    /// A long name cut in its middle, so both ends can still be read: at
+    /// most `most` characters, an ellipsis among them, never half an emoji
+    /// (Zen's shortenSpaceName).
+    nonisolated static func shortened(_ name: String, to most: Int = 12) -> String {
+        let characters = Array(name)
+        guard characters.count > most else { return name }
+        let kept = most - 1
+        let head = (kept + 1) / 2
+        return String(characters.prefix(head)) + "…" + String(characters.suffix(kept - head))
+    }
+}
+
+/// Little Lun's line over the page, 46 points as Zen's is (a 34-point field
+/// and 6 round it): room for the window's lights, Back while there is
+/// somewhere to go back to, the site centred in its field, and Open in.
+struct LittleBar: View {
+    static let height: CGFloat = 46
+    /// The field's height, and the gap between what is on the line.
+    static let field: CGFloat = 34
+    static let gap: CGFloat = 6
+
+    @ObservedObject var tab: Tab
+    let site: String
+    @ObservedObject var openIn: LittleOpenIn
+    let keep: () -> Void
+    let keepIn: (UUID) -> Void
+    let copy: (String) -> Void
+
+    var body: some View {
+        HStack(spacing: Self.gap) {
+            Spacer().frame(width: Metrics.sideLights - Self.gap)
+            if tab.canGoBack {
+                IconButton("chevron.left", label: "Back", glyph: 13, size: 28, hit: Self.field) { tab.back() }
+                    .transition(.opacity)
+            }
+            LittleField(tab: tab, site: site, copy: copy)
+            LittleOpenButton(openIn: openIn, keep: keep, keepIn: keepIn)
+        }
+        .padding(.trailing, Self.gap)
+        .frame(height: Self.height)
+        .animation(Motion.quick, value: tab.canGoBack)
+    }
+}
+
+/// The site in a field as wide as the line allows, centred, with Copy at
+/// its end and the loading line along its foot; the site lifts a little
+/// while the page loads, as Zen's address does.
+private struct LittleField: View {
+    @ObservedObject var tab: Tab
+    let site: String
+    let copy: (String) -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        ZStack {
+            Text(site)
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                // The end of a long name is the part that counts.
+                .truncationMode(.head)
+                .padding(.horizontal, 34)
+                .offset(y: tab.loading ? -3 : 0)
+                .animation(Motion.quick, value: tab.loading)
+            HStack {
+                Spacer(minLength: 0)
+                IconButton("link", label: "Copy Address", glyph: 11, size: 24, tip: "Copy Address") {
+                    guard let url = tab.address else { return }
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(url.absoluteString, forType: .string)
+                    copy("Address copied")
+                }
+                .disabled(tab.address == nil)
+            }
+            .padding(.horizontal, 5)
+            VStack {
+                Spacer(minLength: 0)
+                LoadingLine(web: tab.isWeb ? tab.built : nil)
+                    .frame(height: Metrics.loadingLine)
+                    .padding(.horizontal, Radius.card)
+                    .padding(.bottom, 3)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: LittleBar.field)
+        .background(hovering ? Palette.fillHover : Palette.fill,
+                    in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .hovers($hovering)
+    }
+}
+
+/// Open in: "Open in Work ⌘O", the space in its own colour, and beside it
+/// the menu of every space, the one it goes to ticked. Split as Zen's is,
+/// on a raised card with a hairline round it and between the two halves.
+private struct LittleOpenButton: View {
+    @ObservedObject var openIn: LittleOpenIn
+    let keep: () -> Void
+    let keepIn: (UUID) -> Void
+    @State private var hovering = false
+    @State private var menuHovering = false
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: keep) {
+                HStack(spacing: LittleBar.gap) {
+                    label
+                    Text("⌘O")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Palette.muted)
+                        .padding(.vertical, 2)
+                        .padding(.horizontal, 5)
+                        .background(Palette.fill, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                }
+                .padding(.leading, 10)
+                .padding(.trailing, openIn.choices.isEmpty ? 10 : LittleBar.gap)
+                .frame(maxHeight: .infinity)
+                .background(hovering ? Palette.chip : Color.clear)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(Gives(to: 0.97))
+            .hovers($hovering)
+            .help(openIn.full.isEmpty ? "Open in Lun   ⌘O" : "Open in \(openIn.full)   ⌘O")
+            .accessibilityLabel(openIn.full.isEmpty ? "Open in Lun" : "Open in \(openIn.full)")
+            if !openIn.choices.isEmpty {
+                Palette.rule.frame(width: 1)
+                Menu {
+                    ForEach(openIn.choices) { choice in
+                        Button { keepIn(choice.id) } label: {
+                            if choice.id == openIn.current {
+                                Label(choice.name, systemImage: "checkmark")
+                            } else {
+                                Text(choice.name)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "chevron.down")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Palette.muted)
+                        .padding(.horizontal, 10)
+                        .frame(maxHeight: .infinity)
+                        .contentShape(Rectangle())
+                }
+                // Drawn as its label says, not as a pop-up button.
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize(horizontal: true, vertical: false)
+                .background(menuHovering ? Palette.chip : Color.clear)
+                .hovers($menuHovering)
+                .help("Choose a Space")
+                .accessibilityLabel("Choose a Space")
+            }
+        }
+        .frame(height: LittleBar.field + 2)
+        .background(Palette.raised)
+        .clipShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                .strokeBorder(Palette.rule, lineWidth: 1)
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    @ViewBuilder private var label: some View {
+        if let name = openIn.name {
+            (Text("Open in ").foregroundStyle(Palette.muted) + Text(name).foregroundStyle(Palette.eyebrow))
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(1)
+        } else {
+            Text("Open in Lun")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+        }
+    }
+}
+
+/// Said once, the first time Little Lun opens, in its corner: what it is
+/// and the two ways out of it. Its close button puts it away for good, as
+/// Zen's intro does.
+struct LittleIntro: View {
+    static let key = "little.introSeen"
+    /// The colour of the space Open in goes to, as Zen's wears its own;
+    /// the dark of a card over a page where the space has none.
+    var tint: Color?
+    @AppStorage(LittleIntro.key, store: Store.settings) private var seen = false
+    @State private var hovering = false
+
+    var body: some View {
+        ZStack {
+            if !seen {
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .top) {
+                        (Text("Opened in ") + Text("Little Lun").italic())
+                            .font(.system(size: 14, weight: .semibold))
+                        Spacer(minLength: 0)
+                        Button { seen = true } label: {
+                            Image(systemName: "xmark")
+                                .font(.system(size: 10, weight: .bold))
+                                .frame(width: 18, height: 18)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(Gives(to: 0.88))
+                        .opacity(hovering ? 1 : 0.7)
+                        .hovers($hovering)
+                        .accessibilityLabel("Close")
+                    }
+                    Text("Click “Open in” to move this page to a full window, or ⌘W to close")
+                        .font(.system(size: 13))
+                        .opacity(0.8)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .foregroundStyle(Color.white)
+                .padding(.vertical, 12)
+                .padding(.horizontal, 14)
+                .frame(width: 300, alignment: .leading)
+                .background(tint ?? Palette.overPage,
+                            in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
+                .transition(.card(from: .topTrailing))
+            }
+        }
+        .animation(Motion.settle, value: seen)
     }
 }
 

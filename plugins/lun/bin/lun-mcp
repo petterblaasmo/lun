@@ -1,0 +1,15 @@
+#!/bin/sh
+# Lun's MCP server for Claude Code: the lun helper inside the Lun you have,
+# run in this script's place (exec) so Claude Code stays its parent, which
+# is what "Always allow" remembers. LUN_APP names another copy of Lun.
+for app in "${LUN_APP:-}" /Applications/Lun.app "$HOME/Applications/Lun.app"; do
+  if [ -n "$app" ] && [ -x "$app/Contents/Helpers/lun" ]; then
+    exec "$app/Contents/Helpers/lun" mcp "$@"
+  fi
+done
+app=$(mdfind "kMDItemCFBundleIdentifier == 'com.lunbrowser.lun'" 2>/dev/null | head -n 1)
+if [ -n "$app" ] && [ -x "$app/Contents/Helpers/lun" ]; then
+  exec "$app/Contents/Helpers/lun" mcp "$@"
+fi
+echo "lun: Lun isn't installed. Get it from https://lunbrowser.com, then turn on Settings › About › Developer › Let coding agents use Lun." >&2
+exit 1

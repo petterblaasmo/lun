@@ -1,4 +1,5 @@
 import AppKit
+import LunIcon
 import UniformTypeIdentifiers
 
 // Your settings saved to a file and read back: File › Export Settings… and
@@ -61,6 +62,7 @@ enum SettingsFile {
         bool("window.glass", \.glass),
         number("window.glass.grain", \.glassGrain, in: 0...1),
         number("window.glass.clear", \.glassClear, in: 0...1),
+        choice("app.icon", \.appIcon),
         // The tabs and the column.
         bool("sidebar", \.sidebar),
         choice("sidebar.position", \.sidePosition),
@@ -87,6 +89,7 @@ enum SettingsFile {
         codedOrNone("launcher.key", \.launcherKey),
         // Pages, links and video.
         bool("links.show", \.showsLinks),
+        bool(Preferences.littleKey, \.littleLinks),
         bool("autocorrect", \.autocorrect),
         bool("inlinePredictions", \.inlinePredictions),
         sites(PageTranslator.alwaysKey, \.translateAlways),

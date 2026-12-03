@@ -2,6 +2,7 @@ import AppKit
 import AuthenticationServices
 import Combine
 import LocalAuthentication
+import LunIcon
 import SwiftUI
 import WebKit
 
@@ -375,8 +376,12 @@ final class Bench {
                     page.isHidden = false
                 }
             }
+            // "beside": the browser's window taken for one in macOS full
+            // screen (FullScreenInPlace.besideForTests).
+            if let beside = request["beside"] as? Bool, Store.testing { FullScreenInPlace.besideForTests = beside }
             let window = page.window
             answer(["state": page.fullscreenState.rawValue, "inPlace": FullScreenInPlace.filling, "immersed": tab.immersed,
+                    "auxiliary": window?.collectionBehavior.contains(.fullScreenAuxiliary) ?? false,
                     "lent": window != nil && window !== browser.window, "bare": window?.styleMask == [.borderless],
                     "macFullScreen": window?.styleMask.contains(.fullScreen) ?? false,
                     "fills": window.map { $0.frame.size == page.frame.size } ?? false,
@@ -441,6 +446,20 @@ final class Bench {
             let tab = browser.benchOpen(url, shy: shy)
             house(tab)
             answer(describe(tab))
+
+        case "cookies":
+            // A test run's own store: each cookie's name, where it goes and
+            // how it was set — never its value, only how long it is.
+            guard Store.testing else { answer(["error": "cookies is for test runs"]); return }
+            let store = browser.tabs.first?.web.configuration.websiteDataStore ?? Store.websites
+            Task { @MainActor in
+                let all = await store.httpCookieStore.allCookies()
+                answer(["cookies": all.map { c -> [String: Any] in
+                    ["name": c.name, "domain": c.domain, "path": c.path, "secure": c.isSecure,
+                     "httpOnly": c.isHTTPOnly, "session": c.isSessionOnly, "sameSite": c.sameSitePolicy?.rawValue ?? "",
+                     "expires": c.expiresDate?.timeIntervalSince1970 ?? 0, "length": c.value.count]
+                }])
+            }
 
         case "go":
             guard let tab = find(request, in: browser) else { answer(missing(request)); return }
@@ -690,7 +709,7 @@ final class Bench {
             let reply: Reply = { active, registered, title, _, _, _ in
                 MainActor.assumeIsolated {
                     answer(["active": active.boolValue, "registered": registered.boolValue, "title": (title as String?) ?? "",
-                            "hushing": tab.hushing])
+                            "hushing": tab.hushing, "pacing": tab.pacing])
                 }
             }
             unsafeBitCast(imp, to: Ask.self)(tab.web, ask, reply)
@@ -796,12 +815,103 @@ final class Bench {
                 default: agents.answer(allow: which == "allow", event: made)
                 }
             case "stop": agents.stopSession()
+            // An agent's watch window (AgentWatch), as its buttons and its
+            // close box would: taken over, handed back, closed; and what it is.
+            case "watch":
+                if let tab = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
+                    switch request["do2"] as? String ?? "state" {
+                    case "take": AgentWatch.shared.press(tab.id, take: true)
+                    case "back": AgentWatch.shared.press(tab.id, take: false)
+                    case "close": AgentWatch.shared.close(tab.id)
+                    // The window as a picture, as `picture` makes one: its own
+                    // drawing, with the page put in as WebKit pictures it; in
+                    // the appearance asked for.
+                    case "picture":
+                        let web = tab.web
+                        if let window = web.window, let frame = window.contentView?.superview, let path = request["path"] as? String {
+                            if let named = request["appearance"] as? String {
+                                window.appearance = NSAppearance(named: named == "light" ? .aqua : .darkAqua)
+                                frame.layoutSubtreeIfNeeded()
+                                frame.display()
+                            }
+                            if let chrome = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
+                                frame.cacheDisplay(in: frame.bounds, to: chrome)
+                                let rect = web.convert(web.bounds, to: frame)
+                                web.takeSnapshot(with: WKSnapshotConfiguration()) { image, _ in
+                                    MainActor.assumeIsolated {
+                                        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: chrome.pixelsWide,
+                                                                         pixelsHigh: chrome.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4,
+                                                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                                         bytesPerRow: 0, bitsPerPixel: 0) else { return }
+                                        rep.size = frame.bounds.size
+                                        NSGraphicsContext.saveGraphicsState()
+                                        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                                        chrome.draw(in: frame.bounds)
+                                        image?.draw(in: rect)
+                                        NSGraphicsContext.restoreGraphicsState()
+                                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                                    }
+                                }
+                            }
+                        }
+                    // A real click in the window at a point of the page (its
+                    // CSS pixels from the top left): what reaches the page,
+                    // or the cover over it.
+                    case "click":
+                        let web = tab.web
+                        if let window = web.window, let x = request["x"] as? Double, let y = request["y"] as? Double {
+                            let spot = web.convert(NSPoint(x: x, y: web.isFlipped ? y : web.bounds.height - y), to: nil)
+                            // Handed to whatever is hit there, the cover or the page, as
+                            // the window would: a hidden test app's window takes no
+                            // click through its event queue.
+                            let content = window.contentView
+                            let hit = content.flatMap { $0.hitTest($0.convert(spot, from: nil)) }
+                            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                                if let event = NSEvent.mouseEvent(with: type, location: spot, modifierFlags: [],
+                                                                  timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                                  clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) {
+                                    if type == .leftMouseDown { hit?.mouseDown(with: event) } else { hit?.mouseUp(with: event) }
+                                }
+                            }
+                        }
+                    default: break
+                    }
+                }
+            // A profile deleted, as Settings' Delete would.
+            case "deleteProfile":
+                if let profile = AgentProfiles.shared.named(request["name"] as? String ?? "") {
+                    Task { @MainActor in await AgentProfiles.shared.delete(profile.id) }
+                }
+            // Send to Agent in an agent's own tab (the bench never right-clicks
+            // one): the element a right-click there would have found, by
+            // selector, sent to the connected agent.
+            case "pick":
+                let url = request["url"] as? String ?? ""
+                if !url.isEmpty, let selector = request["selector"] as? String,
+                   let tab = Browsers.all.flatMap({ $0.tabs + $0.agentPages }).first(where: { $0.address?.absoluteString.hasPrefix(url) == true }),
+                   let session = agents.sessions.first(where: { $0.consent.state == .allowed }) {
+                    let found = "window.__lunPicked = document.querySelector(\(AgentRecorder.string(selector))); window.__lunPickedAt = Date.now(); true"
+                    tab.web.evaluateJavaScript(found, in: nil, in: Web.world) { _ in
+                        MainActor.assumeIsolated { AgentPicks.shared.send(tab, to: session) }
+                    }
+                }
             // The switch in Settings turned off, as its click would.
             case "off": browser.prefs.agents = false
             default: break
             }
             var out = agents.state
             out["usable"] = AgentTrust.shared.usable
+            // What Copy for Agent last put on this run's own clipboard.
+            out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
+            out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
+            if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
+                var watched = AgentWatch.shared.state(shown.id)
+                watched["window"] = NSApp.windows.first { $0.identifier?.rawValue == "AgentWatch" }?.title ?? ""
+                out["watch"] = watched
+            } else {
+                out["watch"] = ["shown": false]
+            }
             out["trusted"] = AgentTrust.shared.remembered.map { ["client": $0.client, "requirement": $0.requirement,
                                                                  "team": $0.team, "suspended": $0.suspended ?? false,
                                                                  "expires": $0.expires.timeIntervalSince1970,
@@ -1106,7 +1216,9 @@ final class Bench {
             // The card after an update (see WhatsNew.swift), drawn off screen
             // to a PNG — the newest release's, whatever this build's version,
             // or "version"'s — in the window's space; "on" shows the card in
-            // the window, and false puts it away.
+            // the window, and false puts it away. "missed": the versions an
+            // update jumped over, from that one ("0.1.5"); "listing" draws
+            // their list open.
             guard Store.testing else { answer(["error": "news only works on a --test run"]); return }
             let asked = (request["version"] as? String).flatMap { version in WhatsNew.releases.first { $0.version == version } }
             guard let release = asked ?? WhatsNew.releases.first else { answer(["error": "no release has a card"]); return }
@@ -1140,12 +1252,19 @@ final class Bench {
             guard let path = request["path"] as? String else { answer(["error": "news needs a path"]); return }
             let root: AnyView = request["about"] as? Bool == true
                 ? AnyView(AboutView(whatsNew: {}))
-                : AnyView(WhatsNewCard(release: release, prefs: browser.prefs, look: browser.wash, browser: browser, close: {})
+                : AnyView(WhatsNewCard(release: release, prefs: browser.prefs, look: browser.wash, browser: browser, close: {},
+                                       missed: WhatsNew.missed(from: request["missed"] as? String, to: release.version),
+                                       listing: request["listing"] as? Bool ?? false)
                     .padding(40).background(Palette.ground))
             let host = NSHostingView(rootView: root)
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
-            window.appearance = NSApp.effectiveAppearance
+            // "appearance": "light" or "dark" rather than the Mac's.
+            switch request["appearance"] as? String {
+            case "dark": window.appearance = NSAppearance(named: .darkAqua)
+            case "light": window.appearance = NSAppearance(named: .aqua)
+            default: window.appearance = NSApp.effectiveAppearance
+            }
             window.contentView = host
             host.layoutSubtreeIfNeeded()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
@@ -1570,6 +1689,30 @@ final class Bench {
                 let r = web.convert(web.bounds, to: nil)
                 out["peekFrame"] = [Int(r.minX), Int(window.frame.height - r.maxY), Int(r.width), Int(r.height)]
             }
+            // How far WebKit's drawing in the peek's page, and in the page in
+            // front, is from the screen's pixels at its worst corner, in pixels
+            // (see PageView.setFrameSize); the view's own layer draws none of it.
+            func offGrid(_ web: WKWebView?) -> Double? {
+                guard let top = web?.layer, let window = web?.window,
+                      let root = window.contentView?.superview?.layer else { return nil }
+                let scale = window.backingScaleFactor
+                var most: CGFloat = 0
+                func walk(_ layer: CALayer, depth: Int) {
+                    let r = layer.convert(layer.bounds, to: root)
+                    for v in [r.minX, r.minY, r.maxX, r.maxY] { most = max(most, abs(v * scale - (v * scale).rounded())) }
+                    if depth < 9 { layer.sublayers?.forEach { walk($0, depth: depth + 1) } }
+                }
+                top.sublayers?.forEach { walk($0, depth: 1) }
+                return Double(most)
+            }
+            if let off = offGrid(browser.peekTab?.built) { out["peekOffGrid"] = off }
+            // And where WebKit's own drawing lies in the peek's view: its first
+            // layer's edges less the view's, in points. Nothing, filling it.
+            if let web = browser.peekTab?.built, let inner = web.layer?.sublayers?.first {
+                let f = inner.frame, b = web.bounds
+                out["peekInner"] = [f.minX - b.minX, f.minY - b.minY, f.maxX - b.maxX, f.maxY - b.maxY].map { Double($0) }
+            }
+            if let off = offGrid(browser.active?.built) { out["pageOffGrid"] = off }
             out["folded"] = browser.folded
             out["peeking"] = browser.peeking
             // Brought out by its key rather than the pointer (Browser.peekColumn).
@@ -2697,6 +2840,7 @@ final class Bench {
             func state(_ extra: [String: Any] = [:]) -> [String: Any] {
                 var out: [String: Any] = [
                     "lines": pill.lines.map { [$0.id, $0.name, $0.what] },
+                    "shown": pill.shown.map(\.id),
                     "recordingTabs": browser.tabs.filter(\.recording).map { Bench.short($0) },
                     "onScreen": NSApp.windows.contains { $0 is NSPanel && $0.isVisible && $0.contentView?.subviews.contains { $0 is NSHostingView<PillView> } == true },
                 ]
@@ -2708,13 +2852,19 @@ final class Bench {
                 let names = request["names"] as? [String] ?? ["Loom"]
                 let what = request["what"] as? String ?? "is recording your screen"
                 let page = find(request, in: browser)?.built
-                pill.update(names.map { RecordingLine(id: $0.lowercased(), name: $0, what: what) }, pages: page.map { [$0] } ?? [])
+                // "site": a website's share, which ✕ can put away.
+                let site = request["site"] as? Bool ?? false
+                pill.update(names.map { RecordingLine(id: $0.lowercased(), name: $0, what: what, dismissible: site) },
+                            pages: page.map { [$0] } ?? [])
                 answer(state())
             case "stop":
                 var stopped = ""
                 pill.onStop = { stopped = $0 }
                 pill.stop(request["name"] as? String ?? "")
                 answer(state(["stopped": stopped]))
+            case "dismiss":
+                pill.dismiss(request["name"] as? String ?? "")
+                answer(state())
             case "clear": pill.update([]); answer(state())
             case "host", "release":
                 guard let tab = find(request, in: browser), let web = tab.built else { answer(missing(request)); return }
@@ -3243,6 +3393,39 @@ final class Bench {
             if let path = request["path"] as? String { out["said"] = browser.exportSpaces(to: URL(fileURLWithPath: path)) }
             out["spaces"] = (try? JSONSerialization.jsonObject(with: SpacesExport.json(SpacesExport.gather()))) ?? [:]
             answer(out)
+
+        case "appicon":
+            // The icon in the Dock (AppIcons.swift, Tests/app_icon.py): what
+            // was chosen and handed to AppKit, Romfarge's colours, how many
+            // pictures have been drawn so far, and whether what AppKit
+            // shows is that picture, or the bundle's own icon for Papir.
+            // Test runs only.
+            guard Store.testing else { answer(["error": "appicon only works on a --test run"]); return }
+            let keeper = AppIconKeeper.shared
+            func pixels(_ image: NSImage?) -> Data? {
+                guard let image, let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 128, pixelsHigh: 128, bitsPerSample: 8,
+                                                            samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                            bytesPerRow: 128 * 4, bitsPerPixel: 32) else { return nil }
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                image.draw(in: NSRect(x: 0, y: 0, width: 128, height: 128))
+                NSGraphicsContext.restoreGraphicsState()
+                return rep.bitmapData.map { Data(bytes: $0, count: 128 * 128 * 4) }
+            }
+            // How far apart two pictures are, 0 to 1, mean over the bytes;
+            // at 128 pixels, where every size has the whole word.
+            func apart(_ a: Data?, _ b: Data?) -> Double {
+                guard let a, let b, a.count == b.count else { return 1 }
+                return zip(a, b).reduce(0.0) { $0 + abs(Double($1.0) - Double($1.1)) } / Double(a.count) / 255
+            }
+            let shown = pixels(NSApp.applicationIconImage)
+            answer(["chosen": browser.prefs.appIcon.rawValue,
+                    "shown": keeper.shown?.icon.rawValue ?? "",
+                    "docked": keeper.docked != nil,
+                    "fromDocked": keeper.docked.map { apart(shown, pixels($0)) } ?? 1,
+                    "fromBundled": apart(shown, pixels(NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath))),
+                    "wash": keeper.wash.stops.map(\.hex),
+                    "drawn": AppIconArt.drawn])
 
         case "settings-file":
             // File › Export Settings… and Import Settings… without their
@@ -5447,6 +5630,10 @@ final class Bench {
             // The column let go at a width, as its edge is (sidebar.doorsUp).
             case "width": browser.prefs.sideWidth = CGFloat(request["width"] as? Double ?? Double(Metrics.side))
             case "select": if let tab = find(request, in: browser) { browser.select(tab) }
+            // The pointer on a tab's row or pinned square: its own answer
+            // to the pointer, as AppKit gives it (hoverRows). A hidden
+            // probe's window has no pointer.
+            case "hover": if let tab = find(request, in: browser) { Bench.hoverRows[tab.id]?(true) }
             case "swipe":
                 // Two fingers along the column, a step every frame for the
                 // first eight, then let go: the next space coming in, as a
@@ -5665,7 +5852,8 @@ final class Bench {
             // A small window for a link, made without being shown (see
             // Little.swift); then kept into the row, or closed.
             switch request["what"] as? String ?? "" {
-            case "keep": LittleWindow.all.last?.keep()
+            // `space`: one picked from Open in's menu, by its id.
+            case "keep": LittleWindow.all.last?.keep(in: (request["space"] as? String).flatMap(UUID.init(uuidString:)))
             case "close": LittleWindow.all.last?.close()
             case "state": break
             case "look": break
@@ -5739,6 +5927,9 @@ final class Bench {
                 "pages": LittleWindow.all.map { $0.tab.built?.url?.absoluteString ?? "" },
                 // Each one's space chosen for it, "" for none (see Links.open).
                 "space": LittleWindow.all.map { $0.chosenSpace?.uuidString ?? "" },
+                // What each one's Open in says ("" for Open in Lun) and offers.
+                "openIn": LittleWindow.all.map { $0.openIn.name ?? "" },
+                "openInChoices": LittleWindow.all.map { $0.openIn.choices.map(\.id.uuidString) },
                 "said": LittleWindow.all.last?.said ?? "",
                 "zoom": LittleWindow.all.last?.tab.built.map { Double($0.pageZoom) } ?? 0,
                 "failures": LittleWindow.all.map { $0.tab.failure ?? "" },
@@ -6029,7 +6220,9 @@ final class Bench {
                 let parent = named("in")?.id
                 Task { @MainActor in
                     switch await Feed.load(url) {
-                    case .success(let read): answer(state(["made": browser.newLiveFolder(read, in: parent).uuidString]))
+                    case .success(let read):
+                        if let made = browser.newLiveFolder(read, in: parent) { answer(state(["made": made.uuidString])) }
+                        else { answer(state(["error": "a private window keeps no folders"])) }
                     case .failure(let problem): answer(state(["error": problem.said(url)]))
                     }
                 }
@@ -6537,6 +6730,12 @@ final class Bench {
                 browser.clearCache { answer(["ok": true]) }
                 return
             }
+            // History's Sign out of everything, answered once every store
+            // of the profile is emptied.
+            if request["clearsites"] as? Bool == true, Store.testing {
+                browser.clearSites { answer(["ok": true]) }
+                return
+            }
             answer(["ok": true])
 
         case "sidepanel":
@@ -6749,9 +6948,9 @@ final class Bench {
 
         default:
             answer(["error": "unknown command “\(verb)”", "commands": [
-                "tabs", "open", "go", "openmark", "tiles", "close", "wait", "sleep", "select", "text", "nowplaying", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "select", "text", "nowplaying", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
 
-                "tabs", "open", "go", "openmark", "tiles", "close", "wait", "sleep", "select", "text", "nowplaying", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "select", "text", "nowplaying", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
             ]])
         }
     }
@@ -7213,6 +7412,9 @@ final class Bench {
                     "inWindow": tab.built?.window != nil,
                     "heldForCall": tab.built.map { web in (web.superview as? StageView)?.holdsCall(web) == true } ?? false,
                     "onCall": tab.built.map { StageView.onCall($0) } ?? false,
+                    // Whether a covered window hides the page from WebKit
+                    // (Tab.settleCall): off while on a call.
+                    "occlusionDetection": tab.built.map { Web.occlusionDetection($0) } ?? false,
                     "hasKeys": tab.built.map { web in
                         (web.window?.firstResponder as? NSView).map { $0 === web || $0.isDescendant(of: web) } ?? false
                     } ?? false,

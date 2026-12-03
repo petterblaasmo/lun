@@ -104,6 +104,30 @@ final class AgentTrustTests: XCTestCase {
         XCTAssertNil(AgentIdentity.examine(token, against: [mine]), "a client that is gone has no chain")
     }
 
+    func testAProgramNamedForItsVersionIsCalledByItsFolder() {
+        XCTAssertEqual(AgentLauncher.called("/Users/someone/.local/share/claude/versions/2.1.332"), "claude")
+        XCTAssertEqual(AgentLauncher.called("/opt/tool/1.0.3-beta/bin/1.0.3-beta"), "tool")
+        XCTAssertEqual(AgentLauncher.called("/opt/homebrew/bin/tmux"), "tmux")
+        XCTAssertEqual(AgentLauncher.called("/opt/homebrew/bin/7z"), "7z", "a digit first isn't a version")
+        XCTAssertEqual(AgentLauncher.called("/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14"), "python3.14")
+        XCTAssertEqual(AgentLauncher.called("/2.1.332"), "2.1.332", "nothing above it to name it by")
+        XCTAssertEqual(AgentLauncher.called(""), "")
+        // A helper inside an app is named for the app.
+        XCTAssertEqual(AgentLauncher.called("/Applications/Claude.app/Contents/Helpers/disclaimer"), "Claude")
+        XCTAssertEqual(AgentLauncher.called("/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)"),
+                       "Visual Studio Code")
+        XCTAssertEqual(AgentLauncher.called("/Applications/Cursor.app/Contents/MacOS/Cursor"), "Cursor")
+        XCTAssertEqual(AgentLauncher.called("/Applications/Weird.app"), "Weird.app", "the bundle itself is no program")
+        XCTAssertEqual(AgentLauncher.called("/Applications/Lun.app/Contents/Helpers/lun", own: URL(fileURLWithPath: "/Applications/Lun.app")),
+                       "lun", "this Lun's own helper keeps its name")
+        XCTAssertEqual(AgentLauncher.called("/Applications/Lun.app/Contents/Helpers/lun", own: URL(fileURLWithPath: "/Users/someone/Lun.app")),
+                       "Lun", "another copy's helper is named for that copy")
+        let launcher = AgentLauncher(path: "/Users/someone/.local/share/claude/versions/2.1.332")
+        XCTAssertEqual(launcher.name, "claude")
+        XCTAssertEqual(AgentLauncher.refusal(signed: false, adhoc: false, team: "", identifier: "", path: launcher.path),
+                       "claude, which started it, isn't signed")
+    }
+
     func testUnsignedOrSharedLaunchersAreNeverOffered() {
         XCTAssertNotNil(AgentLauncher.refusal(signed: false, adhoc: false, team: "", identifier: "", path: "/tmp/run"))
         XCTAssertNotNil(AgentLauncher.refusal(signed: true, adhoc: true, team: "", identifier: "run-55", path: "/tmp/run"),
@@ -181,11 +205,15 @@ final class AgentTrustTests: XCTestCase {
     }
 
     func testTheSwitchForgetsWhenTurnedOffOrOn() throws {
-        // Preferences' switch calls AgentTrust.shared.forgetAll(): checked
-        // in its source, as a unit test has no keychain of Search's own.
+        // Preferences' switch calls AgentTrust.shared.forgetAll(), and turned
+        // off deletes every agent's profile (AgentProfiles): checked in its
+        // source, as a unit test has no keychain of Search's own.
         let source = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentTrustTests.swift",
                                                                                  with: "Sources/Search/Prefs.swift"), encoding: .utf8)
-        XCTAssertTrue(source.contains("if agents != oldValue { AgentTrust.shared.forgetAll() }"))
+        let switched = try XCTUnwrap(source.range(of: "if agents != oldValue {"))
+        let after = source[switched.upperBound...].prefix(400)
+        XCTAssertTrue(after.contains("AgentTrust.shared.forgetAll()"))
+        XCTAssertTrue(after.contains("if !agents { Task { @MainActor in await AgentProfiles.shared.deleteAll() } }"))
     }
 
     /// Written by some other program, where it can write: the defaults, a

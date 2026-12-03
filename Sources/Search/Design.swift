@@ -180,6 +180,10 @@ struct Greys {
     let wash: Color
     let hover: Color
     let tile: Color
+    /// The hover of something resting on `tile` (a pinned square), a step
+    /// stronger than it. The plain `hover` is fainter than `tile`, so a pin
+    /// under the pointer faded instead.
+    let tileHover: Color
     let pinLive: Color
     /// The live and hovered greys for a row lying on a tile (a Split View
     /// tab's panes), so the two together land where the plain ones do.
@@ -205,12 +209,12 @@ struct Greys {
     // on a space's colour or gradient they take its tint, where an opaque
     // grey sat on it as a grey patch (Drice, 18 Nov 2026).
     static let white = Greys(wash: shade(0.07, 0.08), hover: shade(0.04, 0.05),
-                             tile: shade(0.055, 0.06), pinLive: shade(0.11, 0.14),
+                             tile: shade(0.055, 0.06), tileHover: shade(0.085, 0.095), pinLive: shade(0.11, 0.14),
                              washOnTile: shade(0.0294, 0.0342), hoverOnTile: shade(0.02, 0.025),
                              raised: shade(0.07, 0.08), lifts: false,
                              muted: shade(0.647, 0.5955), faint: shade(0.17, 0.236))
     static let frame = Greys(wash: shade(0.07, 0.08), hover: shade(0.04, 0.05),
-                             tile: shade(0.065, 0.08), pinLive: shade(0.11, 0.14),
+                             tile: shade(0.065, 0.08), tileHover: shade(0.095, 0.115), pinLive: shade(0.11, 0.14),
                              washOnTile: shade(0.0324, 0.0452), hoverOnTile: shade(0.02, 0.025),
                              raised: paper, lifts: true,
                              muted: shade(0.631, 0.611), faint: shade(0.1309, 0.2649))
@@ -1006,6 +1010,13 @@ enum Motion {
         animation.repeatCount = .infinity
         return animation
     }
+
+    /// How many breaths the glow under the field takes before it rests, at
+    /// the top of the last (Breath), until the window is looked at again.
+    /// Breathing for ever, it had the Mac's window server draw the window
+    /// again 30 times a second for as long as an empty tab was in front,
+    /// 40-50% of a core (#493). A test asks for fewer.
+    nonisolated(unsafe) static var breaths = 3
 
     /// "Something just arrived here": how far a sign swells and how long it
     /// takes each way (the downloads door as a download starts). Under

@@ -20,6 +20,27 @@ final class SiteStylesTests: XCTestCase {
         XCTAssertNil(SiteStyles.host(of: nil))
     }
 
+    /// ⇧⌘D with dark pages off (#524): the site's Boost's Dark, on and
+    /// off, and a Boost left with nothing in it is none.
+    func testDarkenThisSiteTurnsTheBoostsDarkOnAndOff() {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("site-dark-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let styles = SiteStyles(file: folder.appendingPathComponent("boosts.json"))
+        styles.on = true
+        XCTAssertTrue(styles.toggleDark(on: "example.com"))
+        XCTAssertTrue(styles.darkens("example.com"))
+        XCTAssertFalse(styles.toggleDark(on: "example.com"))
+        XCTAssertFalse(styles.darkens("example.com"))
+        XCTAssertEqual(styles.hosts, [], "nothing left of it")
+
+        // Kept but not worn: dark is what shows next, and it is worn again.
+        styles.set(Boost(dark: true, off: true, css: "a { color: red }"), on: "kept.example")
+        XCTAssertFalse(styles.darkens("kept.example"))
+        XCTAssertTrue(styles.toggleDark(on: "kept.example"))
+        XCTAssertTrue(styles.darkens("kept.example"))
+        XCTAssertEqual(styles.written(on: "kept.example"), "a { color: red }", "the rest of the Boost stays")
+    }
+
     func testStylesAreKeptAndReadBack() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("site-styles-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -162,7 +162,9 @@ enum PictureMenu {
 
     /// WebKit's menu over a picture made what it is to be: this app's
     /// picture items in place of WebKit's (true), or WebKit's own with Copy
-    /// Image and Download Image done by this app (`retarget`).
+    /// Image and Download Image done by this app (`retarget`), and Copy Image
+    /// Address under Copy Image: WebKit's menu has none, so a picture in a
+    /// link, as in Google's image results, had no way to copy its address.
     @MainActor
     static func shape(_ menu: NSMenu, picture url: URL?, keep: Bool, items: (URL) -> [NSMenuItem],
                       retarget: (NSMenuItem) -> Void) -> Bool {
@@ -175,10 +177,22 @@ enum PictureMenu {
                 return true
             }
         }
+        guard let url else { return false }
         for item in menu.items where ["WKMenuItemIdentifierCopyImage", "WKMenuItemIdentifierDownloadImage"].contains(item.identifier?.rawValue ?? "") {
-            if url != nil { retarget(item) }
+            retarget(item)
+        }
+        if let copy = menu.items.firstIndex(where: { $0.identifier?.rawValue == "WKMenuItemIdentifierCopyImage" }) {
+            menu.insertItem(copyAddress(url), at: copy + 1)
         }
         return false
+    }
+
+    /// Copy Image Address, in this app's picture menu and in WebKit's.
+    static func copyAddress(_ url: URL, to board: NSPasteboard = .general) -> NSMenuItem {
+        ImageMenuItem("Copy Image Address") {
+            board.clearContents()
+            board.setString(url.absoluteString, forType: .string)
+        }
     }
 }
 
@@ -248,10 +262,7 @@ extension Browser {
             self?.addImageToPhotos(at: url, in: tab)
         })
         menu.addItem(.separator())
-        menu.addItem(ImageMenuItem("Copy Image Address") {
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(url.absoluteString, forType: .string)
-        })
+        menu.addItem(PictureMenu.copyAddress(url))
         return menu
     }
 

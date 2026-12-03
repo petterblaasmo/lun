@@ -32,14 +32,17 @@ final class Lights: NSObject {
     /// taller, so zoom is neither cut off nor out of reach under it. Asked
     /// once when the card starts floating and once when it docks, not on
     /// every frame of the slide, so the title bar isn't resized as it goes.
+    /// `strip`: how tall the line they are centred in is; a small window's
+    /// is taller than the browser's strip (LittleBar).
     static func keep(_ window: NSWindow, centreX: @escaping (NSWindow) -> CGFloat,
                      vertical: @escaping (NSWindow) -> Bool = { _ in false },
-                     drop: @escaping (NSWindow) -> CGFloat = { _ in 0 }, moved: @escaping () -> Void) {
+                     drop: @escaping (NSWindow) -> CGFloat = { _ in 0 },
+                     strip: ((NSWindow) -> CGFloat)? = nil, moved: @escaping () -> Void) {
         // A freed window's entry goes, and with it the one a new window at
         // the same address would otherwise be taken for.
         kept = kept.filter { $0.value.window != nil }
         guard kept[ObjectIdentifier(window)] == nil else { return }
-        kept[ObjectIdentifier(window)] = Lights(window, centreX: centreX, vertical: vertical, drop: drop, moved: moved)
+        kept[ObjectIdentifier(window)] = Lights(window, centreX: centreX, vertical: vertical, drop: drop, strip: strip, moved: moved)
     }
 
     static func refresh(_ window: NSWindow?) {
@@ -59,6 +62,7 @@ final class Lights: NSObject {
     private let centreX: (NSWindow) -> CGFloat
     private let vertical: (NSWindow) -> Bool
     private let drop: (NSWindow) -> CGFloat
+    private let strip: ((NSWindow) -> CGFloat)?
     private var placing = false
     /// A move heard while placing, to be looked at once the pass is over.
     /// Most are the pass's own, so a look follows nearly every pass that
@@ -81,11 +85,12 @@ final class Lights: NSObject {
 
     private init(_ window: NSWindow, centreX: @escaping (NSWindow) -> CGFloat,
                  vertical: @escaping (NSWindow) -> Bool, drop: @escaping (NSWindow) -> CGFloat,
-                 moved: @escaping () -> Void) {
+                 strip: ((NSWindow) -> CGFloat)?, moved: @escaping () -> Void) {
         self.window = window
         self.centreX = centreX
         self.vertical = vertical
         self.drop = drop
+        self.strip = strip
         self.moved = moved
         let row = [NSWindow.ButtonType.closeButton, .miniaturizeButton].compactMap { window.standardWindowButton($0) }
         let measured = row.count == 2 ? row[1].frame.minX - row[0].frame.minX : 0
@@ -131,8 +136,11 @@ final class Lights: NSObject {
     /// stacked, as tall as they need, and as much again as the floating
     /// card carries them down (`drop`).
     private func band(_ window: NSWindow) -> CGFloat {
-        vertical(window) ? Metrics.iconLights + drop(window) : Metrics.strip
+        vertical(window) ? Metrics.iconLights + drop(window) : height(window)
     }
+
+    /// The line they are centred in: the browser's strip, or the one asked for.
+    private func height(_ window: NSWindow) -> CGFloat { strip?(window) ?? Metrics.strip }
 
     /// Where one button goes: along the row, or down the column, the
     /// spacing AppKit gave them either way.
@@ -143,7 +151,7 @@ final class Lights: NSObject {
                            y: bar.bounds.height - (Lights.stackTop + CGFloat(index) * spacing) - size.height / 2)
         }
         return NSPoint(x: centreX(window) - size.width / 2 + CGFloat(index) * spacing,
-                       y: bar.bounds.height - Lights.centre.y - size.height / 2)
+                       y: bar.bounds.height - height(window) / 2 - size.height / 2)
     }
 
     /// The close button's centre from the top, with the three stacked.

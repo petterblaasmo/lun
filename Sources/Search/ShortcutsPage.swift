@@ -16,7 +16,8 @@ struct ShortcutsPage: View {
     private func shown(_ command: Command) -> Bool {
         if command.section == .spaces, !prefs.usesSpaces { return false }
         if command.section == .profiles, !Profiles.shared.several { return false }
-        if Command.dusk.contains(command.id), !browser.prefs.darkensPages { return false }
+        // Darken This Site stays with them off: Boost's Dark is on its key.
+        if Command.dusk.contains(command.id), command.id != Command.darken, !browser.prefs.darkensPages { return false }
         if Command.archive.contains(command.id), prefs.tabLife == .never { return false }
         if Command.capture.contains(command.id), !prefs.capturesPages { return false }
         let words = hunt.trimmingCharacters(in: .whitespaces)

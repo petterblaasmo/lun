@@ -1,1 +1,1 @@
-Lun 0.1.8: Boost, to recolour a site, darken it, change its type or hide what's in the way; links from other apps that always show their page; History, Downloads and Lun's own questions in Lun's look; pins that stay in their space; and a smoother colour picker.
+Lun 0.1.13: one slide from one profile's space to the next, at the window's own size; faster pages, Speedometer 3.1 among them; a new tab that lets the Mac rest; videos that stay in Lun's full screen; Sync with iCloud that keeps the spaces and colours made on both Macs; and a space menu that opens at its button.

@@ -9,8 +9,8 @@ import AppKit
 // a window the Mac didn't show: one ordered front while the app was still
 // behind, on another desktop or in a full screen of its own, which the app
 // then came forward without. A new page now lands on the desktop you are on,
-// in a window there or brought there, and a page open already is gone to
-// wherever it is. Whatever went wrong, half a second on the link's tab is
+// in a window there or brought there, or in Lun's full screen, and a page open
+// already is gone to wherever it is. Whatever went wrong, half a second on the link's tab is
 // checked for, and brought on screen once more if it isn't there.
 
 /// A browser window as a link from another app sees it.
@@ -77,21 +77,22 @@ enum LinkTarget {
     }
 
     /// Where a link lands: a window, as it is or brought to the desktop you
-    /// are on, or a new window there.
+    /// are on.
     enum Landing: Equatable {
         case window(Int)
         case moveHere(Int)
-        case newWindow
     }
 
-    /// The window a link lands in, its blank tab or a new one, on the
-    /// desktop you are on: one there, the window in front first, then the
-    /// newest; else one that comes back there, out of the Dock or kept
-    /// away; else one on another desktop, brought to this one; else one
-    /// ordered out by something else, as it is. With only windows in a full
-    /// screen of their own, a new window here: the Mac isn't taken away to
-    /// one. Never a popup or a private window. Nil when no window is open:
-    /// one is brought back for it (Browsers.ensureWindow).
+    /// The window a link lands in, its blank tab or a new one: one on the
+    /// desktop you are on, the window in front first, then the newest; else
+    /// one that comes back there, out of the Dock or kept away; else one on
+    /// another desktop, brought to this one; else one in a full screen of
+    /// its own, which the Mac switches to, as Safari does; else one ordered
+    /// out by something else, as it is. Never a new window while one is
+    /// open: with Lun in full screen, every link from another app opened a
+    /// window of its own beside it. Never a popup or a private window. Nil
+    /// when no window is open: one is brought back for it
+    /// (Browsers.ensureWindow).
     static func landing(_ windows: [LinkWindow], front: Int?, appHidden: Bool) -> Landing? {
         let fits = { (i: Int) in windows[i].open && !windows[i].popup && !windows[i].isPrivate }
         let front = front.flatMap { windows.indices.contains($0) && fits($0) ? $0 : nil }
@@ -99,8 +100,10 @@ enum LinkTarget {
         if let i = order.first(where: { windows[$0].here }) { return .window(i) }
         if let i = order.first(where: { windows[$0].comesHere(appHidden: appHidden) }) { return .window(i) }
         if let i = order.first(where: { windows[$0].movable(appHidden: appHidden) }) { return .moveHere(i) }
-        if let i = order.first(where: { !windows[$0].fullScreen }) { return .window(i) }
-        return order.isEmpty ? nil : .newWindow
+        if let i = order.first(where: { windows[$0].fullScreen && windows[$0].reachable(appHidden: appHidden) }) {
+            return .window(i)
+        }
+        return order.first.map { .window($0) }
     }
 
     /// Where the link's tab is in its window.

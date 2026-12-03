@@ -6,10 +6,11 @@ import Security
 //
 // What is remembered is never the name a client gives itself, which is its
 // own word. It is the program that started the client — Claude Code's
-// `claude`, which runs ./search-mcp under Python — as its code signature
-// says: the designated requirement macOS checks it against (for `claude`,
-// its identifier and Anthropic's Developer ID team), with the name the
-// client gave beside it. Python itself is never enough: anything can run it.
+// `claude`, which runs the app's helper (`lun mcp`) — as its code
+// signature says: the designated requirement macOS checks it against (for
+// `claude`, its identifier and Anthropic's Developer ID team), with the name
+// the client gave beside it. The helper itself is never enough: anything can
+// run it.
 //
 // How the program is found: the client's audit token, from the socket
 // (LOCAL_PEERTOKEN), names the very process that connected, never a pid
@@ -57,7 +58,39 @@ struct AgentLauncher: Equatable {
     /// Why it can't be remembered, or nil when it can (AgentLauncher.refusal).
     var unrememberable: String?
 
-    var name: String { (path as NSString).lastPathComponent }
+    var name: String { Self.called(path) }
+
+    /// A program as a person would name it, from its executable's path: the
+    /// app it is part of, the file's name, or the folder it is kept in when
+    /// the file is named for its version — Claude Code keeps each one as
+    /// …/claude/versions/2.1.332.
+    static func called(_ path: String, own: URL = Bundle.main.bundleURL) -> String {
+        var parts = path.split(separator: "/").map(String.init)
+        guard let file = parts.last else { return "" }
+        // Apps start their servers through helpers of their own: Claude's
+        // "disclaimer", VS Code's and Cursor's "Code Helper (Plugin)". Named
+        // for the outermost app, as the Dock names it. Not this Lun's own
+        // helper, which is "lun".
+        if let outer = parts.firstIndex(where: { $0.hasSuffix(".app") }), outer < parts.count - 1 {
+            let app = URL(fileURLWithPath: "/" + parts[...outer].joined(separator: "/"))
+            if app.resolvingSymlinksInPath().path != own.resolvingSymlinksInPath().path {
+                return String(parts[outer].dropLast(4))
+            }
+        }
+        guard isVersion(file) else { return file }
+        parts.removeLast()
+        while let folder = parts.last, isVersion(folder) || ["versions", "bin", "libexec", "current"].contains(folder.lowercased()) {
+            parts.removeLast()
+        }
+        return parts.last ?? file
+    }
+
+    /// "2.1.332", "1.0.3-beta": a digit first, a dot somewhere, nothing a
+    /// version doesn't have. "7z" and "python3.14" are names.
+    private static func isVersion(_ name: String) -> Bool {
+        name.first?.isNumber == true && name.contains(".")
+            && name.allSatisfy { $0.isNumber || $0.isLetter || ".-+_".contains($0) }
+    }
 
     /// The signer as a person would say it: "Anthropic PBC".
     var who: String {
@@ -93,7 +126,7 @@ struct AgentLauncher: Equatable {
 
     /// Why a launcher can't be remembered, or nil when it can.
     static func refusal(signed: Bool, adhoc: Bool, team: String, identifier: String, path: String) -> String? {
-        let name = (path as NSString).lastPathComponent
+        let name = Self.called(path)
         let called = name.isEmpty ? "the program that started it" : name
         guard signed else { return "\(called), which started it, isn't signed" }
         guard !adhoc, !team.isEmpty else { return "\(called), which started it, isn't signed by a named developer" }

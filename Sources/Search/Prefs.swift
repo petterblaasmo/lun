@@ -1,3 +1,4 @@
+import LunIcon
 import Security
 import SwiftUI
 import WebKit
@@ -189,7 +190,11 @@ final class Preferences: ObservableObject {
             store.set(agents, forKey: "agents")
             agents ? Preferences.agentsMark.grant() : Preferences.agentsMark.revoke()
             // Turned off, or on afresh: nobody is remembered (AgentTrust).
-            if agents != oldValue { AgentTrust.shared.forgetAll() }
+            if agents != oldValue {
+                AgentTrust.shared.forgetAll()
+                // Profiles keep sign-ins for agents: off is none kept.
+                if !agents { Task { @MainActor in await AgentProfiles.shared.deleteAll() } }
+            }
         }
     }
     static let agentsMark = SwitchMark(service: "com.lunbrowser.lun.agents")
@@ -392,6 +397,10 @@ final class Preferences: ObservableObject {
     }
     @Published var glyph: Glyph {
         didSet { store.set(glyph.rawValue, forKey: "glyph") }
+    }
+    /// The icon in the Dock and ⌘Tab (AppIcons.swift). Papir is the bundled one.
+    @Published var appIcon: AppIcon {
+        didSet { store.set(appIcon.rawValue, forKey: "app.icon") }
     }
     @Published var engine: Engine {
         didSet { store.set(engine.rawValue, forKey: "search.engine") }
@@ -918,7 +927,8 @@ final class Preferences: ObservableObject {
         }
     }
     /// Pages draw at 120 frames a second on a screen that can (see FrameRate.swift).
-    /// On power unless chosen otherwise.
+    /// Never, as in Safari: on power, busy pages such as YouTube's home
+    /// stuttered as they scrolled (#507).
     @Published var fastPages: FastPages {
         didSet {
             store.set(fastPages.rawValue, forKey: "pages.120.mode")
@@ -1005,29 +1015,16 @@ final class Preferences: ObservableObject {
     @Published var readerFollowsLook: Bool {
         didSet { store.set(readerFollowsLook, forKey: "reader.follows") }
     }
-    /// A link from another app opens in a small window of its own (see
-    /// Little.swift). On for a new install, off as it was for one from
-    /// before (see settleLittleLinks).
+    /// A link from another app opens in Little Lun, a small window of its
+    /// own (see Little.swift), as Zen's Links from other apps open in Little
+    /// Zen. On unless turned off (3 Dec 2026): a link from Mail or Slack is
+    /// read and closed without joining your tabs, and Open in (⌘O) moves it
+    /// to a space. Off, it is a tab in the browser's window, as elsewhere.
     @Published var littleLinks: Bool {
         didSet { store.set(littleLinks, forKey: Preferences.littleKey) }
     }
     nonisolated static let littleKey = "links.little"
 
-    /// Small windows for links became the default for new installs (Drice,
-    /// 17 Nov 2026); an install from before keeps its links in the browser's
-    /// window, as they always went, rather than finding them changed by an
-    /// update. Settled once, the first time a build with this runs: no line
-    /// yet, and a line from an earlier launch (the welcome walked through,
-    /// a glyph chosen, or the passkey lines every launch has written since
-    /// 1.0.1) means an install from before, which gets its old value, off,
-    /// written down. A new one gets on, written down too, so the next launch
-    /// (which finds those lines) doesn't take it for an old one. A choice
-    /// already made stands. Before anything else in init writes a line.
-    nonisolated static func settleLittleLinks(in store: UserDefaults) {
-        guard store.object(forKey: littleKey) == nil else { return }
-        let before = ["welcomed", "glyph", "passkeys.for", "passkeys.entitled"].contains { store.object(forKey: $0) != nil }
-        store.set(!before, forKey: littleKey)
-    }
     /// The webmail email links open in (see Webmail.swift). None unless
     /// asked for: the Mac's mail app, as before.
     @Published var webmail: Webmail {
@@ -1430,7 +1427,6 @@ final class Preferences: ObservableObject {
         // First of all: whether this is a new install, before anything here
         // writes a line that would make it look like one from before.
         SyncDefault.settle(store, ranBefore: SidebarDefault.ranBefore(in: Store.folder))
-        Preferences.settleLittleLinks(in: store)
         // The switches Lun took out of Settings read as what they are fixed
         // at (RetiredSettings).
         if RetiredSettings.applies { RetiredSettings.settle(store) }
@@ -1499,6 +1495,7 @@ final class Preferences: ObservableObject {
         glassClear = (store.object(forKey: "window.glass.clear") as? Double).map { min(1, max(0, $0)) } ?? 0.5
         glassStyle = store.string(forKey: "window.glass.style").flatMap(GlassStyle.init) ?? .frosted
         liquidTabs = store.bool(forKey: "tabs.liquid")
+        appIcon = store.string(forKey: "app.icon").flatMap(AppIcon.init) ?? .standard
         // Site icons for everyone: its row is gone (RetiredSettings), and
         // the key is left where it is, as the mark of an install from before.
         glyph = Store.testing ? store.string(forKey: "glyph").flatMap(Glyph.init) ?? Glyph.standard : Glyph.standard
@@ -1701,7 +1698,8 @@ final class Preferences: ObservableObject {
         readsTwins = store.bool(forKey: "reader.twins")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         readerFollowsLook = store.object(forKey: "reader.follows") as? Bool ?? true
-        littleLinks = store.bool(forKey: Preferences.littleKey)
+        // On for everyone who never touched it (3 Dec 2026).
+        littleLinks = store.object(forKey: Preferences.littleKey) as? Bool ?? true
         linksFindTabs = store.bool(forKey: "links.little.tabs")
         webmail = store.string(forKey: "mail.webmail").flatMap(Webmail.init(rawValue:)) ?? .none
         sendsLinksToSpaces = store.bool(forKey: SpaceRoutes.key)
@@ -1751,11 +1749,14 @@ final class Preferences: ObservableObject {
         bounces = bouncing
         Swipe.bounces = bouncing
         // "pages.120" was a switch before it was three choices: on is now
-        // always, an explicit off never. Never touched: On power (24 Oct
-        // 2026), which changes nothing on battery.
+        // always, an explicit off never. Never touched: Never. On power
+        // turned off WebKit's hold near 60 on the power adapter, and busy
+        // pages such as YouTube's home stuttered as they scrolled (#507).
+        // The row is retired, so its stored choice is put aside and this
+        // is what everyone gets.
         let fast = store.string(forKey: "pages.120.mode").flatMap(FastPages.init)
             ?? (store.object(forKey: "pages.120") as? Bool).map { $0 ? FastPages.always : .never }
-            ?? .onPower
+            ?? .never
         fastPages = fast
         FrameRate.mode = fast
         // On for everyone who never touched it (Drice, 25 Nov 2026).
@@ -1877,6 +1878,7 @@ final class Preferences: ObservableObject {
         take(\.glassClear, "window.glass.clear", (store.object(forKey: "window.glass.clear") as? Double).map { min(1, max(0, $0)) }, or: 0.5)
         take(\.glassStyle, "window.glass.style", store.string(forKey: "window.glass.style").flatMap(GlassStyle.init), or: .frosted)
         take(\.liquidTabs, store.bool(forKey: "tabs.liquid"))
+        take(\.appIcon, "app.icon", store.string(forKey: "app.icon").flatMap(AppIcon.init), or: .standard)
         take(\.bounces, store.bool(forKey: "pages.bounce"))
         Swipe.bounces = bounces
         // As launch reads it: a line from before, letters among them, is
