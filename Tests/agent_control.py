@@ -678,12 +678,16 @@ def main():
 
         # ---- L5: its window closing ends it
         time.sleep(11)
+        # #713: with Lun not in front (a hidden probe's windows are never
+        # key), the window you were last in, not the first one.
         sv.cmd({"do": "windows", "action": "new"})
         time.sleep(1)
+        sv.cmd({"do": "windows", "action": "front", "n": 2})
         e = Client("window"); clients.append(e)
         e.send("tools/call", {"name": "list_tabs", "arguments": {}})
-        t.ok("L5: asked in the first window", until(lambda: agents().get("state") == "asking"), agents())
-        sv.cmd({"do": "windows", "action": "close", "n": 1})
+        t.ok("L5: asked in the window last in front", until(lambda: agents().get("state") == "asking")
+             and agents().get("window") == 2, agents())
+        sv.cmd({"do": "windows", "action": "close", "n": 2})
         t.ok("L5: the window closed, the question is gone", until(lambda: agents().get("connected") is False), agents())
         e.close()
 

@@ -2500,17 +2500,27 @@ final class Browser: NSObject, ObservableObject {
     /// and the rows showing, a row, as the squares are the favourites,
     /// which only Add to Favorites or a drag into them makes (see
     /// addToFavorites, pinDropped).
-    func pin(_ tab: Tab, listed: Bool = false) {
+    /// `listed` nil: the kind the space already keeps (see pinMakesRow).
+    func pin(_ tab: Tab, listed: Bool? = nil) {
         if tab.pin == nil, let members = pinnableSplit(tab) {
             for member in members { pin(member, listed: true, keepingSplit: true) }
             return
         }
-        pin(tab, listed: listed || pinsAsRows, keepingSplit: false)
+        pin(tab, listed: (listed ?? pinMakesRow) || pinsAsRows, keepingSplit: false)
     }
 
     /// Favorites on with the rows showing: the squares are the favourites,
     /// so a pin made by Pin goes among the space's rows, as in Arc.
     var pinsAsRows: Bool { prefs.sharesSquares && prefs.showsPinRows }
+
+    /// Whether Pin makes a row: with the rows showing, once the space keeps
+    /// one, a square until then. One Pin, doing what the space already
+    /// does, instead of a second item for rows in the tab's menu (#714).
+    /// A split pinned whole is rows whatever was asked, so it says nothing.
+    /// Show as Row and Show as Square change a pin afterwards.
+    var pinMakesRow: Bool {
+        prefs.showsPinRows && listedPins.contains { pinnedPair(of: $0) == nil }
+    }
 
     /// `keepingSplit`: still in its Split View, for a split pinned whole.
     private func pin(_ tab: Tab, listed: Bool, keepingSplit: Bool) {
@@ -3212,6 +3222,13 @@ final class Browser: NSObject, ObservableObject {
         announcement = nil
         announcedFile = nil
         announcedTab = nil
+    }
+
+    /// A line no longer true, taken down if it is still up.
+    func takeBack(_ text: String) {
+        guard announcement == text else { return }
+        hush?.cancel()
+        unsay()
     }
 
     /// The "Opened in a new tab" line, clicked: the tab it is about, in
@@ -5709,14 +5726,17 @@ final class Browser: NSObject, ObservableObject {
             Extensions.shared.offerNewTabPage(into: tab)
             return
         }
-        // Reuse an empty tab at the chosen position, clearing its draft:
-        // repeated ⌘T must not leave a row of identical empty tabs. Never
-        // one in a group: ⌘T's tab is in none, and an empty tab left in a
-        // group took the page typed next into it (#1151).
+        // Reuse an empty tab at the chosen position: repeated ⌘T must not
+        // leave a row of identical empty tabs. Never one in a group: ⌘T's
+        // tab is in none, and an empty tab left in a group took the page
+        // typed next into it (#1151). Never one with words typed in it
+        // either: ⌘T there cleared them and opened nothing (#743). They
+        // stay in it, and the new tab is another.
         if let blank = tabs.last(where: { $0.isBlank && !$0.bench && !$0.shy && split(for: $0) == nil
-                                          && !(prefs.usesTabGroups && group(of: $0) != nil) }) {
+                                          && !(prefs.usesTabGroups && group(of: $0) != nil) && !holdsWords($0) }) {
             placeBlank(blank)
             if activeID != blank.id {
+                keepDraft()
                 leaving()
                 blank.overPin = pin
             }
@@ -5732,6 +5752,7 @@ final class Browser: NSObject, ObservableObject {
             if #available(macOS 15.4, *) { Extensions.shared.offerNewTabPage(into: blank) }
             return
         }
+        keepDraft()
         let tab = Tab(configuration: Web.configuration(space: spaceID))
         tab.overPin = pin
         prepare(tab)
@@ -5744,6 +5765,20 @@ final class Browser: NSObject, ObservableObject {
         focusRequest += 1
         rememberSession()
         if #available(macOS 15.4, *) { Extensions.shared.offerNewTabPage(into: tab) }
+    }
+
+    /// The blank in front keeps what was typed in it for when it is gone
+    /// back to, as select() keeps it. Not ⌘K's words, which were for
+    /// finding a tab.
+    private func keepDraft() {
+        if !summoning, let here = active, here.isBlank { here.draft = typed }
+    }
+
+    /// A new tab with words typed in it: the field's for the one in front
+    /// (not ⌘K's), its draft for the others.
+    private func holdsWords(_ tab: Tab) -> Bool {
+        guard tab.id == activeID else { return !tab.draft.isEmpty }
+        return !summoning && !typed.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     /// The extension's new tab page ⌘T just opened under the field, until
@@ -6814,6 +6849,26 @@ final class Browser: NSObject, ObservableObject {
                 confirm: "Move",
                 then: complete
             )
+        }
+    }
+
+    /// Whether a tab carried down the column can be let go on space `id`'s
+    /// button at its foot (#684): another of this window's spaces, and a
+    /// tab its menu's Move to Space would take there.
+    func takesToSpace(_ tab: Tab, _ id: UUID) -> Bool {
+        showsSpaces && id != spaceID && spaces.contains { $0.id == id }
+            && tabs.contains { $0.id == tab.id } && !tab.bench && !tab.everywhere
+            && tab.address.flatMap({ Browser.extensionHost(of: $0) }) == nil
+    }
+
+    /// A tab let go on another space's button: Move to Space, for it, or,
+    /// picked with others, for every one picked, as the menu does then.
+    func drop(_ tab: Tab, onSpace id: UUID) {
+        guard takesToSpace(tab, id) else { return }
+        if isPickedAmongOthers(tab) {
+            move(pickedTabs, toSpace: id)
+        } else {
+            move(tab, toSpace: id)
         }
     }
 
@@ -8067,10 +8122,14 @@ final class Browser: NSObject, ObservableObject {
         if websitePopup { Browsers.newPrivateWindow(); return }
         comeBackIfShut()
         // Never two empty private tabs, as ⌘T never makes two empty ones:
-        // one already open is moved to the chosen position.
-        if let blank = tabs.last(where: { $0.isBlank && $0.shy && !$0.bench && split(for: $0) == nil }) {
+        // one already open is moved to the chosen position. Not one with
+        // words typed in it (see newTab()).
+        if let blank = tabs.last(where: { $0.isBlank && $0.shy && !$0.bench && split(for: $0) == nil && !holdsWords($0) }) {
             placeBlank(blank)
-            if activeID != blank.id { leaving() }
+            if activeID != blank.id {
+                keepDraft()
+                leaving()
+            }
             activeID = blank.id
             summoning = false
             typed = ""
@@ -8079,6 +8138,7 @@ final class Browser: NSObject, ObservableObject {
             focusRequest += 1
             return
         }
+        keepDraft()
         let tab = Tab(shy: true)
         prepare(tab)
         tabs.insert(tab, at: placeForFront())
@@ -8930,6 +8990,7 @@ final class Browser: NSObject, ObservableObject {
         // it does in every other browser (see MiddleRelay).
         // From a private tab, the new one is private too, as for ⌘-click.
         tab.onMiddleClick = { [weak self] tab, url, front in self?.openClicked(url, foreground: front, from: tab, view: tab.built) }
+        tab.onOpenStep = { [weak self] tab, url, front in self?.openFromHistory(url, from: tab, foreground: front) }
         tab.onCross = { [weak self] tab, url in self?.replace(tab, going: url) }
         tab.onFileLink = { [weak self] tab, url, blank in
             if blank { self?.open(url, foreground: true, from: tab) } else { tab.go(to: url) }
@@ -9177,7 +9238,8 @@ final class Browser: NSObject, ObservableObject {
         // one past that list's six is a ↓ away rather than loaded again.
         // Only here: anywhere else ⌘K is the key for open pages.
         if let blank = active, blank.isBlank, let pair = split(for: blank) {
-            let open = openPages(matching: typed).filter { offer in
+            // Three, as before ⌘K listed them all: they go above the places.
+            let open = openPages(matching: typed).prefix(3).filter { offer in
                 guard let id = offer.tab, let tab = tabs.first(where: { $0.id == id }) else { return false }
                 return !pair.contains(id) && !tab.bench && tab.shy == blank.shy
             }
@@ -9534,6 +9596,9 @@ final class Browser: NSObject, ObservableObject {
     /// the tab strip, except you read it only when you ask for it. Not the
     /// tab in front, which ⌘K is pressed over — unless `front`: the address
     /// field raised from another app (Launcher.swift) is pressed over none.
+    /// Every one, so ⌘K reaches any tab as ⌃Tab does (#533): it stopped at
+    /// six, and at three once typing began, and a tab past them could not
+    /// be found from it at all. The list scrolls (Omnibox.switcherRows).
     func openPages(matching typed: String, front: Bool = false) -> [Suggestion] {
         let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
         let isPage = Browser.pageTyped(typed)
@@ -9546,7 +9611,6 @@ final class Browser: NSObject, ObservableObject {
                 return tab.label.lowercased().contains(needle) || address.contains(needle)
             }
             .sorted { $0.touched > $1.touched }
-            .prefix(needle.isEmpty ? 6 : 3)
             .compactMap { tab in
                 guard let url = tab.address else { return nil }
                 return Suggestion(
@@ -9948,6 +10012,35 @@ final class Browser: NSObject, ObservableObject {
     func reload(fromOrigin: Bool = false) { ((peekInFront ? peekTab : nil) ?? active)?.reload(fromOrigin: fromOrigin) }
     func back() { active?.back() }
     func forward() { active?.forward() }
+
+    /// Back or Forward clicked: with ⌘ that page opens in a new tab and this
+    /// one stays where it is, as in Safari and Chrome (#722). Behind, or in
+    /// front with ⇧⌘, as a ⌘-clicked link.
+    func stepClicked(back: Bool, from tab: Tab, modifiers: NSEvent.ModifierFlags) {
+        if modifiers.contains(.command) {
+            openStep(back: back, from: tab, foreground: modifiers.contains(.shift))
+        } else if back {
+            self.back()
+        } else {
+            forward()
+        }
+    }
+
+    /// One step back or forward from `tab`, in a new tab.
+    @discardableResult
+    func openStep(back: Bool, from tab: Tab, foreground: Bool) -> Tab? {
+        guard let url = tab.stepURL(back: back) else { return nil }
+        return openFromHistory(url, from: tab, foreground: foreground)
+    }
+
+    /// A page from a tab's history, in a new tab beside it, as a ⌘-clicked
+    /// link's.
+    @discardableResult
+    func openFromHistory(_ url: URL, from tab: Tab, foreground: Bool) -> Tab {
+        let opened = open(url, foreground: foreground, from: tab, mayWait: !foreground, link: true)
+        if !foreground { sayOpenedBehind(opened) }
+        return opened
+    }
 }
 
 // MARK: - WebKit
@@ -10436,10 +10529,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             if headless { agentPages.append(tab) } else { tabs.append(tab) }
             if let url = action.request.url { tab.setAddressOptimistically(url) }
             AgentControl.shared.adopted(tab, from: opener)
-            if headless {
-                PageRoom.headless.house(tab)
-                PageRoom.seen(tab.web)
-            }
+            if headless { PageRoom.headless.house(tab) }
             return tab.web
         }
         // A new window a pin's page asked for on a click — a target="_blank"

@@ -39,6 +39,12 @@ extension Browser {
     /// they always were.
     var showsPinFolderRows: Bool { prefs.showsPinFolders && !pinFolders.isEmpty }
 
+    /// The pinned rows as the folders count them: each with the folder
+    /// it is in, a pin every space shows at the top.
+    var pinRowPlaces: [(id: UUID, folder: UUID?)] {
+        listedPins.map { ($0.id, $0.everywhere ? nil : $0.pinFolder) }
+    }
+
     /// The pinned rows as drawn, folders and all.
     func pinRowLines() -> [PinRowLine] {
         Browser.pinRowLines(listedPins, folders: pinFolders, showing: activeID)
@@ -148,27 +154,23 @@ extension Browser {
     }
 
     /// Delete Folder: what it held, folders and pins, goes up into the
-    /// folder that held it. No pin is closed.
+    /// folder that held it, where it was. No pin is closed.
     func deletePinFolder(_ id: UUID) {
         let folders = pinFolders
         guard let gone = folders.first(where: { $0.id == id }) else { return }
         if editingPinFolder == id { editingPinFolder = nil }
         LiveFolders.forget(id)
-        savePinFolders(PinTree.removing(id, folders: folders, pins: []).folders)
+        savePinFolders(PinTree.dissolving(id, pins: pinRowPlaces, folders: folders))
         for tab in tabs where tab.pinFolder == id { tab.pinFolder = gone.parent }
         arrangePinFolders()
         writeSession(now: true)
     }
 
-    /// A folder into another (nil: the top), if it fits there.
+    /// A folder into another (nil: the top), if it fits there: after the
+    /// folders there.
     func movePinFolder(_ id: UUID, into parent: UUID?) {
-        var folders = pinFolders
-        guard let index = folders.firstIndex(where: { $0.id == id }), folders[index].parent != parent,
-              PinTree.canMove(id, into: parent, in: folders) else { return }
-        folders[index].parent = parent
-        savePinFolders(folders)
-        arrangePinFolders()
-        writeSession(now: true)
+        guard let folder = pinFolders.first(where: { $0.id == id }), folder.parent != parent else { return }
+        movePinFolder(id, to: PinTree.FolderPlace(parent: parent))
     }
 
     /// A folder carried by its heading and let go (PinTree.folderPlace):
@@ -176,7 +178,7 @@ extension Browser {
     func movePinFolder(_ id: UUID, to place: PinTree.FolderPlace) {
         let folders = pinFolders
         guard PinTree.canMove(id, into: place.parent, in: folders) else { return }
-        let moved = PinTree.moving(id, to: place, in: folders)
+        let moved = PinTree.moving(id, to: place, in: folders, pins: pinRowPlaces)
         guard moved != folders else { return }
         savePinFolders(moved)
         arrangePinFolders()

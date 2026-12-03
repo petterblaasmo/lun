@@ -906,6 +906,7 @@ struct SideBar: View {
                 }
                 // Every block measured in one space, for a tab carried
                 // from one to another (see PinDrop).
+                .onGeometryChange(for: CGPoint.self, of: { $0.frame(in: .global).origin }) { [frames] in frames.origin = $0 }
                 .coordinateSpace(name: "column")
                 .animation(Motion.settle, value: crossing)
             } else {
@@ -1390,10 +1391,17 @@ struct SideBar: View {
                 case .folder(let folder, let depth):
                     PinFolderHeading(browser: browser, prefs: prefs, folder: folder, depth: depth, compact: icons,
                                      target: (drop?.folder == folder.id && drop?.anchor == nil)
-                                        || (move != nil && move?.parent == folder.id && move?.before == nil))
+                                        || (move != nil && move?.parent == folder.id && move?.anchor == nil))
                         .overlay(alignment: moveMark?.after == true ? .bottom : .top) {
                             if let moveMark, moveMark.id == folder.id {
                                 PinFolderMark().offset(y: (moveMark.after ? 1 : -1) * (SideBar.gap / 2 + 1))
+                            }
+                        }
+                        // A pin carried there goes before it, or after a
+                        // folded one, among its level (#539).
+                        .overlay(alignment: drop?.after == true ? .bottom : .top) {
+                            if let drop, drop.anchor == folder.id {
+                                PinFolderMark().offset(y: (drop.after ? 1 : -1) * (SideBar.gap / 2 + 1))
                             }
                         }
                         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("listed")) }) { [pinLineFrames] in
@@ -1469,12 +1477,13 @@ struct SideBar: View {
         return (measured, folders)
     }
 
-    /// Where the mark for a carried folder goes: over the folder it would
-    /// go before; going last at the top, over the first pin there, or under
-    /// the last line. Into a folder, that folder's heading is lit instead.
+    /// Where the mark for a carried folder goes: over or under the line it
+    /// would go beside; going after the top's folders, over the first pin
+    /// there, or under the last line. Into a folder, that folder's heading
+    /// is lit instead.
     static func folderMoveMark(_ place: PinTree.FolderPlace?, lines: [PinRowLine]) -> (id: UUID, after: Bool)? {
         guard let place else { return nil }
-        if let before = place.before { return (before, false) }
+        if let anchor = place.anchor { return (anchor, place.after) }
         guard place.parent == nil else { return nil }
         if let top = lines.first(where: { if case .pin(_, 0) = $0 { return true }; return false }) { return (top.id, false) }
         return lines.last.map { ($0.id, true) }
@@ -1977,6 +1986,7 @@ struct SideBar: View {
     /// space): nil over its own block, where it moves as it always did, or
     /// over one that won't take it — a pair, a private tab.
     private func target(for tab: Tab, at point: CGPoint) -> PinDrop.Target? {
+        if let id = spaceTarget(for: tab, at: point) { return .space(id) }
         let squares = browser.squarePins.filter { $0.id != tab.id }
         let gridShown = !squares.isEmpty || ghostSquare != nil
         let rowsOn = prefs.showsPinRows
@@ -2016,6 +2026,23 @@ struct SideBar: View {
             let heights = loose.map { browser.split(for: $0) != nil ? rowHeight * 2 : rowHeight }
             return .loose(PinDrop.rowSlot(y: point.y - top, heights: heights, gap: SideBar.gap, ghost: ghost))
         }
+    }
+
+    /// Another space's button at the foot, under the hand, for a tab Move
+    /// to Space would take there (#684). Only the foot's buttons: up in
+    /// the lights' row they are out of the column's reach.
+    private func spaceTarget(for tab: Tab, at point: CGPoint) -> UUID? {
+        guard doorsFoot, !stripUp, !frames.spaces.isEmpty else { return nil }
+        let inWindow = CGPoint(x: point.x + frames.origin.x, y: point.y + frames.origin.y)
+        guard let id = PinDrop.space(at: inWindow, buttons: frames.spaces),
+              browser.takesToSpace(tab, id) else { return nil }
+        return id
+    }
+
+    /// The space whose button lights up for the tab held over it.
+    private var spaceLit: UUID? {
+        if case .space(let id)? = crossing?.target { return id }
+        return nil
     }
 
     /// With no pinned row yet, and no folder, their block is drawn at no
@@ -2084,6 +2111,7 @@ struct SideBar: View {
                 }
             case .loose(let at): browser.unpinDropped(tab, at: at)
             case .group(let id): browser.unpinDropped(tab, at: 0, group: id)
+            case .space(let id): browser.drop(tab, onSpace: id)
             }
         }
         // The mark among the pinned rows goes with the drop it showed: a tab
@@ -2166,6 +2194,7 @@ struct SideBar: View {
     /// One small door at the bottom: the settings.
     private var foot: some View {
         SideFoot(browser: browser, prefs: prefs, fetches: browser.fetches, vertical: icons, live: doorsFoot, width: width)
+            .environment(\.spaceDrop, SpaceDrop(frames: frames, lit: spaceLit))
     }
 
 }

@@ -46,6 +46,10 @@ struct Omnibox: View {
     /// Where the field ends, for what hangs under it on an empty tab
     /// (HomeGrid, a pair's open tabs).
     static func under(in page: CGSize) -> CGFloat { top(in: page) + fieldHeight }
+    /// ⌘K lists every open tab (Browser.openPages): past this many rows they
+    /// scroll, with half of the next one showing to say there are more, so
+    /// forty tabs don't run the card down the window.
+    static let switcherRows = 8
 
     @State private var shake: CGFloat = 0
     @State private var refused = false
@@ -225,14 +229,21 @@ struct Omnibox: View {
                     .contentShape(Rectangle())
                     .pressed(to: 0.99) { _ = browser.lockSiteOffer() }
             }
-            ForEach(Array(browser.offers.enumerated()), id: \.element.id) { index, offer in
-                // A line between the places and the words to search for.
-                if index > 0, offer.kind.isWords != browser.offers[index - 1].kind.isWords {
-                    Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, large ? 12 : 10).padding(.vertical, 6)
+            if browser.summoning, browser.offers.count > Omnibox.switcherRows {
+                ScrollViewReader { reader in
+                    ScrollView(.vertical) {
+                        LazyVStack(spacing: 0) { offerRows(large: large) }
+                    }
+                    .frame(height: (large ? 44 : 36) * (CGFloat(Omnibox.switcherRows) - 0.5))
+                    // ⌘K held and K tapped, or an arrow key, walks past
+                    // the rows in sight: the list follows it.
+                    .onChange(of: browser.picked) { _, picked in
+                        guard let picked, browser.offers.indices.contains(picked) else { return }
+                        reader.scrollTo(browser.offers[picked].id)
+                    }
                 }
-                Row(offer: offer, picked: browser.picked == index, typed: browser.typed, large: large)
-                    .contentShape(Rectangle())
-                    .pressed(to: 0.99) { browser.take(offer) }
+            } else {
+                offerRows(large: large)
             }
             if let note = browser.switcherNote {
                 Text(note)
@@ -246,6 +257,18 @@ struct Omnibox: View {
         // The arrow over the rows: from the field's caret the pointer kept
         // its text cursor down the list, nothing under it saying otherwise.
         .background(CursorGround())
+    }
+
+    private func offerRows(large: Bool) -> some View {
+        ForEach(Array(browser.offers.enumerated()), id: \.element.id) { index, offer in
+            // A line between the places and the words to search for.
+            if index > 0, offer.kind.isWords != browser.offers[index - 1].kind.isWords {
+                Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, large ? 12 : 10).padding(.vertical, 6)
+            }
+            Row(offer: offer, picked: browser.picked == index, typed: browser.typed, large: large)
+                .contentShape(Rectangle())
+                .pressed(to: 0.99) { browser.take(offer) }
+        }
     }
 
     /// One row of a list of places, here and under the field in the tab.

@@ -211,6 +211,8 @@ struct SyncedPinFolder: Codable, Equatable {
     var name: String
     var parent: UUID?
     var feed: URL?
+    /// Its place among its level's pins (PinFolder.pinsAbove).
+    var pinsAbove: [UUID]?
 }
 
 /// A bookmark or a folder (no url), without its place: the folder that
@@ -444,7 +446,7 @@ enum SyncItems {
         var out: [String: String] = [:]
         for (space, folders) in bySpace where !folders.isEmpty {
             for folder in folders {
-                out[pinFolderKey(space, folder.id)] = SyncMerge.text(SyncedPinFolder(name: folder.name, parent: folder.parent, feed: folder.feed))
+                out[pinFolderKey(space, folder.id)] = SyncMerge.text(SyncedPinFolder(name: folder.name, parent: folder.parent, feed: folder.feed, pinsAbove: folder.pinsAbove))
             }
             out[pinFoldersOrder(space)] = SyncMerge.text(folders.map(\.id.uuidString))
         }
@@ -468,7 +470,8 @@ enum SyncItems {
         return SyncMerge.ordered(Set(found.keys), order: order, fallback: local.map(\.id.uuidString)).compactMap { text in
             guard let id = UUID(uuidString: text), let synced = found[text] else { return nil }
             let mine = local.first { $0.id == id }
-            var folder = PinFolder(id: id, name: synced.name, parent: synced.parent, collapsed: mine?.collapsed ?? false, feed: synced.feed)
+            var folder = PinFolder(id: id, name: synced.name, parent: synced.parent, collapsed: mine?.collapsed ?? false, feed: synced.feed,
+                                   pinsAbove: synced.pinsAbove)
             folder.items = synced.feed != nil && mine?.feed == synced.feed ? mine?.items : nil
             return folder
         }

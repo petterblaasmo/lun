@@ -213,6 +213,42 @@ final class PinFolderColumnTests: XCTestCase {
         XCTAssertFalse(window.isKeyWindow)
     }
 
+    /// #539: pins and folders in any order, kept as a pin leaves and
+    /// written down; and a pin carried by hand onto the top of a folder's
+    /// heading goes before it.
+    func testPinsAndFoldersInAnyOrder() async throws {
+        let browser = makeBrowser()
+        let (one, two, three, four) = try pinned(browser)
+        let work = try XCTUnwrap(browser.newPinFolder(named: "Work", holding: two, rename: false))
+        XCTAssertEqual(described(browser), ["folder 0 Work", "pin 1 two", "pin 0 one", "pin 0 three", "pin 0 four"])
+        browser.movePin(three, to: PinTree.Place(folder: nil, anchor: work))
+        XCTAssertEqual(described(browser), ["pin 0 three", "folder 0 Work", "pin 1 two", "pin 0 one", "pin 0 four"])
+        browser.movePinFolder(work, to: PinTree.FolderPlace(parent: nil, anchor: one.id, after: true))
+        XCTAssertEqual(described(browser), ["pin 0 three", "pin 0 one", "folder 0 Work", "pin 1 two", "pin 0 four"])
+        XCTAssertEqual(browser.listedPins.map(\.title), ["three", "one", "two", "four"], "saved order = drawn order")
+        XCTAssertEqual(PinFolders.folders(browser.spaceID).first?.pinsAbove, [three.id, one.id])
+        // A pin above it unpinned: it stays under the one left.
+        browser.unpin(three)
+        XCTAssertEqual(described(browser), ["pin 0 one", "folder 0 Work", "pin 1 two", "pin 0 four"])
+
+        // By hand: "four" onto the top of Work's heading.
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: browser.prefs.sideWidth, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs))
+        window.orderFrontRegardless()
+        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
+        windows.append(window)
+        SideBar.drawnPinFrames = [:]
+        try await Task.sleep(for: .milliseconds(300))
+        let origin = try XCTUnwrap(SideBar.drawnPinTop)
+        func at(_ y: CGFloat) -> NSPoint { NSPoint(x: 80, y: window.frame.height - (origin + y)) }
+        let fourAt = try XCTUnwrap(SideBar.drawnPinFrames[four.id]).midY
+        let workTop = try XCTUnwrap(SideBar.drawnPinFrames[work]).minY + 3
+        try await drag(from: at(fourAt), through: [at(fourAt - 10), at(workTop)], in: window)
+        XCTAssertEqual(described(browser), ["pin 0 one", "pin 0 four", "folder 0 Work", "pin 1 two"])
+    }
+
     private func three(_ browser: Browser) -> UUID {
         browser.listedPins.first { $0.title == "three" }!.id
     }

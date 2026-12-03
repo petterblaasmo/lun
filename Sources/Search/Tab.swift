@@ -856,6 +856,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// ⌘-click on a link the page would have kept for itself: the same,
     /// in front when ⇧ was held too (see MiddleRelay).
     var onMiddleClick: ((Tab, URL, Bool) -> Void)?
+    /// A page of its history swiped to with ⌘ held, to open in a new tab
+    /// (in front with ⇧).
+    var onOpenStep: ((Tab, URL, Bool) -> Void)?
     /// A page on this Mac's link to another file, clicked: here, or in a
     /// tab of its own for target="_blank" (see MiddleRelay).
     var onFileLink: ((Tab, URL, Bool) -> Void)?
@@ -1209,6 +1212,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.allowsBackForwardNavigationGestures = false
         Swipe.calm(web)
         web.onPull = { [weak self] pull in self?.pull = pull }
+        web.onOpenStep = { [weak self] url, front in if let self { self.onOpenStep?(self, url, front) } }
         web.leave = leave
         web.onTouch = { [weak self] in self?.uncover() }
         web.onMenuClosed = { [weak self] in self?.popupGesture.menuClosed() }
@@ -2535,6 +2539,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         guard let built, page == nil else { return [] }
         return back ? built.backForwardList.backList.reversed() : built.backForwardList.forwardList
     }
+    /// Where one step back or forward goes, for opening it in a tab of its
+    /// own (#722). Nil for Search's own pages, whose steps aren't addresses.
+    func stepURL(back: Bool) -> URL? {
+        guard page == nil else { return nil }
+        if back, failedAt != nil, failure != nil, let committed { return committed }
+        return back ? built?.backForwardList.backItem?.url : built?.backForwardList.forwardItem?.url
+    }
     /// Straight to a page several steps away, as one step.
     func go(to item: WKBackForwardListItem) {
         (delegate as? Browser)?.certificateDeclined.remove(id)
@@ -2800,6 +2811,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         }
         web.onMenuClosed = nil
         web.onPull = nil
+        web.onOpenStep = nil
         web.leave = nil
         web.onTouch = nil
         web.onKeys = nil
@@ -3036,6 +3048,10 @@ final class PageView: WKWebView {
     required init?(coder: NSCoder) { nil }
 
     var draftFrames: [WKFrameInfo] = []
+
+    /// Counted as seen in the room off every screen (PageRoom.seen), until
+    /// it is in a window of its own again.
+    var seenInRoom = false
 
     var onMenuClosed: (() -> Void)?
 
@@ -3429,6 +3445,9 @@ final class PageView: WKWebView {
 
     /// Told where a sideways swipe has got to, and nil when there is none.
     var onPull: ((Pull?) -> Void)?
+    /// A swipe let go of with ⌘ held: the page it reached, to open in a new
+    /// tab (in front with ⇧), this one staying where it is (#722).
+    var onOpenStep: ((URL, Bool) -> Void)?
     /// What a swipe back means with nothing to go back to, where it means
     /// anything: a small window's first page was, a step back, no window at
     /// all (see Little.swift). Nil everywhere else, where back there does
@@ -3638,6 +3657,13 @@ final class PageView: WKWebView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         gateTrackingAreas()
+        // An agent's page out of the room, in your window or its watch
+        // window: hidden again when that window is covered, as any page,
+        // so a tab you took back doesn't keep running behind others (#713).
+        if seenInRoom, let window, !PageRoom.holds(window) {
+            seenInRoom = false
+            Web.occlusionDetection(self, enabled: true)
+        }
         // In sight now: a load waiting its turn starts (LoadTurns), and so
         // does a try at a site that couldn't be found (DNSRetry).
         if window != nil {
@@ -3753,6 +3779,7 @@ final class PageView: WKWebView {
         if let index = handed.firstIndex(where: { PageView.same($0, event) }) {
             handed.remove(at: index)
             PageView.quieted += 1
+            unused(event)
             return
         }
         handed.append(event)
@@ -3762,6 +3789,27 @@ final class PageView: WKWebView {
         handed.removeAll { now - $0.timestamp > 2 }
         if handed.count > 32 { handed.removeFirst(handed.count - 32) }
         super.keyDown(with: event)
+    }
+
+    /// A key that came back from the page unused. Escape stops a page still
+    /// loading, as in Safari and Chrome (#748). Only once nothing wanted it:
+    /// Lun's own Escape jobs (the field, find, a peek, a panel) took it
+    /// before the page saw it, and a page that used it, to close its own
+    /// pop-up, never hands it back. Also how a test presses it.
+    func unused(_ event: NSEvent) {
+        guard PageView.stopsLoading(event) else { return }
+        if let tab = (navigationDelegate as? Browser)?.popupTab(for: self) {
+            if tab.loading { tab.stop() }
+        } else if isLoading {
+            stopLoading()
+        }
+    }
+
+    /// Escape alone stops a page; with ⌘, ⌥, ⌃ or ⇧ held it is some other
+    /// key's.
+    static func stopsLoading(_ event: NSEvent) -> Bool {
+        event.type == .keyDown && event.keyCode == 53
+            && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
     }
 
     /// The same key press: the event WebKit sends back is the one it was
@@ -3873,6 +3921,9 @@ final class PageView: WKWebView {
     private var armedNow = false
     private var showing = false
     private var going = false
+    /// ⌘ held while swiping: letting go opens that page in a new tab and
+    /// this one stays where it is (#722).
+    private var inNewTab = false
     /// This gesture went back or forward. The glide that follows the fingers
     /// lifting arrives after the page has gone, and WebKit hands it to the
     /// page coming back: it pulled that page sideways past its edge, where it
@@ -4042,6 +4093,7 @@ final class PageView: WKWebView {
             peak = 0
             armedNow = false
             showing = false
+            inNewTab = event.modifierFlags.contains(.command)
             holding?.cancel()
             holding = nil
             stops = nil
@@ -4082,9 +4134,11 @@ final class PageView: WKWebView {
                 return
             }
             sideways += event.scrollingDeltaX
+            inNewTab = event.modifierFlags.contains(.command)
             if stops != nil { climb(event) }
             tell()
         case .ended:
+            inNewTab = event.modifierFlags.contains(.command)
             release()
         case .cancelled:
             spent = true
@@ -4163,7 +4217,18 @@ final class PageView: WKWebView {
             )
         }
         armedNow = armed
-        settle(Pull(back: back, travel: travel, armed: armed, going: false, stops: stops, picked: picked, leaves: leaves))
+        settle(Pull(back: back, travel: travel, armed: armed, going: false, stops: stops, picked: picked, leaves: leaves,
+                    newTab: inNewTab && !leaves))
+    }
+
+    /// ⌘ pressed or let go of mid-swipe: the disc says so at once, without
+    /// waiting for the fingers to move.
+    override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        let held = event.modifierFlags.contains(.command)
+        guard showing, !going, held != inNewTab else { return }
+        inNewTab = held
+        tell()
     }
 
     /// Held long enough: the pages that way, nearest to the fingers — at the
@@ -4241,8 +4306,12 @@ final class PageView: WKWebView {
 
     private func go() {
         going = true
-        settle(Pull(back: back, travel: travel, armed: true, going: true, stops: stops, picked: picked, leaves: leaves))
-        if stops != nil, items.indices.contains(picked) {
+        let elsewhere = inNewTab && !leaves
+        settle(Pull(back: back, travel: travel, armed: true, going: true, stops: stops, picked: picked, leaves: leaves,
+                    newTab: elsewhere))
+        if elsewhere, let url = swipedTo() {
+            onOpenStep?(url, NSEvent.modifierFlags.contains(.shift))
+        } else if stops != nil, items.indices.contains(picked) {
             let item = items[picked]
             afterTheBounce { [weak self] in self?.go(to: item) }
         } else if leaves {
@@ -4259,6 +4328,12 @@ final class PageView: WKWebView {
             going = false
             settle(nil)
         }
+    }
+
+    /// Where the swipe let go goes: the page picked in its list, or one step.
+    private func swipedTo() -> URL? {
+        if stops != nil, items.indices.contains(picked) { return items[picked].url }
+        return back ? backForwardList.backItem?.url : backForwardList.forwardItem?.url
     }
 
     /// Once the page has said all it has to about the wheel events it was

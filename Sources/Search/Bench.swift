@@ -3924,7 +3924,7 @@ final class Bench {
                     MainActor.assumeIsolated {
                         answer(["firstPass": firstPass, "pageSaw": seen as? String ?? "",
                                 "finding": [before.finding, browser.finding], "fieldUp": [before.summoning, browser.editing],
-                                "folded": [before.folded, browser.folded]])
+                                "folded": [before.folded, browser.folded], "announced": browser.announcement ?? ""])
                     }
                 }
             }
@@ -6315,7 +6315,8 @@ final class Bench {
                                                     pinFolder: owners, carrying: folder.id)
                     if let place { browser.movePinFolder(folder.id, to: place) }
                     let name = { (id: UUID?) -> Any in id.flatMap { id in browser.pinFolders.first { $0.id == id }?.name } ?? NSNull() }
-                    answer(state(["place": place.map { ["parent": name($0.parent), "before": name($0.before)] as [String: Any] } ?? NSNull()]))
+                    answer(state(["place": place.map { ["parent": name($0.parent), "anchor": $0.anchor.map { id in name(id) as? String ?? id.uuidString } ?? NSNull(),
+                                                        "after": $0.after] as [String: Any] } ?? NSNull()]))
                 }
                 return
             default:

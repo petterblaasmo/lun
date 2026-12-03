@@ -60,6 +60,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `werenskiold-september-900.jpg`: September, by Erik Werenskiold, 1883.
+  https://commons.wikimedia.org/wiki/File:Erik_Werenskiold_-_September_-_Google_Art_Project.jpg
 - `hertervig-tarn-900.jpg`: The Tarn, by Lars Hertervig, 1865.
   https://commons.wikimedia.org/wiki/File:Lars_Hertervig_-_The_Tarn_-_NG.M.01028_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `peterssen-summer-900.jpg`: Summer Night, by Eilif Peterssen, 1886.
