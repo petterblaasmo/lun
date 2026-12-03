@@ -89,7 +89,7 @@ enum FullScreenInPlace {
     /// window or ask macOS for the Space.
     static func entering(_ page: WKWebView) {
         guard let window = page.window, NSStringFromClass(type(of: window)) == "WebCoreFullScreenWindow" else { return }
-        let beside = besideFullScreenWindow
+        let beside = besideFullScreenWindow(on: window.screen)
         wait(for: window, inPlace: stays(on: on, shown: window.isVisible, besideFullScreen: beside), inFullScreen: beside)
     }
 
@@ -101,9 +101,14 @@ enum FullScreenInPlace {
         (on || besideFullScreen) && !shown
     }
 
-    /// One of the app's windows is in macOS full screen, in the Space in view.
-    private static var besideFullScreenWindow: Bool {
-        besideForTests || NSApp.windows.contains { $0.styleMask.contains(.fullScreen) && $0.isOnActiveSpace }
+    /// One of the app's windows is in macOS full screen, in the Space in
+    /// view on `screen`, where WebKit has laid the video. One full screen on
+    /// another display leaves this one's video as on any desktop; with no
+    /// screen known, any display counts, as before.
+    private static func besideFullScreenWindow(on screen: NSScreen?) -> Bool {
+        besideForTests || NSApp.windows.contains {
+            $0.styleMask.contains(.fullScreen) && $0.isOnActiveSpace && (screen == nil || $0.screen == screen)
+        }
     }
 
     /// A hidden probe's window can't go into macOS full screen: the bench
