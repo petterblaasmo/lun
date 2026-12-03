@@ -5,6 +5,7 @@
 - ⌘K's Search Tabs lists every open tab, not only the six last looked at, and every tab that answers to what you type, not only three: the list scrolls past eight rows, and ⌘K held down walks on down it, so any tab is a ⌘K away, as with ⌃Tab.
 - ⌘T on a new tab you have typed something in no longer clears what you typed: the words stay in that tab, and ⌘T opens another new tab beside it. With nothing typed, ⌘T still stays on the empty tab, so no row of empty tabs builds up.
 - A tab's menu has one Pin, without Pin as Row next to it: it makes a row once the space has pinned rows, and a square until then. Right-click a pin › Show as Row or Show as Square to change it. Pin 2 Tabs does the same for several.
+- With a button per space at the foot of the column, a tab dragged onto another space's button moves to that space, as Move to Space does, and with several tabs picked they all go. The button lights up while a tab is held over it.
 
 ## 0.1.13
 

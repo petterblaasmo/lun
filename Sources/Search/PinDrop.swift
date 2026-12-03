@@ -20,6 +20,9 @@ enum PinDrop {
         case loose(Int)
         /// Into a group, over its heading.
         case group(UUID)
+        /// Onto another space's button at the column's foot: there, as
+        /// Move to Space takes it (#684).
+        case space(UUID)
     }
 
     /// The tab being carried and where it would land: what the column
@@ -75,6 +78,12 @@ enum PinDrop {
         }
         return heights.count
     }
+
+    /// The space whose button a point is over, both in the window's space:
+    /// the button's own square, so the gap between two is neither's.
+    static func space(at point: CGPoint, buttons: [UUID: CGRect]) -> UUID? {
+        buttons.first { $0.value.contains(point) }?.key
+    }
 }
 
 /// Where the column's blocks are, in its space. Kept out of SwiftUI's
@@ -84,6 +93,10 @@ final class ColumnFrames {
     var grid: CGRect?
     var listed: CGRect?
     var rows: CGRect = .zero
+    /// The column's own space in the window's, and each space's button at
+    /// the foot in the window's: the foot is outside the column's space.
+    var origin: CGPoint = .zero
+    var spaces: [UUID: CGRect] = [:]
 }
 
 /// The place opened in the grid for a tab carried there: its mark, faint,
