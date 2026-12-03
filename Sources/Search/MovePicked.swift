@@ -83,9 +83,11 @@ extension Browser {
     }
 
     /// Pinned rows into a folder (nil: the top) together, in the order the
-    /// row has them: beside `anchor`, or at the end of that folder's pins.
-    /// Those that can't go in a folder stay where they are.
-    func movePins(_ pins: [Tab], into folder: UUID?, anchor: Tab.ID? = nil, after: Bool = false) {
+    /// row has them: beside `anchor`, a pin or a folder there, or at the
+    /// end of that folder. The folders keep their places among the pins
+    /// that stay (PinTree.placing). Those that can't go in a folder stay
+    /// where they are.
+    func movePins(_ pins: [Tab], into folder: UUID?, anchor: UUID? = nil, after: Bool = false) {
         let ids = Set(pins.map(\.id))
         let moving = tabs.filter { ids.contains($0.id) && takesFolder($0) }
         guard !moving.isEmpty else { return }
@@ -93,17 +95,15 @@ extension Browser {
             // Never into a live folder: what it holds is its feed's.
             let folder = folder.flatMap { id in pinFolders.contains { $0.id == id && !$0.isLive } ? id : nil }
             objectWillChange.send()
+            let placed = PinTree.placing(moving.map(\.id), at: PinTree.Place(folder: folder, anchor: anchor, after: after),
+                                         pins: pinRowPlaces, folders: pinFolders)
             for tab in moving { tab.pinFolder = folder }
-            let carried = Set(moving.map(\.id))
-            var row = tabs.filter { !carried.contains($0.id) }
-            if let anchor, let at = row.firstIndex(where: { $0.id == anchor }) {
-                row.insert(contentsOf: moving, at: after ? at + 1 : at)
-            } else {
-                let end = (row.lastIndex { $0.pin != nil && $0.listed && !$0.shy }).map { $0 + 1 }
-                    ?? row.firstIndex { $0.pin == nil || $0.shy } ?? row.count
-                row.insert(contentsOf: moving, at: end)
-            }
-            rearrangeTabs(row)
+            if !isPrivate, placed.folders != pinFolders { PinFolders.set(spaceID, placed.folders, from: self) }
+            // The rows' places in the row, filled in their new order.
+            let order = Dictionary(placed.pins.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
+            let rows = tabs.filter { order[$0.id] != nil }.sorted { order[$0.id] ?? 0 < order[$1.id] ?? 0 }
+            var next = rows.makeIterator()
+            rearrangeTabs(tabs.map { order[$0.id] == nil ? $0 : next.next() ?? $0 })
             arrangePinFolders()
             writeSession(now: true)
         }

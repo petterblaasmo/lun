@@ -1390,10 +1390,17 @@ struct SideBar: View {
                 case .folder(let folder, let depth):
                     PinFolderHeading(browser: browser, prefs: prefs, folder: folder, depth: depth, compact: icons,
                                      target: (drop?.folder == folder.id && drop?.anchor == nil)
-                                        || (move != nil && move?.parent == folder.id && move?.before == nil))
+                                        || (move != nil && move?.parent == folder.id && move?.anchor == nil))
                         .overlay(alignment: moveMark?.after == true ? .bottom : .top) {
                             if let moveMark, moveMark.id == folder.id {
                                 PinFolderMark().offset(y: (moveMark.after ? 1 : -1) * (SideBar.gap / 2 + 1))
+                            }
+                        }
+                        // A pin carried there goes before it, or after a
+                        // folded one, among its level (#539).
+                        .overlay(alignment: drop?.after == true ? .bottom : .top) {
+                            if let drop, drop.anchor == folder.id {
+                                PinFolderMark().offset(y: (drop.after ? 1 : -1) * (SideBar.gap / 2 + 1))
                             }
                         }
                         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("listed")) }) { [pinLineFrames] in
@@ -1469,12 +1476,13 @@ struct SideBar: View {
         return (measured, folders)
     }
 
-    /// Where the mark for a carried folder goes: over the folder it would
-    /// go before; going last at the top, over the first pin there, or under
-    /// the last line. Into a folder, that folder's heading is lit instead.
+    /// Where the mark for a carried folder goes: over or under the line it
+    /// would go beside; going after the top's folders, over the first pin
+    /// there, or under the last line. Into a folder, that folder's heading
+    /// is lit instead.
     static func folderMoveMark(_ place: PinTree.FolderPlace?, lines: [PinRowLine]) -> (id: UUID, after: Bool)? {
         guard let place else { return nil }
-        if let before = place.before { return (before, false) }
+        if let anchor = place.anchor { return (anchor, place.after) }
         guard place.parent == nil else { return nil }
         if let top = lines.first(where: { if case .pin(_, 0) = $0 { return true }; return false }) { return (top.id, false) }
         return lines.last.map { ($0.id, true) }

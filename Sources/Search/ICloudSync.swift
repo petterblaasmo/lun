@@ -461,10 +461,11 @@ enum ICloudMerge {
         var name: String
         var parent: UUID?
         var feed: URL?
+        var pinsAbove: [UUID]?
     }
 
     static func forCloud(_ folder: PinFolder) -> CloudFolder {
-        CloudFolder(id: folder.id, name: folder.name, parent: folder.parent, feed: folder.feed)
+        CloudFolder(id: folder.id, name: folder.name, parent: folder.parent, feed: folder.feed, pinsAbove: folder.pinsAbove)
     }
 
     /// The folders iCloud has, made this Mac's: each one folded or not as

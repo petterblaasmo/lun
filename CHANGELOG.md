@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Pinned rows and folders go in any order: drag a pin onto the top of a folder's heading to put it above the folder, or a folder onto a pin to put it beside it, and they stay where you put them. A folded folder takes a pin or a folder after it from the foot of its heading. Folders were always above the pins beside them.
+
 ## 0.1.13
 
 - With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.
