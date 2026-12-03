@@ -131,11 +131,15 @@ enum OneWindow {
     private static func place(_ window: NSWindow, over old: NSWindow?, full: Bool, leaving: @escaping () -> Bool) {
         let isFull = window.styleMask.contains(.fullScreen)
         if let old, !isFull { window.setFrame(old.frame, display: false) }
+        // Held there as it comes in (FrameHold); full screen is macOS's to size.
+        let held = old.flatMap { !isFull && !full ? $0.frame : nil }
+        if let held { FrameHold.hold(window, at: held) }
         // On the desktop `old` is on, not the one `window` was last on.
         onActiveSpace(window, after: old) {
             if let old, old.isVisible { window.order(.above, relativeTo: old.windowNumber) }
             window.makeKeyAndOrderFront(nil)
         }
+        if let held, window.frame != held { window.setFrame(held, display: true) }
         guard full != isFull else {
             // Straight over it, then it steps out from under: no gap between.
             old?.orderOut(nil)
@@ -319,5 +323,58 @@ extension Browser {
     /// profile's spaces come next.
     func drawsPage(after at: Int) -> Bool {
         at < spaces.count && (at + 1 < spaces.count || makingSpace || profileBeyond(1) == nil)
+    }
+}
+
+/// A profile's window taking another's place keeps that place as it comes
+/// in (#471). Ordered in at the frame of the one it replaces, it was sized
+/// again by something of macOS's or SwiftUI's own as it came on screen,
+/// back to the size a new window has: a window made larger than that came
+/// back smaller at every profile switch. For a moment after it comes in,
+/// any change of size or place it didn't get from a hand on its edge is
+/// undone at once, in the same turn, before it is drawn.
+@MainActor
+enum FrameHold {
+    private static var held: [ObjectIdentifier: (frame: NSRect, until: TimeInterval, watch: NSObjectProtocol)] = [:]
+    /// How long the place is held: a window's own turn of coming in.
+    static let span: TimeInterval = 0.8
+
+    static func hold(_ window: NSWindow, at frame: NSRect, for span: TimeInterval = FrameHold.span) {
+        let key = ObjectIdentifier(window)
+        release(key)
+        let until = ProcessInfo.processInfo.systemUptime + span
+        let watch = NotificationCenter.default.addObserver(
+            forName: NSWindow.didResizeNotification, object: window, queue: nil
+        ) { [weak window] _ in
+            MainActor.assumeIsolated {
+                if let window { restore(window) }
+            }
+        }
+        held[key] = (frame, until, watch)
+        DispatchQueue.main.asyncAfter(deadline: .now() + span) { [weak window] in
+            guard let window, let kept = held[ObjectIdentifier(window)],
+                  kept.until <= ProcessInfo.processInfo.systemUptime + 0.01 else { return }
+            restore(window)
+            release(ObjectIdentifier(window))
+        }
+    }
+
+    /// The window back where it is held, unless the hold is over or the
+    /// change is the person's own: a pull on an edge, full screen.
+    static func restore(_ window: NSWindow) {
+        let key = ObjectIdentifier(window)
+        guard let kept = held[key] else { return }
+        guard ProcessInfo.processInfo.systemUptime <= kept.until, !window.inLiveResize,
+              !window.styleMask.contains(.fullScreen) else {
+            release(key)
+            return
+        }
+        if window.frame != kept.frame { window.setFrame(kept.frame, display: true) }
+    }
+
+    static func isHeld(_ window: NSWindow) -> Bool { held[ObjectIdentifier(window)] != nil }
+
+    private static func release(_ key: ObjectIdentifier) {
+        if let watch = held.removeValue(forKey: key)?.watch { NotificationCenter.default.removeObserver(watch) }
     }
 }

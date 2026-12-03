@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With profiles in one window, switching or swiping to another profile's space keeps the window at the size and place you gave it. A window made larger than a new window's size could come back at that smaller size each time another profile's window took its place.
+
 ## 0.1.12
 
 - Little Lun is on for everyone who hasn't turned it off: a link from another app opens in a small window to read and close, and Open in (⌘O) moves it to a space. To have such links open as tabs again, turn off Settings › Browsing › Links from other apps open in Little Lun.
