@@ -43,7 +43,7 @@ A build of your own is signed ad hoc: passkeys and iCloud sync need Apple's prov
 
 - Colours, sizes, corners, shadows and motion come from `Sources/Search/Design.swift`: `Palette`, `Metrics`, `Radius`, `Elevation` (`.elevated`), `Motion`. No animation is written outside `Motion`, no shadow outside the elevations, and tests hold both.
 - A button gives under a press (`Gives`) and answers the pointer (`.hovers`). Text is 12 points or more.
-- A setting has to earn its place. Settings is 41 rows, which is as many as its test allows; a new behaviour is first a decision, and a switch only if people really differ. Switches that were retired are in `RetiredSettings.swift`.
+- A setting has to earn its place. Settings is 42 rows, which is as many as its test allows; a new behaviour is first a decision, and a switch only if people really differ. Switches that were retired are in `RetiredSettings.swift`.
 - Comments say why, not what.
 
 ## Licence
