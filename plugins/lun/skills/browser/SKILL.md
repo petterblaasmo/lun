@@ -29,7 +29,7 @@ When the page needs a sign-in, open it with `profile` (such as `"work"`): its co
 ## See it
 
 - `screenshots` pictures the tab at several widths (default 375 and 1280) in light and dark in one call, and puts the tab back. Look at every picture before calling a visual change done.
-- `screenshot` is one picture as the tab is now; `full: true` is the whole page.
+- `screenshot` is one picture as the tab is now; `full: true` is the whole page. `pdf` saves the page as a PDF.
 
 ## Visual baselines
 
@@ -52,7 +52,7 @@ When you've clicked through a flow that should keep working, `export_test` write
 - `console_messages` (`level: "error"`) and `network_requests` (`failed: true`) cover everything since the tab opened; `since` reads only what's new. `network_request` gives one request's headers and body.
 - `mock_request` answers matching requests with your own response or an error, to test empty, failing or slow states. `clear_mocks` removes them.
 - `throttle` adds latency or goes offline. `storage` reads and clears cookies, local storage and IndexedDB.
-- `evaluate` runs JavaScript in the page; prefer `read_page`, `click` and `type` for anything a person would do.
+- `evaluate` runs JavaScript in the page; prefer `read_page`, `click`, `type` and `drag` for anything a person would do.
 - `performance_trace`, `coverage` and `lighthouse` measure. WebKit has no layout shift entries, so there's no CLS.
 
 ## From a terminal or a script
