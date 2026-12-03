@@ -26,6 +26,9 @@ struct RecordingLine: Identifiable, Equatable {
     let name: String
     /// "is recording your screen", "is using your camera and microphone"…
     let what: String
+    /// A website sharing the screen: its line can be put away with ✕
+    /// (#453). An extension's recording can't, so it is never out of sight.
+    var dismissible = false
 }
 
 @MainActor
@@ -34,6 +37,11 @@ final class RecordingIndicator: ObservableObject {
 
     /// What the pill says, one line per extension recording.
     @Published private(set) var lines: [RecordingLine] = []
+    /// Lines put away with ✕, with what each said then. Only the pill
+    /// forgets them: the share goes on. A line that goes (the share ended)
+    /// is forgotten here, so the next share shows again, as does one that
+    /// says something new.
+    @Published private(set) var dismissed: [String: String] = [:]
     /// What Stop does, for a line's extension.
     var onStop: ((String) -> Void)?
 
@@ -47,6 +55,8 @@ final class RecordingIndicator: ObservableObject {
     /// none. A tab whose page is among them wears a mark in the row.
     func update(_ lines: [RecordingLine], pages: [WKWebView] = []) {
         if self.lines != lines { self.lines = lines }
+        let kept = dismissed.filter { id, what in lines.contains { $0.id == id && $0.what == what } }
+        if kept != dismissed { dismissed = kept }
         let capturing = Set(pages.map(ObjectIdentifier.init))
         for browser in Browsers.all {
             for tab in browser.tabs {
@@ -59,6 +69,16 @@ final class RecordingIndicator: ObservableObject {
 
     /// A line's Stop.
     func stop(_ id: String) { onStop?(id) }
+
+    /// The lines the pill shows: those not put away with ✕.
+    var shown: [RecordingLine] { lines.filter { dismissed[$0.id] != $0.what } }
+
+    /// A line's ✕: out of the pill, the share itself going on.
+    func dismiss(_ id: String) {
+        guard let line = lines.first(where: { $0.id == id && $0.dismissible }) else { return }
+        dismissed[id] = line.what
+        settle()
+    }
 
     // MARK: - lending an offscreen page (phase 2)
 
@@ -93,7 +113,7 @@ final class RecordingIndicator: ObservableObject {
     /// model is what is tested there (see Bench, recording).
     private func settle() {
         hosted.removeAll { $0.web.superview == nil && $0.web.window == nil && !isLent($0.web) }
-        let wanted = !lines.isEmpty || !hosted.isEmpty
+        let wanted = !shown.isEmpty || !hosted.isEmpty
         guard wanted else {
             panel?.orderOut(nil)
             return
@@ -215,7 +235,7 @@ enum PillPlace {
     }
 }
 
-/// Where each Stop is in the pill, for the grip to leave alone.
+/// Where each Stop and ✕ is in the pill, for the grip to leave alone.
 private struct StopPlaces: PreferenceKey {
     static let defaultValue: [Anchor<CGRect>] = []
     static func reduce(value: inout [Anchor<CGRect>], nextValue: () -> [Anchor<CGRect>]) { value += nextValue() }
@@ -285,11 +305,11 @@ struct PillGrip: NSViewRepresentable {
 struct PillView: View {
     @ObservedObject var indicator: RecordingIndicator
 
-    private var corner: CGFloat { indicator.lines.count > 1 ? Radius.panel : 19 }
+    private var corner: CGFloat { indicator.shown.count > 1 ? Radius.panel : 19 }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(indicator.lines) { line in
+            ForEach(indicator.shown) { line in
                 HStack(spacing: 8) {
                     // The pill's one colour: a recording is known at a
                     // glance by its red dot, as in Chrome and Loom.
@@ -305,6 +325,16 @@ struct PillView: View {
                     Pill("Stop", filled: true) { indicator.stop(line.id) }
                         .accessibilityLabel("Stop \(line.name)")
                         .anchorPreference(key: StopPlaces.self, value: .bounds) { [$0] }
+                    // A site's share, put out of sight while it goes on, as
+                    // Meet's own pill can't be.
+                    if line.dismissible {
+                        IconButton("xmark", label: "Hide \(line.name) \(line.what)", glyph: 10, weight: .semibold,
+                                   size: 22, hit: 22, round: true,
+                                   tip: "Hide this. The sharing goes on; a new share shows it again") {
+                            indicator.dismiss(line.id)
+                        }
+                        .anchorPreference(key: StopPlaces.self, value: .bounds) { [$0] }
+                    }
                 }
             }
         }

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The pill that says a website is sharing your screen, as Google Meet's does, has a ✕ to put it away. The sharing goes on and the tab keeps its mark; a new share, or one sharing something else, brings the pill back. An extension's recording keeps its pill.
+
 ## 0.1.11
 
 - Links from other apps can open in Little Lun, a small window to read a link and close it, as in Zen's Little Zen: turn it on in Settings › Browsing › Links. It opens around the pointer at the size you last left it, shows the site in a field with Back and Copy, and Open in names the space the page goes to (⌘O), with a menu beside it to send it to any other space. Closing it takes you back to the app the link came from.
