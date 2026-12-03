@@ -155,7 +155,6 @@ final class DeveloperToolsSession: ObservableObject {
     /// Console object trees, groups, filters and prompt history.
     let consoleStore = DeveloperConsoleStore()
     /// More tools › Protocol monitor: commands sent and events drained.
-    /// More tools › AI assistance: the chat with the on-device model.
 
     private var requestIndex: [String: Int] = [:]
     private var pendingPick: NSPoint?
