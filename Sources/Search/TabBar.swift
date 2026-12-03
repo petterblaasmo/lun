@@ -850,13 +850,20 @@ struct Helm: View {
             let forward = !tab.isBlank && tab.canGoForward
             Helm.stack(vertical) {
                 // Each can be hidden in Settings › Appearance (idea 815).
+                // ⌘-click or the middle button: that page in a new tab (#722).
                 if !browser.prefs.hidesBack {
-                    Door(icon: "chevron.left", help: "Back", shortcut: "tabs.back", held: { Rewind.menu(tab, back: true) }) { browser.back() }
-                        .disabled(!back)
+                    Door(icon: "chevron.left", help: "Back", shortcut: "tabs.back", held: { Rewind.menu(tab, back: true, in: browser) }) {
+                        browser.stepClicked(back: true, from: tab, modifiers: Rewind.held)
+                    }
+                    .overlay { if back { MiddleClick { browser.openStep(back: true, from: tab, foreground: Rewind.held.contains(.shift)) } } }
+                    .disabled(!back)
                 }
                 if !browser.prefs.hidesForward {
-                    Door(icon: "chevron.right", help: "Forward", shortcut: "tabs.forward", held: { Rewind.menu(tab, back: false) }) { browser.forward() }
-                        .disabled(!forward)
+                    Door(icon: "chevron.right", help: "Forward", shortcut: "tabs.forward", held: { Rewind.menu(tab, back: false, in: browser) }) {
+                        browser.stepClicked(back: false, from: tab, modifiers: Rewind.held)
+                    }
+                    .overlay { if forward { MiddleClick { browser.openStep(back: false, from: tab, foreground: Rewind.held.contains(.shift)) } } }
+                    .disabled(!forward)
                 }
                 // Reload, or stop while it is still coming.
                 if !browser.prefs.hidesReload {
@@ -894,14 +901,24 @@ struct Helm: View {
 /// a page behind.
 @MainActor
 enum Rewind {
-    static func menu(_ tab: Tab, back: Bool) -> NSMenu? {
+    /// ⌘-clicked, the page opens in a new tab and this one stays put,
+    /// behind or in front with ⇧⌘, as from Back itself (#722).
+    static func menu(_ tab: Tab, back: Bool, in browser: Browser? = nil) -> NSMenu? {
         let pages = tab.pages(back: back)
         guard !pages.isEmpty else { return nil }
         let menu = NSMenu()
         menu.autoenablesItems = false
         for page in pages {
             let title = page.title.flatMap { $0.isEmpty ? nil : $0 } ?? page.url.host() ?? page.url.absoluteString
-            let item = Pick(title: title) { [weak tab] in tab?.go(to: page) }
+            let item = Pick(title: title) { [weak tab, weak browser] in
+                guard let tab else { return }
+                let flags = held
+                if flags.contains(.command), let browser {
+                    browser.openFromHistory(page.url, from: tab, foreground: flags.contains(.shift))
+                } else {
+                    tab.go(to: page)
+                }
+            }
             item.toolTip = page.url.absoluteString
             if let image = Favicons.shared.cached(for: page.url, shy: tab.shy)?.copy() as? NSImage {
                 image.size = NSSize(width: 16, height: 16)
@@ -912,6 +929,12 @@ enum Rewind {
             menu.addItem(item)
         }
         return menu
+    }
+
+    /// The keys held with the click being answered: the event's, or the
+    /// keyboard's as it is now when there is no event.
+    static var held: NSEvent.ModifierFlags {
+        (NSApp.currentEvent?.modifierFlags ?? NSEvent.modifierFlags).intersection(.deviceIndependentFlagsMask)
     }
 
     /// A menu row that runs its own closure, its own target.

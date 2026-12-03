@@ -6,6 +6,7 @@
 - ⌘T on a new tab you have typed something in no longer clears what you typed: the words stay in that tab, and ⌘T opens another new tab beside it. With nothing typed, ⌘T still stays on the empty tab, so no row of empty tabs builds up.
 - A tab's menu has one Pin, without Pin as Row next to it: it makes a row once the space has pinned rows, and a square until then. Right-click a pin › Show as Row or Show as Square to change it. Pin 2 Tabs does the same for several.
 - With a button per space at the foot of the column, a tab dragged onto another space's button moves to that space, as Move to Space does, and with several tabs picked they all go. The button lights up while a tab is held over it.
+- ⌘-click Back or Forward, click them with the middle button, or ⌘-click a page in their held or right-click list, to open that page in a new tab and stay where you are, as in Safari and Chrome. A two-finger swipe with ⌘ held does the same, with a + on its arrow. Behind, or in front with ⇧⌘, as a ⌘-clicked link.
 
 ## 0.1.13
 

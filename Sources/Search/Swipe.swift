@@ -217,6 +217,8 @@ struct Pull: Equatable {
     /// Going back from the first page, where back means leaving: the small
     /// window closes rather than the page changing (see PageView.leave).
     var leaves = false
+    /// ⌘ held: letting go opens the page in a new tab (#722).
+    var newTab = false
 }
 
 /// A page in the list a held swipe shows.
