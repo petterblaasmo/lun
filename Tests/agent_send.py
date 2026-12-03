@@ -150,6 +150,13 @@ def main():
         thread.join(15)
         said = stopped.get("said", ({}, False))
         t.ok("Esc stops picking", said[1] and code(said[0]) == "cancelled", said)
+        # Someone slower than the 35 s any other request gets: the picker
+        # stays for the whole wait, then goes.
+        began = time.time()
+        slow, err = a.tool("get_selection", pick=True, wait=40)
+        took = time.time() - began
+        t.ok("a 40 s pick lasts 40 s, not cut off", err and code(slow) == "nothing_sent" and took >= 39
+             and state() != "picking", (slow, round(took), state()))
         # From the menu: on what was right-clicked; ↑ to what holds it, Enter.
         sv.cmd({"do": "linkmenu", "id": yours["id"], "x": box[0] + 20, "y": box[1] + box[3] / 2, "pick": "Pick for Claude Code…"})
         t.ok("Pick for…: the picker on the heading right-clicked", until(lambda: state() == "picking", 10), state())
