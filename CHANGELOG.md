@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A new tab left in front no longer keeps the Mac busy: the faint glow under the address field breathes a few times and then holds still, where it kept macOS's WindowServer redrawing the window, at 40-50% of a core, for as long as the tab stayed open. Switching to another app and back lets it breathe again.
+
 ## 0.1.12
 
 - Little Lun is on for everyone who hasn't turned it off: a link from another app opens in a small window to read and close, and Open in (⌘O) moves it to a space. To have such links open as tabs again, turn off Settings › Browsing › Links from other apps open in Little Lun.

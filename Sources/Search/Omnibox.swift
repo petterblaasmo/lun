@@ -519,12 +519,28 @@ struct Breath: NSViewRepresentable {
     /// A test's window is never either, and says so for itself here.
     @MainActor static var looked: (NSWindow) -> Bool = { NSApp.isActive && $0.occlusionState.contains(.visible) }
 
+    /// How long a breath going on from `phase` takes to reach the top of
+    /// its last, `breaths` breaths on from the next top. A breath is a
+    /// `stroke` in and a stroke out, and at the top it is all but still
+    /// anyway, so stopping there doesn't show.
+    static func untilRest(from phase: CFTimeInterval, stroke: CFTimeInterval,
+                          breaths: Int = Motion.breaths) -> CFTimeInterval {
+        let breath = 2 * stroke
+        let toTop = ((stroke - phase).truncatingRemainder(dividingBy: breath) + breath)
+            .truncatingRemainder(dividingBy: breath)
+        return toTop + breath * Double(max(breaths, 0))
+    }
+
     func makeNSView(context: Context) -> NSView { Lung() }
     func updateNSView(_ view: NSView, context: Context) {}
 
     private final class Lung: NSView {
         private let glow = CALayer()
         private var breathed: CGSize = .zero
+        /// Its breaths taken: it holds still until the window is looked at
+        /// again, however its size changes meanwhile.
+        private var rested = false
+        private var resting: DispatchWorkItem?
         /// How far into its breath it was when it last rested, and when the
         /// breath going now began.
         private var phase: CFTimeInterval = 0
@@ -587,9 +603,12 @@ struct Breath: NSViewRepresentable {
         /// (Breath.looked): it never stops on its own, and went on in a
         /// window behind another app's, covered or minimised. There it
         /// rests where it is, and breathes on from there once it is looked
-        /// at again. With Reduce Motion on it doesn't start: the glow holds
-        /// still, at its full strength. Asked again when that setting
-        /// changes, so turning it on stills a breath already going.
+        /// at again. Looked at, it takes a few breaths (Motion.breaths) and
+        /// rests at the top of the last, so an empty tab left in front
+        /// doesn't keep the window server drawing (#493); a look away and
+        /// back gives it a few more. With Reduce Motion on it doesn't start:
+        /// the glow holds still, at its full strength. Asked again when that
+        /// setting changes, so turning it on stills a breath already going.
         @objc private func breathe() {
             let size = CABasicAnimation(keyPath: "transform.scale")
             size.fromValue = 0.97
@@ -601,15 +620,26 @@ struct Breath: NSViewRepresentable {
             both.animations = [size, fade]
             guard let breath = Motion.loop(.breathe, both) else { return hold(full: true) }
             guard breathed.width > 0, let window, Breath.looked(window) else { return hold(full: false) }
-            guard glow.animation(forKey: "breath") == nil else { return }
+            guard glow.animation(forKey: "breath") == nil, !rested else { return }
             breath.timeOffset = phase
             began = CACurrentMediaTime()
             glow.add(breath, forKey: "breath")
+            let rest = DispatchWorkItem { [weak self] in
+                guard let self else { return }
+                self.hold(full: false)
+                self.rested = true
+            }
+            resting = rest
+            DispatchQueue.main.asyncAfter(
+                deadline: .now() + Breath.untilRest(from: phase, stroke: breath.duration), execute: rest)
         }
 
         /// Still: at its `full` size and strength, or as it is this moment,
         /// for the next breath to go on from.
         private func hold(full: Bool) {
+            resting?.cancel()
+            resting = nil
+            rested = false
             let running = glow.animation(forKey: "breath")
             if full {
                 phase = 0
