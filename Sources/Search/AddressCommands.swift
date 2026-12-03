@@ -164,7 +164,7 @@ enum AddressCommand: Equatable {
             if id != "tabs.split", browser.activeSplit == nil { return false }
         }
         if Command.ai.contains(id), !prefs.ai { return false }
-        if Command.dusk.contains(id), !prefs.darkensPages { return false }
+        if Command.dusk.contains(id), !Command.duskListed(id, darkensPages: prefs.darkensPages, tab: browser.active) { return false }
         if Command.archive.contains(id), prefs.tabLife == .never { return false }
         if Command.capture.contains(id), !prefs.capturesPages { return false }
         if Command.styles.contains(id), BoostDoor.host(for: browser.active) == nil { return false }

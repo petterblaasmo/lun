@@ -272,6 +272,15 @@ struct SearchApp: App {
                         set: { _ in browser.pauseDusk() }
                     ))
                     .shortcut("view.duskPause")
+                } else {
+                    // Dark pages off: the site's Boost's Dark (#524).
+                    Divider()
+                    Toggle("Darken This Site", isOn: Binding(
+                        get: { BoostDoor.host(for: browser.active).map { SiteStyles.shared.darkens($0) } ?? false },
+                        set: { _ in browser.toggleDusk() }
+                    ))
+                    .shortcut("view.dusk")
+                    .disabled(BoostDoor.host(for: browser.active) == nil)
                 }
                 // The AI add-on's, only once it is on (Settings › AI).
                 if browser.prefs.ai {
@@ -1094,6 +1103,14 @@ struct ContentView: View {
     /// The room the page is laid out to leave them, which is not animated.
     private var roomed: CGSize { room ?? chrome }
 
+    /// The room the page is laid out to leave while the column's edge is
+    /// held, given the one it is laid out to now: the narrowest column's,
+    /// once, or nil where it already is. The edge never holds the column
+    /// narrower: past the line it narrows to icons, which lets it go.
+    static func heldRoom(laid: CGSize) -> CGSize? {
+        laid.width > Metrics.sideMin ? CGSize(width: Metrics.sideMin, height: laid.height) : nil
+    }
+
     private var sideOnRight: Bool {
         browser.prefs.sidebar && browser.prefs.sidePosition == .right
     }
@@ -1104,14 +1121,16 @@ struct ContentView: View {
         var still = Transaction()
         still.disablesAnimations = true
         // The column's edge held: the page slides with it rather than being
-        // laid out again at every width it goes through. Wider, it runs on
-        // past the window's far edge; narrower, it is resized only every 40
-        // points, each time with that much to spare. Let go, it is resized
-        // once, to its room (above).
+        // laid out again at every width it goes through. It is laid out
+        // once, as wide as the narrowest column would leave it, so its far
+        // side always runs past the card's, which cuts it. Resized every 40
+        // points as the edge went narrower, the page caught up a frame late
+        // each time and its far side jumped. Let go, it is resized once, to
+        // its room (above).
         if edges.side != nil, new.height == (room ?? old).height, new.width > Metrics.cardGap {
             if room == nil { withTransaction(still) { room = old } }
-            guard new.width < roomed.width else { return }
-            withTransaction(still) { room = CGSize(width: max(Metrics.sideMin, new.width - 40), height: new.height) }
+            guard let held = ContentView.heldRoom(laid: roomed) else { return }
+            withTransaction(still) { room = held }
             return
         }
         guard room != nil || farRoom != nil else { return }
@@ -2327,7 +2346,8 @@ struct ContentView: View {
                 if command.section == .profiles, !Profiles.shared.several { return false }
                 if Command.split.contains(command.id), !browser.prefs.splitView { return false }
                 if Command.ai.contains(command.id), !browser.prefs.ai { return false }
-                if Command.dusk.contains(command.id), !browser.prefs.darkensPages { return false }
+                if Command.dusk.contains(command.id),
+                   !Command.duskListed(command.id, darkensPages: browser.prefs.darkensPages, tab: browser.active) { return false }
                 if Command.archive.contains(command.id), browser.prefs.tabLife == .never { return false }
                 if Command.capture.contains(command.id), !browser.prefs.capturesPages { return false }
                 if Command.styles.contains(command.id), BoostDoor.host(for: browser.active) == nil { return false }

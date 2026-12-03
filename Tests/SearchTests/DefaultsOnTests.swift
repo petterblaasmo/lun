@@ -16,11 +16,10 @@ final class DefaultsOnTests: XCTestCase {
     static let keys = ["tabs.undoReopens", "video.keys", "tabs.popupWindows", "tabs.frontBeside",
                        "tabs.swipeBackCloses", "wheel.smooth", "reader.follows", "pages.capture", "sites.styles",
                        "home.grid", Motion.lightKey, "pins.folders", "commandbar",
-                       "sidebar.player", "tabs.pinCounts"]
+                       "sidebar.player", "tabs.pinCounts", "links.little"]
     /// Still off unless turned on. The loading line was on from 25 Nov
     /// 2026 until 27 Nov (221e0ba7): it showed by itself.
-    static let offKeys = ["fold.loadingLine", "search.suggest", "pages.bounce", "passwords.fill.prove", "tabs.lazy", "links.little.tabs",
-                          "links.little"]
+    static let offKeys = ["fold.loadingLine", "search.suggest", "pages.bounce", "passwords.fill.prove", "tabs.lazy", "links.little.tabs"]
     /// On upstream, off in Lun (RetiredSettings): a site with no HTTPS
     /// waited for the attempt over HTTPS to run out, and the floating
     /// video's minimize was retired at its default.
@@ -41,7 +40,8 @@ final class DefaultsOnTests: XCTestCase {
          "pins.folders": prefs.pinFolders,
          "commandbar": prefs.commandBar,
          "sidebar.player": prefs.showsPlayer,
-         "tabs.pinCounts": prefs.showsPinCounts]
+         "tabs.pinCounts": prefs.showsPinCounts,
+         "links.little": prefs.littleLinks]
     }
 
     func testOnWithNoLineOffWithALineSayingOff() {
@@ -66,7 +66,6 @@ final class DefaultsOnTests: XCTestCase {
         XCTAssertFalse(fresh.lazyTabs)
         XCTAssertFalse(fresh.showsLoadingLine, "the loading line, off unless turned on")
         XCTAssertFalse(fresh.linksFindTabs)
-        XCTAssertFalse(fresh.littleLinks, "links from other apps open in a tab unless Little Lun is asked for")
         XCTAssertFalse(fresh.triesHTTPSFirst || HTTPSFirst.on, "Try HTTPS first, off in Lun")
         XCTAssertFalse(fresh.floatMinimizes || Float.minimizes, "minimize the floating video, off in Lun")
         // Read where they are used, outside Preferences, the same way.

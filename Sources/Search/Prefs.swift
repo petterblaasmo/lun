@@ -1017,8 +1017,9 @@ final class Preferences: ObservableObject {
     }
     /// A link from another app opens in Little Lun, a small window of its
     /// own (see Little.swift), as Zen's Links from other apps open in Little
-    /// Zen. Off unless asked for: a tab in the browser's window, as in every
-    /// other browser and in Zen by default.
+    /// Zen. On unless turned off (3 Dec 2026): a link from Mail or Slack is
+    /// read and closed without joining your tabs, and Open in (⌘O) moves it
+    /// to a space. Off, it is a tab in the browser's window, as elsewhere.
     @Published var littleLinks: Bool {
         didSet { store.set(littleLinks, forKey: Preferences.littleKey) }
     }
@@ -1734,7 +1735,8 @@ final class Preferences: ObservableObject {
         readsTwins = store.bool(forKey: "reader.twins")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         readerFollowsLook = store.object(forKey: "reader.follows") as? Bool ?? true
-        littleLinks = store.bool(forKey: Preferences.littleKey)
+        // On for everyone who never touched it (3 Dec 2026).
+        littleLinks = store.object(forKey: Preferences.littleKey) as? Bool ?? true
         linksFindTabs = store.bool(forKey: "links.little.tabs")
         webmail = store.string(forKey: "mail.webmail").flatMap(Webmail.init(rawValue:)) ?? .none
         sendsLinksToSpaces = store.bool(forKey: SpaceRoutes.key)

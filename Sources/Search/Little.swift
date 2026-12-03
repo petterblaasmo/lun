@@ -6,13 +6,15 @@ import SwiftUI
 // Back, the site and Open in — to read and close, or to keep. Arc calls it
 // Little Arc; the idea came to Search as #227. It looks and behaves as Zen's
 // Little Zen (zen-browser/desktop, src/zen/little-window, MPL-2.0), ported:
-// a 1200 by 800 window around the pointer at the size last left, opening
-// as an alert does, its address centred in a field, and a split Open in
+// a 1200 by 800 window around the pointer the first time, then where and
+// at the size it was last left (Zen keeps only the size), opening as an
+// alert does, its address centred in a field, and a split Open in
 // button naming the space the page goes to, with a menu of the others
 // (#681). Closed, it hands the front back to the app the link came from.
 //
-// Off unless asked for, in Settings › Browsing (Links from other apps open
-// in Little Lun): a link from Mail opens as a tab in the browser's window.
+// On unless turned off, in Settings › Browsing (Links from other apps open
+// in Little Lun); off, a link from Mail opens as a tab in the browser's
+// window.
 //
 // The page is a tab of its own, as a peek is (see Peek.swift), only in a
 // window of its own: Open in Search moves it into the browser's row, where
@@ -99,10 +101,12 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         let came = from.flatMap(NSRunningApplication.init(processIdentifier:)) ?? NSWorkspace.shared.frontmostApplication
         if !lifted, let came, came != NSRunningApplication.current { little.returnsTo = came }
         little.window.makeKeyAndOrderFront(nil)
-        // Asked again if the app in front didn't hand the front over: the
-        // address field from any app is a panel that never made Search the
-        // app in front, so a plain activate() left the window behind (#1494).
-        Links.comeForward()
+        // Lun in front with only this window: the browser's stay behind the
+        // app the link came from until Open in asks for one. Asked again if
+        // the app in front didn't hand the front over: the address field
+        // from any app is a panel that never made Search the app in front,
+        // so a plain activate() left the window behind (#1494).
+        Links.comeForward(alone: little.window)
     }
 
     /// The small windows open now, newest last — for the bench.
@@ -249,11 +253,14 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         window.titleVisibility = .hidden
         window.isReleasedWhenClosed = false
         window.minSize = Self.smallest
-        // Around the pointer, on the screen it is on, at the size last left:
-        // where the link was clicked, as Zen opens it.
+        // Where it was last left, at the size it was left; the first time,
+        // or with that screen gone, around the pointer on the screen it is
+        // on, where the link was clicked, as Zen opens it.
         let pointer = NSEvent.mouseLocation
-        if let screen = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? NSScreen.main {
-            window.setFrame(Self.placed(Self.rememberedSize, around: pointer, in: screen.visibleFrame), display: false)
+        let pointed = NSScreen.screens.first(where: { NSMouseInRect(pointer, $0.frame, false) }) ?? NSScreen.main
+        if let frame = Self.opening(kept: Self.rememberedFrame, around: pointer, on: pointed?.visibleFrame,
+                                    screens: NSScreen.screens.map(\.visibleFrame)) {
+            window.setFrame(frame, display: false)
         } else {
             window.center()
         }
@@ -299,8 +306,26 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         if window.title != title { window.title = title }
     }
 
-    /// Where it opens: `size` centred on `pointer`, kept inside `visible`,
-    /// and no larger than it.
+    /// Where it opens: `kept`, the frame it was last left at, on the screen
+    /// it was on and kept inside it; without one, or with its screen gone,
+    /// the size kept (or the standard one) around `pointer` on `pointed`.
+    static func opening(kept: NSRect?, around pointer: NSPoint, on pointed: NSRect?, screens: [NSRect]) -> NSRect? {
+        func overlap(_ screen: NSRect) -> CGFloat {
+            let shared = screen.intersection(kept ?? .zero)
+            return shared.isNull ? 0 : shared.width * shared.height
+        }
+        if let kept, let screen = screens.max(by: { overlap($0) < overlap($1) }), overlap(screen) > 0 {
+            let width = min(kept.width, screen.width), height = min(kept.height, screen.height)
+            let x = min(max(kept.minX, screen.minX), screen.maxX - width)
+            let y = min(max(kept.minY, screen.minY), screen.maxY - height)
+            return NSRect(x: x.rounded(), y: y.rounded(), width: width, height: height)
+        }
+        guard let pointed else { return nil }
+        return placed(kept?.size ?? standard, around: pointer, in: pointed)
+    }
+
+    /// Where it opens without a place kept: `size` centred on `pointer`,
+    /// kept inside `visible`, and no larger than it.
     static func placed(_ size: NSSize, around pointer: NSPoint, in visible: NSRect) -> NSRect {
         let width = min(size.width, visible.width), height = min(size.height, visible.height)
         let x = min(max(pointer.x - width / 2, visible.minX), visible.maxX - width)
@@ -568,15 +593,18 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         switcher.left(tab, alive: Set(LittleWindow.open.map(\.tab.id)))
     }
 
-    /// The size last left, as Zen keeps it; its place is the pointer's.
-    /// Read from the frame kept since before, which said where too.
-    static var rememberedSize: NSSize {
-        guard let text = Store.settings.string(forKey: "little.frame") else { return standard }
-        let size = NSRectFromString(text).size
-        guard size.width.isFinite, size.height.isFinite,
-              size.width >= smallest.width, size.height >= smallest.height else { return standard }
-        return size
+    /// The frame it was last left at, moved or resized; nil before it has
+    /// been, or for one too small to be a window.
+    static var rememberedFrame: NSRect? {
+        guard let text = Store.settings.string(forKey: "little.frame") else { return nil }
+        let frame = NSRectFromString(text)
+        guard frame.minX.isFinite, frame.minY.isFinite, frame.width.isFinite, frame.height.isFinite,
+              frame.width >= smallest.width, frame.height >= smallest.height else { return nil }
+        return frame
     }
+
+    /// The size last left, or the standard one.
+    static var rememberedSize: NSSize { rememberedFrame?.size ?? standard }
 
     /// Not in full screen: the screen's whole size, given back to a window
     /// that is not in full screen, covered the menu bar.
@@ -586,6 +614,14 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     }
 
     func windowDidEndLiveResize(_ notification: Notification) {
+        rememberFrame()
+    }
+
+    /// Moved where you want it: kept for the next one. Only once it is on
+    /// screen: a new one stepped down from the last (show) is not a place
+    /// anyone chose.
+    func windowDidMove(_ notification: Notification) {
+        guard window.isVisible else { return }
         rememberFrame()
     }
 

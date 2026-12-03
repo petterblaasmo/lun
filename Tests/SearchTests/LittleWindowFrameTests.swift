@@ -2,8 +2,9 @@ import AppKit
 import XCTest
 @testable import Search
 
-/// Little Lun opens as Zen's Little Zen does: at the size last left, or
-/// 1200 by 800, centred on the pointer and kept on its screen.
+/// Little Lun opens where and as big as it was last left; the first time,
+/// as Zen's Little Zen does, 1200 by 800 centred on the pointer, kept on its
+/// screen.
 @MainActor
 final class LittleWindowFrameTests: XCTestCase {
     override class func setUp() {
@@ -44,22 +45,44 @@ final class LittleWindowFrameTests: XCTestCase {
                        NSRect(x: 0, y: 0, width: 1000, height: 700), "no larger than the screen")
     }
 
-    func testTheSizeLastLeftIsKeptNotItsPlace() throws {
+    func testWhereAndHowBigItWasLeftIsKept() throws {
         try keepingFrame {
             Store.settings.removeObject(forKey: "little.frame")
+            XCTAssertNil(LittleWindow.rememberedFrame)
             XCTAssertEqual(LittleWindow.rememberedSize, LittleWindow.standard)
             let browser = Browser(record: WindowRecord())
             let (first, window) = try preview(for: browser)
             let screen = try XCTUnwrap(NSScreen.main).visibleFrame
-            window.setFrame(NSRect(x: screen.minX + 40, y: screen.minY + 50, width: 620, height: 460), display: false)
+            let left = NSRect(x: screen.minX + 40, y: screen.minY + 50, width: 620, height: 460)
+            window.setFrame(left, display: false)
             first.close()
 
-            XCTAssertEqual(LittleWindow.rememberedSize, NSSize(width: 620, height: 460))
+            XCTAssertEqual(LittleWindow.rememberedFrame, left)
             let (second, reopened) = try preview(for: browser)
             defer { second.close() }
-            XCTAssertEqual(reopened.frame.size, NSSize(width: 620, height: 460))
-            XCTAssertTrue(NSScreen.screens.contains { $0.visibleFrame.contains(reopened.frame) }, "on a screen")
+            XCTAssertEqual(reopened.frame, left, "where it was left, not at the pointer")
         }
+    }
+
+    /// The frame it was left at, on the screen it was on and kept inside
+    /// it; with that screen gone, its size around the pointer; never left
+    /// at all, the standard size around the pointer.
+    func testItOpensWhereItWasLeftWhileThatScreenIsThere() {
+        let main = NSRect(x: 0, y: 25, width: 1440, height: 875)
+        let side = NSRect(x: 1440, y: 0, width: 1920, height: 1055)
+        let pointer = NSPoint(x: 700, y: 450)
+        let left = NSRect(x: 1600, y: 100, width: 800, height: 600)
+        XCTAssertEqual(LittleWindow.opening(kept: left, around: pointer, on: main, screens: [main, side]), left,
+                       "on the other screen, where it was")
+        XCTAssertEqual(LittleWindow.opening(kept: left, around: pointer, on: main, screens: [main]),
+                       NSRect(x: 300, y: 150, width: 800, height: 600),
+                       "its screen gone: its size, around the pointer")
+        XCTAssertEqual(LittleWindow.opening(kept: NSRect(x: 1200, y: 600, width: 800, height: 600), around: pointer,
+                                            on: main, screens: [main]),
+                       NSRect(x: 640, y: 300, width: 800, height: 600), "half off its screen: pulled back on")
+        XCTAssertEqual(LittleWindow.opening(kept: nil, around: pointer, on: main, screens: [main]),
+                       LittleWindow.placed(LittleWindow.standard, around: pointer, in: main), "never left: Zen's way")
+        XCTAssertNil(LittleWindow.opening(kept: nil, around: pointer, on: nil, screens: []), "no screen at all")
     }
 
     /// A frame kept from before is read for its size; one too small for a
@@ -72,6 +95,7 @@ final class LittleWindowFrameTests: XCTestCase {
             XCTAssertEqual(LittleWindow.rememberedSize, LittleWindow.standard)
             Store.settings.set("nonsense", forKey: "little.frame")
             XCTAssertEqual(LittleWindow.rememberedSize, LittleWindow.standard)
+            XCTAssertNil(LittleWindow.rememberedFrame)
         }
     }
 

@@ -9335,13 +9335,15 @@ final class Browser: NSObject, ObservableObject {
     /// Never in a private tab, whose field says nothing of where you have been.
     private func searchedBefore(on site: SearchSite) -> [String] {
         guard active?.shy != true else { return [] }
-        if let pastSearches, pastSearches.site == site.id { return pastSearches.words }
+        // By template, not host: two shortcuts on one host, on two ports
+        // say, have searches of their own.
+        if let pastSearches, pastSearches.template == site.template { return pastSearches.words }
         let host = site.host.split(separator: "/").first.map(String.init) ?? site.host
         let words = SiteSearch.pastSearches(on: site, in: history.everything(matching: host))
-        pastSearches = (site.id, words)
+        pastSearches = (site.template, words)
         return words
     }
-    private var pastSearches: (site: SearchSite.ID, words: [String])?
+    private var pastSearches: (template: String, words: [String])?
 
     private func askEngine() {
         guard let question = engineQuestion(for: typed) else {
@@ -9476,7 +9478,7 @@ final class Browser: NSObject, ObservableObject {
             else { return place }
             if site.template == engine, words.lowercased() == asked { return nil }
             // "naruto+vs" and "naruto%20vs" are two pages but one search.
-            guard seen.insert(site.host + " " + words.lowercased()).inserted else { return nil }
+            guard seen.insert(site.template + " " + words.lowercased()).inserted else { return nil }
             return Suggestion(key: words, title: site.name, url: place.url, kind: .searched)
         }
     }
@@ -9873,8 +9875,17 @@ final class Browser: NSObject, ObservableObject {
     /// ⇧⌘D: the site you're on, darkened or left as it is, the other way
     /// from now. Kept for the site; in a private tab, for this page alone.
     func toggleDusk() {
+        guard prefs.darkensPages else { return darkenByBoost() }
         guard canDusk, let tab = active else { return }
         dusk(!tab.dusked, tab)
+    }
+
+    /// With dark pages off, as Lun has them (RetiredSettings), ⇧⌘D did
+    /// nothing at all (#524). A site is darkened by its Boost then, so the
+    /// key turns the Boost's Dark on and off, whatever look Lun has.
+    private func darkenByBoost() {
+        guard let host = BoostDoor.host(for: active) else { return }
+        announce(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is")
     }
 
     func dusk(_ on: Bool, _ tab: Tab) {
