@@ -428,14 +428,15 @@ final class PinDragTests: XCTestCase {
         XCTAssertTrue(browser.takesToSpace(t[1], other))
         browser.drop(t[1], onSpace: other)
         XCTAssertFalse(browser.tabs.contains { $0 === t[1] }, "gone from here")
-        XCTAssertEqual(browser.parked[other]?.tabs.map(\.id), [t[1].id], "and there")
+        // The new space has a tab of its own already.
+        XCTAssertEqual(browser.parked[other]?.tabs.last?.id, t[1].id, "and there")
         // Picked with another: both go, the one not picked stays.
         browser.select(t[2])
         browser.extendTabSelection(to: t[3], modifiers: [.command])
         XCTAssertTrue(browser.isPickedAmongOthers(t[2]))
         browser.drop(t[2], onSpace: other)
         XCTAssertEqual(browser.tabs.map(\.id), [t[0].id])
-        XCTAssertEqual(Set(browser.parked[other]?.tabs.map(\.id) ?? []), Set([t[1], t[2], t[3]].map(\.id)))
+        XCTAssertTrue(Set(browser.parked[other]?.tabs.map(\.id) ?? []).isSuperset(of: [t[1], t[2], t[3]].map(\.id)))
         // A pin every space shows is in the other space already.
         browser.newTab()
         let shared = try XCTUnwrap(browser.tabs.last)
@@ -454,21 +455,22 @@ final class PinDragTests: XCTestCase {
         browser.select(t[0])
         let window = makeWindow(browser)
         try await settle()
-        let button = try spaceButton(1, in: window)
+        let button = try spaceButton(other, in: window)
         // Held over the button a moment, then let go: the tab goes, and the
         // others keep their order here.
         try await drag(from: point(x: 70, y: Metrics.strip + 16 + 34 * 2, in: window), through: [
             NSPoint(x: button.x, y: button.y + 30), button, NSPoint(x: button.x + 1, y: button.y),
         ], in: window)
         XCTAssertEqual(browser.tabs.map(\.id), [t[0], t[1], t[3]].map(\.id))
-        XCTAssertEqual(browser.parked[other]?.tabs.map(\.id), [t[2].id])
+        XCTAssertEqual(browser.parked[other]?.tabs.last?.id, t[2].id)
+        let there = browser.parked[other]?.tabs.count
         XCTAssertEqual(browser.spaceID, browser.spaces[0].id, "Move to Space stays where it is")
         // Let go beside the buttons instead: nothing goes anywhere.
         try await drag(from: point(x: 70, y: Metrics.strip + 16 + 34, in: window), through: [
             NSPoint(x: 20, y: button.y + 30), NSPoint(x: 20, y: button.y),
         ], in: window)
         XCTAssertEqual(browser.tabs.count, 3)
-        XCTAssertEqual(browser.parked[other]?.tabs.count, 1)
+        XCTAssertEqual(browser.parked[other]?.tabs.count, there)
     }
 
     /// A tab held over another space's button, in light and dark: only when
@@ -483,7 +485,7 @@ final class PinDragTests: XCTestCase {
             let window = makeWindow(browser)
             window.appearance = NSAppearance(named: appearance)
             try await settle()
-            let button = try spaceButton(1, in: window)
+            let button = try spaceButton(other, in: window)
             let last = try await carry(from: point(x: 70, y: Metrics.strip + 16 + 34 * 2, in: window), through: [
                 NSPoint(x: button.x, y: button.y + 30), button], in: window)
             try await Task.sleep(for: .milliseconds(350))
@@ -516,17 +518,10 @@ final class PinDragTests: XCTestCase {
         return (home, other)
     }
 
-    /// The middle of the `index`th space button at the foot, in the
-    /// window: found by the right-click catcher each has over it.
-    private func spaceButton(_ index: Int, in window: NSWindow) throws -> NSPoint {
-        func catchers(in view: NSView) -> [RightClick.Catcher] {
-            (view as? RightClick.Catcher).map { [$0] } ?? [] + view.subviews.flatMap(catchers(in:))
-        }
-        let frames = catchers(in: try XCTUnwrap(window.contentView))
-            .map { $0.convert($0.bounds, to: nil) }
-            .sorted { $0.midX < $1.midX }
-        XCTAssertGreaterThan(frames.count, index)
-        return NSPoint(x: frames[index].midX, y: frames[index].midY)
+    /// The middle of space `id`'s button at the foot, in the window.
+    private func spaceButton(_ id: UUID, in window: NSWindow) throws -> NSPoint {
+        let rect = try XCTUnwrap(SpaceButtons.drawnForDrop[id])
+        return point(x: rect.midX, y: rect.midY, in: window)
     }
 
     // MARK: - helpers

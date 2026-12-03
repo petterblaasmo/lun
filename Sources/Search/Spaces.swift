@@ -1632,6 +1632,8 @@ struct SpaceButtons: View {
 
     /// Between one button and the next.
     static let gap: CGFloat = 2
+    /// Where the foot's buttons are drawn in the window, for the tests.
+    @MainActor static var drawnForDrop: [UUID: CGRect] = [:]
 
     init(browser: Browser, vertical: Bool = false, squeezes: Bool = false) {
         self.browser = browser
@@ -1951,6 +1953,7 @@ private struct SpaceButton: View {
         // it. Only this window's own spaces take one.
         .onGeometryChange(for: CGRect?.self, of: { [takes = drop != nil && own] in takes ? $0.frame(in: .global) : nil }) { [drop, id = space.id] rect in
             if let drop, let rect { drop.frames.spaces[id] = rect }
+            if Store.testing, let rect { SpaceButtons.drawnForDrop[id] = rect }
         }
         .onDisappear { [drop, id = space.id] in drop?.frames.spaces[id] = nil }
         // A right-click opens the space's menu, on any of them: a click
