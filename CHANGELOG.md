@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Pages run faster, Speedometer 3.1 among them: the password helper in every frame no longer lays the page out on each thing typed or each Enter a page's own script sends, and no longer watches every change to the page until a password or a code is there.
+
 ## 0.1.12
 
 - Little Lun is on for everyone who hasn't turned it off: a link from another app opens in a small window to read and close, and Open in (⌘O) moves it to a space. To have such links open as tabs again, turn off Settings › Browsing › Links from other apps open in Little Lun.
