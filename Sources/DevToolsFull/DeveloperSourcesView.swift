@@ -822,8 +822,6 @@ final class SourceEditorActions {
     enum IgnoreState { case listed, byRule, notIgnored }
     var ignoreState: IgnoreState?
     var setIgnored: (Bool) -> Void = { _ in }
-    /// "Ask AI", while AI assistance is on: the text shown, the line
-    /// clicked (1-based) and the selection.
 }
 
 struct SourceCodeView: NSViewRepresentable {
