@@ -218,7 +218,8 @@ final class MCPServer {
     /// in `scheme` when given (emulate), with a moment for it to settle.
     static func picture(_ server: MCPServer, page: Any, width: Double?, scheme: String?,
                         full: Bool) throws -> (png: Data, answer: [String: Any]) {
-        var change: [String: Any] = ["do": "emulate", "page": page]
+        // Not the agent's own step: export_test leaves it out.
+        var change: [String: Any] = ["do": "emulate", "page": page, "record": false]
         if let width { change["width"] = width }
         if let scheme { change["color_scheme"] = scheme }
         if change.count > 2 {
@@ -234,11 +235,11 @@ final class MCPServer {
 
     /// What emulate says of a page now, to put it back to afterwards.
     static func layout(_ server: MCPServer, page: Any) throws -> [String: Any] {
-        try headless(server.lun.ask(["do": "emulate", "page": page]))
+        try headless(server.lun.ask(["do": "emulate", "page": page, "record": false]))
     }
 
     static func putBack(_ server: MCPServer, page: Any, _ before: [String: Any]) {
-        _ = try? server.lun.ask(["do": "emulate", "page": page, "width": before["width"] ?? 1280,
+        _ = try? server.lun.ask(["do": "emulate", "page": page, "record": false, "width": before["width"] ?? 1280,
                                  "height": before["height"] ?? 800, "color_scheme": before["color_scheme"] ?? "none"])
     }
 
