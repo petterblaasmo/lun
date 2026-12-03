@@ -149,7 +149,15 @@ final class LunConnection {
             }
         }
         guard reached == 0 else {
+            let why = errno
             close(s)
+            // A sandbox says no as "not permitted" (Codex's own, unless it
+            // lets the command reach the network); a Lun that isn't there
+            // as "refused" or "no such file".
+            if why == EPERM || why == EACCES {
+                throw Refusal("sandboxed", "Something kept this program from reaching Lun, most likely the sandbox it runs in",
+                              "Run it outside the sandbox, or let the sandbox reach local sockets (in Codex: sandbox_workspace_write.network_access = true).")
+            }
             throw Refusal("not_listening", "Lun isn't open for coding agents", "Is Lun running?")
         }
         var quietly: Int32 = 1
