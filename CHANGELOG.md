@@ -1,14 +1,14 @@
 # Changelog
 
-## Unreleased
+## 0.1.13
 
-- The space menu opens at its button again when the button is near the foot of the screen with a second display above it: it opened far away, cut short with a scroll arrow. The profile menu too.
-- Sync with iCloud on two Macs no longer loses a space made on one of them, or a colour changed there, when the other Mac changes its spaces before it has heard: the two lists are now met space by space instead of the newer one replacing the other.
-- With Lun in full screen, a video made full screen, or a shared screen in a meeting, fills Lun's own full screen, as in Safari, instead of moving to a new desktop and leaving the window behind it unusable.
-- Pages run faster, Speedometer 3.1 among them: the password helper in every frame no longer lays the page out on each thing typed or each Enter a page's own script sends, and no longer watches every change to the page until a password or a code is there.
 - With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.
-- A new tab left in front no longer keeps the Mac busy: the faint glow under the address field breathes a few times and then holds still, where it kept macOS's WindowServer redrawing the window, at 40-50% of a core, for as long as the tab stayed open. Switching to another app and back lets it breathe again.
 - With profiles in one window, switching or swiping to another profile's space keeps the window at the size and place you gave it. A window made larger than a new window's size could come back at that smaller size each time another profile's window took its place.
+- Pages run faster, Speedometer 3.1 among them: the password helper in every frame no longer lays the page out on each thing typed or each Enter a page's own script sends, and no longer watches every change to the page until a password or a code is there.
+- A new tab left in front no longer keeps the Mac busy: the faint glow under the address field breathes a few times and then holds still, where it kept macOS's WindowServer redrawing the window, at 40-50% of a core, for as long as the tab stayed open. Switching to another app and back lets it breathe again.
+- With Lun in full screen, a video made full screen, or a shared screen in a meeting, fills Lun's own full screen, as in Safari, instead of moving to a new desktop and leaving the window behind it unusable.
+- Sync with iCloud on two Macs no longer loses a space made on one of them, or a colour changed there, when the other Mac changes its spaces before it has heard: the two lists are now met space by space instead of the newer one replacing the other.
+- The space menu opens at its button again when the button is near the foot of the screen with a second display above it: it opened far away, cut short with a scroll arrow. The profile menu too.
 
 ## 0.1.12
 

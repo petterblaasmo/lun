@@ -98,12 +98,28 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.1.13",
+            date: "3 December",
+            headline: "Profiles, side by side.",
+            lead: "Swipe from one profile's space to the next in one slide, pages run faster, and iCloud keeps every space.",
+            painting: "hertervig-tarn-900.jpg",
+            hero: Picture(light: "swipe-light.jpg", dark: "swipe-dark.jpg"),
+            features: [
+                Feature(symbol: "arrow.left.arrow.right", title: "Across profiles",
+                        line: "One slide to the next profile's space, and the window keeps its size"),
+                Feature(symbol: "speedometer", title: "Faster pages",
+                        line: "Speedometer 3.1 among them"),
+                Feature(symbol: "icloud", title: "Sync with iCloud",
+                        line: "Spaces and colours made on two Macs are both kept"),
+            ],
+            more: ["A new tab lets the Mac rest", "Videos stay in Lun's full screen", "The space menu opens at its button"]
+        ),
+        Release(
             version: "0.1.12",
             date: "3 December",
             headline: "Little Lun, for everyone.",
             lead: "Links from other apps open in Little Lun unless you turn it off, ⇧⌘D darkens a site, and Zen's tabs keep their spaces.",
             painting: "peterssen-summer-900.jpg",
-            hero: Picture(light: "little-lun-light.jpg", dark: "little-lun-dark.jpg"),
             features: [
                 Feature(symbol: "rectangle.on.rectangle", title: "Little Lun, on",
                         line: "Opens where you left it; turn it off in Settings › Browsing"),

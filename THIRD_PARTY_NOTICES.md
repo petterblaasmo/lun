@@ -60,6 +60,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `hertervig-tarn-900.jpg`: The Tarn, by Lars Hertervig, 1865.
+  https://commons.wikimedia.org/wiki/File:Lars_Hertervig_-_The_Tarn_-_NG.M.01028_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `peterssen-summer-900.jpg`: Summer Night, by Eilif Peterssen, 1886.
   https://commons.wikimedia.org/wiki/File:Eilif_Peterssen_-_Summer_Night_-_NG.M.02745_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `sohlberg-rondane-900.jpg`: Winter Night in the Mountains, by Harald
