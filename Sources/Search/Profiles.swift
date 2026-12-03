@@ -331,7 +331,7 @@ enum ProfileMenu {
         actions = []
         let menu = NSMenu()
         for entry in items(for: browser) { menu.addItem(entry) }
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        menu.popUp(atScreen: NSEvent.mouseLocation, over: browser.window)
     }
 
     /// Its name, then a window of its own.

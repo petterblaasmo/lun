@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The space menu opens at its button again when the button is near the foot of the screen with a second display above it: it opened far away, cut short with a scroll arrow. The profile menu too.
+
 ## 0.1.12
 
 - Little Lun is on for everyone who hasn't turned it off: a link from another app opens in a small window to read and close, and Open in (⌘O) moves it to a space. To have such links open as tabs again, turn off Settings › Browsing › Links from other apps open in Little Lun.

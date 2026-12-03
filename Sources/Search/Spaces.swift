@@ -1986,7 +1986,7 @@ enum SpaceMenu {
 
     static func show(for browser: Browser) {
         SpaceLookPopover.anchor = NSEvent.mouseLocation
-        menu(for: browser).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        menu(for: browser).popUp(atScreen: NSEvent.mouseLocation, over: browser.window)
     }
 
     /// The menu itself, for show() to pop up, and for the bench to read.
