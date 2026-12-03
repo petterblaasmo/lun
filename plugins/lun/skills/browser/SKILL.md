@@ -13,6 +13,10 @@ The `lun` MCP server is the person's own Lun browser, used with their permission
 - Handles: `p1` is a page, `p1.s3.e12` an element from the latest `read_page`. Each `read_page` ends the element handles of the one before, so read again after the page changes.
 - `disconnect` when you are done. Your headless tabs close; live ones stay for the person.
 
+## Signed in
+
+When the page needs a sign-in, open it with `profile` (such as `"work"`): its cookies and storage are kept on this Mac between connections. Then `show_tab` with `take_over: true`, an `ask` such as "Sign in to staging, then hand it back", and `wait: 300`. The person signs in in a window of its own, and you carry on signed in, this time and next time. Never ask them for a password in chat. While they have the tab you're refused everything on it; `show_tab` without `take_over` just lets them watch.
+
 ## After changing a page: check it
 
 1. `open_tab` the page (start the dev server first if it isn't running).
