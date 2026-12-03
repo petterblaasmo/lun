@@ -3224,6 +3224,13 @@ final class Browser: NSObject, ObservableObject {
         announcedTab = nil
     }
 
+    /// A line no longer true, taken down if it is still up.
+    func takeBack(_ text: String) {
+        guard announcement == text else { return }
+        hush?.cancel()
+        unsay()
+    }
+
     /// The "Opened in a new tab" line, clicked: the tab it is about, in
     /// front, and the line gone, its job done. A tab closed or moved to
     /// another window since is left alone.

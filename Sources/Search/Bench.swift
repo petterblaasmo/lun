@@ -3924,7 +3924,7 @@ final class Bench {
                     MainActor.assumeIsolated {
                         answer(["firstPass": firstPass, "pageSaw": seen as? String ?? "",
                                 "finding": [before.finding, browser.finding], "fieldUp": [before.summoning, browser.editing],
-                                "folded": [before.folded, browser.folded]])
+                                "folded": [before.folded, browser.folded], "announced": browser.announcement ?? ""])
                     }
                 }
             }
