@@ -60,11 +60,22 @@ struct AgentLauncher: Equatable {
     var name: String { Self.called(path) }
 
     /// A program as a person would name it, from its executable's path: the
-    /// file's name, or the folder it is kept in when the file is named for
-    /// its version — Claude Code keeps each one as …/claude/versions/2.1.332.
-    static func called(_ path: String) -> String {
+    /// app it is part of, the file's name, or the folder it is kept in when
+    /// the file is named for its version — Claude Code keeps each one as
+    /// …/claude/versions/2.1.332.
+    static func called(_ path: String, own: URL = Bundle.main.bundleURL) -> String {
         var parts = path.split(separator: "/").map(String.init)
         guard let file = parts.last else { return "" }
+        // Apps start their servers through helpers of their own: Claude's
+        // "disclaimer", VS Code's and Cursor's "Code Helper (Plugin)". Named
+        // for the outermost app, as the Dock names it. Not this Lun's own
+        // helper, which is "lun".
+        if let outer = parts.firstIndex(where: { $0.hasSuffix(".app") }), outer < parts.count - 1 {
+            let app = URL(fileURLWithPath: "/" + parts[...outer].joined(separator: "/"))
+            if app.resolvingSymlinksInPath().path != own.resolvingSymlinksInPath().path {
+                return String(parts[outer].dropLast(4))
+            }
+        }
         guard isVersion(file) else { return file }
         parts.removeLast()
         while let folder = parts.last, isVersion(folder) || ["versions", "bin", "libexec", "current"].contains(folder.lowercased()) {

@@ -112,6 +112,16 @@ final class AgentTrustTests: XCTestCase {
         XCTAssertEqual(AgentLauncher.called("/Library/Frameworks/Python.framework/Versions/3.14/bin/python3.14"), "python3.14")
         XCTAssertEqual(AgentLauncher.called("/2.1.332"), "2.1.332", "nothing above it to name it by")
         XCTAssertEqual(AgentLauncher.called(""), "")
+        // A helper inside an app is named for the app.
+        XCTAssertEqual(AgentLauncher.called("/Applications/Claude.app/Contents/Helpers/disclaimer"), "Claude")
+        XCTAssertEqual(AgentLauncher.called("/Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)"),
+                       "Visual Studio Code")
+        XCTAssertEqual(AgentLauncher.called("/Applications/Cursor.app/Contents/MacOS/Cursor"), "Cursor")
+        XCTAssertEqual(AgentLauncher.called("/Applications/Weird.app"), "Weird.app", "the bundle itself is no program")
+        XCTAssertEqual(AgentLauncher.called("/Applications/Lun.app/Contents/Helpers/lun", own: URL(fileURLWithPath: "/Applications/Lun.app")),
+                       "lun", "this Lun's own helper keeps its name")
+        XCTAssertEqual(AgentLauncher.called("/Applications/Lun.app/Contents/Helpers/lun", own: URL(fileURLWithPath: "/Users/someone/Lun.app")),
+                       "Lun", "another copy's helper is named for that copy")
         let launcher = AgentLauncher(path: "/Users/someone/.local/share/claude/versions/2.1.332")
         XCTAssertEqual(launcher.name, "claude")
         XCTAssertEqual(AgentLauncher.refusal(signed: false, adhoc: false, team: "", identifier: "", path: launcher.path),
