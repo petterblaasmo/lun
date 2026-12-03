@@ -8930,6 +8930,7 @@ final class Browser: NSObject, ObservableObject {
         // it does in every other browser (see MiddleRelay).
         // From a private tab, the new one is private too, as for ⌘-click.
         tab.onMiddleClick = { [weak self] tab, url, front in self?.openClicked(url, foreground: front, from: tab, view: tab.built) }
+        tab.onOpenStep = { [weak self] tab, url, front in self?.openFromHistory(url, from: tab, foreground: front) }
         tab.onCross = { [weak self] tab, url in self?.replace(tab, going: url) }
         tab.onFileLink = { [weak self] tab, url, blank in
             if blank { self?.open(url, foreground: true, from: tab) } else { tab.go(to: url) }
@@ -9948,6 +9949,35 @@ final class Browser: NSObject, ObservableObject {
     func reload(fromOrigin: Bool = false) { ((peekInFront ? peekTab : nil) ?? active)?.reload(fromOrigin: fromOrigin) }
     func back() { active?.back() }
     func forward() { active?.forward() }
+
+    /// Back or Forward clicked: with ⌘ that page opens in a new tab and this
+    /// one stays where it is, as in Safari and Chrome (#722). Behind, or in
+    /// front with ⇧⌘, as a ⌘-clicked link.
+    func stepClicked(back: Bool, from tab: Tab, modifiers: NSEvent.ModifierFlags) {
+        if modifiers.contains(.command) {
+            openStep(back: back, from: tab, foreground: modifiers.contains(.shift))
+        } else if back {
+            self.back()
+        } else {
+            forward()
+        }
+    }
+
+    /// One step back or forward from `tab`, in a new tab.
+    @discardableResult
+    func openStep(back: Bool, from tab: Tab, foreground: Bool) -> Tab? {
+        guard let url = tab.stepURL(back: back) else { return nil }
+        return openFromHistory(url, from: tab, foreground: foreground)
+    }
+
+    /// A page from a tab's history, in a new tab beside it, as a ⌘-clicked
+    /// link's.
+    @discardableResult
+    func openFromHistory(_ url: URL, from tab: Tab, foreground: Bool) -> Tab {
+        let opened = open(url, foreground: foreground, from: tab, mayWait: !foreground, link: true)
+        if !foreground { sayOpenedBehind(opened) }
+        return opened
+    }
 }
 
 // MARK: - WebKit

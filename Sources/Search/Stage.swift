@@ -182,6 +182,15 @@ private struct Disc: View {
         }
         .frame(width: 52, height: 52)
         .elevated(.float, in: Circle())
+        // ⌘ held: the page opens in a new tab, and this one stays (#722).
+        .overlay(alignment: .topTrailing) {
+            if pull.newTab {
+                NewTabMark()
+                    .offset(x: 2, y: -2)
+                    .transition(.scale.combined(with: .opacity))
+            }
+        }
+        .animation(Motion.quick, value: pull.newTab)
         .scaleEffect(scale)
         .opacity(pull.going ? 0 : 1)
         // Whole from the first point, a little way in from the edge, drawn
@@ -191,6 +200,18 @@ private struct Disc: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: pull.back ? .leading : .trailing)
         .allowsHitTesting(false)
         .animation(Motion.dissolve, value: pull.going)
+    }
+}
+
+/// A small + on the swipe's disc: letting go opens a new tab.
+private struct NewTabMark: View {
+    var body: some View {
+        Image(systemName: "plus")
+            .font(.system(size: 9, weight: .bold))
+            .foregroundStyle(Palette.ground)
+            .frame(width: 18, height: 18)
+            .background(Palette.ink, in: Circle())
+            .overlay(Circle().strokeBorder(Palette.ground, lineWidth: 1.5))
     }
 }
 
@@ -220,6 +241,11 @@ private struct HistoryList: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 0)
+                    if pull.newTab, index == pull.picked {
+                        Image(systemName: "plus")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Palette.soft)
+                    }
                 }
                 .padding(.horizontal, 9)
                 .frame(height: 28)
