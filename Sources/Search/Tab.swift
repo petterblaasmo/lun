@@ -3753,6 +3753,7 @@ final class PageView: WKWebView {
         if let index = handed.firstIndex(where: { PageView.same($0, event) }) {
             handed.remove(at: index)
             PageView.quieted += 1
+            unused(event)
             return
         }
         handed.append(event)
@@ -3762,6 +3763,27 @@ final class PageView: WKWebView {
         handed.removeAll { now - $0.timestamp > 2 }
         if handed.count > 32 { handed.removeFirst(handed.count - 32) }
         super.keyDown(with: event)
+    }
+
+    /// A key that came back from the page unused. Escape stops a page still
+    /// loading, as in Safari and Chrome (#748). Only once nothing wanted it:
+    /// Lun's own Escape jobs (the field, find, a peek, a panel) took it
+    /// before the page saw it, and a page that used it, to close its own
+    /// pop-up, never hands it back. Also how a test presses it.
+    func unused(_ event: NSEvent) {
+        guard PageView.stopsLoading(event) else { return }
+        if let tab = (navigationDelegate as? Browser)?.popupTab(for: self) {
+            if tab.loading { tab.stop() }
+        } else if isLoading {
+            stopLoading()
+        }
+    }
+
+    /// Escape alone stops a page; with ⌘, ⌥, ⌃ or ⇧ held it is some other
+    /// key's.
+    static func stopsLoading(_ event: NSEvent) -> Bool {
+        event.type == .keyDown && event.keyCode == 53
+            && event.modifierFlags.intersection([.command, .option, .control, .shift]).isEmpty
     }
 
     /// The same key press: the event WebKit sends back is the one it was
