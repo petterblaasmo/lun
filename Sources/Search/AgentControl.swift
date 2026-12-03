@@ -1007,6 +1007,7 @@ final class AgentControl: ObservableObject {
         for tab in session.own {
             dismissDialog(tab)
             trails[tab] = nil
+            AgentWatch.shared.close(tab)
         }
         AgentPicks.shared.forget(session.id)
         if let browser = session.browser {
@@ -1439,7 +1440,14 @@ final class AgentControl: ObservableObject {
                     PageRoom.shared.house(tab)
                     settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
                 } else {
-                    let tab = browser.openAgentPage(url, store: headlessStore(session), load: false)
+                    var store = headlessStore(session)
+                    var named: String?
+                    if let profile = request["profile"] as? String {
+                        let (kept, made) = try AgentProfiles.shared.store(named: profile, client: session.client)
+                        store = kept
+                        named = made.name
+                    }
+                    let tab = browser.openAgentPage(url, store: store, load: false)
                     session.own.insert(tab.id)
                     let size = AgentRules.viewport(width: request["width"], height: request["height"])
                     note(tab, ["do": "viewport", "width": Int(size.width), "height": Int(size.height)])
@@ -1455,7 +1463,11 @@ final class AgentControl: ObservableObject {
                             return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said)
                         }
                         tab.go(to: Browser.page(url))
-                        self.settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
+                        self.settle(tab, session, timeout: request["timeout"] as? Double ?? 20) { out in
+                            var out = out
+                            if let named { out["profile"] = named }
+                            answer(out)
+                        }
                     }
                 }
             case "go":
@@ -1480,6 +1492,7 @@ final class AgentControl: ObservableObject {
                 dismissDialog(tab.id)
                 forgetInspector(tab.id)
                 trails[tab.id] = nil
+                AgentWatch.shared.close(tab.id)
                 if browser.agentPages.contains(where: { $0 === tab }) { browser.closeAgentPage(tab) } else { browser.close(tab) }
                 session.own.remove(tab.id)
                 session.forget(handle)
@@ -1564,6 +1577,10 @@ final class AgentControl: ObservableObject {
                 try lighthouse(request, session, browser, answer)
             case "check":
                 try check(request, session, browser, answer)
+            case "profiles":
+                answer(["profiles": AgentProfiles.shared.listed])
+            case "show", "hide":
+                try show(verb, request, session, browser, answer)
             case "selection":
                 if request["pick"] as? Bool == true {
                     try picking(request, session, browser, answer)
@@ -1677,6 +1694,11 @@ final class AgentControl: ObservableObject {
             ?? "stale_page"
         switch refusal {
         case nil:
+            // Taken over in its watch window: the person's until handed back.
+            if AgentWatch.shared.held(found!.id) {
+                throw AgentRefusal(code: "person_has_it", message: "The person has taken this tab over",
+                                   hint: "Wait for them to hand it back: show_tab with wait.")
+            }
             work(on: found, session)
             return found!
         case "not_yours":
@@ -2246,6 +2268,74 @@ final class AgentControl: ObservableObject {
         return out
     }
 
+    /// A tab of its own shown to the person (AgentWatch): a headless one in
+    /// a window to watch and take over, one already in their window brought
+    /// to the front. With `wait`, answered once they hand it back or close
+    /// the window. "hide": the window closed, unless the person has it.
+    private func show(_ verb: String, _ request: [String: Any], _ session: AgentSession, _ browser: Browser,
+                      _ answer: @escaping ([String: Any]) -> Void) throws {
+        let handle = request["page"] as? String ?? ""
+        guard let id = session.pages[handle], session.own.contains(id),
+              let tab = browser.tabs.first(where: { $0.id == id }) ?? browser.agentPages.first(where: { $0.id == id }) else {
+            throw AgentRefusal(code: "stale_page", message: "No page “\(handle)” of yours", hint: "show_tab shows a tab you opened.")
+        }
+        let watch = AgentWatch.shared
+        if verb == "hide" {
+            guard !watch.held(tab.id) else {
+                throw AgentRefusal(code: "person_has_it", message: "The person has taken this tab over")
+            }
+            watch.close(tab.id)
+            return answer(["page": handle, "shown": false])
+        }
+        if browser.tabs.contains(where: { $0 === tab }) {
+            browser.select(tab)
+            return answer(["page": handle, "inWindow": true])
+        }
+        guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+        let ask = (request["ask"] as? String).map { words in
+            String(String.UnicodeScalarView(words.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" })).prefix(300)
+        }.map(String.init)
+        let before = watch.handedBack(tab.id)
+        watch.show(tab, client: session.client, ask: ask, hold: request["take_over"] as? Bool == true)
+        let wait = min(max(request["wait"] as? Double ?? 0, 0), 600)
+        let started = Date()
+        func look() {
+            guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            var out: [String: Any] = ["page": handle]
+            out.merge(watch.state(tab.id)) { $1 }
+            if wait == 0 { return answer(out) }
+            if !watch.shown(tab.id) {
+                out["closed"] = true
+                return answer(out)
+            }
+            if watch.handedBack(tab.id) > before, !watch.held(tab.id) {
+                out["handedBack"] = true
+                return answer(out)
+            }
+            guard Date().timeIntervalSince(started) < wait else {
+                out["timeout"] = true
+                return answer(out)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { look() }
+        }
+        look()
+    }
+
+    /// Every agent page `which` names closed, as close_tab closes one: a
+    /// profile's, before the profile is deleted.
+    func closePages(_ which: (Tab) -> Bool) {
+        for browser in Browsers.all {
+            for tab in browser.agentPages where which(tab) {
+                dismissDialog(tab.id)
+                forgetInspector(tab.id)
+                trails[tab.id] = nil
+                AgentWatch.shared.close(tab.id)
+                browser.closeAgentPage(tab)
+                for session in sessions where session.own.contains(tab.id) { session.own.remove(tab.id) }
+            }
+        }
+    }
+
     /// What the person sent this agent (AgentPicks) that it hasn't had
     /// yet; with nothing new, the next thing they send within `wait`
     /// seconds, or without `wait` the last again (seenBefore).
@@ -2353,7 +2443,7 @@ final class AgentControl: ObservableObject {
     private func storage(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
         let tab = try self.tab(request, session, browser, .drive)
         let store = tab.web.configuration.websiteDataStore
-        guard browser.agentPages.contains(where: { $0 === tab }), !store.isPersistent else {
+        guard browser.agentPages.contains(where: { $0 === tab }), !store.isPersistent || AgentProfiles.shared.holds(store) else {
             throw AgentRefusal(code: "not_headless", message: "storage works only in a headless tab of your own",
                                hint: "Open the address with open_tab, without live.")
         }

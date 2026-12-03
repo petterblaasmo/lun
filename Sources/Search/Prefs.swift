@@ -189,7 +189,11 @@ final class Preferences: ObservableObject {
             store.set(agents, forKey: "agents")
             agents ? Preferences.agentsMark.grant() : Preferences.agentsMark.revoke()
             // Turned off, or on afresh: nobody is remembered (AgentTrust).
-            if agents != oldValue { AgentTrust.shared.forgetAll() }
+            if agents != oldValue {
+                AgentTrust.shared.forgetAll()
+                // Profiles keep sign-ins for agents: off is none kept.
+                if !agents { Task { @MainActor in await AgentProfiles.shared.deleteAll() } }
+            }
         }
     }
     static let agentsMark = SwitchMark(service: "com.lunbrowser.lun.agents")

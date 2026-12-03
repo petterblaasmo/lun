@@ -15,7 +15,9 @@ final class MCPServer {
         handles (p1) and element \
         handles (p1.s3.e12) come from list_tabs, open_tab and read_page, and every read_page ends the element \
         handles of the one before. A stale, hidden or covered element is an error rather than a guess. Use \
-        wait_for for anything that happens later. A headless tab also has developer tools: evaluate, \
+        wait_for for anything that happens later. show_tab lets the person watch a headless tab, or take it \
+        over to sign in for you; profile on open_tab keeps a sign-in between connections. A headless tab also \
+        has developer tools: evaluate, \
         console_messages, network_requests, network_request and storage, recorded from its first request, \
         mock_request, throttle and emulate, and performance_trace, coverage and lighthouse; check sums up what's \
         wrong with it in one call, and screenshots pictures it at several widths in light and dark. \
@@ -423,16 +425,46 @@ final class MCPServer {
              description: "Open an http or https address in a new tab of your own and wait for it to load. Returns its page "
                  + "handle. Headless by default: in no window, laid out at width × height (1280 × 800 unless given), "
                  + "with cookies and storage of its own, shared by your other headless tabs and gone when you "
-                 + "disconnect. live: true opens it at the end of the person's tab row instead, signed in as they are. "
+                 + "disconnect. profile: a name such as \"work\" keeps its cookies and storage on this Mac between "
+                 + "connections instead, so a sign-in lasts (the person can sign in for you with show_tab). live: true "
+                 + "opens it at the end of the person's tab row instead, signed in as they are. "
                  + "The first call asks the person in Lun's window; it waits for them.",
              schema: ["type": "object", "properties": [
                  "url": ["type": "string"],
                  "live": ["type": "boolean", "description": "In the person's window, signed in as they are (default false)"],
                  "width": ["type": "number", "description": "A headless tab's width in CSS pixels, 320 to 3840"],
                  "height": ["type": "number", "description": "A headless tab's height in CSS pixels, 240 to 2160"],
+                 "profile": ["type": "string", "description": "A kept profile's name: cookies and storage last between connections"],
                  "timeout": loadSeconds,
              ], "required": ["url"]],
-             run: passing("open", ["url", "live", "width", "height", "timeout"])),
+             run: passing("open", ["url", "live", "width", "height", "profile", "timeout"])),
+        Tool(name: "list_profiles",
+             description: "The kept profiles open_tab's profile can name: each with when it was made and last used, and by "
+                 + "which agent. The person deletes them in Settings.",
+             schema: ["type": "object", "properties": [String: Any]()],
+             run: passing("profiles", [])),
+        Tool(name: "show_tab",
+             description: "Show the person a headless tab of yours in a window of its own, to watch: nothing they do "
+                 + "there reaches the page until they press Take Over, and then you're refused everything on that tab "
+                 + "until they press Hand Back. For a sign-in, a two-factor step or a CAPTCHA: ask says what you need "
+                 + "(\"Sign in to GitHub, then hand it back\"), take_over: true gives it to them at once, and wait is how "
+                 + "many seconds to wait until they hand it back or close the window (up to 600). What they did stays "
+                 + "in the tab's cookies, and in a profile, for next time too. A tab already in their window is brought "
+                 + "to the front.",
+             schema: pageArguments([
+                 "ask": ["type": "string", "description": "What you need them to do, shown above the page"],
+                 "take_over": ["type": "boolean", "description": "Give them the page at once"],
+                 "wait": ["type": "number", "description": "Seconds to wait for them to hand it back, up to 600"],
+             ]),
+             run: { server, arguments in
+                 var request: [String: Any] = ["do": "show", "page": arguments["page"] ?? ""]
+                 for key in ["ask", "take_over", "wait"] { if let value = arguments[key] { request[key] = value } }
+                 return try server.lun.ask(request, patience: min(max(number(arguments["wait"]) ?? 0, 0), 600) + 30)
+             }),
+        Tool(name: "hide_tab",
+             description: "Close a tab's watch window (show_tab); the tab stays yours, headless. Not while the person has it.",
+             schema: pageArguments(),
+             run: passing("hide", ["page"])),
         Tool(name: "close_tab", description: "Close a tab of your own.", schema: pageArguments(),
              run: passing("close", ["page"])),
         Tool(name: "navigate",
