@@ -98,12 +98,29 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.1.12",
+            date: "3 December",
+            headline: "Little Lun, for everyone.",
+            lead: "Links from other apps open in Little Lun unless you turn it off, ⇧⌘D darkens a site, and Zen's tabs keep their spaces.",
+            painting: "peterssen-summer-900.jpg",
+            hero: Picture(light: "little-lun-light.jpg", dark: "little-lun-dark.jpg"),
+            features: [
+                Feature(symbol: "rectangle.on.rectangle", title: "Little Lun, on",
+                        line: "Opens where you left it; turn it off in Settings › Browsing"),
+                Feature(symbol: "moon", title: "Darken this site", keys: ["⇧", "⌘", "D"],
+                        line: ", and again to let it go"),
+                Feature(symbol: "square.and.arrow.down", title: "From Zen",
+                        line: "Open tabs land in their own space, beside its pins"),
+            ],
+            more: ["A ✕ on the screen-sharing pill", "Copy Image Address on a linked picture", "Pins light up under the pointer",
+                   "The page keeps still as you pull the column", "Site search kept apart by port"]
+        ),
+        Release(
             version: "0.1.11",
             date: "3 December",
             headline: "Little Lun.",
             lead: "Links from other apps can open in a little window, coding agents can use Lun, and you can pick from 37 app icons.",
             painting: "sohlberg-rondane-900.jpg",
-            hero: Picture(light: "little-lun-light.jpg", dark: "little-lun-dark.jpg"),
             features: [
                 Feature(symbol: "rectangle.on.rectangle", title: "Little Lun",
                         line: "A small window for links from other apps: Settings › Browsing"),
