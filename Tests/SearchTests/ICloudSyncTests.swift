@@ -1299,6 +1299,151 @@ final class ICloudSyncTests: XCTestCase {
         }
     }
 
+    // MARK: - spaces merge space by space (#520)
+
+    func testSpacesMergeSpaceBySpace() {
+        let work = Space(id: UUID(), name: "Work", colour: 1), play = Space(id: UUID(), name: "Play", colour: 2)
+        let base = [Space.first(), work, play]
+        var red = work
+        red.colour = 5
+        let mine = Space(id: UUID(), name: "Mine", colour: 3), theirs = Space(id: UUID(), name: "Theirs", colour: 4)
+        // Each side made one, ours recoloured Work, theirs deleted Play:
+        // all of it is kept, whichever list is newer.
+        for newer in [true, false] {
+            let met = ICloudMerge.merge(spaces: [Space.first(), work, theirs], ours: [Space.first(), red, play, mine],
+                                        base: base, theirsNewer: newer)
+            XCTAssertEqual(met.map(\.name), ["Personal", "Work", "Mine", "Theirs"], "newer: \(newer)")
+            XCTAssertEqual(met.first { $0.id == work.id }?.colour, 5, "our change kept over their unchanged copy")
+        }
+        // Changed on both sides: the newer list's.
+        var blue = work
+        blue.colour = 7
+        XCTAssertEqual(ICloudMerge.merge(spaces: [blue], ours: [red], base: [work], theirsNewer: true).first?.colour, 7)
+        XCTAssertEqual(ICloudMerge.merge(spaces: [blue], ours: [red], base: [work], theirsNewer: false).first?.colour, 5)
+        // Deleted here: it stays deleted though their list still has it.
+        XCTAssertEqual(ICloudMerge.merge(spaces: [work, play], ours: [work], base: [work, play], theirsNewer: true).map(\.id),
+                       [work.id])
+        // Moved here, not there: our order.
+        XCTAssertEqual(ICloudMerge.merge(spaces: [work, play], ours: [play, work], base: [work, play], theirsNewer: true).map(\.id),
+                       [play.id, work.id])
+        // No list known: nothing taken for deleted.
+        XCTAssertEqual(Set(ICloudMerge.merge(spaces: [work], ours: [play], base: nil, theirsNewer: true).map(\.id)),
+                       [work.id, play.id])
+    }
+
+    /// The report: two Macs on, a space made on one while the other changes
+    /// a colour without having read it. The second Mac's list, newer, was
+    /// written whole over the first's, and the new space vanished on both;
+    /// the colour went back the same way the other time round.
+    func testASpaceMadeOnOneMacSurvivesAColourChangedOnTheOther() async throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var suites: [String] = []
+        defer { for suite in suites { UserDefaults.standard.removePersistentDomain(forName: suite) } }
+        func device(_ mac: FakeMac) -> (sync: ICloudSync, engine: ICloudFolderEngine) {
+            let suite = "icloud-tests-\(UUID().uuidString)"
+            suites.append(suite)
+            let engine = ICloudFolderEngine(folder: folder)
+            let sync = ICloudSync(local: mac, defaults: UserDefaults(suiteName: suite)!, file: nil, available: true) { owner, _ in
+                engine.owner = owner
+                return engine
+            }
+            return (sync, engine)
+        }
+        let home = FakeMac(), office = FakeMac()
+        let work = Space(id: UUID(), name: "Work", colour: 1)
+        home.spaceList = [Space.first(), work]
+        let a = device(home), b = device(office)
+        a.sync.turnOn()
+        await a.sync.join()
+        a.engine.flush()
+        b.sync.turnOn()
+        await b.sync.join()
+        b.engine.flush()
+        try await a.engine.fetch()
+        a.engine.flush()
+        XCTAssertEqual(office.spaceList.map(\.id), [first, work.id])
+
+        // The office Mac makes a space; the home Mac, not having read it,
+        // recolours Work a moment later.
+        let made = Space(id: UUID(), name: "Dashlane", colour: 3)
+        office.spaceList.append(made)
+        b.sync.publish()
+        b.engine.flush()
+        home.spaceList[1].colour = 6
+        a.sync.publish()
+        a.engine.flush()
+        for _ in 0..<2 {
+            try await b.engine.fetch()
+            b.engine.flush()
+            try await a.engine.fetch()
+            a.engine.flush()
+        }
+        for (mac, which) in [(home, "home"), (office, "office")] {
+            XCTAssertEqual(mac.spaceList.map(\.id), [first, work.id, made.id], which)
+            XCTAssertEqual(mac.spaceList.first { $0.id == work.id }?.colour, 6, which)
+        }
+        a.sync.turnOff()
+        b.sync.turnOff()
+    }
+
+    /// A list stamped before this Mac's own (the other Mac's clock behind,
+    /// or this Mac's list written a moment later) was ignored, and this
+    /// Mac's went up over it: the space made there, and the colour changed
+    /// there, were lost on both.
+    func testAnOlderListStillBringsItsNewSpaceAndColour() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        let work = Space(id: UUID(), name: "Work", colour: 1)
+        mac.spaceList = [Space.first(), work]
+        let sync = await joined(mac, engine)
+        engine.saved = []
+        var red = work
+        red.colour = 5
+        let made = Space(id: UUID(), name: "Dashlane", colour: 3)
+        sync.arrived("spaces", data: json([Space.first(), red, made]), at: Date(timeIntervalSinceNow: -60), fields: nil)
+        XCTAssertEqual(mac.spaceList.map(\.id), [first, work.id, made.id])
+        XCTAssertEqual(mac.spaceList.first { $0.id == work.id }?.colour, 5)
+        XCTAssertEqual(engine.saved, [], "theirs is the merged list: nothing of ours to add")
+
+        // Deleted there a moment later, its stamp still behind ours: gone.
+        sync.arrived("spaces", data: json([Space.first(), red]), at: Date(timeIntervalSinceNow: -30), fields: nil)
+        XCTAssertEqual(mac.spaceList.map(\.id), [first, work.id])
+    }
+
+    /// A ledger kept by 0.1.12 has no spacesBase. The last list it read
+    /// stands in: a space deleted on the other Mac is deleted here, not
+    /// taken for one only this Mac has and sent back.
+    func testALedgerFromBeforeTheMergeStillCarriesADeletion() async throws {
+        let work = Space(id: UUID(), name: "Work", colour: 1), play = Space(id: UUID(), name: "Play", colour: 2)
+        let list = [Space.first(), work, play]
+        var old = ICloudLedger()
+        old.joined = true
+        old.folders = true
+        old.values["spaces"] = ICloudMerge.outgoing(list.map(ICloudMerge.forCloud), over: nil, shape: .spaces)
+        old.at["spaces"] = Date(timeIntervalSinceNow: -60)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let written = try JSONEncoder().encode(old)
+        XCTAssertFalse(text(written).contains("spacesBase"), "as 0.1.12 wrote it")
+        try written.write(to: file)
+
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.spaceList = list
+        defaults.set(true, forKey: ICloudSync.onKey)
+        let sync = ICloudSync(local: mac, defaults: defaults, file: file, available: true) { owner, _ in
+            engine.sync = owner
+            return engine
+        }
+        sync.start()
+        await until { engine.fetches > 0 }
+        XCTAssertTrue(sync.joined)
+        engine.saved = []
+        sync.arrived("spaces", data: json([Space.first(), work]), at: Date(timeIntervalSinceNow: 5), fields: nil)
+        XCTAssertEqual(mac.spaceList.map(\.id), [first, work.id], "deleted on the other Mac: deleted here")
+        XCTAssertFalse(engine.saved.contains("spaces"), "and not sent back")
+        sync.turnOff()
+    }
+
     // MARK: - on and off
 
     func testOffByDefaultAndNothingRuns() {

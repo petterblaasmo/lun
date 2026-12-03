@@ -376,8 +376,12 @@ final class Bench {
                     page.isHidden = false
                 }
             }
+            // "beside": the browser's window taken for one in macOS full
+            // screen (FullScreenInPlace.besideForTests).
+            if let beside = request["beside"] as? Bool, Store.testing { FullScreenInPlace.besideForTests = beside }
             let window = page.window
             answer(["state": page.fullscreenState.rawValue, "inPlace": FullScreenInPlace.filling, "immersed": tab.immersed,
+                    "auxiliary": window?.collectionBehavior.contains(.fullScreenAuxiliary) ?? false,
                     "lent": window != nil && window !== browser.window, "bare": window?.styleMask == [.borderless],
                     "macFullScreen": window?.styleMask.contains(.fullScreen) ?? false,
                     "fills": window.map { $0.frame.size == page.frame.size } ?? false,

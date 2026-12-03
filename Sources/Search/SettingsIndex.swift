@@ -542,7 +542,7 @@ enum SettingsIndex {
               keys: ["fullscreen.keepsWindow"], words: ["full screen", "desktop", "space", "video"]),
         .init(id: "fullscreen.inPlace", group: "video", icon: "arrow.up.left.and.arrow.down.right",
               title: "Full screen stays on this desktop", detail: "A video fills the screen where it is, without sliding to a desktop of its own",
-              more: "The menu bar and the Dock come back at the screen's edges. A window that is itself in full screen keeps the Mac's own.",
+              more: "The menu bar and the Dock come back at the screen's edges. From a window that is itself in full screen, the video fills that window's full screen.",
               keys: ["fullscreen.inPlace"], words: ["full screen", "fullscreen", "in place", "desktop", "space", "animation", "video", "chrome", "arc"]),
         .init(id: "translate.target", group: "pages", icon: "translate",
               title: "Translation language", detail: "Pages are translated on this Mac",

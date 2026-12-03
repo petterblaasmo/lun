@@ -539,6 +539,36 @@ final class AgentControlTests: XCTestCase {
         XCTAssertTrue(all.contains("row19"), "what was never secret is read as before")
     }
 
+    // A box only an agent's read (PageHands) saw as secret is followed when
+    // swapped too: the forms script starts its swap watch from the first
+    // secret, its own or PageHands'.
+    func testSwapOfABoxOnlyAnAgentSawAsSecretIsFollowed() async throws {
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        configuration.userContentController.addUserScript(
+            WKUserScript(source: FormRelay.script, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Web.world))
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: configuration)
+        PageRoom.shared.made().contentView?.addSubview(web)
+        defer { web.removeFromSuperview() }
+        web.loadHTMLString("""
+            <!doctype html><title>swap</title>
+            <p><label>Code <input id=otp name=otp value="551177"></label></p>
+            """, baseURL: URL(string: "https://agent-swap.invalid/"))
+        for _ in 0..<100 where web.isLoading || web.url == nil { try await Task.sleep(nanoseconds: 50_000_000) }
+        try await Task.sleep(nanoseconds: 300_000_000)
+        let first = try await run(web, PageScripts.read(key: "__swap", snap: 1, most: 50, longest: 5000, text: true))
+        XCTAssertFalse(String(describing: first).contains("551177"))
+        _ = try await web.evaluateJavaScript("""
+            var old = document.getElementById('otp'), box = document.createElement('input');
+            box.id = 'shown'; box.value = '551177'; old.replaceWith(box);
+            true
+            """)
+        try await Task.sleep(nanoseconds: 100_000_000)
+        let read = try await run(web, PageScripts.read(key: "__swap", snap: 2, most: 50, longest: 5000, text: true))
+        let all = String(data: try JSONSerialization.data(withJSONObject: read), encoding: .utf8) ?? ""
+        XCTAssertFalse(all.contains("551177"), "the code left the page after its box was swapped")
+    }
+
     // H2, tried for real: ctrl+k in a password box, ctrl+y in a text box.
     // Refused in `press` either way; this records what WebKit itself does.
     func testWhatEmacsKeysDoToAPassword() async throws {

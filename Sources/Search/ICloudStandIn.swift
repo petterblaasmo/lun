@@ -76,7 +76,7 @@ final class ICloudFolderEngine: ICloudEngine {
                 try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
                 guard (try? raw.write(to: file(key), options: .atomic)) != nil else { continue }
                 seen[key] = raw
-                owner?.saved(key, fields: nil)
+                owner?.saved(key, fields: nil, data: out.data)
                 written.append(key)
             }
         }

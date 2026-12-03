@@ -242,6 +242,20 @@ struct TabBar: View {
                                     .accessibilityHidden(true)
                             }
                         }
+                        // Past the first and the last, with profiles in one
+                        // window, the other profiles' spaces as their windows
+                        // have them (Browser.neighbour): crossing to one is
+                        // the same slide (SpaceSwipe.leave).
+                        SwipeSided(side: browser.besideDrawn) { _ in
+                            ForEach([-1, 1], id: \.self) { step in
+                                if let other = browser.neighbour(step),
+                                   step < 0 ? spaceAt == 0 : spaceAt + 1 == browser.spaces.count {
+                                    page(other.row, in: geo.size.width, pill: step < 0 ? above : below)
+                                        .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: CGFloat(step) * Metrics.strip))
+                                        .accessibilityHidden(true)
+                                }
+                            }
+                        }
                         // The card for a new space, with its field, only while
                         // the fingers bring it.
                         if spaceAt + 1 >= browser.spaces.count, browser.drawsPage(after: spaceAt) {
@@ -387,71 +401,73 @@ struct TabBar: View {
                 .fixedSize()
                 .allowsHitTesting(false)
         } else {
-            let space = browser.spaces[index]
-            let row = space.id == browser.spaceID
-                ? Parked(tabs: browser.tabs, active: browser.activeID, splits: browser.splits)
-                : browser.parked[space.id] ?? Parked(tabs: [], active: nil)
-            let groupsOn = browser.prefs.usesTabGroups
-            // Its groups as they were left, folded or not (see Parked.drawn):
-            // drawn flat, a folded group's tabs came out for the swipe.
-            let (groups, loose) = row.drawn(groupsOn: groupsOn, splitView: browser.prefs.splitView)
-            let pins = rowTabs(row.tabs, splits: row.splits).filter { $0.pin != nil }
-            let shown = groupsOn ? pins + groups.flatMap(\.tabs) + loose : rowTabs(row.tabs, splits: row.splits)
-            let each = width(in: strip, tabs: shown, splits: row.splits)
-            let line = TabBar.showsPinLine(shown, groups: groups.count)
-            let firstLoose = shown.firstIndex { $0.pin == nil }
-            // Only the tabs there is room for, and a couple more: the rest
-            // run on past the window's edge. All of a long space's made,
-            // each swipe's start held the row still for up to a fifth of a
-            // second.
-            let fit = Set(shown.prefix(Int((strip / max(each + Metrics.tabGap, 1)).rounded(.up)) + 2).map(\.id))
-            let pinsShown = pins.filter { fit.contains($0.id) }
-            let groupsShown = groups.filter { $0.tabs.contains { fit.contains($0.id) } }
-            let looseShown = loose.filter { fit.contains($0.id) }
-            HStack(spacing: Metrics.tabGap) {
-                if groupsOn {
-                    ForEach(pinsShown) { tab in
-                        rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
-                                width: each, room: strip - lights - 12,
-                                height: stands ? TabBar.band : Metrics.strip, interactive: false, pill: pill)
-                    }
-                    if line { PinLine() }
-                    let spaced = GroupBand.spaced(groupsShown.map(\.group), looseAfter: !looseShown.isEmpty)
-                    ForEach(groupsShown) { drawn in
-                        // The same band as the row on screen (GroupBand).
-                        let members = drawn.tabs.filter { fit.contains($0.id) }
-                        let banded = !drawn.group.collapsed
-                        GroupHeading(browser: browser, group: drawn.group, horizontal: true)
-                            .background {
-                                if banded { GroupBand(group: drawn.group, piece: drawn.group.id, first: true, last: members.isEmpty) }
-                            }
-                        ForEach(members) { tab in
-                            rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
-                                    width: each, room: strip - lights - 12,
-                                    height: stands ? TabBar.band : Metrics.strip, interactive: false, pill: pill)
-                                .background {
-                                    if banded { GroupBand(group: drawn.group, piece: tab.id, last: tab.id == members.last?.id) }
-                                }
+            page(browser.row(of: browser.spaces[index].id), in: strip, pill: pill)
+        }
+    }
+
+    /// A space's row beside this one's, nothing to press.
+    @ViewBuilder
+    private func page(_ row: Parked, in strip: CGFloat, pill: Namespace.ID) -> some View {
+        let groupsOn = browser.prefs.usesTabGroups
+        // Its groups as they were left, folded or not (see Parked.drawn):
+        // drawn flat, a folded group's tabs came out for the swipe.
+        let (groups, loose) = row.drawn(groupsOn: groupsOn, splitView: browser.prefs.splitView)
+        let pins = rowTabs(row.tabs, splits: row.splits).filter { $0.pin != nil }
+        let shown = groupsOn ? pins + groups.flatMap(\.tabs) + loose : rowTabs(row.tabs, splits: row.splits)
+        let each = width(in: strip, tabs: shown, splits: row.splits)
+        let line = TabBar.showsPinLine(shown, groups: groups.count)
+        let firstLoose = shown.firstIndex { $0.pin == nil }
+        // Only the tabs there is room for, and a couple more: the rest
+        // run on past the window's edge. All of a long space's made,
+        // each swipe's start held the row still for up to a fifth of a
+        // second.
+        let fit = Set(shown.prefix(Int((strip / max(each + Metrics.tabGap, 1)).rounded(.up)) + 2).map(\.id))
+        let pinsShown = pins.filter { fit.contains($0.id) }
+        let groupsShown = groups.filter { $0.tabs.contains { fit.contains($0.id) } }
+        let looseShown = loose.filter { fit.contains($0.id) }
+        HStack(spacing: Metrics.tabGap) {
+            if groupsOn {
+                ForEach(pinsShown) { tab in
+                    rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
+                            width: each, room: strip - lights - 12,
+                            height: stands ? TabBar.band : Metrics.strip, interactive: false, pill: pill)
+                }
+                if line { PinLine() }
+                let spaced = GroupBand.spaced(groupsShown.map(\.group), looseAfter: !looseShown.isEmpty)
+                ForEach(groupsShown) { drawn in
+                    // The same band as the row on screen (GroupBand).
+                    let members = drawn.tabs.filter { fit.contains($0.id) }
+                    let banded = !drawn.group.collapsed
+                    GroupHeading(browser: browser, group: drawn.group, horizontal: true)
+                        .background {
+                            if banded { GroupBand(group: drawn.group, piece: drawn.group.id, first: true, last: members.isEmpty) }
                         }
-                        if spaced.contains(drawn.group.id) { GroupBand.Air() }
-                    }
-                    ForEach(looseShown) { tab in
+                    ForEach(members) { tab in
                         rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
                                 width: each, room: strip - lights - 12,
                                 height: stands ? TabBar.band : Metrics.strip, interactive: false, pill: pill)
+                            .background {
+                                if banded { GroupBand(group: drawn.group, piece: tab.id, last: tab.id == members.last?.id) }
+                            }
                     }
-                } else {
-                    ForEach(Array(shown.enumerated()).filter { fit.contains($0.element.id) }, id: \.element.id) { index, tab in
-                        if line, index == firstLoose { PinLine() }
-                        rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
-                                width: each, room: strip - lights - 12,
-                                height: stands ? TabBar.band : Metrics.strip, interactive: false, pill: pill)
-                    }
+                    if spaced.contains(drawn.group.id) { GroupBand.Air() }
+                }
+                ForEach(looseShown) { tab in
+                    rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
+                            width: each, room: strip - lights - 12,
+                            height: stands ? TabBar.band : Metrics.strip, interactive: false, pill: pill)
+                }
+            } else {
+                ForEach(Array(shown.enumerated()).filter { fit.contains($0.element.id) }, id: \.element.id) { index, tab in
+                    if line, index == firstLoose { PinLine() }
+                    rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
+                            width: each, room: strip - lights - 12,
+                            height: stands ? TabBar.band : Metrics.strip, interactive: false, pill: pill)
                 }
             }
-            .frame(height: stands ? TabBar.band : Metrics.strip)
-            .allowsHitTesting(false)
         }
+        .frame(height: stands ? TabBar.band : Metrics.strip)
+        .allowsHitTesting(false)
     }
 
     /// Brings the tab you are on into view once the run scrolls: at once

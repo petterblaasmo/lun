@@ -632,7 +632,10 @@ struct SideBar: View {
             // Nor while ⌘S takes the column to icons only or back
             // (Browser.columnTurning), for the same reason (idea 927).
             if live == nil, !browser.columnTurning {
-                SwipeSided(side: browser.mapDrawn) { _ in others }
+                ZStack(alignment: .topLeading) {
+                    SwipeSided(side: browser.mapDrawn) { _ in others }
+                    SwipeSided(side: browser.besideDrawn) { _ in beyond }
+                }
                     // On the window's ground the column has no edge of its
                     // own: its rows' margin is the gutter before the page's
                     // card. Cut only at the column's edge, the rows passing
@@ -691,21 +694,45 @@ struct SideBar: View {
         }
     }
 
+    /// The other profiles' spaces beside this window's first and last
+    /// (Browser.neighbour), a page before and after them in the map: the
+    /// fingers carry them in as they do this profile's, and the window
+    /// that comes in draws the one it replaced beside its own, so its rows
+    /// go on out as the new ones come (SpaceSwipe.leave). Drawn again only
+    /// as the window comes on screen (Browser.besideDrawn).
+    private var beyond: some View {
+        let width = self.width
+        let offset = browser.spaceSwipeOffset
+        let at = spaceAt
+        return ZStack(alignment: .topLeading) {
+            ForEach([-1, 1], id: \.self) { step in
+                if let other = browser.neighbour(step) {
+                    let slot = step > 0 ? browser.spaces.count - at : -1 - at
+                    mapPage(other.space, row: other.row, owner: other.owner)
+                        .modifier(SwipeShift(offset: offset, by: CGFloat(slot) * width, across: true, park: width))
+                        .accessibilityHidden(true)
+                }
+            }
+        }
+    }
+
     /// A space's rows in the map (pages), as the swipe draws them: this
     /// space's as they are, scrolled as the column is, another's as it was
-    /// left. Its tab in front's ground glides nowhere (LiveMatch).
-    private func mapPage(_ space: UUID) -> some View {
+    /// left, another profile's as `owner`, its window, has them. Its tab in
+    /// front's ground glides nowhere (LiveMatch).
+    private func mapPage(_ space: UUID, row other: Parked? = nil, owner: Browser? = nil) -> some View {
         let _ = Bench.count("map")
-        let here = space == browser.spaceID
-        let row = here
-            ? Parked(tabs: browser.tabs, active: browser.activeID, splits: browser.splits, groups: browser.tabGroups)
-            : browser.parked[space] ?? Parked(tabs: [], active: nil)
+        let here = other == nil && space == browser.spaceID
+        let row = other ?? browser.row(of: space)
         // Only when it isn't scrolled where the map would draw it anyway,
         // as it is once it has come: told every time, its rows in sight were
         // all made again as a swipe set off.
         let scrolled = here ? browser.mapScroll(fits: fits) : nil
         if here { browser.mapDrew = (fits, scrolled) }
-        return preview(row, space: space, pill: before, scrolled: scrolled)
+        // Another profile's with its own bookmarks over them, none for one
+        // with no window yet.
+        let marks = other == nil ? browser.bookmarks : owner?.bookmarks
+        return preview(row, space: space, pill: before, scrolled: scrolled, marks: marks)
             .padding(.horizontal, inset)
             .frame(width: width, alignment: .topLeading)
             .environment(\.inSpaceMap, true)
@@ -883,7 +910,7 @@ struct SideBar: View {
                 .animation(Motion.settle, value: crossing)
             } else {
                 preview(browser.parked[browser.spaces[index].id] ?? Parked(tabs: [], active: nil),
-                        space: browser.spaces[index].id, pill: pill)
+                        space: browser.spaces[index].id, pill: pill, marks: browser.bookmarks)
             }
         }
         .padding(.horizontal, inset)
@@ -916,7 +943,9 @@ struct SideBar: View {
     /// Another space's rows, drawn with the same pieces as this one's so the
     /// two read as one column while they pass — and nothing to press until
     /// it is the one on screen.
-    private func preview(_ row: Parked, space: UUID, pill: Namespace.ID, scrolled at: CGFloat? = nil) -> some View {
+    /// `marks`: the bookmarks over the rows, nil for none.
+    private func preview(_ row: Parked, space: UUID, pill: Namespace.ID, scrolled at: CGFloat? = nil,
+                         marks: Bookmarks?) -> some View {
         let pins = row.tabs.filter { $0.pin != nil && !($0.listed && prefs.showsPinRows) }
         let listed = prefs.showsPinRows ? row.tabs.filter { $0.pin != nil && $0.listed } : []
         // In their folders, as on screen, with Folders in pinned rows on.
@@ -940,8 +969,8 @@ struct SideBar: View {
                 }
                 .padding(.bottom, SideBar.underPins)
             }
-            if showsMarks {
-                SideBookmarks(browser: browser, prefs: prefs, bookmarks: browser.bookmarks, compact: icons,
+            if prefs.sideBookmarks, let marks, !marks.isEmpty {
+                SideBookmarks(browser: browser, prefs: prefs, bookmarks: marks, compact: icons,
                               lined: !keeps || !pinLines.isEmpty || !groups.isEmpty,
                               room: marksRoom)
                     .allowsHitTesting(false)

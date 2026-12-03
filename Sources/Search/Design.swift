@@ -1011,6 +1011,13 @@ enum Motion {
         return animation
     }
 
+    /// How many breaths the glow under the field takes before it rests, at
+    /// the top of the last (Breath), until the window is looked at again.
+    /// Breathing for ever, it had the Mac's window server draw the window
+    /// again 30 times a second for as long as an empty tab was in front,
+    /// 40-50% of a core (#493). A test asks for fewer.
+    nonisolated(unsafe) static var breaths = 3
+
     /// "Something just arrived here": how far a sign swells and how long it
     /// takes each way (the downloads door as a download starts). Under
     /// Reduce Motion it goes nowhere, for the same length: a keyframe of no
