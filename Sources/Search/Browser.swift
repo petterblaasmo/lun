@@ -3444,6 +3444,10 @@ final class Browser: NSObject, ObservableObject {
     let cardPull = CardPull()
     /// Told when a space is drawn out of its order in the map (comingSlot).
     let mapDrawn = SwipeSide()
+    /// Told as the window comes on screen, for the other profiles' spaces
+    /// drawn beside its first and last (neighbour) to be drawn again as
+    /// their windows have them now.
+    let besideDrawn = SwipeSide()
     /// How far the column's rows are scrolled, in which space, and how far
     /// down the map draws each space's, its tab in front in the middle
     /// (SideBar.mapPage).

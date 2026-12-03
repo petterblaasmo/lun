@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.
+
 ## 0.1.12
 
 - Little Lun is on for everyone who hasn't turned it off: a link from another app opens in a small window to read and close, and Open in (⌘O) moves it to a space. To have such links open as tabs again, turn off Settings › Browsing › Links from other apps open in Little Lun.

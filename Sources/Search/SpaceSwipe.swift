@@ -213,44 +213,44 @@ final class SpaceSwipe {
         return nil
     }
 
-    /// Off to another profile's space: this window's rows go the way the
-    /// fingers went, and that profile's window takes this one's place, its
-    /// rows coming in from the other side (see OneWindow.swift).
+    /// Off to another profile's space, the same slide as to a space of this
+    /// one (bring): that profile's window takes this one's place as the
+    /// fingers let go, its page in front at once, and its rows go on from
+    /// where they were drawn beside these (Browser.neighbour), at the
+    /// fingers' speed. It draws these rows beside its own in turn, so they
+    /// go on out as its come in (see OneWindow.swift).
     ///
-    /// Carried a frame at a time, as a space's rows are (bring): handed to
-    /// one SwiftUI animation, the rows were taken from where they were drawn
-    /// to where they would be drawn at its end, and a page of the map is
-    /// drawn parked, four pages to the right, wherever SwipeShift parks it.
-    /// From rest (a notch of the wheel) they came from there, and toward the
-    /// profile before went right to left, against the wheel (#340).
+    /// These rows were carried out first, over the whole slide, with
+    /// nothing beside them; only then did the window change, in one frame,
+    /// and the other profile's rows come in after, from a page off: two
+    /// slides, and an empty column between them (#494).
     private func leave(_ browser: Browser, for space: UUID, step: Int) {
         let width = SpaceSwipe.page(browser)
         land(browser)
+        // A slide under way ends where it was going, as one starting would end it.
+        SwipeGlide.stop()
         browser.spaceStep = step
         resting = Date().addingTimeInterval(SpaceSwipe.rest)
         lastStep = step
-        let arrived = {
-            var still = Transaction()
-            still.disablesAnimations = true
-            withTransaction(still) {
-                browser.switchSpace(to: space)
-                browser.spaceSwipe = 0
-            }
-            guard let next = Browsers.front, next !== browser, next.spaceID == space else { return }
-            self.browser = next
-            next.spaceStep = step
-            guard !Motion.reduced else { return }
-            next.spaceSwipe = CGFloat(step) * width
-            SwipeGlide.start(next, to: 0)
+        let from = SpaceSwipe.arrival(step: step, width: width, at: browser.spaceSwipe)
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) {
+            browser.switchSpace(to: space)
+            browser.spaceSwipe = 0
         }
-        if Motion.reduced { return arrived() }
-        SwipeGlide.start(browser, to: SpaceSwipe.away(step: step, width: width), speed: letGoSpeed, done: arrived)
+        guard let next = Browsers.front, next !== browser, next.spaceID == space else { return }
+        self.browser = next
+        next.spaceStep = step
+        guard !Motion.reduced else { return }
+        next.spaceSwipe = from
+        SwipeGlide.start(next, to: 0, speed: letGoSpeed)
     }
 
-    /// Where the rows stop as a step of `step` carries them off: a page
-    /// the way the fingers went, left for the next, right for the one before.
-    static func away(step: Int, width: CGFloat) -> CGFloat {
-        CGFloat(-step) * width
+    /// Where the rows of the window coming in start, these at `at`: where
+    /// they were drawn beside these, a page along on the side of `step`.
+    static func arrival(step: Int, width: CGFloat, at: CGFloat) -> CGFloat {
+        at + CGFloat(step) * width
     }
 
     /// Space `id` brought in from the side `step` says: its page in front at
@@ -1198,7 +1198,8 @@ struct SwipeShift: ViewModifier {
     /// Whether a page of the map stands out of the way: while nothing
     /// moves, or while it is more than a page off. Not at exactly a page
     /// off: that is where the rows end as they are carried off, and where
-    /// another profile's window sets its own to come in from (SpaceSwipe.leave).
+    /// another profile's window, coming in, starts its own from rest
+    /// (SpaceSwipe.arrival).
     static func parks(offset: CGFloat, by: CGFloat, park: CGFloat) -> Bool {
         offset == 0 || abs(offset + by) > park
     }

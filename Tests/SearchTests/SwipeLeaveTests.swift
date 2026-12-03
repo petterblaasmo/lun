@@ -2,36 +2,69 @@ import XCTest
 @testable import Search
 
 /// Carried off after a swipe, a space's rows go on the way the fingers went,
-/// in both directions: off to another profile's space (SpaceSwipe.leave) as
-/// within one (bring). Frame by frame, where they are drawn moves only that
-/// way and stops a page off on that side (#340). Handed to one SwiftUI
-/// animation instead, they went from where they were drawn to where they
-/// would be at its end, and where SwipeShift parks a page, both lie far off
-/// to the right.
+/// in both directions: within a profile (bring) as off to another profile's
+/// space (SpaceSwipe.leave), where the window coming in carries its rows on
+/// from where they were drawn beside the last ones, and draws those beside
+/// its own (#494). Frame by frame, where they are drawn moves only that way
+/// and stops a page off on that side (#340). Handed to one SwiftUI animation
+/// instead, they went from where they were drawn to where they would be at
+/// its end, and where SwipeShift parks a page, both lie far off to the right.
 @MainActor
 final class SwipeLeaveTests: XCTestCase {
     private let width: CGFloat = 248
 
+    /// Where the rows stop as a step of `step` carries them off: a page
+    /// the way the fingers went, left for the next, right for the one before.
+    private func away(_ step: Int) -> CGFloat { CGFloat(-step) * width }
+
     func testTheRowsLeaveTheWayTheFingersWent() {
         for step in [1, -1] {
-            let end = SpaceSwipe.away(step: step, width: width)
-            XCTAssertEqual(end, step > 0 ? -width : width, "a page to the left for the next, to the right for the one before")
-            for start in starts(toward: end) {
-                assertCarriedOn(by: 0, from: start.offset, to: end, speed: start.speed,
+            for start in starts(toward: away(step)) {
+                // Within the profile: this space's rows, carried a page off.
+                assertCarriedOn(by: 0, from: start.offset, to: away(step), speed: start.speed,
                                 "step \(step), \(start.name): this space's rows")
+                // To another: the window coming in carries them, drawn a
+                // page back from its own rows, on the other side.
+                let from = SpaceSwipe.arrival(step: step, width: width, at: start.offset)
+                assertCarriedOn(by: away(step), from: from, to: 0, speed: start.speed,
+                                "step \(step), \(start.name): the profile left's rows")
             }
         }
     }
 
     func testTheNextSpacesRowsComeInTheSameWay() {
         for step in [1, -1] {
-            let end = SpaceSwipe.away(step: step, width: width)
             // Drawn a page along in the map, on the side the fingers bring it from.
             let beside = CGFloat(step) * width
-            for start in starts(toward: end) {
-                assertCarriedOn(by: beside, from: start.offset, to: end, speed: start.speed,
+            for start in starts(toward: away(step)) {
+                assertCarriedOn(by: beside, from: start.offset, to: away(step), speed: start.speed,
                                 "step \(step), \(start.name): the coming space's rows")
+                let from = SpaceSwipe.arrival(step: step, width: width, at: start.offset)
+                assertCarriedOn(by: 0, from: from, to: 0, speed: start.speed,
+                                "step \(step), \(start.name): the coming profile's rows")
             }
+        }
+    }
+
+    /// The window that comes in as the fingers let go draws both where they
+    /// were the frame before: its own rows where they were beside the last
+    /// window's, and those where they were. Nothing jumps or goes empty.
+    func testAnotherProfilesWindowTakesUpWhereTheFingersLeftOff() {
+        for step in [1, -1] {
+            let beside = CGFloat(step) * width
+            for start in starts(toward: away(step)) where start.offset != 0 {
+                let from = SpaceSwipe.arrival(step: step, width: width, at: start.offset)
+                XCTAssertEqual(SwipeShift.place(offset: from, by: 0, park: width),
+                               SwipeShift.place(offset: start.offset, by: beside, park: width),
+                               "step \(step), \(start.name): its rows where they were drawn beside")
+                XCTAssertEqual(SwipeShift.place(offset: from, by: away(step), park: width),
+                               SwipeShift.place(offset: start.offset, by: 0, park: width),
+                               "step \(step), \(start.name): the last rows where they were")
+            }
+            // From rest (a notch of the wheel): both in sight, a page apart.
+            let from = SpaceSwipe.arrival(step: step, width: width, at: 0)
+            XCTAssertEqual(SwipeShift.place(offset: from, by: 0, park: width), beside)
+            XCTAssertEqual(SwipeShift.place(offset: from, by: away(step), park: width), 0)
         }
     }
 
@@ -40,7 +73,7 @@ final class SwipeLeaveTests: XCTestCase {
     /// animation toward the profile before would move them right to left.
     func testFromRestTheRowsAreParkedToTheRight() {
         let parked = SwipeShift.place(offset: 0, by: 0, park: width)
-        XCTAssertGreaterThan(parked, SpaceSwipe.away(step: -1, width: width))
+        XCTAssertGreaterThan(parked, away(-1))
         XCTAssertEqual(SwipeShift.place(offset: -width, by: 0, park: width), -width,
                        "a page off, where they stop: drawn there, not parked")
         XCTAssertEqual(SwipeShift.place(offset: width, by: 0, park: width), width)
@@ -79,14 +112,20 @@ final class SwipeLeaveTests: XCTestCase {
     }
 
     /// Wherever a page `by` along in the map is in sight, it moves only
-    /// toward `end`, never past it, and stops there in sight.
+    /// toward `end`, never past it, and stops there in sight. Ending at 0,
+    /// the map is put away and the column's own rows stand where it was
+    /// going: only the way there is the map's.
     private func assertCarriedOn(by: CGFloat, from start: CGFloat, to end: CGFloat, speed: CGFloat?, _ what: String,
                                  file: StaticString = #filePath, line: UInt = #line) {
         let offsets = glide(from: start, to: end, speed: speed)
         let seen = offsets.filter { !SwipeShift.parks(offset: $0, by: by, park: width) }
             .map { SwipeShift.place(offset: $0, by: by, park: width) }
         let way: CGFloat = end < start ? -1 : 1
-        XCTAssertEqual(seen.last, end + by, "\(what): stop in sight, a page on", file: file, line: line)
+        if end != 0 {
+            XCTAssertEqual(seen.last, end + by, "\(what): stop in sight, a page on", file: file, line: line)
+        } else {
+            XCTAssertEqual(offsets.last, 0, "\(what): in place", file: file, line: line)
+        }
         XCTAssertGreaterThan(seen.count, 2, "\(what): seen on the way", file: file, line: line)
         for (from, to) in zip(seen, seen.dropFirst()) {
             XCTAssertGreaterThanOrEqual((to - from) * way, 0, "\(what): \(from) → \(to) goes back", file: file, line: line)

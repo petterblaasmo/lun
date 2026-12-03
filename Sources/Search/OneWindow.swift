@@ -219,6 +219,8 @@ extension Browsers {
         // put away here it waited for the pointer to go back to the edge.
         // The new window's own watch takes it in once the pointer leaves.
         next.peeking = current.folded && current.peeking
+        // The profile it leaves drawn beside its rows as that one has them now.
+        next.besideDrawn.value += 1
         guard let window = next.window else {
             becameKey(next)
             return
@@ -312,6 +314,27 @@ extension Browser {
         guard let profile = profileBeyond(step) else { return nil }
         let theirs = Spaces.read(profile: profile)
         return step > 0 ? theirs.first?.id : theirs.last?.id
+    }
+
+    /// The space a swipe brings past this window's last space (1) or
+    /// before its first (-1), with profiles in one window, its rows as its
+    /// profile's window has them, and that window. Drawn beside this
+    /// window's rows, as a space of its own is in the map, so the fingers
+    /// carry both and crossing to another profile is one slide (#494).
+    /// Nil past an end with no profile there, and while the card for a new
+    /// space is up. A profile with no window yet has no rows to draw: its
+    /// space comes empty.
+    func neighbour(_ step: Int) -> (space: UUID, row: Parked, owner: Browser?)? {
+        guard !makingSpace, let profile = profileBeyond(step), let space = spaceBeyond(step) else { return nil }
+        let owner = OneWindow.siblings(of: self).first { $0.profileID == profile }
+        return (space, owner?.row(of: space) ?? Parked(tabs: [], active: nil), owner)
+    }
+
+    /// Space `id`'s rows as this window has them: its own as they are,
+    /// another's as it was left.
+    func row(of id: UUID) -> Parked {
+        id == spaceID ? Parked(tabs: tabs, active: activeID, splits: splits, groups: tabGroups)
+            : parked[id] ?? Parked(tabs: [], active: nil)
     }
 
     /// Whether a swipe draws the page after the one at `at`: a space of
