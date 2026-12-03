@@ -2573,6 +2573,13 @@ private struct LooseRow: Identifiable {
     let tab: Tab
 }
 
+/// Whether a grouped row holding no page is drawn dimmed (SideRow.putAway).
+enum PutAwayDim {
+    static func on(grouped: Bool, asleep: Bool, live: Bool, hovering: Bool) -> Bool {
+        grouped && asleep && !live && !hovering
+    }
+}
+
 /// One tab, as a line in the column.
 ///
 /// It doesn't watch the Browser. The little of it a row shows is read as the
@@ -2668,10 +2675,12 @@ private struct SideRow: View, Equatable {
     private var closable: Bool { end != .none }
     /// A grouped tab holding no page — put away with its minus (Browser.putAway),
     /// put to sleep, or not opened since launch: the row stays, dimmed as a
-    /// pin put down is, so the minus is seen to have done something.
+    /// pin put down is, so the minus is seen to have done something. Lit
+    /// under the pointer, as any other row is: only its ground lit up, its
+    /// title and icon stayed dimmed.
     /// Read from the tab here, not when the column made the row: the column
     /// isn't drawn again when one of its tabs lets its page go.
-    private var putAway: Bool { grouped && tab.asleep && !live }
+    private var putAway: Bool { PutAwayDim.on(grouped: grouped, asleep: tab.asleep, live: live, hovering: hovering) }
     /// Any other tab asleep, with Dim sleeping tabs on: faded until the
     /// pointer is on it. Fixed off (RetiredSettings): asleep or awake, a
     /// row looks the same, as in Arc.
@@ -2721,7 +2730,7 @@ private struct SideRow: View, Equatable {
                     // The page is translated (Translate.swift).
                     TranslateSign(tab: tab, colour: colour)
                     TitleAtRest(label: tab.label, rest: rest, shown: atRest, hovering: hovering,
-                                size: prefs.sideTitle, colour: colour, roomy: true, dim: dim, live: live)
+                                size: prefs.sideTitle, colour: ink, roomy: true, dim: putAway || dim, live: live)
                 }
             }
             // Pushed to the leading edge by its frame, not a Spacer: the
@@ -2906,13 +2915,15 @@ private struct SideRow: View, Equatable {
         }
     }
 
-    private var colour: Color {
-        if live || prefs.highContrastText {
-            return putAway ? Palette.ink.opacity(0.45) : Palette.ink
-        }
-        let colour = hovering ? Palette.ink : greys.muted
-        return putAway ? colour.opacity(0.45) : colour
+    /// The row's ink before a put-away row's dim. The title takes that dim
+    /// as a fade of its own (TitleAtRest.dim), as the icon does, since the
+    /// ink changes at once under the pointer.
+    private var ink: Color {
+        if live || prefs.highContrastText { return Palette.ink }
+        return hovering ? Palette.ink : greys.muted
     }
+
+    private var colour: Color { putAway ? ink.opacity(0.45) : ink }
 }
 
 /// A row that is an action rather than a page. Quiet until the pointer is on it.

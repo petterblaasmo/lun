@@ -5744,6 +5744,10 @@ final class Bench {
             // The column let go at a width, as its edge is (sidebar.doorsUp).
             case "width": browser.prefs.sideWidth = CGFloat(request["width"] as? Double ?? Double(Metrics.side))
             case "select": if let tab = find(request, in: browser) { browser.select(tab) }
+            // The pointer on a tab's row or pinned square: its own answer
+            // to the pointer, as AppKit gives it (hoverRows). A hidden
+            // probe's window has no pointer.
+            case "hover": if let tab = find(request, in: browser) { Bench.hoverRows[tab.id]?(true) }
             case "swipe":
                 // Two fingers along the column, a step every frame for the
                 // first eight, then let go: the next space coming in, as a
