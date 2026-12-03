@@ -98,12 +98,29 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.2.0",
+            date: "4 December",
+            headline: "Every tab in ⌘K.",
+            lead: "⌘K lists every open tab, a key a site takes is Lun's on a second press, and a tab moves by dropping it on a space.",
+            painting: "werenskiold-september-900.jpg",
+            hero: Picture(light: "search-tabs-light.jpg", dark: "search-tabs-dark.jpg"),
+            features: [
+                Feature(symbol: "magnifyingglass", title: "Search Tabs", keys: ["⌘", "K"],
+                        line: " lists every open tab"),
+                Feature(symbol: "keyboard", title: "Press again",
+                        line: "A key a site took runs Lun's command on a second press"),
+                Feature(symbol: "rectangle.stack", title: "Tabs to spaces",
+                        line: "Drop a tab on a space's button; pins and folders in any order"),
+            ],
+            more: ["Escape stops a loading page", "⌘T keeps what you typed", "⌘-click Back for a new tab",
+                   "One Pin in the tab's menu", "Agents see pages as shown"]
+        ),
+        Release(
             version: "0.1.13",
             date: "3 December",
             headline: "Profiles, side by side.",
             lead: "Swipe from one profile's space to the next in one slide, pages run faster, and iCloud keeps every space.",
             painting: "hertervig-tarn-900.jpg",
-            hero: Picture(light: "swipe-light.jpg", dark: "swipe-dark.jpg"),
             features: [
                 Feature(symbol: "arrow.left.arrow.right", title: "Across profiles",
                         line: "One slide to the next profile's space, and the window keeps its size"),
