@@ -108,13 +108,14 @@ extension AgentSetup {
         URL(string: "vscode:mcp/install?" + component(compact(["name": "lun", "type": "stdio", "command": path, "args": ["mcp"]])))
     }
 
-    /// Claude Desktop's extension bundle (MCPB 0.3): a manifest, and a
-    /// script that hands over to this copy's helper, zipped. In `folder`.
-    static func bundle(helper path: String, version: String, in folder: URL) throws -> URL {
+    /// Claude Desktop's extension bundle (MCPB 0.3): a manifest, a script
+    /// that hands over to this copy's helper, and `icon` (a PNG) for Claude
+    /// Desktop to show, zipped. In `folder`.
+    static func bundle(helper path: String, version: String, icon: Data? = nil, in folder: URL) throws -> URL {
         let root = folder.appendingPathComponent("lun-bundle", isDirectory: true)
         try? FileManager.default.removeItem(at: root)
         try FileManager.default.createDirectory(at: root.appendingPathComponent("server"), withIntermediateDirectories: true)
-        let manifest: [String: Any] = [
+        var manifest: [String: Any] = [
             "manifest_version": "0.3",
             "name": "lun",
             "display_name": "Lun",
@@ -130,6 +131,10 @@ extension AgentSetup {
             "tools_generated": true,
             "compatibility": ["platforms": ["darwin"]],
         ]
+        if let icon {
+            try icon.write(to: root.appendingPathComponent("icon.png"))
+            manifest["icon"] = "icon.png"
+        }
         let data = try JSONSerialization.data(withJSONObject: manifest, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         try data.write(to: root.appendingPathComponent("manifest.json"))
         // In this script's place (exec), so Claude Desktop stays the
@@ -151,6 +156,19 @@ extension AgentSetup {
         return out
     }
 
+    /// This Lun's icon as a 512-point PNG, for Claude Desktop's list.
+    static func appIcon() -> Data? {
+        let image = NSWorkspace.shared.icon(forFile: Bundle.main.bundlePath)
+        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 512, pixelsHigh: 512, bitsPerSample: 8,
+                                         samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                         bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+        image.draw(in: NSRect(x: 0, y: 0, width: 512, height: 512))
+        NSGraphicsContext.restoreGraphicsState()
+        return rep.representation(using: .png, properties: [:])
+    }
+
     /// Where each installed app is.
     static func installed(_ installer: Installer) -> URL? {
         NSWorkspace.shared.urlForApplication(withBundleIdentifier: installer.bundleID)
@@ -165,7 +183,7 @@ extension AgentSetup {
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0.0"
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Lun", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let made = try bundle(helper: path, version: version, in: folder)
+            let made = try bundle(helper: path, version: version, icon: appIcon(), in: folder)
             NSWorkspace.shared.open([made], withApplicationAt: app, configuration: NSWorkspace.OpenConfiguration())
         case "cursor":
             if let link = cursorLink(helper: path) { NSWorkspace.shared.open(link) }

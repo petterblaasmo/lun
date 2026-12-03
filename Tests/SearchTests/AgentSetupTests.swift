@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Search
 
@@ -61,7 +62,8 @@ final class AgentSetupTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lun-mcpb-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let made = try AgentSetup.bundle(helper: "/Users/x/Lun's apps/Lun.app/Contents/Helpers/lun", version: "0.1.10", in: folder)
+        let icon = try XCTUnwrap(AgentSetup.appIcon(), "an icon, if only the generic app's")
+        let made = try AgentSetup.bundle(helper: "/Users/x/Lun's apps/Lun.app/Contents/Helpers/lun", version: "0.1.10", icon: icon, in: folder)
         XCTAssertEqual(made.pathExtension, "mcpb")
         // Kept where asked, for the official mcpb tool to check.
         if let keep = ProcessInfo.processInfo.environment["LUN_KEEP_MCPB"] {
@@ -77,6 +79,9 @@ final class AgentSetupTests: XCTestCase {
         let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: out.appendingPathComponent("manifest.json"))) as? [String: Any])
         XCTAssertEqual(manifest["manifest_version"] as? String, "0.3")
         XCTAssertEqual(manifest["version"] as? String, "0.1.10")
+        XCTAssertEqual(manifest["icon"] as? String, "icon.png")
+        let png = try Data(contentsOf: out.appendingPathComponent("icon.png"))
+        XCTAssertEqual(NSBitmapImageRep(data: png)?.pixelsWide, 512)
         let server = try XCTUnwrap(manifest["server"] as? [String: Any])
         XCTAssertEqual(server["type"] as? String, "binary")
         XCTAssertEqual(server["entry_point"] as? String, "server/lun")
