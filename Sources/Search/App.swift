@@ -1958,10 +1958,6 @@ struct ContentView: View {
     /// put a key through the app's own path — each window's own.
     static var keyHooks: [ObjectIdentifier: (NSEvent) -> NSEvent?] = [:]
 
-    /// The last key handed to the page before Search acted on it (see
-    /// `pageFirst`): if WebKit sends it back unused, it is Search's.
-    private static var passed: NSEvent?
-
     /// A key a page may want for itself — ⌘K in Slack, ⌘F in a Google Doc,
     /// ⌘S in an editor — goes to the page first, as it does in Chrome, and is
     /// Search's only if the page leaves it unused: WebKit then sends the same
@@ -1977,17 +1973,30 @@ struct ContentView: View {
     /// ⌘← and ⌘→ are Search's too while nothing is being typed: WebKit takes
     /// them to scroll the page sideways and never hands them back, so
     /// passing them on left them dead for going back and forward (#324).
-    private func pageFirst(_ event: NSEvent, key: String, shifted: Bool) -> Bool {
+    ///
+    /// A key the page used, pressed again at once, is Search's (PressAgain):
+    /// a line after the first press says so.
+    private func pageFirst(_ event: NSEvent, key: String, shifted: Bool) -> PressAgain.Turn {
         let reserved = ContentView.keptFromPage(key, shifted: shifted, option: event.modifierFlags.contains(.option))
             || (key == "z" && browser.veiling)
             || (!shifted && (event.keyCode == 123 || event.keyCode == 124) && !caretIn(event))
-        guard !reserved, event.window?.firstResponder is PageView else { return false }
-        if let passed = ContentView.passed, PageView.same(passed, event) {
-            ContentView.passed = nil
-            return false
+        guard !reserved, event.window?.firstResponder is PageView else { return .search }
+        let combo = KeyCombo(event: event)
+        // ⇧⌘D is the page's alone while dark pages are off (see below).
+        let command = combo.flatMap(PressAgain.command(for:))
+            .flatMap { $0.id == Command.darken && !browser.prefs.darkensPages ? nil : $0 }
+        let presses = PressAgain.shared
+        let turn = presses.turn(event, counts: command != nil)
+        if turn == .search, let line = presses.line { browser.takeBack(line) }
+        if turn == .page, let combo, let command, !event.isARepeat {
+            let line = PressAgain.words(host: browser.active?.address?.host(), combo: combo, command: command)
+            DispatchQueue.main.asyncAfter(deadline: .now() + PressAgain.answer) { [weak browser] in
+                guard let browser, presses.holds(event) else { return }
+                presses.said(line)
+                browser.announce(line)
+            }
         }
-        ContentView.passed = event
-        return true
+        return turn
     }
 
     /// The keys a page never gets first, whatever it is doing: making,
@@ -2365,7 +2374,11 @@ struct ContentView: View {
         // Command "view.reader"): the two swapped here as in the menus.
         if flags.contains(.option), !shifted, !flags.contains(.control),
            event.shortcutKey == "r" {
-            if pageFirst(event, key: "r", shifted: false) { return false }
+            switch pageFirst(event, key: "r", shifted: false) {
+            case .page: return false
+            case .spent: return true
+            case .search: break
+            }
             browser.toggleReader()
             return true
         }
@@ -2420,7 +2433,11 @@ struct ContentView: View {
         }
 
         // The page's turn first, for the keys it may want (Refs #147).
-        if pageFirst(event, key: key, shifted: shifted) { return false }
+        switch pageFirst(event, key: key, shifted: shifted) {
+        case .page: return false
+        case .spent: return true
+        case .search: break
+        }
 
         switch key {
         case "t" where !shifted:

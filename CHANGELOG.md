@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A shortcut a website takes for itself, such as ⌘S in Google Docs, can still be Lun's: the first press stays the site's and a line says so, and pressing the same key again right away runs Lun's command, as in Arc. Keys pressed over and over on purpose, such as ⌘Z, ⌘G and zoom, stay the site's.
+
 ## 0.1.13
 
 - With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.
