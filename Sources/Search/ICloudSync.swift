@@ -155,6 +155,12 @@ struct ICloudLedger: Codable, Equatable {
     /// One that comes meanwhile is merged, not weighed by its stamp
     /// (ICloudSync.arrived). Optional, so a ledger from before it reads.
     var joining: Set<String>?
+    /// The spaces list as iCloud last had it, as far as this Mac knows: the
+    /// last one read, or the last one iCloud took from here. What changed
+    /// on each side since is told apart against it, so another Mac's list
+    /// is merged space by space (ICloudMerge.merge(spaces:)). Optional, so
+    /// a ledger from before it still reads.
+    var spacesBase: Data?
 
     var deviceKey: String { "device." + device }
 
@@ -211,6 +217,7 @@ struct ICloudLedger: Codable, Equatable {
         values[key] = nil
         at[key] = nil
         fields[key] = nil
+        if key == "spaces" { spacesBase = nil }
     }
 
     /// Everything forgotten but which device this is.
@@ -399,6 +406,44 @@ enum ICloudMerge {
     /// Joining: iCloud's spaces, then ours it doesn't have.
     static func union(spaces theirs: [Space], _ ours: [Space]) -> [Space] {
         theirs + ours.filter { mine in !theirs.contains { $0.id == mine.id } }
+    }
+
+    /// Another Mac's spaces met with ours, space by space (#520). `base` is
+    /// the list iCloud had as this Mac last knew it: what changed on one
+    /// side since then is kept, whichever list is newer. A space made on
+    /// either side stays, one deleted on either side goes, and one changed
+    /// on both is the newer list's. Taking the newer list whole lost a space
+    /// made on one Mac, and a colour changed there, to a list the other Mac
+    /// wrote without them. The order is the one of the side that changed
+    /// it. With no base nothing is taken for deleted.
+    static func merge(spaces theirs: [Space], ours: [Space], base: [Space]?, theirsNewer: Bool) -> [Space] {
+        func byID(_ list: [Space]) -> [UUID: Space] { Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+        let was = byID(base ?? []), mine = byID(ours), their = byID(theirs)
+        func kept(_ id: UUID) -> Space? {
+            switch (mine[id], their[id]) {
+            case let (m?, t?):
+                guard let before = was[id].map(forCloud) else { return theirsNewer ? t : m }
+                let ourChange = forCloud(m) != before, theirChange = forCloud(t) != before
+                if ourChange != theirChange { return ourChange ? m : t }
+                return theirsNewer ? t : m
+            case let (m?, nil): return was[id] == nil ? m : nil
+            case let (nil, t?): return was[id] == nil ? t : nil
+            case (nil, nil): return nil
+            }
+        }
+        // The order of the spaces all three have, to tell who moved them.
+        func order(_ list: [Space]) -> [UUID] {
+            list.map(\.id).filter { was[$0] != nil && mine[$0] != nil && their[$0] != nil }
+        }
+        let oursLead = order(ours) != order(base ?? []) && order(theirs) == order(base ?? [])
+        let lead = oursLead ? ours : theirs, other = oursLead ? theirs : ours
+        var ids = lead.map(\.id)
+        // The other side's new ones after the space they follow there.
+        for (at, space) in other.enumerated() where !ids.contains(space.id) {
+            let after = other[..<at].last { ids.contains($0.id) }.flatMap { ids.firstIndex(of: $0.id) }
+            ids.insert(space.id, at: after.map { $0 + 1 } ?? 0)
+        }
+        return ids.compactMap(kept)
     }
 
     // MARK: pin folders
@@ -1096,6 +1141,9 @@ final class ICloudSync: ObservableObject {
     func arrived(_ key: String, data: Data, at stamp: Date, fields: Data?) {
         if let fields { ledger.fields[key] = fields }
         guard let canonical = canonical(key, data) else { save(); return }
+        // What iCloud has, from now on what the next list is merged against.
+        let base = spacesBase().flatMap { ICloudMerge.decode([Space].self, $0) }
+        if key == "spaces" { ledger.spacesBase = canonical }
         guard ledger.joined else {
             // Before the first fetch is over: kept, merged when it is.
             ledger.values[key] = canonical
@@ -1119,6 +1167,18 @@ final class ICloudSync: ObservableObject {
             save()
             return
         }
+        if key == "spaces" {
+            // Space by space, never the newer list whole (#520): ours goes
+            // up again with what theirs lacked, when it lacked anything.
+            let theirsNewer = ledger.at[key].map { stamp >= $0 } ?? true
+            ledger.values[key] = canonical
+            ledger.at[key] = stamp
+            raw[key] = data
+            apply(key, joining: false, base: base, theirsNewer: theirsNewer)
+            publish()
+            save()
+            return
+        }
         switch ledger.arrive(key, canonical: canonical, at: stamp) {
         case .stale:
             engine?.save([key])
@@ -1127,6 +1187,17 @@ final class ICloudSync: ObservableObject {
             apply(key, joining: false)
         }
         save()
+    }
+
+    /// The spaces list iCloud last had, as far as this Mac knows. A ledger
+    /// kept before there was one (0.1.12) has the last list read or taken
+    /// by iCloud, unless one offered since is still unsent. Without it, a
+    /// space deleted on the other Mac read as one only this Mac had, and
+    /// came back on both.
+    private func spacesBase() -> Data? {
+        if let base = ledger.spacesBase { return base }
+        guard ledger.unsent?.contains("spaces") != true, ledger.joining?.contains("spaces") != true else { return nil }
+        return ledger.values["spaces"]
     }
 
     /// What came, as it came, until it is applied: the pins' rows are read
@@ -1158,7 +1229,7 @@ final class ICloudSync: ObservableObject {
     }
 
     /// The value kept for a key, made this Mac's.
-    private func apply(_ key: String, joining: Bool) {
+    private func apply(_ key: String, joining: Bool, base: [Space]? = nil, theirsNewer: Bool = true) {
         guard let data = ledger.values[key] else { return }
         let came = raw.removeValue(forKey: key) ?? data
         if key.hasPrefix("device.") {
@@ -1184,7 +1255,9 @@ final class ICloudSync: ObservableObject {
         } else if key == "spaces" {
             guard let theirs = ICloudMerge.decode([Space].self, data) else { return }
             let before = local.spaces()
-            let list = ICloudMerge.adopt(spaces: joining ? ICloudMerge.union(spaces: theirs, before) : theirs, local: before)
+            let met = joining ? ICloudMerge.union(spaces: theirs, before)
+                : ICloudMerge.merge(spaces: theirs, ours: before, base: base, theirsNewer: theirsNewer)
+            let list = ICloudMerge.adopt(spaces: met, local: before)
             if list != before { local.adopt(spaces: list, removing: !joining) }
             // Folders and pins that came before their space did.
             for space in list where !before.contains(where: { $0.id == space.id }) {
@@ -1218,9 +1291,11 @@ final class ICloudSync: ObservableObject {
         return (data, ledger.at[key] ?? Date(), ledger.fields[key])
     }
 
-    /// Saved in iCloud: the server's fields for next time.
-    func saved(_ key: String, fields: Data?) {
+    /// Saved in iCloud: the server's fields for next time. `data`: what was
+    /// saved, when the engine says; else what was last offered.
+    func saved(_ key: String, fields: Data?, data: Data? = nil) {
         ledger.fields[key] = fields
+        if key == "spaces" { ledger.spacesBase = data.flatMap(ICloudMerge.canonical) ?? ledger.values[key] }
         ledger.unsent?.remove(key)
         ledger.joining?.remove(key)
         save()
@@ -1231,6 +1306,12 @@ final class ICloudSync: ObservableObject {
         ledger.fields[key] = fields
         // Still joining for it: theirs is merged in, not weighed (`arrived`).
         let merging = ledger.joining?.contains(key) == true && serverData != nil
+        if key == "spaces", !merging, let serverData {
+            // Met space by space, as an arrival is (#520): the newer list
+            // written whole over the server's lost what only it had.
+            arrived(key, data: serverData, at: serverAt, fields: fields)
+            return
+        }
         if !merging, ledger.oursWins(key, serverAt: serverAt) {
             engine?.save([key])
             save()
@@ -1603,7 +1684,7 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
                 owner.synced()
             }
         case .sentRecordZoneChanges(let changes):
-            let saved = changes.savedRecords.map { ($0.recordID.recordName, CloudKitEngine.fields(of: $0)) }
+            let saved = changes.savedRecords.map { ($0.recordID.recordName, CloudKitEngine.fields(of: $0), CloudKitEngine.contents($0)?.data) }
             var problems: [String] = []
             var actions: [@MainActor () -> Void] = []
             for failure in changes.failedRecordSaves {
@@ -1628,7 +1709,7 @@ final class CloudKitEngine: ICloudEngine, CKSyncEngineDelegate, @unchecked Senda
                 }
             }
             await MainActor.run {
-                for (key, fields) in saved { owner.saved(key, fields: fields) }
+                for (key, fields, data) in saved { owner.saved(key, fields: fields, data: data) }
                 for action in actions { action() }
                 if let problem = problems.first { owner.failed(problem) } else if !saved.isEmpty { owner.synced() }
             }

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The space menu opens at its button again when the button is near the foot of the screen with a second display above it: it opened far away, cut short with a scroll arrow. The profile menu too.
+- Sync with iCloud on two Macs no longer loses a space made on one of them, or a colour changed there, when the other Mac changes its spaces before it has heard: the two lists are now met space by space instead of the newer one replacing the other.
 
 ## 0.1.12
 
