@@ -108,6 +108,13 @@ def main():
         said = waited.get("said", ({}, True))
         t.ok("show_tab with wait: answered once handed back", not said[1] and said[0].get("handedBack") is True, said)
         t.ok("and what the person did is the page's", text_of(a, page, "count") == "1" and text_of(a, page, "state") == "signed in")
+        # Someone slower than the 35 s any other request gets: the agent
+        # waits as long as it asked.
+        began = time.time()
+        slow, err = a.tool("show_tab", page=page, take_over=True, wait=40)
+        took = time.time() - began
+        t.ok("a 40 s wait lasts 40 s, not cut off", not err and slow.get("timeout") is True and took >= 39, (slow, round(took)))
+        agents("watch", do2="back")
 
         agents("watch", do2="take")
         refused, err = a.tool("read_page", page=page)
