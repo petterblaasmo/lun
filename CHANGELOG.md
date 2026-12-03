@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A tab's menu has one Pin, without Pin as Row next to it: it makes a row once the space has pinned rows, and a square until then. Right-click a pin › Show as Row or Show as Square to change it. Pin 2 Tabs does the same for several.
+
 ## 0.1.13
 
 - With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.

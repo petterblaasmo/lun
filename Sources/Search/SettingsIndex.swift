@@ -624,7 +624,7 @@ enum SettingsIndex {
               keys: ["pins.home", "pins.peek"], words: ["pinned tabs", "go home", "reset pin"]),
         .init(id: "pins.list", group: "pins", icon: "list.bullet.rectangle",
               title: "Pinned rows", detail: "Pins as rows under the squares, and Clear over the rest",
-              more: "As in Arc: squares for the sites you live in, rows for pages you keep, and a line over the rest with Clear. Right-click a tab to pin it as a row. A row taken away from its page goes back with a click on its icon.",
+              more: "As in Arc: squares for the sites you live in, rows for pages you keep, and a line over the rest with Clear. Pin makes a row once the space has one: right-click a pin › Show as Row for the first. A row taken away from its page goes back with a click on its icon.",
               keys: ["pins.list"], words: ["arc", "pinned", "back to pinned page", "reset pin", "favicon", "go home"], parent: "tabs.layout"),
         .init(id: "pins.favorites", group: "pins", icon: "star.square.on.square",
               title: "Favorites", detail: "The squares at the top are large tiles, the same in every space",

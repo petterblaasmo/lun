@@ -2028,11 +2028,8 @@ struct TabMenu: View {
         let count = picked.count
         if picked.allSatisfy({ $0.pin == nil && !$0.shy && !$0.bench }) { groupMenu }
         if picked.allSatisfy({ $0.pin == nil && $0.isWeb && !$0.shy }) {
+            // Rows or squares, as the space keeps them (Browser.pinMakesRow).
             Button("Pin \(count) Tabs") { for each in picked { browser.pin(each) } }
-            // With Favorites on, Pin's are rows already (Browser.pinsAsRows).
-            if browser.prefs.showsPinRows && !browser.pinsAsRows {
-                Button("Pin \(count) Tabs as Rows") { for each in picked { browser.pin(each, listed: true) } }
-            }
         } else if picked.allSatisfy({ $0.pin != nil }) {
             Button("Unpin \(count) Tabs") { for each in picked { browser.unpin(each) } }
             pickedFolderMenu(picked)
@@ -2133,13 +2130,10 @@ struct TabMenu: View {
             if browser.pinnableSplit(tab) != nil {
                 Button("Pin Split View") { browser.pin(tab) }
             } else {
+                // A row or a square, as the space keeps them: one item, and
+                // Show as Row or Show as Square on the pin for the other (#714).
                 Button("Pin") { browser.pin(tab) }
                     .disabled(!tab.isWeb || tab.shy)
-                // With Favorites on, Pin's are rows already (Browser.pinsAsRows).
-                if rows && !browser.pinsAsRows {
-                    Button("Pin as Row") { browser.pin(tab, listed: true) }
-                        .disabled(!tab.isWeb || tab.shy)
-                }
             }
             // As in Arc: Pin keeps it in this space, this puts it in every one.
             if browser.prefs.sharesSquares && browser.pinnableSplit(tab) == nil {
