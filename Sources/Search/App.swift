@@ -272,6 +272,15 @@ struct SearchApp: App {
                         set: { _ in browser.pauseDusk() }
                     ))
                     .shortcut("view.duskPause")
+                } else {
+                    // Dark pages off: the site's Boost's Dark (#524).
+                    Divider()
+                    Toggle("Darken This Site", isOn: Binding(
+                        get: { BoostDoor.host(for: browser.active).map { SiteStyles.shared.darkens($0) } ?? false },
+                        set: { _ in browser.toggleDusk() }
+                    ))
+                    .shortcut("view.dusk")
+                    .disabled(BoostDoor.host(for: browser.active) == nil)
                 }
                 // The AI add-on's, only once it is on (Settings › AI).
                 if browser.prefs.ai {
@@ -2327,7 +2336,8 @@ struct ContentView: View {
                 if command.section == .profiles, !Profiles.shared.several { return false }
                 if Command.split.contains(command.id), !browser.prefs.splitView { return false }
                 if Command.ai.contains(command.id), !browser.prefs.ai { return false }
-                if Command.dusk.contains(command.id), !browser.prefs.darkensPages { return false }
+                if Command.dusk.contains(command.id),
+                   !Command.duskListed(command.id, darkensPages: browser.prefs.darkensPages, tab: browser.active) { return false }
                 if Command.archive.contains(command.id), browser.prefs.tabLife == .never { return false }
                 if Command.capture.contains(command.id), !browser.prefs.capturesPages { return false }
                 if Command.styles.contains(command.id), BoostDoor.host(for: browser.active) == nil { return false }

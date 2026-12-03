@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- ⇧⌘D, and View › Darken This Site, darken the site you're on and let it go again, in Lun's light look and dark alike: it is the Dark of the site's Boost. The key did nothing since Darken light pages left Settings.
+
 ## 0.1.11
 
 - Links from other apps can open in Little Lun, a small window to read a link and close it, as in Zen's Little Zen: turn it on in Settings › Browsing › Links. It opens around the pointer at the size you last left it, shows the site in a field with Back and Copy, and Open in names the space the page goes to (⌘O), with a menu beside it to send it to any other space. Closing it takes you back to the app the link came from.

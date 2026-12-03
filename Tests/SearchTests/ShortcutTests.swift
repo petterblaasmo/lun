@@ -23,6 +23,21 @@ final class ShortcutTests: XCTestCase {
 
     /// A button's tooltip says its command's key as it stands (shortcutHelp):
     /// the default, then the one you gave it, then none once it's cleared.
+    /// With dark pages off, as Lun has them, Darken This Site stays on ⇧⌘D
+    /// for a site with a Boost to have; Pause Darkening goes (#524).
+    func testDarkenThisSiteStaysWithDarkPagesOff() {
+        let site = Tab()
+        site.setAddressOptimistically(URL(string: "https://example.com/")!)
+        let shy = Tab(shy: true)
+        shy.setAddressOptimistically(URL(string: "https://example.com/")!)
+        XCTAssertTrue(Command.duskListed(Command.darken, darkensPages: false, tab: site))
+        XCTAssertFalse(Command.duskListed("view.duskPause", darkensPages: false, tab: site))
+        XCTAssertFalse(Command.duskListed(Command.darken, darkensPages: false, tab: shy), "a private tab has no Boost")
+        XCTAssertFalse(Command.duskListed(Command.darken, darkensPages: false, tab: nil))
+        XCTAssertTrue(Command.duskListed("view.duskPause", darkensPages: true, tab: nil))
+        XCTAssertEqual(ShortcutStore.shared.display(Command.darken), "⇧⌘D")
+    }
+
     func testTooltipsFollowTheKeys() {
         let store = ShortcutStore()
         XCTAssertEqual(store.tip("Downloads", "history.downloads"), "Downloads   ⇧⌘J")
