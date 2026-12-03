@@ -111,6 +111,15 @@ enum Zen {
         return .init()
     }
 
+    /// The session store keeps only each tab's workspace id, not the
+    /// spaces' names, so its open tabs all came into the space on screen,
+    /// away from their pins (#675): the names are read where the spaces
+    /// themselves were.
+    static func nameSpaces(of read: inout SessionImport.Snapshot, inProfile folder: URL) {
+        guard read.spacesUnnamed, let names = sidebar(inProfile: folder)?.spaceNames else { return }
+        read.spaceNames.merge(names) { mine, _ in mine }
+    }
+
     /// One profile's, the newest way Zen has kept them first.
     static func sidebar(inProfile folder: URL) -> ArcSidebar? {
         // Since window sync: the file, else its newest good copy.
@@ -190,7 +199,8 @@ enum Zen {
         return ArcSidebar(favorites: essentials, favoritesByProfile: ["Default": essentials],
                           spaces: order.compactMap { id in
                               spaces[id].map { var space = $0; space.pinned = tree.nodes(in: id); return space }
-                          })
+                          },
+                          spaceNames: spaces.mapValues(\.name))
     }
 
     private struct Folder {
@@ -413,7 +423,8 @@ enum Zen {
         return ArcSidebar(favorites: essentials, favoritesByProfile: ["Default": essentials],
                           spaces: order.compactMap { id in
                               spaces[id].map { var space = $0; space.pinned = tree.nodes(in: id); return space }
-                          })
+                          },
+                          spaceNames: spaces.mapValues(\.name))
     }
 }
 
