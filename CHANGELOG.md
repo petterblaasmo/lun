@@ -9,6 +9,7 @@
 - ⌘-click Back or Forward, click them with the middle button, or ⌘-click a page in their held or right-click list, to open that page in a new tab and stay where you are, as in Safari and Chrome. A two-finger swipe with ⌘ held does the same, with a + on its arrow. Behind, or in front with ⇧⌘, as a ⌘-clicked link.
 - A shortcut a website takes for itself, such as ⌘S in Google Docs, can still be Lun's: the first press stays the site's and a line says so, and pressing the same key again right away runs Lun's command, as in Arc. Keys pressed over and over on purpose, such as ⌘Z, ⌘G and zoom, stay the site's.
 - A coding agent sees a page as it would show on screen: a site whose controls fade in, as Google Play Console's do, shows them in a tab of yours the agent works in out of sight, as it already did in its own tabs, so reading the page finds them. With Lun not in front, an agent that connects works in the window you were last in, not always the first one.
+- Pinned rows and folders go in any order: drag a pin onto the top of a folder's heading to put it above the folder, or a folder onto a pin to put it beside it, and they stay where you put them. A folded folder takes a pin or a folder after it from the foot of its heading. Folders were always above the pins beside them.
 
 ## 0.1.13
 
