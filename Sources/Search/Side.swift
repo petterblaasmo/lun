@@ -2452,7 +2452,7 @@ private struct PinSquare: View, Equatable {
     /// The square's grey, as `background` paints it: the unread badge's ring.
     private var squareGround: Color {
         if live { return prefs.pinColours ? Palette.raised : greys.raised }
-        return selected ? greys.wash : hovering ? greys.hover : greys.tile
+        return selected ? greys.wash : hovering ? greys.tileHover : greys.tile
     }
 
     /// The pin's letter: full ink with High contrast text, otherwise the
@@ -2504,7 +2504,7 @@ private struct PinSquare: View, Equatable {
                 } else {
                     RoundedRectangle(cornerRadius: corner, style: .continuous)
                         .fill(selected ? greys.wash :
-                              hovering ? greys.hover : greys.tile)
+                              hovering ? greys.tileHover : greys.tile)
                 }
             }
             .animation(Motion.quick, value: live)
@@ -2554,6 +2554,10 @@ private struct PinSquare: View, Equatable {
             // A glance at its page, when it is asked for (PinPreview.swift).
             if !inMap { PinPreview.hover(on, tab: tab, in: browser) }
         }
+        // Its answer to the pointer, for the bench (film's "hover"), as a
+        // row's is: a hidden probe has no pointer.
+        .onAppear { if !inMap { Bench.rowAppeared(tab.id, hover: { hovering = $0 }) } }
+        .onDisappear { if !inMap { Bench.rowDisappeared(tab.id) } }
         .contextMenu { TabMenu(browser: browser, tab: tab, close: { browser.close(tab) }) }
         // Another space's page draws its squares too: only this space's say
         // where they are.

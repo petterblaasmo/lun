@@ -1050,7 +1050,7 @@ private struct TabPill: View, Equatable {
                 // What its page counts as waiting (UnreadBadge): a pin shows
                 // no title to say it in.
                 .unreadBadge(prefs.showsPinCounts && !lettering && shortcutNumbers[tab.id] == nil ? tab.unread : nil, icon: 16,
-                             ring: live ? greys.pinLive : selected ? greys.wash : hovering ? greys.hover : greys.tile)
+                             ring: live ? greys.pinLive : selected ? greys.wash : hovering ? greys.tileHover : greys.tile)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 6)
                 .frame(width: span)
@@ -1287,8 +1287,10 @@ private struct TabPill: View, Equatable {
         } else if hovering, stands {
             StandingTab(flares: false).fill(greys.hover)
         } else if hovering {
+            // A pin or a mark rests on the tile grey, which the plain hover
+            // is fainter than: it takes the step above it instead.
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(greys.hover)
+                .fill((pinned || compact) && !stands ? greys.tileHover : greys.hover)
         } else if (pinned || compact) && !stands || rowCarrying {
             // A letter with nothing behind it reads as debris. A pinned tab
             // keeps a faint ground of its own so the block of them reads as
