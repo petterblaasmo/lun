@@ -810,12 +810,103 @@ final class Bench {
                 default: agents.answer(allow: which == "allow", event: made)
                 }
             case "stop": agents.stopSession()
+            // An agent's watch window (AgentWatch), as its buttons and its
+            // close box would: taken over, handed back, closed; and what it is.
+            case "watch":
+                if let tab = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
+                    switch request["do2"] as? String ?? "state" {
+                    case "take": AgentWatch.shared.press(tab.id, take: true)
+                    case "back": AgentWatch.shared.press(tab.id, take: false)
+                    case "close": AgentWatch.shared.close(tab.id)
+                    // The window as a picture, as `picture` makes one: its own
+                    // drawing, with the page put in as WebKit pictures it; in
+                    // the appearance asked for.
+                    case "picture":
+                        let web = tab.web
+                        if let window = web.window, let frame = window.contentView?.superview, let path = request["path"] as? String {
+                            if let named = request["appearance"] as? String {
+                                window.appearance = NSAppearance(named: named == "light" ? .aqua : .darkAqua)
+                                frame.layoutSubtreeIfNeeded()
+                                frame.display()
+                            }
+                            if let chrome = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
+                                frame.cacheDisplay(in: frame.bounds, to: chrome)
+                                let rect = web.convert(web.bounds, to: frame)
+                                web.takeSnapshot(with: WKSnapshotConfiguration()) { image, _ in
+                                    MainActor.assumeIsolated {
+                                        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: chrome.pixelsWide,
+                                                                         pixelsHigh: chrome.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4,
+                                                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                                         bytesPerRow: 0, bitsPerPixel: 0) else { return }
+                                        rep.size = frame.bounds.size
+                                        NSGraphicsContext.saveGraphicsState()
+                                        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                                        chrome.draw(in: frame.bounds)
+                                        image?.draw(in: rect)
+                                        NSGraphicsContext.restoreGraphicsState()
+                                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                                    }
+                                }
+                            }
+                        }
+                    // A real click in the window at a point of the page (its
+                    // CSS pixels from the top left): what reaches the page,
+                    // or the cover over it.
+                    case "click":
+                        let web = tab.web
+                        if let window = web.window, let x = request["x"] as? Double, let y = request["y"] as? Double {
+                            let spot = web.convert(NSPoint(x: x, y: web.isFlipped ? y : web.bounds.height - y), to: nil)
+                            // Handed to whatever is hit there, the cover or the page, as
+                            // the window would: a hidden test app's window takes no
+                            // click through its event queue.
+                            let content = window.contentView
+                            let hit = content.flatMap { $0.hitTest($0.convert(spot, from: nil)) }
+                            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                                if let event = NSEvent.mouseEvent(with: type, location: spot, modifierFlags: [],
+                                                                  timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                  windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                                  clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) {
+                                    if type == .leftMouseDown { hit?.mouseDown(with: event) } else { hit?.mouseUp(with: event) }
+                                }
+                            }
+                        }
+                    default: break
+                    }
+                }
+            // A profile deleted, as Settings' Delete would.
+            case "deleteProfile":
+                if let profile = AgentProfiles.shared.named(request["name"] as? String ?? "") {
+                    Task { @MainActor in await AgentProfiles.shared.delete(profile.id) }
+                }
+            // Send to Agent in an agent's own tab (the bench never right-clicks
+            // one): the element a right-click there would have found, by
+            // selector, sent to the connected agent.
+            case "pick":
+                let url = request["url"] as? String ?? ""
+                if !url.isEmpty, let selector = request["selector"] as? String,
+                   let tab = Browsers.all.flatMap({ $0.tabs + $0.agentPages }).first(where: { $0.address?.absoluteString.hasPrefix(url) == true }),
+                   let session = agents.sessions.first(where: { $0.consent.state == .allowed }) {
+                    let found = "window.__lunPicked = document.querySelector(\(AgentRecorder.string(selector))); window.__lunPickedAt = Date.now(); true"
+                    tab.web.evaluateJavaScript(found, in: nil, in: Web.world) { _ in
+                        MainActor.assumeIsolated { AgentPicks.shared.send(tab, to: session) }
+                    }
+                }
             // The switch in Settings turned off, as its click would.
             case "off": browser.prefs.agents = false
             default: break
             }
             var out = agents.state
             out["usable"] = AgentTrust.shared.usable
+            // What Copy for Agent last put on this run's own clipboard.
+            out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
+            out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
+            if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
+                var watched = AgentWatch.shared.state(shown.id)
+                watched["window"] = NSApp.windows.first { $0.identifier?.rawValue == "AgentWatch" }?.title ?? ""
+                out["watch"] = watched
+            } else {
+                out["watch"] = ["shown": false]
+            }
             out["trusted"] = AgentTrust.shared.remembered.map { ["client": $0.client, "requirement": $0.requirement,
                                                                  "team": $0.team, "suspended": $0.suspended ?? false,
                                                                  "expires": $0.expires.timeIntervalSince1970,

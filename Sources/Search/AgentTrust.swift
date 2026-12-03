@@ -6,10 +6,11 @@ import Security
 //
 // What is remembered is never the name a client gives itself, which is its
 // own word. It is the program that started the client — Claude Code's
-// `claude`, which runs ./search-mcp under Python — as its code signature
-// says: the designated requirement macOS checks it against (for `claude`,
-// its identifier and Anthropic's Developer ID team), with the name the
-// client gave beside it. Python itself is never enough: anything can run it.
+// `claude`, which runs the app's helper (`lun mcp`) — as its code
+// signature says: the designated requirement macOS checks it against (for
+// `claude`, its identifier and Anthropic's Developer ID team), with the name
+// the client gave beside it. The helper itself is never enough: anything can
+// run it.
 //
 // How the program is found: the client's audit token, from the socket
 // (LOCAL_PEERTOKEN), names the very process that connected, never a pid

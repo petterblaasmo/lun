@@ -170,8 +170,8 @@ enum PageScripts {
       if (!el || !el.isConnected) return no('detached', 'That element is no longer in the page');
       // Choosing a file is a person's to do: never from here.
       if (strict && el.tagName === 'INPUT' && /^file$/i.test(el.type || '')) return no('file_input', 'Choosing files is left to you');
-      if (how === 'click') {
-        if (el.disabled) return no('disabled', 'That element is disabled');
+      if (how === 'click' || how === 'hover') {
+        if (how === 'click' && el.disabled) return no('disabled', 'That element is disabled');
         el.scrollIntoView({ block: 'center', inline: 'center' });
         var r = el.getBoundingClientRect();
         if (!r.width || !r.height || !visible(el)) return no('not_visible', 'That element is hidden');
@@ -188,6 +188,23 @@ enum PageScripts {
           return no('obscured', 'Covered by ' + (hit ? described(hit) : 'nothing at its middle'));
         if (strict && label && label.control && label.control.tagName === 'INPUT' && /^file$/i.test(label.control.type || ''))
           return no('file_input', 'Choosing files is left to you');
+        // The events a pointer moving onto it fires, at its middle, on what
+        // is there: enough for a menu that opens on mouseover. WebKit takes
+        // no made-up mouse move into a window that isn't in front, so the
+        // pointer itself never moves, and a style only :hover gives stays off.
+        if (how === 'hover') {
+          var at = { bubbles: true, cancelable: true, composed: true, view: window, clientX: x, clientY: y };
+          var still = Object.assign({}, at, { bubbles: false, cancelable: false });
+          var chain = [];
+          for (var up = hit; up; up = up.parentNode && up.parentNode.host ? up.parentNode.host : up.parentElement) chain.unshift(up);
+          hit.dispatchEvent(new PointerEvent('pointerover', Object.assign({ pointerType: 'mouse', isPrimary: true }, at)));
+          chain.forEach(function (n) { n.dispatchEvent(new PointerEvent('pointerenter', Object.assign({ pointerType: 'mouse', isPrimary: true }, still))); });
+          hit.dispatchEvent(new MouseEvent('mouseover', at));
+          chain.forEach(function (n) { n.dispatchEvent(new MouseEvent('mouseenter', still)); });
+          hit.dispatchEvent(new PointerEvent('pointermove', Object.assign({ pointerType: 'mouse', isPrimary: true }, at)));
+          hit.dispatchEvent(new MouseEvent('mousemove', at));
+          return JSON.stringify({ ok: true, at: [Math.round(x), Math.round(y)] });
+        }
         // A selector naming exactly this element, for the bench's real click;
         // none inside a shadow root, which a selector can't reach.
         var q = null;
@@ -205,6 +222,26 @@ enum PageScripts {
         return JSON.stringify({ ok: true, selector: q, at: [Math.round(x), Math.round(y)] });
       }
       if (how === 'press') { el.click(); return JSON.stringify({ ok: true }); }
+      // One option of a list chosen, by its value or by the words it shows,
+      // through the list's own setter and with the events a choice fires.
+      if (how === 'select') {
+        if (el.tagName !== 'SELECT') return no('not_select', 'That element is not a list to choose from');
+        if (el.disabled) return no('disabled', 'That list is disabled');
+        var asked = String(text === null ? '' : text), words = asked.trim();
+        var opts = Array.prototype.slice.call(el.options);
+        var opt = opts.filter(function (o) { return o.value === asked; })[0]
+          || opts.filter(function (o) { return (o.label || o.text || '').trim() === words; })[0];
+        if (!opt) return no('no_option', 'None of its options is that');
+        if (opt.disabled) return no('disabled', 'That option is disabled');
+        el.focus();
+        var pick = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+        if (pick && pick.set) pick.set.call(el, opt.value); else el.value = opt.value;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+        var chose = { ok: true, chosen: (opt.label || opt.text || '').trim().slice(0, 200) };
+        if (!secret(el)) chose.value = String(el.value).slice(0, 200);
+        return JSON.stringify(chose);
+      }
       if (how === 'scroll') {
         el.scrollIntoView({ block: 'center', inline: 'nearest' });
         return JSON.stringify({ ok: true, scrollY: Math.round(scrollY) });
@@ -341,6 +378,16 @@ enum PageScripts {
         })
         """#, [key])
     }
+
+    /// How tall the document is, scrolled to its top first: what a
+    /// whole-page picture lays a headless page out at.
+    static let measured = #"""
+    (function () {
+      scrollTo(0, 0);
+      var root = document.documentElement, body = document.body;
+      return JSON.stringify({ height: Math.max(root ? root.scrollHeight : 0, body ? body.scrollHeight : 0) });
+    })()
+    """#
 
     static func shown(key: String) -> String {
         call(#"""
@@ -493,7 +540,23 @@ enum PageHands {
 @MainActor
 final class PageRoom {
     static let shared = PageRoom()
+    /// The room for agents' headless pages: the same, but it stays when
+    /// the app is hidden (⌘H, or opened hidden). A hidden app's windows are
+    /// put away, and a page in one counts as out of sight: no animation
+    /// frames, timers once a second. This one is off every screen anyway.
+    static let headless = PageRoom(hides: false)
     private(set) var window: NSWindow?
+    private let hides: Bool
+
+    init(hides: Bool = true) {
+        self.hides = hides
+    }
+
+    /// Whether a window is one of the rooms.
+    static func holds(_ window: NSWindow?) -> Bool {
+        guard let window else { return false }
+        return window === shared.window || window === headless.window
+    }
 
     /// The room, made the first time it is needed.
     func made() -> NSWindow {
@@ -514,16 +577,17 @@ final class PageRoom {
         // Clicks reach its pages straight from Search (PageHands.click):
         // the window itself never takes one, even if it is ever seen.
         window.ignoresMouseEvents = true
+        window.canHide = hides
         window.orderBack(nil)
         self.window = window
         // A screen plugged in or out moves windows that are off every
         // screen, and pulls them onto the one left: the room showed as a
         // grey rectangle on the desktop until Search quit (#1421). Put back
         // far off each time the screens change.
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { PageRoom.shared.putBack() }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.putBack() }
             // And once the window server has settled the new layout.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { PageRoom.shared.putBack() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.putBack() }
         }
         return window
     }
@@ -537,12 +601,34 @@ final class PageRoom {
     }
 
     /// Only a script's or an agent's tab, and only while it has no window.
-    func house(_ tab: Tab) {
+    /// `size`: an agent's headless page laid out at a size of its own,
+    /// rather than the room's.
+    func house(_ tab: Tab, size: NSSize? = nil) {
         guard tab.bench, tab.web.window == nil else { return }
         let window = made()
-        tab.web.frame = window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
-        tab.web.autoresizingMask = [.width, .height]
+        if let size {
+            tab.web.frame = NSRect(origin: .zero, size: size)
+            tab.web.autoresizingMask = []
+        } else {
+            tab.web.frame = window.contentView?.bounds ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+            tab.web.autoresizingMask = [.width, .height]
+        }
         window.contentView?.addSubview(tab.web)
+    }
+
+    /// A page in the room counted as seen, as a page on screen is: WebKit
+    /// otherwise takes a window off every screen as covered, and slows its
+    /// timers and stops its animation frames, which an agent waiting on the
+    /// page would wait out. The name is outside the public framework, so it
+    /// is asked first.
+    static func seen(_ web: WKWebView) {
+        let occlusion = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        guard web.responds(to: occlusion) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(web.method(for: occlusion), to: Setter.self)(web, occlusion, false)
+        // WebKit looks again when the view is shown, as Bench's "stage" does.
+        web.isHidden = true
+        web.isHidden = false
     }
 }
 

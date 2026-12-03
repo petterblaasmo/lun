@@ -1251,7 +1251,11 @@ struct SettingsPanel: View {
                 }
             }
         case "agents":
-            if !searched, prefs.agents { RememberedAgents() }
+            if !searched, prefs.agents {
+                ConnectAgents(browser: browser)
+                RememberedAgents()
+                AgentProfileList()
+            }
         case "devtools":
             DevToolsPackageList().under()
         case "passwords.apple":
@@ -2105,7 +2109,65 @@ private struct PermissionSiteRow: View {
     }
 }
 
+/// The line that connects each kind of agent to this copy of Lun
+/// (AgentSetup), with Copy. Under "Let coding agents use Lun", while it is on.
+private struct ConnectAgents: View {
+    let browser: Browser
+
+    var body: some View {
+        let helper = AgentSetup.helper
+        if FileManager.default.isExecutableFile(atPath: helper.path) {
+            ForEach(AgentSetup.clients(helper: helper.path)) { client in
+                Rule()
+                SettingRow(icon: "terminal", title: client.name, detail: client.text, more: client.more) {
+                    Pill("Copy") {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(client.text, forType: .string)
+                        browser.announce("Copied: paste it into \(client.paste)")
+                    }
+                }
+            }
+            // Apps that add Lun themselves, after asking you.
+            ForEach(AgentSetup.installers.filter { AgentSetup.installed($0) != nil }) { installer in
+                Rule()
+                SettingRow(icon: "plus.app", title: installer.name, detail: "Add Lun to \(installer.name)", more: installer.more) {
+                    Pill("Add") {
+                        do {
+                            try AgentSetup.install(installer, helper: helper.path)
+                            browser.announce("\(installer.name) asks you before it adds Lun")
+                        } catch {
+                            browser.announce("Couldn't hand Lun to \(installer.name): \(error.localizedDescription)")
+                        }
+                    }
+                }
+            }
+        } else {
+            Rule()
+            SettingRow(icon: "terminal", title: "No helper in this copy of Lun",
+                       detail: "./build.sh puts it in Contents/Helpers/lun") { EmptyView() }
+        }
+    }
+}
+
 /// The coding agents you said to always allow (AgentTrust), each with who
+/// Agents' kept profiles (AgentProfiles): each one's name, when it was last
+/// used and by which agent, and Delete, which closes its pages and takes
+/// every sign-in it kept. Under "Let coding agents use Lun".
+private struct AgentProfileList: View {
+    @ObservedObject private var profiles = AgentProfiles.shared
+
+    var body: some View {
+        ForEach(profiles.profiles) { profile in
+            Rule()
+            SettingRow(icon: "person.crop.square", title: "Profile “\(profile.name)”",
+                       detail: "Last used by \(profile.usedBy) \(RememberedAgents.when(profile.used)) · kept since \(RememberedAgents.day(profile.created))",
+                       more: "An agent's own cookies and storage, kept on this Mac between connections so a sign-in lasts. Never your browsing data. Delete closes its pages and takes everything it kept; turning off Let coding agents use Lun deletes every profile.") {
+                Pill("Delete") { Task { @MainActor in await profiles.delete(profile.id) } }
+            }
+        }
+    }
+}
+
 /// signed the program that starts it and when it was last let in, and
 /// Forget. Under "Let coding agents use Search".
 private struct RememberedAgents: View {
@@ -2123,11 +2185,11 @@ private struct RememberedAgents: View {
         }
     }
 
-    private static func day(_ date: Date) -> String {
+    static func day(_ date: Date) -> String {
         date.formatted(.dateTime.day().month(.abbreviated))
     }
 
-    private static func when(_ date: Date) -> String {
+    static func when(_ date: Date) -> String {
         let format = RelativeDateTimeFormatter()
         format.unitsStyle = .full
         return Date().timeIntervalSince(date) < 60 ? "just now" : format.localizedString(for: date, relativeTo: Date())

@@ -1,0 +1,94 @@
+import AppKit
+import XCTest
+@testable import Search
+
+/// The lines Settings offers to connect an agent (AgentSetup): this copy's
+/// own helper in each, written so a shell and a JSON file take it whole.
+final class AgentSetupTests: XCTestCase {
+    func testTheHelperIsInsideTheAppOrBesideTheBinary() {
+        let app = URL(fileURLWithPath: "/Applications/Lun.app")
+        XCTAssertEqual(AgentSetup.helper(bundle: app, executable: app.appendingPathComponent("Contents/MacOS/Lun")).path,
+                       "/Applications/Lun.app/Contents/Helpers/lun")
+        let built = URL(fileURLWithPath: "/repo/.build/debug/Search")
+        XCTAssertEqual(AgentSetup.helper(bundle: URL(fileURLWithPath: "/repo/.build/debug"), executable: built).path,
+                       "/repo/.build/debug/lun")
+    }
+
+    func testEachClientGetsTheExactLine() {
+        let clients = AgentSetup.clients(helper: "/Applications/Lun.app/Contents/Helpers/lun")
+        XCTAssertEqual(clients.map(\.id), ["claude", "codex", "other"])
+        XCTAssertEqual(clients[0].text, "claude mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp")
+        XCTAssertEqual(clients[1].text, "codex mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp")
+        XCTAssertEqual(clients[2].text, #""lun": {"command": "/Applications/Lun.app/Contents/Helpers/lun", "args": ["mcp"]}"#)
+        // The JSON line is an entry a client's list of servers takes as it is.
+        let entry = try? JSONSerialization.jsonObject(with: Data(("{" + clients[2].text + "}").utf8)) as? [String: [String: Any]]
+        XCTAssertEqual(entry?["lun"]?["command"] as? String, "/Applications/Lun.app/Contents/Helpers/lun")
+        XCTAssertEqual(entry?["lun"]?["args"] as? [String], ["mcp"])
+    }
+
+    func testAnAwkwardPathIsQuotedForTheShellAndEscapedForJSON() {
+        let path = "/Users/x/My Apps/Lun's \"copy\".app/Contents/Helpers/lun"
+        XCTAssertEqual(AgentSetup.quoted(path), #"'/Users/x/My Apps/Lun'\''s "copy".app/Contents/Helpers/lun'"#)
+        XCTAssertEqual(AgentSetup.quoted(""), "''")
+        let said = AgentSetup.clients(helper: path)[2].text
+        let entry = try? JSONSerialization.jsonObject(with: Data(("{" + said + "}").utf8)) as? [String: [String: Any]]
+        XCTAssertEqual(entry?["lun"]?["command"] as? String, path)
+    }
+
+    func testCursorsInstallLinkCarriesTheServerInBase64() throws {
+        let link = try XCTUnwrap(AgentSetup.cursorLink(helper: "/Applications/Lun.app/Contents/Helpers/lun"))
+        XCTAssertEqual(link.scheme, "cursor")
+        let items = URLComponents(url: link, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        XCTAssertEqual(items.first { $0.name == "name" }?.value, "lun")
+        let config = try XCTUnwrap(items.first { $0.name == "config" }?.value.flatMap { Data(base64Encoded: $0) })
+        let server = try XCTUnwrap(JSONSerialization.jsonObject(with: config) as? [String: Any])
+        XCTAssertEqual(server["command"] as? String, "/Applications/Lun.app/Contents/Helpers/lun")
+        XCTAssertEqual(server["args"] as? [String], ["mcp"])
+    }
+
+    func testVSCodesInstallLinkCarriesTheServerAsJSON() throws {
+        let path = "/Users/x/My Apps/Lun.app/Contents/Helpers/lun"
+        let link = try XCTUnwrap(AgentSetup.vscodeLink(helper: path))
+        XCTAssertTrue(link.absoluteString.hasPrefix("vscode:mcp/install?%7B"), link.absoluteString)
+        let json = try XCTUnwrap(link.absoluteString.dropFirst("vscode:mcp/install?".count).removingPercentEncoding)
+        let server = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any])
+        XCTAssertEqual(server["name"] as? String, "lun")
+        XCTAssertEqual(server["type"] as? String, "stdio")
+        XCTAssertEqual(server["command"] as? String, path)
+        XCTAssertEqual(AgentSetup.component("a b/c?d&e+f"), "a%20b%2Fc%3Fd%26e%2Bf", "as encodeURIComponent")
+    }
+
+    func testClaudeDesktopsBundleHandsOverToTheHelper() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lun-mcpb-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let icon = try XCTUnwrap(AgentSetup.appIcon(), "an icon, if only the generic app's")
+        let made = try AgentSetup.bundle(helper: "/Users/x/Lun's apps/Lun.app/Contents/Helpers/lun", version: "0.1.10", icon: icon, in: folder)
+        XCTAssertEqual(made.pathExtension, "mcpb")
+        // Kept where asked, for the official mcpb tool to check.
+        if let keep = ProcessInfo.processInfo.environment["LUN_KEEP_MCPB"] {
+            try? FileManager.default.removeItem(atPath: keep)
+            try FileManager.default.copyItem(at: made, to: URL(fileURLWithPath: keep))
+        }
+        let out = folder.appendingPathComponent("open")
+        let unzip = Process()
+        unzip.executableURL = URL(fileURLWithPath: "/usr/bin/ditto")
+        unzip.arguments = ["-x", "-k", made.path, out.path]
+        try unzip.run()
+        unzip.waitUntilExit()
+        let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: out.appendingPathComponent("manifest.json"))) as? [String: Any])
+        XCTAssertEqual(manifest["manifest_version"] as? String, "0.3")
+        XCTAssertEqual(manifest["version"] as? String, "0.1.10")
+        XCTAssertEqual(manifest["icon"] as? String, "icon.png")
+        let png = try Data(contentsOf: out.appendingPathComponent("icon.png"))
+        XCTAssertEqual(NSBitmapImageRep(data: png)?.pixelsWide, 512)
+        let server = try XCTUnwrap(manifest["server"] as? [String: Any])
+        XCTAssertEqual(server["type"] as? String, "binary")
+        XCTAssertEqual(server["entry_point"] as? String, "server/lun")
+        XCTAssertEqual((server["mcp_config"] as? [String: Any])?["command"] as? String, "${__dirname}/server/lun")
+        let script = out.appendingPathComponent("server/lun")
+        XCTAssertTrue(FileManager.default.isExecutableFile(atPath: script.path), "the entry point stays executable in the zip")
+        XCTAssertEqual(try String(contentsOf: script, encoding: .utf8),
+                       "#!/bin/sh\nexec '/Users/x/Lun'\\''s apps/Lun.app/Contents/Helpers/lun' \"$@\"\n")
+    }
+}

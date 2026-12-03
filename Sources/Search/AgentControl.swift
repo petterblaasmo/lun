@@ -10,8 +10,9 @@ import WebKit
 // some other program wrote is put back to off at launch. On, Search listens
 // on a Unix socket, Agent/agent.sock in its own folder: the folder 0700 and
 // this user's, the socket 0600, and the other end checked for the same uid
-// before a byte is read. Never on the network. `search-mcp` at the root of
-// the repository is the client an agent runs.
+// before a byte is read. Never on the network. `lun mcp`, the helper the
+// app carries (Contents/Helpers/lun, Sources/LunAgent), is the client an
+// agent runs.
 //
 // Each connection asks first. Its first line says who it is, and the window
 // shows "<name> wants to use Search" with Allow and Don't Allow; nothing
@@ -23,19 +24,30 @@ import WebKit
 // you ticked "Always allow" for it: then it is let in without asking while
 // the program that started it still passes the code signature remembered,
 // and it gives the same name (AgentTrust) — still with Stop, "allowed
-// automatically". One agent at a time; after Don't Allow, Stop, or
-// a question left unanswered, nobody asks again for a few seconds, so a
-// client can't bury you in questions.
+// automatically". Several agents at once (eight at most), each asked in
+// turn: one question up at a time, the next once it is answered. In your
+// windows' rows only one at a time; beside it, the others work in headless
+// pages. Stop stops them all. After Don't Allow, Stop, or a question left
+// unanswered, nobody asks again for a few seconds, so a client can't bury
+// you in questions.
 //
-// It works in tabs of its own: opened at the end of your row, never
-// selected for you, never in your session, never a script's (the bench's).
+// It works in tabs of its own, headless unless it asks for one in your
+// window. A headless page is in no row: laid out off every screen at the
+// size it asked for, never slowed for being out of sight, with cookies and
+// storage of its connection's own, in memory, that none of yours are in,
+// and none of your extensions; it closes when the agent goes, and its store
+// goes with it. Asked for (live), a tab opens at the end of your row,
+// signed in as you are there, never selected for you, never in your
+// session, never a script's (the bench's).
 // Your own tabs it can list and read only if you ticked "Let it see my open
 // tabs", and it never clicks, types or goes anywhere in them, and waits on
 // nothing in them but their address and title. Private tabs it never sees.
 //
 // What it can do is the list of verbs below, each checked here, not in the
 // client: no script or CSS of its own runs in a page, only Search's
-// (PageScripts), in Search's own world. Values of password, card and
+// (PageScripts), in Search's own world — but for `evaluate`, its own
+// script, and only in a headless page of its own, where everything is its
+// connection's: no cookie, sign-in or extension of yours is there. Values of password, card and
 // one-time-code fields never leave the page — those it fills itself, and
 // any box seen as a password, stay secret for good — and pictures black out
 // those, every frame, and whatever can't be read. Secret-looking values are
@@ -311,6 +323,109 @@ enum AgentRules {
         return consent.may(use, own: own) ? nil : "not_yours"
     }
 
+    /// The size a headless page is laid out at, in points: as asked, within
+    /// a phone's width and a large screen's, or a laptop's by default.
+    static func viewport(width: Any?, height: Any?) -> NSSize {
+        func number(_ value: Any?) -> Double? {
+            // true and false arrive as numbers too, and are neither size.
+            if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() { return number.doubleValue }
+            return (value as? String).flatMap(Double.init)
+        }
+        let wide = number(width).map { min(max($0.rounded(), 320), 3840) } ?? 1280
+        let high = number(height).map { min(max($0.rounded(), 240), 2160) } ?? 800
+        return NSSize(width: wide, height: high)
+    }
+
+    /// A whole number an agent gave, within `range`, or `fallback` when it
+    /// gave none: a number or one written as text, never true or false.
+    static func count(_ value: Any?, _ fallback: Int, _ range: ClosedRange<Int>) -> Int {
+        var given: Double?
+        if let number = value as? NSNumber, CFGetTypeID(number) != CFBooleanGetTypeID() { given = number.doubleValue }
+        if let text = value as? String { given = Double(text) }
+        guard let given, given.isFinite else { return fallback }
+        return Int(min(max(given.rounded(.down), Double(range.lowerBound)), Double(range.upperBound)))
+    }
+
+    /// Whether text has a control character in it: none belongs in a header
+    /// or a user agent. Scalars, not characters: "\r\n" is one character,
+    /// and neither "\r" nor "\n".
+    static func controlled(_ text: String) -> Bool {
+        text.unicodeScalars.contains { CharacterSet.controlCharacters.contains($0) }
+    }
+
+    /// A mock as an agent asked for it, checked, as the inspector's script
+    /// takes it: an address (a part of it, or /a pattern/), and a status,
+    /// headers and body to answer with, or a failure; a delay, a method and
+    /// a number of uses if it gives them.
+    static func mock(_ request: [String: Any]) throws -> [String: Any] {
+        guard let url = request["url"] as? String, !url.isEmpty, url.count <= 2000 else {
+            throw AgentRefusal(code: "bad_request", message: "mock_request needs url: part of an address, or /a pattern/")
+        }
+        if url.count > 2, url.hasPrefix("/"), let end = url.lastIndex(of: "/"), end != url.startIndex {
+            let body = String(url[url.index(after: url.startIndex)..<end])
+            guard (try? NSRegularExpression(pattern: body)) != nil else {
+                throw AgentRefusal(code: "bad_request", message: "That pattern isn't a regular expression")
+            }
+        }
+        var spec: [String: Any] = ["url": url, "status": count(request["status"], 200, 100...599),
+                                   "delay": count(request["delay"], 0, 0...60000)]
+        if let method = request["method"] as? String {
+            guard method.range(of: "^[A-Za-z]{1,16}$", options: .regularExpression) != nil else {
+                throw AgentRefusal(code: "bad_request", message: "method is a word, such as GET or POST")
+            }
+            spec["method"] = method.uppercased()
+        }
+        if request["times"] != nil { spec["times"] = count(request["times"], 1, 1...10000) }
+        if let fail = request["fail"] {
+            let kinds = ["General", "AccessControl", "Cancellation", "Timeout"]
+            if fail as? Bool == true {
+                spec["fail"] = "General"
+            } else if let kind = fail as? String, let found = kinds.first(where: { $0.lowercased() == kind.lowercased() }) {
+                spec["fail"] = found
+            } else if fail as? Bool != false {
+                throw AgentRefusal(code: "bad_request", message: "fail is true, or General, AccessControl, Cancellation or Timeout")
+            }
+        }
+        var headers: [String: String] = [:]
+        if let given = request["headers"] {
+            guard let given = given as? [String: Any], given.count <= 100 else {
+                throw AgentRefusal(code: "bad_request", message: "headers is an object of names and values")
+            }
+            for (name, value) in given {
+                let text = (value as? String) ?? (value as? NSNumber)?.stringValue ?? ""
+                guard name.range(of: "^[!#$%&'*+.^_`|~0-9A-Za-z-]{1,100}$", options: .regularExpression) != nil,
+                      !AgentRules.controlled(text), text.count <= 8000 else {
+                    throw AgentRefusal(code: "bad_request", message: "A header \(name.prefix(100)) that can't be sent")
+                }
+                headers[name] = text
+            }
+        }
+        let typed = headers.first { $0.key.lowercased() == "content-type" }?.value
+        if let json = request["json"] {
+            guard JSONSerialization.isValidJSONObject(["v": json]),
+                  let data = try? JSONSerialization.data(withJSONObject: json, options: [.fragmentsAllowed, .withoutEscapingSlashes]) else {
+                throw AgentRefusal(code: "bad_request", message: "json couldn't be written as JSON")
+            }
+            spec["body"] = String(decoding: data, as: UTF8.self)
+            spec["mimeType"] = typed ?? "application/json"
+        } else if let body = request["body"] {
+            guard let text = body as? String else { throw AgentRefusal(code: "bad_request", message: "body is text; json takes anything else") }
+            spec["body"] = text
+            spec["base64"] = request["base64"] as? Bool == true
+            spec["mimeType"] = typed ?? "text/plain"
+        } else {
+            spec["mimeType"] = typed ?? "text/plain"
+        }
+        guard ((spec["body"] as? String)?.utf8.count ?? 0) <= 10 << 20 else {
+            throw AgentRefusal(code: "bad_request", message: "A mock's body is 10 MB at most")
+        }
+        if let type = spec["mimeType"] as? String {
+            spec["mimeType"] = type.split(separator: ";").first.map { String($0).trimmingCharacters(in: .whitespaces) } ?? type
+        }
+        spec["headers"] = headers
+        return spec
+    }
+
     /// The name a client gives itself, as it may be shown: printable, short,
     /// and never empty. It is the client's word, and the question says whose
     /// program asked beside it.
@@ -427,6 +542,9 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate(set) var own: Set<Tab.ID> = []
     /// p1 → the number of its last read.
     fileprivate var snaps: [String: Int] = [:]
+    /// Its headless pages' cookies and storage: a store of its own, in
+    /// memory, made with its first headless page and gone with it.
+    fileprivate var store: WKWebsiteDataStore?
     private var counter = 0
 
     fileprivate init(fd: Int32, program: String) {
@@ -470,10 +588,70 @@ final class AgentControl: ObservableObject {
     /// let in again, if remembered) on its next request.
     static let letGo: TimeInterval = 300
     /// Where the element lists live in each page, apart from the bench's.
-    private static let key = "__searchAgent"
+    static let key = "__searchAgent"
 
-    /// The one connection there is, asking or allowed.
+    /// Every connection there is: saying hello, asking, or allowed. Several
+    /// agents at once, each in its own headless pages; in your windows'
+    /// rows only one at a time (`busy_window`).
+    @Published private(set) var sessions: [AgentSession] = []
+    /// The one the column, the strip and File › Stop Agent name: the first
+    /// allowed, or the first there is.
     @Published private(set) var session: AgentSession?
+    /// The one whose question is up. One at a time: the next comes up once
+    /// it is answered, and waits until then.
+    @Published private(set) var asking: AgentSession?
+    /// No more than this many at once.
+    static let crowd = 8
+    /// A question a headless page asked — alert, confirm, prompt — held for
+    /// its agent to answer (handle_dialog): nobody else can see the page.
+    struct HeldDialog {
+        let id = UUID()
+        let kind: String
+        let message: String
+        let initial: String?
+        let answer: (Bool, String?) -> Void
+    }
+    private var dialogs: [Tab.ID: HeldDialog] = [:]
+    /// What each agent did in each tab of its own, for export_test
+    /// (AgentRecorder).
+    private var trails: [Tab.ID: [[String: Any]]] = [:]
+
+    private func note(_ tab: Tab, _ step: [String: Any]) {
+        var trail = trails[tab.id, default: []]
+        guard trail.count < AgentRecorder.most else { return }
+        trail.append(step)
+        trails[tab.id] = trail
+    }
+
+    /// An element's verb, with the element described just before it acts
+    /// and the step kept once it has worked.
+    private func recorded(_ verb: String, _ request: [String: Any], _ session: AgentSession, _ browser: Browser,
+                          _ answer: @escaping ([String: Any]) -> Void,
+                          _ act: @escaping (@escaping ([String: Any]) -> Void) throws -> Void) throws {
+        let (tab, _, snap, index) = try element(request, session, browser)
+        page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: index)) { [weak self] found in
+            let at = (try? found.get()) ?? [:]
+            let kept: ([String: Any]) -> Void = { out in
+                if out["error"] == nil { self?.note(tab, AgentRecorder.step(verb, request, at: at)) }
+                answer(out)
+            }
+            do {
+                try act(kept)
+            } catch let refusal as AgentRefusal {
+                answer(refusal.said)
+            } catch {
+                answer(AgentRefusal(code: "internal", message: error.localizedDescription).said)
+            }
+        }
+    }
+    /// Each headless page's inspector (AgentInspector), recording its
+    /// console and network from before its first load.
+    private var inspectors: [Tab.ID: AgentInspector] = [:]
+    /// How long a page's question waits for its agent before it is
+    /// dismissed, so a page left asking holds nothing for ever.
+    static let dialogPatience: TimeInterval = 120
+    /// The tallest whole-page picture, in points: a longer page is cut.
+    static let tallest: CGFloat = 8000
     private(set) var running = false
     private var listener: Int32 = -1
     private var accepting: DispatchSourceRead?
@@ -549,7 +727,7 @@ final class AgentControl: ObservableObject {
     }
 
     func stop() {
-        if let session { end(session, "the setting was turned off") }
+        for each in sessions { end(each, "the setting was turned off") }
         guard running else { return }
         accepting?.cancel()
         accepting = nil
@@ -575,12 +753,12 @@ final class AgentControl: ObservableObject {
         var quietly = Int32(1)
         setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &quietly, socklen_t(MemoryLayout<Int32>.size))
         fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK)
-        if session != nil || Date() < quietUntil {
-            let busy = session != nil
+        if sessions.count >= Self.crowd || Date() < quietUntil {
+            let busy = sessions.count >= Self.crowd
             let refusal = AgentRefusal(
                 code: busy ? "busy" : "not_now",
-                message: busy ? "Another agent is using Lun" : "Lun was just told no, or stopped",
-                hint: busy ? "Wait for it to finish." : "Ask again in a few seconds, once."
+                message: busy ? "\(Self.crowd) agents are using Lun already" : "Lun was just told no, or stopped",
+                hint: busy ? "Wait for one to finish." : "Ask again in a few seconds, once."
             )
             Self.write(refusal.said, to: fd)
             close(fd)
@@ -597,12 +775,13 @@ final class AgentControl: ObservableObject {
         // writes a number that may already be someone else's.
         source.setCancelHandler { close(fd) }
         session.source = source
-        self.session = session
+        sessions.append(session)
+        show()
         source.resume()
         // A client that connects and says nothing doesn't keep the only
         // place: hello within a few seconds, or it is let go.
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self, weak session] in
-            guard let self, let session, self.session === session, !session.greeted else { return }
+            guard let self, let session, has(session), !session.greeted else { return }
             end(session, "it said nothing")
         }
         Self.log.notice("connected: \(session.program, privacy: .public)")
@@ -662,7 +841,7 @@ final class AgentControl: ObservableObject {
     }
 
     private func say(_ answer: [String: Any], to session: AgentSession) {
-        guard self.session === session else { return }
+        guard has(session) else { return }
         var out = (try? JSONSerialization.data(withJSONObject: answer)) ?? Data(#"{"error":{"code":"internal","message":"unwritable answer"}}"#.utf8)
         out.append(0x0A)
         session.outbox.append(out)
@@ -681,7 +860,7 @@ final class AgentControl: ObservableObject {
             if sent > 0 { session.outbox.removeFirst(sent); continue }
             if sent < 0, errno == EAGAIN { break }
             session.outbox = Data()
-            if self.session === session, session.consent.state != .ended { end(session, "the connection closed") }
+            if has(session), session.consent.state != .ended { end(session, "the connection closed") }
             return
         }
         if session.outbox.isEmpty {
@@ -706,7 +885,7 @@ final class AgentControl: ObservableObject {
 
     /// The next request, once the one before has its answer, at the pace.
     private func pump(_ session: AgentSession) {
-        guard self.session === session, !session.working, let request = session.inbox.first else { return }
+        guard has(session), !session.working, let request = session.inbox.first else { return }
         let verb = request["do"] as? String ?? ""
         switch session.consent.verdict(for: verb) {
         case .wait:
@@ -728,7 +907,7 @@ final class AgentControl: ObservableObject {
         }
         let delay = verb == "hello" ? 0 : session.pace.delay(at: ProcessInfo.processInfo.systemUptime)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak session] in
-            guard let self, let session, self.session === session else { return }
+            guard let self, let session, has(session) else { return }
             var answered = false
             let answer: ([String: Any]) -> Void = { [weak self, weak session] out in
                 guard !answered, let self, let session else { return }
@@ -742,9 +921,12 @@ final class AgentControl: ObservableObject {
             }
             // One answer, always: a page that never replies doesn't hold the
             // agent, or the next request, for ever. You, answering the
-            // question, are not on a clock.
+            // question, are not on a clock; nor is a request that waits on
+            // you (get_selection's wait, its picker's 60 s unless it says),
+            // for as long as it asked to wait.
             if verb != "hello" {
-                let patience = min(60, (request["timeout"] as? Double ?? 20) + 15)
+                let waiting = min(max(request["wait"] as? Double ?? (request["pick"] as? Bool == true ? 60 : 0), 0), 600)
+                let patience = max(min(60, (request["timeout"] as? Double ?? 20) + 15), waiting + 15)
                 DispatchQueue.main.asyncAfter(deadline: .now() + patience) {
                     answer(AgentRefusal(code: "no_answer", message: "No answer within \(Int(patience)) s").said)
                 }
@@ -770,14 +952,40 @@ final class AgentControl: ObservableObject {
 
     // MARK: ending
 
-    /// Stop: the column's foot, the strip, File › Stop Agent.
+    /// Stop: the column's foot, the strip, File › Stop Agent. Every agent
+    /// there is, and any question still up.
     func stopSession() {
-        if let session { end(session, "stopped from the window") }
+        for each in sessions { end(each, "stopped from the window") }
+    }
+
+    /// Whether a connection is still one of them.
+    private func has(_ session: AgentSession) -> Bool { sessions.contains { $0 === session } }
+
+    /// What the window shows, after anything changed: the first question
+    /// waiting, and the first agent allowed. A question come up after
+    /// another was answered starts its half second afresh, so the click
+    /// that answered the one before can't answer it too.
+    private func show() {
+        let next = sessions.first { $0.consent.state == .asking }
+        if next !== asking {
+            if let next {
+                next.asked = Date()
+                next.askedUptime = ProcessInfo.processInfo.systemUptime
+            }
+            asking = next
+        }
+        let allowed = sessions.first { $0.consent.state == .allowed }
+        let shown = allowed ?? sessions.first
+        if shown !== session { session = shown }
+        let room = allowed?.browser.map(ObjectIdentifier.init)
+        if room != shownIn { shownIn = room }
     }
 
     private func end(_ session: AgentSession, _ why: String) {
-        guard self.session === session else { return }
+        guard has(session) else { return }
         let was = session.consent.state
+        // A question still waiting its turn was never put to you.
+        let seen = was != .asking || asking === session
         // Stopped, let in without asking or not: never let in again without
         // asking, until you tick "Always allow" for it again in the question.
         if why.hasPrefix("stopped"), was == .allowed {
@@ -797,13 +1005,30 @@ final class AgentControl: ObservableObject {
         session.source?.cancel()
         session.source = nil
         work(on: nil, session)
-        self.session = nil
-        watch?.invalidate()
-        watch = nil
-        shownIn = nil
+        // Its headless pages go with it, and their store: nobody else can
+        // see them, and nothing of them is kept.
+        for tab in session.own {
+            dismissDialog(tab)
+            trails[tab] = nil
+            AgentWatch.shared.close(tab)
+        }
+        AgentPicks.shared.forget(session.id)
+        if let browser = session.browser {
+            for tab in browser.agentPages where session.own.contains(tab.id) {
+                forgetInspector(tab.id)
+                browser.closeAgentPage(tab)
+            }
+        }
+        session.store = nil
+        sessions.removeAll { $0 === session }
+        if !sessions.contains(where: { $0.consent.state == .allowed }) {
+            watch?.invalidate()
+            watch = nil
+        }
+        show()
         // A question you said no to, walked away from, or an agent you
         // stopped, doesn't come straight back.
-        if was == .refused || was == .asking || (was == .allowed && why.hasPrefix("stopped")) {
+        if was == .refused || (was == .asking && seen) || (was == .allowed && why.hasPrefix("stopped")) {
             quietUntil = Date().addingTimeInterval(Self.quiet)
         }
         Self.log.notice("ended: \(why, privacy: .public)")
@@ -813,7 +1038,7 @@ final class AgentControl: ObservableObject {
     /// Asked again before every step that touches a page, so nothing it
     /// asked for runs after Stop.
     private func live(_ session: AgentSession) -> Bool {
-        self.session === session && session.consent.state == .allowed
+        has(session) && session.consent.state == .allowed
     }
 
     // MARK: answering the question
@@ -836,7 +1061,7 @@ final class AgentControl: ObservableObject {
     /// Allow or Don't Allow, from the question in the window: only a fresh
     /// mouse click on that button (AgentRules.isClick).
     func answer(allow: Bool, event: NSEvent?) {
-        guard let session, session.consent.state == .asking,
+        guard let session = asking, session.consent.state == .asking,
               clicked(event, on: allow ? allowButton : refuseButton, session) else { return }
         decide(allow: allow, seesTabs: session.wantsTabs, now: Date())
     }
@@ -844,14 +1069,14 @@ final class AgentControl: ObservableObject {
     /// "Let it see my open tabs", ticked or unticked: the same click, on
     /// the box.
     func toggleTabs(event: NSEvent?) {
-        guard let session, session.consent.state == .asking, clicked(event, on: tabsBox, session) else { return }
+        guard let session = asking, session.consent.state == .asking, clicked(event, on: tabsBox, session) else { return }
         session.wantsTabs.toggle()
     }
 
     /// "Always allow", ticked or unticked: the same click, on that box, and
     /// only where it is offered.
     func toggleAlways(event: NSEvent?) {
-        guard let session, session.consent.state == .asking, session.noAlways == nil,
+        guard let session = asking, session.consent.state == .asking, session.noAlways == nil,
               clicked(event, on: alwaysBox, session) else { return }
         session.wantsAlways.toggle()
     }
@@ -866,7 +1091,7 @@ final class AgentControl: ObservableObject {
         case "always": alwaysBox
         default: refuseButton
         }
-        guard let session, let view, let window = view.window else { return nil }
+        guard let session = asking, let view, let window = view.window else { return nil }
         let middle = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
         let spot = inside ? middle : NSPoint(x: middle.x, y: middle.y + view.bounds.height + 40)
         let when = stale ? session.askedUptime + 0.2 : ProcessInfo.processInfo.systemUptime
@@ -880,7 +1105,7 @@ final class AgentControl: ObservableObject {
     func showForTest(_ client: String?, in browser: Browser? = nil, busy: Bool = true,
                      auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false) {
         guard Store.testing else { return }
-        guard let client, let browser else { session = nil; shownIn = nil; return }
+        guard let client, let browser else { sessions = []; show(); return }
         let session = AgentSession(fd: -1, program: "test")
         session.client = client
         session.browser = browser
@@ -889,21 +1114,22 @@ final class AgentControl: ObservableObject {
         session.busy = busy
         session.auto = auto
         session.justAdmitted = justAdmitted
-        self.session = session
+        sessions = [session]
+        show()
         shownIn = ObjectIdentifier(browser)
     }
 
     /// The bench's answer, in a test run (Bench `agents`).
     func answerForTest(allow: Bool, seesTabs: Bool, always: Bool = false, simulate: Bool = false) {
         guard Store.testing else { return }
-        if always, let session, session.noAlways == nil { session.wantsAlways = true }
+        if always, let session = asking, session.noAlways == nil { session.wantsAlways = true }
         // "Always" ticked for the launcher a harness can't sign (see decide).
-        if simulate, let session { session.wantsAlways = true; session.simulated = true }
+        if simulate, let session = asking { session.wantsAlways = true; session.simulated = true }
         decide(allow: allow, seesTabs: seesTabs, now: .distantFuture)
     }
 
     private func decide(allow: Bool, seesTabs: Bool, now: Date) {
-        guard let session, session.consent.state == .asking, now.timeIntervalSince(session.asked) > 0.5 else { return }
+        guard let session = asking, session.consent.state == .asking, now.timeIntervalSince(session.asked) > 0.5 else { return }
         session.consent.answer(allow: allow, seesTabs: seesTabs)
         Self.log.notice("\(allow ? "allowed" : "not allowed", privacy: .public)\(allow && seesTabs ? ", with your tabs" : "", privacy: .public)")
         // Remembered only as ticked, and only a program that can be: the
@@ -950,6 +1176,7 @@ final class AgentControl: ObservableObject {
             if !trust.requirements(for: session.client).isEmpty {
                 Self.log.notice("\(session.client, privacy: .public) is remembered, but what started it didn't pass: asking")
             }
+            show()
             return
         }
         session.auto = true
@@ -992,12 +1219,12 @@ final class AgentControl: ObservableObject {
     private func began(_ session: AgentSession) {
         session.stirred = Date()
         session.busy = true
-        shownIn = session.browser.map(ObjectIdentifier.init)
-        watch?.invalidate()
-        watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self, weak session] _ in
+        show()
+        guard watch == nil else { return }
+        watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
-                guard let self, let session, self.session === session, session.consent.state == .allowed else { return }
-                self.look(at: session, now: Date())
+                guard let self else { return }
+                for each in self.sessions where each.consent.state == .allowed { self.look(at: each, now: Date()) }
             }
         }
     }
@@ -1039,7 +1266,12 @@ final class AgentControl: ObservableObject {
     var state: [String: Any] {
         // Every tab wearing the dot, in every window.
         let marked = Browsers.all.flatMap(\.tabs).filter(\.agentWorking).map { Bench.short($0) }
-        guard let session else { return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked] }
+        // Every headless page there is, whoever's.
+        let pages = Browsers.all.reduce(0) { $0 + $1.agentPages.count }
+        guard let session else {
+            return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked, "pages": pages,
+                    "sessions": 0]
+        }
         let state: String = switch session.consent.state {
         case .connected: "connected"
         case .asking: "asking"
@@ -1050,7 +1282,10 @@ final class AgentControl: ObservableObject {
         return ["running": running, "connected": true, "state": state, "client": session.client,
                 "program": session.program, "seesTabs": session.consent.seesTabs, "wantsTabs": session.wantsTabs,
                 "drawn": allowButton?.window != nil && tabsBox?.window != nil,
-                "own": session.own.count, "auto": session.auto, "justAdmitted": session.justAdmitted, "admissions": admissions, "wantsAlways": session.wantsAlways,
+                "own": session.own.count, "pages": pages, "sessions": sessions.count,
+                "allowedCount": sessions.filter { $0.consent.state == .allowed }.count,
+                "asking": asking?.client ?? "", "stopTitle": AgentWords.stop, "headless": session.browser?.agentPages.filter { session.own.contains($0.id) }.count ?? 0,
+                "auto": session.auto, "justAdmitted": session.justAdmitted, "admissions": admissions, "wantsAlways": session.wantsAlways,
                 "offersAlways": session.noAlways == nil, "noAlways": session.noAlways ?? "",
                 "alwaysDrawn": alwaysBox?.window != nil, "busy": session.busy,
                 "pillDrawn": stopButton?.window != nil, "overPage": stopOverPage,
@@ -1059,10 +1294,91 @@ final class AgentControl: ObservableObject {
                                                      "adhoc": $0.adhoc, "signed": $0.signed] } ?? [:]]
     }
 
+    /// A headless page's question, from its window (Dialogs): held for the
+    /// agent whose page it is, or answered as dismissed when there is none.
+    func hold(_ tab: Tab, kind: String, message: String, initial: String? = nil, answer: @escaping (Bool, String?) -> Void) {
+        guard sessions.contains(where: { $0.own.contains(tab.id) && $0.consent.state == .allowed }), dialogs[tab.id] == nil else {
+            return answer(false, nil)
+        }
+        let held = HeldDialog(kind: kind, message: String(message.prefix(2000)), initial: initial.map { String($0.prefix(2000)) },
+                              answer: answer)
+        dialogs[tab.id] = held
+        Self.log.notice("a headless page asked: \(kind, privacy: .public)")
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.dialogPatience) { [weak self] in
+            guard let self, dialogs[tab.id]?.id == held.id else { return }
+            dismissDialog(tab.id)
+        }
+    }
+
+    /// A page's question answered as dismissed: it was closed, or its agent went.
+    private func dismissDialog(_ tab: Tab.ID) {
+        dialogs.removeValue(forKey: tab)?.answer(false, nil)
+    }
+
     /// A tab an agent's tab opened (Browser's createWebViewWith): its own too.
     func adopted(_ tab: Tab, from opener: Tab) {
-        guard let session, session.own.contains(opener.id) else { return }
+        guard let session = sessions.first(where: { $0.own.contains(opener.id) }) else { return }
         session.own.insert(tab.id)
+        // A headless page's popup is headless, and recorded too: from just
+        // after WebKit has made its page, as connecting before would start
+        // a process of its own for it, apart from its opener's.
+        guard inspectors[opener.id] != nil else { return }
+        DispatchQueue.main.async { [weak self, weak tab] in
+            guard let self, let tab, self.live(session), session.own.contains(tab.id) else { return }
+            self.inspect(tab) {}
+        }
+    }
+
+    /// A headless page's inspector, connected; `done` once it records, or
+    /// once it is clear it won't.
+    private func inspect(_ tab: Tab, _ done: @escaping () -> Void) {
+        guard let inspector = AgentInspector(tab.web) else { return done() }
+        inspectors[tab.id] = inspector
+        inspector.connect { [weak self] ok in
+            if !ok {
+                Self.log.notice("a headless page's inspector didn't answer")
+                if self?.inspectors[tab.id] === inspector { self?.forgetInspector(tab.id) }
+            }
+            done()
+        }
+    }
+
+    private func forgetInspector(_ id: Tab.ID) {
+        inspectors.removeValue(forKey: id)?.close()
+    }
+
+    /// The tab a request names, and its inspector: only a headless page of
+    /// the agent's own has one.
+    private func inspected(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ tool: String) throws -> (Tab, AgentInspector) {
+        let tab = try self.tab(request, session, browser, .drive)
+        guard browser.agentPages.contains(where: { $0 === tab }) else {
+            throw AgentRefusal(code: "not_headless", message: "\(tool) works only in a headless tab of your own",
+                               hint: "Open the address with open_tab, without live.")
+        }
+        // Pages gone some other way (a page closing itself) let theirs go.
+        let open = Set(Browsers.all.flatMap(\.agentPages).map(\.id))
+        for id in inspectors.keys where !open.contains(id) { forgetInspector(id) }
+        guard let inspector = inspectors[tab.id], inspector.ready else {
+            throw AgentRefusal(code: "no_inspector", message: "This page has no inspector: this macOS's WebKit doesn't give Lun one")
+        }
+        guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+        return (tab, inspector)
+    }
+
+    /// What the inspector's script said, as an answer for the page.
+    private func said(_ result: Result<Any?, AgentRefusal>, _ tab: Tab, _ session: AgentSession,
+                      missing: AgentRefusal? = nil, _ answer: @escaping ([String: Any]) -> Void) {
+        guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+        switch result {
+        case .failure(let refusal):
+            answer(refusal.said)
+        case .success(let value):
+            guard var out = value as? [String: Any] else {
+                return answer((missing ?? AgentRefusal(code: "inspector", message: "The inspector gave nothing back")).said)
+            }
+            out["page"] = session.handle(for: tab)
+            answer(out)
+        }
     }
 
     // MARK: - the verbs
@@ -1093,7 +1409,7 @@ final class AgentControl: ObservableObject {
             DispatchQueue.global(qos: .userInitiated).async { [weak self, weak session] in
                 let seen = token.flatMap { AgentIdentity.examine($0, against: requirements) }
                 DispatchQueue.main.async {
-                    guard let self, let session, self.session === session, session.consent.state == .connected else { return }
+                    guard let self, let session, self.has(session), session.consent.state == .connected else { return }
                     session.launcher = seen?.launcher
                     self.greet(session, passed: seen?.passed ?? [])
                 }
@@ -1113,15 +1429,55 @@ final class AgentControl: ObservableObject {
                 tabs(session, browser, answer)
             case "open":
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
-                let tab = browser.benchOpen(url, agent: true)
-                session.own.insert(tab.id)
-                work(on: tab, session)
-                PageRoom.shared.house(tab)
-                settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
+                if request["live"] as? Bool == true {
+                    // Your rows have one agent at a time in them.
+                    let rows = Set(Browsers.all.flatMap(\.tabs).map(\.id))
+                    if let other = sessions.first(where: { $0 !== session && !$0.own.isDisjoint(with: rows) }) {
+                        throw AgentRefusal(code: "busy_window", message: "\(other.client) is working in the person's window",
+                                           hint: "Leave out live: a headless tab of your own works beside it.")
+                    }
+                    let tab = browser.benchOpen(url, agent: true)
+                    session.own.insert(tab.id)
+                    note(tab, ["do": "goto", "url": url.absoluteString])
+                    work(on: tab, session)
+                    PageRoom.shared.house(tab)
+                    settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
+                } else {
+                    var store = headlessStore(session)
+                    var named: String?
+                    if let profile = request["profile"] as? String {
+                        let (kept, made) = try AgentProfiles.shared.store(named: profile, client: session.client)
+                        store = kept
+                        named = made.name
+                    }
+                    let tab = browser.openAgentPage(url, store: store, load: false)
+                    session.own.insert(tab.id)
+                    let size = AgentRules.viewport(width: request["width"], height: request["height"])
+                    note(tab, ["do": "viewport", "width": Int(size.width), "height": Int(size.height)])
+                    note(tab, ["do": "goto", "url": url.absoluteString])
+                    work(on: tab, session)
+                    PageRoom.headless.house(tab, size: AgentRules.viewport(width: request["width"], height: request["height"]))
+                    PageRoom.seen(tab.web)
+                    // Its inspector before its first request, so all of
+                    // them are recorded; a WebKit without one loads it all
+                    // the same.
+                    inspect(tab) { [weak self] in
+                        guard let self, self.live(session) else {
+                            return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said)
+                        }
+                        tab.go(to: Browser.page(url))
+                        self.settle(tab, session, timeout: request["timeout"] as? Double ?? 20) { out in
+                            var out = out
+                            if let named { out["profile"] = named }
+                            answer(out)
+                        }
+                    }
+                }
             case "go":
                 let tab = try self.tab(request, session, browser, .drive)
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
                 tab.go(to: url)
+                note(tab, ["do": "goto", "url": url.absoluteString])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
                     self?.settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
                 }
@@ -1129,22 +1485,168 @@ final class AgentControl: ObservableObject {
                 let tab = try self.tab(request, session, browser, .drive)
                 PageRoom.shared.house(tab)
                 if verb == "back" { tab.web.goBack() } else { tab.web.goForward() }
+                note(tab, ["do": verb])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                     self?.settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
                 }
             case "close":
                 let tab = try self.tab(request, session, browser, .drive)
                 let handle = request["page"] as? String ?? ""
-                browser.close(tab)
+                dismissDialog(tab.id)
+                forgetInspector(tab.id)
+                trails[tab.id] = nil
+                AgentWatch.shared.close(tab.id)
+                if browser.agentPages.contains(where: { $0 === tab }) { browser.closeAgentPage(tab) } else { browser.close(tab) }
                 session.own.remove(tab.id)
                 session.forget(handle)
                 answer(["closed": handle])
             case "read":
                 try read(request, session, browser, answer)
+            case "outline":
+                try outline(request, session, browser, answer)
+            case "evaluate":
+                try evaluate(request, session, browser, answer)
+            case "console":
+                let (tab, inspector) = try inspected(request, session, browser, "console_messages")
+                var options: [String: Any] = ["since": AgentRules.count(request["since"], 0, 0...1_000_000_000),
+                                              "max": AgentRules.count(request["max"], 100, 1...1000)]
+                if let level = request["level"] as? String {
+                    guard ["debug", "log", "info", "warning", "error"].contains(level) else {
+                        throw AgentRefusal(code: "bad_request", message: "level is debug, log, info, warning or error")
+                    }
+                    options["level"] = level
+                }
+                if let text = request["text"] as? String { options["text"] = String(text.prefix(500)) }
+                inspector.call("return await lunAgent.consoleMessages(options);", ["options": options]) { [weak self] in
+                    self?.said($0, tab, session, answer)
+                }
+            case "network":
+                let (tab, inspector) = try inspected(request, session, browser, "network_requests")
+                var options: [String: Any] = ["since": AgentRules.count(request["since"], 0, 0...1_000_000_000),
+                                              "max": AgentRules.count(request["max"], 100, 1...1000),
+                                              "failed": request["failed"] as? Bool == true]
+                if let text = request["text"] as? String { options["text"] = String(text.prefix(500)) }
+                if let type = request["type"] as? String { options["type"] = String(type.prefix(40)) }
+                inspector.call("return await lunAgent.networkRequests(options);", ["options": options]) { [weak self] in
+                    self?.said($0, tab, session, answer)
+                }
+            case "request":
+                let (tab, inspector) = try inspected(request, session, browser, "network_request")
+                let id = request["request"] as? String ?? ""
+                guard id.range(of: #"^r?[0-9]{1,10}$"#, options: .regularExpression) != nil else {
+                    throw AgentRefusal(code: "bad_request", message: "A request looks like r12, from network_requests")
+                }
+                let missing = AgentRefusal(code: "stale_request", message: "No request \(id) is kept for that page",
+                                           hint: "Call network_requests again: only the last thousand are kept.")
+                inspector.call("return await lunAgent.networkRequest(id, body);", ["id": id, "body": request["body"] as? Bool ?? true]) { [weak self] in
+                    self?.said($0, tab, session, missing: missing, answer)
+                }
+            case "storage":
+                try storage(request, session, browser, answer)
+            case "mock":
+                let (tab, inspector) = try inspected(request, session, browser, "mock_request")
+                let spec = try AgentRules.mock(request)
+                inspector.call("return await lunAgent.addMock(spec);", ["spec": spec]) { [weak self] result in
+                    if case .success = result { self?.note(tab, ["do": "route", "spec": spec]) }
+                    self?.said(result, tab, session, answer)
+                }
+            case "unmock":
+                let (tab, inspector) = try inspected(request, session, browser, "clear_mocks")
+                let id = request["mock"] as? String
+                inspector.call("return await lunAgent.clearMocks(id);", ["id": id.map { $0 as Any } ?? NSNull()]) { [weak self] result in
+                    if case .success = result { self?.note(tab, ["do": "unroute", "mock": id.map { $0 as Any } ?? NSNull()]) }
+                    self?.said(result, tab, session, answer)
+                }
+            case "throttle":
+                let (tab, inspector) = try inspected(request, session, browser, "throttle")
+                let conditions: [String: Any] = ["latency": AgentRules.count(request["latency"], 0, 0...30000),
+                                                 "offline": request["offline"] as? Bool == true]
+                inspector.call("return await lunAgent.setConditions(conditions);", ["conditions": conditions]) { [weak self] result in
+                    if case .success = result {
+                        if request["offline"] != nil { self?.note(tab, ["do": "offline", "offline": conditions["offline"] as? Bool == true]) }
+                        if let latency = conditions["latency"] as? Int, latency > 0 {
+                            self?.note(tab, ["do": "note", "text": "The agent added \(latency) ms to every request here; Playwright has no such setting."])
+                        }
+                    }
+                    self?.said(result, tab, session, answer)
+                }
+            case "emulate":
+                try emulate(request, session, browser, answer)
+            case "trace":
+                try trace(request, session, browser, answer)
+            case "coverage":
+                try coverage(request, session, browser, answer)
+            case "lighthouse":
+                try lighthouse(request, session, browser, answer)
+            case "check":
+                try check(request, session, browser, answer)
+            case "profiles":
+                answer(["profiles": AgentProfiles.shared.listed])
+            case "show", "hide":
+                try show(verb, request, session, browser, answer)
+            case "selection":
+                if request["pick"] as? Bool == true {
+                    try picking(request, session, browser, answer)
+                } else {
+                    selection(request, session, answer)
+                }
+            case "export":
+                let tab = try self.tab(request, session, browser, .drive)
+                guard let trail = trails[tab.id], !trail.isEmpty else {
+                    throw AgentRefusal(code: "nothing_recorded", message: "Nothing has been done in that tab yet",
+                                       hint: "Steps are kept from open_tab on, in a tab of your own.")
+                }
+                let host = tab.address?.host ?? "a page"
+                let given = (request["name"] as? String).map { String($0.prefix(200)) }
+                let name = given?.isEmpty == false ? given! : "what \(session.client) did on \(host)"
+                answer(["page": session.handle(for: tab), "steps": trail.count,
+                        "code": AgentRecorder.playwright(trail, name: name)])
+            case "hover":
+                try recorded(verb, request, session, browser, answer) { try self.hover(request, session, browser, $0) }
+            case "drag":
+                try drag(request, session, browser, answer)
+            case "pdf":
+                let tab = try self.tab(request, session, browser, .drive)
+                guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+                tab.web.createPDF(configuration: WKPDFConfiguration()) { [weak self] result in
+                    MainActor.assumeIsolated {
+                        guard let self, self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                        switch result {
+                        case .success(let data):
+                            answer(["page": session.handle(for: tab), "pdf": data.base64EncodedString(), "bytes": data.count])
+                        case .failure(let error):
+                            answer(AgentRefusal(code: "no_pdf", message: error.localizedDescription).said)
+                        }
+                    }
+                }
+            case "select":
+                try recorded(verb, request, session, browser, answer) { try self.select(request, session, browser, $0) }
+            case "dialog":
+                let tab = try self.tab(request, session, browser, .drive)
+                guard let held = dialogs[tab.id] else {
+                    throw AgentRefusal(code: "no_dialog", message: "That page isn't asking anything")
+                }
+                let text = (request["text"] as? String).map { String($0.prefix(10000)) }
+                if let text, !AgentRules.typeable(text) {
+                    throw AgentRefusal(code: "bad_text", message: "No control characters but tab and newline")
+                }
+                dialogs[tab.id] = nil
+                let accept = request["accept"] as? Bool ?? true
+                held.answer(accept, text ?? held.initial)
+                var answered: [String: Any] = ["do": "dialog", "accept": accept]
+                if held.kind == "prompt", let typed = text ?? held.initial { answered["text"] = typed }
+                note(tab, answered)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
+                    self?.settle(tab, session, timeout: request["timeout"] as? Double ?? 10) { out in
+                        var out = out
+                        out["answered"] = held.kind
+                        answer(out)
+                    }
+                }
             case "click":
-                try click(request, session, browser, answer)
+                try recorded(verb, request, session, browser, answer) { try self.click(request, session, browser, $0) }
             case "type":
-                try type(request, session, browser, answer)
+                try recorded(verb, request, session, browser, answer) { try self.type(request, session, browser, $0) }
             case "press":
                 let tab = try self.tab(request, session, browser, .drive)
                 guard let key = AgentRules.key(request["key"] as? String ?? "") else {
@@ -1154,13 +1656,22 @@ final class AgentControl: ObservableObject {
                 guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
                 PageRoom.shared.house(tab)
                 PageHands.key(tab.web, code: key.code, characters: key.characters, flags: key.flags)
+                note(tab, ["do": "press", "key": request["key"] as? String ?? ""])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
                     self?.settle(tab, session, timeout: 10, answer)
                 }
             case "scroll":
                 try scroll(request, session, browser, answer)
             case "wait_for":
-                try waitFor(request, session, browser, answer)
+                let tab = try self.tab(request, session, browser, .read)
+                try waitFor(request, session, browser) { [weak self] out in
+                    if out["met"] as? Bool == true, session.own.contains(tab.id) {
+                        var step: [String: Any] = ["do": "expect", "gone": request["gone"] as? Bool == true]
+                        for key in ["text", "role", "name", "url", "title"] { if let value = request[key] as? String { step[key] = value } }
+                        self?.note(tab, step)
+                    }
+                    answer(out)
+                }
             case "shot":
                 try shot(request, session, browser, answer)
             case "bye":
@@ -1176,6 +1687,16 @@ final class AgentControl: ObservableObject {
         }
     }
 
+    /// Its connection's store for headless pages, made at the first: in
+    /// memory, through your proxy if you have one, and nobody else's.
+    private func headlessStore(_ session: AgentSession) -> WKWebsiteDataStore {
+        if let store = session.store { return store }
+        let store = WKWebsiteDataStore.nonPersistent()
+        BrowserProxy.shared.attach(store)
+        session.store = store
+        return store
+    }
+
     private static let badAddress = AgentRefusal(
         code: "refused_address", message: "Only http and https addresses",
         hint: "Lun's own pages, Settings, extensions and files are not for agents."
@@ -1185,11 +1706,18 @@ final class AgentControl: ObservableObject {
     /// A private tab is never found, and a tab of yours is read at most.
     private func tab(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ use: AgentConsent.Use) throws -> Tab {
         let handle = request["page"] as? String ?? ""
-        let found = session.pages[handle].flatMap { id in browser.tabs.first { $0.id == id } }
+        let found = session.pages[handle].flatMap { id in
+            browser.tabs.first { $0.id == id } ?? browser.agentPages.first { $0.id == id }
+        }
         let refusal = found.map { AgentRules.refusal(for: $0, own: session.own.contains($0.id), consent: session.consent, use: use) }
             ?? "stale_page"
         switch refusal {
         case nil:
+            // Taken over in its watch window: the person's until handed back.
+            if AgentWatch.shared.held(found!.id) {
+                throw AgentRefusal(code: "person_has_it", message: "The person has taken this tab over",
+                                   hint: "Wait for them to hand it back: show_tab with wait.")
+            }
             work(on: found, session)
             return found!
         case "not_yours":
@@ -1263,6 +1791,12 @@ final class AgentControl: ObservableObject {
     private func describe(_ tab: Tab, _ session: AgentSession) -> [String: Any] {
         var out: [String: Any] = ["page": session.handle(for: tab), "url": AgentRules.url(tab.address?.absoluteString ?? ""),
                                   "title": tab.title, "loading": tab.loading]
+        if session.browser?.agentPages.contains(where: { $0 === tab }) == true { out["headless"] = true }
+        if let held = dialogs[tab.id] {
+            var said: [String: Any] = ["kind": held.kind, "message": AgentRules.scrubbed(held.message)]
+            if let initial = held.initial { said["default"] = initial }
+            out["dialog"] = said
+        }
         if let failure = tab.failure { out["failure"] = AgentRules.scrubbed(failure) }
         return out
     }
@@ -1271,6 +1805,8 @@ final class AgentControl: ObservableObject {
     private func settle(_ tab: Tab, _ session: AgentSession, timeout: Double, _ answer: @escaping ([String: Any]) -> Void) {
         let limit = Date().addingTimeInterval(min(max(timeout, 0), 30))
         func look() {
+            // A page asking something waits on the answer: said now.
+            if dialogs[tab.id] != nil { return answer(describe(tab, session)) }
             if !tab.loading, tab.address != nil {
                 // A beat for the document's own scripts to settle.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
@@ -1291,10 +1827,11 @@ final class AgentControl: ObservableObject {
     }
 
     private func tabs(_ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) {
-        let live = Set(browser.tabs.map(\.id))
+        let all = browser.tabs + browser.agentPages
+        let live = Set(all.map(\.id))
         for (handle, id) in session.pages where !live.contains(id) { session.forget(handle) }
         session.own.formIntersection(live)
-        let shown = browser.tabs.filter { tab in
+        let shown = all.filter { tab in
             AgentRules.refusal(for: tab, own: session.own.contains(tab.id), consent: session.consent, use: .read) == nil
         }
         answer(["tabs": shown.map { tab -> [String: Any] in
@@ -1328,6 +1865,784 @@ final class AgentControl: ObservableObject {
                 }
                 out["page"] = handle
                 out["url"] = AgentRules.url(out["url"] as? String ?? "")
+                answer(out)
+            }
+        }
+    }
+
+    /// The page as an outline (PageOutline): "see" is outline_page, "read"
+    /// read_section, "seek" find_in_page. A see or a seek is a read, as
+    /// read_page is: its controls get handles on its own tabs, none on
+    /// yours, and it ends the handles of the read before.
+    private func outline(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let tab = try self.tab(request, session, browser, .read)
+        let handle = session.handle(for: tab)
+        let mode = request["mode"] as? String ?? "see"
+        guard ["see", "read", "seek"].contains(mode) else { throw AgentRefusal(code: "bad_request", message: "No such reading") }
+        let words = String((request["words"] as? String ?? "").prefix(200))
+        if mode == "seek", words.trimmingCharacters(in: .whitespaces).isEmpty {
+            throw AgentRefusal(code: "bad_request", message: "find_in_page needs words")
+        }
+        func number(_ key: String, _ fallback: Int, _ range: ClosedRange<Int>) -> Int {
+            min(max((request[key] as? NSNumber)?.intValue ?? fallback, range.lowerBound), range.upperBound)
+        }
+        let named = (request["section"] as? String).map { [$0] } ?? (request["section"] as? [String] ?? [])
+        let numbered = mode != "read"
+        let snap = numbered ? (session.snaps[handle] ?? 0) + 1 : (session.snaps[handle] ?? 0)
+        // What brackets an element's number in the text, made afresh so the
+        // page can't write a handle of its own into what it says.
+        let mark = UUID().uuidString.prefix(8).lowercased() + ":"
+        let options: [String: Any] = [
+            "mode": mode, "open": named.prefix(20).map { String($0.prefix(80)) }, "want": words,
+            "most": number("max_lines", 60, 1...400), "depth": number("depth", 1, 1...6),
+            "chars": number("max_chars", 4000, 100...50000), "mark": mark,
+        ]
+        page(tab, session, PageScripts.outline(key: Self.key, snap: snap, options: options)) { result in
+            switch result {
+            case .failure(let refusal): answer(refusal.said)
+            case .success(let out):
+                let own = session.own.contains(tab.id)
+                var text = out["text"] as? String ?? ""
+                if let marked = try? NSRegularExpression(pattern: "\u{1}" + NSRegularExpression.escapedPattern(for: mark) + "(\\d+)\u{2}") {
+                    // Your tabs are read, never touched: no handles to touch them by.
+                    text = marked.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text),
+                                                           withTemplate: own ? "\(handle).s\(snap).e$1" : "")
+                }
+                var said: [String: Any] = ["page": handle]
+                if numbered {
+                    session.snaps[handle] = snap
+                    said["elements"] = own ? (out["elements"] ?? 0) : 0
+                }
+                said[mode == "see" ? "outline" : mode == "read" ? "text" : "found"] = AgentRules.scrubbed(text)
+                answer(said)
+            }
+        }
+    }
+
+    /// The agent's own script, in the page's own world, its promise
+    /// awaited: only in a headless page of its own, whose cookies and
+    /// storage are its connection's and nobody else's. Never in your tabs,
+    /// nor a live tab of its own, which is signed in as you are.
+    private func evaluate(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let tab = try self.tab(request, session, browser, .drive)
+        guard browser.agentPages.contains(where: { $0 === tab }) else {
+            throw AgentRefusal(code: "not_headless", message: "evaluate runs only in a headless tab of your own",
+                               hint: "Open the address with open_tab, without live.")
+        }
+        let js = request["js"] as? String ?? ""
+        guard !js.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, js.utf8.count <= 200_000 else {
+            throw AgentRefusal(code: "bad_request", message: "evaluate needs js, up to 200 KB")
+        }
+        guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+        // An expression first, as a console takes one; statements if it isn't.
+        func run(_ body: String, _ done: @escaping (Result<Any, Error>) -> Void) {
+            tab.web.callAsyncJavaScript(body, arguments: [:], in: nil, in: .page) { done($0) }
+        }
+        func said(_ result: Result<Any, Error>) {
+            guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            switch result {
+            case .success(let value):
+                answer(["page": session.handle(for: tab), "value": Self.plain(value)])
+            case .failure(let error):
+                let info = (error as NSError).userInfo
+                let message = info["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
+                answer(AgentRefusal(code: "js_error", message: String(message.prefix(2000))).said)
+            }
+        }
+        run("return (\n" + js + "\n);") { result in
+            if case .failure(let error) = result,
+               ((error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? "").contains("SyntaxError") {
+                run(js, said)
+            } else {
+                said(result)
+            }
+        }
+    }
+
+    /// A script's answer as JSON can hold it: what can't be (a node, a
+    /// function) as its description, and nothing past 100 KB.
+    static func plain(_ value: Any?) -> Any {
+        guard let value, !(value is NSNull) else { return NSNull() }
+        let kept: Any = JSONSerialization.isValidJSONObject(["v": value]) ? value : String(describing: value)
+        guard let data = try? JSONSerialization.data(withJSONObject: ["v": kept]), data.count > 100_000 else { return kept }
+        return ["truncated": true, "json": String(decoding: data.prefix(100_000), as: UTF8.self)]
+    }
+
+    /// How a headless page of its own is shown: its media type, user agent
+    /// and size, kept by the view itself; its colour scheme, reduced motion
+    /// and more contrast through its inspector, kept on each page WebKit
+    /// makes for it. A value left out stays as it is; "none" or "" puts one
+    /// back.
+    private func emulate(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, inspector) = try inspected(request, session, browser, "emulate")
+        let web = tab.web
+        func choice(_ key: String, _ allowed: [String]) throws -> String? {
+            guard let value = request[key] else { return nil }
+            guard let text = value as? String, allowed.contains(text) else {
+                throw AgentRefusal(code: "bad_request", message: "\(key) is \(allowed.joined(separator: ", "))")
+            }
+            return text
+        }
+        let scheme = try choice("color_scheme", ["light", "dark", "none"])
+        let motion = try choice("reduced_motion", ["reduce", "none"])
+        let contrast = try choice("contrast", ["more", "none"])
+        let media = try choice("media", ["screen", "print", "none"])
+        let agent = request["user_agent"].map { $0 as? String }
+        if let agent, agent == nil || agent!.count > 1000 || AgentRules.controlled(agent!) {
+            throw AgentRefusal(code: "bad_request", message: "user_agent is one line of text, up to 1000 characters")
+        }
+        if let media { web.mediaType = media == "none" ? nil : media }
+        if let agent { web.customUserAgent = agent?.isEmpty == false ? agent : nil }
+        if request["width"] != nil || request["height"] != nil {
+            let size = AgentRules.viewport(width: request["width"] ?? Double(web.frame.width),
+                                           height: request["height"] ?? Double(web.frame.height))
+            web.setFrameSize(size)
+        }
+        // Page.UserPreferenceValue's names; null puts the page's own back.
+        func value(_ chosen: String?) -> Any { chosen.map { $0 as Any } ?? NSNull() }
+        var changes: [String: Any] = [:]
+        if let scheme { changes["PrefersColorScheme"] = value(scheme == "none" ? nil : scheme.capitalized) }
+        if let motion { changes["PrefersReducedMotion"] = value(motion == "reduce" ? "Reduce" : nil) }
+        if let contrast { changes["PrefersContrast"] = value(contrast == "more" ? "More" : nil) }
+        inspector.call("return await lunAgent.setPreferences(changes);", ["changes": changes]) { [weak self] result in
+            guard let self else { return }
+            let preferences = (try? result.get()) as? [String: Any]
+            if case .failure(let refusal) = result { return answer(refusal.said) }
+            var out: [String: Any] = [
+                "page": session.handle(for: tab),
+                "color_scheme": (preferences?["PrefersColorScheme"] as? String)?.lowercased() ?? "none",
+                "media": web.mediaType ?? "none",
+                "width": Int(web.frame.width), "height": Int(web.frame.height),
+                "reduced_motion": preferences?["PrefersReducedMotion"] != nil ? "reduce" : "none",
+                "contrast": preferences?["PrefersContrast"] != nil ? "more" : "none",
+            ]
+            if let agent = web.customUserAgent, !agent.isEmpty { out["user_agent"] = agent }
+            guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            var step: [String: Any] = ["do": "media"]
+            for key in ["color_scheme", "reduced_motion", "contrast", "media"] where request[key] != nil { step[key] = request[key] }
+            if let agent = request["user_agent"] as? String { step["user_agent"] = agent }
+            if request["width"] != nil || request["height"] != nil {
+                step["width"] = Int(web.frame.width)
+                step["height"] = Int(web.frame.height)
+            }
+            // The helper's own, around a picture (screenshots), aren't the agent's steps.
+            if step.count > 1, request["record"] as? Bool != false { self.note(tab, step) }
+            answer(out)
+        }
+    }
+
+    /// Headless pages being measured: one measurement a page at a time.
+    private var measuring = Set<Tab.ID>()
+
+    private func measure(_ tab: Tab, _ tool: String) throws {
+        guard !measuring.contains(tab.id) else {
+            throw AgentRefusal(code: "busy", message: "\(tool) waits for the measurement already running on that page")
+        }
+        measuring.insert(tab.id)
+    }
+
+    /// A performance trace of a headless page of its own: WebKit's timeline
+    /// and script profiler, while the page loads again (unless reload is
+    /// false: then for `seconds`), summed up as time spent scripting, on
+    /// style, layout and paint, the long tasks, and the functions and
+    /// scripts that took the most; and the load's own timing.
+    private func trace(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, inspector) = try inspected(request, session, browser, "performance_trace")
+        let reload = request["reload"] as? Bool ?? true
+        let extra = Double(AgentRules.count(request["seconds"], reload ? 1 : 3, 0...30))
+        try measure(tab, "performance_trace")
+        let done: ([String: Any]) -> Void = { [weak self] out in
+            self?.measuring.remove(tab.id)
+            answer(out)
+        }
+        inspector.call("return await lunAgent.startTrace();") { [weak self] started in
+            guard let self else { return }
+            if case .failure(let refusal) = started { return done(refusal.said) }
+            Task { @MainActor in
+                if reload {
+                    tab.web.reload()
+                    self.note(tab, ["do": "reload"])
+                    await AgentAudits.settle(tab.web, timeout: 30, quiet: extra)
+                } else {
+                    try? await Task.sleep(nanoseconds: UInt64(extra * 1_000_000_000))
+                }
+                inspector.call("return await lunAgent.stopTrace();") { stopped in
+                    Task { @MainActor in
+                        let timing = reload ? await AgentAudits.call(tab.web, AgentAudits.pageMetrics) : nil
+                        self.said(stopped.map { value in
+                            guard var out = value as? [String: Any] else { return value }
+                            if let timing { out["load"] = timing }
+                            out["reloaded"] = reload
+                            return out
+                        }, tab, session, done)
+                    }
+                }
+            }
+        }
+    }
+
+    /// What of a headless page's scripts and stylesheets it used, loading
+    /// again: JavaScriptCore's control flow profiler for scripts (it only
+    /// instruments code compiled after it starts, so the page is reloaded),
+    /// and selectors that match something now for CSS. Each address with
+    /// its size and unused part, in characters, the most unused first.
+    private func coverage(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, inspector) = try inspected(request, session, browser, "coverage")
+        let extra = Double(AgentRules.count(request["seconds"], 1, 0...30))
+        try measure(tab, "coverage")
+        let done: ([String: Any]) -> Void = { [weak self] out in
+            self?.measuring.remove(tab.id)
+            answer(out)
+        }
+        inspector.call("return await lunAgent.startCoverage();") { [weak self] started in
+            guard let self else { return }
+            guard case .success(let value) = started, let since = (value as? [String: Any])?["since"] as? Int else {
+                if case .failure(let refusal) = started { return done(refusal.said) }
+                return done(AgentRefusal(code: "inspector", message: "Coverage couldn't start").said)
+            }
+            Task { @MainActor in
+                tab.web.reload()
+                self.note(tab, ["do": "reload"])
+                await AgentAudits.settle(tab.web, timeout: 30, quiet: extra)
+                inspector.call("return await lunAgent.stopCoverage(since);", ["since": since]) { scripts in
+                    Task { @MainActor in
+                        let css = await AgentAudits.call(tab.web, AgentAudits.cssCoverage) as? [[String: Any]] ?? []
+                        guard self.live(session) else { return done(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                        if case .failure(let refusal) = scripts { return done(refusal.said) }
+                        let rows = ((try? scripts.get()) as? [[String: Any]] ?? []) + css
+                        done(["page": session.handle(for: tab)].merging(Self.covered(rows)) { $1 })
+                    }
+                }
+            }
+        }
+    }
+
+    /// Coverage's rows, the most unused first, with totals for each kind.
+    static func covered(_ rows: [[String: Any]]) -> [String: Any] {
+        var totals: [String: [String: Int]] = [:]
+        var shown: [[String: Any]] = []
+        for row in rows {
+            guard let kind = row["type"] as? String else { continue }
+            var row = row
+            if let total = row["total"] as? Int, let unused = row["unused"] as? Int {
+                totals[kind, default: ["total": 0, "unused": 0]]["total"]! += total
+                totals[kind, default: ["total": 0, "unused": 0]]["unused"]! += unused
+                row["unusedPercent"] = total > 0 ? Int((Double(unused) / Double(total) * 100).rounded()) : 0
+            }
+            shown.append(row)
+        }
+        shown.sort { ($0["unused"] as? Int ?? -1) > ($1["unused"] as? Int ?? -1) }
+        var out: [String: Any] = ["files": Array(shown.prefix(50)), "totals": totals]
+        if shown.count > 50 { out["more"] = shown.count - 50 }
+        return out
+    }
+
+    /// Lighthouse on a headless page of its own (AgentAudits): its scores,
+    /// load metrics and every audit that didn't pass, and the whole report
+    /// as Lighthouse's JSON.
+    private func lighthouse(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, inspector) = try inspected(request, session, browser, "lighthouse")
+        let named = (request["categories"] as? [String]) ?? (request["categories"] as? String).map { [$0] } ?? []
+        var categories: [LighthouseCategory] = []
+        for name in named {
+            guard let category = LighthouseCategory(rawValue: name.lowercased().replacingOccurrences(of: "_", with: "-")) else {
+                throw AgentRefusal(code: "bad_request", message: "categories are performance, accessibility, best-practices and seo")
+            }
+            if !categories.contains(category) { categories.append(category) }
+        }
+        if categories.isEmpty { categories = LighthouseCategory.allCases }
+        guard let mode = LighthouseMode(rawValue: request["mode"] as? String ?? "navigation"),
+              let form = LighthouseFormFactor(rawValue: request["form_factor"] as? String ?? "desktop") else {
+            throw AgentRefusal(code: "bad_request", message: "mode is navigation or snapshot; form_factor is desktop or mobile")
+        }
+        guard let url = tab.web.url, ["http", "https"].contains(url.scheme ?? "") else {
+            throw AgentRefusal(code: "bad_request", message: "Lighthouse audits an http or https page")
+        }
+        try measure(tab, "lighthouse")
+        if mode == .navigation { note(tab, ["do": "reload"]) }
+        Task { @MainActor [weak self] in
+            let report = await AgentAudits.lighthouse(tab, categories: categories, mode: mode, form: form) { url in
+                await withCheckedContinuation { (done: CheckedContinuation<HTTPURLResponse?, Never>) in
+                    inspector.call("return lunAgent.documentResponse(url);", ["url": url.absoluteString]) { result in
+                        guard case .success(let value) = result, let found = value as? [String: Any],
+                              let status = found["status"] as? Int else { return done.resume(returning: nil) }
+                        done.resume(returning: HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
+                                                               headerFields: found["headers"] as? [String: String] ?? [:]))
+                    }
+                }
+            }
+            guard let self else { return }
+            self.measuring.remove(tab.id)
+            guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            guard let report else {
+                return answer(AgentRefusal(code: "lighthouse", message: "The page couldn't be audited").said)
+            }
+            var out = AgentAudits.summary(report)
+            out["page"] = session.handle(for: tab)
+            if let data = LighthouseJSON.data(report) { out["report"] = String(decoding: data, as: UTF8.self) }
+            answer(out)
+        }
+    }
+
+    /// What is wrong with a headless page of its own, in one look: it loads
+    /// again (reload: false: as it is, since its last load), then its
+    /// console errors, the requests that failed, images that didn't load,
+    /// what reaches past its right side, and the accessibility audits
+    /// that didn't pass (Lighthouse's, on the page as it is).
+    private func check(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, inspector) = try inspected(request, session, browser, "check")
+        let reload = request["reload"] as? Bool ?? true
+        let extra = Double(AgentRules.count(request["seconds"], 1, 0...30))
+        let audit = request["accessibility"] as? Bool ?? true
+        if reload, !["http", "https"].contains(tab.web.url?.scheme ?? "") {
+            throw AgentRefusal(code: "bad_request", message: "check loads an http or https page again")
+        }
+        try measure(tab, "check")
+        func ask(_ body: String, _ arguments: [String: Any] = [:]) async -> Result<Any?, AgentRefusal> {
+            await withCheckedContinuation { done in inspector.call(body, arguments) { done.resume(returning: $0) } }
+        }
+        Task { @MainActor [weak self] in
+            let marked = await ask("return await lunAgent.mark();")
+            guard let self else { return }
+            let finish: ([String: Any]) -> Void = { out in
+                self.measuring.remove(tab.id)
+                answer(self.live(session) ? out : AgentRefusal(code: "stopped", message: "Stopped in Lun").said)
+            }
+            guard case .success(let value) = marked, let mark = value as? [String: Any],
+                  let since = mark[reload ? "now" : "load"] as? Int else {
+                if case .failure(let refusal) = marked { return finish(refusal.said) }
+                return finish(AgentRefusal(code: "inspector", message: "The inspector gave nothing back").said)
+            }
+            if reload {
+                tab.web.reload()
+                self.note(tab, ["do": "reload"])
+                await AgentAudits.settle(tab.web, timeout: 30, quiet: extra)
+            }
+            guard self.live(session) else { return finish([:]) }
+            let console = await ask("return await lunAgent.consoleMessages(options);",
+                                    ["options": ["since": since, "level": "error", "max": 30, "budget": 20000]])
+            let network = await ask("return await lunAgent.networkRequests(options);",
+                                    ["options": ["since": since, "failed": true, "max": 30, "budget": 20000]])
+            let page = await AgentAudits.call(tab.web, AgentAudits.pageProblems) as? [String: Any]
+            var accessibility: [String: Any]?
+            if audit, ["http", "https"].contains(tab.web.url?.scheme ?? ""),
+               let report = await AgentAudits.lighthouse(tab, categories: [.accessibility], mode: .snapshot, form: .desktop, response: { _ in nil }) {
+                accessibility = AgentAudits.summary(report)
+            }
+            var out = Self.checked(console: (try? console.get()) as? [String: Any], network: (try? network.get()) as? [String: Any],
+                                   page: page, accessibility: accessibility)
+            out["page"] = session.handle(for: tab)
+            out["url"] = AgentRules.url(tab.address?.absoluteString ?? "")
+            out["reloaded"] = reload
+            finish(out)
+        }
+    }
+
+    /// check's answer from what each look found: the problems, how many,
+    /// and ok when there are none. A failed request WebKit also logged
+    /// ("Failed to load resource") is said once, as the request. What
+    /// couldn't be read says so.
+    static func checked(console: [String: Any]?, network: [String: Any]?, page: [String: Any]?,
+                        accessibility: [String: Any]?) -> [String: Any] {
+        var out: [String: Any] = [:]
+        var problems = 0
+        var unread: [String] = []
+        let failedURLs = Set((network?["requests"] as? [[String: Any]] ?? []).compactMap { $0["url"] as? String })
+        if let console {
+            let errors = (console["messages"] as? [[String: Any]] ?? []).filter { message in
+                !(message["source"] as? String == "network" && failedURLs.contains(message["url"] as? String ?? ""))
+            }
+            out["consoleErrors"] = errors
+            let omitted = console["omitted"] as? Int ?? 0
+            if omitted > 0 { out["consoleErrorsOmitted"] = omitted }
+            problems += errors.count + omitted
+        } else { unread.append("console") }
+        if let network {
+            let failed = network["requests"] as? [[String: Any]] ?? []
+            out["failedRequests"] = failed
+            let omitted = network["omitted"] as? Int ?? 0
+            if omitted > 0 { out["failedRequestsOmitted"] = omitted }
+            problems += failed.count + omitted
+        } else { unread.append("network") }
+        if let page {
+            let broken = page["brokenImages"] as? [[String: Any]] ?? []
+            out["brokenImages"] = broken
+            problems += broken.count
+            if let overflow = page["overflow"] as? [String: Any] {
+                out["overflow"] = overflow
+                if overflow["hidden"] as? Bool != true { problems += 1 }
+            }
+        } else { unread.append("page") }
+        if let accessibility {
+            let failing = (accessibility["failing"] as? [[String: Any]] ?? []).map { audit in
+                audit.filter { $0.key != "category" }
+            }
+            var shown: [String: Any] = ["failing": failing]
+            if let score = (accessibility["scores"] as? [String: Any])?["accessibility"] { shown["score"] = score }
+            out["accessibility"] = shown
+            problems += failing.count
+        }
+        if !unread.isEmpty { out["unread"] = unread }
+        out["problems"] = problems
+        out["ok"] = problems == 0 && unread.isEmpty
+        return out
+    }
+
+    /// A tab of its own shown to the person (AgentWatch): a headless one in
+    /// a window to watch and take over, one already in their window brought
+    /// to the front. With `wait`, answered once they hand it back or close
+    /// the window. "hide": the window closed, unless the person has it.
+    private func show(_ verb: String, _ request: [String: Any], _ session: AgentSession, _ browser: Browser,
+                      _ answer: @escaping ([String: Any]) -> Void) throws {
+        let handle = request["page"] as? String ?? ""
+        guard let id = session.pages[handle], session.own.contains(id),
+              let tab = browser.tabs.first(where: { $0.id == id }) ?? browser.agentPages.first(where: { $0.id == id }) else {
+            throw AgentRefusal(code: "stale_page", message: "No page “\(handle)” of yours", hint: "show_tab shows a tab you opened.")
+        }
+        let watch = AgentWatch.shared
+        if verb == "hide" {
+            guard !watch.held(tab.id) else {
+                throw AgentRefusal(code: "person_has_it", message: "The person has taken this tab over")
+            }
+            watch.close(tab.id)
+            return answer(["page": handle, "shown": false])
+        }
+        if browser.tabs.contains(where: { $0 === tab }) {
+            browser.select(tab)
+            return answer(["page": handle, "inWindow": true])
+        }
+        guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+        let ask = (request["ask"] as? String).map { words in
+            String(String.UnicodeScalarView(words.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" })).prefix(300)
+        }.map(String.init)
+        let before = watch.handedBack(tab.id)
+        watch.show(tab, client: session.client, ask: ask, hold: request["take_over"] as? Bool == true)
+        let wait = min(max(request["wait"] as? Double ?? 0, 0), 600)
+        let started = Date()
+        func look() {
+            guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            var out: [String: Any] = ["page": handle]
+            out.merge(watch.state(tab.id)) { $1 }
+            if wait == 0 { return answer(out) }
+            if !watch.shown(tab.id) {
+                out["closed"] = true
+                return answer(out)
+            }
+            if watch.handedBack(tab.id) > before, !watch.held(tab.id) {
+                out["handedBack"] = true
+                return answer(out)
+            }
+            guard Date().timeIntervalSince(started) < wait else {
+                out["timeout"] = true
+                return answer(out)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { look() }
+        }
+        look()
+    }
+
+    /// Every agent page `which` names closed, as close_tab closes one: a
+    /// profile's, before the profile is deleted.
+    func closePages(_ which: (Tab) -> Bool) {
+        for browser in Browsers.all {
+            for tab in browser.agentPages where which(tab) {
+                dismissDialog(tab.id)
+                forgetInspector(tab.id)
+                trails[tab.id] = nil
+                AgentWatch.shared.close(tab.id)
+                browser.closeAgentPage(tab)
+                for session in sessions where session.own.contains(tab.id) { session.own.remove(tab.id) }
+            }
+        }
+    }
+
+    /// One element of the last read dragged onto another, or by dx and dy
+    /// (AgentDrag): a pointer's drag, or the page's HTML drag events for
+    /// one that drags that way.
+    private func drag(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, page, snap, from) = try element(request, session, browser)
+        var to = -1
+        if request["to"] != nil {
+            let (other, _, otherSnap, index) = try element(["element": request["to"] ?? ""], session, browser)
+            guard other === tab, otherSnap == snap else {
+                throw AgentRefusal(code: "bad_request", message: "to is an element of the same read_page")
+            }
+            to = index
+        }
+        let dx = request["dx"] as? Double ?? 0, dy = request["dy"] as? Double ?? 0
+        guard to >= 0 || dx != 0 || dy != 0 else {
+            throw AgentRefusal(code: "bad_request", message: "drag needs to (an element) or dx and dy (CSS pixels)")
+        }
+        // Both ends described before the drag, for export_test.
+        var step: [String: Any] = ["do": "drag", "dx": dx, "dy": dy]
+        self.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: from)) { [weak self] found in
+            step["at"] = (try? found.get()) ?? [:]
+            guard to >= 0 else { self?.dragged(tab, session, page, snap, from, to, dx, dy, step, answer); return }
+            self?.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: to)) { target in
+                step["toAt"] = (try? target.get()) ?? [:]
+                self?.dragged(tab, session, page, snap, from, to, dx, dy, step, answer)
+            }
+        }
+    }
+
+    private func dragged(_ tab: Tab, _ session: AgentSession, _ page: String, _ snap: Int, _ from: Int, _ to: Int,
+                         _ dx: Double, _ dy: Double, _ step: [String: Any], _ answer: @escaping ([String: Any]) -> Void) {
+        self.page(tab, session, PageScripts.dragEnds(key: Self.key, snap: snap, from: from, to: to, dx: dx, dy: dy)) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .failure(let refusal):
+                answer(refusal.said)
+            case .success(let ends):
+                guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                if ends["html"] as? Bool == true {
+                    self.page(tab, session, PageScripts.htmlDrag(key: Self.key, snap: snap, from: from, to: to, dx: dx, dy: dy)) { dropped in
+                        switch dropped {
+                        case .failure(let refusal): answer(refusal.said)
+                        case .success(let out):
+                            self.note(tab, step)
+                            answer(["page": page, "how": "html", "dropped": out["dropped"] as? Bool ?? false])
+                        }
+                    }
+                    return
+                }
+                guard let start = ends["from"] as? [Double], let end = ends["to"] as? [Double],
+                      PageHands.drag(tab.web, from: start, to: end) else {
+                    return answer(AgentRefusal(code: "not_dragged", message: "The page had nowhere to drag").said)
+                }
+                self.note(tab, step)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    self.settle(tab, session, timeout: 10) { out in
+                        var out = out
+                        out["page"] = page
+                        out["how"] = "pointer"
+                        if ends["inView"] as? Bool == false { out["endOutOfView"] = true }
+                        answer(out)
+                    }
+                }
+            }
+        }
+    }
+
+    /// What the person sent this agent (AgentPicks) that it hasn't had
+    /// yet; with nothing new, the next thing they send within `wait`
+    /// seconds, or without `wait` the last again (seenBefore).
+    private func selection(_ request: [String: Any], _ session: AgentSession, _ answer: @escaping ([String: Any]) -> Void) {
+        let picks = AgentPicks.shared
+        let wait = min(max(request["wait"] as? Double ?? 0, 0), 120)
+        let after = request["after"] as? Int ?? picks.given[session.id] ?? 0
+        if wait == 0, request["after"] == nil, let pick = picks.sent[session.id], pick.id <= after {
+            var out = selected(pick, session)
+            out["seenBefore"] = true
+            return answer(out)
+        }
+        let started = Date()
+        func look() {
+            guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            if let pick = picks.sent[session.id], pick.id > after {
+                picks.given[session.id] = max(picks.given[session.id] ?? 0, pick.id)
+                return answer(selected(pick, session))
+            }
+            guard Date().timeIntervalSince(started) < wait else {
+                let said = wait > 0 ? "Nothing was sent to you within \(Int(wait)) s" : "Nothing has been sent to you yet"
+                return answer(AgentRefusal(code: "nothing_sent", message: said,
+                                           hint: "Ask the person to right-click the element in Lun and choose Send to \(session.client).").said)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { look() }
+        }
+        look()
+    }
+
+    /// The picker on a page the person can see — the tab named, or the
+    /// window's front one — until they pick something (then it is theirs to
+    /// have sent), stop, or `wait` seconds (60) run out.
+    private func picking(_ request: [String: Any], _ session: AgentSession, _ browser: Browser,
+                         _ answer: @escaping ([String: Any]) -> Void) throws {
+        let tab: Tab
+        if request["page"] != nil {
+            tab = try self.tab(request, session, browser, .read)
+        } else if let front = browser.activeID.flatMap({ id in browser.tabs.first { $0.id == id } }) {
+            tab = front
+        } else {
+            throw AgentRefusal(code: "no_tab", message: "Lun's window has no tab in front")
+        }
+        guard !browser.agentPages.contains(where: { $0 === tab }) else {
+            throw AgentRefusal(code: "not_shown", message: "Nobody can see a headless tab to pick in it",
+                               hint: "Open the page with live: true, or ask the person to pick in a tab of theirs.")
+        }
+        guard tab.web.configuration.websiteDataStore.isPersistent || session.own.contains(tab.id) else {
+            throw AgentRefusal(code: "private", message: "That is a private tab")
+        }
+        if session.own.contains(tab.id), browser.tabs.contains(where: { $0 === tab }) { browser.select(tab) }
+        let wait = min(max(request["wait"] as? Double ?? 60, 1), 120)
+        Task { @MainActor [weak self] in
+            let picked = await AgentPicks.shared.pick(tab, for: session, timeout: wait)
+            guard let self else { return }
+            guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            switch picked {
+            case .picked(let pick):
+                AgentPicks.shared.given[session.id] = max(AgentPicks.shared.given[session.id] ?? 0, pick.id)
+                answer(self.selected(pick, session))
+            case .cancelled:
+                answer(AgentRefusal(code: "cancelled", message: "The person stopped picking").said)
+            case .timedOut:
+                answer(AgentRefusal(code: "nothing_sent", message: "Nothing was picked within \(Int(wait)) s").said)
+            case .failed:
+                answer(AgentRefusal(code: "no_picker", message: "The picker couldn't start on that page").said)
+            }
+        }
+    }
+
+    private func selected(_ pick: AgentPicks.Pick, _ session: AgentSession) -> [String: Any] {
+        var out = pick.details
+        out["viewBox"] = nil
+        if let url = out["url"] as? String { out["url"] = AgentRules.url(url) }
+        out["secondsAgo"] = Int(Date().timeIntervalSince(pick.at))
+        if let tab = Browsers.all.flatMap({ $0.tabs + $0.agentPages }).first(where: { $0.id == pick.tab }) {
+            if session.own.contains(tab.id) || session.consent.seesTabs {
+                let handle = session.handle(for: tab)
+                out["page"] = handle
+                if session.own.contains(tab.id), let snap = pick.snap, let index = pick.index, session.snaps[handle] == snap {
+                    out["element"] = "\(handle).s\(snap).e\(index)"
+                }
+            }
+        } else {
+            out["closed"] = true
+        }
+        if let png = pick.png { out["png"] = png.base64EncodedString() }
+        return out
+    }
+
+    /// The kinds of stored data `storage` can clear, as WebKit names them.
+    static let storedKinds: [String: Set<String>] = [
+        "cookies": [WKWebsiteDataTypeCookies],
+        "local": [WKWebsiteDataTypeLocalStorage],
+        "session": [WKWebsiteDataTypeSessionStorage],
+        "indexeddb": [WKWebsiteDataTypeIndexedDBDatabases],
+        "cache": [WKWebsiteDataTypeDiskCache, WKWebsiteDataTypeMemoryCache, WKWebsiteDataTypeFetchCache],
+        "all": WKWebsiteDataStore.allWebsiteDataTypes(),
+    ]
+
+    /// What a headless page of its own keeps: the cookies of its store,
+    /// which is its connection's and nobody else's, and the page's local
+    /// and session storage and IndexedDB databases. `clear` empties the
+    /// kinds named, in every site of that store, first; `cookie` then sets
+    /// one.
+    private func storage(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let tab = try self.tab(request, session, browser, .drive)
+        let store = tab.web.configuration.websiteDataStore
+        guard browser.agentPages.contains(where: { $0 === tab }), !store.isPersistent || AgentProfiles.shared.holds(store) else {
+            throw AgentRefusal(code: "not_headless", message: "storage works only in a headless tab of your own",
+                               hint: "Open the address with open_tab, without live.")
+        }
+        let clear = (request["clear"] as? [String]) ?? (request["clear"] as? String).map { [$0] } ?? []
+        var kinds = Set<String>()
+        for name in clear {
+            guard let named = Self.storedKinds[name.lowercased()] else {
+                throw AgentRefusal(code: "bad_request", message: "clear takes cookies, local, session, indexeddb, cache or all")
+            }
+            kinds.formUnion(named)
+        }
+        var cookie: HTTPCookie?
+        if let given = request["cookie"] as? [String: Any] {
+            cookie = try Self.cookie(given, on: tab.address)
+        }
+        guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+        let read = """
+            const kept = (place) => {
+                const out = {};
+                for (let index = 0; place && index < place.length && index < 500; index++) {
+                    const key = place.key(index);
+                    out[key] = String(place.getItem(key)).slice(0, 4000);
+                }
+                return out;
+            };
+            let local = {}, session = {}, databases = [];
+            try { local = kept(localStorage); } catch {}
+            try { session = kept(sessionStorage); } catch {}
+            try { databases = (await indexedDB.databases()).map((item) => item.name); } catch {}
+            return {origin: location.origin, local, session, indexedDB: databases};
+            """
+        func look() {
+            store.httpCookieStore.getAllCookies { [weak self] cookies in
+                guard let self else { return }
+                tab.web.callAsyncJavaScript(read, arguments: [:], in: nil, in: Web.world) { [weak self] result in
+                    guard let self, self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                    var out = (try? result.get()) as? [String: Any] ?? [:]
+                    out["page"] = session.handle(for: tab)
+                    out["cookies"] = cookies.prefix(500).map(Self.described)
+                    if !clear.isEmpty { out["cleared"] = clear }
+                    answer(out)
+                }
+            }
+        }
+        func set() {
+            guard let cookie else { return look() }
+            store.httpCookieStore.setCookie(cookie) { look() }
+        }
+        if kinds.isEmpty { set() } else { store.removeData(ofTypes: kinds, modifiedSince: .distantPast) { set() } }
+    }
+
+    /// A cookie as an agent gave it: name and value, and the page's site
+    /// unless it gives a domain.
+    static func cookie(_ given: [String: Any], on page: URL?) throws -> HTTPCookie {
+        guard let name = given["name"] as? String, !name.isEmpty, let value = given["value"] as? String,
+              name.count <= 4096, value.count <= 4096 else {
+            throw AgentRefusal(code: "bad_request", message: "A cookie needs a name and a value")
+        }
+        guard let domain = (given["domain"] as? String) ?? page?.host(), !domain.isEmpty else {
+            throw AgentRefusal(code: "bad_request", message: "A cookie needs a domain on a page with no site")
+        }
+        var properties: [HTTPCookiePropertyKey: Any] = [.name: name, .value: value, .domain: domain,
+                                                        .path: given["path"] as? String ?? "/"]
+        if let seconds = (given["expires"] as? NSNumber)?.doubleValue { properties[.expires] = Date(timeIntervalSince1970: seconds) }
+        if given["secure"] as? Bool == true { properties[.secure] = "TRUE" }
+        if given["httpOnly"] as? Bool == true { properties[HTTPCookiePropertyKey("HttpOnly")] = "TRUE" }
+        if let policy = given["sameSite"] as? String {
+            switch policy.lowercased() {
+            case "lax": properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteLax
+            case "strict": properties[.sameSitePolicy] = HTTPCookieStringPolicy.sameSiteStrict
+            case "none": break
+            default: throw AgentRefusal(code: "bad_request", message: "sameSite is lax, strict or none")
+            }
+        }
+        guard let cookie = HTTPCookie(properties: properties) else {
+            throw AgentRefusal(code: "bad_request", message: "That cookie couldn't be made")
+        }
+        return cookie
+    }
+
+    static func described(_ cookie: HTTPCookie) -> [String: Any] {
+        var out: [String: Any] = ["name": cookie.name, "value": String(cookie.value.prefix(4000)), "domain": cookie.domain,
+                                  "path": cookie.path, "secure": cookie.isSecure, "httpOnly": cookie.isHTTPOnly]
+        if let date = cookie.expiresDate { out["expires"] = Int(date.timeIntervalSince1970) }
+        if let policy = cookie.sameSitePolicy { out["sameSite"] = policy.rawValue.lowercased() }
+        return out
+    }
+
+    /// The pointer over an element, as over a menu that opens under it:
+    /// the events a pointer moving onto its middle fires, after the same
+    /// checks a click makes (attached, visible, not covered).
+    private func hover(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, page, snap, index) = try element(request, session, browser)
+        self.page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: "hover", text: nil, replace: true, strict: true)) { result in
+            switch result {
+            case .failure(let refusal): answer(refusal.said)
+            case .success:
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { answer(["page": page, "hovered": true]) }
+            }
+        }
+    }
+
+    /// One option of a list chosen, by its value or the words it shows.
+    private func select(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, page, snap, index) = try element(request, session, browser)
+        let value = String((request["value"] as? String ?? "").prefix(1000))
+        self.page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: "select", text: value, replace: true, strict: true)) { result in
+            switch result {
+            case .failure(let refusal): answer(refusal.said)
+            case .success(var out):
+                out["page"] = page
+                out.removeValue(forKey: "ok")
                 answer(out)
             }
         }
@@ -1390,7 +2705,9 @@ final class AgentControl: ObservableObject {
             // are looking at never takes it from you.
             touch("focus", text) { focused in
                 let web = tab.web
-                let room = web.window === PageRoom.shared.window
+                // Either room off every screen: the agents' headless one or
+                // the bench's.
+                let room = PageRoom.holds(web.window)
                 if room { web.window?.makeFirstResponder(web) }
                 // The keys given back once typed: a password field left
                 // with them in the room kept the Mac's password lock on,
@@ -1490,6 +2807,39 @@ final class AgentControl: ObservableObject {
     private func shot(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
         let tab = try self.tab(request, session, browser, .drive)
         let width = (request["width"] as? Double).map { min(max($0, 200), 2560) }
+        guard request["full"] as? Bool == true else { return picture(tab, session, width, answer) }
+        // The whole page: a headless page laid out as tall as its document
+        // for the picture, then put back. Nobody sees it in between.
+        guard browser.agentPages.contains(where: { $0 === tab }) else {
+            throw AgentRefusal(code: "not_headless", message: "A whole-page picture is of a headless tab of your own",
+                               hint: "Leave out full for this tab.")
+        }
+        page(tab, session, PageScripts.measured) { [weak self] result in
+            guard let self else { return }
+            guard case .success(let size) = result else {
+                if case .failure(let refusal) = result { answer(refusal.said) }
+                return
+            }
+            let before = tab.web.frame
+            let tall = (size["height"] as? Double).map { CGFloat($0) } ?? before.height
+            tab.web.frame = NSRect(origin: before.origin, size: NSSize(width: before.width, height: min(max(tall, before.height), Self.tallest)))
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                self.picture(tab, session, width) { out in
+                    tab.web.frame = before
+                    var out = out
+                    if out["png"] != nil {
+                        out["full"] = true
+                        if tall > Self.tallest { out["cut"] = true }
+                    }
+                    answer(out)
+                }
+            }
+        }
+    }
+
+    /// A picture of the tab as it is laid out, every secret field and card
+    /// form blacked out before it leaves.
+    private func picture(_ tab: Tab, _ session: AgentSession, _ width: Double?, _ answer: @escaping ([String: Any]) -> Void) {
         let key = Self.key + "Hidden"
         // Put back whatever happens, alive or not: the page is yours too.
         func putBack() {
