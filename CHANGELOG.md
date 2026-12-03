@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.1.10
+
+- Adding a passkey on a site that asks for attestation, as mathjobs.org does, brings up the Mac's passkey window: macOS refused the whole request ("Passkeys do not support attestation") and the page said it timed out. A passkey from the Mac is now asked for none, as in Safari; a security key still gets what the site asked for.
+- On a Mac that has never been asked whether Lun may use its passkeys, sign-in fields no longer offer none with no way to change it short of pressing some site's own passkey button: Settings › Privacy & Passwords has Allow… under Save and fill passwords until macOS has been asked, and says where to change it if the answer is no.
+- ⌘R reloads the page in Google Sheets, as in Safari, instead of filling cells to the right. To give the key back to a page, clear Reload Page in Settings › Shortcuts.
+- Closing the last window with its red button stops the sound its tabs play, as Safari and Chrome do: a video went on playing with no window to show it, since a tab playing sound is kept awake. The tabs it paused sleep with the others. A video floated out of the window, in Picture in Picture or in a small window plays on, and so does a call or a screen recording.
+- A SoundCloud track, or any player you paused, is still where you left it when you come back to its tab: a tab whose page played sound now waits at least two hours from when it was last heard before it sleeps, since a woken page starts the track again from the top. When the Mac runs short of memory it sleeps as before.
+- Pages scroll at about 60 frames a second, as in Safari: on the power adapter they went to 120, and busy pages such as YouTube's home stuttered as they scrolled.
+- A peek's page is as sharp as the same page in a tab: its text was a little soft, most of all on a 1x screen, until the window next changed size. WebKit's drawing was left a fraction of a pixel off as the peek grew in.
+- At a page zoom other than 100%, a frame a page loads hidden and shows later, such as a sign-in prompt or a password manager's list, is drawn at the zoom: it came out at another size than its box, too small or cut off at its edge.
+- ⌘V pastes into the text fields in Settings, Find a setting and a search engine's keyword and address among them: there it did nothing. ⇧⌘V and ⌥⇧⌘V are as before.
+- With several tabs picked, Tab › Pin Tab and Pin Tab as Row, and their keys, pin all of them, as their right-click menu does: they pinned only the tab in front.
+- Close Tab in a pinned tab's right-click menu (and Close N Tabs for picked pins) is greyed out once the pin is already asleep on its own page: closing a pin only puts it to sleep, so there was nothing left for it to do and it seemed broken. Unpin takes a pin away.
+- A private window shows none of your pinned folders, as it shows none of your pins: the space's folders were drawn there, empty. No folder is made from a private window either, and nothing it does changes the folders in your other windows.
+- ⇧Return in Find on Page goes back to the previous match, as in Safari; Return still goes to the next.
+
+## 0.1.9
+
+- Sites that keep you signed in with a session cookie keep you signed in after you quit and open Lun again, after a crash, and when a tab wakes from sleep after macOS ended WebKit's network process: Lun saves those cookies (for you alone, out of backups, never synced) and puts back only the ones that are missing, so a cookie a site has since renewed is never replaced by an old copy. Sign out of everything, a deleted space or profile, and Start with a fresh window take them with them. Private windows keep nothing.
+- A YouTube playlist, or any player, in a tab behind another or with Lun behind another app goes on to the next video by itself. WebKit slowed the hidden page and let it be suspended between two videos, so the next one waited until you went back to the tab, and YouTube could say it wasn't connected. A tab playing sound now keeps running at full pace until 30 seconds after its sound stops.
+- Raycast, BetterTouchTool and other hot key apps keep working after you type a password in Lun. The Mac's lock on the keyboard while a password is typed (Secure Event Input) is let go of as you switch or close the tab, switch app or an agent finishes typing, instead of staying on until Lun quits.
+- The address field is quieter, as in Arc: at rest it shows the address and your pinned extensions; the site controls and the extensions puzzle appear when you point at it. Boost moved from its paintbrush into the site controls, as their first row (⌥⌘B still opens it), and a boosted site shows a dot in your space's colour on them.
+- Teams' Shared and Files tabs show SharePoint instead of "We can't show this content here", with Prevent cross-site tracking still on: a few sites one company runs under two names (Teams and SharePoint, YouTube and Google) keep their cookies inside each other, as Safari does for Microsoft's sign-in. Every other site stays as it was. Microsoft's sign-in asks on Lun's own card now, not the Mac's alert.
+- A video call keeps going with Lun's window covered by another app: the camera stalled, and Google Meet's mini window froze with it. With another app in front, the first click on a button in Meet's mini window is a click on it; it took two.
+- An extension's new tab page that sends the tab straight on to a website no longer risks Lun quitting: a tab's page that is let go of is held a moment and let go by Lun itself, never in the middle of the page drawing.
+- An extension that waits for its Mac app to speak first, as Bitwarden does, no longer leaves that app's helper running each time the extension's background starts again: they piled up while the Mac sat idle, over a hundred overnight.
+- What's New says when an update jumped over versions: "You missed 2 updates on the way here", with Show for a list of them, each going to its own card. Lun has always updated straight to the newest version, never one at a time.
+
 ## 0.1.8
 
 - Boost a site from the paintbrush beside your extensions (⌥⌘B), laid out as Arc's: drag a colour on its pad and the whole site takes it (Zen browser's recolouring), make it dark, pick one of twenty Mac faces, a text size and case, see and put back everything you hid on it (Zap), add your own CSS (Code), turn it off for the site, and share it as a file that Lun opens with a yes or no. Edit Site Style and Hidden on This Site are part of it now, and your existing site styles and boosts carry over.

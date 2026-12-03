@@ -45,6 +45,12 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `kittelsen-soria-900.jpg`: Far, Far Away Soria Moria Palace Shimmered
+  like Gold, by Theodor Kittelsen, 1900.
+  https://commons.wikimedia.org/wiki/File:Theodor_Kittelsen_-_Far,_far_away_Soria_Moria_Palace_shimmered_like_Gold_-_Google_Art_Project.jpg
+- `thaulow-simoa-900.jpg`: Winter at the River Simoa, by Frits Thaulow,
+  1883.
+  https://commons.wikimedia.org/wiki/File:Frits_Thaulow_-_Winter_at_the_River_Simoa_-_Google_Art_Project.jpg
 - `astrup-midsummer-900.jpg`: Midsummer Eve Bonfire, by Nikolai Astrup,
   1912.
   https://commons.wikimedia.org/wiki/File:Astrup_N_Jonsokb%C3%A5l_1912.jpg

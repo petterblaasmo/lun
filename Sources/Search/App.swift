@@ -398,7 +398,17 @@ struct SearchApp: App {
                 }
                 if let tab = browser.active {
                     let rows = browser.prefs.showsPinRows
-                    if tab.pin == nil {
+                    // Several picked with the tab in front: all of them, as
+                    // their right-click menu does (#510).
+                    let targets = browser.pinTargets()
+                    if tab.pin == nil, targets.count > 1 {
+                        Button("Pin \(targets.count) Tabs") { for each in targets { browser.pin(each) } }
+                            .shortcut("tabs.pin")
+                        if rows {
+                            Button("Pin \(targets.count) Tabs as Rows") { for each in targets { browser.pin(each, listed: true) } }
+                                .shortcut("tabs.pinRow")
+                        }
+                    } else if tab.pin == nil {
                         Button("Pin Tab") { browser.pin(tab) }
                             .shortcut("tabs.pin")
                             .disabled(!tab.isWeb || tab.shy)
@@ -1210,7 +1220,8 @@ struct ContentView: View {
         if browser.newsShowing {
             sheet {
                 WhatsNewCard(release: WhatsNew.latest, prefs: browser.prefs, look: browser.wash, browser: browser,
-                             close: { browser.newsShowing = false }, opening: { WhatsNew.open($0, in: browser) })
+                             close: { browser.newsShowing = false }, opening: { WhatsNew.open($0, in: browser) },
+                             missed: WhatsNew.missed)
             } close: { browser.newsShowing = false }
         }
         // A newer Lun, once a build, in the page's bottom corner when no
@@ -1405,6 +1416,8 @@ struct ContentView: View {
                 resting?.isHidden = window?.styleMask.contains(.fullScreen) ?? false
                 // Only the window you were in, or every window's video would come.
                 browser.appLeft()
+                // What a password field left on, given back (#693).
+                SecureInput.scheduleRelease()
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
                 if let window, (note.object as? NSWindow) === window {
@@ -1420,11 +1433,13 @@ struct ContentView: View {
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
                 if browser.prefs.keepsWindow, browser.tabs.contains(where: \.immersed) { immersing() }
                 browser.desktopChanged()
+                SecureInput.scheduleRelease()
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignKeyNotification)) { note in
                 if let window, (note.object as? NSWindow) === window {
                     browser.tabSwitcher.cancel()
                     if browser.commandHeld { browser.commandHeld = false }
+                    SecureInput.scheduleRelease()
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
@@ -1963,10 +1978,8 @@ struct ContentView: View {
     /// them to scroll the page sideways and never hands them back, so
     /// passing them on left them dead for going back and forward (#324).
     private func pageFirst(_ event: NSEvent, key: String, shifted: Bool) -> Bool {
-        let reserved = (key == "t") || (key == "w") || (key == "n" && shifted)
-            || ((key == "[" || key == "]" || key == "{" || key == "}") && shifted)
+        let reserved = ContentView.keptFromPage(key, shifted: shifted, option: event.modifierFlags.contains(.option))
             || (key == "z" && browser.veiling)
-            || (key == "k" && !shifted)
             || (!shifted && (event.keyCode == 123 || event.keyCode == 124) && !caretIn(event))
         guard !reserved, event.window?.firstResponder is PageView else { return false }
         if let passed = ContentView.passed, PageView.same(passed, event) {
@@ -1975,6 +1988,19 @@ struct ContentView: View {
         }
         ContentView.passed = event
         return true
+    }
+
+    /// The keys a page never gets first, whatever it is doing: making,
+    /// closing and moving between tabs, ⌘K, and ⌘R. Google Sheets takes ⌘R
+    /// for Fill Right, and given it first kept it, so the page never
+    /// reloaded (#500); Safari reloads. With Reload Page's key cleared in
+    /// Settings › Shortcuts the key is freed before it gets here, and is
+    /// the page's again. ⌥⌘R, Reading Mode, still goes to the page first.
+    static func keptFromPage(_ key: String, shifted: Bool, option: Bool) -> Bool {
+        (key == "t") || (key == "w") || (key == "n" && shifted)
+            || ((key == "[" || key == "]" || key == "{" || key == "}") && shifted)
+            || (key == "k" && !shifted)
+            || (key == "r" && !shifted && !option)
     }
 
     /// Whether the caret is in something editable: the address field or a
@@ -2424,6 +2450,13 @@ struct ContentView: View {
             browser.recalling = true
         case "j" where shifted:
             browser.showDownloads()
+        case "v" where !shifted:
+            // Edit › Paste asks AppKit for a target and found none for a
+            // SwiftUI field on the Settings page, so ⌘V did nothing there.
+            // The event's window knows which field editor has the keys.
+            guard let editor = event.window?.firstResponder as? NSTextView,
+                  editor.isFieldEditor, editor.isEditable else { return false }
+            return editor.tryToPerform(#selector(NSText.paste(_:)), with: nil)
         case "v" where shifted && flags.contains(.option):
             // ⌥⇧⌘V, Paste and Match Style as in Safari: never Paste and Go.
             Browser.pasteMatchingStyle()

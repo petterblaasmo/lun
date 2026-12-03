@@ -2705,10 +2705,25 @@ final class AgentControl: ObservableObject {
             // are looking at never takes it from you.
             touch("focus", text) { focused in
                 let web = tab.web
-                if PageRoom.holds(web.window) { web.window?.makeFirstResponder(web) }
-                guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                // Either room off every screen: the agents' headless one or
+                // the bench's.
+                let room = PageRoom.holds(web.window)
+                if room { web.window?.makeFirstResponder(web) }
+                // The keys given back once typed: a password field left
+                // with them in the room kept the Mac's password lock on,
+                // and every hot key app stopped working (#693).
+                @MainActor func giveBack() {
+                    guard room else { return }
+                    SecureInput.resign(web)
+                    SecureInput.scheduleRelease()
+                }
+                guard self.live(session) else {
+                    giveBack()
+                    return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said)
+                }
                 PageHands.type(text, into: web)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    giveBack()
                     touch("verify", focused["want"] as? String) { finish($0) }
                 }
             }

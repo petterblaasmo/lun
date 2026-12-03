@@ -1,1 +1,1 @@
-Lun 0.1.8: Boost, to recolour a site, darken it, change its type or hide what's in the way; links from other apps that always show their page; History, Downloads and Lun's own questions in Lun's look; pins that stay in their space; and a smoother colour picker.
+Lun 0.1.10: passkeys that work where they didn't, with access asked for from Settings; ⌘R that reloads even in Google Sheets; closing the last window stops its sound; a paused player that keeps its place; smoother scrolling on power; and a sharper Peek.

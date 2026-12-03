@@ -184,11 +184,23 @@ enum Web {
     /// Closes the page of a view nobody should be using any more, if
     /// something still holds the view after `delay` (#1806). The view is
     /// never shown again: a tab builds a new one when it wakes.
+    ///
+    /// Held here until then, and let go here. Left to whatever held it last,
+    /// a view could be freed inside one of WebKit's own callbacks, a picture
+    /// or a presentation update coming back, and the process died in
+    /// DisplayLink::notifyObserversDisplayDidRefresh (see keepPastCallback).
+    /// An extension's new tab page that sends the tab straight on to a
+    /// website has its view let go a moment after it drew (#451).
     @MainActor static func close(_ web: WKWebView, ifHeldFor delay: TimeInterval) {
         weak let held = web
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            MainActor.assumeIsolated {
-                if let held { close(held) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [web] in
+            MainActor.assumeIsolated { withExtendedLifetime(web) {} }
+            // A turn later, once this block has let go of it: still there,
+            // something else holds it.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if let held { close(held) }
+                }
             }
         }
     }
@@ -199,6 +211,22 @@ enum Web {
         let key = "_webProcessIdentifier"
         guard web.responds(to: NSSelectorFromString(key)) else { return false }
         return (web.value(forKey: key) as? Int ?? 0) <= 0
+    }
+
+    /// Whether WebKit counts the page as unseen once its window is covered.
+    /// The name is outside the public framework, so it is asked first.
+    @MainActor static func occlusionDetection(_ web: WKWebView) -> Bool {
+        let get = NSSelectorFromString("_windowOcclusionDetectionEnabled")
+        guard web.responds(to: get) else { return false }
+        typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
+        return unsafeBitCast(web.method(for: get), to: Getter.self)(web, get)
+    }
+
+    @MainActor static func occlusionDetection(_ web: WKWebView, enabled: Bool) {
+        let set = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
+        guard web.responds(to: set) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(web.method(for: set), to: Setter.self)(web, set, enabled)
     }
 
     /// WebKit's "developer extras": Inspect Element in a page's right-click
@@ -469,6 +497,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     func didCommit() {
         documentGeneration &+= 1
+        lastHeard = nil
         built?.draftFrames.removeAll()
         popupGesture.clear()
         // A woken page has its sessionStorage and its place back; later
@@ -739,6 +768,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// True while something on the page is making noise, so the row can say
     /// which tab it is coming from.
     @Published var noisy = false
+    /// When this page's sound last stopped, or last started: a player left
+    /// paused in the middle of a track waits longer to sleep (see
+    /// Browser.leftLongEnough). Dropped with the document.
+    var lastHeard: Date?
     /// A video of the page's own document is playing, as the page last
     /// said (see MediaKeys.watch). Sound or none: a muted one counts.
     var playingVideo = false
@@ -845,6 +878,12 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private var quiet: Timer?
     /// For the bench.
     var hushing: Bool { quiet != nil }
+    /// Its hidden page kept running at full pace (keepPace): while it plays,
+    /// and for `paceGrace` after.
+    private(set) var pacing = false
+    private var paceLeft: Timer?
+    /// The scheduling a hidden page had before keepPace took it over.
+    private var paceKept: WKPreferences.InactiveSchedulingPolicy?
     private let shop = StoreRelay()
     private let iconChanges = IconRelay()
     private let middles = MiddleRelay()
@@ -877,6 +916,15 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private let passkeyRelay = PasskeyRelay()
     private let hovered = HoveredLink()
     private let ears = AudioWatch()
+    /// Whether the page is using the camera, the microphone or the screen
+    /// (StageView.onCall), kept current by `callWatch`.
+    private(set) var onCall = false
+    private var callWatch: CallWatch?
+    /// Held while on a call (settleCall), so App Nap leaves the page be.
+    private var callActivity: NSObjectProtocol?
+    /// Occlusion detection turned off for a call (settleCall), so only what
+    /// was turned off is turned back on.
+    private var pausedOcclusion = false
 
     // Private exceptions belong only to this tab, never its session record.
     @Published var awakeSites: Set<String> = []
@@ -1209,6 +1257,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.navigationDelegate = delegate
         web.uiDelegate = uiDelegate(delegate)
         if #available(macOS 15.4, *) { ExtensionCapture.shared.watchScreen(web) }
+        callWatch?.stop()
+        callWatch = CallWatch(web) { [weak self, weak web] in
+            guard let self, let web, web === self.built else { return }
+            self.settleCall()
+        }
         if !shy { PageNotifications.provide(web) }
 
         // Each name is cleared before being claimed — registering one twice is
@@ -1403,6 +1456,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         add(KeptScroll.script, .atDocumentStart, mainFrameOnly: true, in: Web.world)
         add(Veiling.picker, .atDocumentStart, mainFrameOnly: true, in: Web.world)
         add(PageDrafts.script, .atDocumentStart, mainFrameOnly: false, in: Web.world)
+        // Every frame: one that loaded while hidden takes the page's zoom
+        // once shown (see FrameZoom.swift).
+        add(FrameZoom.script, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         // Every frame: one of the page's own origin offers its sign-in's
         // boxes the page's accounts; any other returns at once (see the
         // script's first lines).
@@ -2153,9 +2209,16 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         loadGeneration &+= 1
         let token = loadGeneration
         let view = web
+        // A slept tab waking, or a page brought back after a crash: its
+        // sign-ins first. Session cookies lost with a network process that
+        // ended meanwhile come back before it loads (#700); at once when
+        // the process is the one it was.
+        let store = view.configuration.websiteDataStore
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         Shield.shared.whenReady { [weak self] in
-            self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
+            SessionCookies.beforeLoad(in: store) { [weak self] in
+                self?.continueLoadAndVerify(url, state: state, view: view, token: token, waited: false)
+            }
         }
     }
 
@@ -2506,6 +2569,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private func heard(_ on: Bool) {
         let was = noisy
         noisy = on
+        if on || was { lastHeard = Date() }
         // Playing again, from the player or from the page: nothing paused,
         // and nothing left suspended.
         if on {
@@ -2517,8 +2581,17 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         }
         quiet?.invalidate()
         quiet = nil
-        if on { MediaKeysKeeper.shared.played(self) }
+        paceLeft?.invalidate()
+        paceLeft = nil
+        if on { MediaKeysKeeper.shared.played(self); keepPace(true) }
         guard was, !on else { return }
+        paceLeft = Timer.scheduledTimer(withTimeInterval: Self.paceGrace, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, !self.noisy else { return }
+                self.paceLeft = nil
+                self.keepPace(false)
+            }
+        }
         // The tab that kept the keys while Search was in front gives them
         // up: this one is paused last now (see MediaKeys.swift).
         MediaKeysKeeper.shared.paused(self)?.handBack()
@@ -2587,6 +2660,62 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         built.setAllMediaPlaybackSuspended(false) {}
     }
 
+    /// A page on a call stays awake with its window covered: out of App Nap,
+    /// and with WebKit's occlusion detection off until the call ends.
+    /// Covered by another app, the window made the page one nobody sees,
+    /// and a call site's own camera loop stalled, as it did with the page
+    /// out of the window (see StageView.calls). Google Meet's mini window,
+    /// drawn from that page, froze with it.
+    func settleCall() {
+        let now = built.map(StageView.onCall) ?? false
+        onCall = now
+        if now, callActivity == nil {
+            callActivity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Call")
+        } else if !now, let token = callActivity {
+            callActivity = nil
+            ProcessInfo.processInfo.endActivity(token)
+        }
+        guard let web = built else { return }
+        if now {
+            if !pausedOcclusion, Web.occlusionDetection(web) {
+                Web.occlusionDetection(web, enabled: false)
+                pausedOcclusion = true
+            }
+        } else if pausedOcclusion {
+            pausedOcclusion = false
+            Web.occlusionDetection(web, enabled: true)
+        }
+    }
+
+    /// How long a page that played keeps its pace once its sound stops:
+    /// long enough for a player to load the next track and start it.
+    static let paceGrace: TimeInterval = 30
+
+    /// A page that plays sound keeps running out of sight, as Chrome keeps
+    /// an audible tab: timers at full pace, and its process never suspended.
+    /// WebKit slows a hidden page's timers to one a second even while it
+    /// plays, and once the sound stops between two videos it lets the
+    /// page's process be suspended. A YouTube playlist in a tab behind, or
+    /// with Lun behind another app, then never started the next video until
+    /// the tab was shown, and its requests cut off midway made YouTube say
+    /// it wasn't connected (#487). A hidden page still draws nothing.
+    private func keepPace(_ on: Bool) {
+        guard let built, pacing != on else { return }
+        pacing = on
+        let preferences = built.configuration.preferences
+        if on {
+            paceKept = preferences.inactiveSchedulingPolicy
+            preferences.inactiveSchedulingPolicy = .none
+        } else if let kept = paceKept {
+            paceKept = nil
+            preferences.inactiveSchedulingPolicy = kept
+        }
+        let selector = NSSelectorFromString("_setHiddenPageDOMTimerThrottlingEnabled:")
+        guard preferences.responds(to: selector) else { return }
+        typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
+        unsafeBitCast(preferences.method(for: selector), to: Setter.self)(preferences, selector, !on)
+    }
+
     /// Quiet long enough: the paused media muted, in the page and in each
     /// frame that played, so the Mac hands the media keys back.
     private func hush() {
@@ -2623,6 +2752,17 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // first: its stopLoading below is heard by no one. Left set, a pin
         // put down mid-load spun on its row for good.
         if loading { loading = false }
+        callWatch?.stop()
+        callWatch = nil
+        if let token = callActivity { ProcessInfo.processInfo.endActivity(token) }
+        callActivity = nil
+        onCall = false
+        if pausedOcclusion, let web = built { Web.occlusionDetection(web, enabled: true) }
+        pausedOcclusion = false
+        paceLeft?.invalidate()
+        paceLeft = nil
+        pacing = false
+        paceKept = nil
         ears.stop()
         noisy = false
         quiet?.invalidate()
@@ -2680,7 +2820,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.setMicrophoneCaptureState(.none) {}
         web.navigationDelegate = nil
         web.uiDelegate = nil
+        // The keys first, or a password field in it keeps the Mac's
+        // password lock on with the page gone (#693).
+        SecureInput.resign(web)
         web.removeFromSuperview()
+        SecureInput.scheduleRelease()
         // WebKit closes a page only when its view is freed, and a view let
         // go here can still be held a long while: by a call into the page
         // still waiting for its answer (going to sleep asks the page three
@@ -2692,7 +2836,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // on has its page closed by hand: its process, with no page left,
         // ends (one too stuck to hear is ended by WebKit ten seconds later),
         // and whatever still waits on the page hears it is gone and lets the
-        // view go. One freed by then went the usual way, untouched.
+        // view go. One nothing else holds is simply freed then.
         Web.close(web, ifHeldFor: Web.heldGrace)
     }
 }
@@ -3465,6 +3609,30 @@ final class PageView: WKWebView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         gateTrackingAreas()
+    }
+
+    /// WebKit draws the page in a view of its own, sized with this one, and
+    /// AppKit puts a view it sizes on the screen's pixels as it is seen at
+    /// that moment. A peek grows in from 97%, so that view was left a
+    /// fraction of a pixel off once the peek was full size, and the page's
+    /// text was soft until the window next changed size. Sized while seen
+    /// scaled, a view meant to fill this one, off by no more than that
+    /// rounding, gets this one's bounds, as at full size. Seen at its own
+    /// size, AppKit's rounding stays: it puts a Split View side half a
+    /// point wide on whole pixels. From upstream Search #1723.
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        for view in subviews where view.autoresizingMask.contains([.width, .height]) && view.frame != bounds {
+            let off = [view.frame.minX - bounds.minX, view.frame.minY - bounds.minY,
+                       view.frame.maxX - bounds.maxX, view.frame.maxY - bounds.maxY]
+            if off.allSatisfy({ abs($0) < 1.5 }), seenScaled { view.frame = bounds }
+        }
+    }
+
+    /// Seen at another size than its own, as a peek is while it grows in.
+    private var seenScaled: Bool {
+        let seen = convert(bounds, to: nil).size
+        return abs(seen.width - bounds.width) > 0.01 || abs(seen.height - bounds.height) > 0.01
     }
 
     override func viewDidMoveToWindow() {

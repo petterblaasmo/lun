@@ -316,7 +316,7 @@ final class MeetPiPWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindo
     private(set) static var all: [MeetPiPWindow] = []
 
     let openerID: UUID
-    let web: WKWebView
+    let web: MeetPiPWebView
     let panel: NSPanel
     /// Opened by Search on a tab switch, so closed when you come back.
     let auto: Bool
@@ -335,7 +335,7 @@ final class MeetPiPWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindo
         // None of the opener's scripts or handlers: a page of the site's own
         // to draw into, nothing of Search's in it.
         configuration.userContentController = WKUserContentController()
-        web = WKWebView(frame: .zero, configuration: configuration)
+        web = MeetPiPWebView(frame: .zero, configuration: configuration)
         let screen = (browser.window?.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1440, height: 900)
         let fitted = Self.fit(size, in: screen)
         let place = NSRect(x: screen.maxX - fitted.width - 20, y: screen.minY + 20, width: fitted.width, height: fitted.height)
@@ -347,7 +347,9 @@ final class MeetPiPWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindo
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
-        panel.becomesKeyOnlyIfNeeded = true
+        // Key on a click, without bringing Lun forward: with another app in
+        // front, the first click on Meet's buttons is a click on them.
+        panel.becomesKeyOnlyIfNeeded = false
         panel.minSize = Self.smallestFrame
         panel.delegate = self
         web.navigationDelegate = self
@@ -423,7 +425,15 @@ final class MeetPiPWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindo
     /// What the bench reports.
     var state: [String: Any] {
         ["opener": openerID.uuidString, "auto": auto, "host": host, "shown": panel.isVisible,
+         "firstMouse": web.acceptsFirstMouse(for: nil), "keyOnClick": panel.canBecomeKey && !panel.becomesKeyOnlyIfNeeded,
          "level": panel.level.rawValue, "frame": [panel.frame.minX, panel.frame.minY, panel.frame.width, panel.frame.height],
          "url": web.url?.absoluteString ?? ""]
     }
+}
+
+/// Meet's page in its panel. With another app in front, a first click
+/// reaches the page: WebKit otherwise takes it for a click that only brings
+/// the panel forward, and Meet's buttons took two.
+final class MeetPiPWebView: WKWebView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

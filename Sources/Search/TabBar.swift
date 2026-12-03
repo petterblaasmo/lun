@@ -286,8 +286,10 @@ struct TabBar: View {
                         UpdateNoticePill(prefs: browser.prefs)
                         // Only while a download is running, and a moment after.
                         FetchDoor(browser: browser, fetches: browser.fetches)
-                        // Boost, first in the row with the extensions (BoostDoor).
-                        BoostDoor(browser: browser)
+                        // The site controls, Boost first in their card,
+                        // where there is no address row under the tabs to
+                        // have them (SiteDoor).
+                        if !browser.showsAddressRow { SiteDoorHere(browser: browser) }
                         ExtensionSlot(browser: browser, puzzle: !browser.prefs.hidesExtensionsDoor)
                         if !browser.prefs.navigationLeft, browser.prefs.helmDoors > 0, !browser.showsAddressRow {
                             Helm(browser: browser).padding(.trailing, 8)
@@ -2062,6 +2064,7 @@ struct TabMenu: View {
         .disabled(picked.allSatisfy { browser.awake(because: $0, byHand: true) != nil })
         Divider()
         Button("Close \(count) Tabs") { browser.closePickedTabs() }
+            .disabled(!picked.contains { browser.canClose($0) })
         Button("Close Other Tabs") { browser.closeOthers(but: picked) }
             .disabled(browser.tabs.count <= count)
     }
@@ -2346,6 +2349,7 @@ struct TabMenu: View {
             Button("Close Tab") { browser.close(tab) }
         } else {
             Button("Close Tab", action: close)
+                .disabled(!browser.canClose(tab))
         }
         Button("Close Other Tabs") { browser.closeOthers(but: tab) }
             .disabled(browser.tabs.count < 2)

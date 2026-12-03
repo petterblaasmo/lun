@@ -1676,16 +1676,26 @@ enum ExtensionShims {
             again();
             return state;
           };
+          const native = (port) => !toPages.has(port) && port.sender == null && typeof port.name === "string" && !/^search(\.|$)/.test(port.name);
           put(portProto, "postMessage", function (message) {
             let state = ports.get(this);
             if (!state) {
-              const native = !toPages.has(this) && this.sender == null && typeof this.name === "string" && !/^search(\.|$)/.test(this.name);
-              state = native ? start(this) : { held: null };
+              state = native(this) ? start(this) : { held: null };
               ports.set(this, state);
             }
             if (state.held) { state.held.push(message); return; }
             return post.call(this, message);
           });
+          // A port the extension only listens on never posts, so it was
+          // never asked about: the browser didn't know it as the worker's,
+          // and its app ran on after the worker went, one more at each
+          // restart (Bitwarden's waits for its app to speak first: 167 of
+          // them in an afternoon). WebKit hands a port's listeners the port
+          // too, so the first word from the app asks about it here.
+          const heard = (port) => {
+            if (!port || typeof port !== "object" || ports.has(port) || Object.getPrototypeOf(port) !== portProto) return;
+            ports.set(port, native(port) ? start(port) : { held: null });
+          };
           // A port's listeners, and only a port's (the namespaces' own
           // events are kept as they are), each behind one that lets the
           // question and the answer pass by.
@@ -1694,7 +1704,7 @@ enum ExtensionShims {
             let byEvent = wrapped.get(event);
             if (!byEvent) { byEvent = new Map(); if (make) wrapped.set(event, byEvent); }
             let w = byEvent.get(f);
-            if (!w && make) { w = function (m, ...rest) { if (ours(m)) return; return f.call(this, m, ...rest); }; byEvent.set(f, w); }
+            if (!w && make) { w = function (m, ...rest) { heard(rest[0]); if (ours(m)) return; return f.call(this, m, ...rest); }; byEvent.set(f, w); }
             return w;
           };
           put(eventProto, "addListener", function (f) {
