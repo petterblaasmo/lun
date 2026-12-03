@@ -13,6 +13,7 @@
 - Site search keeps past searches apart by port: a shortcut for localhost:3000 no longer offers what you searched on localhost:4000.
 - Bringing things over from Zen puts open tabs back in the space they were open in, beside that space's pins, when Zen's tabs come from its session store: they all went into the first space.
 - ⇧⌘D, and View › Darken This Site, darken the site you're on and let it go again, in Lun's light look and dark alike: it is the Dark of the site's Boost. The key did nothing since Darken light pages left Settings.
+- The pill that says a website is sharing your screen, as Google Meet's does, has a ✕ to put it away. The sharing goes on and the tab keeps its mark; a new share, or one sharing something else, brings the pill back. An extension's recording keeps its pill.
 
 ## 0.1.11
 
