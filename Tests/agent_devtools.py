@@ -108,6 +108,28 @@ document.querySelector('[data-testid=clear]').onclick = () => {
 };
 </script></main>"""
 
+DRAGS = """<!doctype html><html lang=en><title>drags</title><main>
+<div id=track style="position:relative;width:400px;height:20px;background:#ddd;margin:40px">
+<div id=knob role=slider aria-label="Volume" tabindex=0 style="position:absolute;left:0;top:0;width:20px;height:20px;background:#333"></div></div>
+<p id=level>0</p>
+<ul><li id=apples tabindex=0 draggable=true>Apples</li><li id=pears tabindex=0 draggable=true>Pears</li></ul>
+<div id=bin role=region aria-label="Bin" tabindex=0 style="width:200px;height:80px;border:1px solid">Bin</div><p id=binned></p>
+<script>
+let held = false;
+const knob = document.getElementById('knob'), track = document.getElementById('track');
+knob.addEventListener('mousedown', (e) => { held = true; e.preventDefault(); });
+addEventListener('mousemove', (e) => {
+  if (!held) return;
+  const r = track.getBoundingClientRect(), x = Math.max(0, Math.min(380, e.clientX - r.left - 10));
+  knob.style.left = x + 'px'; document.getElementById('level').textContent = String(Math.round(x / 380 * 100));
+});
+addEventListener('mouseup', () => { held = false; });
+for (const li of document.querySelectorAll('li')) li.addEventListener('dragstart', (e) => e.dataTransfer.setData('text/plain', li.id));
+const bin = document.getElementById('bin');
+bin.addEventListener('dragover', (e) => e.preventDefault());
+bin.addEventListener('drop', (e) => { e.preventDefault(); document.getElementById('binned').textContent = e.dataTransfer.getData('text/plain'); });
+</script></main>"""
+
 CLIPPED = """<!doctype html><html lang=en><title>clipped</title><style>body { overflow-x: hidden }</style>
 <main><h1>Clipped</h1><div id=wide style="width:3000px;height:10px"></div></main>"""
 
@@ -148,6 +170,8 @@ class Page(BaseHTTPRequestHandler):
             self.reply(200, "text/html", BROKEN.encode())
         elif self.path == "/tidy":
             self.reply(200, "text/html", TIDY.encode())
+        elif self.path == "/drags":
+            self.reply(200, "text/html", DRAGS.encode())
         elif self.path == "/flow":
             self.reply(200, "text/html", FLOW.encode())
         elif self.path == "/themed":
@@ -475,6 +499,54 @@ def main():
             for key in ("file", "diffFile", "actualFile"):
                 if key in x and x[key].startswith(tempfile.gettempdir()) and os.path.exists(x[key]):
                     os.remove(x[key])
+
+        # ---- dragging, and a page as a PDF
+        drags, err = a.tool("open_tab", url=f"{BASE}/drags")
+        drags_page = drags.get("page", "")
+        nodes = a.tool("read_page", page=drags_page)[0].get("nodes", [])
+        def named(role, name):
+            return next((n["element"] for n in nodes if n["role"] == role and n["name"] == name), "")
+        slid, err = a.tool("drag", element=named("slider", "Volume"), dx=190, dy=0)
+        level = a.tool("evaluate", page=drags_page, js="document.getElementById('level').textContent")[0].get("value", "0")
+        t.ok("drag: a pointer's drag moves a slider", not err and slid.get("how") == "pointer" and 40 <= int(level) <= 60, (slid, level))
+        apples = next((n["element"] for n in nodes if n.get("name") == "Apples"), "")
+        dropped, err = a.tool("drag", element=apples, to=named("region", "Bin"))
+        binned = a.tool("evaluate", page=drags_page, js="document.getElementById('binned').textContent")[0].get("value")
+        t.ok("an HTML drag gets the page's drag events, and drops", not err and dropped.get("how") == "html"
+             and dropped.get("dropped") is True and binned == "apples", (dropped, binned))
+        nowhere, err = a.tool("drag", element=apples)
+        t.ok("drag needs somewhere to go", err and code(nowhere) == "bad_request", nowhere)
+        folder_pdf = tempfile.mkdtemp(prefix="lun-pdf-")
+        made, err = a.tool("pdf", page=drags_page, file=os.path.join(folder_pdf, "out", "drags.pdf"))
+        t.ok("pdf: the page as a PDF, saved where asked", not err and made.get("bytes", 0) > 500
+             and open(made.get("file", "/dev/null"), "rb").read(5) == b"%PDF-", made)
+        wrong, err = a.tool("pdf", page=drags_page, file=os.path.join(folder_pdf, "drags.png"))
+        t.ok("a PDF's file ends .pdf", err and code(wrong) == "bad_request", wrong)
+        shutil.rmtree(folder_pdf, ignore_errors=True)
+        # The drags exported, and run in Playwright's WebKit when it's there.
+        fresh_drags, err = a.tool("open_tab", url=f"{BASE}/drags")
+        fd = fresh_drags.get("page", "")
+        nodes = a.tool("read_page", page=fd)[0].get("nodes", [])
+        a.tool("drag", element=named("slider", "Volume"), dx=190, dy=0)
+        a.tool("wait_for", page=fd, text="50", timeout=3)
+        a.tool("drag", element=next((n["element"] for n in nodes if n.get("name") == "Apples"), ""), to=named("region", "Bin"))
+        a.tool("wait_for", page=fd, text="apples", timeout=3)
+        dragged_code = a.tool("export_test", page=fd, name="drags")[0].get("code", "")
+        t.ok("drags exported: dragTo, and the mouse for a drag by distance",
+             ".dragTo(page.getByRole(\"region\", { name: \"Bin\", exact: true }))" in dragged_code
+             and "await page.mouse.move(" in dragged_code, dragged_code)
+        runner = os.environ.get("PLAYWRIGHT_DIR")
+        if runner:
+            drag_folder = tempfile.mkdtemp(prefix="lun-drag-export-")
+            open(os.path.join(drag_folder, "drags.spec.ts"), "w").write(dragged_code)
+            config = os.path.join(drag_folder, "playwright.config.mjs")
+            open(config, "w").write("export default { testDir: '.', use: { browserName: 'webkit' }, reporter: 'line' };\n")
+            ran = subprocess.run([os.path.join(runner, "node_modules", ".bin", "playwright"), "test", "--config", config],
+                                 cwd=runner, capture_output=True, text=True, timeout=180,
+                                 env={**os.environ, "NODE_PATH": os.path.join(runner, "node_modules")})
+            t.ok("and the drags pass in Playwright's WebKit", ran.returncode == 0 and "1 passed" in ran.stdout,
+                 (ran.stdout[-1500:], ran.stderr[-600:]))
+            shutil.rmtree(drag_folder, ignore_errors=True)
 
         # ---- what was done, as a Playwright test
         flow, err = a.tool("open_tab", url=f"{BASE}/flow", width=1024, height=700)
