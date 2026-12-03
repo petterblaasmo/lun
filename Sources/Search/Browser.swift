@@ -2500,17 +2500,27 @@ final class Browser: NSObject, ObservableObject {
     /// and the rows showing, a row, as the squares are the favourites,
     /// which only Add to Favorites or a drag into them makes (see
     /// addToFavorites, pinDropped).
-    func pin(_ tab: Tab, listed: Bool = false) {
+    /// `listed` nil: the kind the space already keeps (see pinMakesRow).
+    func pin(_ tab: Tab, listed: Bool? = nil) {
         if tab.pin == nil, let members = pinnableSplit(tab) {
             for member in members { pin(member, listed: true, keepingSplit: true) }
             return
         }
-        pin(tab, listed: listed || pinsAsRows, keepingSplit: false)
+        pin(tab, listed: (listed ?? pinMakesRow) || pinsAsRows, keepingSplit: false)
     }
 
     /// Favorites on with the rows showing: the squares are the favourites,
     /// so a pin made by Pin goes among the space's rows, as in Arc.
     var pinsAsRows: Bool { prefs.sharesSquares && prefs.showsPinRows }
+
+    /// Whether Pin makes a row: with the rows showing, once the space keeps
+    /// one, a square until then. One Pin, doing what the space already
+    /// does, instead of a second item for rows in the tab's menu (#714).
+    /// A split pinned whole is rows whatever was asked, so it says nothing.
+    /// Show as Row and Show as Square change a pin afterwards.
+    var pinMakesRow: Bool {
+        prefs.showsPinRows && listedPins.contains { pinnedPair(of: $0) == nil }
+    }
 
     /// `keepingSplit`: still in its Split View, for a split pinned whole.
     private func pin(_ tab: Tab, listed: Bool, keepingSplit: Bool) {

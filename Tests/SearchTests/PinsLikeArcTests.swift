@@ -179,10 +179,9 @@ final class PinsLikeArcTests: XCTestCase {
         let tab = page("menuOff", in: browser)
         let titles = try menu(for: tab, in: browser).items.map(\.title)
         XCTAssertTrue(titles.contains("Pin"))
-        XCTAssertTrue(titles.contains("Pin as Row"))
         XCTAssertFalse(titles.contains("Add to Favorites"))
         try choose("Pin", for: tab, in: browser)
-        XCTAssertFalse(tab.listed, "a square, as before")
+        XCTAssertFalse(tab.listed, "a square, as before, in a space with no rows")
         let pinned = try menu(for: tab, in: browser).items.map(\.title)
         XCTAssertTrue(pinned.contains("Keep in Every Space"))
         XCTAssertFalse(pinned.contains("Add to Favorites"))
@@ -190,6 +189,57 @@ final class PinsLikeArcTests: XCTestCase {
         try choose("Keep in Every Space", for: tab, in: browser)
         XCTAssertTrue(tab.everywhere)
         XCTAssertNotNil(try item("Only in This Space", for: tab, in: browser))
+    }
+
+    // MARK: - one Pin, the kind the space keeps (#714)
+
+    func testTheMenuHasOnePinWithTheRowsShowing() throws {
+        guard #available(macOS 14.4, *) else { throw XCTSkip("NSHostingMenu needs macOS 14.4") }
+        for favorites in [true, false] {
+            let (browser, _) = makeBrowser(favorites: favorites)
+            let one = page("one", in: browser)
+            let two = page("two", in: browser)
+            XCTAssertEqual(try menu(for: one, in: browser).items.map(\.title).filter { $0.hasPrefix("Pin") }, ["Pin"])
+            browser.select(two)
+            browser.extendTabSelection(to: one, modifiers: .command)
+            XCTAssertEqual(Set(browser.pickedTabs.map(\.id)), [one.id, two.id])
+            XCTAssertEqual(try menu(for: one, in: browser).items.map(\.title).filter { $0.hasPrefix("Pin") },
+                           ["Pin 2 Tabs"])
+            browser.clearTabSelection()
+            browser.closeAll()
+        }
+    }
+
+    func testPinMakesASquareUntilTheSpaceKeepsARow() throws {
+        guard #available(macOS 14.4, *) else { throw XCTSkip("NSHostingMenu needs macOS 14.4") }
+        let (browser, _) = makeBrowser(favorites: false)
+        let first = page("first", in: browser)
+        try choose("Pin", for: first, in: browser)
+        XCTAssertFalse(first.listed, "no rows yet: a square")
+        let second = page("second", in: browser)
+        try choose("Pin", for: second, in: browser)
+        XCTAssertFalse(second.listed, "squares only: still a square")
+        try choose("Show as Row", for: second, in: browser)
+        let third = page("third", in: browser)
+        try choose("Pin", for: third, in: browser)
+        XCTAssertTrue(third.listed, "the space keeps a row now: a row")
+        browser.setListed(second, false)
+        let fourth = page("fourth", in: browser)
+        browser.pin(fourth)
+        XCTAssertTrue(fourth.listed, "a row is still kept")
+        let square = page("square", in: browser)
+        browser.pin(square, listed: false)
+        XCTAssertFalse(square.listed, "asked for a square, a square")
+    }
+
+    func testAcrossTheTopPinIsASquare() {
+        let (browser, _) = makeBrowser(favorites: false)
+        let row = page("row", in: browser)
+        browser.pin(row, listed: true)
+        Shared.prefs.sidebar = false
+        let tab = page("top", in: browser)
+        browser.pin(tab)
+        XCTAssertFalse(tab.listed, "across the top every pin is a square")
     }
 
     /// The menu of an unpinned tab and of a pinned row, Favorites on and
