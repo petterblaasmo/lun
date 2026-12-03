@@ -921,9 +921,11 @@ final class AgentControl: ObservableObject {
             }
             // One answer, always: a page that never replies doesn't hold the
             // agent, or the next request, for ever. You, answering the
-            // question, are not on a clock.
+            // question, are not on a clock; nor is a request that waits on
+            // you (get_selection's wait), for as long as it asked to wait.
             if verb != "hello" {
-                let patience = min(60, (request["timeout"] as? Double ?? 20) + 15)
+                let waiting = min(max(request["wait"] as? Double ?? 0, 0), 600)
+                let patience = max(min(60, (request["timeout"] as? Double ?? 20) + 15), waiting + 15)
                 DispatchQueue.main.asyncAfter(deadline: .now() + patience) {
                     answer(AgentRefusal(code: "no_answer", message: "No answer within \(Int(patience)) s").said)
                 }

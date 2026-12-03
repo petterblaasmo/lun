@@ -167,6 +167,11 @@ def main():
 
         quiet, err = a.tool("get_selection", wait=1)
         t.ok("waiting for something new: nothing came", err and code(quiet) == "nothing_sent", quiet)
+        # Longer than the 35 s any other request gets: as long as it asked.
+        began = time.time()
+        long, err = a.tool("get_selection", wait=40)
+        took = time.time() - began
+        t.ok("a 40 s wait lasts 40 s, not cut off", err and code(long) == "nothing_sent" and took >= 39, (long, round(took)))
         last, err = a.tool("get_selection")
         last = json.loads(last[-1]["text"]) if isinstance(last, list) else last
         t.ok("without wait: the last again, seen before", not err and last.get("seenBefore") is True
