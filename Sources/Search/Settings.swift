@@ -40,9 +40,11 @@ struct SettingsPanel: View {
     /// A site shortcut being written, kept out of Preferences until it's saved.
     @State private var draft: Keyword?
     @State private var page: Page = Page.named(Store.settings.string(forKey: "settings.page") ?? "") ?? .general
-    /// The chosen section's white, slid from one to the next as the tab
-    /// column slides its live tab's (Side.swift).
-    @Namespace private var chosen
+    /// The chosen section's white: one, slid from row to row as the tab
+    /// column slides its live tab's (Side.swift). Made again under each row
+    /// picked, it was there at once while the old one slid down to meet it,
+    /// so two showed for the length of the glide.
+    @State private var whiteAt: Page?
     /// What is typed in Find a setting.
     @State private var query = ""
     @FocusState private var finding: Bool
@@ -211,15 +213,32 @@ struct SettingsPanel: View {
             FindField(text: $query, focus: $finding)
                 .padding(.bottom, 10)
             ForEach(Page.blocks.flatMap { $0 }) { item in
-                PageRow(page: item, on: !searching && page == item,
-                        count: searching ? counts[item] ?? 0 : nil, look: browser.wash, chosen: chosen) {
+                PageRow(page: item, on: !searching && (whiteAt ?? page) == item,
+                        count: searching ? counts[item] ?? 0 : nil) {
                     query = ""
                     page = item
                 }
+                .anchorPreference(key: RowSpots.self, value: .bounds) { [item: $0] }
             }
             Spacer(minLength: 0)
         }
-        .animation(slide, value: page)
+        .backgroundPreferenceValue(RowSpots.self) { spots in
+            GeometryReader { geo in
+                if let spot = spots[whiteAt ?? page] {
+                    let frame = geo[spot]
+                    ChosenWhite(look: browser.wash)
+                        .frame(width: frame.width, height: frame.height)
+                        .offset(x: frame.minX, y: frame.minY)
+                        // Searching, the counts say where to look: no white.
+                        .opacity(searching ? 0 : 1)
+                        .animation(Motion.quick, value: searching)
+                }
+            }
+        }
+        .onAppear { whiteAt = page }
+        // The white sets off, and on the same glide the words it leaves dim
+        // as the ones it goes to light.
+        .onChange(of: page) { _, page in withAnimation(slide) { whiteAt = page } }
         .padding(.top, asTab ? 32 : 16)
         .padding(.leading, asTab ? 0 : 16)
         .frame(width: SettingsPanel.rail + (asTab ? 0 : 16), alignment: .leading)
@@ -231,6 +250,31 @@ struct SettingsPanel: View {
     /// Low Power Mode.
     private var slide: Animation? {
         Motion.glide
+    }
+
+    /// Where each section's row is, for the white to go to.
+    private struct RowSpots: PreferenceKey {
+        static let defaultValue: [Page: Anchor<CGRect>] = [:]
+        static func reduce(value: inout [Page: Anchor<CGRect>], nextValue: () -> [Page: Anchor<CGRect>]) {
+            value.merge(nextValue()) { $1 }
+        }
+    }
+
+    /// The column's ground under the space's colour, and the live tab's
+    /// wash over it: with no colour, the grey it always was. The space
+    /// wears it here, as the column's live tab does, and nowhere else in
+    /// Settings.
+    private struct ChosenWhite: View {
+        let look: SpaceLook?
+        @Environment(\.greys) private var greys
+
+        var body: some View {
+            ZStack {
+                SpaceWash(look: look)
+                greys.wash
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        }
     }
 
     /// Find a setting: the wash, the glass, ⌘F beside it until something
@@ -308,13 +352,8 @@ struct SettingsPanel: View {
         let on: Bool
         /// While searching: how many rows of this section match.
         let count: Int?
-        /// What the space wears: the chosen page wears it, as the column's
-        /// live tab does on the column, and nothing else in Settings does.
-        let look: SpaceLook?
-        let chosen: Namespace.ID
         let act: () -> Void
         @State private var hovering = false
-        @Environment(\.greys) private var greys
 
         var body: some View {
             Button(action: act) {
@@ -339,17 +378,10 @@ struct SettingsPanel: View {
                 .padding(.horizontal, 10)
                 .frame(height: 30)
                 .background {
-                    if on {
-                        // The column's ground under the space's colour, and
-                        // the live tab's wash over it: with no colour, the
-                        // grey it always was.
-                        ZStack {
-                            SpaceWash(look: look)
-                            greys.wash
-                        }
-                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        .matchedGeometryEffect(id: "chosen", in: chosen)
-                    } else if hovering {
+                    // The white is the rail's, laid under the rows (pages).
+                    // No grey where it is or is going: drawn over it, the
+                    // grey covered it as it came.
+                    if hovering && !on {
                         RoundedRectangle(cornerRadius: 10, style: .continuous)
                             .fill(Palette.hover)
                     }

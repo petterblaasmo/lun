@@ -8,6 +8,7 @@
 - A tab in a group that has let its page go brightens under the pointer, as every other tab in the column does: only its row's ground lit up, and its title and icon stayed dimmed.
 - A pinned square lights up under the pointer, in the column and across the top, and so do a folder's and a group's squares with the tabs as icons: the grey under the pointer was fainter than the one they rest on, so a pin faded instead.
 - The page no longer jumps while you pull the column's edge narrower: it was laid out again every 40 points, a frame late each time, so its far side jumped. It now slides with the edge and is laid out once when you let go.
+- In Settings, the white behind the section you're on slides to the one you pick, as the tab column's does, instead of a second one showing there at once.
 
 ## 0.1.11
 
