@@ -1,3 +1,4 @@
+import LunIcon
 import SwiftUI
 
 // Every line of Settings, written down once.
@@ -211,6 +212,12 @@ enum SettingsIndex {
               title: "Keep the Web Inspector dark", detail: "The tools stay dark while Lun is light",
               more: "Off, it follows Appearance. Chrome's colors, when they're on, follow this too.",
               keys: ["inspector.dark"], words: ["devtools", "inspect", "console", "dark"], parent: "look"),
+        .init(id: "app.icon", group: "theme", icon: "dock.rectangle",
+              title: "App icon", detail: "In the Dock and ⌘Tab: Papir, as it comes, or one of 36 others",
+              more: "Each is drawn on this Mac. Kept in the Dock, Lun shows the one you chose after it quits too. Finder and Launchpad keep the icon Lun comes with. Romfarge wears the colour of the space you're in.",
+              keys: ["app.icon"],
+              words: ["icon", "app icon", "dock", "dock icon", "logo", "alternate icon", "custom icon", "colour", "color",
+                      "theme", "pixel", "glass", "neon", "dark icon", "cmd tab", "command tab"]),
         .init(id: "tabs.layout", group: "theme", icon: "sidebar.left",
               title: "Tabs", detail: "Down a side, or across the top",
               more: "Icons only is a narrow column of each tab's icon, the title in a tooltip. Nothing grows under the pointer.",
@@ -492,8 +499,8 @@ enum SettingsIndex {
               title: "Site shortcuts", detail: "A word before your search sends it to that site: \"yt cats\"",
               keys: ["search.keywords"], words: ["keyword", "bang"]),
         .init(id: "links.little", group: "links", icon: "rectangle.on.rectangle",
-              title: "Open links from other apps in a small window", detail: "To read and close, or keep with Open in Lun (⌘O); a tab's menu opens one too",
-              keys: ["links.little"], words: ["little arc", "mini window", "open in small window"]),
+              title: "Links from other apps open in Little Lun", detail: "A small window to read a link and close, or move it to a space with Open in (⌘O)",
+              keys: ["links.little"], words: ["little arc", "little zen", "little window", "small window", "mini window", "open in small window"]),
         .init(id: "links.little.tabs", group: "links", icon: "arrow.right.square",
               title: "Go to a tab that has the page", detail: "A link from another app switches to that tab instead of opening the page again",
               keys: ["links.little.tabs"], words: ["switch to tab", "already open", "duplicate", "existing tab"]),
@@ -1381,6 +1388,7 @@ extension SettingsIndex {
     @MainActor static func values(_ prefs: Preferences) -> [String: Any] {
         [
             "glyph": prefs.glyph.rawValue,
+            "app.icon": prefs.appIcon.rawValue,
             "tabs.layout": prefs.tabsLayout.rawValue,
             "tabs.sleep": prefs.sleepChoice.rawValue,
             "bookmarks.bar": prefs.bookmarksPlace.rawValue,
@@ -1454,6 +1462,9 @@ extension SettingsIndex {
         case "links.peek":
             guard let choice = (value as? String).flatMap(PeekChoice.init) else { return false }
             prefs.peekChoice = choice
+        case "app.icon":
+            guard let icon = (value as? String).flatMap(AppIcon.init) else { return false }
+            prefs.appIcon = icon
         case "arc.setup":
             LikeArc.shared.setUp(prefs)
         case "arc.undo":

@@ -720,7 +720,8 @@ enum ExtensionShims {
       // Taken now, not looked up at each use: a sandbox that later locks
       // the globals away (MetaMask's LavaMoat) would break the shim's own
       // code that needs them — every fetch of a Request, every import.
-      const { URL, FileReader, Response, Blob, File, DOMException, HTMLImageElement, HTMLAnchorElement, Element } = root;
+      const { URL, FileReader, Response, Blob, File, DOMException, HTMLImageElement, HTMLAnchorElement, Element,
+              HTMLIFrameElement, ReadableStream, atob, btoa, CryptoKey, WeakRef } = root;
       const chrome = root.chrome || root.browser;
       // A page's own world, where an extension's MAIN-world script runs with
       // this before it, has no extension APIs. Nothing to mend there, and
@@ -812,7 +813,13 @@ enum ExtensionShims {
         // came again — Cosmos's button, and the one on its images, did
         // nothing. WebKit's `browser` already is what the polyfill makes.
         const ownBrowser = key === "browser" && typeof ServiceWorkerGlobalScope !== "undefined" && root instanceof ServiceWorkerGlobalScope;
-        try { Object.defineProperty(root, key, { configurable: key === "browser", enumerable: d.enumerable, get: () => value, set: (v) => { if (!ownBrowser && carries(v)) value = v; } }); } catch (e) {}
+        // The worker's goes on the global's prototype: LavaMoat takes only
+        // own globals, so MetaMask's worker heard nothing once it started.
+        const holder = ownBrowser ? Object.getPrototypeOf(root) : root;
+        try {
+          Object.defineProperty(holder, key, { configurable: key === "browser", enumerable: d.enumerable, get: () => value, set: (v) => { if (!ownBrowser && carries(v)) value = v; } });
+          if (holder !== root) delete root[key];
+        } catch (e) {}
       }
       // On a web page this is a content script: only Chrome's behaviour is
       // mended there, no API that Chrome doesn't give content scripts either.
@@ -1348,9 +1355,9 @@ enum ExtensionShims {
           while (todo.length && n++ < 20000) {
             const v = todo.pop();
             if (!v || typeof v !== "object" || seen.has(v)) continue;
-            if (v instanceof root.CryptoKey) return true;
+            if (v instanceof CryptoKey) return true;
             seen.add(v);
-            if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer || (root.Blob && v instanceof root.Blob)) continue;
+            if (ArrayBuffer.isView(v) || v instanceof ArrayBuffer || (Blob && v instanceof Blob)) continue;
             if (v instanceof Map) { for (const [k, x] of v) todo.push(k, x); continue; }
             if (v instanceof Set) { for (const x of v) todo.push(x); continue; }
             for (const k of Object.keys(v)) todo.push(v[k]);
@@ -4098,6 +4105,15 @@ enum ExtensionShims {
           if (Array.isArray(c[key]) && !c[key].length) delete c[key];
         }
         if (c && typeof c.regexFilter === "string") c.regexFilter = widen(c.regexFilter, !!(redirect && redirect.regexSubstitution));
+        // A rule for some tabs alone: WebKit's rules have no tabs, and it
+        // carried the rule out in every tab. Mobile Simulator's phone
+        // User-Agent and no-cache, meant for the tab it simulates in, went
+        // with every request in every tab (#496). Left out, as a rule WebKit
+        // would misread is. One that spares some tabs still applies.
+        if (c && c.tabIds !== undefined) {
+          try { native("debug.error", ["declarativeNetRequest: " + (r.action && r.action.type) + " rule " + r.id + " left out — WebKit can't keep a rule to some tabs and would carry it out in all of them"]).catch(() => {}); } catch (x) {}
+          return null;
+        }
         // A pattern beside a list of sites: WebKit drops the list and takes
         // the rule for every address its pattern matches (see
         // misreadByWebKit in ExtensionShims.swift). Where the pattern opens
@@ -5077,13 +5093,24 @@ enum ExtensionShims {
             if (missing.length && !(await native("permissions.request", [missing]))) return false;
           }
           if (!theirs.length && !origins.length) return true;
-          // Already given (<all_urls> as *://*/*): nothing to ask again.
-          if (await Promise.resolve(contains({ permissions: theirs, origins: websites(origins) })).catch(() => false)) return true;
-          // Asked from a click on the extension's button: when filling in
-          // the tab it was given (mend) cost WebKit the click, Search
-          // knows it was one and asks the same question.
-          return Promise.resolve(request({ permissions: theirs, origins })).catch((e) =>
-            /user gesture/i.test(String(e && e.message)) ? native("permissions.afterClick", [theirs, origins]) : Promise.reject(e));
+          // WebKit is asked first, with nothing awaited before it: an await
+          // costs WebKit the click, and a frame of the extension's inside a
+          // website has no page of its own for Search to have seen it in.
+          try {
+            if (!(await request({ permissions: theirs, origins }))) return false;
+            // WebKit can answer yes to an optional request for every
+            // website while it only asks site by site later: Search asks now.
+            const every = origins.filter((o) => /^(?:https?|\*):\/\/\*\//.test(o) || o === "<all_urls>");
+            return every.length ? native("permissions.confirmAllHosts", [[], every]) : true;
+          } catch (e) {
+            if (!/user gesture/i.test(String(e && e.message))) throw e;
+            // Already given (<all_urls> as *://*/*): nothing to ask again.
+            if (await Promise.resolve(contains({ permissions: theirs, origins: websites(origins) })).catch(() => false)) return true;
+            // Asked from a click on the extension's button: when filling in
+            // the tab it was given (mend) cost WebKit the click, Search
+            // knows it was one and asks the same question.
+            return native("permissions.afterClick", [theirs, origins]);
+          }
         }));
         put(p, "getAll", (callback) => {
           const pr = (async () => {
@@ -6793,7 +6820,7 @@ enum ExtensionShims {
             let had = Store.settings.stringArray(forKey: "extensions.granted.\(id)") ?? []
             Store.settings.set(Array(Set(had + wanted)).sorted(), forKey: "extensions.granted.\(id)")
             return true
-        case "permissions.afterClick":
+        case "permissions.afterClick", "permissions.confirmAllHosts":
             // permissions.request for WebKit's own permissions and sites,
             // made from a click on the extension's button whose moment
             // WebKit lost while the shim filled in the tab it was given
@@ -6803,12 +6830,39 @@ enum ExtensionShims {
             // (its options page in a tab, its popup): Chrome treats that as
             // the user gesture, and WebKit loses it as soon as the page
             // awaits anything before calling permissions.request.
-            let when = [Extensions.clicked[id], Extensions.touched[id]].compactMap { $0 }.max()
-            guard let when, Date().timeIntervalSince(when) < 10 else {
-                throw Unsupported(what: "Invalid call to permissions.request(). Must be called during a user gesture.")
+            let allHosts = api == "permissions.confirmAllHosts"
+            if allHosts {
+                // WebKit said yes to every website but put the question off
+                // (#430): asked here, and only for patterns that are all hosts.
+                guard let names = first as? [String], names.isEmpty,
+                      let patterns = args.dropFirst().first as? [String], !patterns.isEmpty,
+                      patterns.allSatisfy({ (try? WKWebExtension.MatchPattern(string: $0))?.matchesAllHosts == true }) else {
+                    throw Unsupported(what: "No pending request for all websites.")
+                }
+                let held = context.grantedPermissionMatchPatterns.keys
+                if patterns.allSatisfy({ text in
+                    guard let pattern = try? WKWebExtension.MatchPattern(string: text) else { return false }
+                    return held.contains { $0.matchesAllHosts && $0.matches(pattern) }
+                }) { return true }
+                // WebKit's mark for the request it put off has no date: it
+                // counts only within 10 s of a real click or key, in any
+                // page, as an extension's frame inside a website is one.
+                let when = [Extensions.pageTouched, Extensions.clicked[id], Extensions.touched[id]].compactMap { $0 }.max()
+                guard context.hasRequestedOptionalAccessToAllHosts, let when, Date().timeIntervalSince(when) <= 10 else {
+                    context.hasRequestedOptionalAccessToAllHosts = false
+                    throw Unsupported(what: "No pending request for all websites.")
+                }
+                context.hasRequestedOptionalAccessToAllHosts = false
+                Extensions.pageTouched = nil
+            } else {
+                let when = [Extensions.clicked[id], Extensions.touched[id]].compactMap { $0 }.max()
+                guard let when, Date().timeIntervalSince(when) < 10 else {
+                    throw Unsupported(what: "Invalid call to permissions.request(). Must be called during a user gesture.")
+                }
+                Extensions.clicked[id] = nil
+                Extensions.touched[id] = nil
+                context.hasRequestedOptionalAccessToAllHosts = false
             }
-            Extensions.clicked[id] = nil
-            Extensions.touched[id] = nil
             let found = context.webExtension
             let wanted = ((first as? [String]) ?? []).map { WKWebExtension.Permission(rawValue: $0) }
             let origins = ((args.dropFirst().first as? [String]) ?? []).compactMap { try? WKWebExtension.MatchPattern(string: $0) }
@@ -6827,6 +6881,11 @@ enum ExtensionShims {
             }
             let missing = wanted.filter { context.permissionStatus(for: $0) != .grantedExplicitly }
             let unreached = origins.filter { pattern in
+                // WebKit reports every website as granted once it holds the
+                // put-off request: only a real grant for all hosts counts.
+                if allHosts {
+                    return !context.grantedPermissionMatchPatterns.keys.contains { $0.matchesAllHosts && $0.matches(pattern) }
+                }
                 let status = context.permissionStatus(for: pattern)
                 if status == .grantedExplicitly || status == .grantedImplicitly { return false }
                 if status == .deniedExplicitly || status == .deniedImplicitly { return true }

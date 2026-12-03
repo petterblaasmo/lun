@@ -98,12 +98,29 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.1.11",
+            date: "3 December",
+            headline: "Little Lun.",
+            lead: "Links from other apps can open in a little window, coding agents can use Lun, and you can pick from 37 app icons.",
+            painting: "sohlberg-rondane-900.jpg",
+            hero: Picture(light: "little-lun-light.jpg", dark: "little-lun-dark.jpg"),
+            features: [
+                Feature(symbol: "rectangle.on.rectangle", title: "Little Lun",
+                        line: "A small window for links from other apps: Settings › Browsing"),
+                Feature(symbol: "cursorarrow.rays", title: "Coding agents",
+                        line: "Claude Code, Codex and others browse and test in tabs of their own"),
+                Feature(symbol: "dock.rectangle", title: "App icons",
+                        line: "37 to choose from in Settings › Appearance"),
+            ],
+            more: ["Links stay in your full-screen window", "MetaMask gets past loading", "A tab dragged into the pins stays put",
+                   "Extension rules stay in their tab", "Allow all sites from an extension's page"]
+        ),
+        Release(
             version: "0.1.10",
             date: "2 December",
             headline: "Passkeys, asked for.",
             lead: "Lun asks the Mac for its passkeys from Settings, adds one even where a site asks for proof, and ⌘R reloads Google Sheets.",
             painting: "kittelsen-soria-900.jpg",
-            hero: Picture(light: "passkeys-light.jpg", dark: "passkeys-dark.jpg"),
             features: [
                 Feature(symbol: "person.badge.key", title: "This Mac's passkeys",
                         line: "Allow them once in Privacy & Passwords; mathjobs.org and the like work too"),

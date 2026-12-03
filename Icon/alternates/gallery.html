@@ -1,0 +1,662 @@
+<title>Lun Icon Ideas</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+/* Layout: a gallery of icons on bare ground, with a sticky panel that tries the picked one in a Dock. */
+:root {
+  --bg: #EFEBE4;
+  --surface: #F8F6F2;
+  --ink: #171717;
+  --muted: #6B655D;
+  --line: #DAD3C8;
+  --accent: #2A507A;
+  --accent-soft: rgba(42, 80, 122, .12);
+  --star: #C9572E;
+  --display: "Bricolage Grotesque", "Avenir Next", system-ui, sans-serif;
+  --body: "Inter", system-ui, -apple-system, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121211; --surface: #1C1B19; --ink: #EFEAE2; --muted: #9C958B; --line: #2E2C29;
+    --accent: #8DB4E2; --accent-soft: rgba(141, 180, 226, .14); --star: #F08A5D; color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #121211; --surface: #1C1B19; --ink: #EFEAE2; --muted: #9C958B; --line: #2E2C29;
+  --accent: #8DB4E2; --accent-soft: rgba(141, 180, 226, .14); --star: #F08A5D; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body {
+  background: var(--bg); color: var(--ink); font-family: var(--body); font-size: 15px; line-height: 1.5;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 40px 64px;
+}
+.wrap { max-width: 1280px; margin: 0 auto; display: grid; gap: 40px; }
+header { display: grid; gap: 12px; max-width: 68ch; }
+.eyebrow { font: 500 12px/1 var(--mono); letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+h1 { font: 700 clamp(30px, 5vw, 48px)/1.05 var(--display); letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+h2 { font: 700 22px/1.2 var(--display); margin: 0; letter-spacing: -.01em; text-wrap: balance; }
+header p { margin: 0; color: var(--muted); }
+code { font-family: var(--mono); font-size: .88em; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 40px; align-items: start; }
+@media (max-width: 920px) { .layout { grid-template-columns: minmax(0, 1fr); } .panel { order: -1; position: static !important; } }
+
+.toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 20px; }
+.chip {
+  font: 500 13px/1 var(--body); color: var(--ink); background: transparent; border: 1px solid var(--line);
+  padding: 8px 12px; border-radius: 999px; cursor: pointer; display: inline-flex; gap: 6px; align-items: center;
+}
+.chip[aria-pressed="true"] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.chip .n { font: 400 11px/1 var(--mono); opacity: .7; }
+.chip:focus-visible, .pick:focus-visible, .star:focus-visible, .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+.group { display: grid; gap: 14px; margin-bottom: 36px; }
+.group-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.group-head p { margin: 0; color: var(--muted); font-size: 13.5px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 18px 14px; }
+
+.card { position: relative; min-width: 0; }
+.pick {
+  all: unset; cursor: pointer; display: grid; gap: 8px; width: 100%; border-radius: 18px; padding: 8px 8px 10px;
+}
+.pick:hover { background: var(--accent-soft); }
+.card.on .pick { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
+.ico svg { display: block; width: 100%; height: auto; filter: drop-shadow(0 8px 10px rgba(0,0,0,.16)); }
+.meta { display: grid; gap: 1px; padding-inline: 4px; }
+.name { font: 600 15px/1.25 var(--display); }
+.gloss { font-size: 12.5px; color: var(--muted); }
+.effort { justify-self: start; margin: 4px 4px 0; font: 400 10.5px/1 var(--mono); letter-spacing: .04em; color: var(--muted); border: 1px solid var(--line); padding: 4px 6px; border-radius: 6px; }
+.now { position: absolute; top: 14px; left: 14px; font: 500 10px/1 var(--mono); letter-spacing: .06em; text-transform: uppercase; background: var(--ink); color: var(--bg); padding: 4px 6px; border-radius: 5px; pointer-events: none; }
+.star {
+  position: absolute; top: 10px; right: 10px; width: 32px; height: 32px; border-radius: 50%; border: 0; cursor: pointer;
+  background: var(--surface); color: var(--muted); display: grid; place-items: center; opacity: 0; transition: opacity .15s;
+  box-shadow: 0 1px 3px rgba(0,0,0,.15);
+}
+.card:hover .star, .star:focus-visible, .star[aria-pressed="true"] { opacity: 1; }
+.star[aria-pressed="true"] { color: var(--star); }
+@media (hover: none) { .star { opacity: 1; } }
+.star svg { width: 16px; height: 16px; }
+
+.panel { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 20px); display: grid; gap: 18px; background: var(--surface); border: 1px solid var(--line); border-radius: 22px; padding: 22px; }
+.hero { display: grid; grid-template-columns: 132px minmax(0, 1fr); gap: 16px; align-items: center; }
+.hero .ico svg { filter: drop-shadow(0 12px 16px rgba(0,0,0,.22)); }
+.hero h2 { font-size: 26px; }
+.hero .gloss { font-size: 14px; }
+.note { margin: 0; font-size: 14px; color: var(--ink); min-width: 0; }
+.label { font: 500 11px/1 var(--mono); letter-spacing: .07em; text-transform: uppercase; color: var(--muted); }
+.sizes { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+.sizes figure { margin: 0; display: grid; justify-items: center; gap: 6px; }
+.sizes figcaption { font: 400 10.5px/1 var(--mono); color: var(--muted); font-variant-numeric: tabular-nums; }
+.sizes svg { display: block; }
+.docks { display: grid; gap: 10px; }
+.wall { border-radius: 14px; padding: 46px 10px 10px; display: flex; justify-content: center; }
+.wall.light { background: linear-gradient(135deg, #C9DCF0, #F1DFCF 60%, #E9C9C2); }
+.wall.dark { background: linear-gradient(135deg, #141B30, #2E2140 60%, #3A2232); }
+.dock { display: flex; gap: 6px; align-items: flex-end; padding: 6px; border-radius: 18px; backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); }
+.wall.light .dock { background: rgba(255,255,255,.42); box-shadow: inset 0 0 0 1px rgba(255,255,255,.6); }
+.wall.dark .dock { background: rgba(40,40,48,.5); box-shadow: inset 0 0 0 1px rgba(255,255,255,.12); }
+.dock .app { width: 40px; height: 40px; border-radius: 10px; position: relative; flex: none; }
+.dock .app::after { content: ""; position: absolute; inset: 11px; border-radius: 50%; background: rgba(255,255,255,.55); }
+.dock .lun { width: 48px; height: 48px; flex: none; position: relative; }
+.dock .lun svg { width: 100%; height: 100%; display: block; filter: drop-shadow(0 3px 4px rgba(0,0,0,.25)); }
+.dock .lun::after { content: ""; position: absolute; bottom: -5px; left: 50%; width: 4px; height: 4px; margin-left: -2px; border-radius: 50%; background: rgba(0,0,0,.55); }
+.wall.dark .dock .lun::after { background: rgba(255,255,255,.75); }
+@media (max-width: 380px) { .dock .app:nth-child(n+4) { display: none; } }
+
+.row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.btn { font: 500 13px/1 var(--body); padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); cursor: pointer; display: inline-flex; gap: 6px; align-items: center; }
+.btn.primary { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.toast { font-size: 12.5px; color: var(--muted); }
+#fallback { width: 100%; min-height: 80px; font: 12px/1.4 var(--mono); background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+
+.build { display: grid; gap: 14px; max-width: 78ch; border-top: 1px solid var(--line); padding-top: 28px; }
+.build ul { margin: 0; padding-left: 18px; display: grid; gap: 8px; }
+.build li { padding-left: 4px; }
+.legend { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; font-size: 13.5px; }
+.legend dt { font: 400 11.5px/1.6 var(--mono); color: var(--muted); }
+.legend dd { margin: 0; }
+.empty { color: var(--muted); font-size: 14px; padding: 20px 0; }
+@media (prefers-reduced-motion: reduce) { .star { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">Lun · App icon ideas</span>
+    <h1>37 Dock icons for Lun</h1>
+    <p>Every icon here is drawn from the real wordmark in <code>Icon/icon.swift</code>: one round 13-point stroke writing l, u, n, at 71.5% of the plate. At 32 points and below it falls back to the l alone, like today's icon. Pick one to see it at Dock sizes; star the ones worth building.</p>
+  </header>
+
+  <div class="layout">
+    <main>
+      <div class="toolbar" role="group" aria-label="Filter">
+        <button class="chip" data-f="all" aria-pressed="true" id="f-all">All <span class="n"></span></button>
+        <button class="chip" data-f="colour" aria-pressed="false" id="f-colour">Colours <span class="n"></span></button>
+        <button class="chip" data-f="theme" aria-pressed="false" id="f-theme">Themes <span class="n"></span></button>
+        <button class="chip" data-f="material" aria-pressed="false" id="f-material">Materials <span class="n"></span></button>
+        <button class="chip" data-f="form" aria-pressed="false" id="f-form">New forms <span class="n"></span></button>
+        <button class="chip" data-f="pixel" aria-pressed="false" id="f-pixel">Pixel <span class="n"></span></button>
+        <button class="chip" data-f="star" aria-pressed="false" id="f-star">★ Shortlist <span class="n"></span></button>
+      </div>
+      <div id="gallery"></div>
+    </main>
+
+    <aside class="panel" aria-live="polite">
+      <div class="hero">
+        <div class="ico" id="p-ico"></div>
+        <div class="meta">
+          <span class="label" id="p-cat"></span>
+          <h2 id="p-name"></h2>
+          <span class="gloss" id="p-gloss"></span>
+        </div>
+      </div>
+      <p class="note" id="p-note"></p>
+      <div class="row"><span class="effort" id="p-effort" style="margin:0"></span></div>
+      <div>
+        <div class="label" style="margin-bottom:10px">Actual size, points</div>
+        <div class="sizes" id="p-sizes"></div>
+      </div>
+      <div class="docks">
+        <div class="label">In the Dock</div>
+        <div class="wall light"><div class="dock" id="dock-l"></div></div>
+        <div class="wall dark"><div class="dock" id="dock-d"></div></div>
+      </div>
+      <div class="row">
+        <button class="btn" id="p-star" aria-pressed="false">☆ Add to shortlist</button>
+        <button class="btn primary" id="copy">Copy shortlist</button>
+        <span class="toast" id="toast"></span>
+      </div>
+      <textarea id="fallback" hidden readonly aria-label="Shortlist"></textarea>
+    </aside>
+  </div>
+
+  <section class="build">
+    <h2>What each one takes to build</h2>
+    <dl class="legend">
+      <dt>Fill swap</dt><dd>Two new colours. <code>icon.swift</code> already writes the plate and the mark as separate Icon Composer layers, so these keep working in Dark and Tinted.</dd>
+      <dt>Gradient</dt><dd>A gradient fill on the plate or the mark. Same generator, one more parameter.</dd>
+      <dt>Layers</dt><dd>Extra vector shapes behind or on the mark (stars, a grid, a glow). Still drawn, still sharp at every size.</dd>
+      <dt>Texture</dt><dd>Needs a raster layer (grain, brushed metal, knit). Check it at 16 pt, where it has to survive as the l alone.</dd>
+      <dt>System glass</dt><dd>macOS 26 Icon Composer draws glass itself, so this can use the real material instead of a faked one.</dd>
+      <dt>Live</dt><dd>Drawn at runtime from app state, for example the active space's colours.</dd>
+      <dt>New drawing</dt><dd>A new shape, not just the wordmark restyled.</dd>
+      <dt>Pixel grid</dt><dd>One sampler turns the wordmark into grid cells; each pixel icon is just a different way of drawing a cell. Add one and the rest come cheap.</dd>
+    </dl>
+    <ul>
+      <li>Switching while Lun runs is <code>NSApp.applicationIconImage</code>. Keeping the choice in the Dock after quitting needs a Dock tile plug-in (<code>NSDockTilePlugIn</code>). Finder and Launchpad keep showing the bundled icon.</li>
+      <li>A runtime icon is a flat picture, so macOS 26's Dark, Clear and Tinted looks probably won't restyle it the way they do the bundled one. Worth testing before committing to many variants.</li>
+      <li>Names are Norwegian on purpose, with English glosses in the picker. Swap them if the settings UI stays English-only.</li>
+    </ul>
+  </section>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  // The wordmark, as icon.swift draws it: canvas 143×77, pen 13, at 71.5% of an 824 plate centred in 1024.
+  const S = 824 * 0.715 / 143, OX = 512 - 143 * S / 2, OY = 512 - 77 * S / 2, PEN = 13 * S, R = 20 * S;
+  const f = n => n.toFixed(1);
+  const p = (x, y) => f(OX + x * S) + " " + f(OY + y * S);
+  const W_D = "M" + p(6.5, 6.5) + "L" + p(6.5, 70.5) +
+    "M" + p(32.5, 30.5) + "L" + p(32.5, 50.5) + "A" + f(R) + " " + f(R) + " 0 0 0 " + p(72.5, 50.5) + "L" + p(72.5, 30.5) +
+    "M" + p(72.5, 30.5) + "L" + p(72.5, 70.5) +
+    "M" + p(96.5, 30.5) + "L" + p(96.5, 70.5) +
+    "M" + p(96.5, 50.5) + "A" + f(R) + " " + f(R) + " 0 0 1 " + p(136.5, 50.5) + "L" + p(136.5, 70.5);
+  // The small icon: the l alone, 16% of the plate wide and 68% tall.
+  const SW = 824 * 0.16;
+  const L_D = "M512 " + f(512 - 824 * 0.34 + SW / 2) + "L512 " + f(512 + 824 * 0.34 - SW / 2);
+  const K = SW / PEN;
+  const PR = 'x="100" y="100" width="824" height="824" rx="184"';
+  const US = 'filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"';
+  const RM = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  function mark(sm, attrs, o) {
+    o = o || {};
+    const base = sm ? SW : PEN;
+    const w = base * (o.k == null ? 1 : o.k) + (o.dw || 0) * (sm ? K : 1);
+    const dx = (o.dx || 0), dy = (o.dy || 0);
+    const t = dx || dy ? ' transform="translate(' + dx + " " + dy + ')"' : "";
+    return '<path d="' + (sm ? L_D : W_D) + '" fill="none" stroke-linecap="' + (o.cap || "round") +
+      '" stroke-linejoin="round" stroke-width="' + f(w) + '"' + t + " " + (attrs || "") + "/>";
+  }
+  const plate = (fill, extra) => "<rect " + PR + ' fill="' + fill + '" ' + (extra || "") + "/>";
+  const clip = id => '<clipPath id="' + id + '"><rect ' + PR + "/></clipPath>";
+  const blur = (id, sd) => '<filter id="' + id + '" ' + US + '><feGaussianBlur stdDeviation="' + sd + '"/></filter>';
+  const lin = (id, stops, a) => '<linearGradient id="' + id + '" ' + (a || 'x1="0" y1="0" x2="0" y2="1"') + ">" +
+    stops.map(s => '<stop offset="' + s[0] + '" stop-color="' + s[1] + '"' + (s[2] != null ? ' stop-opacity="' + s[2] + '"' : "") + "/>").join("") + "</linearGradient>";
+  const markLin = (id, stops) => lin(id, stops, 'gradientUnits="userSpaceOnUse" x1="210" y1="300" x2="814" y2="724"');
+  const rad = (id, stops, a) => '<radialGradient id="' + id + '" ' + (a || "") + ">" +
+    stops.map(s => '<stop offset="' + s[0] + '" stop-color="' + s[1] + '"' + (s[2] != null ? ' stop-opacity="' + s[2] + '"' : "") + "/>").join("") + "</radialGradient>";
+  // An inner shadow, for anything pressed into the plate.
+  const inner = (id, dy, sd, op, col) => '<filter id="' + id + '" ' + US + ">" +
+    '<feComponentTransfer in="SourceAlpha"><feFuncA type="table" tableValues="1 0"/></feComponentTransfer>' +
+    '<feGaussianBlur stdDeviation="' + sd + '"/><feOffset dy="' + dy + '" result="o"/>' +
+    '<feFlood flood-color="' + (col || "#000") + '" flood-opacity="' + op + '"/><feComposite in2="o" operator="in"/>' +
+    '<feComposite in2="SourceAlpha" operator="in"/><feMerge><feMergeNode in="SourceGraphic"/><feMergeNode/></feMerge></filter>';
+  // Paper grain: noise turned into faint specks of one colour.
+  const grain = (id, freq, rgb, a, b) => '<filter id="' + id + '" ' + US + '><feTurbulence type="fractalNoise" baseFrequency="' + freq +
+    '" numOctaves="2" seed="4"/><feColorMatrix type="matrix" values="0 0 0 0 ' + rgb[0] + " 0 0 0 0 " + rgb[1] + " 0 0 0 0 " + rgb[2] + " 0 0 0 " + a + " " + b + '"/></filter>';
+
+  function rng(seed) {
+    return function () {
+      seed |= 0; seed = seed + 0x6D2B79F5 | 0;
+      let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+  const inMark = (x, y) => x > 200 && x < 830 && y > 335 && y < 690;
+
+  // The wordmark sampled onto a grid over the plate: every cell, and whether
+  // its centre falls inside the stroke. Each pixel icon draws these cells its own way.
+  const gridCache = {};
+  function grid(sm, cell) {
+    cell = cell || (sm ? 44 : 25.75);
+    const key = (sm ? "s" : "b") + cell;
+    if (!gridCache[key]) {
+      const c = document.createElement("canvas"); c.width = c.height = 1024;
+      const ctx = c.getContext("2d");
+      ctx.lineWidth = sm ? SW : PEN; ctx.lineCap = "round"; ctx.lineJoin = "round";
+      const path = new Path2D(sm ? L_D : W_D);
+      const out = [];
+      for (let j = 0, y = 100 + cell / 2; y < 924; j++, y += cell) {
+        for (let i = 0, x = 100 + cell / 2; x < 924; i++, x += cell) {
+          out.push({ x: x - cell / 2, y: y - cell / 2, c: cell, i: i, j: j, on: ctx.isPointInStroke(path, x, y) });
+        }
+      }
+      gridCache[key] = out;
+    }
+    return gridCache[key];
+  }
+  const lit = (sm, cell) => grid(sm, cell).filter(r => r.on);
+  // One cell as a square, inset by `pad` (no inset: a hair larger, so neighbours meet without seams).
+  const sq = (r, pad, fill, extra, dx, dy) => {
+    const w = pad ? r.c - 2 * pad : r.c + .5;
+    return '<rect x="' + f(r.x + (pad || 0) + (dx || 0)) + '" y="' + f(r.y + (pad || 0) + (dy || 0)) + '" width="' + f(w) + '" height="' + f(w) + '" fill="' + fill + '" ' + (extra || "") + "/>";
+  };
+  const pixels = (sm, fill) => lit(sm).map(r => sq(r, 0, fill)).join("");
+  function mix(stops, t) {
+    t = Math.max(0, Math.min(1, t));
+    const seg = Math.min(stops.length - 2, Math.floor(t * (stops.length - 1)));
+    const u = t * (stops.length - 1) - seg;
+    const a = stops[seg].match(/\w\w/g).map(h => parseInt(h, 16)), b = stops[seg + 1].match(/\w\w/g).map(h => parseInt(h, 16));
+    return "#" + a.map((v, k) => Math.round(v + (b[k] - v) * u).toString(16).padStart(2, "0")).join("");
+  }
+
+  const ICONS = [
+    // Colours
+    { id: "papir", cat: "colour", name: "Papir", gloss: "Paper", effort: "Fill swap", now: true,
+      note: "Today's icon: ink on warm paper. Stays in the list so going back is one click.",
+      draw: (P, sm) => plate("#F4EEE6") + mark(sm, 'stroke="#171717"') },
+    { id: "blekk", cat: "colour", name: "Blekk", gloss: "Ink", effort: "Fill swap",
+      note: "The same pair turned round: paper mark on ink. Matches what macOS 26 already shows in Dark.",
+      draw: (P, sm) => plate("#171717") + mark(sm, 'stroke="#F4EEE6"') },
+    { id: "fjord", cat: "colour", name: "Fjord", gloss: "Deep water blue", effort: "Fill swap",
+      note: "A deep, slightly green-leaning blue with a pale mark. Calm, and reads well on busy wallpapers.",
+      draw: (P, sm) => "<defs>" + lin(P("g"), [[0, "#2B527C"], [1, "#16304D"]]) + "</defs>" + plate("url(#" + P("g") + ")") + mark(sm, 'stroke="#E9F0F6"') },
+    { id: "mose", cat: "colour", name: "Mose", gloss: "Moss", effort: "Fill swap",
+      note: "Forest-floor green with a cream mark. Earthy without going khaki.",
+      draw: (P, sm) => plate("#3F5B3B") + mark(sm, 'stroke="#EDE6D3"') },
+    { id: "tytte", cat: "colour", name: "Tyttebær", gloss: "Lingonberry", effort: "Fill swap",
+      note: "A loud, berry red. The one people pick when they want to find Lun in the Dock instantly.",
+      draw: (P, sm) => plate("#B4233A") + mark(sm, 'stroke="#FFF4F0"') },
+    { id: "multe", cat: "colour", name: "Multe", gloss: "Cloudberry", effort: "Fill swap",
+      note: "Warm amber with a dark brown mark. Cheerful, and the warmest of the flat set.",
+      draw: (P, sm) => plate("#F3A33C") + mark(sm, 'stroke="#2A1A08"') },
+    { id: "lyng", cat: "colour", name: "Lyng", gloss: "Heather", effort: "Fill swap",
+      note: "Dusty heather purple with a pale lilac mark.",
+      draw: (P, sm) => plate("#7A5C9E") + mark(sm, 'stroke="#F5EEFF"') },
+    { id: "sno", cat: "colour", name: "Snø", gloss: "Snow", effort: "Fill swap",
+      note: "Cold white with a slate mark. The quietest option, for people who want no colour at all.",
+      draw: (P, sm) => "<defs>" + lin(P("g"), [[0, "#FFFFFF"], [1, "#E4EAF0"]]) + "</defs>" + plate("url(#" + P("g") + ")") + mark(sm, 'stroke="#4F5F70"') },
+    { id: "kanari", cat: "colour", name: "Kanari", gloss: "Canary", effort: "Fill swap",
+      note: "The dev build's yellow plate, offered to everyone. Fans of the beta look will want it.",
+      draw: (P, sm) => plate("#FFCC33") + mark(sm, 'stroke="#171717"') },
+
+    // Themes
+    { id: "nordlys", cat: "theme", name: "Nordlys", gloss: "Northern lights", effort: "Layers",
+      note: "Green, teal and violet bands blurred across a night sky, with a faint glow on the mark.",
+      draw: (P, sm) => "<defs>" + clip(P("c")) + blur(P("b"), 64) +
+        '<filter id="' + P("gl") + '" ' + US + '><feGaussianBlur stdDeviation="10" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>' +
+        plate("#0A1324") + '<g clip-path="url(#' + P("c") + ')"><g filter="url(#' + P("b") + ')">' +
+        '<ellipse cx="330" cy="290" rx="340" ry="105" fill="#35E0A1" opacity=".9" transform="rotate(-18 330 290)"/>' +
+        '<ellipse cx="640" cy="390" rx="330" ry="85" fill="#22A9D6" opacity=".8" transform="rotate(-10 640 390)"/>' +
+        '<ellipse cx="740" cy="230" rx="220" ry="85" fill="#8B5CF6" opacity=".75"/>' +
+        '<ellipse cx="300" cy="820" rx="300" ry="70" fill="#1BB38A" opacity=".35"/></g></g>' +
+        mark(sm, 'stroke="#F2FFF9" filter="url(#' + P("gl") + ')"') },
+    { id: "midnattssol", cat: "theme", name: "Midnattssol", gloss: "Midnight sun", effort: "Gradient",
+      note: "Summer sky at 1 a.m.: gold to coral to plum, with a deep plum mark.",
+      draw: (P, sm) => "<defs>" + lin(P("g"), [[0, "#FFD580"], [.5, "#FF9A76"], [1, "#C9579A"]]) + "</defs>" + plate("url(#" + P("g") + ")") + mark(sm, 'stroke="#2A1530"') },
+    { id: "morketid", cat: "theme", name: "Mørketid", gloss: "Polar night", effort: "Layers",
+      note: "Indigo winter sky with scattered stars and a thin moon. The mark is moon-pale.",
+      draw: (P, sm) => {
+        const r = rng(11); let stars = "";
+        for (let i = 0; i < 60; i++) {
+          const x = 130 + r() * 764, y = 130 + r() * 764, s = .8 + r() * 2.6, o = .3 + r() * .65;
+          if (inMark(x, y) && r() > .25) continue;
+          stars += '<circle cx="' + f(x) + '" cy="' + f(y) + '" r="' + f(s * 1.5) + '" fill="#FFFFFF" opacity="' + f(o) + '"/>';
+        }
+        return "<defs>" + clip(P("c")) + rad(P("g"), [[0, "#2D3474"], [1, "#0B0D22"]], 'cx=".5" cy=".15" r="1"') +
+          '<mask id="' + P("m") + '" maskUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><rect width="1024" height="1024" fill="#000"/><circle cx="776" cy="236" r="50" fill="#fff"/><circle cx="798" cy="220" r="46" fill="#000"/></mask></defs>' +
+          plate("url(#" + P("g") + ")") + '<g clip-path="url(#' + P("c") + ')">' + stars + "</g>" +
+          (sm ? "" : '<rect width="1024" height="1024" fill="#F6E7B0" mask="url(#' + P("m") + ')"/>') + mark(sm, 'stroke="#F6E7B0"');
+      } },
+    { id: "romfarge", cat: "theme", name: "Romfarge", gloss: "Space colour", effort: "Live",
+      note: "Takes the active space's colour or gradient, mixed the same way the column wash is. Switch spaces and the Dock icon follows. Animated here to show three spaces.",
+      draw: (P, sm) => {
+        const seq = [["#F7C8A8", "#E7C3EE", "#C3D4F7"], ["#B9E3D3", "#A9CBF2", "#D3C3F2"], ["#F3E1A0", "#F5B8C6", "#F2C7A0"]];
+        const stop = (i, off) => '<stop offset="' + off + '" stop-color="' + seq[0][i] + '">' +
+          (RM ? "" : '<animate attributeName="stop-color" values="' + [seq[0][i], seq[1][i], seq[2][i], seq[0][i]].join(";") + '" dur="12s" repeatCount="indefinite"/>') + "</stop>";
+        return '<defs><linearGradient id="' + P("g") + '" x1="0" y1="0" x2="1" y2="1">' + stop(0, 0) + stop(1, .5) + stop(2, 1) + "</linearGradient>" + clip(P("c")) +
+          grain(P("n"), .85, [0, 0, 0], 1.2, -.52) + "</defs>" + plate("url(#" + P("g") + ")") +
+          '<g clip-path="url(#' + P("c") + ')"><rect width="1024" height="1024" filter="url(#' + P("n") + ')" opacity=".35"/></g>' + mark(sm, 'stroke="#171717"');
+      } },
+    { id: "riso", cat: "theme", name: "Riso", gloss: "Risograph print", effort: "Texture",
+      note: "Two inks printed slightly out of register on grainy paper, pink over blue. Playful and very print-shop.",
+      draw: (P, sm) => "<defs>" + clip(P("c")) + grain(P("n"), .9, [.2, .15, .1], 1.4, -.55) + "</defs>" + plate("#F2EEE4") +
+        '<g clip-path="url(#' + P("c") + ')"><rect width="1024" height="1024" filter="url(#' + P("n") + ')" opacity=".55"/></g>' +
+        '<g style="mix-blend-mode:multiply">' + mark(sm, 'stroke="#2F7FD1"', { dx: 9, dy: 7 }) + mark(sm, 'stroke="#FF5FA2"', { dx: -9, dy: -6 }) + "</g>" },
+    { id: "jul", cat: "theme", name: "Jul", gloss: "Christmas", effort: "Layers",
+      note: "Seasonal: a candy-striped mark on pine green with a little snow. Could switch on by itself in December and back off in January.",
+      draw: (P, sm) => {
+        const r = rng(3); let snow = "";
+        for (let i = 0; i < 34; i++) {
+          const x = 130 + r() * 764, y = 130 + r() * 764;
+          if (inMark(x, y)) continue;
+          snow += '<circle cx="' + f(x) + '" cy="' + f(y) + '" r="' + f(3 + r() * 6) + '" fill="#FFFFFF" opacity="' + f(.35 + r() * .5) + '"/>';
+        }
+        return '<defs><pattern id="' + P("s") + '" patternUnits="userSpaceOnUse" width="56" height="56" patternTransform="rotate(40)"><rect width="56" height="56" fill="#FFFDF8"/><rect width="24" height="56" fill="#D7263D"/></pattern>' + clip(P("c")) + "</defs>" +
+          plate("#1E4A35") + '<g clip-path="url(#' + P("c") + ')">' + snow + "</g>" + mark(sm, 'stroke="url(#' + P("s") + ')"');
+      } },
+    { id: "regnbue", cat: "theme", name: "Regnbue", gloss: "Rainbow", effort: "Gradient",
+      note: "Pride-flag colours run through the mark on ink. A natural one to feature in June.",
+      draw: (P, sm) => "<defs>" + lin(P("g"), [[0, "#E40303"], [.2, "#FF8C00"], [.4, "#FFED00"], [.6, "#008026"], [.8, "#24408E"], [1, "#732982"]],
+        sm ? 'gradientUnits="userSpaceOnUse" x1="0" y1="232" x2="0" y2="792"' : 'gradientUnits="userSpaceOnUse" x1="217" y1="0" x2="807" y2="0"') + "</defs>" +
+        plate("#171717") + mark(sm, 'stroke="url(#' + P("g") + ')"') },
+
+    // Materials
+    { id: "glass", cat: "material", name: "Glass", gloss: "Liquid glass", effort: "System glass",
+      note: "Frosted glass over soft colour, with a bright rim and a floating white mark. In macOS 26 this can be the system's own glass material.",
+      draw: (P, sm) => "<defs>" + clip(P("c")) + blur(P("b"), 70) + lin(P("g"), [[0, "#7FA7FF"], [1, "#FF9EC4"]], 'x1="0" y1="0" x2="1" y2="1"') +
+        lin(P("h"), [[0, "#FFFFFF", .6], [.45, "#FFFFFF", 0]]) +
+        '<filter id="' + P("d") + '" ' + US + '><feDropShadow dx="0" dy="8" stdDeviation="10" flood-color="#1B2A5A" flood-opacity=".28"/></filter></defs>' +
+        plate("url(#" + P("g") + ")") + '<g clip-path="url(#' + P("c") + ')"><g filter="url(#' + P("b") + ')">' +
+        '<circle cx="260" cy="250" r="230" fill="#FFD36E"/><circle cx="820" cy="800" r="260" fill="#6EE7FF"/><circle cx="780" cy="230" r="150" fill="#B48CFF"/></g>' +
+        '<rect width="1024" height="1024" fill="#FFFFFF" opacity=".26"/><rect width="1024" height="1024" fill="url(#' + P("h") + ')"/></g>' +
+        '<rect x="103" y="103" width="818" height="818" rx="181" fill="none" stroke="#FFFFFF" stroke-opacity=".75" stroke-width="6"/>' +
+        mark(sm, 'stroke="#FFFFFF" stroke-opacity=".95" filter="url(#' + P("d") + ')"') },
+    { id: "alu", cat: "material", name: "Aluminium", gloss: "Brushed metal", effort: "Texture",
+      note: "Brushed aluminium with the wordmark engraved into it, like the back of an old Mac.",
+      draw: (P, sm) => "<defs>" + clip(P("c")) + lin(P("g"), [[0, "#E6E9ED"], [.5, "#B7BCC3"], [1, "#D9DCE1"]], 'x1="0" y1="0" x2="1" y2="1"') +
+        '<filter id="' + P("br") + '" ' + US + '><feTurbulence type="fractalNoise" baseFrequency="0.002 0.55" numOctaves="2" seed="9"/><feColorMatrix type="matrix" values="0 0 0 0 .2 0 0 0 0 .22 0 0 0 0 .25 0 0 0 1.4 -.5"/></filter>' +
+        inner(P("i"), 7, 4, .55) + "</defs>" + plate("url(#" + P("g") + ")") +
+        '<g clip-path="url(#' + P("c") + ')"><rect width="1024" height="1024" filter="url(#' + P("br") + ')" opacity=".45"/></g>' +
+        mark(sm, 'stroke="#FFFFFF" stroke-opacity=".75"', { dy: 4 }) + mark(sm, 'stroke="#9097A0" filter="url(#' + P("i") + ')"') },
+    { id: "keramikk", cat: "material", name: "Keramikk", gloss: "Celadon glaze", effort: "Layers",
+      note: "A glossy celadon glaze, lighter where the light hits it, with a dark glaze pooled in the mark.",
+      draw: (P, sm) => "<defs>" + rad(P("g"), [[0, "#D3E8DA"], [.55, "#8DB79E"], [1, "#5B876F"]], 'cx=".35" cy=".28" r=".95"') + clip(P("c")) + blur(P("b"), 28) + "</defs>" +
+        plate("url(#" + P("g") + ")") + '<g clip-path="url(#' + P("c") + ')"><ellipse cx="360" cy="240" rx="220" ry="80" fill="#FFFFFF" opacity=".5" transform="rotate(-18 360 240)" filter="url(#' + P("b") + ')"/></g>' +
+        mark(sm, 'stroke="#23392D" stroke-opacity=".9"') + mark(sm, 'stroke="#FFFFFF" stroke-opacity=".28"', { k: .22, dx: -6, dy: -8 }) },
+    { id: "strikk", cat: "material", name: "Strikk", gloss: "Knitted wool", effort: "Texture",
+      note: "Lun means cosy, so: a red knit with the mark stitched on in cream yarn. The most on-name of the set.",
+      draw: (P, sm) => '<defs><pattern id="' + P("k") + '" patternUnits="userSpaceOnUse" width="36" height="40">' +
+        '<path d="M4 2 Q8 22 18 36" stroke="#9A2823" stroke-width="10" fill="none" stroke-linecap="round"/><path d="M32 2 Q28 22 18 36" stroke="#9A2823" stroke-width="10" fill="none" stroke-linecap="round"/>' +
+        '<path d="M6 4 Q9 18 16 30" stroke="#D45048" stroke-width="3" fill="none" stroke-linecap="round"/><path d="M30 4 Q27 18 20 30" stroke="#D45048" stroke-width="3" fill="none" stroke-linecap="round"/></pattern>' + clip(P("c")) + "</defs>" +
+        plate("#B8342E") + '<g clip-path="url(#' + P("c") + ')"><rect width="1024" height="1024" fill="url(#' + P("k") + ')"/></g>' +
+        mark(sm, 'stroke="#F3E6CF"') + mark(sm, 'stroke="#D6C29E" stroke-dasharray="14 12"', { k: .5, cap: "butt" }) },
+    { id: "bjork", cat: "material", name: "Bjørk", gloss: "Birch bark", effort: "Layers",
+      note: "White birch bark with its dark horizontal marks, and an ink wordmark. Very Nordic.",
+      draw: (P, sm) => {
+        const r = rng(5); let bark = "";
+        for (let i = 0; i < 40; i++) {
+          const w = 30 + r() * 120, h = 7 + r() * 11, x = 110 + r() * (800 - w), y = 120 + r() * 780;
+          if (inMark(x, y) || inMark(x + w, y)) continue;
+          bark += '<rect x="' + f(x) + '" y="' + f(y) + '" width="' + f(w) + '" height="' + f(h) + '" rx="' + f(h / 2) + '" fill="#2B2522" opacity="' + f(.6 + r() * .35) + '"/>';
+        }
+        let lines = "";
+        for (let y = 140; y < 900; y += 34 + r() * 30) lines += '<rect x="100" y="' + f(y) + '" width="824" height="2" fill="#8C7B6A" opacity=".12"/>';
+        return "<defs>" + clip(P("c")) + lin(P("g"), [[0, "#F6F3EC"], [1, "#E4DED2"]], 'x1="0" y1="0" x2="1" y2="0"') + "</defs>" + plate("url(#" + P("g") + ")") +
+          '<g clip-path="url(#' + P("c") + ')">' + lines + bark + "</g>" + mark(sm, 'stroke="#2A2420"');
+      } },
+    { id: "preget", cat: "material", name: "Preget", gloss: "Letterpress", effort: "Texture",
+      note: "Today's paper, with the wordmark pressed into it instead of printed. Same identity, quieter.",
+      draw: (P, sm) => "<defs>" + clip(P("c")) + grain(P("n"), .8, [.3, .25, .2], 1.2, -.52) + inner(P("i"), 9, 6, .6, "#4A3820") + "</defs>" + plate("#F4EEE6") +
+        '<g clip-path="url(#' + P("c") + ')"><rect width="1024" height="1024" filter="url(#' + P("n") + ')" opacity=".4"/></g>' +
+        mark(sm, 'stroke="#FFFFFF" stroke-opacity=".8"', { dy: 3 }) + mark(sm, 'stroke="#E0D5C4" filter="url(#' + P("i") + ')"') },
+    { id: "neon", cat: "material", name: "Neon", gloss: "Neon tube", effort: "Layers",
+      note: "The single-stroke mark already looks like bent glass tubing. Pink neon glowing on a dark wall.",
+      draw: (P, sm) => "<defs>" + rad(P("g"), [[0, "#2D1733"], [1, "#0E0A12"]], 'cx=".5" cy=".5" r=".75"') + blur(P("b"), 20) + blur(P("b2"), 5) + "</defs>" +
+        plate("url(#" + P("g") + ")") + mark(sm, 'stroke="#FF2E88" stroke-opacity=".85" filter="url(#' + P("b") + ')"', { k: 1.4 }) +
+        mark(sm, 'stroke="#FF5AA5" filter="url(#' + P("b2") + ')"', { k: .75 }) + mark(sm, 'stroke="#FFE6F2"', { k: .32 }) },
+    { id: "gull", cat: "material", name: "Gull", gloss: "Gold foil", effort: "Gradient",
+      note: "Foil-stamped gold on black. Could be a supporter or anniversary icon.",
+      draw: (P, sm) => "<defs>" + lin(P("p"), [[0, "#1C1C1C"], [1, "#0A0A0A"]]) +
+        lin(P("g"), [[0, "#7A5A22"], [.3, "#F7E7A6"], [.55, "#B8892F"], [.78, "#FFF1BE"], [1, "#8C6A2A"]],
+          sm ? 'gradientUnits="userSpaceOnUse" x1="440" y1="230" x2="590" y2="790"' : 'gradientUnits="userSpaceOnUse" x1="210" y1="320" x2="814" y2="700"') + "</defs>" +
+        plate("url(#" + P("p") + ")") + mark(sm, 'stroke="url(#' + P("g") + ')"') },
+    { id: "emalje", cat: "material", name: "Emalje", gloss: "Enamel pin", effort: "Layers",
+      note: "Like an enamel pin: a coral mark held in a gold outline on navy, with a little shine.",
+      draw: (P, sm) => "<defs>" + markLin(P("g"), [[0, "#B8892F"], [.5, "#F7E3A0"], [1, "#A97C2A"]]) + "</defs>" + plate("#1C2B4D") +
+        mark(sm, 'stroke="url(#' + P("g") + ')"', { dw: 26 }) + mark(sm, 'stroke="#F25C4A"', { dw: -6 }) +
+        mark(sm, 'stroke="#FFFFFF" stroke-opacity=".35"', { k: .2, dx: -7, dy: -9 }) },
+    { id: "kritt", cat: "material", name: "Kritt", gloss: "Chalkboard", effort: "Texture",
+      note: "The wordmark chalked on a green board, rough edges and all.",
+      draw: (P, sm) => "<defs>" + clip(P("c")) + blur(P("b"), 40) +
+        '<filter id="' + P("ch") + '" ' + US + '><feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="2" result="n"/>' +
+        '<feDisplacementMap in="SourceGraphic" in2="n" scale="14" xChannelSelector="R" yChannelSelector="G" result="d"/>' +
+        '<feColorMatrix in="n" type="matrix" values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 3.2 -.9" result="m"/><feComposite in="d" in2="m" operator="in"/></filter></defs>' +
+        plate("#2E4A3D") + '<g clip-path="url(#' + P("c") + ')"><g filter="url(#' + P("b") + ')"><ellipse cx="380" cy="700" rx="300" ry="90" fill="#FFFFFF" opacity=".08"/><ellipse cx="700" cy="260" rx="220" ry="70" fill="#FFFFFF" opacity=".06"/></g></g>' +
+        mark(sm, 'stroke="#F1F0E8" filter="url(#' + P("ch") + ')"') },
+
+    // New forms
+    { id: "tegning", cat: "form", name: "Arbeidstegning", gloss: "Blueprint", effort: "Layers",
+      note: "The mark as a construction drawing: outline, centreline, the 20-unit arc radii and the 13-unit pen. Nice for a developer build or the site's /changelog.",
+      draw: (P, sm) => {
+        const cu = p(52.5, 50.5).split(" "), cn = p(116.5, 50.5).split(" ");
+        const extras = sm ? "" :
+          '<g fill="none" stroke="#E8F1FF" stroke-opacity=".55" stroke-width="2" stroke-dasharray="8 7">' +
+          '<circle cx="' + cu[0] + '" cy="' + cu[1] + '" r="' + f(R) + '"/><circle cx="' + cn[0] + '" cy="' + cn[1] + '" r="' + f(R) + '"/></g>' +
+          '<g stroke="#E8F1FF" stroke-opacity=".7" stroke-width="2"><path d="M' + cu[0] + " " + f(+cu[1] - 14) + "v28m-14 -14h28M" + cn[0] + " " + f(+cn[1] - 14) + 'v28m-14 -14h28"/>' +
+          '<path d="M' + f(OX) + ' 740h' + f(PEN) + "M" + f(OX) + " 728v24M" + f(OX + PEN) + ' 728v24"/></g>' +
+          '<g fill="#E8F1FF" fill-opacity=".8" font-family="ui-monospace, Menlo, monospace" font-size="30"><text x="' + f(OX) + '" y="790">13</text><text x="' + f(+cn[0] + 24) + '" y="' + f(+cn[1] + 40) + '">r20</text></g>';
+        return '<defs><pattern id="' + P("grid") + '" patternUnits="userSpaceOnUse" x="' + f(OX) + '" y="' + f(OY) + '" width="' + f(10 * S) + '" height="' + f(10 * S) + '"><path d="M0 0H' + f(10 * S) + "M0 0V" + f(10 * S) + '" stroke="#FFFFFF" stroke-opacity=".13" stroke-width="2" fill="none"/></pattern>' + clip(P("c")) + "</defs>" +
+          plate("#1F4F8C") + '<g clip-path="url(#' + P("c") + ')"><rect width="1024" height="1024" fill="url(#' + P("grid") + ')"/></g>' + extras +
+          mark(sm, 'stroke="#E8F1FF"') + mark(sm, 'stroke="#1F4F8C"', { dw: -12 }) + mark(sm, 'stroke="#E8F1FF" stroke-opacity=".7" stroke-dasharray="10 8"', { k: 0, dw: 2.5, cap: "butt" });
+      } },
+    { id: "barel", cat: "form", name: "Bare l", gloss: "Just the l", effort: "Fill swap",
+      note: "The 16-point icon at every size: a single tall stroke. Minimal, and it sits well beside system icons.",
+      draw: (P, sm) => plate("#F4EEE6") + mark(true, 'stroke="#171717"') },
+    { id: "lys", cat: "form", name: "Lys", gloss: "Candle", effort: "New drawing",
+      note: "The l becomes a lit candle on a dark, warm ground. Kos in one picture, and still an l at 16 points.",
+      draw: (P, sm) => "<defs>" + rad(P("g"), [[0, "#5C3418"], [1, "#1C110A"]], 'cx=".5" cy=".85" r=".9"') + blur(P("b"), 46) +
+        rad(P("fl"), [[0, "#FFFCE8"], [.45, "#FFD25A"], [1, "#FF8A1F"]], 'cx=".5" cy=".72" r=".6"') +
+        lin(P("w"), [[0, "#FFF7E4"], [1, "#E6CDA0"]], 'gradientUnits="userSpaceOnUse" x1="446" y1="0" x2="578" y2="0"') + "</defs>" +
+        plate("url(#" + P("g") + ")") + '<circle cx="512" cy="350" r="190" fill="#FFB84A" opacity=".38" filter="url(#' + P("b") + ')"/>' +
+        '<path d="M512 470V760" stroke="url(#' + P("w") + ')" stroke-width="' + f(SW) + '" stroke-linecap="round" fill="none"/>' +
+        '<path d="M512 420V462" stroke="#2A1A0E" stroke-width="9" stroke-linecap="round"/>' +
+        '<path d="M512 222C566 300 572 372 512 428C452 372 458 300 512 222Z" fill="url(#' + P("fl") + ')"/>' },
+
+    // Pixel
+    { id: "piksel", cat: "pixel", name: "Piksel", gloss: "Pixel", effort: "Pixel grid",
+      note: "The wordmark snapped to a coarse pixel grid in warm yellow on midnight. A fun one for a retro week.",
+      draw: (P, sm) => plate("#1C1F3A") + pixels(sm, "#FFD166") },
+    { id: "rutepapir", cat: "pixel", name: "Rutepapir", gloss: "Graph paper", effort: "Pixel grid",
+      note: "Today's paper and ink, filled in square by square on blue graph paper, like a sketch in a maths notebook.",
+      draw: (P, sm) => {
+        const c = sm ? 44 : 25.75;
+        return '<defs><pattern id="' + P("g") + '" patternUnits="userSpaceOnUse" x="100" y="100" width="' + c + '" height="' + c + '"><path d="M0 0H' + c + "M0 0V" + c + '" stroke="#8FA9CC" stroke-opacity=".55" stroke-width="1.6" fill="none"/></pattern>' + clip(P("c")) + "</defs>" +
+          plate("#F4EEE6") + '<g clip-path="url(#' + P("c") + ')"><rect width="1024" height="1024" fill="url(#' + P("g") + ')"/></g>' +
+          lit(sm).map(r => sq(r, 1.6, "#171717")).join("");
+      } },
+    { id: "fosfor", cat: "pixel", name: "Fosfor", gloss: "Green phosphor", effort: "Pixel grid",
+      note: "An old terminal screen: glowing green pixels behind scanlines. Made for the people who live in Lun's devtools and MCP.",
+      draw: (P, sm) => "<defs>" + rad(P("g"), [[0, "#0E2C1B"], [1, "#030A07"]], 'cx=".5" cy=".5" r=".75"') + clip(P("c")) +
+        '<filter id="' + P("gl") + '" ' + US + '><feGaussianBlur stdDeviation="12" result="b"/><feMerge><feMergeNode in="b"/><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge></filter>' +
+        '<pattern id="' + P("s") + '" patternUnits="userSpaceOnUse" width="10" height="10"><rect y="5" width="10" height="4" fill="#000" opacity=".42"/></pattern></defs>' +
+        plate("url(#" + P("g") + ")") + '<g filter="url(#' + P("gl") + ')">' + lit(sm).map(r => sq(r, 1.5, "#7CFFA8")).join("") + "</g>" +
+        '<g clip-path="url(#' + P("c") + ')"><rect width="1024" height="1024" fill="url(#' + P("s") + ')"/></g>' },
+    { id: "lommeregner", cat: "pixel", name: "Lommeregner", gloss: "Calculator LCD", effort: "Pixel grid",
+      note: "A pocket-calculator screen: dark segments with a soft shadow, and the unlit cells still faintly there.",
+      draw: (P, sm) => {
+        const all = grid(sm);
+        return plate("#C5CFB2") +
+          all.filter(r => !r.on).map(r => sq(r, 2.5, "#26321F", 'opacity=".07"')).join("") +
+          all.filter(r => r.on).map(r => sq(r, 2.5, "#26321F", 'opacity=".2"', 5, 5)).join("") +
+          all.filter(r => r.on).map(r => sq(r, 2.5, "#26321F")).join("");
+      } },
+    { id: "perler", cat: "pixel", name: "Perler", gloss: "Ironing beads", effort: "Pixel grid",
+      note: "Each pixel a plastic bead on a pegboard, in diagonal rainbow rows. Childhood kitchen-table craft.",
+      draw: (P, sm) => {
+        const pal = ["#E85D5D", "#F2A541", "#F6D55C", "#5FB98A", "#4C8DD6", "#9A6BD1"];
+        const all = grid(sm, sm ? 824 / 18 : 824 / 26);
+        return plate("#F6F2EA") +
+          all.filter(r => !r.on).map(r => '<circle cx="' + f(r.x + r.c / 2) + '" cy="' + f(r.y + r.c / 2) + '" r="' + f(r.c * .09) + '" fill="#000" opacity=".12"/>').join("") +
+          all.filter(r => r.on).map(r => {
+            const cx = f(r.x + r.c / 2), cy = f(r.y + r.c / 2);
+            return '<circle cx="' + cx + '" cy="' + cy + '" r="' + f(r.c * .49) + '" fill="' + pal[(r.i + r.j) % pal.length] + '" stroke="#000" stroke-opacity=".18" stroke-width="1.5"/>' +
+              '<circle cx="' + cx + '" cy="' + cy + '" r="' + f(r.c * .16) + '" fill="#F6F2EA"/>';
+          }).join("");
+      } },
+    { id: "kloss", cat: "pixel", name: "Kloss", gloss: "Building blocks", effort: "Pixel grid",
+      note: "The pixels pushed out into solid blocks, yellow on sky blue, as if the word were built from bricks.",
+      draw: (P, sm) => {
+        const on = lit(sm), d = sm ? 16 : 11;
+        return "<defs>" + lin(P("g"), [[0, "#76B6F2"], [1, "#3B7DD8"]]) + "</defs>" + plate("url(#" + P("g") + ")") +
+          on.map(r => sq(r, 0, "#1E3A6E", "", d, d) + sq(r, 0, "#1E3A6E", "", d / 2, d / 2)).join("") +
+          on.map(r => sq(r, 0, "#FFE45C")).join("") +
+          on.map(r => sq(r, 0, "none", 'stroke="#E2C23A" stroke-width="1.6"')).join("");
+      } },
+    { id: "korssting", cat: "pixel", name: "Korssting", gloss: "Cross-stitch", effort: "Pixel grid",
+      note: "Red cross-stitch on linen, on a finer grid. Sits next to Strikk as the other cosy one.",
+      draw: (P, sm) => {
+        const c = sm ? 824 / 22 : 824 / 34, on = lit(sm, c);
+        const xs = (r, w, col, op) => {
+          const a = r.c * .16, x0 = f(r.x + a), y0 = f(r.y + a), x1 = f(r.x + r.c - a), y1 = f(r.y + r.c - a);
+          return '<path d="M' + x0 + " " + y0 + "L" + x1 + " " + y1 + "M" + x1 + " " + y0 + "L" + x0 + " " + y1 + '" stroke="' + col + '" stroke-width="' + f(w) + '" stroke-linecap="round"' + (op ? ' stroke-opacity="' + op + '"' : "") + "/>";
+        };
+        return '<defs><pattern id="' + P("a") + '" patternUnits="userSpaceOnUse" x="100" y="100" width="' + f(c) + '" height="' + f(c) + '"><circle cx="0" cy="0" r="' + f(c * .11) + '" fill="#BFB297" opacity=".55"/></pattern>' + clip(P("c")) + "</defs>" +
+          plate("#EFE8DA") + '<g clip-path="url(#' + P("c") + ')"><rect width="1024" height="1024" fill="url(#' + P("a") + ')"/></g>' +
+          on.map(r => xs(r, r.c * .3, "#B8342E")).join("") + on.map(r => xs(r, r.c * .09, "#E06A5F", .8)).join("");
+      } },
+    { id: "kveld", cat: "pixel", name: "Kveld", gloss: "Evening", effort: "Pixel grid",
+      note: "Pixels that fade from gold to coral to violet down the word, like a sunset in a 16-colour game.",
+      draw: (P, sm) => {
+        const on = lit(sm), ys = on.map(r => r.y), lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys);
+        const stops = ["#FFD166", "#FF7A6B", "#B85CF0"];
+        return plate("#1A1033") + on.map(r => sq(r, 0, mix(stops, (r.y - lo) / Math.max(1, hi - lo)))).join("");
+      } },
+  ];
+
+  const CATS = {
+    colour: ["Colours", "Flat plate and mark. Cheapest to build, and each keeps Dark and Tinted working."],
+    theme: ["Themes", "A mood, a season or a print technique."],
+    material: ["Materials", "Glass, metal, glaze, wool, bark: the plate as a physical thing."],
+    form: ["New forms", "The mark redrawn rather than restyled."],
+    pixel: ["Pixel", "The wordmark snapped to a grid, then drawn eight ways: ink, glow, LCD, beads, blocks, thread."],
+  };
+
+  let uid = 0;
+  function svg(icon, small) {
+    const n = "i" + (uid++);
+    const P = k => n + "-" + k;
+    return '<svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="' + icon.name + ' icon">' + icon.draw(P, small) + "</svg>";
+  }
+
+  const store = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) { /* storage blocked: the shortlist lasts this visit only */ } },
+  };
+  let stars = new Set(store.get("lun-icon-stars", []));
+  let filter = store.get("lun-icon-filter", "all");
+  let selected = store.get("lun-icon-selected", "nordlys");
+  if (!ICONS.some(i => i.id === selected)) selected = "nordlys";
+
+  const starSvg = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.2l2.7 5.6 6.1.8-4.5 4.2 1.1 6.1L12 17l-5.4 2.9 1.1-6.1L3.2 9.6l6.1-.8z" fill="currentColor"/></svg>';
+  const gallery = document.getElementById("gallery");
+
+  function render() {
+    const show = i => filter === "all" || (filter === "star" ? stars.has(i.id) : i.cat === filter);
+    let html = "";
+    Object.keys(CATS).forEach(cat => {
+      const items = ICONS.filter(i => i.cat === cat && show(i));
+      if (!items.length) return;
+      html += '<section class="group"><div class="group-head"><h2>' + CATS[cat][0] + "</h2><p>" + CATS[cat][1] + '</p></div><div class="grid">' +
+        items.map(i => '<article class="card' + (i.id === selected ? " on" : "") + '" data-id="' + i.id + '">' +
+          '<button class="pick" id="pick-' + i.id + '" aria-label="Preview ' + i.name + '"><div class="ico">' + svg(i, false) + '</div>' +
+          '<div class="meta"><span class="name">' + i.name + '</span><span class="gloss">' + i.gloss + '</span></div><span class="effort">' + i.effort + "</span></button>" +
+          (i.now ? '<span class="now">Current</span>' : "") +
+          '<button class="star" id="star-' + i.id + '" aria-label="Shortlist ' + i.name + '" aria-pressed="' + stars.has(i.id) + '">' + starSvg + "</button></article>").join("") +
+        "</div></section>";
+    });
+    gallery.innerHTML = html || '<p class="empty">Nothing on the shortlist yet. Hover an icon and press its star.</p>';
+    document.querySelectorAll(".chip").forEach(c => {
+      const f2 = c.dataset.f;
+      c.setAttribute("aria-pressed", String(f2 === filter));
+      c.querySelector(".n").textContent = f2 === "all" ? ICONS.length : f2 === "star" ? stars.size : ICONS.filter(i => i.cat === f2).length;
+    });
+  }
+
+  function renderPanel() {
+    const i = ICONS.find(x => x.id === selected);
+    document.getElementById("p-ico").innerHTML = svg(i, false);
+    document.getElementById("p-name").textContent = i.name;
+    document.getElementById("p-gloss").textContent = i.gloss;
+    document.getElementById("p-cat").textContent = CATS[i.cat][0] + (i.now ? " · current" : "");
+    document.getElementById("p-note").textContent = i.note;
+    document.getElementById("p-effort").textContent = i.effort;
+    document.getElementById("p-sizes").innerHTML = [128, 64, 32, 16].map(s =>
+      '<figure><div style="width:' + s + "px;height:" + s + 'px">' + svg(i, s <= 32).replace("<svg ", '<svg width="' + s + '" height="' + s + '" ') + "</div><figcaption>" + s + (s <= 32 ? " · l" : "") + "</figcaption></figure>").join("");
+    const apps = ["#5B8DEF", "#E7E2D8", "#34343A", "#7BC68E", "#F0A35E"];
+    const dock = () => apps.slice(0, 3).map(c => '<span class="app" style="background:' + c + '"></span>').join("") +
+      '<span class="lun">' + svg(i, false) + "</span>" + apps.slice(3).map(c => '<span class="app" style="background:' + c + '"></span>').join("");
+    document.getElementById("dock-l").innerHTML = dock();
+    document.getElementById("dock-d").innerHTML = dock();
+    const pb = document.getElementById("p-star");
+    pb.setAttribute("aria-pressed", String(stars.has(i.id)));
+    pb.textContent = stars.has(i.id) ? "★ On shortlist" : "☆ Add to shortlist";
+  }
+
+  function toggleStar(id) {
+    stars.has(id) ? stars.delete(id) : stars.add(id);
+    store.set("lun-icon-stars", Array.from(stars));
+    render(); renderPanel();
+  }
+
+  gallery.addEventListener("click", e => {
+    const star = e.target.closest(".star");
+    const card = e.target.closest(".card");
+    if (!card) return;
+    if (star) { toggleStar(card.dataset.id); return; }
+    selected = card.dataset.id;
+    store.set("lun-icon-selected", selected);
+    document.querySelectorAll(".card").forEach(c => c.classList.toggle("on", c.dataset.id === selected));
+    renderPanel();
+    const panel = document.querySelector(".panel");
+    if (window.matchMedia("(max-width: 920px)").matches && panel.getBoundingClientRect().bottom < 0) {
+      panel.scrollIntoView({ behavior: RM ? "auto" : "smooth", block: "start" });
+    }
+  });
+  document.querySelector(".toolbar").addEventListener("click", e => {
+    const c = e.target.closest(".chip"); if (!c) return;
+    filter = c.dataset.f; store.set("lun-icon-filter", filter); render();
+  });
+  document.getElementById("p-star").addEventListener("click", () => toggleStar(selected));
+
+  document.getElementById("copy").addEventListener("click", () => {
+    const toast = document.getElementById("toast"), fb = document.getElementById("fallback");
+    const list = ICONS.filter(i => stars.has(i.id));
+    if (!list.length) { toast.textContent = "Star a few icons first."; return; }
+    const text = "Lun icon shortlist\n" + list.map(i => "- " + i.name + " (" + i.gloss + ") — " + i.effort).join("\n");
+    const fallback = () => { fb.hidden = false; fb.value = text; fb.focus(); fb.select(); toast.textContent = "Select and copy the text below."; };
+    try {
+      navigator.clipboard.writeText(text).then(() => { fb.hidden = true; toast.textContent = "Copied " + list.length + " icons."; }, fallback);
+    } catch (err) { fallback(); }
+  });
+
+  render(); renderPanel();
+})();
+</script>

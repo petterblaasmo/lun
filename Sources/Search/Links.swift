@@ -34,8 +34,6 @@ final class Links: NSObject, NSApplicationDelegate {
         var forward: (Browser) -> Void
         /// A window on another desktop brought to the one you are on.
         var bringHere: (Browser) -> Void
-        /// A new window on the desktop you are on, never in full screen.
-        var newWindow: () -> Browser
         /// A step of one more try at showing a link's page (see check), but
         /// for selecting its tab, which Links does itself.
         var heal: (LinkTarget.Step, Browser) -> Void
@@ -226,6 +224,8 @@ final class Links: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             Store.networkOnFirstInput()
             Shared.prefs.followFile()
+            // The app icon chosen in Settings, in the Dock (AppIcons.swift).
+            AppIconKeeper.shared.start(Shared.prefs)
             // The address field from any app, once asked for (Launcher.swift).
             Launcher.shared.start()
             // Live folders fetched, and kept fresh (LiveFolders.swift).
@@ -424,7 +424,7 @@ final class Links: NSObject, NSApplicationDelegate {
 
     /// The window a link lands in (LinkTarget.landing), with the windows
     /// kept away back first, as Browsers.ensureWindow brings them: one on
-    /// the desktop you are on, or brought there, or a new one there.
+    /// the desktop you are on, or brought there, or one in full screen.
     @MainActor
     private static func landing() -> Browser {
         Browsers.bringBack()
@@ -437,9 +437,6 @@ final class Links: NSObject, NSApplicationDelegate {
             log.notice("link's window brought to this desktop; was \(describe(all[index]), privacy: .public)")
             stage.bringHere(all[index])
             return all[index]
-        case .newWindow?:
-            log.notice("link opens a window on this desktop; the others are in full screen elsewhere")
-            return stage.newWindow()
         case nil:
             return Browsers.ensureWindow()
         }
@@ -616,7 +613,7 @@ final class Links: NSObject, NSApplicationDelegate {
         }
         guard prefs.littleLinks else { return false }
         log.notice("link opens in a small window")
-        openLittle(url)
+        openLittle(url, from: pid)
         return true
     }
 
@@ -633,13 +630,14 @@ final class Links: NSObject, NSApplicationDelegate {
 
     /// A small window for `url`, and the browser's windows left where they
     /// are: for a link from another app, and for the address field from
-    /// any app with its small window asked for (Launcher.submit).
+    /// any app with its small window asked for (Launcher.submit). `from`:
+    /// the app the link came from, which closing it goes back to.
     @MainActor
-    static func openLittle(_ url: URL, for asked: Browser? = nil) {
+    static func openLittle(_ url: URL, for asked: Browser? = nil, from pid: pid_t? = nil) {
         keepWindowsAway()
         // The space and sign-ins of the window in front, on screen or not.
         let browser = asked.flatMap { !$0.isPopup ? $0 : nil } ?? Browsers.frontBrowser
-        LittleWindow.show(url, for: browser)
+        LittleWindow.show(url, for: browser, from: pid)
     }
 
     /// The browser's windows kept away for a link that launched the app, as
@@ -907,7 +905,6 @@ extension Links.Stage {
             guard Links.live, let window = browser.window else { return }
             Links.bringHere(window)
         },
-        newWindow: { Browsers.newWindowHere() },
         heal: { step, browser in Links.perform(step, on: browser) },
         later: { delay, then in DispatchQueue.main.asyncAfter(deadline: .now() + delay) { then() } },
         report: { _, _ in }

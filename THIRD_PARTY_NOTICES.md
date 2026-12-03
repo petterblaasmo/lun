@@ -39,12 +39,30 @@ The rest of Boost (its panel, its file, the script that puts the colour on
 a page) is Lun's own, under the MIT license, and only follows Zen's and
 Arc's design.
 
+### Zen browser (Little Lun)
+
+By the Zen browser contributors. Mozilla Public License 2.0 (text below).
+https://github.com/zen-browser/desktop
+
+Little Lun, the small window for links from other apps
+(Sources/Search/Little.swift), follows Zen's Little Zen: its sizes, layout,
+behaviour and the wording of its intro ("Click “Open in” to move this page
+to a full window, or ⌘W to close"), from src/zen/little-window/
+(ZenLittleWindow.sys.mjs, ZenLittleWindowChrome.mjs, zen-little-window.css)
+and locales/en-US/browser/browser/zen-general.ftl at commit 615c4b77 of the
+dev branch. None of Zen's code, CSS or icons is copied: the window is
+written in Swift with Lun's own colours, symbols and motion, and "Zen" is
+"Lun" wherever the window says its name.
+
 ### Paintings on the What's New card
 
 In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `sohlberg-rondane-900.jpg`: Winter Night in the Mountains, by Harald
+  Sohlberg, 1914.
+  https://commons.wikimedia.org/wiki/File:Harald_Sohlberg_-_Winter_Night_in_the_Mountains_-_Google_Art_Project.jpg
 - `kittelsen-soria-900.jpg`: Far, Far Away Soria Moria Palace Shimmered
   like Gold, by Theodor Kittelsen, 1900.
   https://commons.wikimedia.org/wiki/File:Theodor_Kittelsen_-_Far,_far_away_Soria_Moria_Palace_shimmered_like_Gold_-_Google_Art_Project.jpg

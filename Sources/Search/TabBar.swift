@@ -1558,9 +1558,13 @@ struct Carried: ViewModifier {
     @ViewBuilder
     private func placed(_ content: Content) -> some View {
         if let place {
-            content.alignmentGuide(.top) { [held, origin, travel] _ in
-                -(held ? (origin ?? place) + travel : place)
-            }
+            // Held, it is moved off its place, not laid out at the hand: as
+            // its guide, carried up into the pins it was laid out above the
+            // rows, the column grew to hold it, and it stayed under the pins
+            // with a gap below it that grew with the hand.
+            content
+                .offset(y: held ? (origin ?? place) + travel - place : 0)
+                .alignmentGuide(.top) { _ in -place }
         } else {
             tracked(content)
         }

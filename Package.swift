@@ -13,6 +13,9 @@ let package = Package(
         // app (build.sh devtools, DevToolsPackages.swift).
         .library(name: "DevToolsLite", type: .dynamic, targets: ["DevToolsLite"]),
         .library(name: "DevToolsFull", type: .dynamic, targets: ["DevToolsFull"]),
+        // The Dock tile plug-in, Contents/PlugIns/LunDockTile.docktileplugin
+        // (build.sh): Lun's chosen icon in the Dock while Lun isn't running.
+        .library(name: "LunDockTile", type: .dynamic, targets: ["LunDockTile"]),
     ],
     targets: [
         // What Search and a developer tools package say to each other.
@@ -44,9 +47,22 @@ let package = Package(
             exclude: ["package.json"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // The app icons, drawn: shared by the app and its Dock tile plug-in,
+        // so the two draw the same icon from the same code.
+        .target(
+            name: "LunIcon",
+            path: "Sources/LunIcon",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .target(
+            name: "LunDockTile",
+            dependencies: ["LunIcon"],
+            path: "Sources/LunDockTile",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         .executableTarget(
             name: "Search",
-            dependencies: ["SearchPluginAPI"],
+            dependencies: ["SearchPluginAPI", "LunIcon"],
             path: "Sources/Search",
             // Same reasoning as the canvas app next door: the whole interface is
             // main-thread by nature, and Swift 6's strict isolation buys nothing
