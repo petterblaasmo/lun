@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Sync with iCloud on two Macs no longer loses a space made on one of them, or a colour changed there, when the other Mac changes its spaces before it has heard: the two lists are now met space by space instead of the newer one replacing the other.
+
 ## 0.1.12
 
 - Little Lun is on for everyone who hasn't turned it off: a link from another app opens in a small window to read and close, and Open in (⌘O) moves it to a space. To have such links open as tabs again, turn off Settings › Browsing › Links from other apps open in Little Lun.
