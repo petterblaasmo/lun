@@ -265,10 +265,10 @@ final class RetiredSettingsTests: XCTestCase {
         })
         XCTAssertEqual(rows[.general], ["general.default", "mail.webmail", "general.import", "general.exportSpaces",
                                         "icloud", "handoff", "downloads.folder"])
-        // The six of the mockup. Hiding the column at the edge is Lun's
-        // call: off.
+        // The six of the mockup, and App icon (0.1.11), whose one row opens
+        // the picker. Hiding the column at the edge is Lun's call: off.
         XCTAssertEqual(Set(rows[.appearance] ?? []), ["space.colour", "look", "tabs.layout", "address.shown", "bookmarks.bar",
-                                                       "window.glass"])
+                                                       "window.glass", "app.icon"])
         // The six. Asking which space for links from other apps is Lun's
         // call: off.
         XCTAssertEqual(Set(rows[.tabs] ?? []), ["tabs.close.after", "newtab.floating", "spaces", "profiles", "spaces.links",
@@ -367,7 +367,8 @@ final class RetiredSettingsTests: XCTestCase {
         // 41 since the cut of 1 Dec 2026, from 96: about thirty choices,
         // the actions beside them (Bring Things Over, Clear History…, Your
         // passwords and the rest) and Developer's three. A row added takes
-        // one of Lun's calls back, so it is counted here.
-        XCTAssertLessThanOrEqual(drawn.count, 41)
+        // one of Lun's calls back, so it is counted here. 42 with App icon
+        // (0.1.11): one row that opens the icon picker.
+        XCTAssertLessThanOrEqual(drawn.count, 42)
     }
 }

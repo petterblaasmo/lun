@@ -6,6 +6,7 @@
 - An extension's rule for one tab stays in that tab. Lun's engine has no tabs in its rules and carried such a rule out in every tab: with Mobile Simulator on, every page in every tab was asked for with a phone's User-Agent and without the cache, so pages loaded slowly or came out wrong. Such a rule is now left out, and listed among the extension's errors.
 - A tab dragged from the tabs up into the pinned ones stays under the pointer while you hold it: it stuck just under the pinned tabs, so it showed twice beside the place it would land, and the column grew a wider and wider gap as the pointer went up.
 - A link from another app opens as a tab in your Lun window when that window is in full screen, as Safari does, instead of in a new window of its own beside it.
+- Lun comes with 37 app icons to choose from: Settings › Appearance › App icon opens a picker with each one large, at its real sizes and in a Dock on a light and a dark wallpaper, and the one you pick goes in the Dock and ⌘Tab at once. Colours, seasons, materials such as glass, knitted wool and birch bark, and pixel ones; Romfarge takes the colour of the space you're in. Kept in the Dock, Lun shows your icon after it quits too. Papir is the icon Lun has always had, and Finder keeps showing it.
 
 ## 0.1.10
 

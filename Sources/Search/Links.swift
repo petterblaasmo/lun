@@ -224,6 +224,8 @@ final class Links: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated {
             Store.networkOnFirstInput()
             Shared.prefs.followFile()
+            // The app icon chosen in Settings, in the Dock (AppIcons.swift).
+            AppIconKeeper.shared.start(Shared.prefs)
             // The address field from any app, once asked for (Launcher.swift).
             Launcher.shared.start()
             // Live folders fetched, and kept fresh (LiveFolders.swift).

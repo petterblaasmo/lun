@@ -1,3 +1,4 @@
+import LunIcon
 import SwiftUI
 
 /// Everything there is to set. Sections down the left, under a field that
@@ -52,6 +53,9 @@ struct SettingsPanel: View {
     /// Privacy › Show Sites…: the list of what each site was answered, let
     /// down under its row. Shut again each time Settings opens.
     @State private var showsSites = false
+    /// Appearance › App icon: the picker, let down under its row when
+    /// asked for. Shut again each time Settings opens.
+    @State private var showsIcons = false
 
     /// Eight entries in the rail, where there were eleven: Themes is part
     /// of Appearance, Spaces & Pins of Tabs, Passwords of Privacy, and the
@@ -492,6 +496,7 @@ struct SettingsPanel: View {
     /// What the row's pill says: the board's "Show Sites…" until the list
     /// is down, then what puts it away.
     static func sitesPill(shown: Bool) -> String { shown ? "Hide Sites" : "Show Sites…" }
+    static func iconsPill(shown: Bool) -> String { shown ? "Done" : "Choose…" }
 
     /// Asks before something that can't be undone, and does it on a yes.
     /// At once in a test run, which has nobody to answer.
@@ -791,6 +796,11 @@ struct SettingsPanel: View {
         switch id {
         case "look":
             Segmented(options: Look.allCases.map { ($0, $0 == .system ? "Auto" : $0.title) }, selection: $prefs.look)
+        case "app.icon":
+            HStack(spacing: 10) {
+                AppIconPicture(icon: prefs.appIcon, points: 28, wash: AppIconKeeper.shared.wash, small: false)
+                Pill(SettingsPanel.iconsPill(shown: showsIcons)) { withAnimation(Motion.settle) { showsIcons.toggle() } }
+            }
         case "pages.dusk": Switch(on: $prefs.darkensPages)
         case "inspector.chrome": Switch(on: $prefs.inspectorChrome)
         case "inspector.dark": Switch(on: $prefs.inspectorDark)
@@ -1210,6 +1220,17 @@ struct SettingsPanel: View {
                     Pill("Try again") { shield.compile() }
                 }
                 .under()
+            }
+        case "app.icon":
+            // Under a found row too, as Show Sites… is: the pill is there.
+            if showsIcons {
+                AppIconPicker(prefs: prefs)
+                    .padding(.leading, SettingsPanel.textInset)
+                    .padding(.trailing, 16)
+                    .padding(.top, 4)
+                    .padding(.bottom, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.row(from: .top))
             }
         case "privacy.forget":
             // Under a found row too: the pill is there, and has to do
