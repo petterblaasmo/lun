@@ -3,6 +3,7 @@
 ## Unreleased
 
 - ⌘K's Search Tabs lists every open tab, not only the six last looked at, and every tab that answers to what you type, not only three: the list scrolls past eight rows, and ⌘K held down walks on down it, so any tab is a ⌘K away, as with ⌃Tab.
+- ⌘T on a new tab you have typed something in no longer clears what you typed: the words stay in that tab, and ⌘T opens another new tab beside it. With nothing typed, ⌘T still stays on the empty tab, so no row of empty tabs builds up.
 
 ## 0.1.13
 
