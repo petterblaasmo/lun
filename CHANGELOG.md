@@ -8,6 +8,7 @@
 - Pages run faster, Speedometer 3.1 among them: the password helper in every frame no longer lays the page out on each thing typed or each Enter a page's own script sends, and no longer watches every change to the page until a password or a code is there.
 - With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.
 - A new tab left in front no longer keeps the Mac busy: the faint glow under the address field breathes a few times and then holds still, where it kept macOS's WindowServer redrawing the window, at 40-50% of a core, for as long as the tab stayed open. Switching to another app and back lets it breathe again.
+- With profiles in one window, switching or swiping to another profile's space keeps the window at the size and place you gave it. A window made larger than a new window's size could come back at that smaller size each time another profile's window took its place.
 
 ## 0.1.12
 
