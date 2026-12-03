@@ -9,6 +9,7 @@
 - A pinned square lights up under the pointer, in the column and across the top, and so do a folder's and a group's squares with the tabs as icons: the grey under the pointer was fainter than the one they rest on, so a pin faded instead.
 - The page no longer jumps while you pull the column's edge narrower: it was laid out again every 40 points, a frame late each time, so its far side jumped. It now slides with the edge and is laid out once when you let go.
 - In Settings, the white behind the section you're on slides to the one you pick, as the tab column's does, instead of a second one showing there at once.
+- Right-clicking a picture that is also a link, as in Google's image results, offers Copy Image Address under Copy Image, as a picture on its own does.
 
 ## 0.1.11
 
