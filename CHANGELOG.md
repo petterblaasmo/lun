@@ -3,6 +3,7 @@
 ## Unreleased
 
 - MetaMask gets past its loading screen: it stayed on "Loading is taking longer than usual" for good. Its sandbox takes away, as it starts, every global it doesn't list, and Lun's extension layer looked some of them up only later, so MetaMask's page couldn't reach its worker, its saves failed and its worker heard nothing. Lun now takes them as it starts.
+- An extension's rule for one tab stays in that tab. Lun's engine has no tabs in its rules and carried such a rule out in every tab: with Mobile Simulator on, every page in every tab was asked for with a phone's User-Agent and without the cache, so pages loaded slowly or came out wrong. Such a rule is now left out, and listed among the extension's errors.
 
 ## 0.1.10
 

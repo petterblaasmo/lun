@@ -4105,6 +4105,15 @@ enum ExtensionShims {
           if (Array.isArray(c[key]) && !c[key].length) delete c[key];
         }
         if (c && typeof c.regexFilter === "string") c.regexFilter = widen(c.regexFilter, !!(redirect && redirect.regexSubstitution));
+        // A rule for some tabs alone: WebKit's rules have no tabs, and it
+        // carried the rule out in every tab. Mobile Simulator's phone
+        // User-Agent and no-cache, meant for the tab it simulates in, went
+        // with every request in every tab (#496). Left out, as a rule WebKit
+        // would misread is. One that spares some tabs still applies.
+        if (c && c.tabIds !== undefined) {
+          try { native("debug.error", ["declarativeNetRequest: " + (r.action && r.action.type) + " rule " + r.id + " left out — WebKit can't keep a rule to some tabs and would carry it out in all of them"]).catch(() => {}); } catch (x) {}
+          return null;
+        }
         // A pattern beside a list of sites: WebKit drops the list and takes
         // the rule for every address its pattern matches (see
         // misreadByWebKit in ExtensionShims.swift). Where the pattern opens
