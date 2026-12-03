@@ -1,0 +1,26 @@
+name: Retargeted
+
+# A pull request stacked on another branch only builds (ci.yml). When the
+# branch below it merges, GitHub points it at main without running anything,
+# and a skipped "Unit tests" would count as passed: so its tests start here,
+# on its branch, and show on the pull request like any other run.
+on:
+  pull_request:
+    types: [edited]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  tests:
+    name: Tests for main
+    if: github.event.changes.base && github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Run CI on the branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD: ${{ github.head_ref }}
+        run: gh workflow run ci.yml --repo "$GITHUB_REPOSITORY" --ref "$HEAD"

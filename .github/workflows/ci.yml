@@ -16,6 +16,10 @@ name: CI
 # and the tests listed in Tests/known-failures.txt are warnings with their
 # reason. Red means a test failed twice, by itself.
 #
+# A pull request stacked on another branch only builds: its tests run once
+# it targets main (retargeted.yml starts them when the branch below merges),
+# so a stack of ten asks for ten Macs, not fifty.
+#
 # A change that only touches text (Markdown, pictures, the issue templates),
 # the old site, or the hidden probes (Tests/*.py, run by hand, not here)
 # runs nothing.
@@ -57,10 +61,10 @@ jobs:
           fi
           tail -1 build.log
       - name: List the tests
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
         run: swift test list --skip-build > tests.txt && wc -l < tests.txt
       - name: Pack what the tests need
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
         # The bundle's name is the toolchain's to choose (SearchTests or
         # SearchPackageTests): whichever was made, as tests.xctest.
         run: |
@@ -73,7 +77,7 @@ jobs:
           tar -czf products.tgz tests.txt "$bin/tests.xctest" "$bundle"
           ls -la products.tgz
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'push'
+        if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
         with:
           name: products
           path: products.tgz
@@ -83,7 +87,7 @@ jobs:
   shard:
     name: Tests ${{ matrix.shard }}/4
     needs: build
-    if: github.event_name != 'push'
+    if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
     runs-on: macos-26
     timeout-minutes: 30
     strategy:
@@ -109,7 +113,7 @@ jobs:
     # The one check to look at: green when every shard is.
     name: Unit tests
     needs: shard
-    if: always() && github.event_name != 'push'
+    if: always() && github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
