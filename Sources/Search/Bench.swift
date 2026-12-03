@@ -5962,7 +5962,8 @@ final class Bench {
             // A small window for a link, made without being shown (see
             // Little.swift); then kept into the row, or closed.
             switch request["what"] as? String ?? "" {
-            case "keep": LittleWindow.all.last?.keep()
+            // `space`: one picked from Open in's menu, by its id.
+            case "keep": LittleWindow.all.last?.keep(in: (request["space"] as? String).flatMap(UUID.init(uuidString:)))
             case "close": LittleWindow.all.last?.close()
             case "state": break
             case "look": break
@@ -6036,6 +6037,9 @@ final class Bench {
                 "pages": LittleWindow.all.map { $0.tab.built?.url?.absoluteString ?? "" },
                 // Each one's space chosen for it, "" for none (see Links.open).
                 "space": LittleWindow.all.map { $0.chosenSpace?.uuidString ?? "" },
+                // What each one's Open in says ("" for Open in Lun) and offers.
+                "openIn": LittleWindow.all.map { $0.openIn.name ?? "" },
+                "openInChoices": LittleWindow.all.map { $0.openIn.choices.map(\.id.uuidString) },
                 "said": LittleWindow.all.last?.said ?? "",
                 "zoom": LittleWindow.all.last?.tab.built.map { Double($0.pageZoom) } ?? 0,
                 "failures": LittleWindow.all.map { $0.tab.failure ?? "" },

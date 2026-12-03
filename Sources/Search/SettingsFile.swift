@@ -89,6 +89,7 @@ enum SettingsFile {
         codedOrNone("launcher.key", \.launcherKey),
         // Pages, links and video.
         bool("links.show", \.showsLinks),
+        bool(Preferences.littleKey, \.littleLinks),
         bool("autocorrect", \.autocorrect),
         bool("inlinePredictions", \.inlinePredictions),
         sites(PageTranslator.alwaysKey, \.translateAlways),

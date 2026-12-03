@@ -1015,29 +1015,15 @@ final class Preferences: ObservableObject {
     @Published var readerFollowsLook: Bool {
         didSet { store.set(readerFollowsLook, forKey: "reader.follows") }
     }
-    /// A link from another app opens in a small window of its own (see
-    /// Little.swift). On for a new install, off as it was for one from
-    /// before (see settleLittleLinks).
+    /// A link from another app opens in Little Lun, a small window of its
+    /// own (see Little.swift), as Zen's Links from other apps open in Little
+    /// Zen. Off unless asked for: a tab in the browser's window, as in every
+    /// other browser and in Zen by default.
     @Published var littleLinks: Bool {
         didSet { store.set(littleLinks, forKey: Preferences.littleKey) }
     }
     nonisolated static let littleKey = "links.little"
 
-    /// Small windows for links became the default for new installs (Drice,
-    /// 17 Nov 2026); an install from before keeps its links in the browser's
-    /// window, as they always went, rather than finding them changed by an
-    /// update. Settled once, the first time a build with this runs: no line
-    /// yet, and a line from an earlier launch (the welcome walked through,
-    /// a glyph chosen, or the passkey lines every launch has written since
-    /// 1.0.1) means an install from before, which gets its old value, off,
-    /// written down. A new one gets on, written down too, so the next launch
-    /// (which finds those lines) doesn't take it for an old one. A choice
-    /// already made stands. Before anything else in init writes a line.
-    nonisolated static func settleLittleLinks(in store: UserDefaults) {
-        guard store.object(forKey: littleKey) == nil else { return }
-        let before = ["welcomed", "glyph", "passkeys.for", "passkeys.entitled"].contains { store.object(forKey: $0) != nil }
-        store.set(!before, forKey: littleKey)
-    }
     /// The webmail email links open in (see Webmail.swift). None unless
     /// asked for: the Mac's mail app, as before.
     @Published var webmail: Webmail {
@@ -1474,7 +1460,6 @@ final class Preferences: ObservableObject {
         // First of all: whether this is a new install, before anything here
         // writes a line that would make it look like one from before.
         SyncDefault.settle(store, ranBefore: SidebarDefault.ranBefore(in: Store.folder))
-        Preferences.settleLittleLinks(in: store)
         // The switches Lun took out of Settings read as what they are fixed
         // at (RetiredSettings).
         if RetiredSettings.applies { RetiredSettings.settle(store) }

@@ -613,7 +613,7 @@ final class Links: NSObject, NSApplicationDelegate {
         }
         guard prefs.littleLinks else { return false }
         log.notice("link opens in a small window")
-        openLittle(url)
+        openLittle(url, from: pid)
         return true
     }
 
@@ -630,13 +630,14 @@ final class Links: NSObject, NSApplicationDelegate {
 
     /// A small window for `url`, and the browser's windows left where they
     /// are: for a link from another app, and for the address field from
-    /// any app with its small window asked for (Launcher.submit).
+    /// any app with its small window asked for (Launcher.submit). `from`:
+    /// the app the link came from, which closing it goes back to.
     @MainActor
-    static func openLittle(_ url: URL, for asked: Browser? = nil) {
+    static func openLittle(_ url: URL, for asked: Browser? = nil, from pid: pid_t? = nil) {
         keepWindowsAway()
         // The space and sign-ins of the window in front, on screen or not.
         let browser = asked.flatMap { !$0.isPopup ? $0 : nil } ?? Browsers.frontBrowser
-        LittleWindow.show(url, for: browser)
+        LittleWindow.show(url, for: browser, from: pid)
     }
 
     /// The browser's windows kept away for a link that launched the app, as

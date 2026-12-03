@@ -8,6 +8,7 @@
 - A link from another app opens as a tab in your Lun window when that window is in full screen, as Safari does, instead of in a new window of its own beside it.
 - Lun comes with 37 app icons to choose from: Settings › Appearance › App icon opens a picker with each one large, at its real sizes and in a Dock on a light and a dark wallpaper, and the one you pick goes in the Dock and ⌘Tab at once. Colours, seasons, materials such as glass, knitted wool and birch bark, and pixel ones; Romfarge takes the colour of the space you're in. Kept in the Dock, Lun shows your icon after it quits too. Papir is the icon Lun has always had, and Finder keeps showing it.
 - An extension's button inside a website that asks for every HTTPS site, such as Allow all sites, opens Lun's question and, once you say yes, lets the extension reach other HTTPS sites: Lun waited on a check of its own first, which cost WebKit the click, so the request failed with "Must be called during a user gesture".
+- Links from other apps can open in Little Lun, a small window to read a link and close it, as in Zen's Little Zen: turn it on in Settings › Browsing › Links. It opens around the pointer at the size you last left it, shows the site in a field with Back and Copy, and Open in names the space the page goes to (⌘O), with a menu beside it to send it to any other space. Closing it takes you back to the app the link came from.
 
 ## 0.1.10
 
