@@ -910,6 +910,8 @@ struct SideBar: View {
     @MainActor static var drawnPinFrames: [UUID: CGRect] = [:]
     /// Where those lines' own space starts down the window. Test runs only.
     @MainActor static var drawnPinTop: CGFloat?
+    /// Where the groups and loose rows were last laid out, in the column. Test runs only.
+    @MainActor static var drawnRows: CGRect?
 
     /// Another space's rows, drawn with the same pieces as this one's so the
     /// two read as one column while they pass — and nothing to press until
@@ -1668,7 +1670,10 @@ struct SideBar: View {
             }
         }
         .coordinateSpace(name: "rows")
-        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("column")) }) { [frames] in frames.rows = $0 }
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("column")) }) { [frames] in
+            frames.rows = $0
+            if Store.testing { SideBar.drawnRows = $0 }
+        }
     }
 
     /// The groups and loose rows of the plan that are drawn, with the
