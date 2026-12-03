@@ -54,6 +54,16 @@ final class AgentRecorderTests: XCTestCase {
         XCTAssertTrue(code.contains(#"test("clears", async ({ page }) => {"#))
     }
 
+    func testDragsAsPlaywrightSays() {
+        let onto = AgentRecorder.playwright([["do": "drag", "at": ["testId": "card"], "toAt": ["role": "region", "name": "Done"]]],
+                                            name: "moves")
+        XCTAssertTrue(onto.contains(#"await page.getByTestId("card").dragTo(page.getByRole("region", { name: "Done", exact: true }));"#), onto)
+        let by = AgentRecorder.playwright([["do": "drag", "at": ["role": "slider", "name": "Volume"], "dx": 190.0, "dy": 0.0]],
+                                          name: "slides")
+        XCTAssertTrue(by.contains("await page.mouse.move(box.x + box.width / 2 + 190.0, box.y + box.height / 2 + 0.0, { steps: 12 });"), by)
+        XCTAssertTrue(by.contains("await page.mouse.up();"))
+    }
+
     func testWaitsMocksAndMediaAsPlaywrightSays() {
         XCTAssertEqual(AgentRecorder.expectations(["url": "done?x=1", "gone": true]),
                        [#"await expect(page).not.toHaveURL(new RegExp("done\\?x=1"));"#])

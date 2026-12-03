@@ -66,11 +66,16 @@ enum AgentRecorder {
     /// The most steps kept for one tab.
     static let most = 1000
 
-    /// The roles Playwright's getByRole takes that Lun's reader gives.
+    /// The roles Playwright's getByRole takes that Lun's reader gives: the
+    /// ones it works out from a tag, and any ARIA role a page names itself.
     static let roles: Set<String> = [
         "button", "link", "checkbox", "radio", "switch", "tab", "menuitem", "menuitemcheckbox", "menuitemradio",
         "option", "combobox", "textbox", "searchbox", "slider", "spinbutton", "listbox", "heading", "dialog",
         "alertdialog", "alert", "treeitem", "gridcell",
+        "region", "navigation", "main", "banner", "contentinfo", "complementary", "form", "search", "article",
+        "list", "listitem", "img", "figure", "table", "row", "cell", "columnheader", "rowheader", "grid", "tree",
+        "tablist", "tabpanel", "menu", "menubar", "toolbar", "progressbar", "status", "group", "radiogroup",
+        "separator", "scrollbar", "tooltip", "log", "marquee", "timer", "feed", "note", "term", "definition",
     ]
 
     /// An element step: what was done, to what, with which words. A secret
@@ -171,6 +176,27 @@ enum AgentRecorder {
                 act("await page.keyboard.press(\(string(key(step["key"] as? String ?? ""))));")
             case let verb where ["click", "hover", "type", "select"].contains(verb) && found == nil:
                 lines.append("// Lun couldn't name the element of this \(verb): \(at["tag"] ?? "an element") \(string(at["name"] as? String ?? "")).")
+            case "drag":
+                guard let found else {
+                    lines.append("// Lun couldn't name the element of this drag.")
+                    break
+                }
+                if let toAt = step["toAt"] as? [String: Any] {
+                    if let target = locator(toAt) {
+                        act("await \(found).dragTo(\(target));")
+                    } else {
+                        lines.append("// Lun couldn't name where this drag dropped: \(toAt["tag"] ?? "an element").")
+                    }
+                } else {
+                    let dx = step["dx"] as? Double ?? 0, dy = step["dy"] as? Double ?? 0
+                    lines.append("{")
+                    lines.append("  const box = await \(found).boundingBox();")
+                    lines.append("  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);")
+                    lines.append("  await page.mouse.down();")
+                    lines.append("  await page.mouse.move(box.x + box.width / 2 + \(dx), box.y + box.height / 2 + \(dy), { steps: 12 });")
+                    act("  await page.mouse.up();")
+                    lines.append("}")
+                }
             case "click":
                 act("await \(found!).click();")
             case "hover":

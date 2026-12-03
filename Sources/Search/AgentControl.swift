@@ -1600,6 +1600,22 @@ final class AgentControl: ObservableObject {
                         "code": AgentRecorder.playwright(trail, name: name)])
             case "hover":
                 try recorded(verb, request, session, browser, answer) { try self.hover(request, session, browser, $0) }
+            case "drag":
+                try drag(request, session, browser, answer)
+            case "pdf":
+                let tab = try self.tab(request, session, browser, .drive)
+                guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+                tab.web.createPDF(configuration: WKPDFConfiguration()) { [weak self] result in
+                    MainActor.assumeIsolated {
+                        guard let self, self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                        switch result {
+                        case .success(let data):
+                            answer(["page": session.handle(for: tab), "pdf": data.base64EncodedString(), "bytes": data.count])
+                        case .failure(let error):
+                            answer(AgentRefusal(code: "no_pdf", message: error.localizedDescription).said)
+                        }
+                    }
+                }
             case "select":
                 try recorded(verb, request, session, browser, answer) { try self.select(request, session, browser, $0) }
             case "dialog":
@@ -2332,6 +2348,73 @@ final class AgentControl: ObservableObject {
                 AgentWatch.shared.close(tab.id)
                 browser.closeAgentPage(tab)
                 for session in sessions where session.own.contains(tab.id) { session.own.remove(tab.id) }
+            }
+        }
+    }
+
+    /// One element of the last read dragged onto another, or by dx and dy
+    /// (AgentDrag): a pointer's drag, or the page's HTML drag events for
+    /// one that drags that way.
+    private func drag(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let (tab, page, snap, from) = try element(request, session, browser)
+        var to = -1
+        if request["to"] != nil {
+            let (other, _, otherSnap, index) = try element(["element": request["to"] ?? ""], session, browser)
+            guard other === tab, otherSnap == snap else {
+                throw AgentRefusal(code: "bad_request", message: "to is an element of the same read_page")
+            }
+            to = index
+        }
+        let dx = request["dx"] as? Double ?? 0, dy = request["dy"] as? Double ?? 0
+        guard to >= 0 || dx != 0 || dy != 0 else {
+            throw AgentRefusal(code: "bad_request", message: "drag needs to (an element) or dx and dy (CSS pixels)")
+        }
+        // Both ends described before the drag, for export_test.
+        var step: [String: Any] = ["do": "drag", "dx": dx, "dy": dy]
+        self.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: from)) { [weak self] found in
+            step["at"] = (try? found.get()) ?? [:]
+            guard to >= 0 else { self?.dragged(tab, session, page, snap, from, to, dx, dy, step, answer); return }
+            self?.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: to)) { target in
+                step["toAt"] = (try? target.get()) ?? [:]
+                self?.dragged(tab, session, page, snap, from, to, dx, dy, step, answer)
+            }
+        }
+    }
+
+    private func dragged(_ tab: Tab, _ session: AgentSession, _ page: String, _ snap: Int, _ from: Int, _ to: Int,
+                         _ dx: Double, _ dy: Double, _ step: [String: Any], _ answer: @escaping ([String: Any]) -> Void) {
+        self.page(tab, session, PageScripts.dragEnds(key: Self.key, snap: snap, from: from, to: to, dx: dx, dy: dy)) { [weak self] result in
+            guard let self else { return }
+            switch result {
+            case .failure(let refusal):
+                answer(refusal.said)
+            case .success(let ends):
+                guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                if ends["html"] as? Bool == true {
+                    self.page(tab, session, PageScripts.htmlDrag(key: Self.key, snap: snap, from: from, to: to, dx: dx, dy: dy)) { dropped in
+                        switch dropped {
+                        case .failure(let refusal): answer(refusal.said)
+                        case .success(let out):
+                            self.note(tab, step)
+                            answer(["page": page, "how": "html", "dropped": out["dropped"] as? Bool ?? false])
+                        }
+                    }
+                    return
+                }
+                guard let start = ends["from"] as? [Double], let end = ends["to"] as? [Double],
+                      PageHands.drag(tab.web, from: start, to: end) else {
+                    return answer(AgentRefusal(code: "not_dragged", message: "The page had nowhere to drag").said)
+                }
+                self.note(tab, step)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    self.settle(tab, session, timeout: 10) { out in
+                        var out = out
+                        out["page"] = page
+                        out["how"] = "pointer"
+                        if ends["inView"] as? Bool == false { out["endOutOfView"] = true }
+                        answer(out)
+                    }
+                }
             }
         }
     }

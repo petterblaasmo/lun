@@ -394,6 +394,31 @@ final class MCPServer {
                 ["type": "text", "text": json(answer)]]
     }
 
+    /// The page as a PDF, saved.
+    static func pdf(_ server: MCPServer, _ arguments: [String: Any]) throws -> Any {
+        var answer = try server.lun.ask(["do": "pdf", "page": arguments["page"] ?? ""])
+        guard let data = (answer.removeValue(forKey: "pdf") as? String).flatMap({ Data(base64Encoded: $0) }) else {
+            throw Refusal("no_pdf", "Lun gave no PDF")
+        }
+        if let path = arguments["file"] as? String, !path.isEmpty {
+            guard (path as NSString).pathExtension.lowercased() == "pdf" else {
+                throw Refusal("bad_request", "file is a PDF's path, ending in .pdf")
+            }
+            let here = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            let file = URL(fileURLWithPath: (path as NSString).expandingTildeInPath, relativeTo: here).standardizedFileURL
+            do {
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try data.write(to: file, options: .atomic)
+            } catch {
+                throw Refusal("not_saved", "Couldn't save \(file.path): \(error.localizedDescription)")
+            }
+            answer["file"] = file.path
+        } else {
+            answer["file"] = try saved(data, name: "\(answer["page"] as? String ?? "page")", kind: "pdf", binary: true).path
+        }
+        return answer
+    }
+
     static func disconnect(_ server: MCPServer, _ arguments: [String: Any]) throws -> Any {
         if server.lun.connected {
             _ = try? server.lun.ask(["do": "bye"], patience: 5)
@@ -705,6 +730,22 @@ final class MCPServer {
                  "timeout": ["type": "number"],
              ]),
              run: passing("wait_for", ["page", "text", "url", "selector", "role", "name", "gone", "timeout"])),
+        Tool(name: "drag",
+             description: "Drag an element from the last read_page onto another (to) or by dx and dy CSS pixels: a pointer's "
+                 + "drag (down at its middle, moved along, up at the end), as sliders, sortable lists and canvases take it. "
+                 + "An element that drags the HTML way (draggable, a link, a picture) gets the page's drag events instead, "
+                 + "dragstart to drop; how says which, and dropped whether a target took it.",
+             schema: ["type": "object", "properties": [
+                 "element": element,
+                 "to": ["type": "string", "description": "The element to drop on, from the same read_page"],
+                 "dx": ["type": "number"], "dy": ["type": "number"],
+             ], "required": ["element"]],
+             run: passing("drag", ["element", "to", "dx", "dy"])),
+        Tool(name: "pdf",
+             description: "The page of a tab of yours as a PDF, as WebKit draws it (one long page), saved to file (relative "
+                 + "to your working directory, ending .pdf) or to a temporary file. Returns the path and its size.",
+             schema: pageArguments(["file": ["type": "string", "description": "Where to save it, ending .pdf"]]),
+             run: pdf),
         Tool(name: "hover",
              description: "Point at an element from the last read, as at a menu that opens under the pointer: the events a "
                  + "pointer moving onto its middle fires (pointerover, mouseover, mouseenter, mousemove), after checking it "
