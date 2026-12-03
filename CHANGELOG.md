@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A coding agent sees a page as it would show on screen: a site whose controls fade in, as Google Play Console's do, shows them in a tab of yours the agent works in out of sight, as it already did in its own tabs, so reading the page finds them. With Lun not in front, an agent that connects works in the window you were last in, not always the first one.
+
 ## 0.1.13
 
 - With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.
