@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- ⌘K's Search Tabs lists every open tab, not only the six last looked at, and every tab that answers to what you type, not only three: the list scrolls past eight rows, and ⌘K held down walks on down it, so any tab is a ⌘K away, as with ⌃Tab.
+
 ## 0.1.13
 
 - With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.

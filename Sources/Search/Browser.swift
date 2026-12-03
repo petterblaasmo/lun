@@ -9177,7 +9177,8 @@ final class Browser: NSObject, ObservableObject {
         // one past that list's six is a ↓ away rather than loaded again.
         // Only here: anywhere else ⌘K is the key for open pages.
         if let blank = active, blank.isBlank, let pair = split(for: blank) {
-            let open = openPages(matching: typed).filter { offer in
+            // Three, as before ⌘K listed them all: they go above the places.
+            let open = openPages(matching: typed).prefix(3).filter { offer in
                 guard let id = offer.tab, let tab = tabs.first(where: { $0.id == id }) else { return false }
                 return !pair.contains(id) && !tab.bench && tab.shy == blank.shy
             }
@@ -9534,6 +9535,9 @@ final class Browser: NSObject, ObservableObject {
     /// the tab strip, except you read it only when you ask for it. Not the
     /// tab in front, which ⌘K is pressed over — unless `front`: the address
     /// field raised from another app (Launcher.swift) is pressed over none.
+    /// Every one, so ⌘K reaches any tab as ⌃Tab does (#533): it stopped at
+    /// six, and at three once typing began, and a tab past them could not
+    /// be found from it at all. The list scrolls (Omnibox.switcherRows).
     func openPages(matching typed: String, front: Bool = false) -> [Suggestion] {
         let needle = typed.trimmingCharacters(in: .whitespaces).lowercased()
         let isPage = Browser.pageTyped(typed)
@@ -9546,7 +9550,6 @@ final class Browser: NSObject, ObservableObject {
                 return tab.label.lowercased().contains(needle) || address.contains(needle)
             }
             .sorted { $0.touched > $1.touched }
-            .prefix(needle.isEmpty ? 6 : 3)
             .compactMap { tab in
                 guard let url = tab.address else { return nil }
                 return Suggestion(
