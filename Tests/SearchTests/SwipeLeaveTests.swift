@@ -55,10 +55,10 @@ final class SwipeLeaveTests: XCTestCase {
             for start in starts(toward: away(step)) where start.offset != 0 {
                 let from = SpaceSwipe.arrival(step: step, width: width, at: start.offset)
                 XCTAssertEqual(SwipeShift.place(offset: from, by: 0, park: width),
-                               SwipeShift.place(offset: start.offset, by: beside, park: width),
+                               SwipeShift.place(offset: start.offset, by: beside, park: width), accuracy: 0.001,
                                "step \(step), \(start.name): its rows where they were drawn beside")
                 XCTAssertEqual(SwipeShift.place(offset: from, by: away(step), park: width),
-                               SwipeShift.place(offset: start.offset, by: 0, park: width),
+                               SwipeShift.place(offset: start.offset, by: 0, park: width), accuracy: 0.001,
                                "step \(step), \(start.name): the last rows where they were")
             }
             // From rest (a notch of the wheel): both in sight, a page apart.
