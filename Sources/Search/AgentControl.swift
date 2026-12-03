@@ -2006,7 +2006,8 @@ final class AgentControl: ObservableObject {
                 step["width"] = Int(web.frame.width)
                 step["height"] = Int(web.frame.height)
             }
-            if step.count > 1 { self.note(tab, step) }
+            // The helper's own, around a picture (screenshots), aren't the agent's steps.
+            if step.count > 1, request["record"] as? Bool != false { self.note(tab, step) }
             answer(out)
         }
     }
