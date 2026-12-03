@@ -3,7 +3,16 @@ import Foundation
 /// MCP over stdio: one JSON-RPC message per line in, one per line out, and
 /// each tool one of Lun's verbs (AgentControl.run).
 final class MCPServer {
+    /// The versions an initialize can ask for (the handshake's).
     static let versions = ["2024-11-05", "2025-03-26", "2025-06-18", "2025-11-25"]
+    /// The versions without a handshake: each request says its version and
+    /// the client's capabilities in its _meta (MCP 2026-07-28).
+    static let stateless = ["2026-07-28"]
+
+    static let metaVersion = "io.modelcontextprotocol/protocolVersion"
+    static let metaCapabilities = "io.modelcontextprotocol/clientCapabilities"
+    static let metaClient = "io.modelcontextprotocol/clientInfo"
+    static let metaServer = "io.modelcontextprotocol/serverInfo"
 
     /// How a client's own name is shown in Lun's question.
     static let known = ["claude-code": "Claude Code", "codex": "Codex", "codex-mcp-client": "Codex"]
@@ -36,9 +45,18 @@ final class MCPServer {
     }
 
     let lun: LunConnection
+    /// An initialize came: the handshake's versions, for this process.
+    private var initialized = false
 
     init(lun: LunConnection) {
         self.lun = lun
+    }
+
+    /// The client's own name, as Lun's question says it.
+    private func named(_ raw: Any?) {
+        let name = ((raw as? [String: Any])?["name"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        // The name the question was asked with stays for the connection.
+        if !name.isEmpty, !lun.connected { lun.client = Self.known[name.lowercased()] ?? name }
     }
 
     func serve() {
@@ -53,11 +71,14 @@ final class MCPServer {
             guard let id = message["id"], !(id is NSNull) else { continue }
             let method = message["method"] as? String ?? ""
             let params = message["params"] as? [String: Any] ?? [:]
+            if method != "initialize", !initialized {
+                stateless(id, method, params)
+                continue
+            }
             switch method {
             case "initialize":
-                let name = ((params["clientInfo"] as? [String: Any])?["name"] as? String ?? "")
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if !name.isEmpty { lun.client = Self.known[name.lowercased()] ?? name }
+                initialized = true
+                named(params["clientInfo"])
                 let asked = params["protocolVersion"] as? String ?? ""
                 reply(id, result: [
                     "protocolVersion": Self.versions.contains(asked) ? asked : Self.versions.last!,
@@ -78,6 +99,39 @@ final class MCPServer {
             }
         }
         lun.drop()
+    }
+
+    /// A request of MCP 2026-07-28: no handshake, its version, the
+    /// client's capabilities (and name) in its own _meta, and every result
+    /// saying it is complete.
+    private func stateless(_ id: Any, _ method: String, _ params: [String: Any]) {
+        let meta = params["_meta"] as? [String: Any] ?? [:]
+        guard let version = meta[Self.metaVersion] as? String, meta[Self.metaCapabilities] is [String: Any] else {
+            return reply(id, error: ["code": -32602, "message": "Each request names its protocol version and the client's capabilities in _meta, or the client sends initialize first"])
+        }
+        guard Self.stateless.contains(version) else {
+            return reply(id, error: ["code": -32022, "message": "Unsupported protocol version",
+                                     "data": ["supported": Self.stateless + Self.versions.reversed(), "requested": version]])
+        }
+        named(meta[Self.metaClient])
+        let server: [String: Any] = [Self.metaServer: ["name": "lun", "version": LunVersion.current]]
+        switch method {
+        case "server/discover":
+            reply(id, result: ["resultType": "complete", "supportedVersions": Self.stateless + Self.versions.reversed(),
+                               "capabilities": ["tools": [String: Any]()], "instructions": Self.instructions,
+                               "ttlMs": 3_600_000, "cacheScope": "public", "_meta": server])
+        case "tools/list":
+            reply(id, result: ["resultType": "complete", "tools": Self.tools.map {
+                ["name": $0.name, "description": $0.description, "inputSchema": $0.schema]
+            }, "ttlMs": 3_600_000, "cacheScope": "public", "_meta": server])
+        case "tools/call":
+            var result = call(params["name"] as? String ?? "", params["arguments"] as? [String: Any] ?? [:])
+            result["resultType"] = "complete"
+            result["_meta"] = server
+            reply(id, result: result)
+        default:
+            reply(id, error: ["code": -32601, "message": "no method \(method)"])
+        }
     }
 
     private func reply(_ id: Any?, result: Any? = nil, error: [String: Any]? = nil) {
