@@ -10,6 +10,7 @@
 - The page no longer jumps while you pull the column's edge narrower: it was laid out again every 40 points, a frame late each time, so its far side jumped. It now slides with the edge and is laid out once when you let go.
 - In Settings, the white behind the section you're on slides to the one you pick, as the tab column's does, instead of a second one showing there at once.
 - Right-clicking a picture that is also a link, as in Google's image results, offers Copy Image Address under Copy Image, as a picture on its own does.
+- Site search keeps past searches apart by port: a shortcut for localhost:3000 no longer offers what you searched on localhost:4000.
 
 ## 0.1.11
 
