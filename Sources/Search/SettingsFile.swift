@@ -129,7 +129,8 @@ enum SettingsFile {
         // which name this Mac's spaces by their ids, with the sites whose
         // offer of one was answered Not Now.
         "downloads", "home.theme.image", SpaceRoutes.rulesKey, SpaceRoutes.otherKey, SpaceRoutes.declinedKey,
-        // The assistant, which this build doesn't have (AI.shipped).
+        // The AI add-on's, which Lun doesn't have: left behind in a file
+        // from Search, and never read.
         "ai", "ai.provider", "ai.models",
         // Read once from before and never written: how the tabs were held
         // when there were four ways, and what tabs wore (RetiredSettings).

@@ -1329,40 +1329,6 @@ final class Preferences: ObservableObject {
     /// in the column with its titles. The column of icons keeps its tiles
     /// one width, and across the top a pin is a tab the strip's height.
     var showsFavoriteTiles: Bool { favorites && sidebar && !iconColumn }
-    /// The AI add-on: summaries of the page and questions about it (see
-    /// AIAssist). Off unless asked for; nothing is sent until you ask.
-    @Published var ai: Bool {
-        didSet {
-            // Never on in a build without it (AI.shipped); a test run's
-            // bench may still turn it on to exercise the code.
-            if ai, !AI.shipped, !Store.testing { ai = false; return }
-            store.set(ai, forKey: "ai")
-        }
-    }
-    /// Where its answers come from. None until you choose.
-    @Published var aiProvider: AIProvider? {
-        didSet { store.set(aiProvider?.rawValue, forKey: "ai.provider") }
-    }
-    /// The model asked for at each provider, where it isn't the default.
-    @Published private(set) var aiModels: [String: String] {
-        didSet { store.set(aiModels, forKey: "ai.models") }
-    }
-
-    func aiModel(for provider: AIProvider) -> String {
-        let chosen = (aiModels[provider.rawValue] ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-        return chosen.isEmpty ? provider.defaultModel : chosen
-    }
-
-    /// A model's name, and nothing that isn't one: no spaces, no key pasted
-    /// into the wrong field (which would go out in a request).
-    func setAIModel(_ model: String, for provider: AIProvider) {
-        let name = model.trimmingCharacters(in: .whitespacesAndNewlines)
-        let looksLikeKey = ["sk-", "AIza", "AQ.", "gsk_", "hf_"].contains { name.hasPrefix($0) } || name.count > 100
-        guard name.isEmpty || (!looksLikeKey && name.range(of: #"^[A-Za-z0-9._:/@\-]+$"#, options: .regularExpression) != nil)
-        else { return }
-        aiModels[provider.rawValue] = name
-    }
-
     /// A thin line along the page's top while it loads, with the tabs in
     /// sight or folded away (idea 269, #1650). Off unless turned on (Drice,
     /// 27 Nov 2026): always on in 1.0.22 it appeared by itself and could not
@@ -1681,9 +1647,6 @@ final class Preferences: ObservableObject {
         let peek = store.object(forKey: "pins.peek") as? Bool
         let keepsSite = home == nil && peek == nil ? true : (home ?? false) || (peek ?? false)
         pinsGoHome = keepsSite
-        ai = AI.shipped && store.bool(forKey: "ai")
-        aiProvider = store.string(forKey: "ai.provider").flatMap(AIProvider.init(rawValue:))
-        aiModels = store.dictionary(forKey: "ai.models") as? [String: String] ?? [:]
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         commandBar = store.object(forKey: "commandbar") as? Bool ?? true
         handoff = store.bool(forKey: "handoff")

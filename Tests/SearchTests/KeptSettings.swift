@@ -225,8 +225,6 @@ enum KeptSettings {
         keep("pinNumberGoesBack", \.pinNumberGoesBack)
         keep("sharesPins", \.sharesPins)
         keep("favorites", \.favorites)
-        keep("ai", \.ai)
-        keep("aiProvider", \.aiProvider)
         keep("showsLoadingLine", \.showsLoadingLine)
         keep("splitView", \.splitView)
         keep("switcherKeys", \.switcherKeys)

@@ -11,13 +11,13 @@ import WebKit
 //
 // So the configuration is kept in one place and stamped on both halves: each
 // WKWebsiteDataStore as it is made (pages), and every URLSession Search makes
-// itself (favicons, Copy Image, suggestions, extensions, the Web Store, the
-// AI add-on, the updater). This Mac and .local names are left direct, or a
+// itself (favicons, Copy Image, suggestions, extensions, the Web Store,
+// developer tools packages, the updater). This Mac and .local names are left direct, or a
 // proxy would cut you off from them. A router or NAS reached by its address
 // (192.168.…) goes through the proxy like any other address.
 //
 // The password is the one secret here. It lives in the data-protection
-// keychain under Search's own item, as AIKeys does, is read only when a proxy
+// keychain under Search's own item, is read only when a proxy
 // with a username is set, and is deleted when the proxy is turned off.
 
 struct ProxySettingsValue: Codable, Equatable {
@@ -94,13 +94,13 @@ struct ProxySettingsValue: Codable, Equatable {
 }
 
 /// The proxy password, in the data-protection keychain under Search's own
-/// item, as `AIKeys.query` does: never in the settings file, a published
+/// item: never in the settings file, a published
 /// value, a log line or an error. A test run keeps it in memory and leaves
 /// the real keychain alone.
 enum ProxySecret {
     private static let service = "com.lunbrowser.lun.proxy"
     private static let account = "global"
-    /// A test run's, gone when it quits, as AIKeys keeps its own.
+    /// A test run's, gone when it quits.
     nonisolated(unsafe) private static var rehearsal: String?
 
     private static var query: [String: Any] {
@@ -182,8 +182,8 @@ enum ProxyNetwork {
     /// A test's stand-in for the network. `URLSession.shared` consulted every
     /// class given to `URLProtocol.registerClass`; a session made from a
     /// configuration consults only the classes that configuration names, so
-    /// a test that stands in for what Search fetches itself says so here
-    /// (as AI.mock and AIEngine.testEngine do for theirs). Only a test world
+    /// a test that stands in for what Search fetches itself says so here.
+    /// Only a test world
     /// can set it, so a shipping run is left with nothing of this.
     nonisolated(unsafe) private static var stand: [AnyClass] = []
 
@@ -331,8 +331,8 @@ struct ProxySettings: View {
     private var note: String {
         """
         What Lun fetches goes through it: pages, favicons, search \
-        suggestions, copied pictures, extensions and the Web Store, the AI \
-        add-on and Lun's own updates. A video call is the exception: \
+        suggestions, copied pictures, extensions and the Web Store, \
+        developer tools and Lun's own updates. A video call is the exception: \
         WebRTC sends its own traffic over UDP, which a proxy tunnel doesn't \
         carry, so a call can still show a site your address. This Mac and \
         .local names stay direct, so a local server still opens; a router \

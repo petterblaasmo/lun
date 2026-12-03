@@ -602,31 +602,10 @@ if [ -f NOTES.md ]; then
   NOTES="$(awk 'NF { printf "%s%s", (n++ ? " " : ""), $0; next } n { exit }' NOTES.md \
     | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g')"
 fi
-# The AI add-on's engine (engine.sh), when this release offers one: Apple
-# Silicon only for now. SEARCH_AI_ENGINE_VERSION names it — a number that
-# only goes up, as Search never takes a lower one — and the signed,
-# notarised binary in build/engine/ goes beside the other files, under ai/,
-# with its hash and size in the feed. The feed's own signature is what
-# vouches for them; Search then checks the engine's signature itself.
-AIBLOCK=""
-write_engine() {
-  local ENGINE="build/engine/search-ai-engine-arm64"
-  [ "$ARCH" = "arm64" ] && [ -n "${SEARCH_AI_ENGINE_VERSION:-}" ] || return 0
-  [[ "$SEARCH_AI_ENGINE_VERSION" =~ ^[0-9]+$ ]] || { echo "SEARCH_AI_ENGINE_VERSION is a whole number" >&2; exit 1; }
-  [ -f "$ENGINE" ] || { echo "$ENGINE is missing — ./engine.sh arm64 makes it" >&2; exit 1; }
-  codesign --verify --strict -R='anchor apple generic and identifier "com.lunbrowser.lun.ai-engine" and certificate leaf[subject.OU] = "VQL4SPXAL3"' "$ENGINE" \
-    || { echo "$ENGINE isn't signed with the Developer ID as com.lunbrowser.lun.ai-engine" >&2; exit 1; }
-  local FILE="search-ai-engine-arm64-$SEARCH_AI_ENGINE_VERSION"
-  mkdir -p "$OUT/ai"
-  cp "$ENGINE" "$OUT/ai/$FILE"
-  AIBLOCK=",
-  \"ai\": {\"engine\": {\"version\": $SEARCH_AI_ENGINE_VERSION, \"url\": \"$BASE/ai/$FILE\", \"sha256\": \"$(shasum -a 256 "$ENGINE" | cut -d' ' -f1)\", \"size\": $(stat -f%z "$ENGINE")}}"
-  echo "engine: $OUT/ai/$FILE"
-}
 # The developer tools packages for this chip, built and signed by
 # build_devtools, each served from devtools/ beside the other files, with
-# its hash, size and its executable's hash in the feed. As for the engine,
-# the feed's signature vouches for them; Search checks each package's own
+# its hash, size and its executable's hash in the feed. The feed's
+# signature vouches for them; Search checks each package's own
 # signature before every load.
 DEVBLOCK=""
 write_devtools() {
@@ -652,7 +631,6 @@ $(cat "$ENTRY")"
 write_appcast() {
   local DMGSHA
   DMGSHA="$(shasum -a 256 "$DMG" | cut -d' ' -f1)"
-  write_engine
   write_devtools
   cat > "$OUT/$FEED" <<JSON
 {
@@ -664,7 +642,7 @@ write_appcast() {
   "sha256": "$SHA",
   "dmgSha256": "$DMGSHA",
   "notes": "$NOTES",
-  "minimumSystemVersion": "$MINIMUM"$AIBLOCK$DEVBLOCK
+  "minimumSystemVersion": "$MINIMUM"$DEVBLOCK
 }
 JSON
   echo "wrote: $OUT/$FEED ($VERSION, $ARCH, build $BUILD)"
