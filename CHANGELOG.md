@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- ⌘-click Back or Forward, click them with the middle button, or ⌘-click a page in their held or right-click list, to open that page in a new tab and stay where you are, as in Safari and Chrome. A two-finger swipe with ⌘ held does the same, with a + on its arrow. Behind, or in front with ⇧⌘, as a ⌘-clicked link.
+
 ## 0.1.13
 
 - With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.
