@@ -10,6 +10,7 @@
 - A shortcut a website takes for itself, such as ⌘S in Google Docs, can still be Lun's: the first press stays the site's and a line says so, and pressing the same key again right away runs Lun's command, as in Arc. Keys pressed over and over on purpose, such as ⌘Z, ⌘G and zoom, stay the site's.
 - A coding agent sees a page as it would show on screen: a site whose controls fade in, as Google Play Console's do, shows them in a tab of yours the agent works in out of sight, as it already did in its own tabs, so reading the page finds them. With Lun not in front, an agent that connects works in the window you were last in, not always the first one.
 - Pinned rows and folders go in any order: drag a pin onto the top of a folder's heading to put it above the folder, or a folder onto a pin to put it beside it, and they stay where you put them. A folded folder takes a pin or a folder after it from the foot of its heading. Folders were always above the pins beside them.
+- Escape stops a page that is still loading, as in Safari and Chrome, once nothing else wants it: the address field, find, a peek or a panel still go first, and a page that uses Escape itself, to close its own pop-up, keeps it. A page done loading keeps Escape as before.
 
 ## 0.1.13
 

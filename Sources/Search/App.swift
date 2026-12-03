@@ -1872,7 +1872,12 @@ struct ContentView: View {
             // where AppKit would have taken the window out on it.
             if event.keyCode == 53, !browser.prefs.escapeTwice, let window, event.window === window,
                window.styleMask.contains(.fullScreen) {
-                if FullScreenEscape.shared.cameBack(event) { return nil }
+                // Kept from AppKit, it still stops a page that is loading,
+                // as it does out of full screen (PageView.unused).
+                if FullScreenEscape.shared.cameBack(event) {
+                    (window.firstResponder as? NSView).flatMap(FullScreenEscape.page(holding:))?.unused(event)
+                    return nil
+                }
                 if take(event) { return nil }
                 if let page = (window.firstResponder as? NSView).flatMap(FullScreenEscape.page(holding:)) {
                     FullScreenEscape.shared.handOver(event)
