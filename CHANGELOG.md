@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Little Lun is on for everyone who hasn't turned it off: a link from another app opens in a small window to read and close, and Open in (⌘O) moves it to a space. To have such links open as tabs again, turn off Settings › Browsing › Links from other apps open in Little Lun.
+- Little Lun opens where you last left it, at the size you left it, instead of around the pointer each time: the first time, or once that screen is gone, it still opens around the pointer.
+- Little Lun comes alone: Lun's own window stays behind the app the link came from until you press Open in (⌘O). It came forward behind the little window.
+
 ## 0.1.11
 
 - Links from other apps can open in Little Lun, a small window to read a link and close it, as in Zen's Little Zen: turn it on in Settings › Browsing › Links. It opens around the pointer at the size you last left it, shows the site in a field with Back and Copy, and Open in names the space the page goes to (⌘O), with a menu beside it to send it to any other space. Closing it takes you back to the app the link came from.

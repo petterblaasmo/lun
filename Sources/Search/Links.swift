@@ -528,6 +528,27 @@ final class Links: NSObject, NSApplicationDelegate {
         }
     }
 
+    /// Lun in front with only `window` forward: a small window over the app
+    /// a link came from. NSApp's activation brings every window the app has
+    /// (the browser's came up behind the small one); NSRunningApplication's,
+    /// without activateAllWindows, only the key and main window, which this
+    /// one is made.
+    @MainActor
+    static func comeForward(alone window: NSWindow) {
+        guard live else { return }
+        func forward() {
+            window.makeKeyAndOrderFront(nil)
+            window.makeMain()
+        }
+        NSRunningApplication.current.activate(options: [])
+        forward()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+            guard !NSApp.isActive, window.isVisible else { return }
+            NSRunningApplication.current.activate(options: [.activateIgnoringOtherApps])
+            forward()
+        }
+    }
+
     /// The window a link went to, ordered front again now that the app is
     /// in front (see comeForward): only for two seconds after the link.
     @MainActor
