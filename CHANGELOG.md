@@ -6,6 +6,7 @@
 - Little Lun opens where you last left it, at the size you left it, instead of around the pointer each time: the first time, or once that screen is gone, it still opens around the pointer.
 - Little Lun comes alone: Lun's own window stays behind the app the link came from until you press Open in (⌘O). It came forward behind the little window.
 - A tab in a group that has let its page go brightens under the pointer, as every other tab in the column does: only its row's ground lit up, and its title and icon stayed dimmed.
+- A pinned square lights up under the pointer, in the column and across the top, and so do a folder's and a group's squares with the tabs as icons: the grey under the pointer was fainter than the one they rest on, so a pin faded instead.
 
 ## 0.1.11
 
