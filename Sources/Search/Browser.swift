@@ -6817,6 +6817,26 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
+    /// Whether a tab carried down the column can be let go on space `id`'s
+    /// button at its foot (#684): another of this window's spaces, and a
+    /// tab its menu's Move to Space would take there.
+    func takesToSpace(_ tab: Tab, _ id: UUID) -> Bool {
+        showsSpaces && id != spaceID && spaces.contains { $0.id == id }
+            && tabs.contains { $0.id == tab.id } && !tab.bench && !tab.everywhere
+            && tab.address.flatMap({ Browser.extensionHost(of: $0) }) == nil
+    }
+
+    /// A tab let go on another space's button: Move to Space, for it, or,
+    /// picked with others, for every one picked, as the menu does then.
+    func drop(_ tab: Tab, onSpace id: UUID) {
+        guard takesToSpace(tab, id) else { return }
+        if isPickedAmongOthers(tab) {
+            move(pickedTabs, toSpace: id)
+        } else {
+            move(tab, toSpace: id)
+        }
+    }
+
     @discardableResult
     private func finishMove(_ tab: Tab, toSpace id: UUID, group: TabGroup? = nil, quietly: Bool = false) -> Bool {
         guard prefs.usesSpaces, id != spaceID,

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With a button per space at the foot of the column, a tab dragged onto another space's button moves to that space, as Move to Space does, and with several tabs picked they all go. The button lights up while a tab is held over it.
+
 ## 0.1.13
 
 - With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.

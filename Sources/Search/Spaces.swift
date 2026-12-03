@@ -1888,8 +1888,28 @@ struct SpaceMark: View {
     }
 }
 
+/// The column's foot as a place to let a carried tab go (#684): each
+/// button tells the column where it is drawn, and the one a tab is held
+/// over lights up. Given to the foot's buttons alone.
+struct SpaceDrop {
+    let frames: ColumnFrames
+    let lit: UUID?
+}
+
+private struct SpaceDropKey: EnvironmentKey {
+    static let defaultValue: SpaceDrop? = nil
+}
+
+extension EnvironmentValues {
+    var spaceDrop: SpaceDrop? {
+        get { self[SpaceDropKey.self] }
+        set { self[SpaceDropKey.self] = newValue }
+    }
+}
+
 private struct SpaceButton: View {
     @Environment(\.greys) private var greys
+    @Environment(\.spaceDrop) private var drop
     let browser: Browser
     let space: Space
     /// Its place on the row, the N of its ⌃N.
@@ -1906,6 +1926,9 @@ private struct SpaceButton: View {
     var squeezes = false
     @State private var hovering = false
 
+    /// A tab is held over it, and letting go moves the tab here.
+    private var dropping: Bool { own && drop?.lit == space.id }
+
     var body: some View {
         Button {
             if current { SpaceMenu.show(for: browser) } else { browser.goToSpace(space.id) }
@@ -1918,11 +1941,18 @@ private struct SpaceButton: View {
                 .frame(width: lit ? 10 : 8, height: lit ? 10 : 8)
                 .frame(minWidth: squeezes ? 20 : 26, idealWidth: 26, maxWidth: 26, minHeight: 26, maxHeight: 26)
                 .background(
-                    Circle().fill(hovering ? greys.hover : .clear)
+                    Circle().fill(hovering || dropping ? greys.hover : .clear)
                 )
+                .overlay { if dropping { Circle().strokeBorder(Palette.drop, lineWidth: 1) } }
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
+        // Where it is, for a tab carried down the column to be let go on
+        // it. Only this window's own spaces take one.
+        .onGeometryChange(for: CGRect?.self, of: { [takes = drop != nil && own] in takes ? $0.frame(in: .global) : nil }) { [drop, id = space.id] rect in
+            if let drop, let rect { drop.frames.spaces[id] = rect }
+        }
+        .onDisappear { [drop, id = space.id] in drop?.frames.spaces[id] = nil }
         // A right-click opens the space's menu, on any of them: a click
         // did only on the one you're in, and a right-click did nothing.
         // The menu is about the space on screen, so another one's dot
@@ -1943,6 +1973,7 @@ private struct SpaceButton: View {
         .onHover { hovering = $0 }
         .animation(Motion.quick, value: hovering)
         .animation(Motion.quick, value: lit)
+        .animation(Motion.quick, value: dropping)
         // Its name and its key as it stands: ⌃N, ⌘N with ⌘1–⌘9 on spaces,
         // or one of yours. The one you're in says its click opens the menu.
         .shortcutHelp { keys in
