@@ -799,13 +799,22 @@ final class AgentControl: ObservableObject {
         return parentName.isEmpty || parentName == name ? name : "\(name), started by \(parentName)"
     }
 
+    /// Named from its executable's path where it can be read (the kernel's
+    /// own name is the file's, cut to 16 characters: Claude Code's reads
+    /// "2.1.332"), as AgentLauncher.called names it.
     private static func process(_ pid: pid_t) -> (name: String, parent: pid_t) {
         var info = kinfo_proc()
         var size = MemoryLayout<kinfo_proc>.stride
         var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
         guard sysctl(&mib, 4, &info, &size, nil, 0) == 0, size > 0 else { return ("", 0) }
-        let name = withUnsafeBytes(of: info.kp_proc.p_comm) { raw in
+        var name = withUnsafeBytes(of: info.kp_proc.p_comm) { raw in
             String(decoding: raw.prefix { $0 != 0 }, as: UTF8.self)
+        }
+        var path = [UInt8](repeating: 0, count: 4 * Int(MAXPATHLEN))
+        let length = proc_pidpath(pid, &path, UInt32(path.count))
+        if length > 0 {
+            let called = AgentLauncher.called(String(decoding: path.prefix(Int(length)), as: UTF8.self))
+            if !called.isEmpty { name = called }
         }
         return (name, info.kp_eproc.e_ppid)
     }
