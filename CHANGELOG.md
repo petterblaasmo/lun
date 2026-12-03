@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A tab dragged from the tabs up into the pinned ones stays under the pointer while you hold it: it stuck just under the pinned tabs, so it showed twice beside the place it would land, and the column grew a wider and wider gap as the pointer went up.
+
 ## 0.1.10
 
 - Adding a passkey on a site that asks for attestation, as mathjobs.org does, brings up the Mac's passkey window: macOS refused the whole request ("Passkeys do not support attestation") and the page said it timed out. A passkey from the Mac is now asked for none, as in Safari; a security key still gets what the site asked for.
