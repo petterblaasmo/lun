@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With Lun in full screen, a video made full screen, or a shared screen in a meeting, fills Lun's own full screen, as in Safari, instead of moving to a new desktop and leaving the window behind it unusable.
+
 ## 0.1.12
 
 - Little Lun is on for everyone who hasn't turned it off: a link from another app opens in a small window to read and close, and Open in (⌘O) moves it to a space. To have such links open as tabs again, turn off Settings › Browsing › Links from other apps open in Little Lun.
