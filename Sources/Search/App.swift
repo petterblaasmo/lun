@@ -1094,6 +1094,14 @@ struct ContentView: View {
     /// The room the page is laid out to leave them, which is not animated.
     private var roomed: CGSize { room ?? chrome }
 
+    /// The room the page is laid out to leave while the column's edge is
+    /// held, given the one it is laid out to now: the narrowest column's,
+    /// once, or nil where it already is. The edge never holds the column
+    /// narrower: past the line it narrows to icons, which lets it go.
+    static func heldRoom(laid: CGSize) -> CGSize? {
+        laid.width > Metrics.sideMin ? CGSize(width: Metrics.sideMin, height: laid.height) : nil
+    }
+
     private var sideOnRight: Bool {
         browser.prefs.sidebar && browser.prefs.sidePosition == .right
     }
@@ -1104,14 +1112,16 @@ struct ContentView: View {
         var still = Transaction()
         still.disablesAnimations = true
         // The column's edge held: the page slides with it rather than being
-        // laid out again at every width it goes through. Wider, it runs on
-        // past the window's far edge; narrower, it is resized only every 40
-        // points, each time with that much to spare. Let go, it is resized
-        // once, to its room (above).
+        // laid out again at every width it goes through. It is laid out
+        // once, as wide as the narrowest column would leave it, so its far
+        // side always runs past the card's, which cuts it. Resized every 40
+        // points as the edge went narrower, the page caught up a frame late
+        // each time and its far side jumped. Let go, it is resized once, to
+        // its room (above).
         if edges.side != nil, new.height == (room ?? old).height, new.width > Metrics.cardGap {
             if room == nil { withTransaction(still) { room = old } }
-            guard new.width < roomed.width else { return }
-            withTransaction(still) { room = CGSize(width: max(Metrics.sideMin, new.width - 40), height: new.height) }
+            guard let held = ContentView.heldRoom(laid: roomed) else { return }
+            withTransaction(still) { room = held }
             return
         }
         guard room != nil || farRoom != nil else { return }
