@@ -154,6 +154,31 @@ enum AgentRecorder {
         // handler has to be set before it.
         var lastAction = 0
         var secrets = 0
+        // The viewport and media as the test has them: a step that changes
+        // neither says nothing.
+        var viewport = ""
+        var shown: [String: String] = [:]
+        func setup(_ said: [String]) {
+            for line in said {
+                if line.hasPrefix("await page.setViewportSize(") {
+                    guard line != viewport else { continue }
+                    viewport = line
+                } else if line.hasPrefix("await page.emulateMedia({ "), line.hasSuffix(" });") {
+                    let inner = line.dropFirst("await page.emulateMedia({ ".count).dropLast(" });".count)
+                    var changed: [String] = []
+                    for option in inner.components(separatedBy: ", ") {
+                        guard let colon = option.firstIndex(of: ":") else { continue }
+                        let name = String(option[..<colon]), value = String(option[option.index(after: colon)...])
+                        if shown[name, default: " null"] != value { changed.append(option) }
+                        shown[name] = value
+                    }
+                    guard !changed.isEmpty else { continue }
+                    lines.append("await page.emulateMedia({ \(changed.joined(separator: ", ")) });")
+                    continue
+                }
+                lines.append(line)
+            }
+        }
         func act(_ line: String) {
             lastAction = lines.count
             lines.append(line)
@@ -163,7 +188,7 @@ enum AgentRecorder {
             let found = locator(at)
             switch step["do"] as? String ?? "" {
             case "viewport":
-                lines.append("await page.setViewportSize({ width: \(step["width"] ?? 1280), height: \(step["height"] ?? 800) });")
+                setup(["await page.setViewportSize({ width: \(step["width"] ?? 1280), height: \(step["height"] ?? 800) });"])
             case "goto":
                 act("await page.goto(\(string(step["url"] as? String ?? "")));")
             case "reload":
@@ -234,7 +259,7 @@ enum AgentRecorder {
             case "expect":
                 lines.append(contentsOf: expectations(step))
             case "media":
-                lines.append(contentsOf: media(step))
+                setup(media(step))
             case "route":
                 lines.append(contentsOf: route(step["spec"] as? [String: Any] ?? [:]))
             case "unroute":

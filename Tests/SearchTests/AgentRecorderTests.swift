@@ -64,6 +64,22 @@ final class AgentRecorderTests: XCTestCase {
         XCTAssertTrue(by.contains("await page.mouse.up();"))
     }
 
+    func testASetupThatChangesNothingSaysNothing() {
+        let code = AgentRecorder.playwright([
+            ["do": "viewport", "width": 375, "height": 800],
+            ["do": "goto", "url": "http://localhost:3000/"],
+            ["do": "media", "width": 375, "height": 800, "color_scheme": "dark"],
+            ["do": "media", "width": 375, "height": 800, "color_scheme": "dark"],
+            ["do": "media", "color_scheme": "dark", "reduced_motion": "reduce"],
+            ["do": "media", "width": 1280, "height": 800, "color_scheme": "none"],
+        ], name: "set up once")
+        XCTAssertEqual(code.components(separatedBy: "setViewportSize({ width: 375").count - 1, 1, code)
+        XCTAssertEqual(code.components(separatedBy: "colorScheme: \"dark\"").count - 1, 1, code)
+        XCTAssertTrue(code.contains("await page.emulateMedia({ reducedMotion: \"reduce\" });"), "only what changed")
+        XCTAssertTrue(code.contains("await page.setViewportSize({ width: 1280, height: 800 });"))
+        XCTAssertTrue(code.contains("await page.emulateMedia({ colorScheme: null });"), "put back is a change")
+    }
+
     func testWaitsMocksAndMediaAsPlaywrightSays() {
         XCTAssertEqual(AgentRecorder.expectations(["url": "done?x=1", "gone": true]),
                        [#"await expect(page).not.toHaveURL(new RegExp("done\\?x=1"));"#])
