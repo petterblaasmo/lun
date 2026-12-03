@@ -73,6 +73,8 @@ final class PinFolderOrderLooksTests: XCTestCase {
             PinFolders.set(browser.spaceID, [], from: nil)
             for tab in browser.tabs where tab.pin != nil { browser.unpin(tab) }
             browser.closeAll()
+            // Nothing of this window's row comes back in the next one.
+            Session.write(now: true, space: browser.spaceID, Session.Shape(tabs: [], active: 0))
         }
     }
 
