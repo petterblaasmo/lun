@@ -60,6 +60,9 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `sohlberg-rondane-900.jpg`: Winter Night in the Mountains, by Harald
+  Sohlberg, 1914.
+  https://commons.wikimedia.org/wiki/File:Harald_Sohlberg_-_Winter_Night_in_the_Mountains_-_Google_Art_Project.jpg
 - `kittelsen-soria-900.jpg`: Far, Far Away Soria Moria Palace Shimmered
   like Gold, by Theodor Kittelsen, 1900.
   https://commons.wikimedia.org/wiki/File:Theodor_Kittelsen_-_Far,_far_away_Soria_Moria_Palace_shimmered_like_Gold_-_Google_Art_Project.jpg
