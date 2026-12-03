@@ -109,7 +109,8 @@ final class ColumnDragTests: XCTestCase {
     /// all of the pull with no card to cut the page to, half of it in Split
     /// View's stage, which cut a page in its middle. Narrower, the same,
     /// over the points the page is given to spare. The page is cut at the
-    /// column's edge now, and still not laid out again at each step.
+    /// column's edge now, and laid out once as the edge is taken, as wide
+    /// as the narrowest column leaves it, and not again at each step.
     func testNothingOfThePageShowsUnderAColumnOnTheRightHeldOnGlass() async throws {
         for (cards, split, pages) in [(false, false, 1), (false, true, 1), (true, true, 1), (true, true, 2)] {
             let layout = "cards \(cards), split \(split), \(pages) page(s)"
@@ -139,11 +140,16 @@ final class ColumnDragTests: XCTestCase {
             let y = window.frame.height / 2
             let grab = NSPoint(x: 1000 - start + 3, y: y)
             try await send(.leftMouseDown, at: grab, in: window)
-            for step in 1...12 {
+            try await send(.leftMouseDragged, at: NSPoint(x: grab.x - 4, y: y), in: window)
+            try await settle()
+            let taken = stages(in: window).map(\.laid)
+            XCTAssertEqual(span(taken), span(rest) + start - Metrics.sideMin, accuracy: 1,
+                           "\(layout): taken, the page is laid out as the narrowest column leaves it")
+            for step in 2...12 {
                 try await send(.leftMouseDragged, at: NSPoint(x: grab.x - CGFloat(step) * 4, y: y), in: window)
             }
             try await settle()
-            XCTAssertEqual(stages(in: window).map(\.laid), rest, "\(layout): no page is laid out again as the edge goes")
+            XCTAssertEqual(stages(in: window).map(\.laid), taken, "\(layout): no page is laid out again as the edge goes")
             XCTAssertEqual(seenEnd(in: window), 1000 - start - 48, accuracy: 1,
                            "\(layout): wider, the page is seen as far as the column's edge")
 
@@ -215,6 +221,11 @@ final class ColumnDragTests: XCTestCase {
         return found.map { stage in
             (stage.convert(stage.bounds, to: nil), stage.convert(stage.layer?.mask?.frame ?? stage.bounds, to: nil))
         }
+    }
+
+    /// How far across the window the pages are laid out, end to end.
+    private func span(_ laid: [CGRect]) -> CGFloat {
+        (laid.map(\.maxX).max() ?? 0) - (laid.map(\.minX).min() ?? 0)
     }
 
     /// How far across the window anything of a page is seen.
