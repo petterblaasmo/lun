@@ -2105,6 +2105,20 @@ private struct ConnectAgents: View {
                     }
                 }
             }
+            // Apps that add Lun themselves, after asking you.
+            ForEach(AgentSetup.installers.filter { AgentSetup.installed($0) != nil }) { installer in
+                Rule()
+                SettingRow(icon: "plus.app", title: installer.name, detail: "Add Lun to \(installer.name)", more: installer.more) {
+                    Pill("Add") {
+                        do {
+                            try AgentSetup.install(installer, helper: helper.path)
+                            browser.announce("\(installer.name) asks you before it adds Lun")
+                        } catch {
+                            browser.announce("Couldn't hand Lun to \(installer.name): \(error.localizedDescription)")
+                        }
+                    }
+                }
+            }
         } else {
             Rule()
             SettingRow(icon: "terminal", title: "No helper in this copy of Lun",
