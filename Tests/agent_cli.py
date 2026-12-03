@@ -132,6 +132,12 @@ def main():
         answerer.answer = "deny"
         status, out, err = lun("check", f"{BASE}/tidy")
         t.ok("said no is exit 2, with Lun's words", status == 2 and err.startswith("lun: "), (status, err))
+        # From a sandboxed shell, as Codex runs commands: said so, not "is Lun running?".
+        walled = subprocess.run(["/usr/bin/sandbox-exec", "-p", "(version 1)(allow default)(deny network-outbound (remote unix-socket))",
+                                 HELPER, "check", f"{BASE}/tidy", "--json", "--world", sv.W], capture_output=True, text=True, timeout=60)
+        said = json.loads(walled.stdout or "{}").get("error", {})
+        t.ok("a sandbox that keeps it from Lun is named", walled.returncode == 2 and said.get("code") == "sandboxed"
+             and "network_access" in said.get("hint", ""), (walled.returncode, walled.stdout, walled.stderr))
     finally:
         if answerer:
             answerer.stop = True
