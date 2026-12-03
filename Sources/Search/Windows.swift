@@ -177,23 +177,6 @@ enum Browsers {
         open(browser, frame: nil)
     }
 
-    /// A link's window on the desktop you are on, every other window being
-    /// in a full screen of its own elsewhere (Links.landing): one closed but
-    /// kept, else a new one, as ⌘N, but never in full screen, which would
-    /// take the Mac to a desktop of its own after all.
-    static func newWindowHere() -> Browser {
-        if let kept = all.first(where: { !$0.isOpen && !$0.tucked && !$0.isPopup && !$0.isPrivate }) {
-            show(kept)
-            return kept
-        }
-        let browser = Browser(record: WindowRecord(space: frontBrowser.spaceID))
-        let screen = NSScreen.main?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1180, height: 780)
-        let size = NSSize(width: min(1180, screen.width), height: min(780, screen.height))
-        open(browser, frame: NSRect(x: screen.midX - size.width / 2, y: screen.midY - size.height / 2,
-                                    width: size.width, height: size.height))
-        return browser
-    }
-
     /// ⇧⌘N, the File menu and a link's or a bookmark's Open in Private
     /// Window: a window of private tabs, as Safari's (#352), with none of
     /// the spaces or pins, a ground of its own (Palette.privateWash) and
