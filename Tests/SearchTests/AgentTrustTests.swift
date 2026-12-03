@@ -181,11 +181,15 @@ final class AgentTrustTests: XCTestCase {
     }
 
     func testTheSwitchForgetsWhenTurnedOffOrOn() throws {
-        // Preferences' switch calls AgentTrust.shared.forgetAll(): checked
-        // in its source, as a unit test has no keychain of Search's own.
+        // Preferences' switch calls AgentTrust.shared.forgetAll(), and turned
+        // off deletes every agent's profile (AgentProfiles): checked in its
+        // source, as a unit test has no keychain of Search's own.
         let source = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentTrustTests.swift",
                                                                                  with: "Sources/Search/Prefs.swift"), encoding: .utf8)
-        XCTAssertTrue(source.contains("if agents != oldValue { AgentTrust.shared.forgetAll() }"))
+        let switched = try XCTUnwrap(source.range(of: "if agents != oldValue {"))
+        let after = source[switched.upperBound...].prefix(400)
+        XCTAssertTrue(after.contains("AgentTrust.shared.forgetAll()"))
+        XCTAssertTrue(after.contains("if !agents { Task { @MainActor in await AgentProfiles.shared.deleteAll() } }"))
     }
 
     /// Written by some other program, where it can write: the defaults, a
