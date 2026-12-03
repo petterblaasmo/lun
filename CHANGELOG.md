@@ -11,6 +11,7 @@
 - In Settings, the white behind the section you're on slides to the one you pick, as the tab column's does, instead of a second one showing there at once.
 - Right-clicking a picture that is also a link, as in Google's image results, offers Copy Image Address under Copy Image, as a picture on its own does.
 - Site search keeps past searches apart by port: a shortcut for localhost:3000 no longer offers what you searched on localhost:4000.
+- Bringing things over from Zen puts open tabs back in the space they were open in, beside that space's pins, when Zen's tabs come from its session store: they all went into the first space.
 
 ## 0.1.11
 

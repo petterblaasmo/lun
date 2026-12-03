@@ -10,7 +10,9 @@ switches on: its spaces, then its open tabs. Three ways the profile can
 stand: Zen running with its window open; its last window closed while Zen
 stays open, as a Mac app does (the session store then holds the window
 under _closedWindows only); and no session store at all beside Zen's own
-zen-sessions.jsonlz4.
+zen-sessions.jsonlz4. And a fourth (#675): Zen's own file with the spaces
+and pins but no open tabs, which are only in the session store, whose
+window doesn't list the spaces, only each tab's workspace id.
 """
 import json
 import os
@@ -65,10 +67,15 @@ OPEN = {"Zen Work": ["https://work-one.example/", "https://work-two.example/", "
 def zen(store):
     folder = f"{sv.SUPPORT}/Import/zen/Profiles/probe.Default (release)"
     profile(folder)
+    unnamed = store == "store-unnamed"
+    pins = [t for t in TABS if t.get("pinned") or t.get("zenEssential")]
     Path(f"{folder}/zen-sessions.jsonlz4").write_bytes(mozlz4(
-        {"spaces": SPACES, "folders": FOLDERS, "groups": GROUPS, "tabs": TABS, "lastCollected": 1}))
+        {"spaces": SPACES, "folders": FOLDERS, "groups": GROUPS, "tabs": pins if unnamed else TABS, "lastCollected": 1}))
     window = {"tabs": TABS, "groups": GROUPS, "folders": FOLDERS, "spaces": SPACES, "activeZenSpace": W}
-    if store == "open":
+    if unnamed:
+        window = {k: v for k, v in window.items() if k != "spaces"}
+        top = {"windows": [window], "_closedWindows": []}
+    elif store == "open":
         top = {"windows": [window], "_closedWindows": []}
     elif store == "closed":
         top = {"windows": [], "_closedWindows": [window]}
@@ -116,7 +123,7 @@ def case(t, store):
 def main():
     t = sv.T()
     try:
-        for store in ["open", "closed", "zen-only"]:
+        for store in ["open", "closed", "zen-only", "store-unnamed"]:
             case(t, store)
     finally:
         t.done()
