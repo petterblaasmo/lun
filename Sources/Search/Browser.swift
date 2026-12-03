@@ -5709,14 +5709,17 @@ final class Browser: NSObject, ObservableObject {
             Extensions.shared.offerNewTabPage(into: tab)
             return
         }
-        // Reuse an empty tab at the chosen position, clearing its draft:
-        // repeated ⌘T must not leave a row of identical empty tabs. Never
-        // one in a group: ⌘T's tab is in none, and an empty tab left in a
-        // group took the page typed next into it (#1151).
+        // Reuse an empty tab at the chosen position: repeated ⌘T must not
+        // leave a row of identical empty tabs. Never one in a group: ⌘T's
+        // tab is in none, and an empty tab left in a group took the page
+        // typed next into it (#1151). Never one with words typed in it
+        // either: ⌘T there cleared them and opened nothing (#743). They
+        // stay in it, and the new tab is another.
         if let blank = tabs.last(where: { $0.isBlank && !$0.bench && !$0.shy && split(for: $0) == nil
-                                          && !(prefs.usesTabGroups && group(of: $0) != nil) }) {
+                                          && !(prefs.usesTabGroups && group(of: $0) != nil) && !holdsWords($0) }) {
             placeBlank(blank)
             if activeID != blank.id {
+                keepDraft()
                 leaving()
                 blank.overPin = pin
             }
@@ -5732,6 +5735,7 @@ final class Browser: NSObject, ObservableObject {
             if #available(macOS 15.4, *) { Extensions.shared.offerNewTabPage(into: blank) }
             return
         }
+        keepDraft()
         let tab = Tab(configuration: Web.configuration(space: spaceID))
         tab.overPin = pin
         prepare(tab)
@@ -5744,6 +5748,20 @@ final class Browser: NSObject, ObservableObject {
         focusRequest += 1
         rememberSession()
         if #available(macOS 15.4, *) { Extensions.shared.offerNewTabPage(into: tab) }
+    }
+
+    /// The blank in front keeps what was typed in it for when it is gone
+    /// back to, as select() keeps it. Not ⌘K's words, which were for
+    /// finding a tab.
+    private func keepDraft() {
+        if !summoning, let here = active, here.isBlank { here.draft = typed }
+    }
+
+    /// A new tab with words typed in it: the field's for the one in front
+    /// (not ⌘K's), its draft for the others.
+    private func holdsWords(_ tab: Tab) -> Bool {
+        guard tab.id == activeID else { return !tab.draft.isEmpty }
+        return !summoning && !typed.trimmingCharacters(in: .whitespaces).isEmpty
     }
 
     /// The extension's new tab page ⌘T just opened under the field, until
@@ -8067,10 +8085,14 @@ final class Browser: NSObject, ObservableObject {
         if websitePopup { Browsers.newPrivateWindow(); return }
         comeBackIfShut()
         // Never two empty private tabs, as ⌘T never makes two empty ones:
-        // one already open is moved to the chosen position.
-        if let blank = tabs.last(where: { $0.isBlank && $0.shy && !$0.bench && split(for: $0) == nil }) {
+        // one already open is moved to the chosen position. Not one with
+        // words typed in it (see newTab()).
+        if let blank = tabs.last(where: { $0.isBlank && $0.shy && !$0.bench && split(for: $0) == nil && !holdsWords($0) }) {
             placeBlank(blank)
-            if activeID != blank.id { leaving() }
+            if activeID != blank.id {
+                keepDraft()
+                leaving()
+            }
             activeID = blank.id
             summoning = false
             typed = ""
@@ -8079,6 +8101,7 @@ final class Browser: NSObject, ObservableObject {
             focusRequest += 1
             return
         }
+        keepDraft()
         let tab = Tab(shy: true)
         prepare(tab)
         tabs.insert(tab, at: placeForFront())

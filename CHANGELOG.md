@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- ⌘T on a new tab you have typed something in no longer clears what you typed: the words stay in that tab, and ⌘T opens another new tab beside it. With nothing typed, ⌘T still stays on the empty tab, so no row of empty tabs builds up.
+
 ## 0.1.13
 
 - With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.
