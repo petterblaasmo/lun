@@ -16,9 +16,6 @@ final class LinksStageTests: XCTestCase {
         var presented: [Browser] = []
         var forwarded: [Browser] = []
         var broughtHere: [Browser] = []
-        var opened: [Browser] = []
-        /// A new window, for a link with nowhere here to land.
-        var makeWindow: (() -> Browser)?
         var healed: [LinkTarget.Step] = []
         var waiting: [() -> Void] = []
         var outcomes: [(Tab.ID, LinkTarget.Outcome)] = []
@@ -38,11 +35,6 @@ final class LinksStageTests: XCTestCase {
                 present: { [unowned self] in presented.append($0) },
                 forward: { [unowned self] in forwarded.append($0) },
                 bringHere: { [unowned self] in broughtHere.append($0) },
-                newWindow: { [unowned self] in
-                    guard let made = makeWindow?() else { fatalError("no new window expected") }
-                    opened.append(made)
-                    return made
-                },
                 heal: { [unowned self] step, browser in
                     healed.append(step)
                     heals?(step, browser)
@@ -214,20 +206,21 @@ final class LinksStageTests: XCTestCase {
         XCTAssertTrue(screen.forwarded.last === front)
     }
 
-    /// Only a window in full screen on its own desktop: a new window here.
-    func testOnlyAFullScreenWindowElsewhereMeansANewWindowHere() {
+    /// Only a window in full screen on its own desktop: a tab there, and
+    /// the Mac taken to it, as Safari does. It opened a window of its own
+    /// beside the full screen for every link.
+    func testOnlyAFullScreenWindowElsewhereTakesTheLinkInATab() {
         let full = window(LinkWindow(fullScreen: true, onThisDesktop: false))
         Front.shared.set(full)
-        screen.makeWindow = { [unowned self] in window(LinkWindow()) }
+        let windows = Browsers.all.count
 
         Links.arrived(page)
 
-        XCTAssertEqual(screen.opened.count, 1)
-        let made = screen.opened[0]
-        XCTAssertEqual(made.active?.address, page)
-        XCTAssertNotEqual(full.active?.address, page)
-        XCTAssertTrue(screen.presented.last === made)
-        XCTAssertTrue(screen.forwarded.last === made)
+        XCTAssertEqual(full.active?.address, page)
+        XCTAssertEqual(Browsers.all.count, windows, "no new window")
+        XCTAssertTrue(screen.presented.last === full)
+        XCTAssertTrue(screen.forwarded.last === full)
+        XCTAssertEqual(screen.broughtHere.count, 0, "a full screen stays on its own desktop")
     }
 
     /// The window in front ordered out by something else: the link goes to

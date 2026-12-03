@@ -34,8 +34,6 @@ final class Links: NSObject, NSApplicationDelegate {
         var forward: (Browser) -> Void
         /// A window on another desktop brought to the one you are on.
         var bringHere: (Browser) -> Void
-        /// A new window on the desktop you are on, never in full screen.
-        var newWindow: () -> Browser
         /// A step of one more try at showing a link's page (see check), but
         /// for selecting its tab, which Links does itself.
         var heal: (LinkTarget.Step, Browser) -> Void
@@ -424,7 +422,7 @@ final class Links: NSObject, NSApplicationDelegate {
 
     /// The window a link lands in (LinkTarget.landing), with the windows
     /// kept away back first, as Browsers.ensureWindow brings them: one on
-    /// the desktop you are on, or brought there, or a new one there.
+    /// the desktop you are on, or brought there, or one in full screen.
     @MainActor
     private static func landing() -> Browser {
         Browsers.bringBack()
@@ -437,9 +435,6 @@ final class Links: NSObject, NSApplicationDelegate {
             log.notice("link's window brought to this desktop; was \(describe(all[index]), privacy: .public)")
             stage.bringHere(all[index])
             return all[index]
-        case .newWindow?:
-            log.notice("link opens a window on this desktop; the others are in full screen elsewhere")
-            return stage.newWindow()
         case nil:
             return Browsers.ensureWindow()
         }
@@ -907,7 +902,6 @@ extension Links.Stage {
             guard Links.live, let window = browser.window else { return }
             Links.bringHere(window)
         },
-        newWindow: { Browsers.newWindowHere() },
         heal: { step, browser in Links.perform(step, on: browser) },
         later: { delay, then in DispatchQueue.main.asyncAfter(deadline: .now() + delay) { then() } },
         report: { _, _ in }

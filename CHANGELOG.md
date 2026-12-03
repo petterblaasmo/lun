@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A link from another app opens as a tab in your Lun window when that window is in full screen, as Safari does, instead of in a new window of its own beside it.
+
 ## 0.1.10
 
 - Adding a passkey on a site that asks for attestation, as mathjobs.org does, brings up the Mac's passkey window: macOS refused the whole request ("Passkeys do not support attestation") and the page said it timed out. A passkey from the Mac is now asked for none, as in Safari; a security key still gets what the site asked for.
