@@ -152,6 +152,48 @@ final class FullScreenInPlaceTests: XCTestCase {
         window.close()
     }
 
+    /// From a window in macOS full screen the video stays in that window's
+    /// Space, the switch on or off (#708): WebKit's own took it to a
+    /// desktop of its own and left the window behind it unusable.
+    func testFromAWindowInFullScreenItAlwaysStays() {
+        XCTAssertTrue(FullScreenInPlace.stays(on: false, shown: false, besideFullScreen: true))
+        XCTAssertTrue(FullScreenInPlace.stays(on: true, shown: false, besideFullScreen: true))
+        XCTAssertTrue(FullScreenInPlace.stays(on: true, shown: false, besideFullScreen: false))
+        XCTAssertFalse(FullScreenInPlace.stays(on: false, shown: false, besideFullScreen: false), "WebKit's own, as before")
+        XCTAssertFalse(FullScreenInPlace.stays(on: false, shown: true, besideFullScreen: true), "one already shown is left alone")
+    }
+
+    /// In the full-screen window's Space: WebKit's window may join it, the
+    /// menu bar and the Dock are left as they are (away there already), and
+    /// it is let go where WebKit let it go once WebKit's own is wanted.
+    func testInAFullScreenWindowsSpace() {
+        let window = lent()
+        let made: NSWindow.CollectionBehavior = [.fullScreenPrimary, .managed]
+        window.collectionBehavior = made
+        FullScreenInPlace.wait(for: window, inPlace: true, inFullScreen: true)
+        XCTAssertTrue(window.collectionBehavior.contains(.fullScreenAuxiliary), "may be shown in another's full-screen Space")
+        XCTAssertFalse(window.collectionBehavior.contains(.fullScreenPrimary))
+        XCTAssertEqual(window.styleMask, [.borderless])
+
+        ask(window, Self.enter); settle()
+        XCTAssertEqual(window.sent, 0, "macOS is never asked for a Space")
+        XCTAssertEqual(told.heard, ["in", "entered"])
+        XCTAssertEqual(NSApp.presentationOptions, bars, "the bars are not asked for")
+        ask(window, Self.exit); settle()
+        XCTAssertEqual(told.heard, ["in", "entered", "out", "exited"])
+        XCTAssertEqual(window.fetched, 0)
+
+        // Next time out of full screen, with the switch on: in place, but
+        // on this desktop alone.
+        FullScreenInPlace.wait(for: window, inPlace: true)
+        XCTAssertEqual(window.collectionBehavior, made)
+        FullScreenInPlace.wait(for: window, inPlace: true, inFullScreen: true)
+        FullScreenInPlace.wait(for: window, inPlace: false)
+        XCTAssertEqual(window.collectionBehavior, made, "as WebKit made it")
+        XCTAssertEqual(window.styleMask, Self.made)
+        window.close()
+    }
+
     func testAskedForAndThenNot() {
         let window = lent()
         FullScreenInPlace.wait(for: window, inPlace: true)
