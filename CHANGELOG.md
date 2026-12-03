@@ -12,6 +12,7 @@
 - Right-clicking a picture that is also a link, as in Google's image results, offers Copy Image Address under Copy Image, as a picture on its own does.
 - Site search keeps past searches apart by port: a shortcut for localhost:3000 no longer offers what you searched on localhost:4000.
 - Bringing things over from Zen puts open tabs back in the space they were open in, beside that space's pins, when Zen's tabs come from its session store: they all went into the first space.
+- ⇧⌘D, and View › Darken This Site, darken the site you're on and let it go again, in Lun's light look and dark alike: it is the Dark of the site's Boost. The key did nothing since Darken light pages left Settings.
 
 ## 0.1.11
 

@@ -708,6 +708,15 @@ extension Command {
     static let ai: Set<String> = ["view.summarize", "view.ask"]
     /// Dark pages': with them off, not listed, and their keys go on to the page.
     static let dusk: Set<String> = ["view.dusk", "view.duskPause"]
+    /// Darken This Site, ⇧⌘D: with dark pages off, the site's Boost's Dark
+    /// (Browser.toggleDusk).
+    static let darken = "view.dusk"
+
+    /// Whether one of dark pages' commands is there: with them on, every
+    /// one; off, Darken This Site alone, where a site has a Boost to have.
+    @MainActor static func duskListed(_ id: String, darkensPages: Bool, tab: Tab?) -> Bool {
+        darkensPages || id == darken && BoostDoor.host(for: tab) != nil
+    }
     /// The archive's: with tabs never closing by themselves, not listed.
     static let archive: Set<String> = ["history.archive"]
     /// Capture…: with Capture pages off, not listed, and its key goes on to the page.

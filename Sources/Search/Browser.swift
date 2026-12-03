@@ -9875,8 +9875,17 @@ final class Browser: NSObject, ObservableObject {
     /// ⇧⌘D: the site you're on, darkened or left as it is, the other way
     /// from now. Kept for the site; in a private tab, for this page alone.
     func toggleDusk() {
+        guard prefs.darkensPages else { return darkenByBoost() }
         guard canDusk, let tab = active else { return }
         dusk(!tab.dusked, tab)
+    }
+
+    /// With dark pages off, as Lun has them (RetiredSettings), ⇧⌘D did
+    /// nothing at all (#524). A site is darkened by its Boost then, so the
+    /// key turns the Boost's Dark on and off, whatever look Lun has.
+    private func darkenByBoost() {
+        guard let host = BoostDoor.host(for: active) else { return }
+        announce(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is")
     }
 
     func dusk(_ on: Bool, _ tab: Tab) {
