@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Escape stops a page that is still loading, as in Safari and Chrome, once nothing else wants it: the address field, find, a peek or a panel still go first, and a page that uses Escape itself, to close its own pop-up, keeps it. A page done loading keeps Escape as before.
+
 ## 0.1.13
 
 - With profiles in one window, a two-finger swipe from one profile's space to the next profile's is one slide, as between spaces of one profile: the other profile's tabs are drawn beside yours while you drag, its page comes in as you let go, and its tabs carry on from where your fingers left them. The tabs used to slide out on their own, leave the column empty for a moment, and only then the other profile's came in.
