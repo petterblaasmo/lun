@@ -1142,7 +1142,7 @@ final class ICloudSync: ObservableObject {
         if let fields { ledger.fields[key] = fields }
         guard let canonical = canonical(key, data) else { save(); return }
         // What iCloud has, from now on what the next list is merged against.
-        let base = ledger.spacesBase.flatMap { ICloudMerge.decode([Space].self, $0) }
+        let base = spacesBase().flatMap { ICloudMerge.decode([Space].self, $0) }
         if key == "spaces" { ledger.spacesBase = canonical }
         guard ledger.joined else {
             // Before the first fetch is over: kept, merged when it is.
@@ -1187,6 +1187,17 @@ final class ICloudSync: ObservableObject {
             apply(key, joining: false)
         }
         save()
+    }
+
+    /// The spaces list iCloud last had, as far as this Mac knows. A ledger
+    /// kept before there was one (0.1.12) has the last list read or taken
+    /// by iCloud, unless one offered since is still unsent. Without it, a
+    /// space deleted on the other Mac read as one only this Mac had, and
+    /// came back on both.
+    private func spacesBase() -> Data? {
+        if let base = ledger.spacesBase { return base }
+        guard ledger.unsent?.contains("spaces") != true, ledger.joining?.contains("spaces") != true else { return nil }
+        return ledger.values["spaces"]
     }
 
     /// What came, as it came, until it is applied: the pins' rows are read

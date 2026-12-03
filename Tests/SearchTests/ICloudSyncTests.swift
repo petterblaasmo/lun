@@ -1387,6 +1387,63 @@ final class ICloudSyncTests: XCTestCase {
         b.sync.turnOff()
     }
 
+    /// A list stamped before this Mac's own (the other Mac's clock behind,
+    /// or this Mac's list written a moment later) was ignored, and this
+    /// Mac's went up over it: the space made there, and the colour changed
+    /// there, were lost on both.
+    func testAnOlderListStillBringsItsNewSpaceAndColour() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        let work = Space(id: UUID(), name: "Work", colour: 1)
+        mac.spaceList = [Space.first(), work]
+        let sync = await joined(mac, engine)
+        engine.saved = []
+        var red = work
+        red.colour = 5
+        let made = Space(id: UUID(), name: "Dashlane", colour: 3)
+        sync.arrived("spaces", data: json([Space.first(), red, made]), at: Date(timeIntervalSinceNow: -60), fields: nil)
+        XCTAssertEqual(mac.spaceList.map(\.id), [first, work.id, made.id])
+        XCTAssertEqual(mac.spaceList.first { $0.id == work.id }?.colour, 5)
+        XCTAssertEqual(engine.saved, [], "theirs is the merged list: nothing of ours to add")
+
+        // Deleted there a moment later, its stamp still behind ours: gone.
+        sync.arrived("spaces", data: json([Space.first(), red]), at: Date(timeIntervalSinceNow: -30), fields: nil)
+        XCTAssertEqual(mac.spaceList.map(\.id), [first, work.id])
+    }
+
+    /// A ledger kept by 0.1.12 has no spacesBase. The last list it read
+    /// stands in: a space deleted on the other Mac is deleted here, not
+    /// taken for one only this Mac has and sent back.
+    func testALedgerFromBeforeTheMergeStillCarriesADeletion() async throws {
+        let work = Space(id: UUID(), name: "Work", colour: 1), play = Space(id: UUID(), name: "Play", colour: 2)
+        let list = [Space.first(), work, play]
+        var old = ICloudLedger()
+        old.joined = true
+        old.folders = true
+        old.values["spaces"] = ICloudMerge.outgoing(list.map(ICloudMerge.forCloud), over: nil, shape: .spaces)
+        old.at["spaces"] = Date(timeIntervalSinceNow: -60)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("icloud-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let written = try JSONEncoder().encode(old)
+        XCTAssertFalse(text(written).contains("spacesBase"), "as 0.1.12 wrote it")
+        try written.write(to: file)
+
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.spaceList = list
+        defaults.set(true, forKey: ICloudSync.onKey)
+        let sync = ICloudSync(local: mac, defaults: defaults, file: file, available: true) { owner, _ in
+            engine.sync = owner
+            return engine
+        }
+        sync.start()
+        await until { engine.fetches > 0 }
+        XCTAssertTrue(sync.joined)
+        engine.saved = []
+        sync.arrived("spaces", data: json([Space.first(), work]), at: Date(timeIntervalSinceNow: 5), fields: nil)
+        XCTAssertEqual(mac.spaceList.map(\.id), [first, work.id], "deleted on the other Mac: deleted here")
+        XCTAssertFalse(engine.saved.contains("spaces"), "and not sent back")
+        sync.turnOff()
+    }
+
     // MARK: - on and off
 
     func testOffByDefaultAndNothingRuns() {

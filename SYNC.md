@@ -107,7 +107,9 @@ SharedSettings{ engine: String?, custom: String?, suggest: String?, look: String
 - **`spaces` merges space by space (Mac).** A `spaces` list from another
   device, fetched or handed back with a `serverRecordChanged` conflict, is
   met with the Mac's own against the list iCloud last had as far as the Mac
-  knows (the last one it read, or the last one iCloud took from it): a space
+  knows (the last one it read, or the last one iCloud took from it; on a
+  Mac updated from 0.1.12, the last list it read or wrote, unless that one
+  is still unsent): a space
   made on either side stays, one deleted on either side goes, one changed
   on one side keeps that change, and one changed on both is the newer
   list's. When that differs from the list that came, it goes up, stamped
