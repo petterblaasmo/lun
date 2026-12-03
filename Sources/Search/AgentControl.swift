@@ -1293,6 +1293,7 @@ final class AgentControl: ObservableObject {
                 "drawn": allowButton?.window != nil && tabsBox?.window != nil,
                 "own": session.own.count, "pages": pages, "sessions": sessions.count,
                 "allowedCount": sessions.filter { $0.consent.state == .allowed }.count,
+                "window": session.browser.flatMap { browser in Browsers.all.firstIndex { $0 === browser }.map { $0 + 1 } } ?? 0,
                 "asking": asking?.client ?? "", "stopTitle": AgentWords.stop, "headless": session.browser?.agentPages.filter { session.own.contains($0.id) }.count ?? 0,
                 "auto": session.auto, "justAdmitted": session.justAdmitted, "admissions": admissions, "wantsAlways": session.wantsAlways,
                 "offersAlways": session.noAlways == nil, "noAlways": session.noAlways ?? "",
@@ -1392,12 +1393,23 @@ final class AgentControl: ObservableObject {
 
     // MARK: - the verbs
 
+    /// The window an agent works in: the one you are in. With Lun not in
+    /// front no window is key, which left the first profile's window rather
+    /// than yours for an agent started from a terminal, or one let back in
+    /// after it went idle (#713): then the one you were last in, never a
+    /// popup's or a private one's.
+    static func window(in all: [Browser], front: Browser?) -> Browser? {
+        if let key = all.first(where: { $0.window?.isKeyWindow == true }) { return key }
+        if let front, all.contains(where: { $0 === front }), front.isOpen, !front.isPopup, !front.isPrivate { return front }
+        return all.first { !$0.isPrivate }
+    }
+
     private func run(_ verb: String, _ request: [String: Any], in session: AgentSession, _ answer: @escaping ([String: Any]) -> Void) {
         func refuse(_ refusal: AgentRefusal) { answer(refusal.said) }
         if verb == "hello" {
             session.greeted = true
             session.client = AgentRules.clientName(request["client"])
-            session.browser = Browsers.all.first { $0.window?.isKeyWindow == true } ?? Browsers.primary
+            session.browser = Self.window(in: Browsers.all, front: Browsers.front)
             guard session.browser != nil else {
                 refuse(AgentRefusal(code: "no_window", message: "Lun has no window open"))
                 end(session, "no window")
@@ -1449,7 +1461,7 @@ final class AgentControl: ObservableObject {
                     session.own.insert(tab.id)
                     note(tab, ["do": "goto", "url": url.absoluteString])
                     work(on: tab, session)
-                    PageRoom.shared.house(tab)
+                    PageRoom.headless.house(tab)
                     settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
                 } else {
                     var store = headlessStore(session)
@@ -1466,7 +1478,6 @@ final class AgentControl: ObservableObject {
                     note(tab, ["do": "goto", "url": url.absoluteString])
                     work(on: tab, session)
                     PageRoom.headless.house(tab, size: AgentRules.viewport(width: request["width"], height: request["height"]))
-                    PageRoom.seen(tab.web)
                     // Its inspector before its first request, so all of
                     // them are recorded; a WebKit without one loads it all
                     // the same.
@@ -1492,7 +1503,7 @@ final class AgentControl: ObservableObject {
                 }
             case "back", "forward":
                 let tab = try self.tab(request, session, browser, .drive)
-                PageRoom.shared.house(tab)
+                PageRoom.headless.house(tab)
                 if verb == "back" { tab.web.goBack() } else { tab.web.goForward() }
                 note(tab, ["do": verb])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -1663,7 +1674,7 @@ final class AgentControl: ObservableObject {
                                        hint: "Enter, Tab, Escape, Backspace, an arrow, or one character, after shift+, alt+ or ctrl+. Never cmd.")
                 }
                 guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
-                PageRoom.shared.house(tab)
+                PageRoom.headless.house(tab)
                 PageHands.key(tab.web, code: key.code, characters: key.characters, flags: key.flags)
                 note(tab, ["do": "press", "key": request["key"] as? String ?? ""])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -1764,7 +1775,8 @@ final class AgentControl: ObservableObject {
         }
         let web: WKWebView
         if tab.bench {
-            PageRoom.shared.house(tab)
+            // A script's tab of yours stays in the bench's room.
+            (tab.agent ? PageRoom.headless : PageRoom.shared).house(tab)
             web = tab.web
         } else if let built = tab.built, !tab.asleep {
             web = built

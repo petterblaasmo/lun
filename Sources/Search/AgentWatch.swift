@@ -185,7 +185,6 @@ final class AgentWatch: NSObject, NSWindowDelegate {
         let web = watch.tab.web
         web.removeFromSuperview()
         PageRoom.headless.house(watch.tab, size: watch.size)
-        PageRoom.seen(web)
         watch.window.contentView = nil
     }
 

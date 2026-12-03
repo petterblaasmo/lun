@@ -3049,6 +3049,10 @@ final class PageView: WKWebView {
 
     var draftFrames: [WKFrameInfo] = []
 
+    /// Counted as seen in the room off every screen (PageRoom.seen), until
+    /// it is in a window of its own again.
+    var seenInRoom = false
+
     var onMenuClosed: (() -> Void)?
 
     /// Two fingers spread on a peek open it as a tab, as zooming into it
@@ -3653,6 +3657,13 @@ final class PageView: WKWebView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         gateTrackingAreas()
+        // An agent's page out of the room, in your window or its watch
+        // window: hidden again when that window is covered, as any page,
+        // so a tab you took back doesn't keep running behind others (#713).
+        if seenInRoom, let window, !PageRoom.holds(window) {
+            seenInRoom = false
+            Web.occlusionDetection(self, enabled: true)
+        }
         // In sight now: a load waiting its turn starts (LoadTurns), and so
         // does a try at a site that couldn't be found (DNSRetry).
         if window != nil {

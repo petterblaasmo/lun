@@ -10529,10 +10529,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             if headless { agentPages.append(tab) } else { tabs.append(tab) }
             if let url = action.request.url { tab.setAddressOptimistically(url) }
             AgentControl.shared.adopted(tab, from: opener)
-            if headless {
-                PageRoom.headless.house(tab)
-                PageRoom.seen(tab.web)
-            }
+            if headless { PageRoom.headless.house(tab) }
             return tab.web
         }
         // A new window a pin's page asked for on a click — a target="_blank"

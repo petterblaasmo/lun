@@ -543,7 +543,8 @@ enum PageHands {
 @MainActor
 final class PageRoom {
     static let shared = PageRoom()
-    /// The room for agents' headless pages: the same, but it stays when
+    /// The room for agents' pages, headless ones and live tabs of yours
+    /// that the agent works in out of sight: the same, but it stays when
     /// the app is hidden (⌘H, or opened hidden). A hidden app's windows are
     /// put away, and a page in one counts as out of sight: no animation
     /// frames, timers once a second. This one is off every screen anyway.
@@ -617,18 +618,23 @@ final class PageRoom {
             tab.web.autoresizingMask = [.width, .height]
         }
         window.contentView?.addSubview(tab.web)
+        // An agent's page counts as seen here, or a UI that fades in on an
+        // animation frame never shows and read finds no controls (#713).
+        if tab.agent { Self.seen(tab.web) }
     }
 
     /// A page in the room counted as seen, as a page on screen is: WebKit
     /// otherwise takes a window off every screen as covered, and slows its
     /// timers and stops its animation frames, which an agent waiting on the
     /// page would wait out. The name is outside the public framework, so it
-    /// is asked first.
+    /// is asked first. Out of the room again, the page is seen only when it
+    /// is (PageView.viewDidMoveToWindow).
     static func seen(_ web: WKWebView) {
         let occlusion = NSSelectorFromString("_setWindowOcclusionDetectionEnabled:")
         guard web.responds(to: occlusion) else { return }
         typealias Setter = @convention(c) (AnyObject, Selector, Bool) -> Void
         unsafeBitCast(web.method(for: occlusion), to: Setter.self)(web, occlusion, false)
+        (web as? PageView)?.seenInRoom = true
         // WebKit looks again when the view is shown, as Bench's "stage" does.
         web.isHidden = true
         web.isHidden = false
