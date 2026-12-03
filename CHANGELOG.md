@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Links from other apps can open in Little Lun, a small window to read a link and close it, as in Zen's Little Zen: turn it on in Settings › Browsing › Links. It opens around the pointer at the size you last left it, shows the site in a field with Back and Copy, and Open in names the space the page goes to (⌘O), with a menu beside it to send it to any other space. Closing it takes you back to the app the link came from.
+
 ## 0.1.10
 
 - Adding a passkey on a site that asks for attestation, as mathjobs.org does, brings up the Mac's passkey window: macOS refused the whole request ("Passkeys do not support attestation") and the page said it timed out. A passkey from the Mac is now asked for none, as in Safari; a security key still gets what the site asked for.
