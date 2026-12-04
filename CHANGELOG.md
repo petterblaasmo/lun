@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- A coding agent's question has a new box, Use my dev servers, ticked to begin with: the agent may then read your own tabs on localhost and other sites on this Mac, click and type in them, take them to other addresses on this Mac, and read their console, requests (with your cookies and authorization headers hidden) and check, as it does its own. It can't close them, mock, slow or emulate them, run its own script in them or reach any other site's tabs. With Always allow ticked too, it is let in with your dev servers without asking until it goes unused for 7 days, rather than for 30 days at most.
 - While coding agents may use Lun, a tab of yours on a dev server on this Mac (localhost, 127.0.0.1, [::1], .localhost and .test) keeps its console, errors and requests from its first load, as an agent's own pages do, so they are there when an agent asks, even for what happened before it connected. No other site is recorded, nor any private tab, and a tab leaving for another site stops recording before its request goes. With Web Inspector already open on the tab, it is left as it is.
 
 ## 0.2.2
