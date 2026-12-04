@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Superhuman Mail's web app is no longer turned away for not being Chrome: with its extension installed from the Chrome Web Store, mail.superhuman.com goes on to sign in instead of sending you to download its desktop app.
+
 ## 0.2.0
 
 - ⌘K's Search Tabs lists every open tab, not only the six last looked at, and every tab that answers to what you type, not only three: the list scrolls past eight rows, and ⌘K held down walks on down it, so any tab is a ⌘K away, as with ⌃Tab.

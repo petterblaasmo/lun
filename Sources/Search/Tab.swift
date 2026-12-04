@@ -1528,6 +1528,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             add(MeetPiP.page, .atDocumentStart, mainFrameOnly: true, in: .page)
             add(MeetPiP.bridge, .atDocumentStart, mainFrameOnly: true, in: Web.world)
         }
+        // Only on a site that asks for Chrome before anything else, such as
+        // Superhuman Mail: Chrome's name there (see ChromeOnlySites.swift).
+        if ChromeOnlySites.applies(url ?? pageAddress) {
+            add(ChromeOnlySites.page, .atDocumentStart, mainFrameOnly: true, in: .page)
+        }
         // Every frame: a page an extension lists reaches it as
         // chrome.runtime, made in the page's own world for the extensions
         // matched in Search's (see ExtensionExternal.swift).
