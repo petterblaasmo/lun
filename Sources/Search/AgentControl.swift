@@ -515,6 +515,8 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate var stirred = Date()
     /// The tab it is working in now, wearing the dot (Tab.agentWorking).
     fileprivate weak var workingOn: Tab?
+    /// The Agent Lab's row for the request in hand.
+    fileprivate var step: Int?
 
     /// Why "Always allow" isn't offered, or nil when it is.
     var noAlways: String? {
@@ -631,6 +633,7 @@ final class AgentControl: ObservableObject {
         let (tab, _, snap, index) = try element(request, session, browser)
         page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: index)) { [weak self] found in
             let at = (try? found.get()) ?? [:]
+            AgentLab.shared.located(session.step, at, typed: verb == "type" ? request["text"] as? String : nil)
             let kept: ([String: Any]) -> Void = { out in
                 if out["error"] == nil { self?.note(tab, AgentRecorder.step(verb, request, at: at)) }
                 answer(out)
@@ -918,10 +921,16 @@ final class AgentControl: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak session] in
             guard let self, let session, has(session) else { return }
             var answered = false
+            // A row in the Lab's steps, for everything but hello.
+            let handle = request["page"] as? String ?? (request["element"] as? String).map { String($0.split(separator: ".").first ?? "") }
+            let step = verb == "hello" ? nil : AgentLab.shared.began(verb, request, tab: handle.flatMap { session.pages[$0] })
+            session.step = step
             let answer: ([String: Any]) -> Void = { [weak self, weak session] out in
                 guard !answered, let self, let session else { return }
                 answered = true
                 let code = ((out["error"] as? [String: Any])?["code"] as? String) ?? "ok"
+                AgentLab.shared.ended(step, error: code == "ok" ? nil : code)
+                if session.step == step { session.step = nil }
                 Self.log.notice("\(verb, privacy: .public) \(request["page"] as? String ?? request["element"] as? String ?? "", privacy: .public) \(code, privacy: .public)")
                 self.say(self.reply(out, to: request), to: session)
                 session.working = false
@@ -1263,7 +1272,7 @@ final class AgentControl: ObservableObject {
         // A headless page it works in is the one the Lab shows; a live tab
         // of yours only when show_tab asks.
         if let tab, session.browser?.agentPages.contains(where: { $0 === tab }) == true {
-            AgentLab.shared.host(tab, client: session.client)
+            AgentLab.shared.working(on: tab, client: session.client)
         }
     }
 
@@ -1358,6 +1367,16 @@ final class AgentControl: ObservableObject {
                 if self?.inspectors[tab.id] === inspector { self?.forgetInspector(tab.id) }
             }
             done()
+        }
+    }
+
+    /// What a headless page's inspector counted since its last load, for
+    /// the Lab's status line; nil for a page with no inspector.
+    func tally(_ tab: Tab, _ done: @escaping (LabTally?) -> Void) {
+        guard let inspector = inspectors[tab.id], inspector.ready else { return done(nil) }
+        inspector.call("return lunAgent.tally();") { result in
+            guard let counts = (try? result.get()) as? [String: Any] else { return done(nil) }
+            done(LabTally(errors: counts["errors"] as? Int ?? 0, failed: counts["failed"] as? Int ?? 0, total: counts["total"] as? Int ?? 0))
         }
     }
 
@@ -1684,6 +1703,7 @@ final class AgentControl: ObservableObject {
                 }
                 guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
                 PageRoom.headless.house(tab)
+                AgentLab.shared.mark(.press, on: tab, keys: LabKeys.glyphs(request["key"] as? String ?? ""), step: session.step)
                 PageHands.key(tab.web, code: key.code, characters: key.characters, flags: key.flags)
                 note(tab, ["do": "press", "key": request["key"] as? String ?? ""])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -2414,6 +2434,7 @@ final class AgentControl: ObservableObject {
         var step: [String: Any] = ["do": "drag", "dx": dx, "dy": dy]
         self.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: from)) { [weak self] found in
             step["at"] = (try? found.get()) ?? [:]
+            AgentLab.shared.located(session.step, (try? found.get()) ?? [:], typed: nil)
             guard to >= 0 else { self?.dragged(tab, session, page, snap, from, to, dx, dy, step, answer); return }
             self?.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: to)) { target in
                 step["toAt"] = (try? target.get()) ?? [:]
@@ -2431,6 +2452,7 @@ final class AgentControl: ObservableObject {
                 answer(refusal.said)
             case .success(let ends):
                 guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                AgentLab.shared.mark(.drag, on: tab, at: LabGeometry.point(ends["from"]), to: LabGeometry.point(ends["to"]))
                 if ends["html"] as? Bool == true {
                     self.page(tab, session, PageScripts.htmlDrag(key: Self.key, snap: snap, from: from, to: to, dx: dx, dy: dy)) { dropped in
                         switch dropped {
@@ -2664,7 +2686,8 @@ final class AgentControl: ObservableObject {
         self.page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: "hover", text: nil, replace: true, strict: true)) { result in
             switch result {
             case .failure(let refusal): answer(refusal.said)
-            case .success:
+            case .success(let seen):
+                AgentLab.shared.mark(.hover, on: tab, at: LabGeometry.point(seen["at"]), box: LabGeometry.box(seen["box"]))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { answer(["page": page, "hovered": true]) }
             }
         }
@@ -2678,6 +2701,7 @@ final class AgentControl: ObservableObject {
             switch result {
             case .failure(let refusal): answer(refusal.said)
             case .success(var out):
+                AgentLab.shared.mark(.select, on: tab, box: LabGeometry.box(out.removeValue(forKey: "box")))
                 out["page"] = page
                 out.removeValue(forKey: "ok")
                 answer(out)
@@ -2694,6 +2718,7 @@ final class AgentControl: ObservableObject {
             case .failure(let refusal): answer(refusal.said)
             case .success(let seen):
                 guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                AgentLab.shared.mark(.click, on: tab, at: LabGeometry.point(seen["at"]), box: LabGeometry.box(seen["box"]))
                 guard let at = seen["at"] as? [Double], PageHands.click(tab.web, at: at) else {
                     answer(AgentRefusal(code: "not_clicked", message: "The page had nowhere to click").said)
                     return
@@ -2722,7 +2747,13 @@ final class AgentControl: ObservableObject {
             page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: how, text: text, replace: replace, strict: true)) { result in
                 switch result {
                 case .failure(let refusal): answer(refusal.said)
-                case .success(let out): then(out)
+                case .success(var out):
+                    // The field lit and what is typed shown, masked if secret;
+                    // the box is the Lab's, not the agent's.
+                    if let box = LabGeometry.box(out.removeValue(forKey: "box")) {
+                        AgentLab.shared.mark(.type, on: tab, box: box, step: session.step)
+                    }
+                    then(out)
                 }
             }
         }
