@@ -8,6 +8,7 @@
 - A markdown file in reading mode draws its Mermaid diagrams: a `mermaid` code block (a flowchart, a sequence diagram, a Gantt chart…) shows as the diagram, in Lun's own greys, in the reading page's light or dark. Mermaid comes with Lun, so nothing is fetched to draw one, and a block it can't read stays as code.
 - Sync with iCloud takes your history along: the address field offers places you visited on your other Macs, under your own, as "Visited on" that Mac. Each Mac sends its last 500 places, end-to-end encrypted, at most every five minutes and at once when you clear its history; turning sync off takes them away again. Only the Personal profile's history goes, never a private window's or a space signed out of the others.
 - A PDF has its pages and contents a click away: the button in its top corner opens a column of the pages, small, and the document's contents where it has them; choosing one goes there. Back still leaves the PDF, not each page you went to. Reading, finding, zooming and filling in forms stay WebKit's own.
+- In full screen, the menu bar coming down no longer pushes the page down with it: the tabs, the address and the bookmarks bar come down over the top of the page, as in Safari, and the page stays where it is, so it doesn't jump or load its layout again each time the pointer reaches the top of the screen. A video filling the screen stays put too.
 
 ## 0.3.0
 

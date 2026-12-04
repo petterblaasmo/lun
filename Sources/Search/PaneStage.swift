@@ -78,13 +78,16 @@ final class PaneStage: NSView {
     /// past the window's.
     private var cardSize: (() -> CGSize)?
     private var cardCorner: CGFloat?
+    /// The top the bars cover in full screen (StageView.cardCut).
+    private var cardCut: CGFloat = 0
     /// The card in the stage's middle across, or from its leading edge
     /// (CardClip.centred).
     private var cardCentred = true
 
-    func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true) {
+    func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true, cut: CGFloat = 0) {
         cardCentred = centred
         cardSize = card
+        cardCut = max(0, cut)
         for slot in slots { slot.squaresTop = squareTop }
         cardCorner = corner
         // In this pass's layout, once the stage is where this frame has it
@@ -99,18 +102,22 @@ final class PaneStage: NSView {
             let card = size()
             return CGSize(width: max(0, bounds.width - card.width), height: max(0, bounds.height - card.height))
         } ?? .zero
-        // In the stage's middle across, at its top down (StageView.applyCard).
-        let card = CGRect(x: cardCentred ? cardShort.width / 2 : 0, y: 0, width: max(0, bounds.width - cardShort.width),
-                          height: max(0, bounds.height - cardShort.height))
-        let whole = cardShort.width < 0.25 && cardShort.height < 0.25
+        // In the stage's middle across, at its top down (StageView.applyCard),
+        // less what the bars cover.
+        let card = CGRect(x: cardCentred ? cardShort.width / 2 : 0, y: cardCut, width: max(0, bounds.width - cardShort.width),
+                          height: max(0, bounds.height - cardShort.height - cardCut))
+        let whole = cardShort.width < 0.25 && cardShort.height < 0.25 && cardCut < 0.25
         let hairline = 1 / max(1, window?.backingScaleFactor ?? 2)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for (index, slot) in slots.enumerated() {
             let seen = slot.frame.intersection(card)
+            // What the card leaves off the slot's top is cut there; the rest
+            // of what it is short goes from the foot, as ever.
+            let cut = seen.isNull ? 0 : seen.minY - slot.frame.minY
             let short = seen.isNull ? .zero
-                : CGSize(width: slot.frame.width - seen.width, height: slot.frame.height - seen.height)
-            slot.clip(short: short, corner: corner, from: seen.isNull ? 0 : seen.minX - slot.frame.minX)
+                : CGSize(width: slot.frame.width - seen.width, height: slot.frame.height - seen.height - cut)
+            slot.clip(short: short, corner: corner, from: seen.isNull ? 0 : seen.minX - slot.frame.minX, cut: cut)
             // The edge would be cut on the card's far sides: none while
             // the card is short of the page.
             slot.layer?.borderWidth = corner > 0 && whole ? hairline : 0
