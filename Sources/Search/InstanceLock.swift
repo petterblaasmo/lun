@@ -86,7 +86,8 @@ final class InstanceLock {
     nonisolated(unsafe) private static var held: InstanceLock?
 
     /// Called once, as the folder is first asked for (Store.folder). Another
-    /// Lun has it: that one comes forward and this one stops here. A lock
+    /// Lun has it: that one comes forward, with any links or files this
+    /// launch was given, and this one stops here. A lock
     /// that can't be made at all doesn't stop Lun from opening; it says so.
     static func hold(_ root: URL) {
         do {
@@ -94,9 +95,9 @@ final class InstanceLock {
             case .owner(let lock):
                 held = lock
             case .alreadyRunning(let pid):
-                if let pid, let running = NSRunningApplication(processIdentifier: pid) {
-                    _ = running.activate(options: [.activateAllWindows])
-                }
+                // What this launch was asked to open goes to that Lun too
+                // (Handover), without anything here being read or written.
+                Handover.forward(to: pid.flatMap(NSRunningApplication.init(processIdentifier:)))
                 fputs("Lun: another Lun\(pid.map { " (process \($0))" } ?? "") has \(root.path) open; brought it forward.\n", stderr)
                 exit(EXIT_SUCCESS)
             }

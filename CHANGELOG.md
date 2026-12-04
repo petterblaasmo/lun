@@ -3,7 +3,7 @@
 ## Unreleased
 
 - Lun can keep everything of its own in a folder you name: `open -n -a Lun --args --user-data-dir ~/Lun-Work` keeps that Lun's tabs, spaces, profiles, history, bookmarks and settings in ~/Lun-Work, and its cookies and sign-ins apart from every other folder's, so two Luns can run side by side as different people. A relative folder is from where Lun was started. Without it nothing moves. A folder that can't be used, or one given twice, is said, and Lun doesn't start. A coding agent reaches that Lun with `lun mcp --user-data-dir ~/Lun-Work`, however deep the folder is.
-- Only one Lun opens a folder at a time. A second Lun started on the same folder, such as a copy of the app opened beside the installed one, brings the first forward and closes before reading or writing anything, where the two used to overwrite each other's tabs, history and bookmarks. Luns with folders of their own (`--user-data-dir`) run side by side.
+- Only one Lun opens a folder at a time. A second Lun started on the same folder, such as a copy of the app opened beside the installed one, brings the first forward, hands it any links or files it was opened with, and closes before reading or writing anything, where the two used to overwrite each other's tabs, history and bookmarks. Luns with folders of their own (`--user-data-dir`) run side by side.
 
 ## 0.2.1
 
