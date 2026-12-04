@@ -107,6 +107,65 @@ final class ReaderDiagramTests: XCTestCase {
         XCTAssertEqual(seen, "undefined")
     }
 
+    /// Drawn in the reading page's greys, in both looks, not in Mermaid's
+    /// lavender: a box filled with the wash, and nothing in either drawing
+    /// in a colour that isn't a grey.
+    func testDiagramsWearTheReadingPagesGreys() async throws {
+        let web = try await reading("light")
+        _ = await draw(web)
+        let found = try await call(web, """
+        function grey(value) {
+          var m = /rgba?\\(([^)]*)\\)/.exec(value);
+          if (!m) return true;
+          var p = m[1].split(',').map(parseFloat);
+          return Math.abs(p[0] - p[1]) <= 2 && Math.abs(p[1] - p[2]) <= 2;
+        }
+        var answer = {coloured: []};
+        ['light', 'dark'].forEach(function (look) {
+          var svg = document.querySelector('figure.office-diagram .office-diagram-' + look + ' svg');
+          var box = svg.querySelector('.node rect, .node polygon, .node path');
+          answer[look] = box ? getComputedStyle(box).fill : null;
+          svg.querySelectorAll('*').forEach(function (el) {
+            var s = getComputedStyle(el);
+            [s.fill, s.stroke, s.color, s.backgroundColor].forEach(function (v) {
+              if (!grey(v)) answer.coloured.push(look + ' ' + el.tagName + ' ' + v);
+            });
+          });
+        });
+        return answer;
+        """) as? [String: Any]
+        XCTAssertEqual(found?["light"] as? String, rgb(Diagrams.looks["light"]?["wash"]))
+        XCTAssertEqual(found?["dark"] as? String, rgb(Diagrams.looks["dark"]?["wash"]))
+        XCTAssertEqual((found?["coloured"] as? [String])?.prefix(5), [], "only greys")
+    }
+
+    /// Diagrams.looks says the reading page's colours over again, for
+    /// Mermaid: they're the sheet's own, in both looks.
+    func testDiagramColoursAreTheReadingPagesOwn() async throws {
+        let web = try await reading("light")
+        let sheet = try await call(web, """
+        var probe = document.createElement('div');
+        document.getElementById('office-reader').appendChild(probe);
+        var answer = {};
+        ['light', 'dark'].forEach(function (look) {
+          document.documentElement.setAttribute('data-office-look', look);
+          var one = {};
+          [['ground', '--r-ground'], ['ink', '--r-ink'], ['muted', '--r-aside'], ['rule', '--r-rule']].forEach(function (pair) {
+            probe.style.color = 'var(' + pair[1] + ')';
+            one[pair[0]] = getComputedStyle(probe).color;
+          });
+          answer[look] = one;
+        });
+        probe.remove();
+        return answer;
+        """) as? [String: [String: String]]
+        for look in ["light", "dark"] {
+            for name in ["ground", "ink", "muted", "rule"] {
+                XCTAssertEqual(sheet?[look]?[name], rgb(Diagrams.looks[look]?[name]), "\(look) \(name)")
+            }
+        }
+    }
+
     /// Drawing a second time finds nothing left to draw: the library is run
     /// once a page, and a drawn block is a figure, not code.
     func testDrawingAgainDrawsNothingMore() async throws {
@@ -143,6 +202,12 @@ final class ReaderDiagramTests: XCTestCase {
         ])
         XCTAssertEqual(answer as? String, "read")
         return web
+    }
+
+    /// A "#rrggbb" as getComputedStyle says it.
+    private func rgb(_ hex: String?) -> String? {
+        guard let hex, hex.count == 7, let value = Int(hex.dropFirst(), radix: 16) else { return nil }
+        return "rgb(\(value >> 16), \(value >> 8 & 0xff), \(value & 0xff))"
     }
 
     private func draw(_ web: WKWebView) async -> Int {
