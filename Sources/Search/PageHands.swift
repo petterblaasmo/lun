@@ -171,7 +171,22 @@ enum PageScripts {
       if (!kept || kept.snap !== snap) return no('stale_element', 'The page has changed since that read_page');
       var el = kept.els[i];
       if (!el || !el.isConnected) return no('detached', 'That element is no longer in the page');
-      // Choosing a file is a person's to do: never from here.
+      // attach (AgentFiles): a click like any other, on a file field or
+      // what opens it, answered from the agent's folder. A field drawn out
+      // of sight, as most are, is clicked through a label of it in sight.
+      if (how === 'attach') {
+        how = 'click';
+        strict = false;
+        var drawn = function (n) {
+          var b = n.getBoundingClientRect();
+          return b.width && b.height && visible(n) && b.right + scrollX > 0 && b.bottom + scrollY > 0;
+        };
+        if (el.tagName === 'INPUT' && /^file$/i.test(el.type || '') && !drawn(el) && el.labels) {
+          for (var l = 0; l < el.labels.length; l++) if (drawn(el.labels[l])) { el = el.labels[l]; break; }
+        }
+      }
+      // Choosing a file is a person's to do: never from here, but for
+      // attach's files from the folder they gave.
       if (strict && el.tagName === 'INPUT' && /^file$/i.test(el.type || '')) return no('file_input', 'Choosing files is left to you');
       if (how === 'click' || how === 'hover') {
         if (how === 'click' && el.disabled) return no('disabled', 'That element is disabled');

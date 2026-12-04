@@ -795,6 +795,11 @@ final class Bench {
                 agents.idleForTest = request["after"] as? Double
                 agents.letGoForTest = request["letGo"] as? Double
             case "deny": agents.answerForTest(allow: false, seesTabs: false)
+            // The question's folder for files (AgentFiles), as the panel
+            // would give it, checked against a home named here.
+            case "folder":
+                agents.folderForTest((request["path"] as? String).map { URL(fileURLWithPath: $0, isDirectory: true) },
+                                     home: (request["home"] as? String).map { URL(fileURLWithPath: $0, isDirectory: true) })
             // The question's Allow pressed with no click behind it, as
             // Accessibility would press it: ignored.
             case "press": agents.answer(allow: true, event: nil)

@@ -2760,10 +2760,12 @@ final class AgentControl: ObservableObject {
         }
     }
 
-    private func click(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+    /// `how`: "attach" lets the click land on a file field (attach).
+    private func click(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, how: String = "click",
+                       _ answer: @escaping ([String: Any]) -> Void) throws {
         let (tab, page, snap, index) = try element(request, session, browser)
         let before = tab.address
-        self.page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: "click", text: nil, replace: true, strict: true)) { [weak self] result in
+        self.page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: how, text: nil, replace: true, strict: true)) { [weak self] result in
             guard let self else { return }
             switch result {
             case .failure(let refusal): answer(refusal.said)
@@ -2798,7 +2800,7 @@ final class AgentControl: ObservableObject {
         let (tab, _, _, _) = try element(request, session, browser)
         session.attaching = (tab.id, files)
         session.attached = nil
-        try click(request, session, browser) { [weak session] out in
+        try click(request, session, browser, how: "attach") { [weak session] out in
             guard let session else { return answer(out) }
             let given = session.attached
             session.attaching = nil
