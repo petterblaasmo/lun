@@ -89,6 +89,17 @@ enum TestWorld {
     @MainActor
     static func reset(after last: String?) {
         var left = KeptSettings.putBack().map { "setting \($0)" }
+        // An agent's Lab or room left up by the last test, put away: the
+        // next one's "nothing shown" checks count them, though they are
+        // off every screen in a test world.
+        if AgentLab.shared.isOpen {
+            AgentLab.shared.close()
+            left.append("agent lab")
+        }
+        if PageRoom.headless.window?.isVisible == true {
+            PageRoom.headless.window?.orderOut(nil)
+            left.append("agents' room")
+        }
         Disk.drain()
         let folder = Store.folder
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
