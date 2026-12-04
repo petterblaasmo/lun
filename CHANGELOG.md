@@ -1,12 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.2.1
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.
 - Darkened pages reach what a site draws on a canvas: Google Sheets' grid and Google Docs' writing go dark with the rest of the page, where they stayed white on it. A photo, a chart in colour or a canvas already dark is left as the site drew it.
-- Superhuman Mail's web app is no longer turned away for not being Chrome: with its extension installed from the Chrome Web Store, mail.superhuman.com goes on to sign in instead of sending you to download its desktop app.
 - Site Information has Clear Cookies and Site Data: it signs you out of that one site and empties what it keeps on this Mac (cookies, storage, caches, for every address under it), then loads the page again. Every other site keeps its sign-in, where History › Clear Browsing Data clears them all.
 - An extension that sets the browser's proxy, such as Tailchrome, a VPN's or a proxy switcher, now has it followed: pages and Lun's own requests go through a relay on this Mac that runs the extension's PAC script or fixed servers, and a proxy that asks for a sign-in is answered by the extension itself, as in Chrome. Tailchrome no longer stays at "Preparing helper authentication". The proxy typed into Settings › Privacy still wins, private tabs use it only for an extension let into them, and video calls go around it. An extension added before Lun asked about the proxy permission is asked about once first.
+- Superhuman Mail's web app is no longer turned away for not being Chrome: with its extension installed from the Chrome Web Store, mail.superhuman.com goes on to sign in instead of sending you to download its desktop app.
 
 ## 0.2.0
 

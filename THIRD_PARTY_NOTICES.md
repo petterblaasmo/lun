@@ -60,6 +60,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `munthe-courtyard-900.jpg`: Country Courtyard, by Gerhard Munthe, 1875.
+  https://commons.wikimedia.org/wiki/File:Gerhard_Munthe_-_Country_Courtyard_-_NG.M.00672_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `werenskiold-september-900.jpg`: September, by Erik Werenskiold, 1883.
   https://commons.wikimedia.org/wiki/File:Erik_Werenskiold_-_September_-_Google_Art_Project.jpg
 - `hertervig-tarn-900.jpg`: The Tarn, by Lars Hertervig, 1865.

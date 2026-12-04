@@ -98,12 +98,28 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.2.1",
+            date: "4 December",
+            headline: "Wi-Fi that asks you in.",
+            lead: "A café's Wi-Fi shows its sign-in page, not a certificate warning, and Docs and Sheets go dark with the page.",
+            painting: "munthe-courtyard-900.jpg",
+            hero: Picture(light: "sign-in-wifi-light.jpg", dark: "sign-in-wifi-dark.jpg"),
+            features: [
+                Feature(symbol: "wifi", title: "Sign-in Wi-Fi",
+                        line: "The network's sign-in page, not a certificate warning"),
+                Feature(symbol: "circle.lefthalf.filled", title: "Darker Docs",
+                        line: "Google Sheets and Docs darken with the page"),
+                Feature(symbol: "trash", title: "Clear one site",
+                        line: "Site Information empties one site's cookies and data"),
+            ],
+            more: ["Extensions can set the proxy", "Superhuman's web app opens"]
+        ),
+        Release(
             version: "0.2.0",
             date: "4 December",
             headline: "Every tab in ⌘K.",
             lead: "⌘K lists every open tab, a key a site takes is Lun's on a second press, and a tab moves by dropping it on a space.",
             painting: "werenskiold-september-900.jpg",
-            hero: Picture(light: "search-tabs-light.jpg", dark: "search-tabs-dark.jpg"),
             features: [
                 Feature(symbol: "magnifyingglass", title: "Search Tabs", keys: ["⌘", "K"],
                         line: " lists every open tab"),
