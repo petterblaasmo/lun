@@ -25,6 +25,9 @@
 ## Unreleased
 
 - File › Share… has QR Code: the page's address as a code a phone's camera opens, made on this Mac.
+## Unreleased
+
+- A markdown file in reading mode draws its Mermaid diagrams: a `mermaid` code block (a flowchart, a sequence diagram, a Gantt chart…) shows as the diagram, in Lun's own greys, in the reading page's light or dark. Mermaid comes with Lun, so nothing is fetched to draw one, and a block it can't read stays as code.
 
 ## 0.2.1
 

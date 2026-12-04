@@ -81,6 +81,14 @@ enum Reader {
         "#office-reader .office-part{font:600 16px/1.4 -apple-system,sans-serif;margin:1.8em 0 .5em}",
         "#office-reader details{margin:0 0 1.35em}",
         "#office-reader summary{cursor:pointer}",
+        // A mermaid block, drawn twice (Diagrams.swift): the one in the
+        // page's look shows.
+        "#office-reader .office-diagram{overflow-x:auto;text-align:center}",
+        ".office-diagram-dark{display:none}",
+        "@media (prefers-color-scheme:dark){:root:not([data-office-look=light]) .office-diagram-light{display:none}",
+        ":root:not([data-office-look=light]) .office-diagram-dark{display:block}}",
+        ":root[data-office-look=dark] .office-diagram-light{display:none}",
+        ":root[data-office-look=dark] .office-diagram-dark{display:block}",
     ].joined()
 
     /// Puts the reading page in place of the page: the title, where it's

@@ -649,10 +649,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                 "sheet": Reader.sheet,
                 "readerLook": Reader.look.rawValue,
             ]
-            view.callAsyncJavaScript(Reader.show, arguments: arguments, in: nil, in: Web.world) { [weak self] result in
+            view.callAsyncJavaScript(Reader.show, arguments: arguments, in: nil, in: Web.world) { [weak self, weak view] result in
                 let worked = (try? result.get()) as? String == "read"
                 if worked { self?.reader = true }
                 done(worked)
+                if worked, let view, Diagrams.wanted(twin.html) { Diagrams.draw(in: view) }
             }
         }
     }
