@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A folded pin folder keeps its open pins in sight, under it: only the pins at rest fold away, and one put down with ⌘W folds away with them. Opening the folder shows everything in it, as before.
+
 ## 0.2.1
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.
