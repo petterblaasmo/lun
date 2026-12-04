@@ -103,6 +103,27 @@ def launch_with(link):
 
 saved = subprocess.run(["pbpaste"], capture_output=True).stdout
 try:
+    # Kept into a space signed out of the others: its page is made again
+    # with that space's sign-ins (Tab.rehome), and the new view is the
+    # browser's to show. The small window, closing, took it into itself,
+    # and the tab stayed an empty grey that reloading didn't mend. A hidden
+    # probe's page always says it is hidden, so the window is what is checked.
+    sv.setup(**{"spaces": True, "links.little": True}); sv.launch()
+    sv.cmd({"do": "space", "action": "new", "name": "Apart", "fresh": True}); time.sleep(0.5)
+    sv.cmd({"do": "space", "action": "go", "index": 1}); time.sleep(0.8)
+    apart = f"{sv.BASE}/apart"
+    little(apart); time.sleep(1.5)
+    made = little("look")["webs"]
+    sv.cmd({"do": "space", "action": "go", "index": 2}); time.sleep(0.8)
+    little("keep"); time.sleep(1)
+    st = sv.sp("state")["tabs"]
+    kept = next((x for x in st if x["url"] == apart), None)
+    t.ok("kept into a space with its own sign-ins: its page made again",
+         kept is not None and kept["web"] not in made + [""], (made, st))
+    a = sv.cmd({"do": "probe"})["pageActivity"]
+    t.ok("and that page in the browser's window", a["inBrowserWindow"], a)
+    sv.quit()
+
     sv.setup(); sv.launch()
 
     # Small windows for links off, as Lun fixes them (RetiredSettings):
