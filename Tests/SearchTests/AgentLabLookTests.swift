@@ -303,6 +303,7 @@ final class AgentLabLookTests: XCTestCase {
             ("phone", NSSize(width: 393, height: 852), NSSize(width: 1440, height: 1120)),
             ("laptop", NSSize(width: 1280, height: 800), NSSize(width: 1600, height: 1000)),
             ("oversized", NSSize(width: 2560, height: 1440), NSSize(width: 1440, height: 900)),
+            ("hub", NSSize(width: 1280, height: 800), NSSize(width: 1600, height: 1000)),
         ]
         for dark in [false, true] {
             for (name, viewport, size) in shots {
@@ -337,6 +338,17 @@ final class AgentLabLookTests: XCTestCase {
                 marks.keys = name == "phone" ? LabSteps.bullets : nil
                 model.marks = marks
                 if name == "oversized" { root.say(client: "Claude Code", ask: "Sign in to staging, then hand it back", held: false, hasPage: true) }
+                if name == "hub" {
+                    // Kept open, the agent quiet, you browsing a dev server.
+                    model.busy = false
+                    model.pinnable = true
+                    model.pinned = true
+                    model.free = true
+                    model.address = URL(string: "http://localhost:5173/sign-in")
+                    model.marks = LabMarks(tab: tab)
+                    let email = try await box(web, "email")
+                    model.you = LabYou(tab: tab, point: CGPoint(x: email.minX + 60, y: email.midY))
+                }
                 try await settle()
                 let rep = try await picture(root, web)
                 XCTAssertGreaterThan(rep.pixelsWide, 0)
