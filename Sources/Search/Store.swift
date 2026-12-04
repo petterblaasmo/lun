@@ -238,11 +238,18 @@ enum Store {
     /// Lun's own, never Search's: the two run beside each other, so nothing
     /// is moved or copied here from the browser it came from.
     static let folder: URL = {
-        if let userDataDirectory { return userDataDirectory }
         let support = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent(world.map { "Lun (\($0))" } ?? "Lun", isDirectory: true)
+        let root = userDataDirectory
+            ?? support.appendingPathComponent(world.map { "Lun (\($0))" } ?? "Lun", isDirectory: true)
+        // Before anything in it is read: one Lun per folder (InstanceLock).
+        // Not for a test world, whose probes start and stop Luns of their own
+        // and never a person's; a folder named on purpose is held even then.
+        if holdsLock(testing: testing, named: userDataDirectory != nil) { InstanceLock.hold(root) }
+        return root
     }()
+
+    static func holdsLock(testing: Bool, named: Bool) -> Bool { named || !testing }
 
     static func file(_ name: String) -> URL {
         folder.appendingPathComponent(name)
