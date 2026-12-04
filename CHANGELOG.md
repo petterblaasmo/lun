@@ -22,6 +22,9 @@
 ## Unreleased
 
 - A Settings tab you leave and come back to opens where you were reading, with Find a setting's results too, instead of back at the top (macOS 15 and later). Picking a section still opens it at its top.
+## Unreleased
+
+- File › Share… has QR Code: the page's address as a code a phone's camera opens, made on this Mac.
 
 ## 0.2.1
 
