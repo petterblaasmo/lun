@@ -556,7 +556,11 @@ final class DownloadLifecycleTests: XCTestCase {
     /// that did would be on someone's screen. It fails the test, and
     /// everything is put away at once.
     private func nothingShown(file: StaticString = #filePath, line: UInt = #line) throws {
-        let shown = NSApp.windows.filter(\.isVisible)
+        // The agents' room and the Agent Lab stay up from earlier tests,
+        // off every screen in a test world: only one on a screen counts.
+        let shown = NSApp.windows.filter { window in
+            window.isVisible && !(PageRoom.holds(window) && !NSScreen.screens.contains { $0.frame.intersects(window.frame) })
+        }
         guard !shown.isEmpty || NSApp.isActive else { return }
         for window in NSApp.windows { window.orderOut(nil); window.close() }
         NSApp.hide(nil)
