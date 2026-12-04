@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A coding agent's page shows in the Agent Lab, a window that opens by itself while an agent works and goes when it's done. With a display to spare it goes there, in front; with one display it waits behind your windows, and Window › Agent Lab brings it forward. Drag it to another display and it goes there from then on, for that set of displays. It never takes your focus: show_tab no longer switches your tab or brings Lun to the front, and a page too big for the Lab is shown smaller, with its size and scale under it.
+- The Agent Lab looks like a browser the agent is driving: its tabs, the address with its lock, and the device it is laid out as along the top; a pointer of its own that glides to each click and ripples, the box of what it touches lit, and what it types shown in a bubble, with a password only ever as dots; each step it took down the side with how long it took and what failed; and the page's size, scale, console errors and failed requests along the foot. Pick one of its tabs to watch it without changing what the agent works in.
 
 ## 0.2.1
 
