@@ -57,6 +57,66 @@ final class AgentControlTests: XCTestCase {
         XCTAssertFalse(consent.may(.drive, own: false))
     }
 
+    func testDevServersAreUsedOnlyWhenAllowed() {
+        var without = AgentConsent()
+        without.hello()
+        without.answer(allow: true, seesTabs: true)
+        XCTAssertFalse(without.may(.drive, own: false, dev: true), "not without the box ticked")
+        XCTAssertTrue(without.may(.read, own: false, dev: true), "read as any tab of yours it may see")
+
+        var with = AgentConsent()
+        with.hello()
+        with.answer(allow: true, seesTabs: false, devServers: true)
+        XCTAssertTrue(with.usesDevServers)
+        XCTAssertTrue(with.may(.read, own: false, dev: true))
+        XCTAssertTrue(with.may(.drive, own: false, dev: true))
+        XCTAssertFalse(with.may(.read, own: false, dev: false), "any other tab of yours stays out of reach")
+        XCTAssertFalse(with.may(.drive, own: false, dev: false))
+
+        var refused = AgentConsent()
+        refused.hello()
+        refused.answer(allow: false, seesTabs: false, devServers: true)
+        XCTAssertFalse(refused.usesDevServers)
+        with.end()
+        XCTAssertFalse(with.usesDevServers)
+        XCTAssertFalse(with.may(.drive, own: false, dev: true))
+    }
+
+    func testOnlyYourTabsOnThisMacAreDevTabs() {
+        var consent = AgentConsent()
+        consent.hello()
+        consent.answer(allow: true, seesTabs: false, devServers: true)
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        func tab(_ address: String, shy: Bool = false, bench: Bool = false) -> Tab {
+            let tab = Tab(shy: shy, bench: bench, configuration: configuration)
+            tab.setAddressOptimistically(URL(string: address)!)
+            return tab
+        }
+        let dev = tab("http://localhost:5173/")
+        XCTAssertTrue(AgentRules.isDevTab(dev))
+        XCTAssertNil(AgentRules.refusal(for: dev, own: false, consent: consent, use: .drive))
+        XCTAssertEqual(AgentRules.refusal(for: tab("https://example.com/"), own: false, consent: consent, use: .drive), "not_yours")
+        XCTAssertEqual(AgentRules.refusal(for: tab("https://example.com/"), own: false, consent: consent, use: .read), "not_yours")
+        XCTAssertEqual(AgentRules.refusal(for: tab("http://localhost:5173/", shy: true), own: false, consent: consent, use: .read),
+                       "stale_page", "a private tab is never there")
+        let another = tab("http://localhost:5173/", bench: true)
+        XCTAssertFalse(AgentRules.isDevTab(another), "another agent's tab is never yours to give")
+        XCTAssertEqual(AgentRules.refusal(for: another, own: false, consent: consent, use: .drive), "not_yours")
+    }
+
+    func testYourSignInsAreHiddenInADevTabsRequests() throws {
+        let headers = try XCTUnwrap(AgentRules.hidingSignIns(["Cookie": "sid=1", "authorization": "Bearer x", "Accept": "*/*",
+                                                                "Set-Cookie": "a=b", "X-CSRF-Token": "t"]) as? [String: Any])
+        XCTAssertEqual(headers["Cookie"] as? String, "(hidden)")
+        XCTAssertEqual(headers["authorization"] as? String, "(hidden)")
+        XCTAssertEqual(headers["Set-Cookie"] as? String, "(hidden)")
+        XCTAssertEqual(headers["X-CSRF-Token"] as? String, "(hidden)")
+        XCTAssertEqual(headers["Accept"] as? String, "*/*")
+        XCTAssertEqual(AgentControl.readsYourDevTab, ["console_messages", "network_requests", "network_request", "check"],
+                       "a dev tab of yours is read, never mocked, slowed or emulated")
+    }
+
     func testRefusedAndEndedAreFinal() {
         var refused = AgentConsent()
         refused.hello()

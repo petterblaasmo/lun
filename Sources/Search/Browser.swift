@@ -10206,6 +10206,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                 PrivacySignal.apply(to: preferences, shy: shy)
                 HTTPSFirst.apply(to: preferences, for: url)
             }
+            // A dev server's tab of yours recorded from before the request
+            // leaves, the first time held until its inspector answers; any
+            // other site's not at all (DevTabRecorder).
+            if policy == .allow, action.targetFrame?.isMainFrame == true, let tab = self?.tab(for: webView) {
+                DevTabRecorder.shared.going(tab, webView, to: action.request.url) { decisionHandler(policy, preferences) }
+                return
+            }
             decisionHandler(policy, preferences)
         }
     }

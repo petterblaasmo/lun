@@ -1,0 +1,135 @@
+import AppKit
+import WebKit
+import XCTest
+@testable import Search
+
+/// A tab of yours on a dev server, recorded as an agent's headless page is
+/// (DevTabRecorder): from its first request, while agents may use Lun, and
+/// never any other site, a private tab or the bench's.
+@MainActor
+final class DevTabRecorderTests: XCTestCase {
+    private var server: LocalPageServer!
+
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    override func setUp() async throws {
+        try await super.setUp()
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        server = try LocalPageServer([
+            "/logs": .init(type: "text/html; charset=utf-8", body: """
+            <!doctype html><title>logs</title><script>
+              console.log('dev server says %s', 'hello');
+              fetch('/missing');
+            </script>
+            """),
+        ])
+    }
+
+    override func tearDown() async throws {
+        DevTabRecorder.shared.set(false, tabs: [])
+        server = nil
+        try await super.tearDown()
+    }
+
+    func testOnlySitesOnThisMac() {
+        for local in ["http://localhost:3000/", "http://127.0.0.1:5173/a", "http://[::1]:8080/", "http://app.localhost/",
+                      "https://shop.test/", "http://0.0.0.0:3000/"] {
+            XCTAssertTrue(DevServer.matches(URL(string: local)), local)
+        }
+        for other in ["https://example.com/", "http://192.168.1.4:3000/", "http://nas.local/", "file:///tmp/a.html",
+                      "http://localhost.example.com/", "about:blank"] {
+            XCTAssertFalse(DevServer.matches(URL(string: other)), other)
+        }
+        XCTAssertFalse(DevServer.matches(nil))
+    }
+
+    func testNeverPrivateOrTheBenchs() {
+        let local = URL(string: "http://localhost:3000/")
+        XCTAssertTrue(DevTabRecorder.records(Tab(), going: local))
+        XCTAssertFalse(DevTabRecorder.records(Tab(shy: true), going: local))
+        XCTAssertFalse(DevTabRecorder.records(Tab(bench: true), going: local))
+        XCTAssertFalse(DevTabRecorder.records(Tab(), going: URL(string: "https://example.com/")))
+    }
+
+    func testOffWhileAgentsAreOff() throws {
+        let (browser, tab) = makeTab()
+        defer { browser.closeAll() }
+        DevTabRecorder.shared.set(false, tabs: [])
+        DevTabRecorder.shared.going(tab, tab.web, to: URL(string: "http://localhost:3000/"))
+        XCTAssertFalse(DevTabRecorder.shared.recording(tab.id))
+    }
+
+    func testRecordedFromTheFirstRequestAndLetGoForAnotherSite() async throws {
+        let (browser, tab) = makeTab()
+        defer { browser.closeAll() }
+        DevTabRecorder.shared.set(true, tabs: [])
+        let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/logs"))
+        tab.web.load(URLRequest(url: url))
+        _ = try await until { DevTabRecorder.shared.recording(tab.id) ? true : nil }
+
+        let messages = try await until { () -> [[String: Any]]? in
+            guard let inspector = DevTabRecorder.shared.inspector(for: tab) else { return nil }
+            let out = await Self.ask(inspector, "return await lunAgent.consoleMessages({});")
+            let list = out?["messages"] as? [[String: Any]] ?? []
+            return list.contains { ($0["text"] as? String)?.contains("dev server says hello") == true } ? list : nil
+        }
+        XCTAssertFalse(messages.isEmpty)
+
+        let requests = try await until { () -> [[String: Any]]? in
+            guard let inspector = DevTabRecorder.shared.inspector(for: tab) else { return nil }
+            let out = await Self.ask(inspector, "return await lunAgent.networkRequests({});")
+            let list = out?["requests"] as? [[String: Any]] ?? []
+            let urls = list.compactMap { $0["url"] as? String }
+            return urls.contains { $0.hasSuffix("/logs") } && urls.contains { $0.hasSuffix("/missing") } ? list : nil
+        }
+        XCTAssertFalse(requests.isEmpty, "the document itself is recorded")
+
+        DevTabRecorder.shared.going(tab, tab.web, to: URL(string: "https://example.com/"))
+        XCTAssertFalse(DevTabRecorder.shared.recording(tab.id), "another site is never recorded")
+    }
+
+    func testTurnedOffClosesEveryInspector() {
+        let (browser, tab) = makeTab()
+        defer { browser.closeAll() }
+        DevTabRecorder.shared.set(true, tabs: [])
+        DevTabRecorder.shared.going(tab, tab.web, to: URL(string: "http://localhost:3000/"))
+        XCTAssertTrue(DevTabRecorder.shared.recording(tab.id))
+        DevTabRecorder.shared.set(false, tabs: [])
+        XCTAssertFalse(DevTabRecorder.shared.recording(tab.id))
+    }
+
+    // MARK: -
+
+    private func makeTab() -> (Browser, Tab) {
+        let browser = Browser(record: WindowRecord())
+        browser.welcoming = false
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let tab = Tab(configuration: configuration)
+        browser.prepare(tab)
+        browser.insert(tab, at: browser.tabs.count)
+        _ = tab.web
+        return (browser, tab)
+    }
+
+    private static func ask(_ inspector: AgentInspector, _ body: String) async -> [String: Any]? {
+        await withCheckedContinuation { done in
+            inspector.call(body) { result in done.resume(returning: (try? result.get()) as? [String: Any]) }
+        }
+    }
+
+    private struct NeverCame: Error { let what: String }
+
+    private func until<T>(within seconds: TimeInterval = 15, _ check: () async -> T?) async throws -> T {
+        let limit = Date().addingTimeInterval(seconds)
+        while Date() < limit {
+            if let found = await check() { return found }
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        throw NeverCame(what: "\(T.self)")
+    }
+}

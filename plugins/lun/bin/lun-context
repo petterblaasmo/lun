@@ -1,0 +1,13 @@
+#!/bin/sh
+# Before each prompt (hooks/hooks.json): the person's dev server tabs in
+# Lun and what went wrong in them, for Claude Code to have without asking.
+# The lun helper runs in this script's place (exec), so Claude Code stays
+# its parent: Lun answers only an agent it remembers with the person's dev
+# servers, and says nothing to anything else. Silent, and never in the way,
+# when Lun isn't installed, isn't running or doesn't answer.
+for app in "${LUN_APP:-}" /Applications/Lun.app "$HOME/Applications/Lun.app"; do
+  if [ -n "$app" ] && [ -x "$app/Contents/Helpers/lun" ]; then
+    exec "$app/Contents/Helpers/lun" context "$@"
+  fi
+done
+exit 0

@@ -109,7 +109,7 @@ enum WhatsNew {
                 Feature(symbol: "doc.richtext", title: "PDF pages", line: "Thumbnails and contents beside a PDF"),
                 Feature(symbol: "icloud", title: "History in iCloud", line: "Places from your other Macs as you type"),
             ],
-            more: ["Drag bookmarks along the bar", "Settings keeps your place", "Share a page as a QR code", "Full screen keeps the page still"]
+            more: ["Drag bookmarks along the bar", "Settings keeps your place", "Share a page as a QR code", "Full screen keeps the page still", "Agents work in your localhost tabs"]
         ),
         Release(
             version: "0.3.0",

@@ -2791,6 +2791,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// back-forward cache. The tab keeps its address; `web` builds again the
     /// next time anyone asks for it.
     private func discard() {
+        DevTabRecorder.shared.forget(id)
         loadGeneration &+= 1
         seekingTwin = false
         sent = nil

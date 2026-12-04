@@ -1,0 +1,16 @@
+{
+  "description": "The person's dev server tabs in Lun and their errors, before each prompt",
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "${CLAUDE_PLUGIN_ROOT}/bin/lun-context",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}

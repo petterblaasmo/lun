@@ -305,6 +305,35 @@ final class AgentTrustTests: XCTestCase {
         XCTAssertNil(vault.data)
     }
 
+    func testWithYourDevServersItLastsWhileItIsUsed() throws {
+        let vault = MemoryVault()
+        let granted = Date().addingTimeInterval(-86_400 * 60)
+        let trust = AgentTrust(vault: vault, now: granted)
+        trust.remember(client: "Claude Code", launcher: Self.signed(), devServers: true, now: granted)
+        XCTAssertEqual(trust.remembered.first?.devServers, true)
+        let day: TimeInterval = 86_400
+        func admitted(at now: Date) -> RememberedAgent? {
+            AgentTrust.match(client: "Claude Code", launcher: Self.signed(), passed: [Self.claude], among: trust.remembered,
+                             testing: false, now: now)
+        }
+        XCTAssertNil(admitted(at: granted.addingTimeInterval(7 * day)), "still 7 days unused")
+        trust.used(trust.remembered[0], now: granted.addingTimeInterval(6 * day))
+        for days in stride(from: 12.0, through: 54.0, by: 6.0) { trust.used(trust.remembered[0], now: granted.addingTimeInterval(days * day)) }
+        XCTAssertEqual(admitted(at: granted.addingTimeInterval(59 * day))?.devServers, true, "no 30-day end while it is used")
+        XCTAssertNil(admitted(at: granted.addingTimeInterval(61 * day)))
+        // The source lets it in with them as remembered.
+        let source = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentTrustTests.swift",
+                                                                                 with: "Sources/Search/AgentControl.swift"), encoding: .utf8)
+        XCTAssertTrue(source.contains("session.consent.answer(allow: true, seesTabs: false, devServers: entry.devServers == true)"))
+    }
+
+    func testAnOldEntryReadsAsWithoutDevServers() throws {
+        let old = #"[{"client":"Claude Code","requirement":"r","team":"T","identifier":"i","signer":"s","path":"","added":0,"used":0}]"#
+        let entries = try JSONDecoder().decode([RememberedAgent].self, from: Data(old.utf8))
+        XCTAssertNil(entries.first?.devServers)
+        XCTAssertEqual(entries.first?.expires, Date(timeIntervalSinceReferenceDate: 7 * 86_400))
+    }
+
     func testYourTabsAreNeverRemembered() throws {
         let data = try JSONEncoder().encode([RememberedAgent(client: "Claude Code", requirement: Self.claude, team: "Q6L2SF6YDW",
                                                              identifier: "com.anthropic.claude-code", signer: "Anthropic PBC",
@@ -313,7 +342,7 @@ final class AgentTrustTests: XCTestCase {
         // And AgentControl lets a remembered agent in without them, whatever.
         let source = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentTrustTests.swift",
                                                                                  with: "Sources/Search/AgentControl.swift"), encoding: .utf8)
-        XCTAssertTrue(source.contains("session.consent.answer(allow: true, seesTabs: false)"))
+        XCTAssertTrue(source.contains("session.consent.answer(allow: true, seesTabs: false, devServers: entry.devServers == true)"))
     }
 
     func testTheKeychainItemNamesItsGroup() throws {
