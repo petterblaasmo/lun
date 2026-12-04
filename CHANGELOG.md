@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- In full screen, the menu bar coming down no longer pushes the page down with it: the tabs, the address and the bookmarks bar come down over the top of the page, as in Safari, and the page stays where it is, so it doesn't jump or load its layout again each time the pointer reaches the top of the screen. A video filling the screen stays put too.
+
 ## 0.2.1
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.
