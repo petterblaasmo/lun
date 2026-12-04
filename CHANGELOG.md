@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The What's New card has more room and comes in gently: a little wider, with more space around the headline, each feature's symbol on a soft tile in the window's colour, the rest as chips under And more, and its parts arriving one after another when it opens.
+- A tab of yours on a dev server on this Mac keeps its console, errors and requests from its first load whenever its site is in Developer Mode, not only while coding agents may use Lun: what your own dev tools in it show next. Turning Developer Mode off for the site lets it go.
 
 ## 0.3.1
 

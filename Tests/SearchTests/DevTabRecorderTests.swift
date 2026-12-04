@@ -4,8 +4,9 @@ import XCTest
 @testable import Search
 
 /// A tab of yours on a dev server, recorded as an agent's headless page is
-/// (DevTabRecorder): from its first request, while agents may use Lun, and
-/// never any other site, a private tab or the bench's.
+/// (DevTabRecorder): from its first request, while agents may use Lun or
+/// its site is in Developer Mode, and never any other site, a private tab
+/// or the bench's.
 @MainActor
 final class DevTabRecorderTests: XCTestCase {
     private var server: LocalPageServer!
@@ -30,7 +31,9 @@ final class DevTabRecorderTests: XCTestCase {
     }
 
     override func tearDown() async throws {
+        DevMode.shared.localOverride = false
         DevTabRecorder.shared.set(false, tabs: [])
+        DevMode.shared.localOverride = nil
         server = nil
         try await super.tearDown()
     }
@@ -55,9 +58,10 @@ final class DevTabRecorderTests: XCTestCase {
         XCTAssertFalse(DevTabRecorder.records(Tab(), going: URL(string: "https://example.com/")))
     }
 
-    func testOffWhileAgentsAreOff() throws {
+    func testOffWhileAgentsAndDeveloperModeAreOff() throws {
         let (browser, tab) = makeTab()
         defer { browser.closeAll() }
+        DevMode.shared.localOverride = false
         DevTabRecorder.shared.set(false, tabs: [])
         DevTabRecorder.shared.going(tab, tab.web, to: URL(string: "http://localhost:3000/"))
         XCTAssertFalse(DevTabRecorder.shared.recording(tab.id))
@@ -92,12 +96,34 @@ final class DevTabRecorderTests: XCTestCase {
         XCTAssertFalse(DevTabRecorder.shared.recording(tab.id), "another site is never recorded")
     }
 
+    func testDeveloperModeRecordsWithoutAgents() async throws {
+        let (browser, tab) = makeTab()
+        defer { browser.closeAll() }
+        let url = try XCTUnwrap(URL(string: "http://localhost:3000/"))
+        DevMode.shared.localOverride = true
+        DevTabRecorder.shared.set(false, tabs: [])
+        DevTabRecorder.shared.going(tab, tab.web, to: url)
+        XCTAssertTrue(DevTabRecorder.shared.recording(tab.id), "a site on this Mac, in Developer Mode")
+
+        // Turned off for the site (the bar's ×, the site card): let go.
+        tab.setAddressOptimistically(url)
+        DevMode.shared.set(false, for: url, shy: false)
+        defer { DevMode.shared.set(true, for: url, shy: false) }
+        _ = try await until { DevTabRecorder.shared.recording(tab.id) ? nil : true }
+
+        // With agents on, recorded all the same.
+        DevTabRecorder.shared.set(true, tabs: [tab])
+        XCTAssertTrue(DevTabRecorder.shared.recording(tab.id))
+    }
+
     func testTurnedOffClosesEveryInspector() {
         let (browser, tab) = makeTab()
         defer { browser.closeAll() }
         DevTabRecorder.shared.set(true, tabs: [])
         DevTabRecorder.shared.going(tab, tab.web, to: URL(string: "http://localhost:3000/"))
         XCTAssertTrue(DevTabRecorder.shared.recording(tab.id))
+        DevMode.shared.localOverride = false
+        tab.setAddressOptimistically(URL(string: "http://localhost:3000/")!)
         DevTabRecorder.shared.set(false, tabs: [])
         XCTAssertFalse(DevTabRecorder.shared.recording(tab.id))
     }
