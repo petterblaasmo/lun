@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A coding agent can lay its page out as a named device: iPhone, iPhone SE, Android phone, iPad, laptop, desktop, 1080p, 1440p or 4K, with that device's size and the user agent its browser sends, built from the Safari this Mac has. Screenshots take the names too, such as iPhone and laptop. The page still sees a Mac's screen and mouse: WebKit has no way to change the pixel ratio or send touch.
+
 ## 0.2.1
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.
