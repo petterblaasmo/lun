@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- While coding agents may use Lun, a tab of yours on a dev server on this Mac (localhost, 127.0.0.1, [::1], .localhost and .test) keeps its console, errors and requests from its first load, as an agent's own pages do, so they are there when an agent asks, even for what happened before it connected. No other site is recorded, nor any private tab, and a tab leaving for another site stops recording before its request goes. With Web Inspector already open on the tab, it is left as it is.
+
 ## 0.2.2
 
 - A coding agent's page shows in the Agent Lab, a window that opens by itself while an agent works and goes when it's done. With a display to spare it goes there, in front; with one display it waits behind your windows, and Window › Agent Lab brings it forward. Drag it to another display and it goes there from then on, for that set of displays. It never takes your focus: show_tab no longer switches your tab or brings Lun to the front, and a page too big for the Lab is shown smaller, with its size and scale under it.

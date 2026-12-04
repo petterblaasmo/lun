@@ -704,6 +704,7 @@ final class AgentControl: ObservableObject {
         accepting = source
         listener = fd
         running = true
+        DevTabRecorder.shared.set(true)
         Self.log.notice("listening")
     }
 
@@ -762,6 +763,7 @@ final class AgentControl: ObservableObject {
 
     func stop() {
         for each in sessions { end(each, "the setting was turned off") }
+        DevTabRecorder.shared.set(false)
         guard running else { return }
         accepting?.cancel()
         accepting = nil
