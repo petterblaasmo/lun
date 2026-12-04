@@ -7125,6 +7125,13 @@ final class Bench {
             else { browser.focusPane(page) }
             reply()
 
+        case "showHere":
+            // The card's Show Here, pressed: the tab's page, live in another
+            // window, comes to this one (Handover.swift).
+            guard let page = tab() else { answer(["error": "split showHere needs id"]); return }
+            browser.showHere(page)
+            reply()
+
         case "detach":
             guard let page = tab() else { answer(["error": "split detach needs id"]); return }
             browser.detachSplit(page)
@@ -7395,6 +7402,13 @@ final class Bench {
                     "canBack": tab.canGoBack,
                     "canForward": tab.canGoForward,
                     "built": tab.built != nil,
+                    // Its page on screen in another window, the card in its
+                    // place here (Handover.swift).
+                    "elsewhere": tab.elsewhere != nil,
+                    // Whether another window's hand-over would leave its page
+                    // here: hung on by something here, or busy on screen.
+                    "handoverHeld": browser.keeps(tab),
+                    "handoverBusy": browser.holder(tab).busy,
                     "shy": tab.shy,
                     "bench": tab.bench,
                     "asleep": tab.asleep,
