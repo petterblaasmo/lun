@@ -70,7 +70,8 @@ final class WhatsNewDrawnTests: XCTestCase {
             window.contentView = host
             window.orderFrontRegardless()
             windows.append(window)
-            try await Task.sleep(for: .milliseconds(600))
+            // Long enough for the card's parts to have arrived (Arriving).
+            try await Task.sleep(for: .milliseconds(1000))
             host.layoutSubtreeIfNeeded()
             XCTAssertGreaterThan(host.bounds.height, 200)
             let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))

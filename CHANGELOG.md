@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- The What's New card has more room: a little wider, with more space around the headline, between the three features and above Done, so it reads more easily.
+- The What's New card has more room and comes in gently: a little wider, with more space around the headline, each feature's symbol on a soft tile in the window's colour, the rest as chips under And more, and its parts arriving one after another when it opens.
 
 ## 0.2.2
 
