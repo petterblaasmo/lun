@@ -9526,8 +9526,20 @@ final class Browser: NSObject, ObservableObject {
         // Tabs open on your other devices (Sync with iCloud), as Safari
         // shows iCloud Tabs: under your own places, a page here already
         // being the same row.
+        var elsewhere = 0
         for page in ICloudSync.shared.offers(for: typed) where seen.insert(History.identity(for: page.url)).inserted {
             list.append(page)
+            elsewhere += 1
+        }
+        // Then where your other devices have been, in the two rows those
+        // tabs leave: only in a space with the Personal profile's history,
+        // the one that syncs, so a signed-out space's or another profile's
+        // field never offers it.
+        if history === Profiles.history(Profile.personalID) {
+            for place in ICloudSync.shared.historyOffers(for: typed, limit: 2 - elsewhere)
+            where seen.insert(History.identity(for: place.url)).inserted {
+                list.append(place)
+            }
         }
         // Last in the list, and only when what was typed cannot be a place.
         if !typed.isEmpty, Address.url(from: typed) == nil {
