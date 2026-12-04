@@ -43,6 +43,28 @@ final class AgentCardTests: XCTestCase {
         }
     }
 
+    /// Quiet for a minute, the card folds away without disconnecting; its
+    /// next request brings it back. One let in without asking stays up
+    /// until it has said so.
+    func testTheCardRestsWhileQuiet() {
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        let agents = AgentControl.shared
+        agents.showForTest("Claude Code", in: browser)
+        XCTAssertFalse(agents.resting, "just allowed")
+        agents.refold(now: Date().addingTimeInterval(AgentControl.rest - 5))
+        XCTAssertFalse(agents.resting, "quiet for less than a minute")
+        agents.refold(now: Date().addingTimeInterval(AgentControl.rest + 1))
+        XCTAssertTrue(agents.resting, "quiet for a minute")
+        XCTAssertEqual(agents.shownIn, ObjectIdentifier(browser), "still connected: File › Stop Agent stays")
+        agents.refold()
+        XCTAssertFalse(agents.resting, "back once it stirs")
+
+        agents.showForTest("Claude Code", in: browser, auto: true, justAdmitted: true)
+        agents.refold(now: Date().addingTimeInterval(AgentControl.rest + 1))
+        XCTAssertFalse(agents.resting, "let in without asking: said first")
+    }
+
     func testDrawn() async throws {
         _ = NSApplication.shared
         let prefs = Shared.prefs
