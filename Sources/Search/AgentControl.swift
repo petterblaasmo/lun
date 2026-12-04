@@ -1682,6 +1682,13 @@ final class AgentControl: ObservableObject {
         return (tab, inspector)
     }
 
+    /// A tab it may use as its own: one of its own, or a dev server's tab
+    /// of yours when you let it use your dev servers. Its controls get
+    /// handles; your other tabs are read, never touched.
+    private func usable(_ tab: Tab, _ session: AgentSession) -> Bool {
+        session.own.contains(tab.id) || (session.consent.usesDevServers && AgentRules.isDevTab(tab))
+    }
+
     /// The inspector's tools that read a dev server's tab of yours.
     static let readsYourDevTab: Set<String> = ["console_messages", "network_requests", "network_request", "check"]
 
@@ -2239,7 +2246,7 @@ final class AgentControl: ObservableObject {
             case .failure(let refusal): answer(refusal.said)
             case .success(var out):
                 session.snaps[handle] = snap
-                let own = session.own.contains(tab.id)
+                let own = self.usable(tab, session)
                 out["nodes"] = (out["nodes"] as? [[String: Any]] ?? []).map { node in
                     var node = node
                     let index = node.removeValue(forKey: "e") as? Int ?? -1
@@ -2288,7 +2295,7 @@ final class AgentControl: ObservableObject {
             switch result {
             case .failure(let refusal): answer(refusal.said)
             case .success(let out):
-                let own = session.own.contains(tab.id)
+                let own = self.usable(tab, session)
                 var text = out["text"] as? String ?? ""
                 if let marked = try? NSRegularExpression(pattern: "\u{1}" + NSRegularExpression.escapedPattern(for: mark) + "(\\d+)\u{2}") {
                     // Your tabs are read, never touched: no handles to touch them by.
@@ -2941,10 +2948,10 @@ final class AgentControl: ObservableObject {
         if let url = out["url"] as? String { out["url"] = AgentRules.url(url) }
         out["secondsAgo"] = Int(Date().timeIntervalSince(pick.at))
         if let tab = Browsers.all.flatMap({ $0.tabs + $0.agentPages }).first(where: { $0.id == pick.tab }) {
-            if session.own.contains(tab.id) || session.consent.seesTabs {
+            if usable(tab, session) || session.consent.seesTabs {
                 let handle = session.handle(for: tab)
                 out["page"] = handle
-                if session.own.contains(tab.id), let snap = pick.snap, let index = pick.index, session.snaps[handle] == snap {
+                if usable(tab, session), let snap = pick.snap, let index = pick.index, session.snaps[handle] == snap {
                     out["element"] = "\(handle).s\(snap).e\(index)"
                 }
             }
@@ -3283,7 +3290,7 @@ final class AgentControl: ObservableObject {
         let tab = try self.tab(request, session, browser, .read)
         let timeout = min(max(request["timeout"] as? Double ?? 10, 0), 30)
         let condition: AgentRules.Condition
-        switch AgentRules.condition(request, own: session.own.contains(tab.id)) {
+        switch AgentRules.condition(request, own: usable(tab, session)) {
         case .failure(let refusal): throw refusal
         case .success(let made): condition = made
         }
