@@ -295,6 +295,34 @@ extension Browser {
             completionHandler(.performDefaultHandling, nil)
             return
         }
+        // Wi-Fi that wants a sign-in answers for every site with a
+        // certificate of its own, and asking whether to trust it is the wrong
+        // question (#508). One look first: held, the page fails as untrusted,
+        // as it would have, and says to sign in instead.
+        guard CaptivePortal.mayBeHeld(host), !tab.forWiFiSignIn else {
+            askTrust(webView, host, trust, excuse, completionHandler)
+            return
+        }
+        Task { @MainActor [weak self] in
+            let verdict = await CaptivePortal.look()
+            if case .signIn(let page) = verdict {
+                tab.wifiSignIn = CaptivePortal.signInPage(page)
+                completionHandler(.performDefaultHandling, nil)
+                return
+            }
+            tab.wifiSignIn = nil
+            guard let self else { return completionHandler(.cancelAuthenticationChallenge, nil) }
+            self.askTrust(webView, host, trust, excuse, completionHandler)
+        }
+    }
+
+    private func askTrust(
+        _ webView: WKWebView,
+        _ host: String,
+        _ trust: SecTrust,
+        _ excuse: String,
+        _ completionHandler: @escaping (URLSession.AuthChallengeDisposition, URLCredential?) -> Void
+    ) {
         // Over its own tab only, as a page's own questions are (see ask).
         ask(from: webView, show: {
             // Go Back is the answer Return gives; Continue Anyway is the

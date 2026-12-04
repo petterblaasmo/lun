@@ -7735,6 +7735,9 @@ final class Bench {
             "loading": tab.loading,
             // The failure up over the page instead of it, "" for none.
             "failure": tab.failure ?? "",
+            // The Wi-Fi's sign-in page the failure offers instead (#508),
+            // "" for none.
+            "wifiSignIn": tab.wifiSignIn?.absoluteString ?? "",
             // Tries made at a page that couldn't be found, and whether
             // another is still to come (DNSRetry).
             "dnsTries": tab.dnsRetry.done,

@@ -101,7 +101,7 @@ struct Page: View {
             }
 
             if let failure = tab.failure {
-                Trouble(message: failure, tab: tab, browser: browser) { tab.reload() }
+                Trouble(message: failure, tab: tab, browser: browser, signIn: tab.wifiSignIn) { tab.reload() }
                     .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
                     .transition(.opacity)
             }
@@ -110,6 +110,7 @@ struct Page: View {
         }
         .animation(Motion.quick, value: tab.page?.kind)
         .animation(Motion.quick, value: tab.failure)
+        .animation(Motion.quick, value: tab.wifiSignIn)
         .animation(Motion.quick, value: tab.floating)
         .animation(Motion.quick, value: tab.reader)
         .animation(Motion.dissolve, value: tab.cover == nil)
@@ -1102,6 +1103,9 @@ struct Trouble: View {
     /// window's, what went wrong and a way to ask again.
     var tab: Tab?
     var browser: Browser?
+    /// The Wi-Fi is holding the page until you sign in, here
+    /// (CaptivePortal.swift): said in place of the failure it caused.
+    var signIn: URL?
     let retry: () -> Void
 
     @State private var detailed = false
@@ -1114,6 +1118,7 @@ struct Trouble: View {
 
     /// What happened, said of the site where it is the site's.
     private var title: String {
+        if signIn != nil { return "This Wi-Fi wants you to sign in" }
         guard let host else { return lines.first ?? message }
         switch code {
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "Couldn’t find \(host)"
@@ -1127,6 +1132,9 @@ struct Trouble: View {
     }
 
     private var detail: String? {
+        if signIn != nil {
+            return "It’s holding \(host ?? "this page") until you do. Once you’re signed in, try again."
+        }
         guard host != nil else { return lines.count > 1 ? lines[1] : nil }
         switch code {
         // Tried again by itself in a moment (DNSRetry), and said so.
@@ -1144,6 +1152,7 @@ struct Trouble: View {
 
     /// What the site's end of the way says, where the failure is the site's.
     private var verdict: String? {
+        if signIn != nil { return "Held back" }
         switch code {
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "Not found"
         case NSURLErrorTimedOut: return "No answer"
@@ -1161,7 +1170,8 @@ struct Trouble: View {
                 SiteMark(host: host, size: 56)
                     .opacity(0.6)
                     .overlay(alignment: .bottomTrailing) {
-                        Image(systemName: offline ? "wifi.slash" : code == NSURLErrorTimedOut ? "clock" : "exclamationmark")
+                        Image(systemName: signIn != nil ? "wifi.exclamationmark" : offline ? "wifi.slash"
+                              : code == NSURLErrorTimedOut ? "clock" : "exclamationmark")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Palette.muted)
                             .frame(width: 28, height: 28)
@@ -1184,8 +1194,13 @@ struct Trouble: View {
             .multilineTextAlignment(.center)
             if let host, let verdict { way(to: host, verdict) }
             HStack(spacing: 8) {
-                Pill("Try again", filled: true, large: true, action: retry)
-                if let browser, let host, browser.searchURL(for: host) != nil {
+                if let signIn {
+                    Pill("Open sign-in page", filled: true, large: true) { openSignIn(signIn) }
+                    Pill("Try again", large: true, action: retry)
+                } else {
+                    Pill("Try again", filled: true, large: true, action: retry)
+                }
+                if signIn == nil, let browser, let host, browser.searchURL(for: host) != nil {
                     Pill("Search the web for it", large: true) {
                         if let url = browser.searchURL(for: host) { tab?.web.open(url) }
                     }
@@ -1213,12 +1228,25 @@ struct Trouble: View {
         .background(Palette.ground)
     }
 
+    /// In a tab of its own beside this one; a small window, which has no
+    /// tabs, goes there itself.
+    private func openSignIn(_ page: URL) {
+        guard let tab else { return }
+        if let browser {
+            browser.openWiFiSignIn(page, from: tab)
+        } else {
+            tab.forWiFiSignIn = true
+            tab.web.open(page)
+        }
+    }
+
     /// The Mac, the network, the site: how far the page got.
     private func way(to host: String, _ verdict: String) -> some View {
         HStack(alignment: .top, spacing: 0) {
             stop(symbol: "laptopcomputer", "Your Mac", offline ? "Offline" : "Online", good: !offline)
             leg(whole: !offline)
-            stop(symbol: "wifi", "Network", offline ? "Not connected" : "Connected", good: !offline)
+            stop(symbol: "wifi", "Network", offline ? "Not connected" : signIn != nil ? "Wants a sign-in" : "Connected",
+                 good: !offline && signIn == nil)
             leg(whole: false)
             VStack(spacing: 8) {
                 SiteMark(host: host, size: 18)

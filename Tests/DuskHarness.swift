@@ -335,6 +335,64 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
             """, dark: false, shown: true,
                 looks: ["getComputedStyle(document.getElementById('pic')).mixBlendMode === 'normal'",
                         "getComputedStyle(document.getElementById('deal')).mixBlendMode === 'normal'"]),
+        // A sheet drawn on a canvas, as Google Sheets draws its grid, after
+        // the page has loaded, and a second one added later still: both are
+        // paper, and turned over (#498).
+        Fixture(name: "colours-canvas-sheet", html: """
+            <style>body{background:#fff;color:#222;font:13px -apple-system;margin:0}.bar{background:#f1f3f4;padding:8px}</style>
+            <div class=bar>File  Edit  View</div><canvas id=grid width=500 height=120 style="width:500px;height:120px;display:block"></canvas>
+            <script>
+            function grid(c) {
+              var g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+              g.strokeStyle = '#e2e3e3'; for (var x = 0; x < c.width; x += 100) { g.beginPath(); g.moveTo(x + .5, 0); g.lineTo(x + .5, c.height); g.stroke(); }
+              for (var y = 0; y < c.height; y += 21) { g.beginPath(); g.moveTo(0, y + .5); g.lineTo(c.width, y + .5); g.stroke(); }
+              g.fillStyle = '#000'; g.font = '13px Arial';
+              for (var r = 0; r < 5; r++) for (var k = 0; k < 4; k++) g.fillText('Cell ' + r + k, k * 100 + 6, r * 21 + 15);
+            }
+            setTimeout(function () { grid(document.getElementById('grid')); }, 200);
+            setTimeout(function () {
+              var c = document.createElement('canvas'); c.id = 'late'; c.width = 500; c.height = 80;
+              c.style.cssText = 'width:500px;height:80px;display:block'; document.body.appendChild(c);
+              setTimeout(function () { grid(c); }, 100);
+            }, 700);
+            </script>
+            """, dark: false, shown: true,
+                looks: ["document.getElementById('grid').hasAttribute('data-office-dusk-paper')",
+                        "document.getElementById('late').hasAttribute('data-office-dusk-paper')",
+                        "getComputedStyle(document.getElementById('grid')).filter.indexOf('invert') >= 0"], settle: 1.4),
+        // A document's writing drawn on a canvas with nothing under it, over
+        // a white page of the site's, as Google Docs draws: the page goes
+        // dark, so the black writing on it is turned over to stay readable.
+        Fixture(name: "colours-canvas-document", html: """
+            <style>body{background:#f9fbfd;margin:0;padding:10px}.page{background:#fff;width:460px;height:260px;position:relative;box-shadow:0 0 0 1px #dadce0}
+            .page canvas{position:absolute;inset:0}</style>
+            <div class=page><canvas id=ink width=460 height=260></canvas></div>
+            <script>
+            setTimeout(function () {
+              var g = document.getElementById('ink').getContext('2d'); g.fillStyle = '#000'; g.font = '15px Arial';
+              for (var i = 0; i < 9; i++) g.fillText('A line of the document, drawn on a canvas, number ' + i, 30, 40 + i * 24);
+            }, 200);
+            </script>
+            """, dark: false, shown: true,
+                looks: ["document.getElementById('ink').hasAttribute('data-office-dusk-paper')", "lum('.page','backgroundColor') < 0.05"],
+                settle: 1),
+        // What a canvas draws that isn't a document is left as it is: a
+        // picture, a canvas already dark, and light writing on nothing.
+        Fixture(name: "colours-canvas-pictures", html: """
+            <style>body{background:#fff;margin:0}canvas{display:inline-block;width:150px;height:100px}</style>
+            <canvas id=photo width=150 height=100></canvas><canvas id=night width=150 height=100></canvas><canvas id=chalk width=150 height=100></canvas>
+            <canvas id=blank width=150 height=100></canvas>
+            <script>
+            setTimeout(function () {
+              var g = document.getElementById('photo').getContext('2d'), sky = g.createLinearGradient(0, 0, 150, 100);
+              sky.addColorStop(0, '#e53935'); sky.addColorStop(.5, '#fdd835'); sky.addColorStop(1, '#1e88e5'); g.fillStyle = sky; g.fillRect(0, 0, 150, 100);
+              g = document.getElementById('night').getContext('2d'); g.fillStyle = '#202124'; g.fillRect(0, 0, 150, 100);
+              g.fillStyle = '#fff'; g.font = '14px Arial'; g.fillText('Dark already', 10, 50);
+              g = document.getElementById('chalk').getContext('2d'); g.fillStyle = '#fff'; g.font = 'bold 30px Arial'; g.fillText('Chalk', 10, 60);
+            }, 200);
+            </script>
+            """, dark: false, shown: true,
+                looks: ["!document.querySelector('[data-office-dusk-paper]')"], settle: 1),
         // Frames follow their page: a light one darkens with it, a dark one
         // (a video player) is left alone, and one from another origin too.
         Fixture(name: "frames-on-a-light-page", html: """

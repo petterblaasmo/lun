@@ -349,7 +349,10 @@ enum DuskColours {
       // page turned dark was a white box (Google's sign-in prompt).
       var base = (look ? look.base : ':root { color-scheme: dark !important; } :where(iframe) { color-scheme: normal; }'
         + '[data-office-dusk-over] { --office-dusk-keep: 1; }'
-        + 'img[data-office-dusk-icon] { filter: invert(1) hue-rotate(180deg) !important; }')
+        + 'img[data-office-dusk-icon] { filter: invert(1) hue-rotate(180deg) !important; }'
+        // As the filter turns a page: white lands near the colours' own
+        // dark ground, and black writing short of pure white.
+        + 'canvas[data-office-dusk-paper] { filter: invert(1) hue-rotate(180deg) contrast(.85) !important; }')
         // What paint finds, one rule a part, written once: the colour itself
         // sits on the element (see paint). Two ids nobody has, so a rule of
         // the unread sheet's with !important and a longer selector can't win.
@@ -572,6 +575,52 @@ enum DuskColours {
           try { verdicts[src] = judge(img, w, h); } catch (e) { verdicts[src] = false; }
         }
         if (verdicts[src] && !img.closest('[data-office-dusk-over]')) img.setAttribute(ICON, '');
+      };
+
+      // A document drawn on a canvas, as Google Docs and Sheets draw theirs:
+      // no colour of ours reaches what is drawn there, so the page went
+      // dark and the document stayed white (#498). A canvas that is mostly
+      // paper (opaque and light) or ink (dark on nothing) is turned over,
+      // as a dark icon is. A photo, a chart in colour, or a canvas already
+      // dark is left as the site drew it. Apps draw their canvases after
+      // they are added and add more as they scroll, long after the page
+      // stops being watched, so while it is darkened its canvases are
+      // looked over a few times a second, each until it has a verdict. A
+      // blank one is asked again, since nothing on it says what it will be,
+      // but not for ever: a WebGL map reads blank every time, and reading
+      // it costs the page.
+      var PAPER = 'data-office-dusk-paper', canvases = doc.getElementsByTagName('canvas'), asked = new WeakMap(), sweeper = 0;
+      var paper = function (c) {
+        var w = c.offsetWidth, h = c.offsetHeight;
+        // Not shown (yet): nothing to say, and nothing counted against it.
+        if (w < 32 || h < 32 || !c.width || !c.height) return undefined;
+        var cw = Math.min(64, Math.round(w)), ch = Math.min(64, Math.round(h));
+        lens.canvas.width = cw; lens.canvas.height = ch;
+        lens.clearRect(0, 0, cw, ch);
+        lens.drawImage(c, 0, 0, cw, ch);
+        var d = lens.getImageData(0, 0, cw, ch).data, seen = 0, lit = 0, dark = 0;
+        for (var i = 0; i < d.length; i += 4) {
+          if (d[i + 3] < 8) continue;
+          seen++;
+          var y = 0.2126 * d[i] + 0.7152 * d[i + 1] + 0.0722 * d[i + 2];
+          if (y > 200) lit++;
+          else if (y < 90) dark++;
+        }
+        if (!seen) return null;
+        return seen * 2 >= cw * ch ? lit >= seen * 0.7 : dark >= seen * 0.6;
+      };
+      var sweep = function () {
+        if (!showing) { clearInterval(sweeper); sweeper = 0; return; }
+        if (doc.hidden) return;
+        for (var i = 0; i < canvases.length; i++) {
+          var c = canvases[i], n = asked.get(c) || 0;
+          if (n >= 8 || c.hasAttribute(PAPER)) continue;
+          var verdict;
+          // Another site's picture drawn on it, and it can't be read.
+          try { verdict = paper(c); } catch (e) { verdict = false; n = 8; }
+          if (verdict && !c.closest('[data-office-dusk-over]')) c.setAttribute(PAPER, '');
+          else if (verdict !== undefined) asked.set(c, n + (verdict === null ? 0.25 : 1));
+        }
       };
 
       var markups = function (top) {
@@ -913,11 +962,11 @@ enum DuskColours {
           showing = false;
           roots.forEach(function (root) {
             if (!root.querySelectorAll) return;
-            root.querySelectorAll('[' + PAINT + '], [' + STYLED + '], [' + ICON + ']').forEach(function (el) {
+            root.querySelectorAll('[' + PAINT + '], [' + STYLED + '], [' + ICON + '], [' + PAPER + ']').forEach(function (el) {
               (el.getAttribute(PAINT) || '').split(' ').forEach(function (key) { if (key) el.style.removeProperty('--' + name + '-' + key); });
               el.removeAttribute(PAINT);
               el.removeAttribute(STYLED);
-              if (isDusk) el.removeAttribute(ICON);
+              if (isDusk) { el.removeAttribute(ICON); el.removeAttribute(PAPER); }
             });
           });
         },
@@ -928,6 +977,7 @@ enum DuskColours {
           quietly(function () { own().forEach(function (s) { s.disabled = !on; }); });
           // Read with the twins in place, so what they took is left alone.
           if (on) paint([doc.body]);
+          if (on && isDusk && !sweeper) { sweep(); sweeper = setInterval(sweep, 250); }
         },
         // The page has moved to another address of its own: watched again.
         again: function () {

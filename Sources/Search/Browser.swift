@@ -2209,6 +2209,44 @@ final class Browser: NSObject, ObservableObject {
         announce("Cache cleared")
     }
 
+    /// One site's cookies, storage and caches, from Site Information (#455):
+    /// a sign-in gone wrong or a site stuck in a bad state needs a fresh
+    /// start without signing out of every other site, as Clear Browsing
+    /// Data does. Only the store the tab loads from, as another space keeps
+    /// a sign-in of its own. The page then loads again, from nothing.
+    func clearSiteData(of tab: Tab) {
+        guard let url = tab.pageAddress, let host = url.host() else { return }
+        let store = tab.store
+        let site = SiteCard.site(url)
+        Task { @MainActor [weak self, weak tab] in
+            await Self.clearSite(host, in: store)
+            tab?.reload()
+            self?.announce("Cookies and data cleared for \(site)")
+        }
+    }
+
+    /// Every kind of data WebKit keeps for the host's site, gone from the
+    /// store. WebKit files it by site (example.com), not by host.
+    static func clearSite(_ host: String, in store: WKWebsiteDataStore) async {
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let records = await store.dataRecords(ofTypes: types)
+        let hits = records.filter { siteOwns($0.displayName, host: host) }
+        guard !hits.isEmpty else { return }
+        await store.removeData(ofTypes: types, for: hits)
+        // The copy of its session cookies kept for the next launch would
+        // otherwise bring the sign-in back.
+        SessionCookies.cleared(store)
+    }
+
+    /// Whether the record WebKit names `record` belongs to the host: the
+    /// host's own site, or a host under it. Never a name that only ends
+    /// the same (notexample.com is not example.com).
+    nonisolated static func siteOwns(_ record: String, host: String) -> Bool {
+        let record = record.lowercased(), host = host.lowercased()
+        guard !record.isEmpty, !host.isEmpty else { return false }
+        return record == host || host.hasSuffix("." + record) || record.hasSuffix("." + host)
+    }
+
     /// `space`: nil for everywhere you have been, as the History menu and
     /// Settings clear it; a space for the history it keeps alone, as Safari
     /// clears one profile's, chosen in History's Clear… (see historyScopes).
@@ -11468,6 +11506,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // WebKit's error has it (idea 1080), before the failure goes up.
         if provisional { tab?.failed(at: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
         tab?.failureCode = code
+        if let tab { lookForWiFiSignIn(tab, code, nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
         // A site that couldn't be found may be there a moment later: tried
         // again by itself, as Chrome does, and said honestly (DNSRetry).
         if let tab, DNSRetryPolicy.isLookupFailure(code),
@@ -11480,6 +11519,31 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }
         tab?.dnsRetry.stop()
         tab?.failure = message(for: code)
+    }
+
+    /// A certificate the Wi-Fi put there has already been looked at
+    /// (Dialogs.trust) and keeps its sign-in. A page held until it timed out,
+    /// or refused, by a gateway is looked at once, and the failure turns
+    /// into the sign-in if that is what it was (CaptivePortal.swift).
+    private func lookForWiFiSignIn(_ tab: Tab, _ code: Int, _ failing: URL?) {
+        if tab.wifiSignIn != nil, CaptivePortal.certificateCodes.contains(code) { return }
+        tab.wifiSignIn = nil
+        guard CaptivePortal.heldCodes.contains(code), !tab.forWiFiSignIn,
+              let host = (failing ?? tab.failedAt ?? tab.address)?.host(), CaptivePortal.mayBeHeld(host)
+        else { return }
+        let failedAt = tab.failedAt
+        Task { @MainActor in
+            guard case .signIn(let page) = await CaptivePortal.look(),
+                  tab.failure != nil, tab.failureCode == code, tab.failedAt == failedAt
+            else { return }
+            tab.wifiSignIn = CaptivePortal.signInPage(page)
+        }
+    }
+
+    /// Opens the Wi-Fi's sign-in page in a tab of its own, beside the page
+    /// it held, which Try again loads once you are in.
+    func openWiFiSignIn(_ page: URL, from tab: Tab) {
+        open(page, foreground: true, from: tab).forWiFiSignIn = true
     }
 
     /// A load the test asked to fail on its lookup (DNSRetry.testFailures):

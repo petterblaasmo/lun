@@ -449,6 +449,10 @@ struct SiteCard: View {
                 Row("Print…", keys: ShortcutStore.shared.key(for: "file.print")?.display ?? "") { after { browser.printPage() } }
                 if origin != nil {
                     Row("Site Permissions", submenu: true) { showingPermissions = true }
+                    // One site's fresh start, where Clear Browsing Data
+                    // signs you out of every site (#455).
+                    Row("Clear Cookies and Site Data") { after { browser.clearSiteData(of: tab) } }
+                        .help("Signs you out of this site and loads it again. Other sites keep theirs.")
                 }
             }
         }
