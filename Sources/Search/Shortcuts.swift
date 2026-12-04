@@ -291,6 +291,8 @@ struct Command: Identifiable {
             $0.switchTabs(backwards: false)
         },
         Command("tabs.previous", "Previous Tab", .tabs, KeyCombo("[", shift: true)) { $0.step(-1) },
+        // ⇧⌘\, Safari's for its own tab overview.
+        Command("tabs.all", "Show All Tabs", .tabs, KeyCombo("\\", shift: true)) { $0.showAllTabs() },
         // Reordering from the keys. With ⌃, so a page's own ⇧ and arrows
         // (selecting text) are left alone.
         Command("tabs.moveUp", "Move Tab Up", .tabs, KeyCombo("up", command: false, shift: true, control: true)) { $0.nudgeTab(-1) },

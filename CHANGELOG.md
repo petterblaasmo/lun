@@ -14,6 +14,9 @@
 ## Unreleased
 
 - A folded pin folder keeps its open pins in sight, under it: only the pins at rest fold away, and one put down with ⌘W folds away with them. Opening the folder shows everything in it, as before.
+## Unreleased
+
+- Tabs › Show All Tabs (⇧⌘\, as in Safari) puts every open tab of the space up as a picture, as ⌃Tab's switcher does for its ten latest, and stays up with no key held: click a card or press Return to go to it, the arrows walk it, Escape or the key again puts it away. More tabs than the window holds scroll, opening on the tab you are on.
 
 ## 0.2.1
 
