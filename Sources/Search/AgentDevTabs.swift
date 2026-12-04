@@ -136,6 +136,13 @@ final class DevTabRecorder {
 
     func recording(_ id: Tab.ID) -> Bool { kept[id] != nil }
 
+    /// What a tab's recorder counted since its last load, for Developer
+    /// Mode's status line; nil for a tab it doesn't record.
+    func tally(_ tab: Tab, _ done: @escaping (LabTally?) -> Void) {
+        guard let inspector = inspector(for: tab) else { return done(nil) }
+        inspector.tally(done)
+    }
+
     /// The tab closed or went to sleep: its inspector with it. Web
     /// Inspector opened over it since is yours, and stays.
     func forget(_ id: Tab.ID) {
