@@ -3676,6 +3676,9 @@ final class PageView: WKWebView {
             seenInRoom = false
             Web.occlusionDetection(self, enabled: true)
         }
+        // Picked in your window while the Agent Lab shows it: the Lab's bar
+        // says so at once.
+        AgentLab.shared.moved(self)
         // In sight now: a load waiting its turn starts (LoadTurns), and so
         // does a try at a site that couldn't be found (DNSRetry).
         if window != nil {

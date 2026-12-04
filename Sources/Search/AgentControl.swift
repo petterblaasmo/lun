@@ -533,6 +533,8 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate var stirred = Date()
     /// The tab it is working in now, wearing the dot (Tab.agentWorking).
     fileprivate weak var workingOn: Tab?
+    /// The Agent Lab's row for the request in hand.
+    fileprivate var step: Int?
 
     /// Why "Always allow" isn't offered, or nil when it is.
     var noAlways: String? {
@@ -657,6 +659,7 @@ final class AgentControl: ObservableObject {
         let (tab, _, snap, index) = try element(request, session, browser)
         page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: index)) { [weak self] found in
             let at = (try? found.get()) ?? [:]
+            AgentLab.shared.located(session.step, at, typed: verb == "type" ? request["text"] as? String : nil)
             let kept: ([String: Any]) -> Void = { out in
                 if out["error"] == nil { self?.note(tab, AgentRecorder.step(verb, request, at: at)) }
                 answer(out)
@@ -950,10 +953,16 @@ final class AgentControl: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak session] in
             guard let self, let session, has(session) else { return }
             var answered = false
+            // A row in the Lab's steps, for everything but hello.
+            let handle = request["page"] as? String ?? (request["element"] as? String).map { String($0.split(separator: ".").first ?? "") }
+            let step = verb == "hello" ? nil : AgentLab.shared.began(verb, request, tab: handle.flatMap { session.pages[$0] })
+            session.step = step
             let answer: ([String: Any]) -> Void = { [weak self, weak session] out in
                 guard !answered, let self, let session else { return }
                 answered = true
                 let code = ((out["error"] as? [String: Any])?["code"] as? String) ?? "ok"
+                AgentLab.shared.ended(step, error: code == "ok" ? nil : code)
+                if session.step == step { session.step = nil }
                 Self.log.notice("\(verb, privacy: .public) \(request["page"] as? String ?? request["element"] as? String ?? "", privacy: .public) \(code, privacy: .public)")
                 self.say(self.reply(out, to: request), to: session)
                 session.working = false
@@ -1064,20 +1073,27 @@ final class AgentControl: ObservableObject {
         session.downloads = []
         session.attaching = nil
         // Its headless pages go with it, and their store: nobody else can
-        // see them, and nothing of them is kept.
+        // see them, and nothing of them is kept. Unless the Lab is kept
+        // open: then they stay in the hub for you and the next agent.
+        let headless = session.browser?.agentPages.filter { session.own.contains($0.id) } ?? []
+        let staying = AgentHub.staying(headless.map(\.id), pinned: AgentHub.shared.pinned)
         for tab in session.own {
             dismissDialog(tab)
             trails[tab] = nil
-            devices[tab] = nil
-            AgentWatch.shared.close(tab)
+            // A tab the hub keeps keeps its device too.
+            if !staying.contains(tab) {
+                devices[tab] = nil
+                AgentWatch.shared.close(tab)
+            }
         }
         AgentPicks.shared.forget(session.id)
         if let browser = session.browser {
-            for tab in browser.agentPages where session.own.contains(tab.id) {
+            for tab in browser.agentPages where session.own.contains(tab.id) && !staying.contains(tab.id) {
                 forgetInspector(tab.id)
                 browser.closeAgentPage(tab)
             }
         }
+        AgentHub.shared.keep(headless.filter { staying.contains($0.id) })
         session.store = nil
         sessions.removeAll { $0 === session }
         if !sessions.contains(where: { $0.consent.state == .allowed }) {
@@ -1340,6 +1356,15 @@ final class AgentControl: ObservableObject {
         session.stirred = Date()
         session.busy = true
         show()
+        // The hub's tabs its own, if no other agent has them: asked as ever,
+        // it carries on where the last one, or you, left off.
+        if AgentHub.shared.pinned, let browser = session.browser {
+            let others = sessions.filter { $0 !== session && $0.consent.state == .allowed }
+            for tab in AgentHub.shared.tabs where browser.agentPages.contains(where: { $0 === tab })
+                && !others.contains(where: { $0.own.contains(tab.id) }) {
+                session.own.insert(tab.id)
+            }
+        }
         // Its pages where you can see them, without taking your focus.
         AgentLab.shared.open()
         guard watch == nil else { return }
@@ -1374,7 +1399,7 @@ final class AgentControl: ObservableObject {
         // A headless page it works in is the one the Lab shows; a live tab
         // of yours only when show_tab asks.
         if let tab, session.browser?.agentPages.contains(where: { $0 === tab }) == true {
-            AgentLab.shared.host(tab, client: session.client)
+            AgentLab.shared.working(on: tab, client: session.client)
         }
     }
 
@@ -1473,6 +1498,16 @@ final class AgentControl: ObservableObject {
                 if self?.inspectors[tab.id] === inspector { self?.forgetInspector(tab.id) }
             }
             done()
+        }
+    }
+
+    /// What a headless page's inspector counted since its last load, for
+    /// the Lab's status line; nil for a page with no inspector.
+    func tally(_ tab: Tab, _ done: @escaping (LabTally?) -> Void) {
+        guard let inspector = inspectors[tab.id], inspector.ready else { return done(nil) }
+        inspector.call("return lunAgent.tally();") { result in
+            guard let counts = (try? result.get()) as? [String: Any] else { return done(nil) }
+            done(LabTally(errors: counts["errors"] as? Int ?? 0, failed: counts["failed"] as? Int ?? 0, total: counts["total"] as? Int ?? 0))
         }
     }
 
@@ -1816,6 +1851,7 @@ final class AgentControl: ObservableObject {
                 }
                 guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
                 PageRoom.headless.house(tab)
+                AgentLab.shared.mark(.press, on: tab, keys: LabKeys.glyphs(request["key"] as? String ?? ""), step: session.step)
                 PageHands.key(tab.web, code: key.code, characters: key.characters, flags: key.flags)
                 note(tab, ["do": "press", "key": request["key"] as? String ?? ""])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -1835,6 +1871,8 @@ final class AgentControl: ObservableObject {
                 }
             case "shot":
                 try shot(request, session, browser, answer)
+            case "view_state":
+                try viewState(request, session, browser, answer)
             case "bye":
                 answer(["bye": true])
                 DispatchQueue.main.async { [weak self] in self?.end(session, "it said goodbye") }
@@ -1851,6 +1889,8 @@ final class AgentControl: ObservableObject {
     /// Its connection's store for headless pages, made at the first: in
     /// memory, through your proxy if you have one, and nobody else's.
     private func headlessStore(_ session: AgentSession) -> WKWebsiteDataStore {
+        // Kept open: the hub's lasting store, so its sign-ins stay.
+        if AgentHub.shared.pinned { return AgentHub.shared.store }
         if let store = session.store { return store }
         let store = WKWebsiteDataStore.nonPersistent()
         BrowserProxy.shared.attach(store)
@@ -2512,6 +2552,52 @@ final class AgentControl: ObservableObject {
 
     /// Every agent page `which` names closed, as close_tab closes one: a
     /// profile's, before the profile is deleted.
+    /// Keep Open turned off: the hub's tabs no agent has close, as at the
+    /// end of an agent's connection; the ones an agent has close when it
+    /// ends. The Lab goes if no agent is left.
+    func unpinned() {
+        let hub = Set(AgentHub.shared.tabs.map(\.id))
+        let owned = Set(sessions.filter { $0.consent.state == .allowed }.flatMap(\.own))
+        closePages { hub.contains($0.id) && !owned.contains($0.id) }
+        AgentHub.shared.forget()
+        if !sessions.contains(where: { $0.consent.state == .allowed }) { AgentLab.shared.close() }
+    }
+
+    /// Where a tab is and where you are in it: its address and title, its
+    /// size and device, how far it is scrolled, your last click, what you
+    /// have selected and what has the keys; whether the Lab is kept open,
+    /// and the profile its cookies are in.
+    private func viewState(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let tab = try self.tab(request, session, browser, .read)
+        page(tab, session, PageScripts.viewState()) { result in
+            switch result {
+            case .failure(let refusal):
+                answer(refusal.said)
+            case .success(let seen):
+                answer(Self.viewState(seen, handle: session.handle(for: tab), url: tab.address, title: tab.title,
+                                      pinned: AgentHub.shared.pinned, profile: Self.profile(of: tab)))
+            }
+        }
+    }
+
+    /// view_state's answer, from what the page said.
+    static func viewState(_ seen: [String: Any], handle: String, url: URL?, title: String, pinned: Bool, profile: String?) -> [String: Any] {
+        var viewport = seen["viewport"] as? [String: Any] ?? [:]
+        let size = CGSize(width: viewport["width"] as? Double ?? 0, height: viewport["height"] as? Double ?? 0)
+        viewport["device"] = LabDevices.name(for: size) ?? NSNull()
+        return ["tab": handle, "url": AgentRules.url(url?.absoluteString ?? ""), "title": title, "viewport": viewport,
+                "scroll": seen["scroll"] ?? [String: Any](), "you": seen["you"] ?? [String: Any](),
+                "pinned": pinned, "profile": profile ?? NSNull()]
+    }
+
+    /// The profile a tab's cookies are kept in: the hub's, one of the named
+    /// ones, or none.
+    static func profile(of tab: Tab) -> String? {
+        let store = tab.web.configuration.websiteDataStore
+        if AgentHub.isHub(store) { return AgentHub.profileName }
+        return AgentProfiles.shared.profile(of: store)?.name
+    }
+
     func closePages(_ which: (Tab) -> Bool) {
         for browser in Browsers.all {
             for tab in browser.agentPages where which(tab) {
@@ -2547,6 +2633,7 @@ final class AgentControl: ObservableObject {
         var step: [String: Any] = ["do": "drag", "dx": dx, "dy": dy]
         self.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: from)) { [weak self] found in
             step["at"] = (try? found.get()) ?? [:]
+            AgentLab.shared.located(session.step, (try? found.get()) ?? [:], typed: nil)
             guard to >= 0 else { self?.dragged(tab, session, page, snap, from, to, dx, dy, step, answer); return }
             self?.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: to)) { target in
                 step["toAt"] = (try? target.get()) ?? [:]
@@ -2564,6 +2651,7 @@ final class AgentControl: ObservableObject {
                 answer(refusal.said)
             case .success(let ends):
                 guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                AgentLab.shared.mark(.drag, on: tab, at: LabGeometry.point(ends["from"]), to: LabGeometry.point(ends["to"]))
                 if ends["html"] as? Bool == true {
                     self.page(tab, session, PageScripts.htmlDrag(key: Self.key, snap: snap, from: from, to: to, dx: dx, dy: dy)) { dropped in
                         switch dropped {
@@ -2797,7 +2885,8 @@ final class AgentControl: ObservableObject {
         self.page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: "hover", text: nil, replace: true, strict: true)) { result in
             switch result {
             case .failure(let refusal): answer(refusal.said)
-            case .success:
+            case .success(let seen):
+                AgentLab.shared.mark(.hover, on: tab, at: LabGeometry.point(seen["at"]), box: LabGeometry.box(seen["box"]))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { answer(["page": page, "hovered": true]) }
             }
         }
@@ -2811,6 +2900,7 @@ final class AgentControl: ObservableObject {
             switch result {
             case .failure(let refusal): answer(refusal.said)
             case .success(var out):
+                AgentLab.shared.mark(.select, on: tab, box: LabGeometry.box(out.removeValue(forKey: "box")))
                 out["page"] = page
                 out.removeValue(forKey: "ok")
                 answer(out)
@@ -2829,6 +2919,7 @@ final class AgentControl: ObservableObject {
             case .failure(let refusal): answer(refusal.said)
             case .success(let seen):
                 guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                AgentLab.shared.mark(.click, on: tab, at: LabGeometry.point(seen["at"]), box: LabGeometry.box(seen["box"]))
                 guard let at = seen["at"] as? [Double], PageHands.click(tab.web, at: at) else {
                     answer(AgentRefusal(code: "not_clicked", message: "The page had nowhere to click").said)
                     return
@@ -2928,7 +3019,13 @@ final class AgentControl: ObservableObject {
             page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: how, text: text, replace: replace, strict: true)) { result in
                 switch result {
                 case .failure(let refusal): answer(refusal.said)
-                case .success(let out): then(out)
+                case .success(var out):
+                    // The field lit and what is typed shown, masked if secret;
+                    // the box is the Lab's, not the agent's.
+                    if let box = LabGeometry.box(out.removeValue(forKey: "box")) {
+                        AgentLab.shared.mark(.type, on: tab, box: box, step: session.step)
+                    }
+                    then(out)
                 }
             }
         }

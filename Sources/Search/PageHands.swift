@@ -167,6 +167,11 @@ enum PageScripts {
     private static let touchBody = #"""
     (function (key, snap, i, how, text, replace, strict) {
       function no(code, message) { return JSON.stringify({ error: code, message: message }); }
+      // Where it is in the viewport, for the Agent Lab to light it.
+      function boxOf(e) {
+        var b = e.getBoundingClientRect();
+        return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)];
+      }
       var kept = globalThis[key];
       if (!kept || kept.snap !== snap) return no('stale_element', 'The page has changed since that read_page');
       var el = kept.els[i];
@@ -221,7 +226,7 @@ enum PageScripts {
           chain.forEach(function (n) { n.dispatchEvent(new MouseEvent('mouseenter', still)); });
           hit.dispatchEvent(new PointerEvent('pointermove', Object.assign({ pointerType: 'mouse', isPrimary: true }, at)));
           hit.dispatchEvent(new MouseEvent('mousemove', at));
-          return JSON.stringify({ ok: true, at: [Math.round(x), Math.round(y)] });
+          return JSON.stringify({ ok: true, at: [Math.round(x), Math.round(y)], box: boxOf(el) });
         }
         // A selector naming exactly this element, for the bench's real click;
         // none inside a shadow root, which a selector can't reach.
@@ -237,7 +242,7 @@ enum PageScripts {
           q = parts.join(' > ');
           if (document.querySelector(q) !== el) q = null;
         }
-        return JSON.stringify({ ok: true, selector: q, at: [Math.round(x), Math.round(y)] });
+        return JSON.stringify({ ok: true, selector: q, at: [Math.round(x), Math.round(y)], box: boxOf(el) });
       }
       if (how === 'press') { el.click(); return JSON.stringify({ ok: true }); }
       // One option of a list chosen, by its value or by the words it shows,
@@ -256,7 +261,7 @@ enum PageScripts {
         if (pick && pick.set) pick.set.call(el, opt.value); else el.value = opt.value;
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
-        var chose = { ok: true, chosen: (opt.label || opt.text || '').trim().slice(0, 200) };
+        var chose = { ok: true, chosen: (opt.label || opt.text || '').trim().slice(0, 200), box: boxOf(el) };
         if (!secret(el)) chose.value = String(el.value).slice(0, 200);
         return JSON.stringify(chose);
       }
@@ -279,8 +284,8 @@ enum PageScripts {
         }
         // What the field should hold once typed into, kept here when it is
         // secret: what it held before is not for whoever asked.
-        if (secret(el)) { kept.want = want; return JSON.stringify({ ok: true, want: null }); }
-        return JSON.stringify({ ok: true, want: want });
+        if (secret(el)) { kept.want = want; return JSON.stringify({ ok: true, want: null, box: boxOf(el) }); }
+        return JSON.stringify({ ok: true, want: want, box: boxOf(el) });
       }
       if (how === 'set') {
         el.focus();
@@ -307,6 +312,7 @@ enum PageScripts {
       var expected = how === 'verify' ? (text === null ? kept.want : text) : want;
       var out = { ok: true, verified: got === expected };
       if (!out.verified && !secret(el)) out.holds = String(got).slice(0, 500);
+      if (how === 'set') out.box = boxOf(el);
       return JSON.stringify(out);
     })
     """#
