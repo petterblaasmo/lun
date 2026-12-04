@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- An extension that sets the browser's proxy, such as Tailchrome, a VPN's or a proxy switcher, now has it followed: pages and Lun's own requests go through a relay on this Mac that runs the extension's PAC script or fixed servers, and a proxy that asks for a sign-in is answered by the extension itself, as in Chrome. Tailchrome no longer stays at "Preparing helper authentication". The proxy typed into Settings › Privacy still wins, private tabs use it only for an extension let into them, and video calls go around it. An extension added before Lun asked about the proxy permission is asked about once first.
+
 ## 0.2.0
 
 - ⌘K's Search Tabs lists every open tab, not only the six last looked at, and every tab that answers to what you type, not only three: the list scrolls past eight rows, and ⌘K held down walks on down it, so any tab is a ⌘K away, as with ⌃Tab.
