@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- With Settings › Tabs › Same tabs in every window on, each tab is one page, as in Arc: picking it in another window moves the page there as it is, still playing, scrolled where it was and with what you typed, rather than loading it again. The window it left shows a card in its place, with the page's last picture and Show Here to bring it back. A page you are typing into, in a call or playing stays in the window showing it until you press Show Here, and one in full screen, picture in picture or the Web Inspector stays put. Private windows never share their tabs.
+
 ## 0.2.1
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.
