@@ -150,6 +150,19 @@ final class AgentLabTests: XCTestCase {
         XCTAssertEqual(Set(found.map { $0.components(separatedBy: ":")[0] }), ["AgentLab.swift func bringForward"], found.joined(separator: "\n"))
     }
 
+    /// The Lab comes up for an agent's headless pages only: an agent that
+    /// works in your dev tabs works where you are, and none comes up.
+    func testItOpensOnlyForAHeadlessPage() throws {
+        let path = #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentLabTests.swift", with: "Sources/Search/AgentControl.swift")
+        let lines = try String(contentsOfFile: path, encoding: .utf8).components(separatedBy: "\n")
+        let opens = lines.indices.filter { lines[$0].contains("AgentLab.shared.open()") }
+        XCTAssertEqual(opens.count, 2, "once with the hub's pages at the start, once at its first headless page")
+        for at in opens {
+            let before = lines[max(0, at - 3)..<at].joined(separator: "\n")
+            XCTAssertTrue(before.contains("agentPages.contains"), "line \(at + 1) opens it for a headless page only")
+        }
+    }
+
     // MARK: - the window
 
     func testATestRunsLabIsOffEveryScreenAndRemembersNothing() throws {

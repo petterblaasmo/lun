@@ -1489,8 +1489,13 @@ final class AgentControl: ObservableObject {
                 session.own.insert(tab.id)
             }
         }
-        // Its pages where you can see them, without taking your focus.
-        AgentLab.shared.open()
+        // Its pages where you can see them, without taking your focus: the
+        // Lab once it has a headless page to show — the hub's, now, or the
+        // first it opens (work(on:)). An agent working in your dev tabs
+        // works where you already are, and no window comes up for it.
+        if let browser = session.browser, browser.agentPages.contains(where: { session.own.contains($0.id) }) {
+            AgentLab.shared.open()
+        }
         guard watch == nil else { return }
         watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -1523,6 +1528,7 @@ final class AgentControl: ObservableObject {
         // A headless page it works in is the one the Lab shows; a live tab
         // of yours only when show_tab asks.
         if let tab, session.browser?.agentPages.contains(where: { $0 === tab }) == true {
+            AgentLab.shared.open()
             AgentLab.shared.working(on: tab, client: session.client)
         }
     }
