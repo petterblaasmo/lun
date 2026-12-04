@@ -137,7 +137,7 @@ final class AgentLabTests: XCTestCase {
         let activate = try NSRegularExpression(pattern: #"(NSApp|NSApplication\.shared|NSRunningApplication\.current)\.activate|makeKeyAndOrderFront"#)
         var found: [String] = []
         for file in try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
-        where file.lastPathComponent.hasPrefix("Agent") || file.lastPathComponent == "PageHands.swift" {
+        where file.pathExtension == "swift" && (file.lastPathComponent.hasPrefix("Agent") || file.lastPathComponent == "PageHands.swift") {
             var inside = ""
             for (number, line) in try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n").enumerated() {
                 if let range = line.range(of: #"func \w+"#, options: .regularExpression) { inside = String(line[range]) }
