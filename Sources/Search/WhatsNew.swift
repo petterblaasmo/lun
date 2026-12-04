@@ -596,13 +596,18 @@ struct WhatsNewCard: View {
     /// Whether the list of missed versions is open: shut until asked for,
     /// open from the start only in the bench's pictures.
     @State var listing = false
+    /// Whether the card has come up: its parts arrive one after another
+    /// the first time, and stay put when ‹ and › step between versions.
+    @State private var arrived = false
 
     /// As wide as the site's card, a little narrower than a panel: it has
-    /// a column of text, not a list.
-    static let width: CGFloat = 440
+    /// a column of text, not a list, with room either side to breathe.
+    static let width: CGFloat = 480
+    /// The text's distance from the card's sides, the foot's too.
+    static let side: CGFloat = 30
     /// The band the painting fills, inset from the card's edges by `inset`
     /// with its corners matching the card's.
-    static let heroHeight: CGFloat = 200
+    static let heroHeight: CGFloat = 216
     static let inset: CGFloat = 8
     /// The window's picture on it: from the painting's corner, at the scale
     /// the site's drawn windows are (a 1000-point window 720 wide).
@@ -629,6 +634,7 @@ struct WhatsNewCard: View {
         }
         .frame(width: Self.width, alignment: .leading)
         .animation(Motion.glide, value: release.version)
+        .onAppear { arrived = true }
         .clipShape(shape)
         .background {
             if let browser { Ground(browser: browser, look: look).clipShape(shape) }
@@ -657,30 +663,37 @@ struct WhatsNewCard: View {
     private func page(_ release: WhatsNew.Release) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             hero(release)
+                .arriving(0, arrived)
             VStack(alignment: .leading, spacing: 0) {
                 Text(release.version == WhatsNew.releases.first?.version
                      ? "New in Lun \(release.version)" : "Lun \(release.version)")
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundStyle(WhatsNew.eyebrow(look, dark: scheme == .dark))
+                    .arriving(1, arrived)
                 Text(release.headline)
                     .font(.system(size: 24, weight: .bold))
                     .kerning(-0.72)
                     .foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 5)
-                    .padding(.bottom, 7)
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
                     .accessibilityAddTraits(.isHeader)
+                    .arriving(1, arrived)
                 Text(release.lead)
-                    .font(.system(size: 13.5))
-                    .lineSpacing(3)
+                    .font(.system(size: 14))
+                    .lineSpacing(4.5)
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
+                    .arriving(2, arrived)
                 features(release)
-                    .padding(.top, 14)
-                if !release.more.isEmpty { more(release) }
+                    .padding(.top, 20)
+                if !release.more.isEmpty {
+                    more(release)
+                        .arriving(6, arrived)
+                }
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 20)
+            .padding(.horizontal, Self.side)
+            .padding(.top, 26)
         }
         .frame(width: Self.width, alignment: .topLeading)
     }
@@ -756,17 +769,22 @@ struct WhatsNewCard: View {
 
     // MARK: - three things worth knowing
 
+    /// The square a feature's symbol sits on.
+    static let tile: CGFloat = 32
+
     private func features(_ release: WhatsNew.Release) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(release.features.enumerated()), id: \.offset) { _, feature in
-                Rule(inset: 0)
-                HStack(spacing: 12) {
+        let accent = WhatsNew.eyebrow(look, dark: scheme == .dark)
+        return VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(release.features.enumerated()), id: \.offset) { index, feature in
+                HStack(spacing: 14) {
                     Image(systemName: feature.symbol)
-                        .font(.system(size: 15))
-                        .foregroundStyle(Palette.soft)
-                        .frame(width: 20)
+                        .font(.system(size: 14, weight: .medium))
+                        .foregroundStyle(accent)
+                        .frame(width: Self.tile, height: Self.tile)
+                        .background(accent.opacity(scheme == .dark ? 0.16 : 0.10),
+                                    in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 3) {
                         Text(feature.title)
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(Palette.ink)
@@ -775,7 +793,8 @@ struct WhatsNewCard: View {
                     Spacer(minLength: 8)
                     if let action = feature.action { offer(action, for: feature) }
                 }
-                .padding(.vertical, 10)
+                .padding(.vertical, 8)
+                .arriving(3 + index, arrived)
             }
         }
     }
@@ -808,30 +827,30 @@ struct WhatsNewCard: View {
         }
     }
 
-    // MARK: - and the rest, in one line
+    // MARK: - and the rest, as chips
 
-    /// "And more." in ink, then each in muted words, underlined with dots
-    /// as the site's are. Built a piece at a time: one long sum of Texts is
-    /// more than the type checker will take.
+    /// "And more" and each of the rest on a soft chip, wrapping a chip at a
+    /// time, so no word is left alone on a line.
     private func more(_ release: WhatsNew.Release) -> some View {
-        let dots = Palette.ink.opacity(0.32)
-        var sentence = Text("And more.").foregroundStyle(Palette.ink)
-        for item in release.more {
-            let piece = Text(item).underline(true, pattern: .dot, color: dots)
-            sentence = sentence + Text(" ")
-            sentence = sentence + piece
-            sentence = sentence + Text(".")
+        VStack(alignment: .leading, spacing: 10) {
+            Text("And more")
+                .font(.system(size: 12.5, weight: .semibold))
+                .foregroundStyle(Palette.ink)
+            ChipFlow(gap: 6) {
+                ForEach(release.more, id: \.self) { item in
+                    Text(item)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Palette.soft)
+                        .padding(.horizontal, 10)
+                        .frame(height: 26)
+                        .background(Palette.chip, in: Capsule())
+                        .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.5))
+                }
+            }
         }
-        return VStack(alignment: .leading, spacing: 0) {
-            Rule(inset: 0)
-            sentence
-                .font(.system(size: 15, weight: .medium))
-                .kerning(-0.225)
-                .lineSpacing(3)
-                .foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 11)
-        }
+        .padding(.top, 18)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("And more: " + release.more.joined(separator: ", "))
     }
 
     // MARK: - the foot: ‹ version ›, and Done
@@ -850,9 +869,9 @@ struct WhatsNewCard: View {
             Spacer()
             Pill("Done", filled: true, large: true, action: close)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 16)
-        .padding(.bottom, 18)
+        .padding(.horizontal, Self.side)
+        .padding(.top, 24)
+        .padding(.bottom, 24)
     }
 
     /// "You missed 2 updates", above the foot when the update jumped over
@@ -896,8 +915,8 @@ struct WhatsNewCard: View {
                     .transition(.opacity)
                 }
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 16)
+            .padding(.horizontal, WhatsNewCard.side)
+            .padding(.top, 22)
         }
 
         /// One missed version: its number, its headline, and an arrow to its card.
@@ -1027,5 +1046,26 @@ struct WhatsNewCard: View {
             .environment(\.washStrength, browser.washStrength)
             .environment(\.washGrain, browser.washGrain)
         }
+    }
+}
+
+/// A part of the What's New card coming in after the one before it: up a
+/// little and into view, each 40 ms after the last. Under Reduce Motion it
+/// only fades; with animations reduced in Settings it is simply there.
+private struct Arriving: ViewModifier {
+    let order: Int
+    let arrived: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(arrived ? 1 : 0)
+            .offset(y: arrived || Motion.reduced ? 0 : 6)
+            .animation(Motion.reduced ? Motion.dissolve : Motion.glide?.delay(Double(order) * 0.04), value: arrived)
+    }
+}
+
+private extension View {
+    func arriving(_ order: Int, _ arrived: Bool) -> some View {
+        modifier(Arriving(order: order, arrived: arrived))
     }
 }

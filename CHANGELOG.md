@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The What's New card has more room and comes in gently: a little wider, with more space around the headline, each feature's symbol on a soft tile in the window's colour, the rest as chips under And more, and its parts arriving one after another when it opens.
+
 ## 0.3.1
 
 - Bookmarks and folders on the bookmarks bar can be dragged to a new place along it, as in Chrome and Safari: a line shows where one will go, and dropping it on the middle of a folder puts it in the folder.
