@@ -15,6 +15,13 @@ final class AgentRoomSeenTests: XCTestCase {
         super.setUp()
     }
 
+    override func setUp() {
+        super.setUp()
+        // In, as it is in the app from the first agent page on: each test's
+        // cleanup puts it away (TestWorld.reset).
+        PageRoom.headless.made().orderBack(nil)
+    }
+
     override func tearDown() {
         PageRoom.headless.window?.orderOut(nil)
         super.tearDown()
