@@ -10134,11 +10134,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         _ action: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
-        // A coding agent's tab stays on the web: no file to download, none of
-        // Search's own pages, no file:// and no link handed to another app,
-        // whoever asked — the agent, the page, or a link it clicked.
-        if tab(for: webView)?.agent == true,
-           action.shouldPerformDownload || !(action.request.url.map(AgentRules.mayLoad) ?? true) {
+        // A coding agent's tab stays on the web: no file to download unless
+        // you gave it a folder (AgentFiles), none of Search's own pages, no
+        // file:// and no link handed to another app, whoever asked — the
+        // agent, the page, or a link it clicked.
+        if let tab = tab(for: webView), tab.agent,
+           (action.shouldPerformDownload && !AgentControl.shared.savesDownloads(in: tab))
+            || !(action.request.url.map(AgentRules.mayLoad) ?? true) {
             AgentControl.log.notice("a page in an agent's tab was kept from going somewhere")
             decisionHandler(.cancel)
             return
@@ -10784,7 +10786,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         navigationAction: WKNavigationAction,
         didBecome download: WKDownload
     ) {
-        if tab(for: webView)?.agent == true { return refuseAgentDownload(download) }
+        if let tab = tab(for: webView), tab.agent {
+            if !AgentControl.shared.keep(download, in: tab) { refuseAgentDownload(download) }
+            return
+        }
         keep(download, from: webView)
         dropEmpty(webView)
     }
@@ -10794,13 +10799,17 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         navigationResponse: WKNavigationResponse,
         didBecome download: WKDownload
     ) {
-        if tab(for: webView)?.agent == true { return refuseAgentDownload(download) }
+        if let tab = tab(for: webView), tab.agent {
+            if !AgentControl.shared.keep(download, in: tab) { refuseAgentDownload(download) }
+            return
+        }
         keep(download, from: webView)
         dropEmpty(webView)
     }
 
-    /// A coding agent downloads nothing: what its page sends is dropped
-    /// before a byte of it is kept anywhere.
+    /// A coding agent with no folder of its own (AgentFiles) downloads
+    /// nothing: what its page sends is dropped before a byte of it is kept
+    /// anywhere.
     private func refuseAgentDownload(_ download: WKDownload) {
         AgentControl.log.notice("a download in an agent's tab was refused")
         download.cancel { _ in }

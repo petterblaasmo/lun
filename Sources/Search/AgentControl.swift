@@ -54,7 +54,9 @@ import WebKit
 // taken out of the addresses it is given. No cookies, no storage, nothing
 // from the keychain, no camera, microphone, screen, location or
 // notifications, and no offer to save a password it signed in with. No
-// files chosen, no downloads, and no address but http and https: not
+// files chosen and no downloads, unless you picked a folder for it in the
+// question, and then only that folder's (AgentFiles); no address but http
+// and https: not
 // Search's own pages, Settings, extensions or file://, and no link handed
 // to another app. Keys and clicks go to its page's view, never through the
 // app, so none of Search's shortcuts hears them, and ⌘ and ctrl-letters
@@ -491,6 +493,21 @@ final class AgentSession: ObservableObject, Identifiable {
     @Published fileprivate(set) var wantsTabs = false
     /// "Always allow", as ticked in the question so far.
     @Published fileprivate(set) var wantsAlways = false
+    /// The folder picked in the question so far for its files, and why the
+    /// one picked last couldn't be.
+    @Published fileprivate(set) var wantsFolder: URL?
+    @Published fileprivate(set) var folderRefused: String?
+    /// The folder it was given when allowed: downloads go there, and a file
+    /// chooser is answered only from there (AgentFiles). Nil, none of either.
+    fileprivate(set) var folder: URL?
+    /// What it saved there, oldest first, as the column names it.
+    @Published fileprivate(set) var files: [AgentFile] = []
+    fileprivate var downloads: [AgentDownload] = []
+    /// The files attach holds for the chooser its click is about to open,
+    /// in that tab only; taken by the chooser, or dropped once the click
+    /// has answered.
+    fileprivate var attaching: (tab: Tab.ID, files: [URL])?
+    fileprivate var attached: [String]?
     /// Let in without asking: remembered (AgentTrust).
     @Published fileprivate(set) var auto = false
     /// The entry that let it in, suspended if you press Stop.
@@ -1014,6 +1031,11 @@ final class AgentControl: ObservableObject {
         session.source?.cancel()
         session.source = nil
         work(on: nil, session)
+        // A download still coming stops, and what came of it goes; what
+        // finished stays in its folder.
+        for each in session.downloads where !each.file.done && !each.file.failed { each.cancel() }
+        session.downloads = []
+        session.attaching = nil
         // Its headless pages go with it, and their store: nobody else can
         // see them, and nothing of them is kept.
         for tab in session.own {
@@ -1058,6 +1080,7 @@ final class AgentControl: ObservableObject {
     weak var refuseButton: NSView?
     weak var tabsBox: NSView?
     weak var alwaysBox: NSView?
+    weak var folderBox: NSView?
     /// Stop, as drawn: in the column's foot or the strip.
     weak var stopButton: NSView?
 
@@ -1082,6 +1105,57 @@ final class AgentControl: ObservableObject {
         session.wantsTabs.toggle()
     }
 
+    /// "Save and attach files in a folder": a fresh click on the box picks
+    /// one, in a sheet over the window, or takes the one picked back. A
+    /// folder that holds what Lun or the Mac keeps for you is refused
+    /// (AgentFiles.refusal).
+    func toggleFolder(event: NSEvent?) {
+        guard let session = asking, session.consent.state == .asking, clicked(event, on: folderBox, session) else { return }
+        if session.wantsFolder != nil {
+            session.wantsFolder = nil
+            return
+        }
+        // A test run never shows a panel; the bench gives the folder.
+        guard !Store.testing, let window = session.browser?.window else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "The folder \(session.client) may save downloads in and attach files from"
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.beginSheetModal(for: window) { [weak self, weak session] response in
+            guard response == .OK, let url = panel.url, let self, let session, session === self.asking,
+                  session.consent.state == .asking else { return }
+            self.give(url, to: session)
+        }
+    }
+
+    private func give(_ folder: URL, to session: AgentSession) {
+        if let why = AgentFiles.refusal(folder) {
+            session.folderRefused = why
+            session.wantsFolder = nil
+        } else {
+            session.folderRefused = nil
+            session.wantsFolder = folder.resolvingSymlinksInPath()
+        }
+    }
+
+    /// The bench's folder for the question that is up, in a test run: the
+    /// same checks, against a home it names.
+    func folderForTest(_ folder: URL?, home: URL? = nil) {
+        guard Store.testing, let session = asking else { return }
+        guard let folder else { session.wantsFolder = nil; return }
+        if let why = AgentFiles.refusal(folder, home: home ?? FileManager.default.homeDirectoryForCurrentUser) {
+            session.folderRefused = why
+            session.wantsFolder = nil
+        } else {
+            session.folderRefused = nil
+            session.wantsFolder = folder.resolvingSymlinksInPath()
+        }
+    }
+
     /// "Always allow", ticked or unticked: the same click, on that box, and
     /// only where it is offered.
     func toggleAlways(event: NSEvent?) {
@@ -1098,6 +1172,7 @@ final class AgentControl: ObservableObject {
         case "allow": allowButton
         case "tabs": tabsBox
         case "always": alwaysBox
+        case "folder": folderBox
         default: refuseButton
         }
         guard let session = asking, let view, let window = view.window else { return nil }
@@ -1112,7 +1187,8 @@ final class AgentControl: ObservableObject {
     /// offscreen pictures (AgentCardTests); nil puts it away. `asking`: its
     /// question still up, unanswered. Test runs only.
     func showForTest(_ client: String?, in browser: Browser? = nil, busy: Bool = true,
-                     auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false) {
+                     auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false,
+                     folder: URL? = nil, files: [AgentFile] = []) {
         guard Store.testing else { return }
         guard let client, let browser else { sessions = []; show(); return }
         let session = AgentSession(fd: -1, program: "test")
@@ -1123,6 +1199,9 @@ final class AgentControl: ObservableObject {
         session.busy = busy
         session.auto = auto
         session.justAdmitted = justAdmitted
+        session.wantsFolder = folder
+        if !asking { session.folder = folder }
+        session.files = files
         sessions = [session]
         show()
         shownIn = ObjectIdentifier(browser)
@@ -1156,10 +1235,13 @@ final class AgentControl: ObservableObject {
            AgentTrust.shared.remember(client: session.client, launcher: launcher) {
             Self.log.notice("always allowed from now on: \(session.client, privacy: .public), started by \(launcher.identifier, privacy: .public) of team \(launcher.team, privacy: .public)")
         }
+        // The folder only as picked, and only with Allow.
+        session.folder = allow ? session.wantsFolder : nil
+        if session.folder != nil { Self.log.notice("given a folder for its files") }
         let hello = session.hello
         session.hello = nil
         if allow {
-            hello?(["allowed": true, "seesTabs": session.consent.seesTabs])
+            hello?(["allowed": true, "seesTabs": session.consent.seesTabs, "files": session.folder != nil])
             began(session)
             pump(session)
         } else {
@@ -1298,6 +1380,9 @@ final class AgentControl: ObservableObject {
                 "auto": session.auto, "justAdmitted": session.justAdmitted, "admissions": admissions, "wantsAlways": session.wantsAlways,
                 "offersAlways": session.noAlways == nil, "noAlways": session.noAlways ?? "",
                 "alwaysDrawn": alwaysBox?.window != nil, "busy": session.busy,
+                "folder": session.folder?.path ?? "", "wantsFolder": session.wantsFolder?.path ?? "",
+                "folderRefused": session.folderRefused ?? "", "folderDrawn": folderBox?.window != nil,
+                "files": session.files.map { ["name": $0.name, "bytes": $0.bytes, "done": $0.done, "failed": $0.failed] },
                 "pillDrawn": stopButton?.window != nil, "overPage": stopOverPage,
                 "workingOn": session.workingOn.map { Bench.short($0) } ?? "", "marked": marked,
                 "launcher": session.launcher.map { ["path": $0.path, "identifier": $0.identifier, "team": $0.team,
@@ -1526,6 +1611,12 @@ final class AgentControl: ObservableObject {
                 try outline(request, session, browser, answer)
             case "evaluate":
                 try evaluate(request, session, browser, answer)
+            case "files":
+                guard let folder = session.folder else { throw Self.noFolder }
+                answer(["folder": folder.lastPathComponent, "files": AgentFiles.list(folder),
+                        "saved": session.files.map { ["name": $0.name, "bytes": $0.bytes, "done": $0.done, "failed": $0.failed] }])
+            case "attach":
+                try attach(request, session, browser, answer)
             case "console":
                 let (tab, inspector) = try inspected(request, session, browser, "console_messages")
                 var options: [String: Any] = ["since": AgentRules.count(request["since"], 0, 0...1_000_000_000),
@@ -2692,6 +2783,77 @@ final class AgentControl: ObservableObject {
                 }
             }
         }
+    }
+
+    static let noFolder = AgentRefusal(code: "no_folder", message: "The person gave you no folder for files",
+                                       hint: "They can pick one in Lun's question the next time you connect.")
+
+    /// Files from its folder, given to the chooser its click on the element
+    /// opens: the click is a real one, as click's, and the chooser it
+    /// opens in that tab is answered with them instead of a panel.
+    private func attach(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        guard let folder = session.folder else { throw Self.noFolder }
+        let names = request["files"] as? [String] ?? []
+        let files = try AgentFiles.pick(names, in: folder)
+        let (tab, _, _, _) = try element(request, session, browser)
+        session.attaching = (tab.id, files)
+        session.attached = nil
+        try click(request, session, browser) { [weak session] out in
+            guard let session else { return answer(out) }
+            let given = session.attached
+            session.attaching = nil
+            session.attached = nil
+            if out["error"] != nil { return answer(out) }
+            guard let given else {
+                return answer(AgentRefusal(code: "no_chooser", message: "The click opened no file chooser",
+                                           hint: "Name the file input, or the button or label that opens it.").said)
+            }
+            var out = out
+            out["attached"] = given
+            answer(out)
+        }
+    }
+
+    /// A file chooser in an agent's tab: the files attach holds for that
+    /// tab, or nil (refused, as every other chooser there is). One when the
+    /// field takes one.
+    func filesForChooser(in tab: Tab, multiple: Bool) -> [URL]? {
+        guard let session = owner(of: tab), session.folder != nil, let held = session.attaching, held.tab == tab.id else { return nil }
+        session.attaching = nil
+        let given = multiple ? held.files : Array(held.files.prefix(1))
+        session.attached = given.map(\.lastPathComponent)
+        Self.log.notice("a file chooser in an agent's tab was given \(given.count) file(s) from its folder")
+        return given
+    }
+
+    /// Whether a download in this agent's tab would be saved (keep).
+    func savesDownloads(in tab: Tab) -> Bool {
+        guard let session = owner(of: tab) else { return false }
+        return session.folder != nil && session.downloads.count < AgentFiles.most
+    }
+
+    /// A download in an agent's tab: saved into the folder of the agent
+    /// whose tab it is, if it was given one and has downloads left. False:
+    /// refused, as before.
+    func keep(_ download: WKDownload, in tab: Tab) -> Bool {
+        guard savesDownloads(in: tab), let session = owner(of: tab), let folder = session.folder else { return false }
+        let fetch = AgentDownload(download, into: folder, page: tab.web.url) { [weak self, weak session] file in
+            guard let session else { return }
+            // The column makes room for the card's line.
+            self?.objectWillChange.send()
+            if let index = session.files.firstIndex(where: { $0.id == file.id }) {
+                session.files[index] = file
+            } else {
+                session.files.append(file)
+            }
+        }
+        session.downloads.append(fetch)
+        return true
+    }
+
+    /// The allowed agent a tab belongs to.
+    private func owner(of tab: Tab) -> AgentSession? {
+        sessions.first { $0.own.contains(tab.id) && live($0) }
     }
 
     private func type(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {

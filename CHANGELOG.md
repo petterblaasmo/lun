@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A coding agent can save downloads and attach files, in one folder you pick when it asks: tick Save and attach files in a folder… in its question and choose the folder. A download in its own tabs is saved there under a name that never replaces a file, and the column's card names the last one with its size; `attach_file` gives a page's file field files from that folder only, and `list_files` names them. Off unless you pick one, never for an agent let in without asking, never in your own tabs, and your home folder itself, Library, hidden folders and Lun's own folder can't be picked. Stop ends a download still coming and removes what came of it.
+
 ## 0.2.1
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.
