@@ -24,6 +24,8 @@ final class AgentInspector {
     /// Calls waiting for the script to be put in.
     private var waiting: [(Bool) -> Void] = []
     private var connecting = false
+    /// When the link was last asked to connect.
+    private var asked = Date.distantPast
 
     /// The page's inspector, if this WebKit has every name the link asks for.
     init?(_ web: WKWebView) {
@@ -39,12 +41,21 @@ final class AgentInspector {
         waiting.append(done)
         guard !connecting else { return }
         connecting = true
+        asked = Date()
         link.connect()
         install(until: Date().addingTimeInterval(patience))
     }
 
     private func install(until deadline: Date) {
-        guard let frontend = link.frontend(besides: web) else { return again(until: deadline) }
+        guard let frontend = link.frontend(besides: web) else {
+            // Asked while WebKit was still closing the last one, the
+            // connect is lost: asked again, each half second.
+            if Date().timeIntervalSince(asked) > 0.5 {
+                asked = Date()
+                link.connect()
+            }
+            return again(until: deadline)
+        }
         frontend.evaluateJavaScript(AgentInspectorScript.source) { [weak self] result, _ in
             guard let self else { return }
             guard result as? Bool == true else { return self.again(until: deadline) }

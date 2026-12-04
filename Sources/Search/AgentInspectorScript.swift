@@ -901,7 +901,10 @@ enum AgentInspectorScript {
         if (!target?.NetworkAgent || !target.ConsoleAgent)
             return false;
         listen();
-        await roundTrip(target);
+        // A frontend WebKit made afresh for a page it was connected to
+        // before can leave the first command unanswered; what it records
+        // comes all the same.
+        await Promise.race([roundTrip(target), new Promise((resolve) => setTimeout(resolve, 500))]);
         return true;
     }
 
