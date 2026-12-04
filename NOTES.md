@@ -1,1 +1,1 @@
-Lun 0.3.0: Show All Tabs (⇧⌘\) lays out every open tab in the space, a folded pin folder keeps its open pins in view, and with Same tabs in every window on, a tab moves between windows as one live page instead of loading again.
+Lun 0.3.0: Show All Tabs (⇧⌘\) lays out every open tab in the space, a folded pin folder keeps its open pins in view, ⇧⌘S puts the tabs on top or down the side for just the window you are in, and with Same tabs in every window on, a tab moves between windows as one live page instead of loading again.
