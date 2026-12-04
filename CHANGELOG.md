@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A Settings tab you leave and come back to opens where you were reading, with Find a setting's results too, instead of back at the top (macOS 15 and later). Picking a section still opens it at its top.
+
 ## 0.2.1
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.

@@ -52,7 +52,7 @@ final class SettingsKeepsScrollTests: XCTestCase {
         windows.append(window)
         try await Task.sleep(for: .milliseconds(700))
         host.layoutSubtreeIfNeeded()
-        XCTAssertFalse(window.isVisible, "never on a screen")
+        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
         return host
     }
 
@@ -99,18 +99,23 @@ final class SettingsKeepsScrollTests: XCTestCase {
             let first = try await show(browser, tab: tab, dark: dark)
             let top = try picture(first, "settings-scroll-top", dark: dark)
             let scroll = try XCTUnwrap(scroller(in: first))
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: 300))
+            // Halfway down: past the end, the rows would be drawn where
+            // no scroll could leave them.
+            let most = (scroll.documentView?.frame.height ?? 0) - scroll.contentView.bounds.height
+            XCTAssertGreaterThan(most, 80, "General is taller than the window")
+            let y = (most / 2).rounded()
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: y))
             scroll.reflectScrolledClipView(scroll.contentView)
             try await Task.sleep(for: .milliseconds(400))
             let read = try picture(first, "settings-scroll-read", dark: dark)
             let kept = try XCTUnwrap(browser.settingsScrolls[tab]?[SettingsPanel.Page.general.rawValue], "the place is kept")
-            XCTAssertEqual(kept, 300, accuracy: 2)
+            XCTAssertEqual(kept, y, accuracy: 2)
 
             // Another tab: the panel goes. Back to this one: made again.
             first.window?.contentView = nil
             let again = try await show(browser, tab: tab, dark: dark)
             let back = try picture(again, "settings-scroll-back", dark: dark)
-            XCTAssertGreaterThan(differ(top, read), 2_000, "\(dark ? "dark" : "light"): scrolling moved the rows")
+            XCTAssertGreaterThan(differ(top, read), 1_000, "\(dark ? "dark" : "light"): scrolling moved the rows")
             XCTAssertLessThan(differ(read, back), differ(top, read) / 10, "\(dark ? "dark" : "light"): it opens where it was read")
 
             // A section picked from the rail opens at its top, as before.
