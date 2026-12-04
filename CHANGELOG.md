@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.2
 
 - A coding agent's page shows in the Agent Lab, a window that opens by itself while an agent works and goes when it's done. With a display to spare it goes there, in front; with one display it waits behind your windows, and Window › Agent Lab brings it forward. Drag it to another display and it goes there from then on, for that set of displays. It never takes your focus: show_tab no longer switches your tab or brings Lun to the front, and a page too big for the Lab is shown smaller, with its size and scale under it.
 - A coding agent can lay its page out as a named device: iPhone, iPhone SE, Android phone, iPad, laptop, desktop, 1080p, 1440p or 4K, with that device's size and the user agent its browser sends, built from the Safari this Mac has. Screenshots take the names too, such as iPhone and laptop. The page still sees a Mac's screen and mouse: WebKit has no way to change the pixel ratio or send touch.
