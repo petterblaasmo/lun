@@ -15,7 +15,8 @@ headers and bodies, a long body saved to a file. Its storage: cookies,
 local and session storage and IndexedDB, cleared and a cookie set. Mocks
 answering fetches (JSON, a pattern, a failure, a delay, a number of uses),
 marked in the list and cleared; latency and offline; a colour scheme,
-reduced motion, print media, a size and a user agent. Mocks and preferences
+reduced motion, print media, a size and a user agent, and devices by name
+(open_tab, emulate, screenshots, list_tabs). Mocks and preferences
 kept through a navigation to another site, which WebKit gives a process of
 its own. A performance trace with a long task and the function that took
 it, and the load's timing; coverage of a script and a stylesheet, used and
@@ -477,6 +478,36 @@ def main():
         t.ok("laid out at each width", len(across) == 4 and abs(across[2] / across[0] - 1280 / 375) < 0.05, across)
         back, err = a.tool("emulate", page=themed_page)
         t.ok("and put back as it was", back.get("width") == 1280 and back.get("color_scheme") == "none", back)
+
+        # ---- devices: a size and a user agent by name
+        phone_shots, err = a.tool("screenshots", page=themed_page, widths=["iPhone", 1280], color_schemes=["light"])
+        named = json.loads(phone_shots[-1]["text"]).get("shots", []) if isinstance(phone_shots, list) else []
+        t.ok("screenshots: a device's name for a width", not err and [(x.get("device"), x["width"]) for x in named]
+             == [("iPhone", 393), (None, 1280)] and "-iphone-light" in named[0]["file"], named)
+        back, err = a.tool("emulate", page=themed_page)
+        t.ok("and put back with no device", back.get("width") == 1280 and "device" not in back and "user_agent" not in back, back)
+        phone, err = a.tool("open_tab", url=f"{BASE}/themed", device="iPhone SE")
+        phone_page = phone.get("page", "")
+        t.ok("open_tab as a device", not err and phone.get("device") == "iPhone SE", phone)
+        sized = "({size: innerWidth + 'x' + innerHeight, agent: navigator.userAgent})"
+        seen, err = a.tool("evaluate", page=phone_page, js=sized)
+        v = seen.get("value", {}) if not err else {}
+        t.ok("laid out at its size, sending an iPhone's user agent from the first load", v.get("size") == "375x667"
+             and "iPhone OS" in v.get("agent", "") and "Mobile/" in v.get("agent", ""), seen)
+        listed_tabs, err = a.tool("list_tabs")
+        mine = next((x for x in listed_tabs.get("tabs", []) if x.get("page") == phone_page), {})
+        t.ok("list_tabs names the device", mine.get("device") == "iPhone SE", mine)
+        tablet, err = a.tool("emulate", page=phone_page, device="ipad", height=700)
+        t.ok("emulate a device, a height given too", not err and tablet.get("device") == "iPad" and tablet.get("width") == 820
+             and tablet.get("height") == 700 and "iPad" in tablet.get("user_agent", ""), tablet)
+        wider, err = a.tool("emulate", page=phone_page, width=900)
+        t.ok("a size of its own is no device", not err and "device" not in wider and "iPad" in wider.get("user_agent", ""), wider)
+        unknown, err = a.tool("emulate", page=phone_page, device="Nokia")
+        t.ok("an unknown device is refused, naming them", err and "iPhone SE" in str(unknown), unknown)
+        none, err = a.tool("emulate", page=phone_page, device="none")
+        t.ok("none: Lun's own at a laptop's size", not err and none.get("width") == 1280 and none.get("height") == 800
+             and "user_agent" not in none and "device" not in none, none)
+        a.tool("close_tab", page=phone_page)
         folder = tempfile.mkdtemp(prefix="lun-baselines-")
         base = os.path.join(folder, "visual", "themed-375.png")
         first, err = a.tool("compare_screenshot", page=themed_page, file=base, width=375, color_scheme="light")
