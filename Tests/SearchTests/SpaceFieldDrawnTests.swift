@@ -55,16 +55,16 @@ final class SpaceFieldDrawnTests: XCTestCase {
     private func browser() -> (Browser, UUID, () -> Void) {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
-        let previous = (browser.prefs.usesSpaces, browser.prefs.glass, browser.prefs.sidebar)
+        let previous = (browser.prefs.usesSpaces, browser.prefs.glass, browser.prefs.defaultSidebar)
         browser.prefs.usesSpaces = true
         browser.prefs.glass = false
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         let id = browser.space.id
         let was = browser.spaces
         return (browser, id, {
             browser.spaces = was
             browser.writeSpaces()
-            (browser.prefs.usesSpaces, browser.prefs.glass, browser.prefs.sidebar) = previous
+            (browser.prefs.usesSpaces, browser.prefs.glass, browser.prefs.defaultSidebar) = previous
             browser.closeAll()
         })
     }

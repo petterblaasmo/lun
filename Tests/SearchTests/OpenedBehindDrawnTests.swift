@@ -54,7 +54,7 @@ final class OpenedBehindDrawnTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         browser.prefs.glass = false
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.lazyTabs = true
         browser.welcoming = false
         browser.newsShowing = false
@@ -70,8 +70,8 @@ final class OpenedBehindDrawnTests: XCTestCase {
 
     func testTheLineWithAndWithoutItsTab() async throws {
         _ = NSApplication.shared
-        let was = (Shared.prefs.glass, Shared.prefs.sidebar, Shared.prefs.lazyTabs)
-        defer { (Shared.prefs.glass, Shared.prefs.sidebar, Shared.prefs.lazyTabs) = was }
+        let was = (Shared.prefs.glass, Shared.prefs.defaultSidebar, Shared.prefs.lazyTabs)
+        defer { (Shared.prefs.glass, Shared.prefs.defaultSidebar, Shared.prefs.lazyTabs) = was }
         for dark in [false, true] {
             for bare in [true, false] {
                 let rep = try await draw(try window(bare: bare), name: bare ? "opened-behind-bare" : "opened-behind-tab", dark: dark)

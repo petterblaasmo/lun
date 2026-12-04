@@ -170,7 +170,7 @@ enum PaceFrames {
             } else {
                 // Two fingers down the column, as a trackpad sends them, then their glide.
                 guard let frame = window.contentView?.superview else { answer(["error": "no frame"]); return }
-                let width = Double(browser.prefs.columnWidth)
+                let width = Double(browser.layout.columnWidth)
                 let point = NSPoint(x: width / 2, y: Double(window.frame.height) / 2)
                 guard let hit = frame.hitTest(frame.convert(point, from: nil)) else { answer(["error": "nothing under"]); return }
                 func scrolls(in view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls) }

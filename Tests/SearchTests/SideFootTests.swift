@@ -27,7 +27,7 @@ final class SideFootTests: XCTestCase {
 
     private func laidOut() -> Preferences {
         let prefs = Preferences()
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.sideIcons = false
         prefs.narrowsToIcons = false
         prefs.narrowed = false
@@ -48,7 +48,7 @@ final class SideFootTests: XCTestCase {
     // MARK: - the foot's order
 
     func testBookmarksFirstTheSpacesBetweenDownloadsLast() {
-        let row = SideFoot.row(laidOut(), isPrivate: false, extensions: false)
+        let row = SideFoot.row(laidOut().defaultLayout, isPrivate: false, extensions: false)
         XCTAssertEqual(row.lead, [.bookmarks])
         XCTAssertEqual(row.middle, [.spaces])
         XCTAssertEqual(row.end, [.downloads])
@@ -57,11 +57,11 @@ final class SideFootTests: XCTestCase {
     func testNoExtensionsInTheFootWhereTheyHaveAPlaceUpTop() {
         let prefs = laidOut()
         for width: CGFloat in [176, 248, 400] {
-            XCTAssertEqual(SideBar.extensionsPlace(prefs, width: width, fullScreen: false), .address, "\(width)")
+            XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: width, fullScreen: false), .address, "\(width)")
         }
         prefs.addressLine = false
-        XCTAssertNotEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .foot)
-        let row = SideFoot.row(prefs, isPrivate: false, extensions: false)
+        XCTAssertNotEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: 248, fullScreen: false), .foot)
+        let row = SideFoot.row(prefs.defaultLayout, isPrivate: false, extensions: false)
         XCTAssertFalse((row.lead + row.middle + row.end).contains(.extensions))
     }
 
@@ -69,20 +69,20 @@ final class SideFootTests: XCTestCase {
         let prefs = laidOut()
         prefs.spaceButtons = false
         prefs.hidesProfileDoor = false
-        let row = SideFoot.row(prefs, isPrivate: false, extensions: false)
+        let row = SideFoot.row(prefs.defaultLayout, isPrivate: false, extensions: false)
         if prefs.showsProfileDoor {
             XCTAssertEqual(row.lead, [.profile, .bookmarks], "the profile before Bookmarks")
         } else {
             XCTAssertEqual(row.lead, [.bookmarks], "one profile: no badge")
         }
         XCTAssertEqual(row.middle, [.spaceDot])
-        XCTAssertEqual(SideFoot.row(prefs, isPrivate: true, extensions: false).middle, [.privateMark])
+        XCTAssertEqual(SideFoot.row(prefs.defaultLayout, isPrivate: true, extensions: false).middle, [.privateMark])
     }
 
     func testSpacesOffLeavesTheTwoEnds() {
         let prefs = laidOut()
         prefs.usesSpaces = false
-        let row = SideFoot.row(prefs, isPrivate: false, extensions: false)
+        let row = SideFoot.row(prefs.defaultLayout, isPrivate: false, extensions: false)
         XCTAssertEqual(row.lead, [.bookmarks])
         XCTAssertEqual(row.middle, [])
         XCTAssertEqual(row.end, [.downloads])
@@ -91,16 +91,16 @@ final class SideFootTests: XCTestCase {
     func testAddressAboveThePageKeepsDownloadsAndExtensionsInItsRow() {
         let prefs = laidOut()
         prefs.addressPlace = .page
-        XCTAssertTrue(prefs.toolbar)
-        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .elsewhere)
-        let row = SideFoot.row(prefs, isPrivate: false, extensions: false)
+        XCTAssertTrue(prefs.defaultLayout.toolbar)
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: 248, fullScreen: false), .elsewhere)
+        let row = SideFoot.row(prefs.defaultLayout, isPrivate: false, extensions: false)
         XCTAssertEqual(row.lead, [.bookmarks])
         XCTAssertEqual(row.middle, [.spaces])
         XCTAssertEqual(row.end, [], "Downloads are in the row above the page")
     }
 
     func testExtensionsAtTheFootGoBeforeDownloads() {
-        let row = SideFoot.row(laidOut(), isPrivate: false, extensions: true)
+        let row = SideFoot.row(laidOut().defaultLayout, isPrivate: false, extensions: true)
         XCTAssertEqual(row.end, [.extensions, .downloads], "Downloads keep the far end")
     }
 
@@ -110,29 +110,29 @@ final class SideFootTests: XCTestCase {
         let prefs = laidOut()
         prefs.addressLine = false
         // 248 - 16 of insets - 80 of lights - 90 of back, forward and reload: 62, two doors.
-        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .top(room: 0), "the site controls and the puzzle")
-        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: true), .top(room: 3), "no lights in full screen")
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: 248, fullScreen: false), .top(room: 0), "the site controls and the puzzle")
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: 248, fullScreen: true), .top(room: 3), "no lights in full screen")
         prefs.hidesExtensionsDoor = true
-        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .top(room: 1), "the puzzle hidden: its room too")
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: 248, fullScreen: false), .top(room: 1), "the puzzle hidden: its room too")
     }
 
     func testNoRoomRightOfReloadKeepsThemAtTheFoot() {
         let prefs = laidOut()
         prefs.addressLine = false
-        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: Metrics.sideMin, fullScreen: false), .foot)
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: Metrics.sideMin, fullScreen: false), .foot)
         prefs.hidesBack = true
         prefs.hidesForward = true
-        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: Metrics.sideMin, fullScreen: false), .foot,
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: Metrics.sideMin, fullScreen: false), .foot,
                        "with reload alone, room for one door: not the site controls and the puzzle both")
         prefs.hidesExtensionsDoor = true
-        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: Metrics.sideMin, fullScreen: false), .top(room: 0),
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: Metrics.sideMin, fullScreen: false), .top(room: 0),
                        "the puzzle hidden: the site controls alone")
     }
 
     func testTheColumnOfIconsKeepsItsOwn() {
         let prefs = laidOut()
         prefs.sideIcons = true
-        XCTAssertEqual(SideBar.extensionsPlace(prefs, width: 248, fullScreen: false), .foot)
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: 248, fullScreen: false), .foot)
     }
 
     // MARK: - at the address

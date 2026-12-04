@@ -33,8 +33,9 @@ struct Toolbar: View {
     /// had ten above and below, and read as a toolbar, not a line (#396).
     static let height: CGFloat = 36
     /// Inside the card, from the card's top down, centred on the lights'
-    /// line as the column's top row is.
-    @MainActor static var inCard: CGFloat { 2 * (Metrics.strip / 2 - Metrics.cardGap) }
+    /// line as the column's top row is. The row is only ever drawn with the
+    /// tabs down a side, so it is that strip's.
+    static var inCard: CGFloat { 2 * (Metrics.strip(sidebar: true, compact: false) / 2 - Metrics.cardGap) }
 
     var body: some View {
         HStack(spacing: 2) {

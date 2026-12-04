@@ -8,7 +8,7 @@ extension Browser {
         // it is asked for on new tabs only: there it is the way to the
         // bookmarks with the column out of sight (#1625).
         if folded {
-            return prefs.sidebar && prefs.bookmarksNewTabOnly && active?.isBlank == true
+            return layout.sidebar && prefs.bookmarksNewTabOnly && active?.isBlank == true
         }
         return !prefs.bookmarksNewTabOnly || (active?.isBlank ?? true)
     }
@@ -403,6 +403,8 @@ struct BookmarkActions: View {
 /// keep their rows and names, as on the bar.
 struct SideBookmarks: View {
     let browser: Browser
+    /// Where this window has its tabs (#502).
+    private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     let bookmarks: Bookmarks
     var compact = false
@@ -454,7 +456,7 @@ struct SideBookmarks: View {
 
     var body: some View {
         let tiles = SideBookmarks.tiles(prefs, compact: compact)
-        let lines = SideBookmarks.lines(bookmarks.roots, tiles: tiles, room: room, row: prefs.sideRow)
+        let lines = SideBookmarks.lines(bookmarks.roots, tiles: tiles, room: room, row: layout.sideRow)
         VStack(spacing: 0) {
             VStack(alignment: compact ? .center : .leading, spacing: SideBookmarks.gap) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
@@ -486,6 +488,8 @@ struct SideBookmarks: View {
     private struct Row: View {
         @Environment(\.greys) private var greys
         let browser: Browser
+        /// Where this window has its tabs (#502).
+        private var layout: TabLayout { browser.layout }
         @ObservedObject var prefs: Preferences
         let bookmarks: Bookmarks
         let node: Bookmark
@@ -503,7 +507,7 @@ struct SideBookmarks: View {
                 if compact {
                     mark.frame(width: Metrics.iconTile, height: Metrics.iconTile)
                 } else if tile {
-                    mark.frame(width: prefs.sideRow, height: prefs.sideRow)
+                    mark.frame(width: layout.sideRow, height: layout.sideRow)
                 } else {
                     HStack(spacing: 8) {
                         mark.frame(width: 15)
@@ -521,7 +525,7 @@ struct SideBookmarks: View {
                         }
                     }
                     .padding(.horizontal, 10)
-                    .frame(height: prefs.sideRow)
+                    .frame(height: layout.sideRow)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }

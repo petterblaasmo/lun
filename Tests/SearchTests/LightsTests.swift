@@ -44,7 +44,7 @@ final class LightsTests: XCTestCase {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         var floats = false
-        Lights.keep(window, centreX: { _ in Lights.centre.x }, vertical: { _ in true },
+        Lights.keep(window, centreX: { _ in Lights.centreX }, vertical: { _ in true },
                     drop: { _ in floats ? Metrics.cardGap : 0 }) {}
         let zoom = try XCTUnwrap(window.standardWindowButton(.zoomButton))
         let bar = try XCTUnwrap(zoom.superview)
@@ -92,7 +92,7 @@ final class LightsTests: XCTestCase {
 
         var armed = false
         var inPass = false
-        Lights.keep(window, centreX: { _ in Lights.centre.x }) { [weak window] in
+        Lights.keep(window, centreX: { _ in Lights.centreX }) { [weak window] in
             guard armed, let zoom = window?.standardWindowButton(.zoomButton) else { return }
             armed = false
             inPass = true

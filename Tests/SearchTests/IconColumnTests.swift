@@ -42,7 +42,7 @@ final class IconColumnTests: XCTestCase {
         let browser = makeBrowser(count: 4)
         let window = makeWindow(browser)
         try await settle()
-        XCTAssertEqual(browser.prefs.columnWidth, Metrics.iconColumn)
+        XCTAssertEqual(browser.layout.columnWidth, Metrics.iconColumn)
         let frames = browser.tabs.compactMap { IconTiles.frames[$0.id] }
         XCTAssertEqual(frames.count, 4, "every tab a tile")
         for frame in frames {
@@ -68,7 +68,7 @@ final class IconColumnTests: XCTestCase {
         Bench.hoverRows[tab.id]?(true)
         try await settle()
         XCTAssertEqual(IconTiles.frames[tab.id], before, "the tile stays the tile under the pointer")
-        XCTAssertEqual(browser.prefs.columnWidth, Metrics.iconColumn, "the column doesn't widen")
+        XCTAssertEqual(browser.layout.columnWidth, Metrics.iconColumn, "the column doesn't widen")
         Bench.hoverRows[tab.id]?(false)
     }
 
@@ -401,9 +401,9 @@ final class IconColumnTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.sideIcons, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.usesSpaces, prefs.sharesPins)
+        let previous = (prefs.defaultSidebar, prefs.sideIcons, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.usesSpaces, prefs.sharesPins)
         restorePreferences = {
-            (prefs.sidebar, prefs.sideIcons, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.usesSpaces, prefs.sharesPins) = previous
+            (prefs.defaultSidebar, prefs.sideIcons, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.usesSpaces, prefs.sharesPins) = previous
         }
         // Each test its own tabs: the profile's first window reads the
         // session files the last test's window left (Browser.usesFiles), so
@@ -433,7 +433,7 @@ final class IconColumnTests: XCTestCase {
     }
 
     private func makeWindow<Root: View>(_ browser: Browser, root: Root) -> NSWindow {
-        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: browser.prefs.columnWidth, height: 600),
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: browser.layout.columnWidth, height: 600),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: root)

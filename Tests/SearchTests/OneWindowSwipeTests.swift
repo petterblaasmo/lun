@@ -34,15 +34,15 @@ final class OneWindowSwipeTests: XCTestCase {
         let profile = Profiles.shared.add(named: "Beside")
         addTeardownBlock { Profiles.shared.delete(profile.id) }
         let prefs = Shared.prefs
-        let (oneWindow, spaces, sidebar) = (prefs.profilesInOneWindow, prefs.usesSpaces, prefs.sidebar)
+        let (oneWindow, spaces, sidebar) = (prefs.profilesInOneWindow, prefs.usesSpaces, prefs.defaultSidebar)
         addTeardownBlock {
             prefs.profilesInOneWindow = oneWindow
             prefs.usesSpaces = spaces
-            prefs.sidebar = sidebar
+            prefs.defaultSidebar = sidebar
         }
         prefs.profilesInOneWindow = true
         prefs.usesSpaces = true
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         let first = Browser(record: WindowRecord(space: Space.firstID))
         Browsers.open(first, frame: NSRect(x: 0, y: 0, width: 1000, height: 700))
         opened.append(first)

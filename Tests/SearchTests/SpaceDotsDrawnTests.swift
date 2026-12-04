@@ -94,9 +94,9 @@ final class SpaceDotsDrawnTests: XCTestCase {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let was = (prefs.sidebar, prefs.usesSpaces, prefs.spaceButtons, prefs.sideWidth)
-        restore = { (prefs.sidebar, prefs.usesSpaces, prefs.spaceButtons, prefs.sideWidth) = was }
-        prefs.sidebar = true
+        let was = (prefs.defaultSidebar, prefs.usesSpaces, prefs.spaceButtons, prefs.sideWidth)
+        restore = { (prefs.defaultSidebar, prefs.usesSpaces, prefs.spaceButtons, prefs.sideWidth) = was }
+        prefs.defaultSidebar = true
         prefs.usesSpaces = true
         prefs.spaceButtons = true
         prefs.sideWidth = Metrics.side
@@ -115,7 +115,7 @@ final class SpaceDotsDrawnTests: XCTestCase {
         for dark in [false, true] {
             var shots: [(CGFloat, NSImage)] = []
             for progress in steps {
-                browser.spaceSwipe = -progress * browser.prefs.columnWidth
+                browser.spaceSwipe = -progress * browser.layout.columnWidth
                 let row = SpaceButtons(browser: browser).fixedSize().background(Palette.ground)
                 let rep = try await draw(row, dark: dark, size: size)
                 let gap = ink(rep, in: CGRect(x: 23, y: 3, width: 8, height: 20), ground: CGPoint(x: 27, y: 1))

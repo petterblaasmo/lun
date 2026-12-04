@@ -236,7 +236,7 @@ final class PinsLikeArcTests: XCTestCase {
         let (browser, _) = makeBrowser(favorites: false)
         let row = page("row", in: browser)
         browser.pin(row, listed: true)
-        Shared.prefs.sidebar = false
+        Shared.prefs.defaultSidebar = false
         let tab = page("top", in: browser)
         browser.pin(tab)
         XCTAssertFalse(tab.listed, "across the top every pin is a square")
@@ -359,17 +359,17 @@ final class PinsLikeArcTests: XCTestCase {
         let prefs = Shared.prefs
         if restorePreferences == nil {
             let saved = (prefs.usesSpaces, prefs.listsPins, prefs.favorites, prefs.sharesPins,
-                         prefs.sidebar, prefs.usesTabGroups, prefs.splitView)
+                         prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView)
             restorePreferences = {
                 (prefs.usesSpaces, prefs.listsPins, prefs.favorites, prefs.sharesPins,
-                 prefs.sidebar, prefs.usesTabGroups, prefs.splitView) = saved
+                 prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView) = saved
             }
         }
         prefs.usesSpaces = true
         prefs.listsPins = rows
         prefs.favorites = favorites
         prefs.sharesPins = true
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.usesTabGroups = false
         prefs.splitView = false
         let browser = Browser(record: WindowRecord())

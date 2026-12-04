@@ -15,15 +15,15 @@ final class SidePanelEventsTests: XCTestCase {
 
     func testThePanelIsOnTheSideAwayFromTheColumn() {
         let browser = Browser(record: WindowRecord())
-        let (sidebar, position) = (browser.prefs.sidebar, browser.prefs.sidePosition)
-        defer { browser.prefs.sidebar = sidebar; browser.prefs.sidePosition = position }
-        browser.prefs.sidebar = true
+        let (sidebar, position) = (browser.prefs.defaultSidebar, browser.prefs.sidePosition)
+        defer { browser.prefs.defaultSidebar = sidebar; browser.prefs.sidePosition = position }
+        browser.prefs.defaultSidebar = true
         browser.prefs.sidePosition = .left
         XCTAssertEqual(browser.sidePanelSide, "right")
         browser.prefs.sidePosition = .right
         XCTAssertEqual(browser.sidePanelSide, "left")
         // The tabs across the top: on the right, wherever the column was.
-        browser.prefs.sidebar = false
+        browser.prefs.defaultSidebar = false
         XCTAssertEqual(browser.sidePanelSide, "right")
     }
 

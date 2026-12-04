@@ -68,7 +68,7 @@ final class SideDividerTests: XCTestCase {
         if groups { _ = browser.addTabGroup(containing: tabs[4]) }
         if folder { _ = browser.newPinFolder(rename: false) }
         browser.select(tabs[5])
-        let width = browser.prefs.columnWidth
+        let width = browser.layout.columnWidth
         let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs))
         host.appearance = NSAppearance(named: .aqua)
         host.frame = NSRect(x: 0, y: 0, width: width, height: 700)
@@ -138,10 +138,10 @@ final class SideDividerTests: XCTestCase {
     private func makeBrowser(marks: Bool, groups: Bool, folder: Bool) -> Browser {
         _ = NSApplication.shared
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.sideIcons, prefs.sidePosition, prefs.usesTabGroups, prefs.listsPins, prefs.usesSpaces,
+        let previous = (prefs.defaultSidebar, prefs.sideIcons, prefs.sidePosition, prefs.usesTabGroups, prefs.listsPins, prefs.usesSpaces,
                         prefs.sharesPins, prefs.bookmarksBar, prefs.bookmarksInSidebar, prefs.pinFolders)
         restorePreferences = {
-            (prefs.sidebar, prefs.sideIcons, prefs.sidePosition, prefs.usesTabGroups, prefs.listsPins, prefs.usesSpaces,
+            (prefs.defaultSidebar, prefs.sideIcons, prefs.sidePosition, prefs.usesTabGroups, prefs.listsPins, prefs.usesSpaces,
              prefs.sharesPins, prefs.bookmarksBar, prefs.bookmarksInSidebar, prefs.pinFolders) = previous
         }
         Disk.drain()

@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.0",
+            date: "4 December",
+            headline: "Every tab at a glance.",
+            lead: "Show All Tabs lays out every open tab in the space, and a folded folder keeps its open pins in view.",
+            painting: "skredsvig-grez-900.jpg",
+            hero: Picture(light: "all-tabs-light.jpg", dark: "all-tabs-dark.jpg"),
+            features: [
+                Feature(symbol: "square.grid.3x3", title: "Show All Tabs", keys: ["⇧", "⌘", "\\"], line: " shows every tab in the space"),
+                Feature(symbol: "folder", title: "Folded folders", line: "Open pins stay in view under a folded folder"),
+                Feature(symbol: "arrow.up.arrow.down", title: "By keys", line: "Arrows move, Return picks, Escape closes"),
+            ],
+            more: ["More than ten tabs scroll", "It opens on the tab you are on", "One live page per tab across windows", "⇧⌘S changes only this window"]
+        ),
+        Release(
             version: "0.2.2",
             date: "4 December",
             headline: "A browser for your agent.",
             lead: "Coding agents get the Agent Lab: a window on a display of its own, any screen size at true scale, and your keyboard left alone.",
             painting: "normann-fishing-village-900.jpg",
-            hero: Picture(light: "agent-lab-light.jpg", dark: "agent-lab-dark.jpg"),
             features: [
                 Feature(symbol: "macwindow", title: "Agent Lab", line: "Its own display, and never your keyboard or mouse"),
                 Feature(symbol: "iphone", title: "Devices", line: "iPhone to 4K by name, shown at true scale"),

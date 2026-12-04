@@ -274,11 +274,11 @@ struct WelcomePanel: View {
         VStack(spacing: 24) {
             heading("Tabs on the side, or on top.", "Change your mind any time with ⇧⌘S.")
             HStack(spacing: 12) {
-                Way(title: "Sidebar", sidebar: true, glyph: prefs.glyph, chosen: prefs.sidebar) {
-                    withAnimation(Motion.glide) { prefs.sidebar = true }
+                Way(title: "Sidebar", sidebar: true, glyph: prefs.glyph, chosen: browser.sidebar) {
+                    withAnimation(Motion.glide) { prefs.defaultSidebar = true }
                 }
-                Way(title: "Tab strip", sidebar: false, glyph: prefs.glyph, chosen: !prefs.sidebar) {
-                    withAnimation(Motion.glide) { prefs.sidebar = false }
+                Way(title: "Tab strip", sidebar: false, glyph: prefs.glyph, chosen: !browser.sidebar) {
+                    withAnimation(Motion.glide) { prefs.defaultSidebar = false }
                 }
             }
             Box {

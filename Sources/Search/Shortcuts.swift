@@ -291,6 +291,8 @@ struct Command: Identifiable {
             $0.switchTabs(backwards: false)
         },
         Command("tabs.previous", "Previous Tab", .tabs, KeyCombo("[", shift: true)) { $0.step(-1) },
+        // ⇧⌘\, Safari's for its own tab overview.
+        Command("tabs.all", "Show All Tabs", .tabs, KeyCombo("\\", shift: true)) { $0.showAllTabs() },
         // Reordering from the keys. With ⌃, so a page's own ⇧ and arrows
         // (selecting text) are left alone.
         Command("tabs.moveUp", "Move Tab Up", .tabs, KeyCombo("up", command: false, shift: true, control: true)) { $0.nudgeTab(-1) },
@@ -333,7 +335,7 @@ struct Command: Identifiable {
         },
         Command("tabs.pinRow", "Pin Tab as Row", .tabs, nil) { browser in
             guard let tab = browser.active else { return }
-            if tab.pin != nil { browser.unpin(tab) } else if tab.isWeb { browser.pin(tab, listed: browser.prefs.showsPinRows) }
+            if tab.pin != nil { browser.unpin(tab) } else if tab.isWeb { browser.pin(tab, listed: browser.layout.showsPinRows) }
         },
         Command("tabs.rename", "Rename Tab", .tabs, nil) { browser in
             if let tab = browser.active { browser.beginTabRename(tab) }

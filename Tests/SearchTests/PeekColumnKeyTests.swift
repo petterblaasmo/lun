@@ -94,8 +94,8 @@ final class PeekColumnKeyTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
         let browser = Browser(record: WindowRecord())
         let prefs = browser.prefs
-        let saved = (prefs.sidebar, prefs.sideHides)
-        prefs.sidebar = true
+        let saved = (prefs.defaultSidebar, prefs.sideHides)
+        prefs.defaultSidebar = true
         prefs.sideHides = false
         browser.newTab()
         let tab = try XCTUnwrap(browser.tabs.last)
@@ -105,10 +105,10 @@ final class PeekColumnKeyTests: XCTestCase {
             try await body(browser, tab)
         } catch {
             browser.closeAll()
-            (prefs.sidebar, prefs.sideHides) = saved
+            (prefs.defaultSidebar, prefs.sideHides) = saved
             throw error
         }
         browser.closeAll()
-        (prefs.sidebar, prefs.sideHides) = saved
+        (prefs.defaultSidebar, prefs.sideHides) = saved
     }
 }

@@ -97,7 +97,7 @@ extension Browser {
     /// Not with the address above the page, which has all of it there,
     /// folded or not (Toolbar).
     var edgeBarWanted: Bool {
-        prefs.sidebar && !prefs.toolbar && folded && !peeking && !frontFillsHere && !editing
+        layout.sidebar && !layout.toolbar && folded && !peeking && !frontFillsHere && !editing
             && !fullScreen && window?.styleMask.contains(.fullScreen) != true
     }
 }

@@ -226,9 +226,17 @@ final class Preferences: ObservableObject {
             else { store.removeObject(forKey: "home.theme.image") }
         }
     }
-    /// Titles down a side instead of across the top.
-    @Published var sidebar: Bool {
-        didSet { store.set(sidebar, forKey: "sidebar") }
+    /// Titles down a side instead of across the top, for every window:
+    /// what Settings and the welcome choose. Each window has its own, which
+    /// starts as this and ⇧⌘S turns over for that window alone (see
+    /// Browser.sidebar and TabLayout); set here, every window takes it.
+    @Published var defaultSidebar: Bool {
+        didSet {
+            store.set(defaultSidebar, forKey: "sidebar")
+            // A window opened with none to take it from starts as chosen
+            // here, not as the last one closed had it.
+            if self === Shared.prefs { Browsers.lastSidebar = defaultSidebar }
+        }
     }
     /// The side panel's width, as you last left it (see SidePanel.swift).
     @Published var sidePanelWidth: CGFloat {
@@ -282,10 +290,6 @@ final class Preferences: ObservableObject {
     @Published var foldsToIcons: Bool {
         didSet { store.set(foldsToIcons, forKey: "sidebar.foldIcons") }
     }
-    /// Whether ⌘S does that as things are set: with the tabs down a side,
-    /// and not with the column kept folded, where ⌘S is what brings it out
-    /// to stay (see Fold.swift).
-    var shrinks: Bool { sidebar && foldsToIcons && !sideHides }
     /// Pulled narrower than Metrics.narrowLine, the column becomes a strip
     /// of the sites' marks with its buttons, and pulled back out it has its
     /// titles again: under that width the rows' titles, the lights' row and
@@ -299,18 +303,6 @@ final class Preferences: ObservableObject {
     @Published var narrowed: Bool {
         didSet { store.set(narrowed, forKey: "sidebar.narrowed") }
     }
-    /// The strip it narrows to: the column of icons, without back, forward
-    /// and reload, its buttons where Buttons at the top puts them.
-    var narrowStrip: Bool { sidebar && !sideIcons && narrowsToIcons && narrowed }
-    /// Whether the column is showing as icons now: down a side, and asked
-    /// for, or pulled narrow enough to become the strip.
-    var iconColumn: Bool { sidebar && sideIcons || narrowStrip }
-    /// The column's width as drawn: fixed with icons only, pulled by its
-    /// edge otherwise (the width pulled is kept for when titles come back),
-    /// and never under the line while narrowing to the strip is on.
-    var columnWidth: CGFloat {
-        iconColumn ? Metrics.iconColumn : narrowsToIcons ? max(Metrics.narrowLine, sideWidth) : sideWidth
-    }
     /// A tab playing sound out of sight shows at the foot of the sidebar,
     /// with its pause (see Player.swift). On unless turned off.
     @Published var showsPlayer: Bool {
@@ -322,8 +314,7 @@ final class Preferences: ObservableObject {
     @Published var showsNewTabRow: Bool {
         didSet { store.set(showsNewTabRow, forKey: "sidebar.newTabRow") }
     }
-    /// One tab's line in the column, and the size its title is set in.
-    var sideRow: CGFloat { iconColumn ? Metrics.iconTile : roomyTabs ? 40 : 32 }
+    /// The size a tab's title is set in, in the column.
     var sideTitle: CGFloat { roomyTabs ? 14 : 13 }
     /// How wide the column is. Pulled by its edge, and remembered.
     @Published var sideWidth: CGFloat {
@@ -364,10 +355,6 @@ final class Preferences: ObservableObject {
     @Published var addressPlace: AddressPlace {
         didSet { store.set(addressPlace.rawValue, forKey: "address.place") }
     }
-    /// The row above the page is drawn: the address in sight, put there,
-    /// with the tabs down a side. Across the top, the address has its row
-    /// under the tabs whatever this says (AddressRow).
-    var toolbar: Bool { addressLine && sidebar && addressPlace == .page }
     /// The ground the card and the column sit on as glass: what is behind
     /// the window shows through, blurred (see Glass.swift). Off unless
     /// turned on.
@@ -470,15 +457,6 @@ final class Preferences: ObservableObject {
     @Published var hidesReload: Bool { didSet { store.set(hidesReload, forKey: "helm.reload.hidden") } }
     /// How many of back, forward and reload are shown.
     var helmDoors: Int { [hidesBack, hidesForward, hidesReload].filter { !$0 }.count }
-    /// How many of them sit in the lights' row: none once the row above
-    /// the page has them.
-    var rowHelmDoors: Int { toolbar ? 0 : helmDoors }
-    /// The puzzle at the column's foot: not hidden, and not gone up to the
-    /// row above the page with the pinned extensions.
-    var footPuzzle: Bool { !hidesExtensionsDoor && !toolbar }
-    /// Downloads at the column's foot: gone up to the row above the page
-    /// too, which is still there with the column folded away.
-    var footDownloads: Bool { !toolbar }
     /// The buttons at the column's foot (and the strip's end), each hidden on
     /// its own: the extensions' puzzle, bookmarks and the profile (idea 426).
     /// Shown unless hidden. A pinned extension keeps its button.
@@ -658,8 +636,6 @@ final class Preferences: ObservableObject {
     /// The tab you're on says where its page is, at rest, without a click:
     /// its site, from the address on screen (see AtRest.swift). On unless
     /// turned off.
-    /// Whether the tab you're on says it: not while the address bar does.
-    var saysAddressOnTab: Bool { showsAddress && !(addressLine && !iconColumn) }
     @Published var showsAddress: Bool {
         didSet { store.set(showsAddress, forKey: "tabs.address") }
     }
@@ -1101,11 +1077,6 @@ final class Preferences: ObservableObject {
     @Published var bookmarksNewTabOnly: Bool {
         didSet { store.set(bookmarksNewTabOnly, forKey: "bookmarks.newTabOnly") }
     }
-    /// Whether the bookmarks bar is in the column now: the bar shown, asked
-    /// for there, and the tabs down a side. With the bar hidden it is hidden
-    /// in the column too (Show Bookmarks Bar still says where it is); with
-    /// the tabs across the top it stays above the page, where it always was.
-    var sideBookmarks: Bool { sidebar && bookmarksBar && bookmarksInSidebar }
     /// Every bookmark on the bar above the page as its icon alone, its name
     /// on hover, as Edge's "Show icons only" and Vivaldi's "Icon only" do
     /// (idea 980). Folders keep their names. Off unless asked for.
@@ -1297,11 +1268,6 @@ final class Preferences: ObservableObject {
     /// adds a command, so there is no switch. Still a property, for the
     /// code that asks and the tests that turn it off; never written.
     @Published var pinNumberGoesBack = true
-    /// Whether the pinned rows are drawn as rows: asked for, and with the
-    /// tabs down the side. Across the top every pin is a square.
-    var showsPinRows: Bool { listsPins && sidebar }
-    /// Whether the pinned rows are drawn in their folders.
-    var showsPinFolders: Bool { pinFolders && showsPinRows }
     /// Pins every space shows above its own, as Arc's favourites sit above
     /// every space (see Pins.shared).
     /// Always on since the Settings rework (Drice, 24 Oct 2026): it only
@@ -1325,10 +1291,6 @@ final class Preferences: ObservableObject {
     /// pins showing, which takes Spaces. Without Spaces there is one space,
     /// and its squares are its own as they always were.
     var sharesSquares: Bool { favorites && showsSharedPins }
-    /// Whether the squares are drawn as Favorites' large tiles: asked for,
-    /// in the column with its titles. The column of icons keeps its tiles
-    /// one width, and across the top a pin is a tab the strip's height.
-    var showsFavoriteTiles: Bool { favorites && sidebar && !iconColumn }
     /// A thin line along the page's top while it loads, with the tabs in
     /// sight or folded away (idea 269, #1650). Off unless turned on (Drice,
     /// 27 Nov 2026): always on in 1.0.22 it appeared by itself and could not
@@ -1464,7 +1426,7 @@ final class Preferences: ObservableObject {
         sidePanelWidth = min(max(CGFloat(store.object(forKey: "sidepanel.width") as? Double ?? 380),
                                  Preferences.sidePanelWidths.lowerBound), Preferences.sidePanelWidths.upperBound)
         SidebarDefault.settle(store, testing: Store.testing, ranBefore: SidebarDefault.ranBefore(in: Store.folder))
-        sidebar = store.object(forKey: "sidebar") as? Bool
+        defaultSidebar = store.object(forKey: "sidebar") as? Bool
             ?? store.string(forKey: "manner").map { $0 == "side" }
             ?? SidebarDefault.fresh(testing: Store.testing)
         sidePosition = store.string(forKey: "sidebar.position").flatMap(SidebarPosition.init) ?? .left
@@ -1849,7 +1811,7 @@ final class Preferences: ObservableObject {
         take(\.homeTuning, "home.tuning", HomeTuning.read(store.string(forKey: "home.tuning")), or: HomeTuning())
         take(\.navigationLeft, store.bool(forKey: "toolbar.left"))
         take(\.compactStrip, store.bool(forKey: "tabs.compact"))
-        take(\.sidebar, "sidebar", store.object(forKey: "sidebar") as? Bool,
+        take(\.defaultSidebar, "sidebar", store.object(forKey: "sidebar") as? Bool,
              or: store.string(forKey: "manner").map { $0 == "side" } ?? SidebarDefault.fresh(testing: Store.testing))
         take(\.sidePosition, "sidebar.position", store.string(forKey: "sidebar.position").flatMap(SidebarPosition.init),
              or: .left)

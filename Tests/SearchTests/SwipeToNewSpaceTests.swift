@@ -55,7 +55,7 @@ final class SwipeToNewSpaceTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll() }
         browser.prefs.usesSpaces = true
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         while browser.spaces.count < 2 { browser.addSpace(named: "Other") }
         browser.switchSpace(to: try XCTUnwrap(browser.spaces.last).id)
         // Nothing glides: what letting go does is done at once.

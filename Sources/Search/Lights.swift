@@ -14,10 +14,11 @@ import AppKit
 
 @MainActor
 final class Lights: NSObject {
-    /// Where the close button's centre goes, from the window's top-left: where
-    /// a unified toolbar put it, which Metrics.lights and sideLights are
-    /// measured from. Down the strip's middle, however tall it is.
-    static var centre: CGPoint { CGPoint(x: 26, y: Metrics.strip / 2) }
+    /// How far in from the window's left the close button's centre goes:
+    /// where a unified toolbar put it, which Metrics.lights and sideLights
+    /// are measured from. Down, it is the strip's middle, however tall that
+    /// is in its window (`height`).
+    static let centreX: CGFloat = 26
 
     private static var kept: [ObjectIdentifier: Lights] = [:]
 
@@ -140,7 +141,9 @@ final class Lights: NSObject {
     }
 
     /// The line they are centred in: the browser's strip, or the one asked for.
-    private func height(_ window: NSWindow) -> CGFloat { strip?(window) ?? Metrics.strip }
+    private func height(_ window: NSWindow) -> CGFloat {
+        strip?(window) ?? (Browsers.browser(for: window)?.layout ?? Shared.prefs.defaultLayout).strip
+    }
 
     /// Where one button goes: along the row, or down the column, the
     /// spacing AppKit gave them either way.

@@ -51,7 +51,7 @@ final class PinStuckTests: XCTestCase {
         let window = makeWindow(browser)
         try await settle()
         let room = browser.prefs.sideWidth - 2 * Metrics.sideInset
-        let x = Metrics.sideInset + room / 6, y = Metrics.strip + 16
+        let x = Metrics.sideInset + room / 6, y = Shared.prefs.defaultLayout.strip + 16
         let last = try await carry(from: point(x: x, y: y, in: window), through: [
             point(x: x + 20, y: y, in: window),
             point(x: x + 10, y: y, in: window),
@@ -87,9 +87,9 @@ final class PinStuckTests: XCTestCase {
         let window = makeWindow(browser)
         try await settle()
         let room = browser.prefs.sideWidth - 2 * Metrics.sideInset
-        let last = try await carry(from: point(x: Metrics.sideInset + room / 6, y: Metrics.strip + 16, in: window), through: [
-            point(x: Metrics.sideInset + room / 6, y: Metrics.strip + 40, in: window),
-            point(x: 80, y: Metrics.strip + 48 + 34 + 34 + 4, in: window),
+        let last = try await carry(from: point(x: Metrics.sideInset + room / 6, y: Shared.prefs.defaultLayout.strip + 16, in: window), through: [
+            point(x: Metrics.sideInset + room / 6, y: Shared.prefs.defaultLayout.strip + 40, in: window),
+            point(x: 80, y: Shared.prefs.defaultLayout.strip + 48 + 34 + 34 + 4, in: window),
         ], in: window)
         iconArrives(t[0], in: browser)
         try await settle()
@@ -101,7 +101,7 @@ final class PinStuckTests: XCTestCase {
         XCTAssertEqual(browser.squarePins.map(\.id), [t[0], t[1]].map(\.id))
         let loose = browser.tabs.filter { $0.pin == nil }
         for row in [1, 2, 0] {
-            try await click(point(x: 160, y: Metrics.strip + 48 + 16 + CGFloat(row) * 34, in: window), in: window)
+            try await click(point(x: 160, y: Shared.prefs.defaultLayout.strip + 48 + 16 + CGFloat(row) * 34, in: window), in: window)
             XCTAssertEqual(browser.activeID, loose[row].id, "row \(row) where it was before the carry")
         }
     }
@@ -116,11 +116,11 @@ final class PinStuckTests: XCTestCase {
         browser.select(t[5])
         let window = makeWindow(browser)
         try await settle()
-        let top = Metrics.strip + 48
+        let top = Shared.prefs.defaultLayout.strip + 48
         let room = browser.prefs.sideWidth - 2 * Metrics.sideInset
         let last = try await carry(from: point(x: 70, y: top + 16, in: window), through: [
-            point(x: 70, y: Metrics.strip + 30, in: window),
-            point(x: Metrics.sideInset + room / 2, y: Metrics.strip + 16, in: window),
+            point(x: 70, y: Shared.prefs.defaultLayout.strip + 30, in: window),
+            point(x: Metrics.sideInset + room / 2, y: Shared.prefs.defaultLayout.strip + 16, in: window),
         ], in: window)
         XCTAssertEqual(CarryGuard.count, 1, "carried")
         let empty = point(x: 100, y: 480, in: window)
@@ -186,15 +186,15 @@ final class PinStuckTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs,
+        let previous = (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs,
                         prefs.usesSpaces, prefs.sharesPins, prefs.glyph)
         restorePreferences = {
-            (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs,
+            (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs,
              prefs.usesSpaces, prefs.sharesPins, prefs.glyph) = previous
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.addressLine = false
         browser.prefs.usesTabGroups = false
         browser.prefs.splitView = false

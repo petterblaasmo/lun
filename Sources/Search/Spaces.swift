@@ -680,9 +680,9 @@ extension Browser {
                 back.tabs.contains { $0.id == active } ? active : (back.tabs.first { $0.pin == nil } ?? back.tabs[0]).id
             }
             showRow(back.tabs, active: front, splits: back.splits, blank: true)
-            for tab in tabs where visibleTabIDs.contains(tab.id) {
-                if !tab.wake() { tab.revive() }
-            }
+            // A page live in another window comes over, as a tab picked
+            // does (PageHandover.swift).
+            for tab in tabs where visibleTabIDs.contains(tab.id) { wakeOnScreen(tab) }
             // The page now, as a tab switch does (see PaneStage.show(now:)),
             // rather than after the whole column has been built again.
             if activeSplit == nil, let active, let window { PaneStage.stages.object(forKey: window)?.show(now: active) }
@@ -702,7 +702,7 @@ extension Browser {
         // folded away, or with the icon up beside the helm, at the bottom.
         // With a button per space there is no dot to say it: at the bottom.
         if !arrivedQuietly(at: id), prefs.showsSpaceButtons || folded && !peeking
-            || SideBar.doorsUp(prefs, width: prefs.columnWidth, fullScreen: fullScreen, spaces: SpaceButtons.count(prefs, everySpace)) {
+            || SideBar.doorsUp(layout, width: layout.columnWidth, fullScreen: fullScreen, spaces: SpaceButtons.count(prefs, everySpace)) {
             announce(space.name)
         }
     }
@@ -953,7 +953,7 @@ extension Browser {
         let at = makingSpace ? spaces.count : (spaces.firstIndex { $0.id == spaceID } ?? 0)
         guard slot != 0 else { return at }
         let coming = spaceComing.flatMap { id in spaces.firstIndex { $0.id == id } }
-        if !prefs.sidebar {
+        if !layout.sidebar {
             guard abs(slot) == 1 else { return nil }
             if slot == spaceStep, let coming { return coming }
         } else if let coming, comingSlot != coming - at {
@@ -1490,7 +1490,7 @@ struct SpaceDot: View {
                     .id(shown?.key ?? key)
                     // The way the tabs go: sideways in the column; in the bar
                     // across the top, up for the next space, down going back.
-                    .transition(.push(from: browser.prefs.sidebar
+                    .transition(.push(from: browser.sidebar
                         ? (browser.spaceStep > 0 ? .trailing : .leading)
                         : (browser.spaceStep > 0 ? .bottom : .top)))
             }
@@ -1507,7 +1507,7 @@ struct SpaceDot: View {
         .buttonStyle(.plain)
         .hovers($hovering)
         .animation(Motion.quick, value: space.look)
-        .help("\(browser.space.name) — \(KeyCombo.spacesOnCommand ? "⌘1–⌘9" : "⌃1–⌃9"), or two fingers \(browser.prefs.sidebar ? "sideways" : "up or down") over the tabs, to switch")
+        .help("\(browser.space.name) — \(KeyCombo.spacesOnCommand ? "⌘1–⌘9" : "⌃1–⌃9"), or two fingers \(browser.sidebar ? "sideways" : "up or down") over the tabs, to switch")
         .onChange(of: key) { _, now in
             let symbol = symbol
             DispatchQueue.main.async {
@@ -1523,7 +1523,7 @@ struct SpaceDot: View {
         // page would cover it), above it at the column's foot — and
         // gone again: the icon alone is what stays. Over whatever is there,
         // taking no click and moving nothing.
-        .overlay(alignment: browser.prefs.sidebar ? .bottomLeading : .leading) {
+        .overlay(alignment: browser.sidebar ? .bottomLeading : .leading) {
             if let named {
                 Text(named)
                     .font(.system(size: 12, weight: .medium))
@@ -1533,9 +1533,9 @@ struct SpaceDot: View {
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
                     .elevated(.lift, in: Capsule())
-                    .offset(x: browser.prefs.sidebar ? 0 : SpaceDot.width + 4, y: browser.prefs.sidebar ? -30 : 0)
+                    .offset(x: browser.sidebar ? 0 : SpaceDot.width + 4, y: browser.sidebar ? -30 : 0)
                     .allowsHitTesting(false)
-                    .transition(.row(from: browser.prefs.sidebar ? .bottomLeading : .leading))
+                    .transition(.row(from: browser.sidebar ? .bottomLeading : .leading))
             }
         }
         .animation(Motion.quick, value: hovering)

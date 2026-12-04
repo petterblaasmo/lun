@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0
+
+- A folded pin folder keeps its open pins in sight, under it: only the pins at rest fold away, and one put down with ⌘W folds away with them. Opening the folder shows everything in it, as before.
+- Tabs › Show All Tabs (⇧⌘\, as in Safari) puts every open tab of the space up as a picture, as ⌃Tab's switcher does for its ten latest, and stays up with no key held: click a card or press Return to go to it, the arrows walk it, Escape or the key again puts it away. More tabs than the window holds scroll, opening on the tab you are on.
+- With Settings › Tabs › Same tabs in every window on, each tab is one page, as in Arc: picking it in another window moves the page there as it is, still playing, scrolled where it was and with what you typed, rather than loading it again. The window it left shows a card in its place, with the page's last picture and Show Here to bring it back. A page you are typing into, in a call or playing stays in the window showing it until you press Show Here, and one in full screen, picture in picture or the Web Inspector stays put. Private windows never share their tabs.
+- Each window keeps its own tab layout: ⇧⌘S puts the tabs down the side or across the top in that window alone, so a laptop window can have them across the top while one on a wide screen keeps the sidebar. A new window starts as the one it was opened from, each window comes back the way you left it after a relaunch, and Settings › Tabs layout still sets every window at once.
+
 ## 0.2.2
 
 - A coding agent's page shows in the Agent Lab, a window that opens by itself while an agent works and goes when it's done. With a display to spare it goes there, in front; with one display it waits behind your windows, and Window › Agent Lab brings it forward. Drag it to another display and it goes there from then on, for that set of displays. It never takes your focus: show_tab no longer switches your tab or brings Lun to the front, and a page too big for the Lab is shown smaller, with its size and scale under it.

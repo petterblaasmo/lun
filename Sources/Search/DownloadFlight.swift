@@ -120,7 +120,7 @@ extension Browser {
         let ext = download.originalRequest?.url?.pathExtension ?? ""
         let type = ext.isEmpty ? UTType.data : (UTType(filenameExtension: ext) ?? .data)
         // The row above the page keeps the button, the column folded or not.
-        let edge = folded && !peeking && !prefs.toolbar
+        let edge = folded && !peeking && !layout.toolbar
         let trip = DownloadTrip(from: press.at, icon: NSWorkspace.shared.icon(for: type),
                                 duration: Motion.flight(), edge: edge)
         if edge { withAnimation(Motion.edgeIn) { downloadsEdge = true } }

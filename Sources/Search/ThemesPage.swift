@@ -4,6 +4,8 @@ import SwiftUI
 /// preview is the same renderer as the blank tab, drawn once small and kept.
 struct ThemesPage: View {
     @ObservedObject var prefs: Preferences
+    /// The window it is open in, whose tabs the preview puts where they are.
+    let layout: TabLayout
     /// The family on show. A family with nothing chosen yet (an image not
     /// picked) can be on show without being on the wall.
     @State private var family: HomeTheme.Family
@@ -12,8 +14,9 @@ struct ThemesPage: View {
     /// whose segments would hold it wide.
     @State private var width: CGFloat = 0
 
-    init(prefs: Preferences) {
+    init(prefs: Preferences, layout: TabLayout) {
         self.prefs = prefs
+        self.layout = layout
         _family = State(initialValue: prefs.homeTheme.family)
     }
 
@@ -85,7 +88,7 @@ struct ThemesPage: View {
     /// renderer, so it changes when a theme is picked or a slider let go.
     private var mock: some View {
         let size = CGSize(width: 480, height: 300)
-        let side = prefs.sidebar
+        let side = layout.sidebar
         let right = prefs.sidePosition == .right
         return ZStack {
             Palette.ground

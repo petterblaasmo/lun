@@ -110,9 +110,9 @@ final class TabShortcutHintTests: XCTestCase {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         let prefs = browser.prefs
-        let saved = (prefs.showsTabShortcuts, prefs.sidebar, prefs.usesTabGroups, prefs.splitView)
+        let saved = (prefs.showsTabShortcuts, prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView)
         prefs.showsTabShortcuts = true
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.usesTabGroups = false
         prefs.splitView = true
         for number in 1...11 {
@@ -133,7 +133,7 @@ final class TabShortcutHintTests: XCTestCase {
             window.close()
             browser.closeAll()
             prefs.showsTabShortcuts = saved.0
-            prefs.sidebar = saved.1
+            prefs.defaultSidebar = saved.1
             prefs.usesTabGroups = saved.2
             prefs.splitView = saved.3
         }
