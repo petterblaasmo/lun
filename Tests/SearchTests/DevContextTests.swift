@@ -63,8 +63,10 @@ final class DevContextTests: XCTestCase {
 
         let row = try await until { () -> [String: Any]? in
             let out = await Self.context()
+            // Its title can come after what went wrong in it.
             guard let rows = out["devTabs"] as? [[String: Any]], rows.count == 1, let row = rows.first,
-                  (row["errors"] as? [[String: Any]])?.isEmpty == false, (row["failed"] as? [[String: Any]])?.isEmpty == false
+                  (row["errors"] as? [[String: Any]])?.isEmpty == false, (row["failed"] as? [[String: Any]])?.isEmpty == false,
+                  row["title"] as? String == "The app"
             else { return nil }
             return row
         }
