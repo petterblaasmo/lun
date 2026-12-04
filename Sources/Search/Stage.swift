@@ -80,6 +80,13 @@ struct Page: View {
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
 
+            if tab.showingPDF, tab.isWeb, !tab.asleep, !tab.floating, tab.failure == nil {
+                // The PDF's pages and contents, from its corner.
+                PDFColumn(tab: tab)
+                    .id(tab.id)
+                    .transition(.opacity)
+            }
+
             if tab.reader, Shared.prefs.readerFollowsLook {
                 // One for each tab: the look it shows is the one the tab's
                 // article wears.
@@ -113,6 +120,7 @@ struct Page: View {
         .animation(Motion.quick, value: tab.wifiSignIn)
         .animation(Motion.quick, value: tab.floating)
         .animation(Motion.quick, value: tab.reader)
+        .animation(Motion.quick, value: tab.showingPDF)
         .animation(Motion.dissolve, value: tab.cover == nil)
     }
 }

@@ -31,6 +31,9 @@
 ## Unreleased
 
 - Sync with iCloud takes your history along: the address field offers places you visited on your other Macs, under your own, as "Visited on" that Mac. Each Mac sends its last 500 places, end-to-end encrypted, at most every five minutes and at once when you clear its history; turning sync off takes them away again. Only the Personal profile's history goes, never a private window's or a space signed out of the others.
+## Unreleased
+
+- A PDF has its pages and contents a click away: the button in its top corner opens a column of the pages, small, and the document's contents where it has them; choosing one goes there. Back still leaves the PDF, not each page you went to. Reading, finding, zooming and filling in forms stay WebKit's own.
 
 ## 0.2.1
 
