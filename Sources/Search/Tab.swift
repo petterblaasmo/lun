@@ -60,7 +60,7 @@ enum Web {
     /// engine can't run.
     static let userAgentName = "Version/\(safariVersion) Safari/605.1.15"
 
-    private static var safariVersion: String {
+    static var safariVersion: String {
         for path in ["/System/Cryptexes/App/System/Applications/Safari.app", "/Applications/Safari.app"] {
             if let version = Bundle(path: path)?.infoDictionary?["CFBundleShortVersionString"] as? String {
                 return version

@@ -615,6 +615,9 @@ final class AgentControl: ObservableObject {
     /// What each agent did in each tab of its own, for export_test
     /// (AgentRecorder).
     private var trails: [Tab.ID: [[String: Any]]] = [:]
+    /// The device each headless page is shown as (AgentDevices), for
+    /// list_tabs.
+    private var devices: [Tab.ID: String] = [:]
 
     private func note(_ tab: Tab, _ step: [String: Any]) {
         var trail = trails[tab.id, default: []]
@@ -1019,6 +1022,7 @@ final class AgentControl: ObservableObject {
         for tab in session.own {
             dismissDialog(tab)
             trails[tab] = nil
+            devices[tab] = nil
             AgentWatch.shared.close(tab)
         }
         AgentPicks.shared.forget(session.id)
@@ -1459,6 +1463,10 @@ final class AgentControl: ObservableObject {
             case "open":
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
                 if request["live"] as? Bool == true {
+                    if request["device"] != nil {
+                        throw AgentRefusal(code: "bad_request", message: "device is for a headless tab of your own",
+                                           hint: "Leave out live, or leave out device.")
+                    }
                     // Your rows have one agent at a time in them.
                     let rows = Set(Browsers.all.flatMap(\.tabs).map(\.id))
                     if let other = sessions.first(where: { $0 !== session && !$0.own.isDisjoint(with: rows) }) {
@@ -1479,13 +1487,19 @@ final class AgentControl: ObservableObject {
                         store = kept
                         named = made.name
                     }
+                    let laptop = AgentRules.viewport(width: nil, height: nil)
+                    let shown = try AgentDevices.shown(request, now: laptop)
                     let tab = browser.openAgentPage(url, store: store, load: false)
                     session.own.insert(tab.id)
-                    let size = AgentRules.viewport(width: request["width"], height: request["height"])
+                    let size = shown.size ?? laptop
+                    // Before its first load, so the first request sends it.
+                    if let agent = shown.userAgent { tab.web.customUserAgent = agent }
+                    if let device = shown.device { devices[tab.id] = device }
                     note(tab, ["do": "viewport", "width": Int(size.width), "height": Int(size.height)])
+                    if let agent = shown.userAgent ?? nil { note(tab, ["do": "media", "user_agent": agent]) }
                     note(tab, ["do": "goto", "url": url.absoluteString])
                     // Laid out at its size first, so the Lab takes it at that size.
-                    PageRoom.headless.house(tab, size: AgentRules.viewport(width: request["width"], height: request["height"]))
+                    PageRoom.headless.house(tab, size: size)
                     work(on: tab, session)
                     // Its inspector before its first request, so all of
                     // them are recorded; a WebKit without one loads it all
@@ -1524,6 +1538,7 @@ final class AgentControl: ObservableObject {
                 dismissDialog(tab.id)
                 forgetInspector(tab.id)
                 trails[tab.id] = nil
+                devices[tab.id] = nil
                 AgentWatch.shared.close(tab.id)
                 if browser.agentPages.contains(where: { $0 === tab }) { browser.closeAgentPage(tab) } else { browser.close(tab) }
                 session.own.remove(tab.id)
@@ -1822,6 +1837,7 @@ final class AgentControl: ObservableObject {
         var out: [String: Any] = ["page": session.handle(for: tab), "url": AgentRules.url(tab.address?.absoluteString ?? ""),
                                   "title": tab.title, "loading": tab.loading]
         if session.browser?.agentPages.contains(where: { $0 === tab }) == true { out["headless"] = true }
+        if let device = devices[tab.id] { out["device"] = device }
         if let held = dialogs[tab.id] {
             var said: [String: Any] = ["kind": held.kind, "message": AgentRules.scrubbed(held.message)]
             if let initial = held.initial { said["default"] = initial }
@@ -2002,7 +2018,7 @@ final class AgentControl: ObservableObject {
     /// and size, kept by the view itself; its colour scheme, reduced motion
     /// and more contrast through its inspector, kept on each page WebKit
     /// makes for it. A value left out stays as it is; "none" or "" puts one
-    /// back.
+    /// back. A device is a size and user agent at once (AgentDevices).
     private func emulate(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
         let (tab, inspector) = try inspected(request, session, browser, "emulate")
         let web = tab.web
@@ -2017,17 +2033,11 @@ final class AgentControl: ObservableObject {
         let motion = try choice("reduced_motion", ["reduce", "none"])
         let contrast = try choice("contrast", ["more", "none"])
         let media = try choice("media", ["screen", "print", "none"])
-        let agent = request["user_agent"].map { $0 as? String }
-        if let agent, agent == nil || agent!.count > 1000 || AgentRules.controlled(agent!) {
-            throw AgentRefusal(code: "bad_request", message: "user_agent is one line of text, up to 1000 characters")
-        }
+        let shown = try AgentDevices.shown(request, now: web.frame.size)
         if let media { web.mediaType = media == "none" ? nil : media }
-        if let agent { web.customUserAgent = agent?.isEmpty == false ? agent : nil }
-        if request["width"] != nil || request["height"] != nil {
-            let size = AgentRules.viewport(width: request["width"] ?? Double(web.frame.width),
-                                           height: request["height"] ?? Double(web.frame.height))
-            web.setFrameSize(size)
-        }
+        if let agent = shown.userAgent { web.customUserAgent = agent }
+        if let size = shown.size { web.setFrameSize(size) }
+        if let device = shown.device { devices[tab.id] = device }
         // Page.UserPreferenceValue's names; null puts the page's own back.
         func value(_ chosen: String?) -> Any { chosen.map { $0 as Any } ?? NSNull() }
         var changes: [String: Any] = [:]
@@ -2047,11 +2057,16 @@ final class AgentControl: ObservableObject {
                 "contrast": preferences?["PrefersContrast"] != nil ? "more" : "none",
             ]
             if let agent = web.customUserAgent, !agent.isEmpty { out["user_agent"] = agent }
+            if let device = self.devices[tab.id] { out["device"] = device }
             guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
             var step: [String: Any] = ["do": "media"]
             for key in ["color_scheme", "reduced_motion", "contrast", "media"] where request[key] != nil { step[key] = request[key] }
-            if let agent = request["user_agent"] as? String { step["user_agent"] = agent }
-            if request["width"] != nil || request["height"] != nil {
+            if let agent = request["user_agent"] as? String {
+                step["user_agent"] = agent
+            } else if request["device"] != nil, let agent = shown.userAgent ?? nil {
+                step["user_agent"] = agent
+            }
+            if shown.size != nil {
                 step["width"] = Int(web.frame.width)
                 step["height"] = Int(web.frame.height)
             }
@@ -2386,6 +2401,7 @@ final class AgentControl: ObservableObject {
                 dismissDialog(tab.id)
                 forgetInspector(tab.id)
                 trails[tab.id] = nil
+                devices[tab.id] = nil
                 AgentWatch.shared.close(tab.id)
                 browser.closeAgentPage(tab)
                 for session in sessions where session.own.contains(tab.id) { session.own.remove(tab.id) }

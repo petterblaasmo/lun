@@ -22,13 +22,19 @@ When the page needs a sign-in, open it with `profile` (such as `"work"`): its co
 1. `open_tab` the page (start the dev server first if it isn't running).
 2. `check`: it loads the page again and reports console errors, failed requests, images that didn't load, anything wider than the page, and failing accessibility audits with Lighthouse's score. `ok: true` means nothing was found.
 3. Fix what it found and `check` again, until `ok` is true or what remains is out of your hands. Say which.
-4. For a phone width, `emulate` with `width: 375` before `check`; for dark mode, `color_scheme: "dark"`.
+4. For a phone, `emulate` with `device: "iPhone"` (or `width: 375`) before `check`; for dark mode, `color_scheme: "dark"`.
 
 `check` with `reload: false` checks the page as it is now, for example after clicking through a flow.
 
+## Devices
+
+`device` on `open_tab`, `emulate` and `screenshots` names a size and user agent at once: `iPhone` (393×852), `iPhone SE` (375×667), `Android phone` (412×915), `iPad` (820×1180), `iPad landscape`, `laptop` (1280×800), `desktop` (1440×900), `1080p`, `1440p`, `4K`. The phone and tablet user agents follow the Safari (or Chrome, for Android) Lun is. `width`, `height` or `user_agent` given too win over the device's; `device: "none"` puts Lun's own user agent back at 1280×800. `list_tabs` says which device a tab is shown as.
+
+A device is its size and user agent only: WebKit has no public way to change the pixel ratio or send touch events, so the page still sees a Mac's screen (`devicePixelRatio`, `hover`, `pointer: fine`). Check touch-only behaviour on a real phone. A user agent reaches the page from its next load: open the tab with `device`, or `emulate` it and `navigate` again.
+
 ## See it
 
-- `screenshots` pictures the tab at several widths (default 375 and 1280) in light and dark in one call, and puts the tab back. Look at every picture before calling a visual change done.
+- `screenshots` pictures the tab at several widths (default 375 and 1280) in light and dark in one call, and puts the tab back. A width can be a device's name: `widths: ["iPhone", "laptop"]`. Look at every picture before calling a visual change done.
 - `screenshot` is one picture as the tab is now; `full: true` is the whole page. `pdf` saves the page as a PDF.
 
 ## Visual baselines
