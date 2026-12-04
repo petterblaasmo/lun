@@ -352,7 +352,9 @@ final class AgentLab: NSObject, NSWindowDelegate {
         return window === panel
     }
 
-    var isOpen: Bool { panel?.isVisible == true }
+    /// Up, whether or not it shows: a hidden Lun's windows are put away,
+    /// and the Lab is still where the agent's page is.
+    private(set) var isOpen = false
 
     // MARK: memory
 
@@ -367,7 +369,8 @@ final class AgentLab: NSObject, NSWindowDelegate {
     /// Lun made active.
     func open() {
         let panel = made()
-        guard !panel.isVisible else { return }
+        guard !isOpen else { return }
+        isOpen = true
         settle(opening: true)
         refresh()
     }
@@ -381,7 +384,10 @@ final class AgentLab: NSObject, NSWindowDelegate {
     /// Lab makes Lun active.
     func bringForward() {
         let panel = made()
-        if !panel.isVisible { settle(opening: true) }
+        if !isOpen {
+            isOpen = true
+            settle(opening: true)
+        }
         if let place { self.place = LabPlace(display: place.display, front: true) }
         refresh()
         NSApp.activate(ignoringOtherApps: true)
@@ -393,6 +399,7 @@ final class AgentLab: NSObject, NSWindowDelegate {
         AgentWatch.shared.endAll()
         if let hosted { release(hosted.id) }
         panel?.orderOut(nil)
+        isOpen = false
         place = nil
     }
 
@@ -413,6 +420,10 @@ final class AgentLab: NSObject, NSWindowDelegate {
         panel.isExcludedFromWindowsMenu = true
         panel.collectionBehavior = [.managed, .fullScreenNone]
         panel.animationBehavior = .none
+        // Not put away with Lun hidden (⌘H, or a test run opened hidden):
+        // a page in a hidden window counts as out of sight and is slowed,
+        // as in the room (PageRoom.headless).
+        panel.canHide = false
         let view = LabView(frame: panel.contentLayoutRect)
         view.bar.button.target = self
         view.bar.button.action = #selector(pressed)
@@ -467,7 +478,7 @@ final class AgentLab: NSObject, NSWindowDelegate {
     /// placement says; otherwise it is only ordered again if its display
     /// changed, so it never comes forward by itself.
     private func settle(opening: Bool) {
-        guard let panel, opening || panel.isVisible else { return }
+        guard let panel, opening || isOpen else { return }
         let displays = Self.displays(leaving: panel.windowNumber)
         let working = Self.workingScreen().flatMap(Self.uuid(of:))
         let before = opening ? nil : place
@@ -505,7 +516,7 @@ final class AgentLab: NSObject, NSWindowDelegate {
             return
         }
         settling = false
-        guard let panel, panel.isVisible else { return }
+        guard let panel, isOpen else { return }
         let displays = Self.displays(leaving: panel.windowNumber)
         guard let on = LabPlacement.display(under: panel.frame, in: displays) else { return }
         Self.memory = LabPlacement.remember(Self.memory, displays: displays, landedOn: on.id, byLun: false)
@@ -579,7 +590,7 @@ final class AgentLab: NSObject, NSWindowDelegate {
     /// Ordered in front again, if it is in front already: a question the
     /// agent asks, never one that brings it from behind your windows.
     func nudge() {
-        guard let panel, panel.isVisible, place?.front == true else { return }
+        guard let panel, isOpen, place?.front == true else { return }
         panel.orderFrontRegardless()
     }
 

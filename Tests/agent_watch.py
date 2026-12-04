@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Profiles and the watch window (AgentProfiles, AgentWatch): a headless tab
+"""Profiles and watching in the Agent Lab (AgentProfiles, AgentWatch): a headless tab
 kept under a name between connections, shown to the person to watch, taken
 over and handed back; what the agent is refused meanwhile; and a profile
 deleted, by Settings or by turning agents off.
@@ -82,7 +82,7 @@ def main():
         # Shown to watch: nothing the person does reaches the page.
         shown, err = a.tool("show_tab", page=page)
         st = agents().get("watch", {})
-        t.ok("show_tab: a window to watch", not err and shown.get("shown") is True and shown.get("held") is False
+        t.ok("show_tab: watched in the Agent Lab", not err and shown.get("shown") is True and shown.get("held") is False
              and "Claude Code" in st.get("window", ""), (shown, st))
         nodes = a.tool("read_page", page=page)[0].get("nodes", [])
         sign = next((n for n in nodes if n["name"] == "Sign in"), {})
@@ -129,7 +129,9 @@ def main():
 
         live, err = a.tool("open_tab", url=f"{BASE}/account", live=True)
         front, err = a.tool("show_tab", page=live.get("page", ""))
-        t.ok("a tab in your window is brought to the front instead", not err and front.get("inWindow") is True, front)
+        t.ok("a live tab you aren't looking at: shown in the Agent Lab, never picked for you",
+             not err and front.get("inLab") is True and "inWindow" not in front, front)
+        a.tool("hide_tab", page=live.get("page", ""))
         a.tool("disconnect")
         a.close()
 
