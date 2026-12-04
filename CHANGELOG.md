@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Lun can open straight into a profile from the command line: `open -a Lun --args --profile Work`, or `--profile=Work`. A profile of that name is made if there is none, and the next ordinary launch still opens where it did before. A missing or repeated name is said, and nothing opens.
+- Lun, started from the command line while it isn't already open, can open straight into a profile: `open -a Lun --args --profile Work`, or `--profile=Work`. A profile of that name is made if there is none, and the next ordinary launch still opens where it did before. A missing or repeated name is said, and nothing opens.
 
 ## 0.2.1
 
