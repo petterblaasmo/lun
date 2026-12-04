@@ -32,18 +32,20 @@ import Foundation
 // the field; wait_for waits on a named condition; one controller at a time.
 //
 //     lun mcp --world NAME    a test world's Lun (SEARCH_PROBE=NAME)
+//     lun mcp --user-data-dir PATH    the Lun opened with that folder
 //
 // The same tools from a terminal or a script, one page and one answer a
 // run (Verbs): lun check, shot, compare, lighthouse and open.
 
 let usage = """
-    usage: lun mcp [--world NAME]
-           lun check|shot|compare|lighthouse|open URL [options] [--json] [--world NAME]
+    usage: lun mcp [--world NAME | --user-data-dir PATH]
+           lun check|shot|compare|lighthouse|open URL [options] [--json] [--world NAME | --user-data-dir PATH]
 
       mcp                 an MCP server over stdio, for a coding agent:
                             claude mcp add lun -- \(LunVersion.helperPath) mcp
                             codex mcp add lun -- \(LunVersion.helperPath) mcp
     \(Verbs.usage)  --world NAME        a test world's Lun instead of yours (or SEARCH_PROBE=NAME)
+      --user-data-dir PATH  the Lun opened with that folder (Lun's --user-data-dir)
       --version           Lun's version
 
     Turn on Settings › About › Developer › “Let coding agents use Lun” first.
@@ -59,12 +61,31 @@ func world(from arguments: [String]) -> String? {
     return ProcessInfo.processInfo.environment["SEARCH_PROBE"]
 }
 
+/// The folder named with `--user-data-dir PATH` (or `=PATH`), spelled as
+/// Lun spells it (UserDataDirectory): from where this was started, `~`
+/// expanded, links followed. Lun's socket place is worked out from it.
+func dataFolder(from arguments: [String]) -> String? {
+    var path: String?
+    if let at = arguments.firstIndex(of: "--user-data-dir"), at + 1 < arguments.count {
+        path = arguments[at + 1]
+    } else if let given = arguments.first(where: { $0.hasPrefix("--user-data-dir=") }) {
+        path = String(given.dropFirst("--user-data-dir=".count))
+    }
+    guard let path, !path.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+    let expanded = (path as NSString).expandingTildeInPath
+    let url = expanded.hasPrefix("/")
+        ? URL(fileURLWithPath: expanded, isDirectory: true)
+        : URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            .appendingPathComponent(expanded, isDirectory: true)
+    return url.standardizedFileURL.resolvingSymlinksInPath().standardizedFileURL.path
+}
+
 switch arguments.first {
 case "mcp":
-    let lun = LunConnection(world: world(from: arguments))
+    let lun = LunConnection(world: world(from: arguments), dataFolder: dataFolder(from: arguments))
     MCPServer(lun: lun).serve()
 case let verb? where Verbs.names.contains(verb):
-    exit(Verbs.run(verb, Array(arguments.dropFirst()), world: world(from: arguments)))
+    exit(Verbs.run(verb, Array(arguments.dropFirst()), world: world(from: arguments), dataFolder: dataFolder(from: arguments)))
 case "--version", "version":
     print(LunVersion.current)
 case "help", "--help", "-h":
