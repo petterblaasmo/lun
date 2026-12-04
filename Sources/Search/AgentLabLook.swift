@@ -266,6 +266,13 @@ enum LabGeometry {
     }
 }
 
+/// Where you last clicked in a page shown in the Lab.
+struct LabYou: Equatable {
+    let tab: Tab.ID
+    let point: CGPoint
+    var zoom: CGFloat = 1
+}
+
 /// What a page's inspector counted since its last load: console errors,
 /// and its requests and the ones that failed.
 struct LabTally: Equatable {
@@ -309,6 +316,11 @@ final class LabModel: ObservableObject {
     /// Whether Keep Open can be pressed yet.
     @Published var pinnable = false
     @Published var pinned = false
+    /// Kept open and no agent working: the page is yours to use without
+    /// taking it over.
+    @Published var free = false
+    /// Where you last clicked, in the page's CSS pixels, and on which tab.
+    @Published var you: LabYou?
 
     var pick: (Tab.ID) -> Void = { _ in }
     var press: () -> Void = {}
@@ -370,7 +382,7 @@ struct LabTopBar: View {
                 .frame(width: 8, height: 8)
                 .background(Circle().fill(LabColours.agent.opacity(model.busy && !model.held ? 0.25 : 0)).frame(width: 16, height: 16))
                 .accessibilityLabel(model.busy ? "Working" : "Idle")
-            Text(model.client ?? "No agent")
+            Text(model.client ?? (model.pinned ? "No agent connected" : "No agent"))
                 .fontWeight(.medium)
                 .lineLimit(1)
                 .fixedSize()
@@ -418,6 +430,15 @@ struct LabTopBar: View {
             .lineLimit(1)
             .truncationMode(.tail)
             Spacer(minLength: 0)
+            if !model.away, LabDevHost.matches(model.address) {
+                Text("dev")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(LabColours.text)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 1)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(LabColours.agent.opacity(0.3)))
+                    .help("Served from this Mac or the local network")
+            }
         }
         .padding(.horizontal, 10)
         .frame(minWidth: 120, maxWidth: .infinity, minHeight: 28, maxHeight: 28)
@@ -450,7 +471,7 @@ struct LabTopBar: View {
         HStack(spacing: 6) {
             LabButton(title: "Keep Open", on: model.pinned, act: model.pin)
                 .disabled(!model.pinnable)
-            if model.hasPage {
+            if model.hasPage, model.held || !model.free {
                 LabButton(title: model.held ? "Hand Back" : "Take Over", act: model.press)
             }
             LabButton(title: "Stop", filled: true, act: model.stop)
@@ -550,6 +571,21 @@ struct LabMarksView: View {
                     .frame(width: lit.width, height: lit.height)
                     .offset(x: lit.minX, y: lit.minY)
                     .animation(Motion.glide, value: marks.moves)
+            }
+            if model.hasPage, let you = model.you, you.tab == model.shownTab {
+                let spot = LabGeometry.point(you.point, zoom: you.zoom, viewport: model.viewport, screen: model.screen)
+                HStack(alignment: .top, spacing: 0) {
+                    LabPointer(fill: LabColours.text, edge: Color(nsColor: Palette.NS.stage))
+                    Text("You")
+                        .font(.system(size: 12, weight: .medium))
+                        .foregroundStyle(Color(nsColor: Palette.NS.stage))
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 1)
+                        .background(Capsule().fill(LabColours.text))
+                        .padding(.top, 14)
+                        .fixedSize()
+                }
+                .offset(x: spot.x - 4, y: spot.y - 2)
             }
             if on, let pointer = marks.pointer {
                 let spot = LabGeometry.point(pointer, zoom: marks.zoom, viewport: model.viewport, screen: model.screen)

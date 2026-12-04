@@ -874,6 +874,15 @@ final class MCPServer {
                  "after": ["type": "integer", "description": "Only something sent after this id"],
              ]],
              run: getSelection),
+        Tool(name: "view_state",
+             description: "Where a tab is and where the person is in it: its address and title, viewport (width, "
+                 + "height, and the device it matches, such as iPhone), scroll (x, y and the page's height), and you: "
+                 + "the person's last_click in the Agent Lab (role, name, and how many seconds ago), what they have "
+                 + "selected, and what has the keys. A password field's text is never given. pinned: whether the Lab is "
+                 + "kept open as a hub, whose tabs and sign-ins last between connections; profile: hub, a named profile, "
+                 + "or null. Use it to pick up where the person is before you act.",
+             schema: pageArguments(),
+             run: passing("view_state", ["page"])),
         Tool(name: "export_test",
              description: "What you did in a tab of your own, as a Playwright test: where it went, what you clicked, "
                  + "typed, pressed and chose, the dialogs you answered, what you waited for (as expect), and the viewport, "

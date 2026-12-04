@@ -85,7 +85,9 @@ def stores():
     h = 2166136261
     for byte in W.encode(): h = ((h ^ byte) * 16777619) & 0xFFFFFFFF
     probe = lambda kind: f"5E4C{h >> 16:04X}-{h & 0xFFFF:04X}-4000-8000-{kind:012X}"
-    found = [f"{WEBKIT}/WebsiteDataStore/{probe(1).lower()}", f"{WEBKIT}/WebExtensions/{probe(2)}"]
+    # 3 is the Agent Lab's hub (AgentHub.storeID).
+    found = [f"{WEBKIT}/WebsiteDataStore/{probe(1).lower()}", f"{WEBKIT}/WebExtensions/{probe(2)}",
+             f"{WEBKIT}/WebsiteDataStore/{probe(3).lower()}"]
     ids = []
     try:
         ids += [space["id"] for space in json.load(open(f"{SUPPORT}/spaces.json")) if space.get("sharesSignIns") is not True]

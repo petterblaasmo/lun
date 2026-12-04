@@ -408,6 +408,7 @@ final class AgentLab: NSObject, NSWindowDelegate {
     private var refreshing = false
     /// The step whose keys the bubble shows.
     private var keysOf: Int?
+    private var clicks: Any?
 
     /// Whether a window is the Lab.
     static func holds(_ window: NSWindow?) -> Bool {
@@ -438,9 +439,19 @@ final class AgentLab: NSObject, NSWindowDelegate {
         refresh()
     }
 
-    /// The last agent done. (Keep Open goes here.)
+    /// The last agent done: the Lab goes, unless it is kept open, when
+    /// it stays with the hub's tabs.
     func sessionsEnded() {
-        close()
+        guard AgentHub.shared.pinned else { return close() }
+        client = nil
+        refresh()
+    }
+
+    /// Keep Open, pressed: pinned, or unpinned and the hub's tabs closed.
+    func togglePin() {
+        AgentHub.shared.pinned.toggle()
+        if !AgentHub.shared.pinned { AgentControl.shared.unpinned() }
+        refresh()
     }
 
     /// Window › Agent Lab: forward, because you asked. The one place the
@@ -452,6 +463,8 @@ final class AgentLab: NSObject, NSWindowDelegate {
             settle(opening: true)
         }
         if let place { self.place = LabPlace(display: place.display, front: true) }
+        // A hub's tab on the stage again.
+        if hosted == nil, let first = sessionTabs().first { host(first, client: client ?? session()?.client ?? "") }
         refresh()
         NSApp.activate(ignoringOtherApps: true)
         panel.makeKeyAndOrderFront(nil)
@@ -470,6 +483,7 @@ final class AgentLab: NSObject, NSWindowDelegate {
             model.steps = LabSteps()
             model.marks = LabMarks()
             model.tally = nil
+            model.you = nil
         }
     }
 
@@ -503,6 +517,14 @@ final class AgentLab: NSObject, NSWindowDelegate {
         view.model.press = { [weak self] in self?.pressed() }
         view.model.stop = { AgentControl.shared.stopSession() }
         view.model.pick = { [weak self] id in self?.pick(id) }
+        view.model.pin = { [weak self] in self?.togglePin() }
+        view.model.pinnable = true
+        // Your clicks in the Lab, for the You mark and view_state. Agents'
+        // clicks are handed to the page's view and never come this way.
+        clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
+            MainActor.assumeIsolated { self?.clicked(event) }
+            return event
+        }
         panel.contentView = view
         panel.delegate = self
         self.panel = panel
@@ -654,8 +676,8 @@ final class AgentLab: NSObject, NSWindowDelegate {
     /// A tab of the strip, picked: on the stage, the agent's own choice of
     /// tab unchanged.
     func pick(_ id: Tab.ID) {
-        guard let tab = sessionTabs().first(where: { $0.id == id }), let client = client ?? session()?.client else { return }
-        host(tab, client: client, byYou: true)
+        guard let tab = sessionTabs().first(where: { $0.id == id }) else { return }
+        host(tab, client: client ?? session()?.client ?? "", byYou: true)
     }
 
     /// The page back in the room at its size, if it is the one shown.
@@ -693,6 +715,12 @@ final class AgentLab: NSObject, NSWindowDelegate {
         view.say(client: who, ask: state?.ask, held: state?.held == true, hasPage: tab != nil)
         panel.title = who.map { "\(Self.title) — \($0)" } ?? Self.title
         let model = view.model
+        // Kept open and no agent working: the page is yours to browse, no
+        // Take Over needed. While one works, the cover is back.
+        let free = tab != nil && AgentHub.shared.pinned && !(session?.busy ?? false)
+        model.set(\.free, free)
+        model.set(\.pinned, AgentHub.shared.pinned)
+        if free { view.stage.cover.isHidden = true }
         model.set(\.busy, session?.busy ?? false)
         model.set(\.away, hosted != nil && tab == nil)
         model.set(\.shownTab, hosted?.id)
@@ -741,7 +769,10 @@ final class AgentLab: NSObject, NSWindowDelegate {
 
     /// The tabs of that agent: its headless pages, then its live tabs.
     private func sessionTabs() -> [Tab] {
-        guard let session = session(), let browser = session.browser else { return hosted.map { [$0] } ?? [] }
+        guard let session = session(), let browser = session.browser else {
+            let hub = AgentHub.shared.tabs
+            return hub.isEmpty ? (hosted.map { [$0] } ?? []) : hub
+        }
         return (browser.agentPages + browser.tabs).filter { session.own.contains($0.id) }
     }
 
@@ -835,6 +866,22 @@ final class AgentLab: NSObject, NSWindowDelegate {
             guard self?.hosted === tab else { return }
             model?.set(\.tally, tally)
         }
+    }
+
+    /// A click of yours: on the page shown, where the cover lets it through,
+    /// kept as where you last clicked.
+    func clicked(_ event: NSEvent) {
+        guard isOpen, let view, let panel, event.window === panel, let tab = hosted, view.stage.holds,
+              view.stage.cover.isHidden else { return }
+        let stage = view.stage
+        let spot = stage.convert(event.locationInWindow, from: nil)
+        guard stage.screen.frame.contains(spot) else { return }
+        let web = tab.web
+        let inPage = web.convert(event.locationInWindow, from: nil)
+        let zoom = web.pageZoom > 0 ? web.pageZoom : 1
+        let css = CGPoint(x: inPage.x / zoom, y: (web.isFlipped ? inPage.y : web.bounds.height - inPage.y) / zoom)
+        view.model.you = LabYou(tab: tab.id, point: css, zoom: zoom)
+        web.evaluateJavaScript(PageScripts.youClicked(x: css.x, y: css.y), in: nil, in: Web.world) { _ in }
     }
 
     /// Ordered in front again, if it is in front already: a question the
