@@ -5938,6 +5938,8 @@ final class Bench {
                 "littles": LittleWindow.all.map { $0.tab.address?.absoluteString ?? "" },
                 // What each one's view has loaded: a tab only waiting to wake has none.
                 "pages": LittleWindow.all.map { $0.tab.built?.url?.absoluteString ?? "" },
+                // Which web view holds each one's page, as `split state` names a tab's.
+                "webs": LittleWindow.all.map { $0.tab.built.map { String(UInt(bitPattern: ObjectIdentifier($0).hashValue), radix: 16) } ?? "" },
                 // Each one's space chosen for it, "" for none (see Links.open).
                 "space": LittleWindow.all.map { $0.chosenSpace?.uuidString ?? "" },
                 // What each one's Open in says ("" for Open in Lun) and offers.

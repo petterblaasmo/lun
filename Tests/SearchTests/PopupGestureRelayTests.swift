@@ -22,7 +22,8 @@ final class PopupGestureRelayTests: XCTestCase {
         XCTAssertTrue(PopupGestureRelay.tab(for: first.web) === first)
         XCTAssertTrue(PopupGestureRelay.tab(for: second.web) === second)
         XCTAssertNil(PopupGestureRelay.tab(for: WKWebView(frame: .zero)))
-        XCTAssertTrue(NSApp.windows.allSatisfy { !$0.isVisible })
+        // The agents' room, off every screen, may be up from an earlier test.
+        XCTAssertTrue(NSApp.windows.allSatisfy { !$0.isVisible || PageRoom.holds($0) })
         XCTAssertFalse(NSApp.isActive)
     }
 
@@ -40,7 +41,8 @@ final class PopupGestureRelayTests: XCTestCase {
         let little = try XCTUnwrap(LittleWindow.all.last)
         defer { little.close() }
         XCTAssertTrue(PopupGestureRelay.tab(for: little.tab.web) === little.tab)
-        XCTAssertTrue(NSApp.windows.allSatisfy { !$0.isVisible })
+        // The agents' room, off every screen, may be up from an earlier test.
+        XCTAssertTrue(NSApp.windows.allSatisfy { !$0.isVisible || PageRoom.holds($0) })
     }
 
     @available(macOS 15.4, *)
