@@ -695,6 +695,10 @@ final class Browser: NSObject, ObservableObject {
     /// it again when it is gone back to (SettingsPanel.tabID). Not
     /// published: only the panel reads it, as it appears.
     var settingsQueries: [UUID: String] = [:]
+    /// How far down each Settings tab was read, by section ("found" for
+    /// Find a setting's results), for the tab to open there again when it
+    /// is gone back to (#488). Not published, as settingsQueries.
+    var settingsScrolls: [UUID: [String: CGFloat]] = [:]
     /// The Settings page it opens on next.
     var settingsPage: SettingsPanel.Page {
         get {
