@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Darkened pages reach what a site draws on a canvas: Google Sheets' grid and Google Docs' writing go dark with the rest of the page, where they stayed white on it. A photo, a chart in colour or a canvas already dark is left as the site drew it.
+
 ## 0.2.0
 
 - ⌘K's Search Tabs lists every open tab, not only the six last looked at, and every tab that answers to what you type, not only three: the list scrolls past eight rows, and ⌘K held down walks on down it, so any tab is a ⌘K away, as with ⌃Tab.
