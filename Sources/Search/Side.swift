@@ -2140,7 +2140,9 @@ struct SideBar: View {
     /// Between what plays in another tab and the foot's doors.
     private static let playerGap: CGFloat = 4
     /// The agent's card at the column's foot (AgentStatus).
-    private var agentCard: CGFloat { AgentStatus.cardHeight(row: rowHeight, auto: agents.session?.auto == true) }
+    private var agentCard: CGFloat {
+        AgentStatus.cardHeight(row: rowHeight, auto: agents.session?.auto == true, saved: agents.session?.files.isEmpty == false)
+    }
     /// "Update ready" is showing at the foot (UpdateNotice); not in the
     /// column of icons, where there is no room for its words.
     private var updateHere: Bool { !icons && UpdateNotice.shown(updater, prefs) != nil }

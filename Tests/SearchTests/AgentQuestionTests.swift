@@ -136,6 +136,21 @@ final class AgentQuestionTests: XCTestCase {
                 XCTAssertEqual(inside, around, accuracy: 0.01, "White on the white ground")
             }
 
+            // The folder's box (AgentFiles): there, its folder named once
+            // picked, and taken back only by a click on it.
+            let folderBox = try XCTUnwrap(agents.folderBox)
+            XCTAssertNotNil(folderBox.window, look)
+            let home = URL(fileURLWithPath: "/Users/someone")
+            agents.folderForTest(home.appendingPathComponent("Invoices"), home: home)
+            XCTAssertEqual(session.wantsFolder?.lastPathComponent, "Invoices", look)
+            _ = try await picture(host, dark: dark, name: "agent-question-folder")
+            agents.toggleFolder(event: agents.madeClick(on: "folder", inside: false, stale: false))
+            XCTAssertNotNil(session.wantsFolder, "\(look): beside the box")
+            agents.toggleFolder(event: nil)
+            XCTAssertNotNil(session.wantsFolder, "\(look): a press with no click behind it")
+            agents.toggleFolder(event: agents.madeClick(on: "folder", inside: true, stale: false))
+            XCTAssertNil(session.wantsFolder, "\(look): a click on the box takes it back")
+
             agents.showForTest(nil)
             windows.last?.contentView = nil
         }
