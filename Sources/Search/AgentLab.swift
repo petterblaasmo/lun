@@ -316,6 +316,10 @@ final class LabView: NSView {
 final class LabPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+
+    /// Where Lun puts it, exactly: a display's visible frame, or a test
+    /// run's far off every screen, never pulled onto one.
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
 }
 
 // MARK: - the window
