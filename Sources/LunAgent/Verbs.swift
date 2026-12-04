@@ -42,9 +42,11 @@ enum Verbs {
                 continue
             }
             let name = String(argument.dropFirst(2))
-            if name == "world" || valued.contains(name) {
+            // Which Lun, read by main.swift.
+            if name.hasPrefix("user-data-dir=") { continue }
+            if name == "world" || name == "user-data-dir" || valued.contains(name) {
                 guard index < arguments.count else { throw Usage(message: "--\(name) needs a value") }
-                if name != "world" { out.values[name] = arguments[index] }
+                if name != "world" && name != "user-data-dir" { out.values[name] = arguments[index] }
                 index += 1
             } else if known.contains(name) {
                 out.flags.insert(name)
@@ -56,8 +58,8 @@ enum Verbs {
     }
 
     /// The verb run, its answer printed: the exit status.
-    static func run(_ verb: String, _ arguments: [String], world: String?) -> Int32 {
-        let lun = LunConnection(world: world)
+    static func run(_ verb: String, _ arguments: [String], world: String?, dataFolder: String? = nil) -> Int32 {
+        let lun = LunConnection(world: world, dataFolder: dataFolder)
         lun.client = "lun \(verb) (command line)"
         let server = MCPServer(lun: lun)
         var json = arguments.contains("--json")

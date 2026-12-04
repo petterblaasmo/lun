@@ -8,7 +8,8 @@ import WebKit
 // Off unless switched on in Settings › About › Developer, and the switch
 // leaves a mark in the keychain as the bench's does (SwitchMark): a setting
 // some other program wrote is put back to off at launch. On, Search listens
-// on a Unix socket, Agent/agent.sock in its own folder: the folder 0700 and
+// on a Unix socket, Agent/agent.sock in its own folder (or a short folder of
+// its own when that path is too long, AgentSocketPlace): the folder 0700 and
 // this user's, the socket 0600, and the other end checked for the same uid
 // before a byte is read. Never on the network. `lun mcp`, the helper the
 // app carries (Contents/Helpers/lun, Sources/LunAgent), is the client an
@@ -574,9 +575,10 @@ final class AgentControl: ObservableObject {
     static let log = Logger(subsystem: "com.lunbrowser.lun", category: "Agent")
 
     /// In a folder of its own beside the session file, 0700 and this
-    /// user's: a test world's is its own.
-    static var folder: URL { Store.file("Agent") }
-    static var socket: URL { folder.appendingPathComponent("agent.sock") }
+    /// user's: a test world's is its own. A Lun folder too deep for a
+    /// socket's path has it in a short folder instead (AgentSocketPlace).
+    static var folder: URL { URL(fileURLWithPath: AgentSocketPlace.folder(for: Store.folder.path), isDirectory: true) }
+    static var socket: URL { folder.appendingPathComponent(AgentSocketPlace.name) }
     /// Past this much unsent, a client isn't reading, and is let go.
     static let most = 64 << 20
     /// After Don't Allow or Stop, no new question for this long.
@@ -679,7 +681,8 @@ final class AgentControl: ObservableObject {
     /// process's umask is left alone; the folder is what keeps others out
     /// between the socket being made and its mode set, and the mode is set
     /// on the socket itself, never through a link.
-    static func listen() -> Int32? {
+    static func listen(at place: URL? = nil) -> Int32? {
+        let socket = place ?? socket, folder = socket.deletingLastPathComponent()
         let dir = folder.path, name = socket.lastPathComponent, path = socket.path
         try? FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
         if mkdir(dir, 0o700) != 0, errno != EEXIST { return nil }

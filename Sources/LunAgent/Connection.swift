@@ -72,6 +72,8 @@ final class LunConnection {
     let path: String
     /// A test world's name, or nil for the Lun you use.
     let world: String?
+    /// The folder a Lun was opened on with --user-data-dir, or nil.
+    let dataFolder: String?
     /// The name the window's question gives the agent.
     var client = "A coding agent"
 
@@ -81,9 +83,10 @@ final class LunConnection {
     /// The hello whose answer hasn't come: the person hasn't answered yet.
     private var asking: Int?
 
-    init(world: String?) {
+    init(world: String?, dataFolder: String? = nil) {
         self.world = world
-        path = Self.socket(world: world)
+        self.dataFolder = dataFolder
+        path = AgentSocketPlace.socket(for: dataFolder ?? Self.folder(world: world))
     }
 
     var connected: Bool { fd >= 0 }
@@ -97,8 +100,6 @@ final class LunConnection {
         }.map(Character.init))
         return support + "/Lun (\(name.isEmpty || name == "1" ? "test" : name))"
     }
-
-    static func socket(world: String?) -> String { folder(world: world) + "/Agent/agent.sock" }
 
     /// The socket, and its folder, are this user's and nothing else: a
     /// socket, not a link, in a folder only this user can open. Anything
@@ -123,6 +124,12 @@ final class LunConnection {
         }
         let notListening = Refusal("not_listening", "Lun isn't open for coding agents",
                                    "Ask the person to turn on Settings › About › Developer › “Let coding agents use Lun”.")
+        if stat(path, &info) != 0, let dataFolder {
+            // Which Lun has that folder isn't something to guess at: the
+            // person opens it themselves.
+            throw Refusal("not_listening", "No Lun with \(dataFolder) is open for coding agents",
+                          "Ask the person to open Lun with --user-data-dir \(dataFolder) and turn on Settings › About › Developer › “Let coding agents use Lun”.")
+        }
         if stat(path, &info) != 0 {
             // No Lun running at all: this one opened in the background.
             guard let app = LunVersion.app, let id = LunVersion.bundleID,
