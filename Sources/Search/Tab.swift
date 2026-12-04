@@ -558,6 +558,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             if failure == nil {
                 failureCode = 0
                 dead = false
+                if wifiSignIn != nil { wifiSignIn = nil }
                 if failedAt != nil { failedAt = nil }
                 // A page came, or the tab went elsewhere: no more tries.
                 if dnsRetryMade { dnsRetry.stop() }
@@ -567,6 +568,12 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// The load's own error code, for the page that says what went wrong
     /// (Trouble); 0 when it wasn't a load.
     var failureCode = 0
+    /// The failure up is the Wi-Fi holding the page until you sign in, and
+    /// this is where to (CaptivePortal.swift). Goes with the failure.
+    @Published var wifiSignIn: URL?
+    /// Opened to sign in to the Wi-Fi: a bad certificate here is asked
+    /// about as ever, since the gateway's own page is where it is.
+    var forWiFiSignIn = false
     /// Tries at a page that failed on its lookup (DNSRetry.swift).
     private(set) lazy var dnsRetry: DNSRetry = {
         dnsRetryMade = true

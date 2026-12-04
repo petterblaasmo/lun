@@ -11468,6 +11468,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // WebKit's error has it (idea 1080), before the failure goes up.
         if provisional { tab?.failed(at: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
         tab?.failureCode = code
+        if let tab { lookForWiFiSignIn(tab, code, nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
         // A site that couldn't be found may be there a moment later: tried
         // again by itself, as Chrome does, and said honestly (DNSRetry).
         if let tab, DNSRetryPolicy.isLookupFailure(code),
@@ -11480,6 +11481,31 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }
         tab?.dnsRetry.stop()
         tab?.failure = message(for: code)
+    }
+
+    /// A certificate the Wi-Fi put there has already been looked at
+    /// (Dialogs.trust) and keeps its sign-in. A page held until it timed out,
+    /// or refused, by a gateway is looked at once, and the failure turns
+    /// into the sign-in if that is what it was (CaptivePortal.swift).
+    private func lookForWiFiSignIn(_ tab: Tab, _ code: Int, _ failing: URL?) {
+        if tab.wifiSignIn != nil, CaptivePortal.certificateCodes.contains(code) { return }
+        tab.wifiSignIn = nil
+        guard CaptivePortal.heldCodes.contains(code), !tab.forWiFiSignIn,
+              let host = (failing ?? tab.failedAt ?? tab.address)?.host(), CaptivePortal.mayBeHeld(host)
+        else { return }
+        let failedAt = tab.failedAt
+        Task { @MainActor in
+            guard case .signIn(let page) = await CaptivePortal.look(),
+                  tab.failure != nil, tab.failureCode == code, tab.failedAt == failedAt
+            else { return }
+            tab.wifiSignIn = CaptivePortal.signInPage(page)
+        }
+    }
+
+    /// Opens the Wi-Fi's sign-in page in a tab of its own, beside the page
+    /// it held, which Try again loads once you are in.
+    func openWiFiSignIn(_ page: URL, from tab: Tab) {
+        open(page, foreground: true, from: tab).forWiFiSignIn = true
     }
 
     /// A load the test asked to fail on its lookup (DNSRetry.testFailures):
