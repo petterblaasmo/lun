@@ -574,8 +574,8 @@ struct SearchApp: App {
     }
 }
 
-/// Quit Search, which can ask first (Settings › General), and Help. One
-/// value, because a scene's commands take at most ten.
+/// Quit Search, which can ask first (Settings › General), Help, and
+/// Window › Agent Lab. One value, because a scene's commands take at most ten.
 private struct QuitAndHelp: Commands {
     /// Whether Help offers Search for iPhone… (IPhoneAsk.swift).
     let iphoneAsk: Bool
@@ -586,6 +586,11 @@ private struct QuitAndHelp: Commands {
                 if Links.shouldQuit() { NSApp.terminate(nil) }
             }
             .keyboardShortcut("q", modifiers: .command)
+        }
+        // The Lab forward, because you asked: it never comes forward from
+        // behind your windows by itself (AgentLab.swift).
+        CommandGroup(after: .windowArrangement) {
+            Button(AgentLab.title) { AgentLab.shared.bringForward() }
         }
         CommandGroup(replacing: .help) {
             Button("Send Feedback…") { Links.writeFeedback() }

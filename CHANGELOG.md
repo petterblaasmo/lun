@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A coding agent's page shows in the Agent Lab, a window that opens by itself while an agent works and goes when it's done. With a display to spare it goes there, in front; with one display it waits behind your windows, and Window › Agent Lab brings it forward. Drag it to another display and it goes there from then on, for that set of displays. It never takes your focus: show_tab no longer switches your tab or brings Lun to the front, and a page too big for the Lab is shown smaller, with its size and scale under it.
+
 ## 0.2.1
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.

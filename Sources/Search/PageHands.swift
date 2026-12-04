@@ -556,10 +556,12 @@ final class PageRoom {
         self.hides = hides
     }
 
-    /// Whether a window is one of the rooms.
+    /// Whether a window is one of the rooms, or the Agent Lab: the windows
+    /// agents' pages are laid out in, seen as a page on screen is, and the
+    /// only ones an agent's page may be given the keys in.
     static func holds(_ window: NSWindow?) -> Bool {
         guard let window else { return false }
-        return window === shared.window || window === headless.window
+        return window === shared.window || window === headless.window || AgentLab.holds(window)
     }
 
     /// The room, made the first time it is needed.

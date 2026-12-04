@@ -145,6 +145,12 @@ enum Palette {
                     ? NSColor(white: 0.93, alpha: dark) : NSColor(white: 0.09, alpha: light)
             }
         }
+        /// The Agent Lab's stage, dark in either appearance so the page
+        /// on it is what stands out; the frame round the page, a step
+        /// lighter; and the words on the stage.
+        static let stage = NSColor(white: 0.08, alpha: 1)
+        static let bezel = NSColor(white: 0.18, alpha: 1)
+        static let stageInk = NSColor(white: 1, alpha: 0.62)
         /// The resting traffic lights, drawn by hand when the app is behind.
         static let resting = pair(0.80, 0.30)
         static let safe = tint(light: (0.08, 0.50, 0.24), dark: (0.29, 0.87, 0.50))

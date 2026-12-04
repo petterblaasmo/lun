@@ -3669,7 +3669,7 @@ final class PageView: WKWebView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         gateTrackingAreas()
-        // An agent's page out of the room, in your window or its watch
+        // An agent's page out of the room and the Agent Lab, in your
         // window: hidden again when that window is covered, as any page,
         // so a tab you took back doesn't keep running behind others (#713).
         if seenInRoom, let window, !PageRoom.holds(window) {

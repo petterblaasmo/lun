@@ -1033,6 +1033,7 @@ final class AgentControl: ObservableObject {
         if !sessions.contains(where: { $0.consent.state == .allowed }) {
             watch?.invalidate()
             watch = nil
+            if was == .allowed { AgentLab.shared.sessionsEnded() }
         }
         show()
         // A question you said no to, walked away from, or an agent you
@@ -1229,6 +1230,8 @@ final class AgentControl: ObservableObject {
         session.stirred = Date()
         session.busy = true
         show()
+        // Its pages where you can see them, without taking your focus.
+        AgentLab.shared.open()
         guard watch == nil else { return }
         watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -1257,6 +1260,11 @@ final class AgentControl: ObservableObject {
         if let before = session.workingOn, before !== tab { before.agentWorking = false }
         session.workingOn = tab
         if let tab, !tab.agentWorking { tab.agentWorking = true }
+        // A headless page it works in is the one the Lab shows; a live tab
+        // of yours only when show_tab asks.
+        if let tab, session.browser?.agentPages.contains(where: { $0 === tab }) == true {
+            AgentLab.shared.host(tab, client: session.client)
+        }
     }
 
     /// The bench's, in a test run: shorter waits for idle and letting go.
@@ -1476,8 +1484,9 @@ final class AgentControl: ObservableObject {
                     let size = AgentRules.viewport(width: request["width"], height: request["height"])
                     note(tab, ["do": "viewport", "width": Int(size.width), "height": Int(size.height)])
                     note(tab, ["do": "goto", "url": url.absoluteString])
-                    work(on: tab, session)
+                    // Laid out at its size first, so the Lab takes it at that size.
                     PageRoom.headless.house(tab, size: AgentRules.viewport(width: request["width"], height: request["height"]))
+                    work(on: tab, session)
                     // Its inspector before its first request, so all of
                     // them are recorded; a WebKit without one loads it all
                     // the same.
@@ -2309,10 +2318,11 @@ final class AgentControl: ObservableObject {
         return out
     }
 
-    /// A tab of its own shown to the person (AgentWatch): a headless one in
-    /// a window to watch and take over, one already in their window brought
-    /// to the front. With `wait`, answered once they hand it back or close
-    /// the window. "hide": the window closed, unless the person has it.
+    /// A tab of its own shown to the person (AgentWatch) in the Agent Lab, to
+    /// watch and take over: a headless one, or a live one in their row that
+    /// they aren't looking at, never picked for them. With `wait`, answered
+    /// once they hand it back or close the Lab. "hide": no longer watched,
+    /// unless the person has it.
     private func show(_ verb: String, _ request: [String: Any], _ session: AgentSession, _ browser: Browser,
                       _ answer: @escaping ([String: Any]) -> Void) throws {
         let handle = request["page"] as? String ?? ""
@@ -2325,12 +2335,17 @@ final class AgentControl: ObservableObject {
             guard !watch.held(tab.id) else {
                 throw AgentRefusal(code: "person_has_it", message: "The person has taken this tab over")
             }
-            watch.close(tab.id)
+            watch.hide(tab.id)
             return answer(["page": handle, "shown": false])
         }
-        if browser.tabs.contains(where: { $0 === tab }) {
-            browser.select(tab)
-            return answer(["page": handle, "inWindow": true])
+        // A tab of yours: shown in the Lab, never picked for you in your
+        // window. Left alone if you are looking at it already.
+        let yours = browser.tabs.contains(where: { $0 === tab })
+        if yours {
+            if let web = tab.web.window, !PageRoom.holds(web) {
+                return answer(["page": handle, "inWindow": true])
+            }
+            PageRoom.headless.house(tab)
         }
         guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
         let ask = (request["ask"] as? String).map { words in
@@ -2344,6 +2359,7 @@ final class AgentControl: ObservableObject {
             guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
             var out: [String: Any] = ["page": handle]
             out.merge(watch.state(tab.id)) { $1 }
+            if yours { out["inLab"] = AgentLab.shared.hosted === tab }
             if wait == 0 { return answer(out) }
             if !watch.shown(tab.id) {
                 out["closed"] = true

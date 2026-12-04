@@ -815,14 +815,15 @@ final class Bench {
                 default: agents.answer(allow: which == "allow", event: made)
                 }
             case "stop": agents.stopSession()
-            // An agent's watch window (AgentWatch), as its buttons and its
-            // close box would: taken over, handed back, closed; and what it is.
+            // An agent's page watched in the Agent Lab (AgentWatch), as the
+            // Lab's button and its close box would: taken over, handed
+            // back, closed; and what it is.
             case "watch":
                 if let tab = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                     switch request["do2"] as? String ?? "state" {
                     case "take": AgentWatch.shared.press(tab.id, take: true)
                     case "back": AgentWatch.shared.press(tab.id, take: false)
-                    case "close": AgentWatch.shared.close(tab.id)
+                    case "close": AgentLab.shared.close()
                     // The window as a picture, as `picture` makes one: its own
                     // drawing, with the page put in as WebKit pictures it; in
                     // the appearance asked for.
@@ -907,7 +908,7 @@ final class Bench {
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
             if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                 var watched = AgentWatch.shared.state(shown.id)
-                watched["window"] = NSApp.windows.first { $0.identifier?.rawValue == "AgentWatch" }?.title ?? ""
+                watched["window"] = AgentLab.shared.panel?.title ?? ""
                 out["watch"] = watched
             } else {
                 out["watch"] = ["shown": false]
