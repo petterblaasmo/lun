@@ -2209,6 +2209,44 @@ final class Browser: NSObject, ObservableObject {
         announce("Cache cleared")
     }
 
+    /// One site's cookies, storage and caches, from Site Information (#455):
+    /// a sign-in gone wrong or a site stuck in a bad state needs a fresh
+    /// start without signing out of every other site, as Clear Browsing
+    /// Data does. Only the store the tab loads from, as another space keeps
+    /// a sign-in of its own. The page then loads again, from nothing.
+    func clearSiteData(of tab: Tab) {
+        guard let url = tab.pageAddress, let host = url.host() else { return }
+        let store = tab.store
+        let site = SiteCard.site(url)
+        Task { @MainActor [weak self, weak tab] in
+            await Self.clearSite(host, in: store)
+            tab?.reload()
+            self?.announce("Cookies and data cleared for \(site)")
+        }
+    }
+
+    /// Every kind of data WebKit keeps for the host's site, gone from the
+    /// store. WebKit files it by site (example.com), not by host.
+    static func clearSite(_ host: String, in store: WKWebsiteDataStore) async {
+        let types = WKWebsiteDataStore.allWebsiteDataTypes()
+        let records = await store.dataRecords(ofTypes: types)
+        let hits = records.filter { siteOwns($0.displayName, host: host) }
+        guard !hits.isEmpty else { return }
+        await store.removeData(ofTypes: types, for: hits)
+        // The copy of its session cookies kept for the next launch would
+        // otherwise bring the sign-in back.
+        SessionCookies.cleared(store)
+    }
+
+    /// Whether the record WebKit names `record` belongs to the host: the
+    /// host's own site, or a host under it. Never a name that only ends
+    /// the same (notexample.com is not example.com).
+    nonisolated static func siteOwns(_ record: String, host: String) -> Bool {
+        let record = record.lowercased(), host = host.lowercased()
+        guard !record.isEmpty, !host.isEmpty else { return false }
+        return record == host || host.hasSuffix("." + record) || record.hasSuffix("." + host)
+    }
+
     /// `space`: nil for everywhere you have been, as the History menu and
     /// Settings clear it; a space for the history it keeps alone, as Safari
     /// clears one profile's, chosen in History's Clear… (see historyScopes).

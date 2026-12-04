@@ -285,6 +285,13 @@ final class SessionCookies: NSObject, WKHTTPCookieStoreObserver {
         shared.drop(Self.key(store))
     }
 
+    /// One site's data gone from the store (Site Information): the file is
+    /// written again from the jar as it stands, without that site's.
+    static func cleared(_ store: WKWebsiteDataStore) {
+        guard store.isPersistent else { return }
+        shared.changed(Self.key(store))
+    }
+
     /// A deleted space's or profile's store, by its id, opened this run or not.
     static func forget(identifier: UUID) {
         shared.drop(identifier.uuidString.lowercased(), erased: true)
