@@ -3,6 +3,7 @@
 ## Unreleased
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.
+- Darkened pages reach what a site draws on a canvas: Google Sheets' grid and Google Docs' writing go dark with the rest of the page, where they stayed white on it. A photo, a chart in colour or a canvas already dark is left as the site drew it.
 
 ## 0.2.0
 
