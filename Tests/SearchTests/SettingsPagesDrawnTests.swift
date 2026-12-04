@@ -34,7 +34,7 @@ final class SettingsPagesDrawnTests: XCTestCase {
         browsers.append(browser)
         browser.prefs.usesSpaces = spaces
         browser.prefs.glass = false
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.sideHides = false
         browser.folded = false
         browser.welcoming = false
@@ -67,8 +67,8 @@ final class SettingsPagesDrawnTests: XCTestCase {
     func testEveryPageLightAndDark() async throws {
         _ = NSApplication.shared
         let prefs = Shared.prefs
-        let was = (prefs.usesSpaces, prefs.glass, prefs.sidebar, prefs.sideHides)
-        defer { (prefs.usesSpaces, prefs.glass, prefs.sidebar, prefs.sideHides) = was }
+        let was = (prefs.usesSpaces, prefs.glass, prefs.defaultSidebar, prefs.sideHides)
+        defer { (prefs.usesSpaces, prefs.glass, prefs.defaultSidebar, prefs.sideHides) = was }
         for page in [SettingsPanel.Page.general, .appearance, .tabs, .browsing, .privacy, .about] {
             for dark in [false, true] {
                 let rep = try await draw(page, dark: dark)
@@ -82,11 +82,11 @@ final class SettingsPagesDrawnTests: XCTestCase {
     func testAppearanceWithSpacesOff() async throws {
         _ = NSApplication.shared
         let prefs = Shared.prefs
-        let was = (prefs.usesSpaces, prefs.glass, prefs.sidebar, prefs.sideHides)
-        defer { (prefs.usesSpaces, prefs.glass, prefs.sidebar, prefs.sideHides) = was }
+        let was = (prefs.usesSpaces, prefs.glass, prefs.defaultSidebar, prefs.sideHides)
+        defer { (prefs.usesSpaces, prefs.glass, prefs.defaultSidebar, prefs.sideHides) = was }
         let rep = try await draw(.appearance, dark: false, spaces: false)
         XCTAssertGreaterThan(rep.size.width, 0)
         XCTAssertFalse(prefs.usesSpaces)
-        XCTAssertTrue(SettingsIndex.applies(try XCTUnwrap(SettingsIndex.item(SettingsPanel.spaceColour)), prefs))
+        XCTAssertTrue(SettingsIndex.applies(try XCTUnwrap(SettingsIndex.item(SettingsPanel.spaceColour)), prefs.defaultLayout))
     }
 }

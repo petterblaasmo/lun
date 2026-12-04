@@ -73,7 +73,7 @@ final class SpaceSwipe {
     /// points in the column; in a bar only 52 tall, most of its height, so
     /// that scrolling the page with the pointer a little high doesn't.
     static func enough(for browser: Browser) -> CGFloat {
-        browser.prefs.sidebar ? 50 : Metrics.strip * 0.6
+        browser.sidebar ? 50 : browser.layout.strip * 0.6
     }
 
     /// How much of the fingers' travel the rows take toward the card for a
@@ -116,7 +116,7 @@ final class SpaceSwipe {
 
     /// A page of the spaces: the column's width, or the bar's height.
     static func page(_ browser: Browser) -> CGFloat {
-        browser.prefs.sidebar ? browser.prefs.columnWidth : Metrics.strip
+        browser.sidebar ? browser.layout.columnWidth : browser.layout.strip
     }
 
     func start(for browser: Browser) {
@@ -272,7 +272,7 @@ final class SpaceSwipe {
         resting = Date().addingTimeInterval(SpaceSwipe.rest)
         lastStep = step
         browser.spaceStep = step
-        guard !browser.prefs.sidebar else { return glide(browser, to: id, step: step, width: width) }
+        guard !browser.sidebar else { return glide(browser, to: id, step: step, width: width) }
         browser.spaceComing = id
         // From further along: the bar's row beside drawn again for it.
         let jumps = browser.spaces.firstIndex { $0.id == id } != taken(browser) + step
@@ -413,12 +413,12 @@ final class SpaceSwipe {
     private func overTabs(_ event: NSEvent, in browser: Browser) -> Bool {
         guard let window = window(of: event), window === browser.window else { return false }
         let point = point(of: event)
-        if browser.prefs.sidebar {
+        if browser.sidebar {
             return browser.prefs.sidePosition == .right
-                ? point.x >= window.frame.width - browser.prefs.columnWidth
-                : point.x < browser.prefs.columnWidth
+                ? point.x >= window.frame.width - browser.layout.columnWidth
+                : point.x < browser.layout.columnWidth
         }
-        return point.y > window.frame.height - Metrics.strip
+        return point.y > window.frame.height - browser.layout.strip
     }
 
     /// Over the field being typed in, the address in the column or a tab's
@@ -459,7 +459,7 @@ final class SpaceSwipe {
         // opposite sign to their stroke's, so its dx is read the other way.
         if !event.hasPreciseScrollingDeltas {
             let dx = event.scrollingDeltaX, dy = event.scrollingDeltaY
-            let step = browser.prefs.sidebar ? (abs(dx) > abs(dy) ? -dx : 0) : dy
+            let step = browser.sidebar ? (abs(dx) > abs(dy) ? -dx : 0) : dy
             guard step != 0, overTabs(event, in: browser), !overEditing(event) else { return false }
             let now = Date()
             let rested = now.timeIntervalSince(notched) > 0.3 && now > resting
@@ -527,7 +527,7 @@ final class SpaceSwipe {
         // The fingers take the rows from wherever a slide has them: in the
         // column, once they move them (moved), the space on its way in not
         // taken yet; in the bar, taken now.
-        if browser?.prefs.sidebar != true { SwipeGlide.stop() }
+        if browser?.sidebar != true { SwipeGlide.stop() }
         holding = false
         axis = .undecided
         gathered = .zero
@@ -548,7 +548,7 @@ final class SpaceSwipe {
     @discardableResult
     func moved(dx: CGFloat, dy: CGFloat) -> Bool {
         guard tracking, let browser else { return false }
-        let (step, aside) = browser.prefs.sidebar ? (dx, dy) : (dy, dx)
+        let (step, aside) = browser.sidebar ? (dx, dy) : (dy, dx)
         gathered.width += step
         gathered.height += aside
         if axis == .undecided {
@@ -600,7 +600,7 @@ final class SpaceSwipe {
     @discardableResult
     func moved(along travel: CGFloat) -> Bool {
         guard let browser else { return false }
-        return browser.prefs.sidebar ? moved(dx: travel, dy: 0) : moved(dx: 0, dy: travel)
+        return browser.sidebar ? moved(dx: travel, dy: 0) : moved(dx: 0, dy: travel)
     }
 
     func ended(cancelled: Bool = false) {
@@ -723,6 +723,8 @@ final class SpaceSwipe {
 /// icon, and on its way. Escape, Cancel or two fingers back leave it.
 struct NewSpaceCard: View {
     @ObservedObject var browser: Browser
+    /// Where this window has its tabs (#502).
+    private var layout: TabLayout { browser.layout }
     /// In the bar across the top: one row, the height of the tabs.
     var inline = false
     @State private var name = ""
@@ -753,7 +755,7 @@ struct NewSpaceCard: View {
                     Pill("Cancel") { cancel() }
                     Pill("Create", filled: true) { create() }
                 }
-                .frame(height: Metrics.strip)
+                .frame(height: layout.strip)
             } else {
                 VStack(alignment: .leading, spacing: 16) {
                     HStack(spacing: 6) {
@@ -1137,6 +1139,8 @@ struct SwipeHides: ViewModifier {
 struct SwipeCard: View {
     @ObservedObject var side: SwipeSide
     let browser: Browser
+    /// Where this window has its tabs (#502).
+    private var layout: TabLayout { browser.layout }
     var at = 0
     var width: CGFloat = 0
     /// In the bar across the top: one row, coming up from below.
@@ -1147,7 +1151,7 @@ struct SwipeCard: View {
             NewSpaceCard(browser: browser, inline: true)
                 .fixedSize()
                 .allowsHitTesting(false)
-                .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: Metrics.strip))
+                .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: layout.strip))
         } else if !inline, side.value < 0, at + 1 >= browser.spaces.count, browser.drawsPage(after: at) {
             VStack(spacing: 0) {
                 Spacer(minLength: 0)

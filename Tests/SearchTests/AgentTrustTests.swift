@@ -379,7 +379,7 @@ final class AgentTrustTests: XCTestCase {
         XCTAssertFalse(source.contains("if allow { AgentTrust.shared.resume"))
         XCTAssertTrue(source.contains("AgentTrust.shared.suspend(client: session.client, also: session.admittedBy)"))
         XCTAssertTrue(source.contains("if allow, session.simulated, Store.testing,"))
-        XCTAssertTrue(source.contains("browser.folded || browser.prefs.iconColumn ||"), "icons only: said as when folded")
+        XCTAssertTrue(source.contains("browser.folded || browser.layout.iconColumn ||"), "icons only: said as when folded")
     }
 
     /// Search's requirement for Claude Code passes the real `claude`, where

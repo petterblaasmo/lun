@@ -441,9 +441,12 @@ final class Browser: NSObject, ObservableObject {
     /// ticked, on a browser that has some. Read once as it opens.
     var bringingExtensions = false
 
-    /// ⇧⌘S. The same tabs, down the left or across the top.
+    /// ⇧⌘S. The same tabs, down the left or across the top, in this window
+    /// alone (#502): Settings is where every window changes at once.
     func toggleSidebar() {
-        withAnimation(Motion.glide) { prefs.sidebar.toggle() }
+        withAnimation(Motion.glide) { sidebar.toggle() }
+        Browsers.lastSidebar = sidebar
+        Browsers.saveSoon()
     }
 
     func searchURL(for text: String) -> URL? {
@@ -2535,10 +2538,10 @@ final class Browser: NSObject, ObservableObject {
     /// The pins drawn as squares: those not kept as rows, and every pin
     /// while the rows are off. They come first among the pins, so a
     /// square's place in the grid is its place in the row.
-    var squarePins: [Tab] { tabs.filter { $0.pin != nil && !($0.listed && prefs.showsPinRows) } }
+    var squarePins: [Tab] { tabs.filter { $0.pin != nil && !($0.listed && layout.showsPinRows) } }
     /// The pins kept as rows, under the squares (see Tab.listed). None
     /// while the rows are off: they are drawn as squares then.
-    var listedPins: [Tab] { prefs.showsPinRows ? tabs.filter { $0.pin != nil && $0.listed } : [] }
+    var listedPins: [Tab] { layout.showsPinRows ? tabs.filter { $0.pin != nil && $0.listed } : [] }
 
     /// `listed`: as a row under the squares rather than as a square.
     /// A page in Split View brings the rest of its split along, pinned
@@ -2560,7 +2563,7 @@ final class Browser: NSObject, ObservableObject {
 
     /// Favorites on with the rows showing: the squares are the favourites,
     /// so a pin made by Pin goes among the space's rows, as in Arc.
-    var pinsAsRows: Bool { prefs.sharesSquares && prefs.showsPinRows }
+    var pinsAsRows: Bool { prefs.sharesSquares && layout.showsPinRows }
 
     /// Whether Pin makes a row: with the rows showing, once the space keeps
     /// one, a square until then. One Pin, doing what the space already
@@ -2568,7 +2571,7 @@ final class Browser: NSObject, ObservableObject {
     /// A split pinned whole is rows whatever was asked, so it says nothing.
     /// Show as Row and Show as Square change a pin afterwards.
     var pinMakesRow: Bool {
-        prefs.showsPinRows && listedPins.contains { pinnedPair(of: $0) == nil }
+        layout.showsPinRows && listedPins.contains { pinnedPair(of: $0) == nil }
     }
 
     /// `keepingSplit`: still in its Split View, for a split pinned whole.
@@ -3009,12 +3012,12 @@ final class Browser: NSObject, ObservableObject {
     /// A click on the tab you're on does nothing: Settings' switch is on and
     /// the address bar it needs is in sight. Not in the column of icons,
     /// which has no address bar (Side.swift draws it with the titles).
-    var clickKeepsTabName: Bool { prefs.tabClickKeepsName && prefs.addressLine && !prefs.iconColumn }
+    var clickKeepsTabName: Bool { prefs.tabClickKeepsName && prefs.addressLine && !layout.iconColumn }
 
     /// A click on the tab you're on renames it (Settings › Tabs › Double
     /// click to rename). Ahead of keeping the name: the two can't both answer
     /// the click.
-    var clickRenamesTab: Bool { prefs.tabClickRenames && !prefs.iconColumn }
+    var clickRenamesTab: Bool { prefs.tabClickRenames && !layout.iconColumn }
 
     /// `card`: nil for a click on the tab, which follows the setting.
     func beginTabEdit(_ tab: Tab, card: Bool? = nil) {
@@ -3028,7 +3031,7 @@ final class Browser: NSObject, ObservableObject {
         if card == nil, clickKeepsTabName { return }
         // The column of icons has no row to type in: the field over the
         // page, with the address in it, as ⌘L brings it.
-        guard let url = tab.shownURL, !prefs.iconColumn else {
+        guard let url = tab.shownURL, !layout.iconColumn else {
             edit()
             return
         }
@@ -3112,9 +3115,9 @@ final class Browser: NSObject, ObservableObject {
     /// a row of the column, or a tab across the top. Not a pinned square,
     /// nor any tab in the column of icons.
     func renamesInPlace(_ tab: Tab) -> Bool {
-        guard prefs.sidebar else { return true }
-        if prefs.iconColumn { return false }
-        return tab.pin == nil || (tab.listed && prefs.showsPinRows)
+        guard sidebar else { return true }
+        if layout.iconColumn { return false }
+        return tab.pin == nil || (tab.listed && layout.showsPinRows)
     }
 
     func commitTabEdit(address: URL? = nil) {
@@ -3610,12 +3613,18 @@ final class Browser: NSObject, ObservableObject {
     /// filling the screen is the window's to add (see ContentView.cards).
     /// Settings › Appearance › Window › Keep the card in full screen, off
     /// unless turned on, keeps it there too, as Arc and Zen do (#1152).
-    var asCards: Bool { prefs.sidebar && prefs.cards && (!fullScreen || prefs.cardsInFullScreen) }
+    var asCards: Bool { sidebar && prefs.cards && (!fullScreen || prefs.cardsInFullScreen) }
     /// The page as a card with the tabs across the top: they stand on it, and
     /// its first row is the address (AddressRow).
-    var standsOnCard: Bool { !prefs.sidebar && prefs.cards && !fullScreen && !folded }
+    var standsOnCard: Bool { !sidebar && prefs.cards && !fullScreen && !folded }
     /// The address in a row of its own under the tabs across the top.
-    var showsAddressRow: Bool { !prefs.sidebar && prefs.addressLine && !folded }
+    var showsAddressRow: Bool { !sidebar && prefs.addressLine && !folded }
+    /// This window's tabs down a side rather than across the top (#502):
+    /// as the window it was opened from had them, kept with its session, and
+    /// turned over with ⇧⌘S for it alone. Settings sets every window's.
+    @Published var sidebar: Bool
+    /// Everything that follows from where this window's tabs are.
+    var layout: TabLayout { TabLayout(sidebar: sidebar, prefs: prefs) }
     /// The extension a popup window was opened for (windows.create with
     /// type "popup"), or nil for a browser window. Such a window is small,
     /// the page under a thin line with its site; it is never saved, never
@@ -3648,6 +3657,10 @@ final class Browser: NSObject, ObservableObject {
     init(record: WindowRecord?, websitePopup: Bool = false, privately: Bool = false) {
         self.websitePopup = websitePopup
         isPrivate = privately
+        // As this window had them when it was last open; the first window
+        // as the first line of windows.json says; a new one as the window
+        // it is opened from (#502).
+        sidebar = record?.sidebar ?? (record == nil ? Browsers.read().first?.sidebar : nil) ?? Browsers.startingSidebar
         // The profile of the space the window shows: the one it was in, or
         // the space the app was last in, for the first window — or the last
         // space of the profile named on the command line.
@@ -3714,7 +3727,7 @@ final class Browser: NSObject, ObservableObject {
             Spaces.sweep()
         }
         // Asked to stay out of the way: it starts that way (see Fold.swift).
-        folded = prefs.sidebar && prefs.sideHides
+        folded = sidebar && prefs.sideHides
         // Otherwise as it was left: folded with ⌘S when the window was last
         // open, it is folded again (idea 738). The first window's line is
         // the first in windows.json; another's, or a new one's, is its record.
@@ -3770,6 +3783,16 @@ final class Browser: NSObject, ObservableObject {
             .sink { [weak self] note in
                 guard let self, (note.object as? Browser) !== self else { return }
                 elsewhereChanged()
+            }
+            .store(in: &bag)
+
+        // Settings (or the welcome) choosing where tabs go chooses it for
+        // every window, as it did before each window had its own.
+        prefs.$defaultSidebar
+            .dropFirst()
+            .sink { [weak self] on in
+                self?.sidebar = on
+                Browsers.lastSidebar = on
             }
             .store(in: &bag)
 
@@ -5645,7 +5668,7 @@ final class Browser: NSObject, ObservableObject {
     /// among, which keeps the squares ahead of the rows (see settlePin).
     private func joins(_ tab: Tab, kindOf anchor: Tab) -> Bool {
         guard tab.pin != nil, anchor.pin != nil, tab.listed != anchor.listed else { return true }
-        if prefs.showsPinRows { return false }
+        if layout.showsPinRows { return false }
         tab.listed = anchor.listed
         return true
     }
@@ -9812,7 +9835,7 @@ final class Browser: NSObject, ObservableObject {
     /// folded away too, until a page fills the screen.
     private var editsInLine: Bool {
         guard prefs.addressLine, active.map({ !$0.isBlank }) ?? false else { return false }
-        return prefs.toolbar ? !frontFillsHere : !(prefs.sidebar && prefs.iconColumn) && !folded
+        return layout.toolbar ? !frontFillsHere : !(sidebar && layout.iconColumn) && !folded
     }
 
     func dismiss() {

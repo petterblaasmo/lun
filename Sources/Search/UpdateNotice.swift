@@ -92,13 +92,15 @@ enum UpdateNotice {
 struct UpdateNoticeRow: View {
     @Environment(\.greys) private var greys
     @ObservedObject var prefs: Preferences
+    /// Its window's, for the height of a row in its column.
+    let layout: TabLayout
     @ObservedObject private var updater = Updater.shared
 
     @State private var hovering = false
 
     var body: some View {
         if let fresh = UpdateNotice.popup(updater, prefs) {
-            UpdateBubble(kind: fresh.kind, release: fresh.release, row: prefs.sideRow, title: prefs.sideTitle)
+            UpdateBubble(kind: fresh.kind, release: fresh.release, row: layout.sideRow, title: prefs.sideTitle)
                 .transition(.card(from: .bottom))
         } else if let shown = UpdateNotice.shown(updater, prefs) {
             HStack(spacing: 8) {
@@ -124,7 +126,7 @@ struct UpdateNoticeRow: View {
             }
             .padding(.leading, 10)
             .padding(.trailing, 6)
-            .frame(height: prefs.sideRow)
+            .frame(height: layout.sideRow)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -296,6 +298,8 @@ private struct UpdateBubbleButton: View {
 /// column's side, clear of the page's middle and its top.
 struct UpdatePopup: View {
     @ObservedObject var browser: Browser
+    /// Where this window has its tabs (#502).
+    private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject private var updater = Updater.shared
 
@@ -312,16 +316,16 @@ struct UpdatePopup: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner)
-        .padding(.leading, prefs.sidebar && !right && !browser.folded ? prefs.columnWidth : 0)
-        .padding(.trailing, prefs.sidebar && right && !browser.folded ? prefs.columnWidth : 0)
+        .padding(.leading, layout.sidebar && !right && !browser.folded ? layout.columnWidth : 0)
+        .padding(.trailing, layout.sidebar && right && !browser.folded ? layout.columnWidth : 0)
         .animation(Motion.settle, value: fresh?.release.build)
     }
 
     /// The column of words, on screen: the bubble is in it (UpdateNoticeRow).
     private var inColumn: Bool {
-        UpdateNotice.inColumn(sidebar: prefs.sidebar, icons: prefs.iconColumn, folded: browser.folded, peeking: browser.peeking)
+        UpdateNotice.inColumn(sidebar: layout.sidebar, icons: layout.iconColumn, folded: browser.folded, peeking: browser.peeking)
     }
-    private var right: Bool { prefs.sidebar && prefs.sidePosition == .right }
+    private var right: Bool { layout.sidebar && prefs.sidePosition == .right }
     private var corner: Alignment { right ? .bottomTrailing : .bottomLeading }
 }
 

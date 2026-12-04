@@ -86,13 +86,13 @@ final class FoldedColumnDragTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.sidePosition)
+        let previous = (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.sidePosition)
         restorePreferences = {
-            (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.sidePosition) = previous
+            (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.sidePosition) = previous
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.addressLine = false
         browser.prefs.sidePosition = .left
         browser.prefs.usesTabGroups = false
@@ -127,7 +127,7 @@ final class FoldedColumnDragTests: XCTestCase {
     }
 
     private func rowPoint(_ index: Int, in window: NSWindow) -> NSPoint {
-        NSPoint(x: 70, y: window.frame.height - Metrics.strip - 16 - CGFloat(index) * 34)
+        NSPoint(x: 70, y: window.frame.height - Shared.prefs.defaultLayout.strip - 16 - CGFloat(index) * 34)
     }
 
     private func send(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) async throws {

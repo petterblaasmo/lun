@@ -1001,7 +1001,8 @@ enum SettingsIndex {
 
     /// Whether a dependent row means anything as things are set now. Its
     /// section hides it otherwise; the find field shows it dimmed.
-    @MainActor static func applies(_ item: SettingsItem, _ prefs: Preferences) -> Bool {
+    /// `prefs`: as the window Settings is open in has its tabs.
+    @MainActor static func applies(_ item: SettingsItem, _ prefs: TabLayout) -> Bool {
         switch item.id {
         // Shown while on whatever the look, so it can always be turned off.
         case "pages.dusk": return prefs.look != .light || prefs.darkensPages
@@ -1179,25 +1180,27 @@ enum PeekChoice: String, CaseIterable, Identifiable {
 }
 
 extension Preferences {
+    /// Every window's, and the default's: Settings shows its own window's
+    /// (TabLayout.tabsLayout) and sets them all.
     var tabsLayout: TabsLayout {
-        get { !sidebar ? .top : sideIcons ? .icons : (sidePosition == .right ? .right : .left) }
+        get { defaultLayout.tabsLayout }
         set {
             switch newValue {
             case .top:
-                sidebar = false
+                defaultSidebar = false
             case .icons:
                 sideIcons = true
-                sidebar = true
+                defaultSidebar = true
             case .left, .right:
                 sidePosition = newValue == .right ? .right : .left
                 sideIcons = false
-                sidebar = true
+                defaultSidebar = true
             }
         }
     }
 
     var addressBar: AddressBar {
-        get { !addressLine ? .hidden : (!sidebar || addressPlace == .page ? .above : .column) }
+        get { defaultLayout.addressBar }
         set {
             switch newValue {
             case .hidden:
@@ -1206,7 +1209,7 @@ extension Preferences {
                 addressPlace = .side
                 addressLine = true
             case .above:
-                if sidebar { addressPlace = .page }
+                if defaultSidebar { addressPlace = .page }
                 addressLine = true
             }
         }
@@ -1215,7 +1218,7 @@ extension Preferences {
     /// With the tabs across the top there is no sidebar to put it in, so a
     /// bar kept for the sidebar shows above the page, and reads so.
     var bookmarksPlace: BookmarksPlace {
-        get { !bookmarksBar ? .off : (sideBookmarks ? .side : .above) }
+        get { defaultLayout.bookmarksPlace }
         set {
             switch newValue {
             case .off:
@@ -1292,7 +1295,7 @@ extension Preferences {
     }
 
     var arcSnapshot: ArcSetup {
-        ArcSetup(side: (sidebar, sideIcons, sidePosition), spaces: usesSpaces, rows: listsPins, favorites: favorites, keep: (pinsGoHome, pinsPeek), floating: floatingNewTab,
+        ArcSetup(side: (defaultSidebar, sideIcons, sidePosition), spaces: usesSpaces, rows: listsPins, favorites: favorites, keep: (pinsGoHome, pinsPeek), floating: floatingNewTab,
                  life: tabLife, float: (floatsOnLeave, floatsAway), swipeCloses: swipeBackCloses, peek: (peeksLinks, peekClick),
                  links: sendsLinksToSpaces)
     }
@@ -1330,7 +1333,7 @@ extension Preferences {
     func restore(_ before: ArcSetup) {
         if sidePosition != before.side.position { sidePosition = before.side.position }
         if sideIcons != before.side.icons { sideIcons = before.side.icons }
-        if sidebar != before.side.shown { sidebar = before.side.shown }
+        if defaultSidebar != before.side.shown { defaultSidebar = before.side.shown }
         if usesSpaces != before.spaces { usesSpaces = before.spaces }
         if listsPins != before.rows { listsPins = before.rows }
         if favorites != before.favorites { favorites = before.favorites }

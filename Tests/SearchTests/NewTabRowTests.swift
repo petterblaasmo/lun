@@ -71,7 +71,7 @@ final class NewTabRowTests: XCTestCase {
         let on = try await lowestDrawn(name: "\(name)-new-tab-on")
         browser.prefs.showsNewTabRow = false
         let off = try await lowestDrawn(name: "\(name)-new-tab-off")
-        let row = browser.prefs.sideRow
+        let row = browser.layout.sideRow
         XCTAssertGreaterThan(on - off, row - 6, "\(name): the row is still drawn (on \(on), off \(off))")
         XCTAssertLessThan(on - off, row + 8, "\(name): more than the row went (on \(on), off \(off))")
     }
@@ -89,7 +89,7 @@ final class NewTabRowTests: XCTestCase {
     }
 
     private func picture(dark: Bool, name: String) async throws -> NSBitmapImageRep {
-        let width = browser.prefs.columnWidth
+        let width = browser.layout.columnWidth
         let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs))
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: width, height: 420)

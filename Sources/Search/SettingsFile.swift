@@ -64,7 +64,7 @@ enum SettingsFile {
         number("window.glass.clear", \.glassClear, in: 0...1),
         choice("app.icon", \.appIcon),
         // The tabs and the column.
-        bool("sidebar", \.sidebar),
+        bool("sidebar", \.defaultSidebar),
         choice("sidebar.position", \.sidePosition),
         bool("sidebar.icons", \.sideIcons),
         bool("address.shown", \.addressLine),

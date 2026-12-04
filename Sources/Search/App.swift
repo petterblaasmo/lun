@@ -208,23 +208,23 @@ struct SearchApp: App {
             }
             CommandGroup(replacing: .toolbar) {
                 Toggle("Show Tabs in Sidebar", isOn: Binding(
-                    get: { browser.prefs.sidebar },
+                    get: { browser.sidebar },
                     set: { _ in browser.toggleSidebar() }
                 ))
                 .shortcut("view.sidebar")
                 // Folded away, not moved (see Fold.swift) — the column, or the
                 // strip across the top.
-                Button(browser.prefs.shrinks && !browser.folded
+                Button(browser.layout.shrinks && !browser.folded
                        ? (browser.prefs.sideIcons ? "Show Sidebar Titles" : "Show Sidebar as Icons Only")
-                       : browser.prefs.sidebar
+                       : browser.sidebar
                        ? (browser.folded ? "Show Sidebar" : "Hide Sidebar")
                        : (browser.folded ? "Show Tab Bar" : "Hide Tab Bar")) { browser.toggleFold() }
                     .shortcut("view.fold")
                 // Folded, a look at it over the page from the keyboard,
                 // put away by a click on the page, a tab, Esc or this again.
                 Button(browser.peekHeld
-                       ? (browser.prefs.sidebar ? "Put Sidebar Away" : "Put Tab Bar Away")
-                       : (browser.prefs.sidebar ? "Peek at Sidebar" : "Peek at Tab Bar")) { browser.peekColumn() }
+                       ? (browser.sidebar ? "Put Sidebar Away" : "Put Tab Bar Away")
+                       : (browser.sidebar ? "Peek at Sidebar" : "Peek at Tab Bar")) { browser.peekColumn() }
                     .shortcut("view.peekColumn")
                     .disabled(!browser.canPeekColumn)
                 Picker("Tabs Wear", selection: Binding(
@@ -407,7 +407,7 @@ struct SearchApp: App {
                     Divider()
                 }
                 if let tab = browser.active {
-                    let rows = browser.prefs.showsPinRows
+                    let rows = browser.layout.showsPinRows
                     // Several picked with the tab in front: all of them, as
                     // their right-click menu does (#510).
                     let targets = browser.pinTargets()
@@ -677,6 +677,8 @@ private final class WeakWindow {
 
 struct ContentView: View {
     @ObservedObject var browser: Browser
+    /// Where this window has its tabs (#502).
+    private var layout: TabLayout { browser.layout }
 
     /// Its window, held weakly: the window holds this view's state, and
     /// held strongly back, a window closed for good was never freed.
@@ -818,7 +820,7 @@ struct ContentView: View {
             // The column of tabs is Fold's, in its place beside the page or
             // folded away (see Fold.swift).
 
-            if !browser.prefs.sidebar, !browser.folded, fullscreenTab == nil {
+            if !browser.sidebar, !browser.folded, fullscreenTab == nil {
                 TabBar(browser: browser)
                     .environment(\.greys, topCard ? .frame : .white)
                     .environment(\.spaceTint, browser.washSpace.tint)
@@ -870,7 +872,7 @@ struct ContentView: View {
         .background { GeometryReader { geo in Color.clear.onAppear { across = geo.size.width; tall = geo.size.height }
             .onChange(of: geo.size.width) { _, width in across = width }
             .onChange(of: geo.size.height) { _, height in tall = height } } }
-        .animation(Motion.glide, value: browser.prefs.sidebar)
+        .animation(Motion.glide, value: browser.sidebar)
         .animation(Motion.glide, value: browser.prefs.sidePosition)
         .onChange(of: chrome) { old, new in make(room: new, after: old) }
         // The column's edge let go where it was: the page its room at last.
@@ -1020,7 +1022,7 @@ struct ContentView: View {
     private var laidTrailing: CGFloat { sideOnRight ? roomed.width : laidFar }
 
     /// The column's width: the setting, or where its edge is while held.
-    private var sideWidth: CGFloat { edges.side ?? browser.prefs.columnWidth }
+    private var sideWidth: CGFloat { edges.side ?? browser.layout.columnWidth }
 
     /// The page as a card on the window's ground: with the tabs down the
     /// side, the column out or folded away, the switch on, and neither the
@@ -1071,14 +1073,14 @@ struct ContentView: View {
     /// The top bar is up when the tab and fold allow it, there are bookmarks,
     /// and the page isn't filling the screen.
     private var barShown: Bool {
-        browser.bookmarksBarForTab && !browser.prefs.sideBookmarks && !browser.bookmarks.isEmpty
+        browser.bookmarksBarForTab && !browser.layout.sideBookmarks && !browser.bookmarks.isEmpty
             && fullscreenTab == nil
     }
 
     /// The row above the page is up (Preferences.toolbar): not while a page
     /// fills the screen.
     private var toolbarShown: Bool {
-        browser.prefs.toolbar && fullscreenTab == nil
+        browser.layout.toolbar && fullscreenTab == nil
     }
 
     private var toolbarHeight: CGFloat {
@@ -1109,7 +1111,7 @@ struct ContentView: View {
     }
 
     private var sideOnRight: Bool {
-        browser.prefs.sidebar && browser.prefs.sidePosition == .right
+        browser.sidebar && browser.prefs.sidePosition == .right
     }
 
     /// The page laid out with the chrome, at every frame as it comes or
@@ -1169,7 +1171,7 @@ struct ContentView: View {
     /// the page, in the middle.
     private var siteQuestions: some View {
         // Above the page, the address is there with the column out or away.
-        let beside = browser.prefs.sidebar && !browser.folded && !browser.prefs.iconColumn && fullscreenTab == nil
+        let beside = browser.sidebar && !browser.folded && !browser.layout.iconColumn && fullscreenTab == nil
             && !toolbarShown
         let row = addressRow > 0 || toolbarShown
         return VStack(alignment: beside && sideOnRight ? .trailing : .leading, spacing: 8) {
@@ -1182,7 +1184,7 @@ struct ContentView: View {
                     .transition(.card(from: .top))
             }
         }
-        .padding(.top, beside ? Metrics.strip + (browser.prefs.addressLine ? browser.prefs.sideRow + 8 : 0)
+        .padding(.top, beside ? layout.strip + (browser.prefs.addressLine ? browser.layout.sideRow + 8 : 0)
                  : row ? rowsTop + band + addressRow + toolbarHeight + 4 : band + 12)
         .padding(.horizontal, beside ? Metrics.sideInset : row ? farGap + 8 : 0)
         // Past the column, where the row above the page starts.
@@ -1269,7 +1271,7 @@ struct ContentView: View {
                 Color.clear
                     .contentShape(Rectangle())
                     .onTapGesture { browser.boosting = nil }
-                BoostPlace(browser: browser, host: host, top: Metrics.strip + addressRow + toolbarHeight + 8)
+                BoostPlace(browser: browser, host: host, top: layout.strip + addressRow + toolbarHeight + 8)
                     .id(host)
                     .transition(.card(from: .top))
             }
@@ -1341,7 +1343,7 @@ struct ContentView: View {
             // column, as wide as it is anywhere else (idea 835).
             .overlay(alignment: sideOnRight ? .topTrailing : .topLeading) {
                 Group {
-                    if browser.makingSpace, sidebar, browser.prefs.iconColumn {
+                    if browser.makingSpace, sidebar, browser.layout.iconColumn {
                         NewSpaceCard(browser: browser)
                             .frame(width: 260)
                             .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.float, style: .continuous))
@@ -1391,7 +1393,7 @@ struct ContentView: View {
             // Spaces turned on or off: the window is as its space asks, or as
             // the app is (the switch itself is heard where the space changes).
             .onChange(of: browser.prefs.usesSpaces) { _, _ in browser.wearSpaceAppearance() }
-            .onChange(of: browser.prefs.sidebar) { _, _ in
+            .onChange(of: browser.sidebar) { _, _ in
                 DispatchQueue.main.async { Lights.refresh(window); measureLights() }
             }
             .onChange(of: browser.asCards) { _, _ in
@@ -1406,7 +1408,7 @@ struct ContentView: View {
             .onChange(of: browser.prefs.sidePosition) { _, _ in
                 DispatchQueue.main.async { Lights.refresh(window); measureLights() }
             }
-            .onChange(of: browser.prefs.columnWidth) { _, _ in
+            .onChange(of: browser.layout.columnWidth) { _, _ in
                 DispatchQueue.main.async { Lights.refresh(window); measureLights() }
             }
             // The stacked lights' band is a gap taller while the folded
@@ -1594,7 +1596,7 @@ struct ContentView: View {
 
     /// True while the tabs are down the left, and not folded away (see Fold.swift).
     private var sidebar: Bool {
-        browser.prefs.sidebar && !browser.folded && fullscreenTab == nil
+        browser.sidebar && !browser.folded && fullscreenTab == nil
     }
 
     /// The column has its own corner for the lights, so the page beside it
@@ -1602,7 +1604,7 @@ struct ContentView: View {
     private var band: CGFloat {
         guard fullscreenTab == nil else { return 0 }
         // Folded, the strip is out of the window and the page has its height.
-        return browser.prefs.sidebar || browser.folded ? 0 : Metrics.strip
+        return browser.sidebar || browser.folded ? 0 : layout.strip
     }
 
     /// Either visible pane may give its page to WebKit's fullscreen window.
@@ -1738,10 +1740,10 @@ struct ContentView: View {
         // its three doors sit on the lights' line.
         let edges = self.edges
         Lights.keep(window, centreX: { window in
-            browser.prefs.sidebar && browser.prefs.sidePosition == .right
-                ? window.frame.width - (edges.side ?? browser.prefs.columnWidth) + Lights.centre.x
-                : Lights.centre.x
-        }, vertical: { _ in browser.prefs.iconColumn }, drop: { _ in
+            browser.sidebar && browser.prefs.sidePosition == .right
+                ? window.frame.width - (edges.side ?? browser.layout.columnWidth) + Lights.centreX
+                : Lights.centreX
+        }, vertical: { _ in browser.layout.iconColumn }, drop: { _ in
             browser.columnFloats ? Metrics.cardGap : 0
         }) { measureLights() }
         DispatchQueue.main.async { measureLights() }

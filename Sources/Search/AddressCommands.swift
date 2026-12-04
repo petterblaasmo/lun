@@ -167,7 +167,7 @@ enum AddressCommand: Equatable {
         if Command.capture.contains(id), !prefs.capturesPages { return false }
         if Command.styles.contains(id), BoostDoor.host(for: browser.active) == nil { return false }
         if id == "view.sitePanel", !prefs.sitesInPanel { return false }
-        if id == "tabs.pinRow", !prefs.showsPinRows { return false }
+        if id == "tabs.pinRow", !browser.layout.showsPinRows { return false }
         if id == "tabs.sleep", browser.frontSleep == nil { return false }
         if id == "view.peekColumn", !browser.canPeekColumn { return false }
         if id == "view.foldGroups", !browser.canFoldAllGroups { return false }

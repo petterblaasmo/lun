@@ -185,7 +185,7 @@ final class TabGroupDragOutTests: XCTestCase {
         let window = try makeTopRow(browser)
         try await settle()
         TabDrag.testPointer = NSPoint(x: window.frame.midX, y: window.frame.midY)
-        let y = Metrics.strip / 2
+        let y = Shared.prefs.defaultLayout.strip / 2
         // The heading at about 100, one from 160 to 300, then two, three,
         // four, and five ending near 930, before the buttons.
         let x: CGFloat = 210
@@ -207,13 +207,13 @@ final class TabGroupDragOutTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.sideIcons)
+        let previous = (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.sideIcons)
         restorePreferences = {
-            (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.sideIcons) = previous
+            (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.sideIcons) = previous
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         // The address bar above the rows would move every row this presses.
         browser.prefs.addressLine = false
         browser.prefs.usesTabGroups = true
@@ -240,8 +240,8 @@ final class TabGroupDragOutTests: XCTestCase {
     }
 
     private func makeTopRow(_ browser: Browser) throws -> NSWindow {
-        browser.prefs.sidebar = false
-        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: Metrics.strip),
+        browser.prefs.defaultSidebar = false
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: Shared.prefs.defaultLayout.strip),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: TabBar(browser: browser))
@@ -251,7 +251,7 @@ final class TabGroupDragOutTests: XCTestCase {
     }
 
     private func point(y: CGFloat, in window: NSWindow) -> NSPoint {
-        NSPoint(x: 70, y: window.frame.height - Metrics.strip - y)
+        NSPoint(x: 70, y: window.frame.height - Shared.prefs.defaultLayout.strip - y)
     }
 
     private func carry(from: CGFloat, to: CGFloat, in window: NSWindow) async throws {

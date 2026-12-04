@@ -19,7 +19,7 @@ final class LikeArcTests: XCTestCase {
     private func unlike(_ prefs: Preferences) {
         prefs.sidePosition = .right
         prefs.sideIcons = false
-        prefs.sidebar = false
+        prefs.defaultSidebar = false
         prefs.usesSpaces = false
         prefs.listsPins = false
         prefs.favorites = false

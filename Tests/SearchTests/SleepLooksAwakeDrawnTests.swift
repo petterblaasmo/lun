@@ -24,8 +24,8 @@ final class SleepLooksAwakeDrawnTests: XCTestCase {
         browser = Browser(record: WindowRecord())
         browser.welcoming = false
         let prefs = browser.prefs
-        was = (prefs.dimsSleepingTabs, prefs.listsPins, prefs.pinColours, prefs.sidebar)
-        prefs.sidebar = true
+        was = (prefs.dimsSleepingTabs, prefs.listsPins, prefs.pinColours, prefs.defaultSidebar)
+        prefs.defaultSidebar = true
         // As the app has them (RetiredSettings doesn't apply in a test run).
         func fixed(_ key: String) throws -> Bool {
             try XCTUnwrap(RetiredSettings.fixed.first { $0.key == key }?.value as? Bool, key)
@@ -44,7 +44,7 @@ final class SleepLooksAwakeDrawnTests: XCTestCase {
 
     override func tearDown() async throws {
         let prefs = browser.prefs
-        (prefs.dimsSleepingTabs, prefs.listsPins, prefs.pinColours, prefs.sidebar) = was
+        (prefs.dimsSleepingTabs, prefs.listsPins, prefs.pinColours, prefs.defaultSidebar) = was
         browser.closeAll()
         browser = nil
     }
@@ -65,7 +65,7 @@ final class SleepLooksAwakeDrawnTests: XCTestCase {
     private func picture(dark: Bool, name: String) async throws -> NSBitmapImageRep {
         let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs))
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        host.frame = NSRect(x: 0, y: 0, width: browser.prefs.columnWidth, height: 420)
+        host.frame = NSRect(x: 0, y: 0, width: browser.layout.columnWidth, height: 420)
         for _ in 0..<6 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(60))

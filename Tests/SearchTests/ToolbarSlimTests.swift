@@ -34,12 +34,12 @@ final class ToolbarSlimTests: XCTestCase {
 
     func testTheRowIsTheAddressAndALittleAir() {
         let prefs = Shared.prefs
-        let before = prefs.sidebar
-        defer { prefs.sidebar = before }
-        prefs.sidebar = true
+        let before = prefs.defaultSidebar
+        defer { prefs.defaultSidebar = before }
+        prefs.defaultSidebar = true
         XCTAssertEqual(Toolbar.height, 36)
         XCTAssertEqual((Toolbar.height - 28) / 2, 4, "four points above and below the address")
-        XCTAssertLessThan(Toolbar.height, Metrics.strip, "slimmer than the column's top row")
+        XCTAssertLessThan(Toolbar.height, Shared.prefs.defaultLayout.strip, "slimmer than the column's top row")
         XCTAssertLessThanOrEqual(Toolbar.inCard, Toolbar.height, "in the card it was slim already")
     }
 
@@ -188,13 +188,13 @@ final class ToolbarSlimTests: XCTestCase {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let before = (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.glass)
-        restore = { (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.glass) = before }
+        let before = (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.glass)
+        restore = { (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.glass) = before }
         browser?.closeAll()
         let browser = Browser(record: WindowRecord())
         self.browser = browser
         browser.welcoming = false
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.addressLine = true
         prefs.addressPlace = .page
         prefs.glass = false

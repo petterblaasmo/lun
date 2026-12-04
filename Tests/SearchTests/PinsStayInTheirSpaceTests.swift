@@ -67,7 +67,7 @@ final class PinsStayInTheirSpaceTests: XCTestCase {
         let tab = page("shortcut", in: browser)
         browser.activeID = tab.id
         // ⌘D, as Shortcuts.swift has it: a row with the rows showing.
-        browser.pin(tab, listed: browser.prefs.showsPinRows)
+        browser.pin(tab, listed: browser.layout.showsPinRows)
         assertOnlyIn(a, pins: [tab], browser: browser, other: second)
     }
 
@@ -183,17 +183,17 @@ final class PinsStayInTheirSpaceTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
         let saved = (prefs.usesSpaces, prefs.listsPins, prefs.pinFolders, prefs.favorites, prefs.sharesPins,
-                     prefs.sidebar, prefs.usesTabGroups, prefs.splitView)
+                     prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView)
         restorePreferences = {
             (prefs.usesSpaces, prefs.listsPins, prefs.pinFolders, prefs.favorites, prefs.sharesPins,
-             prefs.sidebar, prefs.usesTabGroups, prefs.splitView) = saved
+             prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView) = saved
         }
         prefs.usesSpaces = true
         prefs.listsPins = true
         prefs.pinFolders = true
         prefs.favorites = false
         prefs.sharesPins = true
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.usesTabGroups = false
         prefs.splitView = false
         let browser = Browser(record: WindowRecord())

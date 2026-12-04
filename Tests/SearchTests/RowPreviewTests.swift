@@ -124,10 +124,10 @@ final class RowPreviewTests: XCTestCase {
     private func makeBrowser() -> (Browser, pinned: Search.Tab, loose: Search.Tab) {
         _ = NSApplication.shared
         let prefs = Shared.prefs
-        let was = (prefs.sidebar, prefs.sideIcons, prefs.sideHides, prefs.sidePosition, prefs.glass, prefs.listsPins,
+        let was = (prefs.defaultSidebar, prefs.sideIcons, prefs.sideHides, prefs.sidePosition, prefs.glass, prefs.listsPins,
                    prefs.usesTabGroups, prefs.pinPreviews, prefs.sharesPins)
         restore = {
-            (prefs.sidebar, prefs.sideIcons, prefs.sideHides, prefs.sidePosition, prefs.glass, prefs.listsPins,
+            (prefs.defaultSidebar, prefs.sideIcons, prefs.sideHides, prefs.sidePosition, prefs.glass, prefs.listsPins,
              prefs.usesTabGroups, prefs.pinPreviews, prefs.sharesPins) = was
         }
         prefs.tabsLayout = .left

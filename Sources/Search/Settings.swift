@@ -568,7 +568,7 @@ struct SettingsPanel: View {
     }
 
     /// In its section, a dependent row is there only while it counts.
-    private func shown(_ item: SettingsItem) -> Bool { SettingsIndex.applies(item, prefs) }
+    private func shown(_ item: SettingsItem) -> Bool { SettingsIndex.applies(item, browser.layout) }
 
     /// In its group's card, every row but the space's colour, which has a
     /// card of its own on top of the page.
@@ -583,7 +583,7 @@ struct SettingsPanel: View {
     }
 
     private func row(_ item: SettingsItem) -> some View {
-        let counts = SettingsIndex.applies(item, prefs)
+        let counts = SettingsIndex.applies(item, browser.layout)
         // The switch that swaps ⌘1–⌘9 and ⌃1–⌃9 names both as they were.
         let relabel: (String) -> String = item.id == "spaces.commandNumbers" ? { $0 } : shortcuts.relabel
         return SettingRow(
@@ -699,8 +699,8 @@ struct SettingsPanel: View {
     private var newTabPlaceTitle: String {
         switch prefs.newTabPlace {
         case .next: return "After current"
-        case .top: return prefs.sidebar ? "Top" : "Leftmost"
-        case .end: return prefs.sidebar ? "Bottom" : "Rightmost"
+        case .top: return browser.sidebar ? "Top" : "Leftmost"
+        case .end: return browser.sidebar ? "Bottom" : "Rightmost"
         }
     }
 
@@ -713,7 +713,7 @@ struct SettingsPanel: View {
     @ViewBuilder
     private func control(_ item: SettingsItem) -> some View {
         if item.id == "home.theme" {
-            ThemesPage(prefs: prefs)
+            ThemesPage(prefs: prefs, layout: browser.layout)
         } else {
             generalControl(item.id)
             appearanceControl(item.id)
@@ -835,9 +835,11 @@ struct SettingsPanel: View {
         case "tabs.layout":
             // Left, Right or Top. Icons only stays for whoever has it, until
             // they choose another.
-            Segmented(options: TabsLayout.offered(keeping: prefs.tabsLayout).map { ($0, $0.title) },
+            // As this window has them; chosen, every window and the default
+            // take it (#502).
+            Segmented(options: TabsLayout.offered(keeping: browser.layout.tabsLayout).map { ($0, $0.title) },
                       selection: Binding(
-                        get: { prefs.tabsLayout },
+                        get: { browser.layout.tabsLayout },
                         set: { layout in withAnimation(Motion.glide) { prefs.tabsLayout = layout } }
                       ))
         case "sidebar.hides": Switch(on: $prefs.sideHides)
@@ -852,10 +854,17 @@ struct SettingsPanel: View {
         case "address.shown":
             // Hidden, in the column or above the page: one choice where there
             // were a switch for each.
-            Segmented(options: AddressBar.choices(sidebar: prefs.sidebar).map { ($0, $0.title) },
+            Segmented(options: AddressBar.choices(sidebar: browser.sidebar).map { ($0, $0.title) },
                       selection: Binding(
-                        get: { prefs.addressBar },
-                        set: { bar in withAnimation(Motion.glide) { prefs.addressBar = bar } }
+                        get: { browser.layout.addressBar },
+                        set: { bar in
+                            withAnimation(Motion.glide) {
+                                prefs.addressBar = bar
+                                // Above the page in this window's column too,
+                                // whichever way the default has the tabs.
+                                if bar == .above, browser.sidebar { prefs.addressPlace = .page }
+                            }
+                        }
                       ))
         case "scrollbars.fade": Switch(on: $prefs.scrollbarsFade)
         case "address.width": Segmented(options: AddressWidth.allCases.map { ($0, $0.title) }, selection: $prefs.addressWidth)
@@ -912,9 +921,9 @@ struct SettingsPanel: View {
         case "bookmarks.bar":
             // Off, above the page, or (with the tabs down a side) in the
             // sidebar: one choice where there were two switches.
-            Segmented(options: BookmarksPlace.choices(sidebar: prefs.sidebar).map { ($0, $0.title) },
+            Segmented(options: BookmarksPlace.choices(sidebar: browser.sidebar).map { ($0, $0.title) },
                       selection: Binding(
-                        get: { prefs.bookmarksPlace },
+                        get: { browser.layout.bookmarksPlace },
                         set: { place in withAnimation(Motion.glide) { prefs.bookmarksPlace = place } }
                       ))
         case "bookmarks.iconsOnly": Switch(on: $prefs.bookmarksIconsOnly)
@@ -938,8 +947,8 @@ struct SettingsPanel: View {
         case "tabs.newPlace":
             PopUp("New tab position", shows: newTabPlaceTitle, selection: $prefs.newTabPlace) {
                 Text("After current").tag(NewTabPlace.next)
-                Text(prefs.sidebar ? "Top" : "Leftmost").tag(NewTabPlace.top)
-                Text(prefs.sidebar ? "Bottom" : "Rightmost").tag(NewTabPlace.end)
+                Text(browser.sidebar ? "Top" : "Leftmost").tag(NewTabPlace.top)
+                Text(browser.sidebar ? "Bottom" : "Rightmost").tag(NewTabPlace.end)
             }
         case "tabs.newAfterLast": Switch(on: $prefs.newTabAfterLast)
         case "tabs.keepWindow": Switch(on: $prefs.keepWindowAfterLast)
@@ -1215,7 +1224,7 @@ struct SettingsPanel: View {
             // in either is in the other. A space of its own each time the
             // window goes to another, which opens on that one's looks.
             // With spaces off, the window's one space (its profile's home).
-            if SettingsIndex.applies(item, prefs) {
+            if SettingsIndex.applies(item, browser.layout) {
                 SpaceLookPicker(browser: browser, id: browser.space.id, wide: true)
                     .id(browser.space.id)
                     .padding(.leading, SettingsPanel.textInset)

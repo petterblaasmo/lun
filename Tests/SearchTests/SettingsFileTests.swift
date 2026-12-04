@@ -89,15 +89,15 @@ final class SettingsFileTests: XCTestCase {
     func testAFileBringsBackWhatItSays() throws {
         let prefs = Preferences()
         let shortcuts = ShortcutStore()
-        let was = (prefs.engine, prefs.sidebar, prefs.awakeSites, prefs.keywords, prefs.tabLife,
+        let was = (prefs.engine, prefs.defaultSidebar, prefs.awakeSites, prefs.keywords, prefs.tabLife,
                    prefs.glassGrain, prefs.launcherKey)
         defer {
-            (prefs.engine, prefs.sidebar, prefs.awakeSites, prefs.keywords, prefs.tabLife,
+            (prefs.engine, prefs.defaultSidebar, prefs.awakeSites, prefs.keywords, prefs.tabLife,
              prefs.glassGrain, prefs.launcherKey) = was
             shortcuts.resetAll()
         }
         prefs.engine = .kagi
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.awakeSites = ["music.example.com", "calls.example.com"]
         prefs.keywords = [Keyword(keyword: "w", template: "https://en.wikipedia.org/wiki/%s")]
         prefs.tabLife = .week
@@ -107,7 +107,7 @@ final class SettingsFileTests: XCTestCase {
         let data = try SettingsFile.data(prefs, shortcuts: shortcuts)
 
         prefs.engine = .bing
-        prefs.sidebar = false
+        prefs.defaultSidebar = false
         prefs.awakeSites = []
         prefs.keywords = []
         prefs.tabLife = .never
@@ -126,7 +126,7 @@ final class SettingsFileTests: XCTestCase {
         XCTAssertEqual(prefs.engine, .bing)
         reading.apply()
         XCTAssertEqual(prefs.engine, .kagi)
-        XCTAssertTrue(prefs.sidebar)
+        XCTAssertTrue(prefs.defaultSidebar)
         XCTAssertEqual(prefs.awakeSites, ["music.example.com", "calls.example.com"])
         XCTAssertEqual(prefs.keywords.map(\.template), ["https://en.wikipedia.org/wiki/%s"])
         XCTAssertEqual(prefs.tabLife, .week)
@@ -144,9 +144,9 @@ final class SettingsFileTests: XCTestCase {
     func testWhatThisLunDoesntTakeIsPassedOver() throws {
         let prefs = Preferences()
         let shortcuts = ShortcutStore()
-        let was = (prefs.engine, prefs.sidebar, prefs.look, prefs.glassGrain, prefs.pageZoom, prefs.awakeSites, prefs.tabLife)
+        let was = (prefs.engine, prefs.defaultSidebar, prefs.look, prefs.glassGrain, prefs.pageZoom, prefs.awakeSites, prefs.tabLife)
         defer {
-            (prefs.engine, prefs.sidebar, prefs.look, prefs.glassGrain, prefs.pageZoom, prefs.awakeSites, prefs.tabLife) = was
+            (prefs.engine, prefs.defaultSidebar, prefs.look, prefs.glassGrain, prefs.pageZoom, prefs.awakeSites, prefs.tabLife) = was
             shortcuts.resetAll()
         }
         prefs.engine = .google
@@ -174,7 +174,7 @@ final class SettingsFileTests: XCTestCase {
         XCTAssertEqual(reading.shortcutCount, 0)
         reading.apply()
         XCTAssertEqual(prefs.engine, .duckduckgo)
-        XCTAssertEqual(prefs.sidebar, was.1)
+        XCTAssertEqual(prefs.defaultSidebar, was.1)
         XCTAssertEqual(prefs.look, was.2)
         XCTAssertFalse(prefs.bench)
         XCTAssertFalse(prefs.agents)
@@ -189,13 +189,13 @@ final class SettingsFileTests: XCTestCase {
     func testAFileFromBeforeTheCutStillReads() throws {
         let prefs = Preferences()
         let shortcuts = ShortcutStore()
-        let was = (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
+        let was = (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
                    prefs.homeGrid, prefs.darkensPages)
         defer {
-            (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
+            (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.bookmarksBar, prefs.bookmarksInSidebar,
              prefs.homeGrid, prefs.darkensPages) = was
         }
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.addressBar = .hidden
         prefs.bookmarksPlace = .off
         let grid = prefs.homeGrid

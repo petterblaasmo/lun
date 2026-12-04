@@ -91,9 +91,9 @@ final class UpdateNoticeTests: XCTestCase {
     func testDrawnOnlyWhileAnUpdateWaits() async throws {
         _ = NSApplication.shared
         let prefs = Shared.prefs
-        let before = (prefs.sidebar, prefs.glass, prefs.showsUpdateReady, prefs.updateHiddenBuild, prefs.sideHides, prefs.sidePosition)
+        let before = (prefs.defaultSidebar, prefs.glass, prefs.showsUpdateReady, prefs.updateHiddenBuild, prefs.sideHides, prefs.sidePosition)
         restore = {
-            (prefs.sidebar, prefs.glass, prefs.showsUpdateReady, prefs.updateHiddenBuild, prefs.sideHides, prefs.sidePosition) = before
+            (prefs.defaultSidebar, prefs.glass, prefs.showsUpdateReady, prefs.updateHiddenBuild, prefs.sideHides, prefs.sidePosition) = before
         }
         prefs.sideHides = false
         prefs.sidePosition = .left
@@ -112,13 +112,13 @@ final class UpdateNoticeTests: XCTestCase {
             for dark in [false, true] {
                 let look = "\(glass ? "glass" : "solid")-\(dark ? "dark" : "light")"
                 // The column.
-                prefs.sidebar = true
+                prefs.defaultSidebar = true
                 let column = try show(Column(browser: browser, prefs: prefs), width: Metrics.side, height: 400, dark: dark)
                 updater.setStageForTest(.none)
                 let none = try await picture(column, "column-none-\(look)")
                 updater.setStageForTest(.ready(release(700)))
                 let ready = try await picture(column, "column-ready-\(look)")
-                let band = 400 - 36 - Int(prefs.sideRow) - 8
+                let band = 400 - 36 - Int(prefs.defaultLayout.sideRow) - 8
                 XCTAssertGreaterThan(differs(none, ready, rows: band..<(400 - 36)), 40,
                                      "\(look): the row is drawn just above the foot")
                 updater.setStageForTest(.waiting(release(700)))
@@ -147,8 +147,8 @@ final class UpdateNoticeTests: XCTestCase {
                 close(column)
 
                 // The strip.
-                prefs.sidebar = false
-                let strip = try show(Strip(browser: browser, prefs: prefs), width: 900, height: Metrics.strip, dark: dark)
+                prefs.defaultSidebar = false
+                let strip = try show(Strip(browser: browser, prefs: prefs), width: 900, height: Shared.prefs.defaultLayout.strip, dark: dark)
                 updater.setStageForTest(.none)
                 let top = try await picture(strip, "strip-none-\(look)")
                 updater.setStageForTest(.ready(release(700)))
@@ -202,10 +202,10 @@ final class UpdateNoticeTests: XCTestCase {
         _ = NSApplication.shared
         let prefs = Shared.prefs
         let updater = Updater.shared
-        let before = (prefs.sidebar, prefs.sidePosition, prefs.showsUpdateReady, prefs.updateHiddenBuild, updater.poppedBuild,
+        let before = (prefs.defaultSidebar, prefs.sidePosition, prefs.showsUpdateReady, prefs.updateHiddenBuild, updater.poppedBuild,
                       prefs.sideHides)
         restore = {
-            (prefs.sidebar, prefs.sidePosition, prefs.showsUpdateReady, prefs.updateHiddenBuild) = (before.0, before.1, before.2, before.3)
+            (prefs.defaultSidebar, prefs.sidePosition, prefs.showsUpdateReady, prefs.updateHiddenBuild) = (before.0, before.1, before.2, before.3)
             updater.answerPopup(before.4)
             prefs.sideHides = before.5
         }
@@ -223,9 +223,9 @@ final class UpdateNoticeTests: XCTestCase {
         for dark in [false, true] {
             let look = dark ? "dark" : "light"
             // In the column.
-            prefs.sidebar = true
+            prefs.defaultSidebar = true
             let column = try show(Column(browser: browser, prefs: prefs), width: Metrics.side, height: 400, dark: dark)
-            let band = 400 - 36 - Int(prefs.sideRow) - 8
+            let band = 400 - 36 - Int(prefs.defaultLayout.sideRow) - 8
             updater.setStageForTest(.ready(release(800)))
             let bubble = try await picture(column, "bubble-column-\(look)")
             updater.answerPopup(800)
@@ -235,7 +235,7 @@ final class UpdateNoticeTests: XCTestCase {
             close(column)
 
             // The page's bottom corner, with the tabs across the top.
-            prefs.sidebar = false
+            prefs.defaultSidebar = false
             let page = try show(UpdatePopup(browser: browser, prefs: prefs).background(Palette.ground),
                                 width: 900, height: 360, dark: dark)
             updater.setStageForTest(.none)

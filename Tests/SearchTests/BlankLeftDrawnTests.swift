@@ -22,9 +22,9 @@ final class BlankLeftDrawnTests: XCTestCase {
         browser = Browser(record: WindowRecord())
         browser.welcoming = false
         let prefs = browser.prefs
-        was = (prefs.floatingNewTab, prefs.sidebar)
+        was = (prefs.floatingNewTab, prefs.defaultSidebar)
         prefs.floatingNewTab = false
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         for word in ["Dashboard", "Trappers"] {
             if browser.tabs.last?.isBlank == false { browser.newTab() }
             browser.tabs.last?.restore(url: URL(string: "https://\(word.lowercased()).example/")!, title: word)
@@ -32,7 +32,7 @@ final class BlankLeftDrawnTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        (browser.prefs.floatingNewTab, browser.prefs.sidebar) = was
+        (browser.prefs.floatingNewTab, browser.prefs.defaultSidebar) = was
         browser.closeAll()
         browser = nil
     }
@@ -51,7 +51,7 @@ final class BlankLeftDrawnTests: XCTestCase {
     private func picture(dark: Bool, name: String) async throws -> NSBitmapImageRep {
         let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs))
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
-        host.frame = NSRect(x: 0, y: 0, width: browser.prefs.columnWidth, height: 360)
+        host.frame = NSRect(x: 0, y: 0, width: browser.layout.columnWidth, height: 360)
         for _ in 0..<6 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(60))

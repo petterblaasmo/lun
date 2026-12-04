@@ -75,13 +75,13 @@ final class SwipeColumnDrawnTests: XCTestCase {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let was = (prefs.sidebar, prefs.sideIcons, prefs.usesSpaces, prefs.addressLine, prefs.sideWidth,
+        let was = (prefs.defaultSidebar, prefs.sideIcons, prefs.usesSpaces, prefs.addressLine, prefs.sideWidth,
                    prefs.pinColours, prefs.favorites, prefs.glass, prefs.listsPins, prefs.cards)
         restore = {
-            (prefs.sidebar, prefs.sideIcons, prefs.usesSpaces, prefs.addressLine, prefs.sideWidth,
+            (prefs.defaultSidebar, prefs.sideIcons, prefs.usesSpaces, prefs.addressLine, prefs.sideWidth,
              prefs.pinColours, prefs.favorites, prefs.glass, prefs.listsPins, prefs.cards) = was
         }
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.sideIcons = false
         prefs.usesSpaces = true
         prefs.addressLine = false
@@ -142,7 +142,7 @@ final class SwipeColumnDrawnTests: XCTestCase {
                 // Under the top row, down to above the foot: the gutters by
                 // the window's edge and before the card, the column's own
                 // ground, clear of the rows.
-                let band = (top: Metrics.strip, bottom: Self.height - 60)
+                let band = (top: Shared.prefs.defaultLayout.strip, bottom: Self.height - 60)
                 let ground = CGPoint(x: Self.width - 2, y: band.bottom)
                 for x in [1, Self.width - gutter + 1] {
                     let strip = CGRect(x: x, y: band.top, width: gutter - 2, height: band.bottom - band.top)

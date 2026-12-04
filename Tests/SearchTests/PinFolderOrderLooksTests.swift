@@ -21,11 +21,11 @@ final class PinFolderOrderLooksTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
         defer { NSApp.setActivationPolicy(policy) }
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.pinFolders, prefs.sharesPins)
-        defer { (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.pinFolders, prefs.sharesPins) = previous }
+        let previous = (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.pinFolders, prefs.sharesPins)
+        defer { (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.pinFolders, prefs.sharesPins) = previous }
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             let browser = Browser(record: WindowRecord())
-            browser.prefs.sidebar = true
+            browser.prefs.defaultSidebar = true
             browser.prefs.addressLine = false
             browser.prefs.usesTabGroups = false
             browser.prefs.splitView = false

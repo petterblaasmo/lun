@@ -55,7 +55,7 @@ final class SettingsLookDrawnTests: XCTestCase {
         browsers.append(browser)
         browser.prefs.usesSpaces = true
         browser.prefs.glass = false
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.addressLine = false
         browser.prefs.sideHides = false
         browser.folded = false
@@ -69,9 +69,9 @@ final class SettingsLookDrawnTests: XCTestCase {
 
     func testAppearanceOnAGradientAndOnAColour() async throws {
         _ = NSApplication.shared
-        let was = (Shared.prefs.usesSpaces, Shared.prefs.glass, Shared.prefs.sidebar, Shared.prefs.addressLine, Shared.prefs.sideHides)
+        let was = (Shared.prefs.usesSpaces, Shared.prefs.glass, Shared.prefs.defaultSidebar, Shared.prefs.addressLine, Shared.prefs.sideHides)
         defer {
-            (Shared.prefs.usesSpaces, Shared.prefs.glass, Shared.prefs.sidebar, Shared.prefs.addressLine, Shared.prefs.sideHides) = was
+            (Shared.prefs.usesSpaces, Shared.prefs.glass, Shared.prefs.defaultSidebar, Shared.prefs.addressLine, Shared.prefs.sideHides) = was
         }
         let aurora = try XCTUnwrap(SpaceGradient.presets.firstIndex { $0.name == "Aurora" })
         let light = window(wearing: .preset(aurora), at: .appearance)
@@ -86,9 +86,9 @@ final class SettingsLookDrawnTests: XCTestCase {
 
     func testTabsAndSpacesShowsEachRowsIcon() async throws {
         _ = NSApplication.shared
-        let was = (Shared.prefs.usesSpaces, Shared.prefs.glass, Shared.prefs.sidebar, Shared.prefs.addressLine, Shared.prefs.sideHides)
+        let was = (Shared.prefs.usesSpaces, Shared.prefs.glass, Shared.prefs.defaultSidebar, Shared.prefs.addressLine, Shared.prefs.sideHides)
         defer {
-            (Shared.prefs.usesSpaces, Shared.prefs.glass, Shared.prefs.sidebar, Shared.prefs.addressLine, Shared.prefs.sideHides) = was
+            (Shared.prefs.usesSpaces, Shared.prefs.glass, Shared.prefs.defaultSidebar, Shared.prefs.addressLine, Shared.prefs.sideHides) = was
         }
         let aurora = try XCTUnwrap(SpaceGradient.presets.firstIndex { $0.name == "Aurora" })
         let light = window(wearing: .preset(aurora), at: .tabs)

@@ -58,7 +58,7 @@ struct AgentStatus: View {
 
     var body: some View {
         if let session = agents.session, session.browser === browser, !agents.resting {
-            AgentStatusFace(session: session, style: style, prefs: browser.prefs)
+            AgentStatusFace(session: session, style: style, prefs: browser.prefs, layout: browser.layout)
                 .environment(\.spaceTint, browser.washSpace.tint)
         }
     }
@@ -74,6 +74,8 @@ private struct AgentStatusFace: View {
     @ObservedObject var session: AgentSession
     let style: AgentStatus.Style
     @ObservedObject var prefs: Preferences
+    /// Its window's, for the height of a row in its column.
+    let layout: TabLayout
     @Environment(\.greys) private var greys
     @Environment(\.spaceTint) private var tint
     @State private var hovering = false
@@ -132,7 +134,7 @@ private struct AgentStatusFace: View {
         }
         .padding(.leading, 10)
         .padding(.trailing, 6)
-        .frame(height: AgentStatus.cardHeight(row: prefs.sideRow, auto: session.auto, saved: session.files.last != nil))
+        .frame(height: AgentStatus.cardHeight(row: layout.sideRow, auto: session.auto, saved: session.files.last != nil))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)

@@ -93,6 +93,8 @@ struct IconTile: View, Equatable {
     @Environment(\.greys) private var greys
     @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     let browser: Browser
+    /// Where this window has its tabs (#502).
+    private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
     let live: Bool
@@ -174,7 +176,7 @@ struct IconTile: View, Equatable {
             } else {
                 // The strip shows what the rows with titles would, letters
                 // or icons; icons only has always shown icons.
-                Mark(icon: prefs.narrowStrip && prefs.glyph == .letters ? nil : tab.icon, letter: tab.monogram, size: 16)
+                Mark(icon: layout.narrowStrip && prefs.glyph == .letters ? nil : tab.icon, letter: tab.monogram, size: 16)
                     .opacity(live || hovering ? 1 : 0.85)
             }
         }
