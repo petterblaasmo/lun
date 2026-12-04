@@ -26,6 +26,9 @@ final class AgentInspector {
     private var connecting = false
     /// When the link was last asked to connect.
     private var asked = Date.distantPast
+    /// Which connect an answer belongs to: one that came too late, or after
+    /// the inspector closed, is let fall.
+    private var attempt = 0
 
     /// The page's inspector, if this WebKit has every name the link asks for.
     init?(_ web: WKWebView) {
@@ -41,12 +44,21 @@ final class AgentInspector {
         waiting.append(done)
         guard !connecting else { return }
         connecting = true
+        attempt += 1
+        let mine = attempt
         asked = Date()
         link.connect()
-        install(until: Date().addingTimeInterval(patience))
+        install(until: Date().addingTimeInterval(patience), mine)
+        // An inspector page that never answers (WebKit doesn't load a fresh
+        // one for an app that is hidden) is given up on all the same.
+        DispatchQueue.main.asyncAfter(deadline: .now() + patience + 0.1) { [weak self] in
+            guard let self, self.connecting, self.attempt == mine else { return }
+            self.finish(false)
+        }
     }
 
-    private func install(until deadline: Date) {
+    private func install(until deadline: Date, _ mine: Int) {
+        guard connecting, attempt == mine else { return }
         guard let frontend = link.frontend(besides: web) else {
             // Asked while WebKit was still closing the last one, the
             // connect is lost: asked again, each half second.
@@ -54,25 +66,25 @@ final class AgentInspector {
                 asked = Date()
                 link.connect()
             }
-            return again(until: deadline)
+            return again(until: deadline, mine)
         }
         frontend.evaluateJavaScript(AgentInspectorScript.source) { [weak self] result, _ in
-            guard let self else { return }
-            guard result as? Bool == true else { return self.again(until: deadline) }
+            guard let self, self.connecting, self.attempt == mine else { return }
+            guard result as? Bool == true else { return self.again(until: deadline, mine) }
             frontend.callAsyncJavaScript("return await lunAgent.ready();", arguments: [:], in: nil, in: .page) { [weak self] ready in
-                guard let self else { return }
+                guard let self, self.connecting, self.attempt == mine else { return }
                 if (try? ready.get()) as? Bool == true {
                     self.finish(true)
                 } else {
-                    self.again(until: deadline)
+                    self.again(until: deadline, mine)
                 }
             }
         }
     }
 
-    private func again(until deadline: Date) {
+    private func again(until deadline: Date, _ mine: Int) {
         guard Date() < deadline else { return finish(false) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self] in self?.install(until: deadline) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self] in self?.install(until: deadline, mine) }
     }
 
     private func finish(_ ok: Bool) {
