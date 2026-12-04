@@ -73,7 +73,7 @@ final class LinkCodeTests: XCTestCase {
                let png = rep.representation(using: .png, properties: [:]) {
                 try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("share-qr-\(dark ? "dark" : "light").png"))
             }
-            XCTAssertFalse(window.isVisible, "never on a screen")
+            XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
             // What was drawn reads back too: the camera's view of it.
             let drawn = try XCTUnwrap(rep.cgImage)
             XCTAssertEqual(read(drawn), url.absoluteString, "\(dark ? "dark" : "light"): the drawn code reads")
