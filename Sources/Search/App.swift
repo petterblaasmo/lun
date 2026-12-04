@@ -41,6 +41,9 @@ struct SearchApp: App {
         // --user-data-dir that can't be used stops the launch here, before
         // anything has been read from or written to the usual one.
         _ = Store.folder
+        // Before any window reads which profile to show: a profile named on
+        // the command line is this launch's alone (LaunchProfile.swift).
+        LaunchProfile.configure(arguments: CommandLine.arguments)
         // AppKit's guess at password fields (#1458): every time a native
         // field takes the keyboard (the address field, ⌘L, ⌘T…), it walks
         // the window's key views back from it, and through SwiftUI that is
@@ -52,7 +55,8 @@ struct SearchApp: App {
         UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false])
         // Settings › General › Start with a fresh window: the files are cut
         // down before any window reads its row from them.
-        if Store.settings.bool(forKey: Preferences.freshKey) {
+        // Not for a launch about to stop over its arguments.
+        if LaunchProfile.error == nil, Store.settings.bool(forKey: Preferences.freshKey) {
             Session.startFresh(spaces: Spaces.read().map(\.id))
             Browsers.startFresh()
         }
