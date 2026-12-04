@@ -174,6 +174,20 @@ final class Links: NSObject, NSApplicationDelegate {
     /// five of them meant five rebuilds of the content before the window
     /// had shown once.
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // --profile given wrongly: said, and nothing opened, rather than a
+        // window of some other profile (LaunchProfile.swift).
+        if let problem = MainActor.assumeIsolated({ LaunchProfile.error }) {
+            fputs("Lun: \(problem)\n", stderr)
+            // A hidden test run has nobody to click OK: stderr is its answer.
+            if !Store.testing {
+                let alert = NSAlert()
+                alert.messageText = "Lun couldn't open the profile asked for"
+                alert.informativeText = problem
+                alert.alertStyle = .warning
+                alert.runModal()
+            }
+            exit(EXIT_FAILURE)
+        }
         // The proxy, before anything can fetch. It is read when BrowserProxy
         // is first asked for, and until then Search's own requests would go
         // out directly: making a store happens to ask for it early on

@@ -16,6 +16,83 @@ final class ProfilesTests: XCTestCase {
         PinDef(id: UUID(), letter: letter, home: "https://\(letter.lowercased()).example/", title: letter)
     }
 
+    // MARK: - --profile at launch (#695)
+
+    func testLaunchProfileTakesBothForms() {
+        XCTAssertEqual(try? ProfileLaunchArguments.parse(["Lun", "--profile", "Work"]).get(), "Work")
+        XCTAssertEqual(try? ProfileLaunchArguments.parse(["Lun", "--profile=Work"]).get(), "Work")
+        XCTAssertEqual(try? ProfileLaunchArguments.parse(["Lun", "--profile", " Two words "]).get(), "Two words")
+        // Arguments that aren't --profile are someone else's.
+        XCTAssertEqual(try? ProfileLaunchArguments.parse(["Lun", "-NSDocumentRevisionsDebugMode", "YES"]).get(), .some(nil))
+        XCTAssertEqual(try? ProfileLaunchArguments.parse(["Lun"]).get(), .some(nil))
+    }
+
+    func testLaunchProfileRefusesMissingEmptyAndRepeatedNames() {
+        XCTAssertEqual(ProfileLaunchArguments.parse(["Lun", "--profile"]), .failure(.missingName))
+        XCTAssertEqual(ProfileLaunchArguments.parse(["Lun", "--profile", "--other"]), .failure(.missingName))
+        XCTAssertEqual(ProfileLaunchArguments.parse(["Lun", "--profile="]), .failure(.emptyName))
+        XCTAssertEqual(ProfileLaunchArguments.parse(["Lun", "--profile", "  "]), .failure(.emptyName))
+        XCTAssertEqual(ProfileLaunchArguments.parse(["Lun", "--profile", "Work", "--profile=Home"]), .failure(.repeated))
+    }
+
+    func testLaunchProfileFindsOrMakesTheProfile() throws {
+        let existing = Profiles.shared.add(named: "Launch Existing")
+        var made: UUID?
+        defer {
+            LaunchProfile.reset()
+            Profiles.shared.delete(existing.id)
+            if let made { Profiles.shared.delete(made) }
+        }
+        LaunchProfile.configure(arguments: ["Lun", "--profile", "launch existing"])
+        XCTAssertEqual(LaunchProfile.profileID, existing.id, "a name in any case finds the profile")
+        XCTAssertNil(LaunchProfile.error)
+
+        let before = Profiles.shared.list.count
+        LaunchProfile.configure(arguments: ["Lun", "--profile=Launch New"])
+        made = try XCTUnwrap(LaunchProfile.profileID)
+        XCTAssertEqual(Profiles.shared.list.count, before + 1)
+        XCTAssertEqual(Profiles.shared.profile(made!).name, "Launch New")
+        // Asked for again, the one just made, not a second.
+        LaunchProfile.configure(arguments: ["Lun", "--profile", "Launch New"])
+        XCTAssertEqual(LaunchProfile.profileID, made)
+        XCTAssertEqual(Profiles.shared.list.count, before + 1)
+    }
+
+    func testWrongLaunchProfileMakesAndPicksNothing() {
+        let names = Profiles.shared.list.map(\.name)
+        defer { LaunchProfile.reset() }
+        for arguments in [["Lun", "--profile"], ["Lun", "--profile="], ["Lun", "--profile", "A", "--profile=B"]] {
+            LaunchProfile.configure(arguments: arguments)
+            XCTAssertNil(LaunchProfile.profileID, "\(arguments)")
+            XCTAssertNotNil(LaunchProfile.error, "\(arguments)")
+        }
+        XCTAssertEqual(Profiles.shared.list.map(\.name), names)
+    }
+
+    func testLaunchIntoProfileOpensThereAndKeepsWhereTheNextLaunchOpens() {
+        let saved = Store.settings.string(forKey: "space.current")
+        Store.settings.set(Space.firstID.uuidString, forKey: "space.current")
+        let work = Profiles.shared.add(named: "One launch")
+        defer {
+            LaunchProfile.reset()
+            Profiles.shared.delete(work.id)
+            Store.settings.set(saved, forKey: "space.current")
+        }
+        LaunchProfile.configure(arguments: ["Lun", "--profile", "One launch"])
+        let launched = Browser(record: nil)
+        XCTAssertEqual(launched.profileID, work.id, "the first window opens in the profile named")
+        launched.becomePrimary()
+        XCTAssertEqual(Store.settings.string(forKey: "space.current"), Space.firstID.uuidString,
+                       "the profile the app comes back to is left as it was")
+        launched.closeAll()
+
+        // The next launch, given no --profile: back where it was.
+        LaunchProfile.configure(arguments: ["Lun"])
+        let ordinary = Browser(record: nil)
+        defer { ordinary.closeAll() }
+        XCTAssertEqual(ordinary.profileID, Profile.personalID)
+    }
+
     func testSharedPinsKeepEachProfileApartAndPersonalWhereItWas() throws {
         let other = UUID()
         let mine = [def("A")], theirs = [def("B")]

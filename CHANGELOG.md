@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Lun can open straight into a profile from the command line: `open -a Lun --args --profile Work`, or `--profile=Work`. A profile of that name is made if there is none, and the next ordinary launch still opens where it did before. A missing or repeated name is said, and nothing opens.
+
 ## 0.2.1
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.
