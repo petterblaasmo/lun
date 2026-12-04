@@ -7,9 +7,10 @@ import SwiftUI
 // a dot on its icon's corner (AgentMark), moving with it from tab to tab and
 // gone once it is idle; Stop is on a card at the foot of the column, drawn
 // as "Update ready" is — or on a pill at the far end of the strip when the
-// tabs are across the top — and in File › Stop Agent, all for as long as it
-// is connected, and gone with it. Not on the tab's row, where it covered
-// the title.
+// tabs are across the top — while it works and for a minute after, folded
+// away while it rests (AgentControl.rest) and back with its next request;
+// and in File › Stop Agent for as long as it is connected. Not on the
+// tab's row, where it covered the title.
 //
 // Neither the question nor its buttons take the keys: Return never allows,
 // and nothing an agent sends reaches these buttons, which only a click of
@@ -56,15 +57,17 @@ struct AgentStatus: View {
     @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
-        if let session = agents.session, session.browser === browser {
+        if let session = agents.session, session.browser === browser, !agents.resting {
             AgentStatusFace(session: session, style: style, prefs: browser.prefs)
                 .environment(\.spaceTint, browser.washSpace.tint)
         }
     }
 
     /// The card's height in the column: a row's, and a line more for
-    /// "Always allowed".
-    static func cardHeight(row: CGFloat, auto: Bool) -> CGFloat { row + (auto ? 12 : 0) }
+    /// "Always allowed" or a file saved, each.
+    static func cardHeight(row: CGFloat, auto: Bool, saved: Bool = false) -> CGFloat {
+        row + (auto ? 12 : 0) + (saved ? 12 : 0)
+    }
 }
 
 private struct AgentStatusFace: View {
@@ -129,7 +132,7 @@ private struct AgentStatusFace: View {
         }
         .padding(.leading, 10)
         .padding(.trailing, 6)
-        .frame(height: AgentStatus.cardHeight(row: prefs.sideRow, auto: session.auto))
+        .frame(height: AgentStatus.cardHeight(row: prefs.sideRow, auto: session.auto, saved: session.files.last != nil))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
@@ -153,7 +156,21 @@ private struct AgentStatusFace: View {
                 .truncationMode(.tail)
                 .foregroundStyle(hovering ? Palette.ink : Palette.muted)
             if session.auto { always }
+            if let file = session.files.last { saved(file) }
         }
+    }
+
+    /// The last file it saved in its folder, with its size once it is
+    /// there: said beside Stop, as a download of yours is in its list.
+    private func saved(_ file: AgentFile) -> some View {
+        let more = session.files.count > 1 ? " +\(session.files.count - 1)" : ""
+        let state = file.failed ? "not saved" : file.done ? AgentFiles.size(file.bytes) : "saving…"
+        return Text("\(file.name) · \(state)\(more)")
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.muted)
+            .lineLimit(1)
+            .truncationMode(.middle)
+            .help(file.name)
     }
 
     /// The strip's: the update's pill, with Stop at its end.
@@ -293,6 +310,22 @@ private struct AgentQuestion: View {
                 set: { _ in AgentControl.shared.toggleTabs(event: NSApp.currentEvent) }))
                 .background(ClickSpot { AgentControl.shared.tabsBox = $0 }.padding(.vertical, -Self.reach))
                 .modifier(Kept())
+            // Off unless picked: a click on it opens the folder panel
+            // (AgentFiles), another takes the folder back.
+            Ticked(folderTitle, on: Binding(
+                get: { session.wantsFolder != nil },
+                set: { _ in AgentControl.shared.toggleFolder(event: NSApp.currentEvent) }))
+                .background(ClickSpot { AgentControl.shared.folderBox = $0 }.padding(.vertical, -Self.reach))
+                .modifier(Kept())
+                .help("Downloads in its own tabs are saved in that folder, and it may attach files from it to a page. "
+                    + "Nothing outside it, and never in your tabs.")
+            if let why = session.folderRefused {
+                Text("Not that folder: \(why).")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.muted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 23)
+            }
             // Offered only for a program its signature names (AgentTrust);
             // otherwise, why not.
             if let why = session.noAlways {
@@ -323,6 +356,11 @@ private struct AgentQuestion: View {
         .padding(16)
         .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .padding(.horizontal, 16)
+    }
+
+    /// The folder picked, by name, or the offer to pick one.
+    private var folderTitle: String {
+        session.wantsFolder.map { "Save and attach files in “\($0.lastPathComponent)”" } ?? "Save and attach files in a folder…"
     }
 
     /// How far past its box a tick takes a click, over and under (Ticked).

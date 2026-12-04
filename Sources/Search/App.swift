@@ -37,6 +37,13 @@ struct SearchApp: App {
     }
 
     init() {
+        // The folder this launch keeps its files in, first: one named with
+        // --user-data-dir that can't be used stops the launch here, before
+        // anything has been read from or written to the usual one.
+        _ = Store.folder
+        // Before any window reads which profile to show: a profile named on
+        // the command line is this launch's alone (LaunchProfile.swift).
+        LaunchProfile.configure(arguments: CommandLine.arguments)
         // AppKit's guess at password fields (#1458): every time a native
         // field takes the keyboard (the address field, ⌘L, ⌘T…), it walks
         // the window's key views back from it, and through SwiftUI that is
@@ -48,7 +55,8 @@ struct SearchApp: App {
         UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false])
         // Settings › General › Start with a fresh window: the files are cut
         // down before any window reads its row from them.
-        if Store.settings.bool(forKey: Preferences.freshKey) {
+        // Not for a launch about to stop over its arguments.
+        if LaunchProfile.error == nil, Store.settings.bool(forKey: Preferences.freshKey) {
             Session.startFresh(spaces: Spaces.read().map(\.id))
             Browsers.startFresh()
         }
@@ -574,8 +582,8 @@ struct SearchApp: App {
     }
 }
 
-/// Quit Search, which can ask first (Settings › General), and Help. One
-/// value, because a scene's commands take at most ten.
+/// Quit Search, which can ask first (Settings › General), Help, and
+/// Window › Agent Lab. One value, because a scene's commands take at most ten.
 private struct QuitAndHelp: Commands {
     /// Whether Help offers Search for iPhone… (IPhoneAsk.swift).
     let iphoneAsk: Bool
@@ -586,6 +594,11 @@ private struct QuitAndHelp: Commands {
                 if Links.shouldQuit() { NSApp.terminate(nil) }
             }
             .keyboardShortcut("q", modifiers: .command)
+        }
+        // The Lab forward, because you asked: it never comes forward from
+        // behind your windows by itself (AgentLab.swift).
+        CommandGroup(after: .windowArrangement) {
+            Button(AgentLab.title) { AgentLab.shared.bringForward() }
         }
         CommandGroup(replacing: .help) {
             Button("Send Feedback…") { Links.writeFeedback() }

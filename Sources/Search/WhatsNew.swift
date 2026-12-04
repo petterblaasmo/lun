@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.2.2",
+            date: "4 December",
+            headline: "A browser for your agent.",
+            lead: "Coding agents get the Agent Lab: a window on a display of its own, any screen size at true scale, and your keyboard left alone.",
+            painting: "normann-fishing-village-900.jpg",
+            hero: Picture(light: "agent-lab-light.jpg", dark: "agent-lab-dark.jpg"),
+            features: [
+                Feature(symbol: "macwindow", title: "Agent Lab", line: "Its own display, and never your keyboard or mouse"),
+                Feature(symbol: "iphone", title: "Devices", line: "iPhone to 4K by name, shown at true scale"),
+                Feature(symbol: "pin", title: "Keep Open", line: "A localhost hub that keeps its sign-ins"),
+            ],
+            more: ["Open Lun in a profile", "One Lun per data folder", "Agent files in a folder you pick", "The agent card rests when idle"]
+        ),
+        Release(
             version: "0.2.1",
             date: "4 December",
             headline: "Wi-Fi that asks you in.",
             lead: "A café's Wi-Fi shows its sign-in page, not a certificate warning, and Docs and Sheets go dark with the page.",
             painting: "munthe-courtyard-900.jpg",
-            hero: Picture(light: "sign-in-wifi-light.jpg", dark: "sign-in-wifi-dark.jpg"),
             features: [
                 Feature(symbol: "wifi", title: "Sign-in Wi-Fi",
                         line: "The network's sign-in page, not a certificate warning"),

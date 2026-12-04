@@ -167,11 +167,31 @@ enum PageScripts {
     private static let touchBody = #"""
     (function (key, snap, i, how, text, replace, strict) {
       function no(code, message) { return JSON.stringify({ error: code, message: message }); }
+      // Where it is in the viewport, for the Agent Lab to light it.
+      function boxOf(e) {
+        var b = e.getBoundingClientRect();
+        return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)];
+      }
       var kept = globalThis[key];
       if (!kept || kept.snap !== snap) return no('stale_element', 'The page has changed since that read_page');
       var el = kept.els[i];
       if (!el || !el.isConnected) return no('detached', 'That element is no longer in the page');
-      // Choosing a file is a person's to do: never from here.
+      // attach (AgentFiles): a click like any other, on a file field or
+      // what opens it, answered from the agent's folder. A field drawn out
+      // of sight, as most are, is clicked through a label of it in sight.
+      if (how === 'attach') {
+        how = 'click';
+        strict = false;
+        var drawn = function (n) {
+          var b = n.getBoundingClientRect();
+          return b.width && b.height && visible(n) && b.right + scrollX > 0 && b.bottom + scrollY > 0;
+        };
+        if (el.tagName === 'INPUT' && /^file$/i.test(el.type || '') && !drawn(el) && el.labels) {
+          for (var l = 0; l < el.labels.length; l++) if (drawn(el.labels[l])) { el = el.labels[l]; break; }
+        }
+      }
+      // Choosing a file is a person's to do: never from here, but for
+      // attach's files from the folder they gave.
       if (strict && el.tagName === 'INPUT' && /^file$/i.test(el.type || '')) return no('file_input', 'Choosing files is left to you');
       if (how === 'click' || how === 'hover') {
         if (how === 'click' && el.disabled) return no('disabled', 'That element is disabled');
@@ -206,7 +226,7 @@ enum PageScripts {
           chain.forEach(function (n) { n.dispatchEvent(new MouseEvent('mouseenter', still)); });
           hit.dispatchEvent(new PointerEvent('pointermove', Object.assign({ pointerType: 'mouse', isPrimary: true }, at)));
           hit.dispatchEvent(new MouseEvent('mousemove', at));
-          return JSON.stringify({ ok: true, at: [Math.round(x), Math.round(y)] });
+          return JSON.stringify({ ok: true, at: [Math.round(x), Math.round(y)], box: boxOf(el) });
         }
         // A selector naming exactly this element, for the bench's real click;
         // none inside a shadow root, which a selector can't reach.
@@ -222,7 +242,7 @@ enum PageScripts {
           q = parts.join(' > ');
           if (document.querySelector(q) !== el) q = null;
         }
-        return JSON.stringify({ ok: true, selector: q, at: [Math.round(x), Math.round(y)] });
+        return JSON.stringify({ ok: true, selector: q, at: [Math.round(x), Math.round(y)], box: boxOf(el) });
       }
       if (how === 'press') { el.click(); return JSON.stringify({ ok: true }); }
       // One option of a list chosen, by its value or by the words it shows,
@@ -241,7 +261,7 @@ enum PageScripts {
         if (pick && pick.set) pick.set.call(el, opt.value); else el.value = opt.value;
         el.dispatchEvent(new Event('input', { bubbles: true }));
         el.dispatchEvent(new Event('change', { bubbles: true }));
-        var chose = { ok: true, chosen: (opt.label || opt.text || '').trim().slice(0, 200) };
+        var chose = { ok: true, chosen: (opt.label || opt.text || '').trim().slice(0, 200), box: boxOf(el) };
         if (!secret(el)) chose.value = String(el.value).slice(0, 200);
         return JSON.stringify(chose);
       }
@@ -264,8 +284,8 @@ enum PageScripts {
         }
         // What the field should hold once typed into, kept here when it is
         // secret: what it held before is not for whoever asked.
-        if (secret(el)) { kept.want = want; return JSON.stringify({ ok: true, want: null }); }
-        return JSON.stringify({ ok: true, want: want });
+        if (secret(el)) { kept.want = want; return JSON.stringify({ ok: true, want: null, box: boxOf(el) }); }
+        return JSON.stringify({ ok: true, want: want, box: boxOf(el) });
       }
       if (how === 'set') {
         el.focus();
@@ -292,6 +312,7 @@ enum PageScripts {
       var expected = how === 'verify' ? (text === null ? kept.want : text) : want;
       var out = { ok: true, verified: got === expected };
       if (!out.verified && !secret(el)) out.holds = String(got).slice(0, 500);
+      if (how === 'set') out.box = boxOf(el);
       return JSON.stringify(out);
     })
     """#
@@ -556,10 +577,12 @@ final class PageRoom {
         self.hides = hides
     }
 
-    /// Whether a window is one of the rooms.
+    /// Whether a window is one of the rooms, or the Agent Lab: the windows
+    /// agents' pages are laid out in, seen as a page on screen is, and the
+    /// only ones an agent's page may be given the keys in.
     static func holds(_ window: NSWindow?) -> Bool {
         guard let window else { return false }
-        return window === shared.window || window === headless.window
+        return window === shared.window || window === headless.window || AgentLab.holds(window)
     }
 
     /// The room, made the first time it is needed.

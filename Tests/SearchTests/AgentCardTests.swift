@@ -23,6 +23,7 @@ final class AgentCardTests: XCTestCase {
         for window in windows { window.contentView = nil; window.close() }
         for browser in browsers { browser.closeAll() }
         restore?()
+        AgentControl.shared.restForTest = nil
         AgentControl.shared.showForTest(nil)
         Updater.shared.setStageForTest(.none)
         windows.removeAll()
@@ -41,6 +42,28 @@ final class AgentCardTests: XCTestCase {
             let room = Metrics.sideMin - 20 - 10 - 6 - 8 - stop
             XCTAssertLessThan(name, room, "\(size) pt: \(name) wide in \(room)")
         }
+    }
+
+    /// Quiet for a minute, the card folds away without disconnecting; its
+    /// next request brings it back. One let in without asking stays up
+    /// until it has said so.
+    func testTheCardRestsWhileQuiet() {
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        let agents = AgentControl.shared
+        agents.showForTest("Claude Code", in: browser)
+        XCTAssertFalse(agents.resting, "just allowed")
+        agents.refold(now: Date().addingTimeInterval(AgentControl.rest - 5))
+        XCTAssertFalse(agents.resting, "quiet for less than a minute")
+        agents.refold(now: Date().addingTimeInterval(AgentControl.rest + 1))
+        XCTAssertTrue(agents.resting, "quiet for a minute")
+        XCTAssertEqual(agents.shownIn, ObjectIdentifier(browser), "still connected: File › Stop Agent stays")
+        agents.refold()
+        XCTAssertFalse(agents.resting, "back once it stirs")
+
+        agents.showForTest("Claude Code", in: browser, auto: true, justAdmitted: true)
+        agents.refold(now: Date().addingTimeInterval(AgentControl.rest + 1))
+        XCTAssertFalse(agents.resting, "let in without asking: said first")
     }
 
     func testDrawn() async throws {
@@ -85,8 +108,19 @@ final class AgentCardTests: XCTestCase {
                     XCTAssertNotNil(agents.stopButton?.window, "\(name): Stop is drawn")
                     agents.showForTest("Claude Code", in: browser, busy: false)
                     _ = try await picture(column, "\(name)-agent-idle")
+                    // Quiet for a minute: folded away, still connected.
+                    agents.restForTest = 0
+                    agents.refold()
+                    let rest = try await picture(column, "\(name)-agent-resting")
+                    XCTAssertLessThan(differs(none, rest, rows: 360 - 36 - 40..<(360 - 36)), 40, "\(name): folded away")
+                    agents.restForTest = nil
                     agents.showForTest("Claude Code", in: browser, auto: true)
                     _ = try await picture(column, "\(name)-agent-always")
+                    // A file saved in its folder (AgentFiles): a line more.
+                    agents.showForTest("Claude Code", in: browser, files: [
+                        AgentFile(name: "invoice-2026-11.pdf", bytes: 48_213, done: true)])
+                    let saved = try await picture(column, "\(name)-agent-file")
+                    XCTAssertGreaterThan(differs(card, saved, rows: 360 - 36 - 52..<(360 - 36)), 40, "\(name): the file's line")
                     agents.showForTest("Claude Code", in: browser)
                     updater.setStageForTest(.ready(release(700)))
                     let both = try await picture(column, "\(name)-both")
@@ -103,6 +137,12 @@ final class AgentCardTests: XCTestCase {
                 let pill = try await picture(strip, "strip-agent-\(look)")
                 XCTAssertGreaterThan(differs(top, pill), 40, "\(look): the pill")
                 XCTAssertNotNil(agents.stopButton?.window, "\(look): Stop in the strip")
+                agents.restForTest = 0
+                agents.refold()
+                let rest = try await picture(strip, "strip-agent-resting-\(look)")
+                XCTAssertLessThan(differs(top, rest), 40, "\(look): the pill folded away")
+                agents.restForTest = nil
+                agents.refold()
                 updater.setStageForTest(.ready(release(700)))
                 _ = try await picture(strip, "strip-both-\(look)")
                 agents.showForTest("Claude Code", in: browser, auto: true)

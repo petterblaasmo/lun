@@ -2140,12 +2140,15 @@ struct SideBar: View {
     /// Between what plays in another tab and the foot's doors.
     private static let playerGap: CGFloat = 4
     /// The agent's card at the column's foot (AgentStatus).
-    private var agentCard: CGFloat { AgentStatus.cardHeight(row: rowHeight, auto: agents.session?.auto == true) }
+    private var agentCard: CGFloat {
+        AgentStatus.cardHeight(row: rowHeight, auto: agents.session?.auto == true, saved: agents.session?.files.isEmpty == false)
+    }
     /// "Update ready" is showing at the foot (UpdateNotice); not in the
     /// column of icons, where there is no room for its words.
     private var updateHere: Bool { !icons && UpdateNotice.shown(updater, prefs) != nil }
-    /// An agent's pill is showing in this window (AgentControl).
-    private var agentHere: Bool { agents.shownIn == ObjectIdentifier(browser) }
+    /// An agent's pill is showing in this window (AgentControl), and not
+    /// folded away while it rests.
+    private var agentHere: Bool { agents.shownIn == ObjectIdentifier(browser) && !agents.resting }
 
     /// The row that makes a tab. Out of sight while the tab in front is an
     /// empty one: that row is the new tab, and two rows one over the other

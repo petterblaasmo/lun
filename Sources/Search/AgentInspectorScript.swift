@@ -933,6 +933,13 @@ enum AgentInspectorScript {
         consoleMessages: async (options) => { await caughtUp(); return consoleMessages(options); },
         networkRequests: async (options) => { await caughtUp(); return networkRequests(options); },
         networkRequest: async (id, body) => { await caughtUp(); return networkRequest(id, body); },
+        // The Agent Lab's status line: errors and requests since the load.
+        tally: () => {
+            const since = loadStart();
+            const asked = requests.filter((entry) => entry.n > since);
+            return {errors: messages.filter((entry) => entry.n > since && entry.level === "error").length,
+                failed: asked.filter((entry) => entry.state === "failed" || (entry.status ?? 0) >= 400).length, total: asked.length};
+        },
         addMock, clearMocks, mocks: () => mocks.map(mockRow), setConditions, setPreferences,
         preferences: () => ({...preferences}), conditions: () => ({...conditions}),
         startTrace, stopTrace, startCoverage, stopCoverage,

@@ -795,6 +795,11 @@ final class Bench {
                 agents.idleForTest = request["after"] as? Double
                 agents.letGoForTest = request["letGo"] as? Double
             case "deny": agents.answerForTest(allow: false, seesTabs: false)
+            // The question's folder for files (AgentFiles), as the panel
+            // would give it, checked against a home named here.
+            case "folder":
+                agents.folderForTest((request["path"] as? String).map { URL(fileURLWithPath: $0, isDirectory: true) },
+                                     home: (request["home"] as? String).map { URL(fileURLWithPath: $0, isDirectory: true) })
             // The question's Allow pressed with no click behind it, as
             // Accessibility would press it: ignored.
             case "press": agents.answer(allow: true, event: nil)
@@ -815,14 +820,15 @@ final class Bench {
                 default: agents.answer(allow: which == "allow", event: made)
                 }
             case "stop": agents.stopSession()
-            // An agent's watch window (AgentWatch), as its buttons and its
-            // close box would: taken over, handed back, closed; and what it is.
+            // An agent's page watched in the Agent Lab (AgentWatch), as the
+            // Lab's button and its close box would: taken over, handed
+            // back, closed; and what it is.
             case "watch":
                 if let tab = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                     switch request["do2"] as? String ?? "state" {
                     case "take": AgentWatch.shared.press(tab.id, take: true)
                     case "back": AgentWatch.shared.press(tab.id, take: false)
-                    case "close": AgentWatch.shared.close(tab.id)
+                    case "close": AgentLab.shared.close()
                     // The window as a picture, as `picture` makes one: its own
                     // drawing, with the page put in as WebKit pictures it; in
                     // the appearance asked for.
@@ -871,6 +877,8 @@ final class Bench {
                                                                   timestamp: ProcessInfo.processInfo.systemUptime,
                                                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                                                                   clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) {
+                                    // Seen by the Lab first, as its watch on the event queue would.
+                                    if type == .leftMouseDown { AgentLab.shared.clicked(event) }
                                     if type == .leftMouseDown { hit?.mouseDown(with: event) } else { hit?.mouseUp(with: event) }
                                 }
                             }
@@ -896,6 +904,9 @@ final class Bench {
                         MainActor.assumeIsolated { AgentPicks.shared.send(tab, to: session) }
                     }
                 }
+            // Keep Open in the Agent Lab, as its button would.
+            case "pin":
+                if (request["on"] as? Bool ?? true) != AgentHub.shared.pinned { AgentLab.shared.togglePin() }
             // The switch in Settings turned off, as its click would.
             case "off": browser.prefs.agents = false
             default: break
@@ -905,9 +916,11 @@ final class Bench {
             // What Copy for Agent last put on this run's own clipboard.
             out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
+            out["hub"] = ["pinned": AgentHub.shared.pinned, "tabs": AgentHub.shared.tabs.count, "labOpen": AgentLab.shared.isOpen,
+                          "free": AgentLab.shared.model?.free ?? false, "you": AgentLab.shared.model?.you != nil]
             if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                 var watched = AgentWatch.shared.state(shown.id)
-                watched["window"] = NSApp.windows.first { $0.identifier?.rawValue == "AgentWatch" }?.title ?? ""
+                watched["window"] = AgentLab.shared.panel?.title ?? ""
                 out["watch"] = watched
             } else {
                 out["watch"] = ["shown": false]
@@ -5925,6 +5938,8 @@ final class Bench {
                 "littles": LittleWindow.all.map { $0.tab.address?.absoluteString ?? "" },
                 // What each one's view has loaded: a tab only waiting to wake has none.
                 "pages": LittleWindow.all.map { $0.tab.built?.url?.absoluteString ?? "" },
+                // Which web view holds each one's page, as `split state` names a tab's.
+                "webs": LittleWindow.all.map { $0.tab.built.map { String(UInt(bitPattern: ObjectIdentifier($0).hashValue), radix: 16) } ?? "" },
                 // Each one's space chosen for it, "" for none (see Links.open).
                 "space": LittleWindow.all.map { $0.chosenSpace?.uuidString ?? "" },
                 // What each one's Open in says ("" for Open in Lun) and offers.
@@ -6576,10 +6591,12 @@ final class Bench {
                         }
                         Task { @MainActor in
                             var left: [String: [String]] = [:]
-                            for id in erasing where ids.contains(id) {
+                            for kept in erasing {
+                                let id = Store.webKitID(kept)
+                                guard ids.contains(id) else { continue }
                                 let records = await WKWebsiteDataStore(forIdentifier: id)
                                     .dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
-                                left[id.uuidString] = records.map { "\($0.displayName): \($0.dataTypes.sorted().joined(separator: ","))" }
+                                left[kept.uuidString] = records.map { "\($0.displayName): \($0.dataTypes.sorted().joined(separator: ","))" }
                             }
                             answer(out.merging(["stores": ids.map(\.uuidString), "erasingRecords": left]) { a, _ in a })
                         }

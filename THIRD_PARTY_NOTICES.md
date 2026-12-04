@@ -60,6 +60,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `normann-fishing-village-900.jpg`: A Fishing Village in the North of Norway, by Adelsteen Normann, 1880.
+  https://commons.wikimedia.org/wiki/File:Adelsteen_Normann_-_A_fishing_Village_in_the_North_of_Norway_-_NG.M.04360_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `munthe-courtyard-900.jpg`: Country Courtyard, by Gerhard Munthe, 1875.
   https://commons.wikimedia.org/wiki/File:Gerhard_Munthe_-_Country_Courtyard_-_NG.M.00672_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `werenskiold-september-900.jpg`: September, by Erik Werenskiold, 1883.

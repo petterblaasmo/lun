@@ -22,7 +22,7 @@
   <a href="https://github.com/petterblaasmo/lun/issues/new/choose">Say what you find</a>
 </p>
 
-<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.2.1 · MIT</sub></p>
+<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.2.2 · MIT</sub></p>
 
 <p align="center">
   <picture>
@@ -112,7 +112,7 @@ brew install petterblaasmo/tap/lun
 
 **Leaving Arc?** It closes on 22 December 2026. On first launch Lun offers to bring over Arc's spaces and pins, in Arc's order and with their folders, its open tabs, bookmarks, history and passwords, and Set up like Arc lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
-It is early: version 0.2.1. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
+It is early: version 0.2.2. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 ## A few keys
 

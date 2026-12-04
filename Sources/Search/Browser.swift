@@ -3638,8 +3638,10 @@ final class Browser: NSObject, ObservableObject {
         self.websitePopup = websitePopup
         isPrivate = privately
         // The profile of the space the window shows: the one it was in, or
-        // the space the app was last in, for the first window.
-        let shown = record?.space ?? Store.settings.string(forKey: "space.current").flatMap(UUID.init) ?? Space.firstID
+        // the space the app was last in, for the first window — or the last
+        // space of the profile named on the command line.
+        let launched = LaunchProfile.profileID.map { Browsers.lastSpace(profile: $0) }
+        let shown = record?.space ?? launched ?? Store.settings.string(forKey: "space.current").flatMap(UUID.init) ?? Space.firstID
         let profile = Spaces.profile(of: shown)
         profileID = profile
         let loaded = Spaces.read(profile: profile)
@@ -4970,7 +4972,8 @@ final class Browser: NSObject, ObservableObject {
     /// none, or the closed window's would come back there.
     func becomePrimary() {
         takeFiles()
-        Store.settings.set(spaceID.uuidString, forKey: "space.current")
+        // A launch into a named profile doesn't move where the next one opens.
+        if LaunchProfile.profileID == nil { Store.settings.set(spaceID.uuidString, forKey: "space.current") }
         // SwiftUI's window, opened next launch, comes back where this one is.
         window?.saveFrame(usingName: Browsers.sceneID)
     }
@@ -10134,11 +10137,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         _ action: WKNavigationAction,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
-        // A coding agent's tab stays on the web: no file to download, none of
-        // Search's own pages, no file:// and no link handed to another app,
-        // whoever asked — the agent, the page, or a link it clicked.
-        if tab(for: webView)?.agent == true,
-           action.shouldPerformDownload || !(action.request.url.map(AgentRules.mayLoad) ?? true) {
+        // A coding agent's tab stays on the web: no file to download unless
+        // you gave it a folder (AgentFiles), none of Search's own pages, no
+        // file:// and no link handed to another app, whoever asked — the
+        // agent, the page, or a link it clicked.
+        if let tab = tab(for: webView), tab.agent,
+           (action.shouldPerformDownload && !AgentControl.shared.savesDownloads(in: tab))
+            || !(action.request.url.map(AgentRules.mayLoad) ?? true) {
             AgentControl.log.notice("a page in an agent's tab was kept from going somewhere")
             decisionHandler(.cancel)
             return
@@ -10784,7 +10789,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         navigationAction: WKNavigationAction,
         didBecome download: WKDownload
     ) {
-        if tab(for: webView)?.agent == true { return refuseAgentDownload(download) }
+        if let tab = tab(for: webView), tab.agent {
+            if !AgentControl.shared.keep(download, in: tab) { refuseAgentDownload(download) }
+            return
+        }
         keep(download, from: webView)
         dropEmpty(webView)
     }
@@ -10794,13 +10802,17 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         navigationResponse: WKNavigationResponse,
         didBecome download: WKDownload
     ) {
-        if tab(for: webView)?.agent == true { return refuseAgentDownload(download) }
+        if let tab = tab(for: webView), tab.agent {
+            if !AgentControl.shared.keep(download, in: tab) { refuseAgentDownload(download) }
+            return
+        }
         keep(download, from: webView)
         dropEmpty(webView)
     }
 
-    /// A coding agent downloads nothing: what its page sends is dropped
-    /// before a byte of it is kept anywhere.
+    /// A coding agent with no folder of its own (AgentFiles) downloads
+    /// nothing: what its page sends is dropped before a byte of it is kept
+    /// anywhere.
     private func refuseAgentDownload(_ download: WKDownload) {
         AgentControl.log.notice("a download in an agent's tab was refused")
         download.cancel { _ in }

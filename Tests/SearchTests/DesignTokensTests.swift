@@ -107,6 +107,7 @@ final class DesignTokensTests: XCTestCase {
             "Snap.swift": (1, "the part of a page being captured, drawn in the page"),
             "MeCard.swift": (1, "a box just filled in from your card, in the page"),
             "SiteCard.swift": (1, "the line of a menu under the pointer, as the Mac's own menus have it"),
+            "AgentLabLook.swift": (1, "a coding agent's pointer and marks over its page in the Agent Lab, as a pointer of its own"),
         ]
         let found = try counts(matching: #"accentColor|controlAccentColor"#)
         XCTAssertEqual(found, says.mapValues(\.uses), "Palette.accent(space): see what each of these says")

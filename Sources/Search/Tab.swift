@@ -60,7 +60,7 @@ enum Web {
     /// engine can't run.
     static let userAgentName = "Version/\(safariVersion) Safari/605.1.15"
 
-    private static var safariVersion: String {
+    static var safariVersion: String {
         for path in ["/System/Cryptexes/App/System/Applications/Safari.app", "/Applications/Safari.app"] {
             if let version = Bundle(path: path)?.infoDictionary?["CFBundleShortVersionString"] as? String {
                 return version
@@ -3669,13 +3669,16 @@ final class PageView: WKWebView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         gateTrackingAreas()
-        // An agent's page out of the room, in your window or its watch
+        // An agent's page out of the room and the Agent Lab, in your
         // window: hidden again when that window is covered, as any page,
         // so a tab you took back doesn't keep running behind others (#713).
         if seenInRoom, let window, !PageRoom.holds(window) {
             seenInRoom = false
             Web.occlusionDetection(self, enabled: true)
         }
+        // Picked in your window while the Agent Lab shows it: the Lab's bar
+        // says so at once.
+        AgentLab.shared.moved(self)
         // In sight now: a load waiting its turn starts (LoadTurns), and so
         // does a try at a site that couldn't be found (DNSRetry).
         if window != nil {

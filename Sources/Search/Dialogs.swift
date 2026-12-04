@@ -201,9 +201,13 @@ extension Browser {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping ([URL]?) -> Void
     ) {
-        // A coding agent's page never has a file chosen for it: that is
-        // yours to do, in a tab of yours.
-        if tab(for: webView)?.agent == true {
+        // A coding agent's page never has a file chosen for it by a panel:
+        // only the files its attach names, from the folder you gave it
+        // (AgentFiles); otherwise nothing.
+        if let tab = tab(for: webView), tab.agent {
+            if let files = AgentControl.shared.filesForChooser(in: tab, multiple: parameters.allowsMultipleSelection) {
+                return completionHandler(files)
+            }
             AgentControl.log.notice("a file chooser in an agent's tab was refused")
             return completionHandler(nil)
         }

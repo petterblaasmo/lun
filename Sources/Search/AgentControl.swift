@@ -8,7 +8,8 @@ import WebKit
 // Off unless switched on in Settings › About › Developer, and the switch
 // leaves a mark in the keychain as the bench's does (SwitchMark): a setting
 // some other program wrote is put back to off at launch. On, Search listens
-// on a Unix socket, Agent/agent.sock in its own folder: the folder 0700 and
+// on a Unix socket, Agent/agent.sock in its own folder (or a short folder of
+// its own when that path is too long, AgentSocketPlace): the folder 0700 and
 // this user's, the socket 0600, and the other end checked for the same uid
 // before a byte is read. Never on the network. `lun mcp`, the helper the
 // app carries (Contents/Helpers/lun, Sources/LunAgent), is the client an
@@ -54,7 +55,9 @@ import WebKit
 // taken out of the addresses it is given. No cookies, no storage, nothing
 // from the keychain, no camera, microphone, screen, location or
 // notifications, and no offer to save a password it signed in with. No
-// files chosen, no downloads, and no address but http and https: not
+// files chosen and no downloads, unless you picked a folder for it in the
+// question, and then only that folder's (AgentFiles); no address but http
+// and https: not
 // Search's own pages, Settings, extensions or file://, and no link handed
 // to another app. Keys and clicks go to its page's view, never through the
 // app, so none of Search's shortcuts hears them, and ⌘ and ctrl-letters
@@ -491,6 +494,21 @@ final class AgentSession: ObservableObject, Identifiable {
     @Published fileprivate(set) var wantsTabs = false
     /// "Always allow", as ticked in the question so far.
     @Published fileprivate(set) var wantsAlways = false
+    /// The folder picked in the question so far for its files, and why the
+    /// one picked last couldn't be.
+    @Published fileprivate(set) var wantsFolder: URL?
+    @Published fileprivate(set) var folderRefused: String?
+    /// The folder it was given when allowed: downloads go there, and a file
+    /// chooser is answered only from there (AgentFiles). Nil, none of either.
+    fileprivate(set) var folder: URL?
+    /// What it saved there, oldest first, as the column names it.
+    @Published fileprivate(set) var files: [AgentFile] = []
+    fileprivate var downloads: [AgentDownload] = []
+    /// The files attach holds for the chooser its click is about to open,
+    /// in that tab only; taken by the chooser, or dropped once the click
+    /// has answered.
+    fileprivate var attaching: (tab: Tab.ID, files: [URL])?
+    fileprivate var attached: [String]?
     /// Let in without asking: remembered (AgentTrust).
     @Published fileprivate(set) var auto = false
     /// The entry that let it in, suspended if you press Stop.
@@ -515,6 +533,8 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate var stirred = Date()
     /// The tab it is working in now, wearing the dot (Tab.agentWorking).
     fileprivate weak var workingOn: Tab?
+    /// The Agent Lab's row for the request in hand.
+    fileprivate var step: Int?
 
     /// Why "Always allow" isn't offered, or nil when it is.
     var noAlways: String? {
@@ -574,9 +594,10 @@ final class AgentControl: ObservableObject {
     static let log = Logger(subsystem: "com.lunbrowser.lun", category: "Agent")
 
     /// In a folder of its own beside the session file, 0700 and this
-    /// user's: a test world's is its own.
-    static var folder: URL { Store.file("Agent") }
-    static var socket: URL { folder.appendingPathComponent("agent.sock") }
+    /// user's: a test world's is its own. A Lun folder too deep for a
+    /// socket's path has it in a short folder instead (AgentSocketPlace).
+    static var folder: URL { URL(fileURLWithPath: AgentSocketPlace.folder(for: Store.folder.path), isDirectory: true) }
+    static var socket: URL { folder.appendingPathComponent(AgentSocketPlace.name) }
     /// Past this much unsent, a client isn't reading, and is let go.
     static let most = 64 << 20
     /// After Don't Allow or Stop, no new question for this long.
@@ -587,6 +608,10 @@ final class AgentControl: ObservableObject {
     /// …and for this long, let go: a client still running asks again (or is
     /// let in again, if remembered) on its next request.
     static let letGo: TimeInterval = 300
+    /// Asked nothing for this long, its card folds away until it works
+    /// again: a connection kept open between tasks no longer holds a row
+    /// at the column's foot. File › Stop Agent stays.
+    static let rest: TimeInterval = 60
     /// Where the element lists live in each page, apart from the bench's.
     static let key = "__searchAgent"
 
@@ -615,6 +640,9 @@ final class AgentControl: ObservableObject {
     /// What each agent did in each tab of its own, for export_test
     /// (AgentRecorder).
     private var trails: [Tab.ID: [[String: Any]]] = [:]
+    /// The device each headless page is shown as (AgentDevices), for
+    /// list_tabs.
+    private var devices: [Tab.ID: String] = [:]
 
     private func note(_ tab: Tab, _ step: [String: Any]) {
         var trail = trails[tab.id, default: []]
@@ -631,6 +659,7 @@ final class AgentControl: ObservableObject {
         let (tab, _, snap, index) = try element(request, session, browser)
         page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: index)) { [weak self] found in
             let at = (try? found.get()) ?? [:]
+            AgentLab.shared.located(session.step, at, typed: verb == "type" ? request["text"] as? String : nil)
             let kept: ([String: Any]) -> Void = { out in
                 if out["error"] == nil { self?.note(tab, AgentRecorder.step(verb, request, at: at)) }
                 answer(out)
@@ -660,6 +689,10 @@ final class AgentControl: ObservableObject {
     private var watch: Timer?
     /// The window showing its Stop, for the column to make room for it.
     @Published private(set) var shownIn: ObjectIdentifier?
+    /// Every agent allowed has asked nothing for a while (`rest`): its card,
+    /// pill and mark are folded away. Any request brings them straight back,
+    /// so nothing it does goes unseen.
+    @Published private(set) var resting = false
 
     // MARK: starting and stopping
 
@@ -679,7 +712,8 @@ final class AgentControl: ObservableObject {
     /// process's umask is left alone; the folder is what keeps others out
     /// between the socket being made and its mode set, and the mode is set
     /// on the socket itself, never through a link.
-    static func listen() -> Int32? {
+    static func listen(at place: URL? = nil) -> Int32? {
+        let socket = place ?? socket, folder = socket.deletingLastPathComponent()
         let dir = folder.path, name = socket.lastPathComponent, path = socket.path
         try? FileManager.default.createDirectory(at: folder.deletingLastPathComponent(), withIntermediateDirectories: true)
         if mkdir(dir, 0o700) != 0, errno != EEXIST { return nil }
@@ -913,15 +947,22 @@ final class AgentControl: ObservableObject {
         if verb != "hello" {
             session.stirred = Date()
             if !session.busy { session.busy = true }
+            if resting { resting = false }
         }
         let delay = verb == "hello" ? 0 : session.pace.delay(at: ProcessInfo.processInfo.systemUptime)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak session] in
             guard let self, let session, has(session) else { return }
             var answered = false
+            // A row in the Lab's steps, for everything but hello.
+            let handle = request["page"] as? String ?? (request["element"] as? String).map { String($0.split(separator: ".").first ?? "") }
+            let step = verb == "hello" ? nil : AgentLab.shared.began(verb, request, tab: handle.flatMap { session.pages[$0] })
+            session.step = step
             let answer: ([String: Any]) -> Void = { [weak self, weak session] out in
                 guard !answered, let self, let session else { return }
                 answered = true
                 let code = ((out["error"] as? [String: Any])?["code"] as? String) ?? "ok"
+                AgentLab.shared.ended(step, error: code == "ok" ? nil : code)
+                if session.step == step { session.step = nil }
                 Self.log.notice("\(verb, privacy: .public) \(request["page"] as? String ?? request["element"] as? String ?? "", privacy: .public) \(code, privacy: .public)")
                 self.say(self.reply(out, to: request), to: session)
                 session.working = false
@@ -988,6 +1029,18 @@ final class AgentControl: ObservableObject {
         if shown !== session { session = shown }
         let room = allowed?.browser.map(ObjectIdentifier.init)
         if room != shownIn { shownIn = room }
+        refold()
+    }
+
+    /// Folds the card away once every agent allowed has been quiet for
+    /// `rest`, working on nothing; one just let in without asking stays
+    /// until it has said so.
+    func refold(now: Date = Date()) {
+        let allowed = sessions.filter { $0.consent.state == .allowed }
+        let rests = !allowed.isEmpty && allowed.allSatisfy {
+            !$0.working && !$0.justAdmitted && now.timeIntervalSince($0.stirred) >= (restForTest ?? Self.rest)
+        }
+        if rests != resting { resting = rests }
     }
 
     private func end(_ session: AgentSession, _ why: String) {
@@ -1014,25 +1067,39 @@ final class AgentControl: ObservableObject {
         session.source?.cancel()
         session.source = nil
         work(on: nil, session)
+        // A download still coming stops, and what came of it goes; what
+        // finished stays in its folder.
+        for each in session.downloads where !each.file.done && !each.file.failed { each.cancel() }
+        session.downloads = []
+        session.attaching = nil
         // Its headless pages go with it, and their store: nobody else can
-        // see them, and nothing of them is kept.
+        // see them, and nothing of them is kept. Unless the Lab is kept
+        // open: then they stay in the hub for you and the next agent.
+        let headless = session.browser?.agentPages.filter { session.own.contains($0.id) } ?? []
+        let staying = AgentHub.staying(headless.map(\.id), pinned: AgentHub.shared.pinned)
         for tab in session.own {
             dismissDialog(tab)
             trails[tab] = nil
-            AgentWatch.shared.close(tab)
+            // A tab the hub keeps keeps its device too.
+            if !staying.contains(tab) {
+                devices[tab] = nil
+                AgentWatch.shared.close(tab)
+            }
         }
         AgentPicks.shared.forget(session.id)
         if let browser = session.browser {
-            for tab in browser.agentPages where session.own.contains(tab.id) {
+            for tab in browser.agentPages where session.own.contains(tab.id) && !staying.contains(tab.id) {
                 forgetInspector(tab.id)
                 browser.closeAgentPage(tab)
             }
         }
+        AgentHub.shared.keep(headless.filter { staying.contains($0.id) })
         session.store = nil
         sessions.removeAll { $0 === session }
         if !sessions.contains(where: { $0.consent.state == .allowed }) {
             watch?.invalidate()
             watch = nil
+            if was == .allowed { AgentLab.shared.sessionsEnded() }
         }
         show()
         // A question you said no to, walked away from, or an agent you
@@ -1058,6 +1125,7 @@ final class AgentControl: ObservableObject {
     weak var refuseButton: NSView?
     weak var tabsBox: NSView?
     weak var alwaysBox: NSView?
+    weak var folderBox: NSView?
     /// Stop, as drawn: in the column's foot or the strip.
     weak var stopButton: NSView?
 
@@ -1082,6 +1150,57 @@ final class AgentControl: ObservableObject {
         session.wantsTabs.toggle()
     }
 
+    /// "Save and attach files in a folder": a fresh click on the box picks
+    /// one, in a sheet over the window, or takes the one picked back. A
+    /// folder that holds what Lun or the Mac keeps for you is refused
+    /// (AgentFiles.refusal).
+    func toggleFolder(event: NSEvent?) {
+        guard let session = asking, session.consent.state == .asking, clicked(event, on: folderBox, session) else { return }
+        if session.wantsFolder != nil {
+            session.wantsFolder = nil
+            return
+        }
+        // A test run never shows a panel; the bench gives the folder.
+        guard !Store.testing, let window = session.browser?.window else { return }
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.prompt = "Choose"
+        panel.message = "The folder \(session.client) may save downloads in and attach files from"
+        panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
+        panel.beginSheetModal(for: window) { [weak self, weak session] response in
+            guard response == .OK, let url = panel.url, let self, let session, session === self.asking,
+                  session.consent.state == .asking else { return }
+            self.give(url, to: session)
+        }
+    }
+
+    private func give(_ folder: URL, to session: AgentSession) {
+        if let why = AgentFiles.refusal(folder) {
+            session.folderRefused = why
+            session.wantsFolder = nil
+        } else {
+            session.folderRefused = nil
+            session.wantsFolder = folder.resolvingSymlinksInPath()
+        }
+    }
+
+    /// The bench's folder for the question that is up, in a test run: the
+    /// same checks, against a home it names.
+    func folderForTest(_ folder: URL?, home: URL? = nil) {
+        guard Store.testing, let session = asking else { return }
+        guard let folder else { session.wantsFolder = nil; return }
+        if let why = AgentFiles.refusal(folder, home: home ?? FileManager.default.homeDirectoryForCurrentUser) {
+            session.folderRefused = why
+            session.wantsFolder = nil
+        } else {
+            session.folderRefused = nil
+            session.wantsFolder = folder.resolvingSymlinksInPath()
+        }
+    }
+
     /// "Always allow", ticked or unticked: the same click, on that box, and
     /// only where it is offered.
     func toggleAlways(event: NSEvent?) {
@@ -1098,6 +1217,7 @@ final class AgentControl: ObservableObject {
         case "allow": allowButton
         case "tabs": tabsBox
         case "always": alwaysBox
+        case "folder": folderBox
         default: refuseButton
         }
         guard let session = asking, let view, let window = view.window else { return nil }
@@ -1112,7 +1232,8 @@ final class AgentControl: ObservableObject {
     /// offscreen pictures (AgentCardTests); nil puts it away. `asking`: its
     /// question still up, unanswered. Test runs only.
     func showForTest(_ client: String?, in browser: Browser? = nil, busy: Bool = true,
-                     auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false) {
+                     auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false,
+                     folder: URL? = nil, files: [AgentFile] = []) {
         guard Store.testing else { return }
         guard let client, let browser else { sessions = []; show(); return }
         let session = AgentSession(fd: -1, program: "test")
@@ -1123,6 +1244,9 @@ final class AgentControl: ObservableObject {
         session.busy = busy
         session.auto = auto
         session.justAdmitted = justAdmitted
+        session.wantsFolder = folder
+        if !asking { session.folder = folder }
+        session.files = files
         sessions = [session]
         show()
         shownIn = ObjectIdentifier(browser)
@@ -1156,10 +1280,13 @@ final class AgentControl: ObservableObject {
            AgentTrust.shared.remember(client: session.client, launcher: launcher) {
             Self.log.notice("always allowed from now on: \(session.client, privacy: .public), started by \(launcher.identifier, privacy: .public) of team \(launcher.team, privacy: .public)")
         }
+        // The folder only as picked, and only with Allow.
+        session.folder = allow ? session.wantsFolder : nil
+        if session.folder != nil { Self.log.notice("given a folder for its files") }
         let hello = session.hello
         session.hello = nil
         if allow {
-            hello?(["allowed": true, "seesTabs": session.consent.seesTabs])
+            hello?(["allowed": true, "seesTabs": session.consent.seesTabs, "files": session.folder != nil])
             began(session)
             pump(session)
         } else {
@@ -1229,11 +1356,23 @@ final class AgentControl: ObservableObject {
         session.stirred = Date()
         session.busy = true
         show()
+        // The hub's tabs its own, if no other agent has them: asked as ever,
+        // it carries on where the last one, or you, left off.
+        if AgentHub.shared.pinned, let browser = session.browser {
+            let others = sessions.filter { $0 !== session && $0.consent.state == .allowed }
+            for tab in AgentHub.shared.tabs where browser.agentPages.contains(where: { $0 === tab })
+                && !others.contains(where: { $0.own.contains(tab.id) }) {
+                session.own.insert(tab.id)
+            }
+        }
+        // Its pages where you can see them, without taking your focus.
+        AgentLab.shared.open()
         guard watch == nil else { return }
         watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 for each in self.sessions where each.consent.state == .allowed { self.look(at: each, now: Date()) }
+                self.refold()
             }
         }
     }
@@ -1257,11 +1396,17 @@ final class AgentControl: ObservableObject {
         if let before = session.workingOn, before !== tab { before.agentWorking = false }
         session.workingOn = tab
         if let tab, !tab.agentWorking { tab.agentWorking = true }
+        // A headless page it works in is the one the Lab shows; a live tab
+        // of yours only when show_tab asks.
+        if let tab, session.browser?.agentPages.contains(where: { $0 === tab }) == true {
+            AgentLab.shared.working(on: tab, client: session.client)
+        }
     }
 
     /// The bench's, in a test run: shorter waits for idle and letting go.
     var idleForTest: TimeInterval?
     var letGoForTest: TimeInterval?
+    var restForTest: TimeInterval?
 
     /// Whether the drawn Stop sits over the page you are looking at: never.
     private var stopOverPage: Bool {
@@ -1297,7 +1442,10 @@ final class AgentControl: ObservableObject {
                 "asking": asking?.client ?? "", "stopTitle": AgentWords.stop, "headless": session.browser?.agentPages.filter { session.own.contains($0.id) }.count ?? 0,
                 "auto": session.auto, "justAdmitted": session.justAdmitted, "admissions": admissions, "wantsAlways": session.wantsAlways,
                 "offersAlways": session.noAlways == nil, "noAlways": session.noAlways ?? "",
-                "alwaysDrawn": alwaysBox?.window != nil, "busy": session.busy,
+                "alwaysDrawn": alwaysBox?.window != nil, "busy": session.busy, "resting": resting,
+                "folder": session.folder?.path ?? "", "wantsFolder": session.wantsFolder?.path ?? "",
+                "folderRefused": session.folderRefused ?? "", "folderDrawn": folderBox?.window != nil,
+                "files": session.files.map { ["name": $0.name, "bytes": $0.bytes, "done": $0.done, "failed": $0.failed] },
                 "pillDrawn": stopButton?.window != nil, "overPage": stopOverPage,
                 "workingOn": session.workingOn.map { Bench.short($0) } ?? "", "marked": marked,
                 "launcher": session.launcher.map { ["path": $0.path, "identifier": $0.identifier, "team": $0.team,
@@ -1350,6 +1498,16 @@ final class AgentControl: ObservableObject {
                 if self?.inspectors[tab.id] === inspector { self?.forgetInspector(tab.id) }
             }
             done()
+        }
+    }
+
+    /// What a headless page's inspector counted since its last load, for
+    /// the Lab's status line; nil for a page with no inspector.
+    func tally(_ tab: Tab, _ done: @escaping (LabTally?) -> Void) {
+        guard let inspector = inspectors[tab.id], inspector.ready else { return done(nil) }
+        inspector.call("return lunAgent.tally();") { result in
+            guard let counts = (try? result.get()) as? [String: Any] else { return done(nil) }
+            done(LabTally(errors: counts["errors"] as? Int ?? 0, failed: counts["failed"] as? Int ?? 0, total: counts["total"] as? Int ?? 0))
         }
     }
 
@@ -1451,6 +1609,10 @@ final class AgentControl: ObservableObject {
             case "open":
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
                 if request["live"] as? Bool == true {
+                    if request["device"] != nil {
+                        throw AgentRefusal(code: "bad_request", message: "device is for a headless tab of your own",
+                                           hint: "Leave out live, or leave out device.")
+                    }
                     // Your rows have one agent at a time in them.
                     let rows = Set(Browsers.all.flatMap(\.tabs).map(\.id))
                     if let other = sessions.first(where: { $0 !== session && !$0.own.isDisjoint(with: rows) }) {
@@ -1471,13 +1633,20 @@ final class AgentControl: ObservableObject {
                         store = kept
                         named = made.name
                     }
+                    let laptop = AgentRules.viewport(width: nil, height: nil)
+                    let shown = try AgentDevices.shown(request, now: laptop)
                     let tab = browser.openAgentPage(url, store: store, load: false)
                     session.own.insert(tab.id)
-                    let size = AgentRules.viewport(width: request["width"], height: request["height"])
+                    let size = shown.size ?? laptop
+                    // Before its first load, so the first request sends it.
+                    if let agent = shown.userAgent { tab.web.customUserAgent = agent }
+                    if let device = shown.device { devices[tab.id] = device }
                     note(tab, ["do": "viewport", "width": Int(size.width), "height": Int(size.height)])
+                    if let agent = shown.userAgent ?? nil { note(tab, ["do": "media", "user_agent": agent]) }
                     note(tab, ["do": "goto", "url": url.absoluteString])
+                    // Laid out at its size first, so the Lab takes it at that size.
+                    PageRoom.headless.house(tab, size: size)
                     work(on: tab, session)
-                    PageRoom.headless.house(tab, size: AgentRules.viewport(width: request["width"], height: request["height"]))
                     // Its inspector before its first request, so all of
                     // them are recorded; a WebKit without one loads it all
                     // the same.
@@ -1515,6 +1684,7 @@ final class AgentControl: ObservableObject {
                 dismissDialog(tab.id)
                 forgetInspector(tab.id)
                 trails[tab.id] = nil
+                devices[tab.id] = nil
                 AgentWatch.shared.close(tab.id)
                 if browser.agentPages.contains(where: { $0 === tab }) { browser.closeAgentPage(tab) } else { browser.close(tab) }
                 session.own.remove(tab.id)
@@ -1526,6 +1696,12 @@ final class AgentControl: ObservableObject {
                 try outline(request, session, browser, answer)
             case "evaluate":
                 try evaluate(request, session, browser, answer)
+            case "files":
+                guard let folder = session.folder else { throw Self.noFolder }
+                answer(["folder": folder.lastPathComponent, "files": AgentFiles.list(folder),
+                        "saved": session.files.map { ["name": $0.name, "bytes": $0.bytes, "done": $0.done, "failed": $0.failed] }])
+            case "attach":
+                try attach(request, session, browser, answer)
             case "console":
                 let (tab, inspector) = try inspected(request, session, browser, "console_messages")
                 var options: [String: Any] = ["since": AgentRules.count(request["since"], 0, 0...1_000_000_000),
@@ -1675,6 +1851,7 @@ final class AgentControl: ObservableObject {
                 }
                 guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
                 PageRoom.headless.house(tab)
+                AgentLab.shared.mark(.press, on: tab, keys: LabKeys.glyphs(request["key"] as? String ?? ""), step: session.step)
                 PageHands.key(tab.web, code: key.code, characters: key.characters, flags: key.flags)
                 note(tab, ["do": "press", "key": request["key"] as? String ?? ""])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in
@@ -1694,6 +1871,8 @@ final class AgentControl: ObservableObject {
                 }
             case "shot":
                 try shot(request, session, browser, answer)
+            case "view_state":
+                try viewState(request, session, browser, answer)
             case "bye":
                 answer(["bye": true])
                 DispatchQueue.main.async { [weak self] in self?.end(session, "it said goodbye") }
@@ -1710,6 +1889,8 @@ final class AgentControl: ObservableObject {
     /// Its connection's store for headless pages, made at the first: in
     /// memory, through your proxy if you have one, and nobody else's.
     private func headlessStore(_ session: AgentSession) -> WKWebsiteDataStore {
+        // Kept open: the hub's lasting store, so its sign-ins stay.
+        if AgentHub.shared.pinned { return AgentHub.shared.store }
         if let store = session.store { return store }
         let store = WKWebsiteDataStore.nonPersistent()
         BrowserProxy.shared.attach(store)
@@ -1813,6 +1994,7 @@ final class AgentControl: ObservableObject {
         var out: [String: Any] = ["page": session.handle(for: tab), "url": AgentRules.url(tab.address?.absoluteString ?? ""),
                                   "title": tab.title, "loading": tab.loading]
         if session.browser?.agentPages.contains(where: { $0 === tab }) == true { out["headless"] = true }
+        if let device = devices[tab.id] { out["device"] = device }
         if let held = dialogs[tab.id] {
             var said: [String: Any] = ["kind": held.kind, "message": AgentRules.scrubbed(held.message)]
             if let initial = held.initial { said["default"] = initial }
@@ -1993,7 +2175,7 @@ final class AgentControl: ObservableObject {
     /// and size, kept by the view itself; its colour scheme, reduced motion
     /// and more contrast through its inspector, kept on each page WebKit
     /// makes for it. A value left out stays as it is; "none" or "" puts one
-    /// back.
+    /// back. A device is a size and user agent at once (AgentDevices).
     private func emulate(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
         let (tab, inspector) = try inspected(request, session, browser, "emulate")
         let web = tab.web
@@ -2008,17 +2190,11 @@ final class AgentControl: ObservableObject {
         let motion = try choice("reduced_motion", ["reduce", "none"])
         let contrast = try choice("contrast", ["more", "none"])
         let media = try choice("media", ["screen", "print", "none"])
-        let agent = request["user_agent"].map { $0 as? String }
-        if let agent, agent == nil || agent!.count > 1000 || AgentRules.controlled(agent!) {
-            throw AgentRefusal(code: "bad_request", message: "user_agent is one line of text, up to 1000 characters")
-        }
+        let shown = try AgentDevices.shown(request, now: web.frame.size)
         if let media { web.mediaType = media == "none" ? nil : media }
-        if let agent { web.customUserAgent = agent?.isEmpty == false ? agent : nil }
-        if request["width"] != nil || request["height"] != nil {
-            let size = AgentRules.viewport(width: request["width"] ?? Double(web.frame.width),
-                                           height: request["height"] ?? Double(web.frame.height))
-            web.setFrameSize(size)
-        }
+        if let agent = shown.userAgent { web.customUserAgent = agent }
+        if let size = shown.size { web.setFrameSize(size) }
+        if let device = shown.device { devices[tab.id] = device }
         // Page.UserPreferenceValue's names; null puts the page's own back.
         func value(_ chosen: String?) -> Any { chosen.map { $0 as Any } ?? NSNull() }
         var changes: [String: Any] = [:]
@@ -2038,11 +2214,16 @@ final class AgentControl: ObservableObject {
                 "contrast": preferences?["PrefersContrast"] != nil ? "more" : "none",
             ]
             if let agent = web.customUserAgent, !agent.isEmpty { out["user_agent"] = agent }
+            if let device = self.devices[tab.id] { out["device"] = device }
             guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
             var step: [String: Any] = ["do": "media"]
             for key in ["color_scheme", "reduced_motion", "contrast", "media"] where request[key] != nil { step[key] = request[key] }
-            if let agent = request["user_agent"] as? String { step["user_agent"] = agent }
-            if request["width"] != nil || request["height"] != nil {
+            if let agent = request["user_agent"] as? String {
+                step["user_agent"] = agent
+            } else if request["device"] != nil, let agent = shown.userAgent ?? nil {
+                step["user_agent"] = agent
+            }
+            if shown.size != nil {
                 step["width"] = Int(web.frame.width)
                 step["height"] = Int(web.frame.height)
             }
@@ -2309,10 +2490,11 @@ final class AgentControl: ObservableObject {
         return out
     }
 
-    /// A tab of its own shown to the person (AgentWatch): a headless one in
-    /// a window to watch and take over, one already in their window brought
-    /// to the front. With `wait`, answered once they hand it back or close
-    /// the window. "hide": the window closed, unless the person has it.
+    /// A tab of its own shown to the person (AgentWatch) in the Agent Lab, to
+    /// watch and take over: a headless one, or a live one in their row that
+    /// they aren't looking at, never picked for them. With `wait`, answered
+    /// once they hand it back or close the Lab. "hide": no longer watched,
+    /// unless the person has it.
     private func show(_ verb: String, _ request: [String: Any], _ session: AgentSession, _ browser: Browser,
                       _ answer: @escaping ([String: Any]) -> Void) throws {
         let handle = request["page"] as? String ?? ""
@@ -2325,12 +2507,17 @@ final class AgentControl: ObservableObject {
             guard !watch.held(tab.id) else {
                 throw AgentRefusal(code: "person_has_it", message: "The person has taken this tab over")
             }
-            watch.close(tab.id)
+            watch.hide(tab.id)
             return answer(["page": handle, "shown": false])
         }
-        if browser.tabs.contains(where: { $0 === tab }) {
-            browser.select(tab)
-            return answer(["page": handle, "inWindow": true])
+        // A tab of yours: shown in the Lab, never picked for you in your
+        // window. Left alone if you are looking at it already.
+        let yours = browser.tabs.contains(where: { $0 === tab })
+        if yours {
+            if let web = tab.web.window, !PageRoom.holds(web) {
+                return answer(["page": handle, "inWindow": true])
+            }
+            PageRoom.headless.house(tab)
         }
         guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
         let ask = (request["ask"] as? String).map { words in
@@ -2344,6 +2531,7 @@ final class AgentControl: ObservableObject {
             guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
             var out: [String: Any] = ["page": handle]
             out.merge(watch.state(tab.id)) { $1 }
+            if yours { out["inLab"] = AgentLab.shared.hosted === tab }
             if wait == 0 { return answer(out) }
             if !watch.shown(tab.id) {
                 out["closed"] = true
@@ -2364,12 +2552,59 @@ final class AgentControl: ObservableObject {
 
     /// Every agent page `which` names closed, as close_tab closes one: a
     /// profile's, before the profile is deleted.
+    /// Keep Open turned off: the hub's tabs no agent has close, as at the
+    /// end of an agent's connection; the ones an agent has close when it
+    /// ends. The Lab goes if no agent is left.
+    func unpinned() {
+        let hub = Set(AgentHub.shared.tabs.map(\.id))
+        let owned = Set(sessions.filter { $0.consent.state == .allowed }.flatMap(\.own))
+        closePages { hub.contains($0.id) && !owned.contains($0.id) }
+        AgentHub.shared.forget()
+        if !sessions.contains(where: { $0.consent.state == .allowed }) { AgentLab.shared.close() }
+    }
+
+    /// Where a tab is and where you are in it: its address and title, its
+    /// size and device, how far it is scrolled, your last click, what you
+    /// have selected and what has the keys; whether the Lab is kept open,
+    /// and the profile its cookies are in.
+    private func viewState(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        let tab = try self.tab(request, session, browser, .read)
+        page(tab, session, PageScripts.viewState()) { result in
+            switch result {
+            case .failure(let refusal):
+                answer(refusal.said)
+            case .success(let seen):
+                answer(Self.viewState(seen, handle: session.handle(for: tab), url: tab.address, title: tab.title,
+                                      pinned: AgentHub.shared.pinned, profile: Self.profile(of: tab)))
+            }
+        }
+    }
+
+    /// view_state's answer, from what the page said.
+    static func viewState(_ seen: [String: Any], handle: String, url: URL?, title: String, pinned: Bool, profile: String?) -> [String: Any] {
+        var viewport = seen["viewport"] as? [String: Any] ?? [:]
+        let size = CGSize(width: viewport["width"] as? Double ?? 0, height: viewport["height"] as? Double ?? 0)
+        viewport["device"] = LabDevices.name(for: size) ?? NSNull()
+        return ["tab": handle, "url": AgentRules.url(url?.absoluteString ?? ""), "title": title, "viewport": viewport,
+                "scroll": seen["scroll"] ?? [String: Any](), "you": seen["you"] ?? [String: Any](),
+                "pinned": pinned, "profile": profile ?? NSNull()]
+    }
+
+    /// The profile a tab's cookies are kept in: the hub's, one of the named
+    /// ones, or none.
+    static func profile(of tab: Tab) -> String? {
+        let store = tab.web.configuration.websiteDataStore
+        if AgentHub.isHub(store) { return AgentHub.profileName }
+        return AgentProfiles.shared.profile(of: store)?.name
+    }
+
     func closePages(_ which: (Tab) -> Bool) {
         for browser in Browsers.all {
             for tab in browser.agentPages where which(tab) {
                 dismissDialog(tab.id)
                 forgetInspector(tab.id)
                 trails[tab.id] = nil
+                devices[tab.id] = nil
                 AgentWatch.shared.close(tab.id)
                 browser.closeAgentPage(tab)
                 for session in sessions where session.own.contains(tab.id) { session.own.remove(tab.id) }
@@ -2398,6 +2633,7 @@ final class AgentControl: ObservableObject {
         var step: [String: Any] = ["do": "drag", "dx": dx, "dy": dy]
         self.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: from)) { [weak self] found in
             step["at"] = (try? found.get()) ?? [:]
+            AgentLab.shared.located(session.step, (try? found.get()) ?? [:], typed: nil)
             guard to >= 0 else { self?.dragged(tab, session, page, snap, from, to, dx, dy, step, answer); return }
             self?.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: to)) { target in
                 step["toAt"] = (try? target.get()) ?? [:]
@@ -2415,6 +2651,7 @@ final class AgentControl: ObservableObject {
                 answer(refusal.said)
             case .success(let ends):
                 guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                AgentLab.shared.mark(.drag, on: tab, at: LabGeometry.point(ends["from"]), to: LabGeometry.point(ends["to"]))
                 if ends["html"] as? Bool == true {
                     self.page(tab, session, PageScripts.htmlDrag(key: Self.key, snap: snap, from: from, to: to, dx: dx, dy: dy)) { dropped in
                         switch dropped {
@@ -2648,7 +2885,8 @@ final class AgentControl: ObservableObject {
         self.page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: "hover", text: nil, replace: true, strict: true)) { result in
             switch result {
             case .failure(let refusal): answer(refusal.said)
-            case .success:
+            case .success(let seen):
+                AgentLab.shared.mark(.hover, on: tab, at: LabGeometry.point(seen["at"]), box: LabGeometry.box(seen["box"]))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { answer(["page": page, "hovered": true]) }
             }
         }
@@ -2662,6 +2900,7 @@ final class AgentControl: ObservableObject {
             switch result {
             case .failure(let refusal): answer(refusal.said)
             case .success(var out):
+                AgentLab.shared.mark(.select, on: tab, box: LabGeometry.box(out.removeValue(forKey: "box")))
                 out["page"] = page
                 out.removeValue(forKey: "ok")
                 answer(out)
@@ -2669,15 +2908,18 @@ final class AgentControl: ObservableObject {
         }
     }
 
-    private func click(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+    /// `how`: "attach" lets the click land on a file field (attach).
+    private func click(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, how: String = "click",
+                       _ answer: @escaping ([String: Any]) -> Void) throws {
         let (tab, page, snap, index) = try element(request, session, browser)
         let before = tab.address
-        self.page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: "click", text: nil, replace: true, strict: true)) { [weak self] result in
+        self.page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: how, text: nil, replace: true, strict: true)) { [weak self] result in
             guard let self else { return }
             switch result {
             case .failure(let refusal): answer(refusal.said)
             case .success(let seen):
                 guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                AgentLab.shared.mark(.click, on: tab, at: LabGeometry.point(seen["at"]), box: LabGeometry.box(seen["box"]))
                 guard let at = seen["at"] as? [Double], PageHands.click(tab.web, at: at) else {
                     answer(AgentRefusal(code: "not_clicked", message: "The page had nowhere to click").said)
                     return
@@ -2694,6 +2936,77 @@ final class AgentControl: ObservableObject {
         }
     }
 
+    static let noFolder = AgentRefusal(code: "no_folder", message: "The person gave you no folder for files",
+                                       hint: "They can pick one in Lun's question the next time you connect.")
+
+    /// Files from its folder, given to the chooser its click on the element
+    /// opens: the click is a real one, as click's, and the chooser it
+    /// opens in that tab is answered with them instead of a panel.
+    private func attach(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
+        guard let folder = session.folder else { throw Self.noFolder }
+        let names = request["files"] as? [String] ?? []
+        let files = try AgentFiles.pick(names, in: folder)
+        let (tab, _, _, _) = try element(request, session, browser)
+        session.attaching = (tab.id, files)
+        session.attached = nil
+        try click(request, session, browser, how: "attach") { [weak session] out in
+            guard let session else { return answer(out) }
+            let given = session.attached
+            session.attaching = nil
+            session.attached = nil
+            if out["error"] != nil { return answer(out) }
+            guard let given else {
+                return answer(AgentRefusal(code: "no_chooser", message: "The click opened no file chooser",
+                                           hint: "Name the file input, or the button or label that opens it.").said)
+            }
+            var out = out
+            out["attached"] = given
+            answer(out)
+        }
+    }
+
+    /// A file chooser in an agent's tab: the files attach holds for that
+    /// tab, or nil (refused, as every other chooser there is). One when the
+    /// field takes one.
+    func filesForChooser(in tab: Tab, multiple: Bool) -> [URL]? {
+        guard let session = owner(of: tab), session.folder != nil, let held = session.attaching, held.tab == tab.id else { return nil }
+        session.attaching = nil
+        let given = multiple ? held.files : Array(held.files.prefix(1))
+        session.attached = given.map(\.lastPathComponent)
+        Self.log.notice("a file chooser in an agent's tab was given \(given.count) file(s) from its folder")
+        return given
+    }
+
+    /// Whether a download in this agent's tab would be saved (keep).
+    func savesDownloads(in tab: Tab) -> Bool {
+        guard let session = owner(of: tab) else { return false }
+        return session.folder != nil && session.downloads.count < AgentFiles.most
+    }
+
+    /// A download in an agent's tab: saved into the folder of the agent
+    /// whose tab it is, if it was given one and has downloads left. False:
+    /// refused, as before.
+    func keep(_ download: WKDownload, in tab: Tab) -> Bool {
+        guard savesDownloads(in: tab), let session = owner(of: tab), let folder = session.folder else { return false }
+        let fetch = AgentDownload(download, into: folder, page: tab.web.url) { [weak self, weak session] file in
+            guard let session else { return }
+            // The column makes room for the card's line.
+            self?.objectWillChange.send()
+            if let index = session.files.firstIndex(where: { $0.id == file.id }) {
+                session.files[index] = file
+            } else {
+                session.files.append(file)
+            }
+        }
+        session.downloads.append(fetch)
+        return true
+    }
+
+    /// The allowed agent a tab belongs to.
+    private func owner(of tab: Tab) -> AgentSession? {
+        sessions.first { $0.own.contains(tab.id) && live($0) }
+    }
+
     private func type(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
         let (tab, _, snap, index) = try element(request, session, browser)
         let text = String((request["text"] as? String ?? "").prefix(10000))
@@ -2706,7 +3019,13 @@ final class AgentControl: ObservableObject {
             page(tab, session, PageScripts.touch(key: Self.key, snap: snap, index: index, how: how, text: text, replace: replace, strict: true)) { result in
                 switch result {
                 case .failure(let refusal): answer(refusal.said)
-                case .success(let out): then(out)
+                case .success(var out):
+                    // The field lit and what is typed shown, masked if secret;
+                    // the box is the Lab's, not the agent's.
+                    if let box = LabGeometry.box(out.removeValue(forKey: "box")) {
+                        AgentLab.shared.mark(.type, on: tab, box: box, step: session.step)
+                    }
+                    then(out)
                 }
             }
         }
