@@ -360,6 +360,9 @@ struct SearchApp: App {
                     .disabled(browser.active == nil || browser.active?.pin != nil)
                 Button("Search Tabs…") { browser.summon() }
                     .shortcut("tabs.search")
+                Button("Show All Tabs") { browser.showAllTabs() }
+                    .shortcut("tabs.all")
+                    .disabled(browser.activeID == nil)
                 Divider()
                 if browser.prefs.splitView {
                     // The same key puts a pair apart: on a pair, the item
@@ -1817,7 +1820,9 @@ struct ContentView: View {
                 if browser.commandHeld != held { browser.commandHeld = held }
                 // ⌃ let go of switches to the tab the switcher is on — or
                 // whichever its key is held with (Settings › Shortcuts).
-                if browser.tabSwitcher.active, !ShortcutStore.shared.recentHeld(event.modifierFlags) {
+                // Not Show All Tabs, which is up with no key held.
+                if browser.tabSwitcher.active, !browser.tabSwitcher.overview,
+                   !ShortcutStore.shared.recentHeld(event.modifierFlags) {
                     browser.commitTabSwitch()
                 }
                 // ⌘ let go of ends a ⌘K walk, wherever it stopped.
@@ -2121,6 +2126,32 @@ struct ContentView: View {
         // ⌃Tab, or the key Settings › Shortcuts gave the switcher instead,
         // and whether ⇧ sends it back.
         let recent = ShortcutStore.shared.recentSwitch(event)
+
+        // Show All Tabs is up with no key held: the arrows walk it, Return
+        // takes the card picked, Escape and its own key again put it away.
+        if browser.tabSwitcher.overview, recent == nil {
+            if flags.isEmpty {
+                let direction: TabSwitcher.Direction? = switch event.keyCode {
+                case 123: .left
+                case 124: .right
+                case 125: .down
+                case 126: .up
+                default: nil
+                }
+                if let direction {
+                    browser.tabSwitcher.move(direction)
+                    return true
+                }
+                if event.keyCode == 36 || event.keyCode == 76 {
+                    browser.commitTabSwitch()
+                    return true
+                }
+            }
+            if KeyCombo(event: event) == ShortcutStore.shared.key(for: "tabs.all") {
+                browser.tabSwitcher.cancel()
+                return true
+            }
+        }
 
         // While the tab switcher is up, ⌃ and the arrows move through it and
         // ⌃Tab goes on below; any other key puts it away, and Escape does

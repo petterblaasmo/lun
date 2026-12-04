@@ -61,6 +61,10 @@ final class TabSwitcher: ObservableObject {
     var moonsPerColumn: Int { moonColumns == 0 ? 0 : (moons.count + moonColumns - 1) / moonColumns }
     @Published private(set) var selectedID: Tab.ID?
     @Published private(set) var visible = false
+    /// Show All Tabs (#513): every open tab of the row, in the row's order,
+    /// up with no key held. A click or Return takes a card; Escape, a click
+    /// outside or the same key again puts it away. Letting ⌃ go doesn't.
+    @Published private(set) var overview = false
     @Published private var previews: [Tab.ID: (address: URL, image: NSImage)] = [:]
 
     /// A pair's other page, by its first: the pair is one card, with both
@@ -228,6 +232,20 @@ final class TabSwitcher: ObservableObject {
             .prefix(10))
     }
 
+    /// Show All Tabs: `row`, all of it, on the tab you are on. With ten
+    /// look-alike titles open, the pictures tell them apart, which ⌃Tab's
+    /// ten latest can't when the one wanted is older.
+    func showAll(row: [Tab.ID], current: Tab.ID) {
+        cancel()
+        guard row.contains(current) else { return }
+        if let picturing { picturing.perform(); picturing.cancel() }
+        candidates = row
+        home = current
+        selectedID = current
+        overview = true
+        show()
+    }
+
     /// A link just opened behind the page: the latest in the grid.
     func openedBehind(_ id: Tab.ID) {
         usedIDs = [id] + usedIDs.filter { $0 != id }
@@ -283,7 +301,8 @@ final class TabSwitcher: ObservableObject {
                     guard card >= 5 else { return }
                     self.selectedID = candidates[card - 5]
                 } else {
-                    guard card < 5, candidates.count > 5 else { return }
+                    // Any row but the last: Show All Tabs has more than two.
+                    guard card / 5 < (candidates.count - 1) / 5 else { return }
                     self.selectedID = candidates[min(card + 5, candidates.count - 1)]
                 }
             }
@@ -329,6 +348,7 @@ final class TabSwitcher: ObservableObject {
         selectedID = nil
         pressedID = nil
         visible = false
+        overview = false
         panelFrame = .zero
         moonsFrame = .zero
         cardFrames = [:]
@@ -477,6 +497,8 @@ struct TabSwitcherOverlay: View {
                         grid(width: width, previewHeight: previewHeight, cardHeight: cardHeight)
                         if moonColumns > 0 { moons(width: width * Self.moonScale, columns: moonColumns) }
                     }
+                    // Clear of the window's edges when Show All Tabs fills it.
+                    .padding(.vertical, 24)
                     // The grid's cards and the moons' both.
                     .onPreferenceChange(CardFrames.self) { frames in
                         MainActor.assumeIsolated { switcher.cardFrames = frames }
@@ -495,8 +517,34 @@ struct TabSwitcherOverlay: View {
         }
     }
 
-    /// The planet: the tabs, five to a row.
+    /// The planet: the tabs, five to a row. Show All Tabs can hold more
+    /// rows than the window: then they scroll, keeping the card picked in
+    /// sight.
     private func grid(width: CGFloat, previewHeight: CGFloat, cardHeight: CGFloat) -> some View {
+        ViewThatFits(in: .vertical) {
+            cards(width: width, previewHeight: previewHeight, cardHeight: cardHeight)
+            ScrollViewReader { scroller in
+                ScrollView(.vertical) {
+                    cards(width: width, previewHeight: previewHeight, cardHeight: cardHeight)
+                }
+                .scrollIndicators(.never)
+                .onAppear { scroller.scrollTo(switcher.selectedID, anchor: .center) }
+                .onChange(of: switcher.selectedID) { _, id in
+                    withAnimation(Motion.glide) { scroller.scrollTo(id) }
+                }
+            }
+        }
+        .padding(16)
+        .elevated(.overlay, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(GeometryReader { box in
+            Color.clear.preference(key: PanelFrame.self, value: box.frame(in: .global))
+        })
+        .onPreferenceChange(PanelFrame.self) { frame in
+            MainActor.assumeIsolated { switcher.panelFrame = frame }
+        }
+    }
+
+    private func cards(width: CGFloat, previewHeight: CGFloat, cardHeight: CGFloat) -> some View {
         ZStack(alignment: .topLeading) {
             if let selected = switcher.selectedID,
                let index = switcher.candidates.firstIndex(of: selected) {
@@ -518,20 +566,13 @@ struct TabSwitcherOverlay: View {
                         ForEach(Array(switcher.candidates.dropFirst(row * 5).prefix(5)), id: \.self) { id in
                             if let tab = tab(id) {
                                 card(tab, width: width, previewHeight: previewHeight, height: cardHeight)
+                                    .id(id)
                             }
                         }
                     }
                 }
                 if prefs.switcherKeys { legend }
             }
-        }
-        .padding(16)
-        .elevated(.overlay, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .background(GeometryReader { box in
-            Color.clear.preference(key: PanelFrame.self, value: box.frame(in: .global))
-        })
-        .onPreferenceChange(PanelFrame.self) { frame in
-            MainActor.assumeIsolated { switcher.panelFrame = frame }
         }
     }
 

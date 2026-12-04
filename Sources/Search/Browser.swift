@@ -7668,13 +7668,23 @@ final class Browser: NSObject, ObservableObject {
                          backwards: backwards, moons: LittleWindow.stacked, behindFirst: prefs.switcherBehindFirst)
     }
 
+    /// Show All Tabs (#513): the switcher's grid with every open tab in the
+    /// row's order, pins too, up until a card is taken. Again, put away.
+    func showAllTabs() {
+        if tabSwitcher.overview { return tabSwitcher.cancel() }
+        guard let current = activeSplit?.left ?? activeID else { return }
+        tabSwitcher.partners = switcherPartners
+        tabSwitcher.showAll(row: openRow(leavingOutPins: false), current: current)
+    }
+
     /// The row's tabs the switcher offers: not a pin put down, nor a grouped
     /// tab put away, which hold no page and are drawn dimmed in the column as
     /// closed (#1092). With `tabs.switcherLeavesOutPins` on, pinned tabs are
     /// left out (#1110). The tab you're on stays, whatever it is.
-    private var switcherRow: [Tab.ID] {
+    private var switcherRow: [Tab.ID] { openRow(leavingOutPins: prefs.switcherLeavesOutPins) }
+
+    private func openRow(leavingOutPins leavesOutPins: Bool) -> [Tab.ID] {
         let current = activeSplit?.left ?? activeID
-        let leavesOutPins = prefs.switcherLeavesOutPins
         return tabs.filter { tab in
             standsInRow(tab) && (!leavesOutPins || tab.pin == nil || tab.id == current)
                 && (tab.id == current || !tab.asleep

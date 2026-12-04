@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Tabs › Show All Tabs (⇧⌘\, as in Safari) puts every open tab of the space up as a picture, as ⌃Tab's switcher does for its ten latest, and stays up with no key held: click a card or press Return to go to it, the arrows walk it, Escape or the key again puts it away. More tabs than the window holds scroll, opening on the tab you are on.
+
 ## 0.2.1
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.
