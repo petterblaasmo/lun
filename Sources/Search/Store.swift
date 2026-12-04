@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import Foundation
 import WebKit
 
@@ -52,9 +53,44 @@ enum Store {
     /// A test run gets a store of its own, under a fixed name so it persists
     /// between probes the way the real one does. Wiping the test store is
     /// then as safe as wiping its folder.
+    /// A folder of its own (--user-data-dir) has a store of its own too,
+    /// whatever the run: WebKit's default one is every folder's.
     static var websites: WKWebsiteDataStore {
+        if userDataDirectory != nil { return WKWebsiteDataStore(forIdentifier: webKitID(probeStore(1))) }
         guard testing, !ownContainer else { return .default() }
         return WKWebsiteDataStore(forIdentifier: probeStore(1))
+    }
+
+    /// The folder named with --user-data-dir (UserDataDirectory.swift), nil
+    /// for the usual one. Read before anything else is (SearchApp.init); a
+    /// folder that can't be used stops the launch with what was wrong,
+    /// rather than falling back to the usual one without a word.
+    static let userDataDirectory: URL? = {
+        do {
+            let cwd = URL(fileURLWithPath: FileManager.default.currentDirectoryPath, isDirectory: true)
+            guard let asked = try UserDataDirectory.parse(CommandLine.arguments, workingDirectory: cwd) else { return nil }
+            return try UserDataDirectory.prepare(asked)
+        } catch {
+            fputs("Lun: \(error)\n", stderr)
+            exit(EXIT_FAILURE)
+        }
+    }()
+
+    /// The identifier WebKit keeps a store under. WebKit keeps every
+    /// store of this app in one place whatever the folder, so with a
+    /// folder of its own each identifier — a profile's, a space's — is
+    /// mixed with the folder's path: two folders never share sign-ins,
+    /// though both have a first space with the same id. Without one,
+    /// unchanged, so nobody's stores move.
+    static func webKitID(_ id: UUID, root: URL? = userDataDirectory) -> UUID {
+        guard let root else { return id }
+        let input = Data("\(root.path)|\(id.uuidString.lowercased())".utf8)
+        var bytes = Array(SHA256.hash(data: input).prefix(16))
+        // A version 5 (name-based) UUID, as RFC 4122 lays them out.
+        bytes[6] = (bytes[6] & 0x0F) | 0x50
+        bytes[8] = (bytes[8] & 0x3F) | 0x80
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
     }
 
     /// Settings › Privacy › Prevent cross-site tracking, turned off. WebKit's
@@ -204,8 +240,16 @@ enum Store {
     static let folder: URL = {
         let support = FileManager.default
             .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        return support.appendingPathComponent(world.map { "Lun (\($0))" } ?? "Lun", isDirectory: true)
+        let root = userDataDirectory
+            ?? support.appendingPathComponent(world.map { "Lun (\($0))" } ?? "Lun", isDirectory: true)
+        // Before anything in it is read: one Lun per folder (InstanceLock).
+        // Not for a test world, whose probes start and stop Luns of their own
+        // and never a person's; a folder named on purpose is held even then.
+        if holdsLock(testing: testing, named: userDataDirectory != nil) { InstanceLock.hold(root) }
+        return root
     }()
+
+    static func holdsLock(testing: Bool, named: Bool) -> Bool { named || !testing }
 
     static func file(_ name: String) -> URL {
         folder.appendingPathComponent(name)
@@ -227,11 +271,25 @@ enum Store {
 
     /// Settings live apart too: a test that changes what the tabs wear or
     /// where the tabs go must not change yours.
+    /// A folder of its own (--user-data-dir) has settings of its own,
+    /// named after the folder, so it opens with the same ones next time.
     static let settings: UserDefaults = {
+        if let userDataDirectory {
+            guard let own = UserDefaults(suiteName: settingsSuite(for: userDataDirectory)) else {
+                fputs("Lun: couldn't make settings for \(userDataDirectory.path)\n", stderr)
+                exit(EXIT_FAILURE)
+            }
+            return own
+        }
         guard testing else { return .standard }
         let suite = world == "test" ? "com.lunbrowser.lun.test" : "com.lunbrowser.lun.test.\(world ?? "")"
         return UserDefaults(suiteName: suite) ?? .standard
     }()
+
+    static func settingsSuite(for root: URL) -> String {
+        let digest = SHA256.hash(data: Data(root.path.utf8)).map { String(format: "%02x", $0) }.joined()
+        return "com.lunbrowser.lun.data.\(digest)"
+    }
 }
 
 /// Files written in the background, one at a time and the newest last.

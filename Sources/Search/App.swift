@@ -37,6 +37,10 @@ struct SearchApp: App {
     }
 
     init() {
+        // The folder this launch keeps its files in, first: one named with
+        // --user-data-dir that can't be used stops the launch here, before
+        // anything has been read from or written to the usual one.
+        _ = Store.folder
         // AppKit's guess at password fields (#1458): every time a native
         // field takes the keyboard (the address field, ⌘L, ⌘T…), it walks
         // the window's key views back from it, and through SwiftUI that is
