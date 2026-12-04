@@ -589,6 +589,10 @@ final class AgentControl: ObservableObject {
     /// …and for this long, let go: a client still running asks again (or is
     /// let in again, if remembered) on its next request.
     static let letGo: TimeInterval = 300
+    /// Asked nothing for this long, its card folds away until it works
+    /// again: a connection kept open between tasks no longer holds a row
+    /// at the column's foot. File › Stop Agent stays.
+    static let rest: TimeInterval = 60
     /// Where the element lists live in each page, apart from the bench's.
     static let key = "__searchAgent"
 
@@ -665,6 +669,10 @@ final class AgentControl: ObservableObject {
     private var watch: Timer?
     /// The window showing its Stop, for the column to make room for it.
     @Published private(set) var shownIn: ObjectIdentifier?
+    /// Every agent allowed has asked nothing for a while (`rest`): its card,
+    /// pill and mark are folded away. Any request brings them straight back,
+    /// so nothing it does goes unseen.
+    @Published private(set) var resting = false
 
     // MARK: starting and stopping
 
@@ -919,6 +927,7 @@ final class AgentControl: ObservableObject {
         if verb != "hello" {
             session.stirred = Date()
             if !session.busy { session.busy = true }
+            if resting { resting = false }
         }
         let delay = verb == "hello" ? 0 : session.pace.delay(at: ProcessInfo.processInfo.systemUptime)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak session] in
@@ -994,6 +1003,18 @@ final class AgentControl: ObservableObject {
         if shown !== session { session = shown }
         let room = allowed?.browser.map(ObjectIdentifier.init)
         if room != shownIn { shownIn = room }
+        refold()
+    }
+
+    /// Folds the card away once every agent allowed has been quiet for
+    /// `rest`, working on nothing; one just let in without asking stays
+    /// until it has said so.
+    func refold(now: Date = Date()) {
+        let allowed = sessions.filter { $0.consent.state == .allowed }
+        let rests = !allowed.isEmpty && allowed.allSatisfy {
+            !$0.working && !$0.justAdmitted && now.timeIntervalSince($0.stirred) >= (restForTest ?? Self.rest)
+        }
+        if rests != resting { resting = rests }
     }
 
     private func end(_ session: AgentSession, _ why: String) {
@@ -1244,6 +1265,7 @@ final class AgentControl: ObservableObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 for each in self.sessions where each.consent.state == .allowed { self.look(at: each, now: Date()) }
+                self.refold()
             }
         }
     }
@@ -1277,6 +1299,7 @@ final class AgentControl: ObservableObject {
     /// The bench's, in a test run: shorter waits for idle and letting go.
     var idleForTest: TimeInterval?
     var letGoForTest: TimeInterval?
+    var restForTest: TimeInterval?
 
     /// Whether the drawn Stop sits over the page you are looking at: never.
     private var stopOverPage: Bool {
@@ -1312,7 +1335,7 @@ final class AgentControl: ObservableObject {
                 "asking": asking?.client ?? "", "stopTitle": AgentWords.stop, "headless": session.browser?.agentPages.filter { session.own.contains($0.id) }.count ?? 0,
                 "auto": session.auto, "justAdmitted": session.justAdmitted, "admissions": admissions, "wantsAlways": session.wantsAlways,
                 "offersAlways": session.noAlways == nil, "noAlways": session.noAlways ?? "",
-                "alwaysDrawn": alwaysBox?.window != nil, "busy": session.busy,
+                "alwaysDrawn": alwaysBox?.window != nil, "busy": session.busy, "resting": resting,
                 "pillDrawn": stopButton?.window != nil, "overPage": stopOverPage,
                 "workingOn": session.workingOn.map { Bench.short($0) } ?? "", "marked": marked,
                 "launcher": session.launcher.map { ["path": $0.path, "identifier": $0.identifier, "team": $0.team,

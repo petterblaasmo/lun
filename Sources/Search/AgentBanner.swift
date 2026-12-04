@@ -7,9 +7,10 @@ import SwiftUI
 // a dot on its icon's corner (AgentMark), moving with it from tab to tab and
 // gone once it is idle; Stop is on a card at the foot of the column, drawn
 // as "Update ready" is — or on a pill at the far end of the strip when the
-// tabs are across the top — and in File › Stop Agent, all for as long as it
-// is connected, and gone with it. Not on the tab's row, where it covered
-// the title.
+// tabs are across the top — while it works and for a minute after, folded
+// away while it rests (AgentControl.rest) and back with its next request;
+// and in File › Stop Agent for as long as it is connected. Not on the
+// tab's row, where it covered the title.
 //
 // Neither the question nor its buttons take the keys: Return never allows,
 // and nothing an agent sends reaches these buttons, which only a click of
@@ -56,7 +57,7 @@ struct AgentStatus: View {
     @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
-        if let session = agents.session, session.browser === browser {
+        if let session = agents.session, session.browser === browser, !agents.resting {
             AgentStatusFace(session: session, style: style, prefs: browser.prefs)
                 .environment(\.spaceTint, browser.washSpace.tint)
         }
