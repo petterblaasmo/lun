@@ -351,7 +351,7 @@ struct LabTopBar: View {
                 if room.size.width >= 820, model.tabs.count > 1 { strip }
                 if model.hasPage || model.away { address }
                 if model.hasPage, model.viewport.width > 0, room.size.width >= 700 { device }
-                Spacer(minLength: 0)
+                if !model.hasPage, !model.away { Spacer(minLength: 0) }
                 actions
             }
             .padding(.horizontal, 12)
@@ -383,7 +383,8 @@ struct LabTopBar: View {
                 LabTabButton(tab: tab) { model.pick(tab.id) }
             }
         }
-        .layoutPriority(-1)
+        // Each tab its title first, the address what is left.
+        .layoutPriority(1)
     }
 
     private var address: some View {
@@ -432,7 +433,6 @@ struct LabTopBar: View {
             .frame(height: 2)
             .clipShape(RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
         }
-        .layoutPriority(1)
     }
 
     private var device: some View {
@@ -511,10 +511,10 @@ private struct LabTabButton: View {
                     .font(.system(size: 12))
                     .lineLimit(1)
             }
+            .frame(maxWidth: 140, alignment: .leading)
             .foregroundStyle(tab.shown ? LabColours.text : LabColours.muted)
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
-            .frame(maxWidth: 160, alignment: .leading)
             .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
                 .fill(tab.shown ? Color.white.opacity(0.12) : hovering ? LabColours.fill : .clear))
             .contentShape(RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
@@ -743,17 +743,17 @@ struct LabStatusLine: View {
     var body: some View {
         HStack(spacing: 16) {
             if model.hasPage, model.viewport.width > 0 {
-                item("Viewport", Text("\(Int(model.viewport.width))×\(Int(model.viewport.height))"))
-                item("Scale", Text("\(max(1, Int((model.scale * 100).rounded(.down))))%"))
+                item("Viewport", Text(verbatim: "\(Int(model.viewport.width))×\(Int(model.viewport.height))"))
+                item("Scale", Text(verbatim: "\(max(1, Int((model.scale * 100).rounded(.down))))%"))
             }
             if model.hasPage, let tally = model.tally {
-                item("Console", Text(tally.errors == 1 ? "1 error" : "\(tally.errors) errors")
+                item("Console", Text(verbatim: tally.errors == 1 ? "1 error" : "\(tally.errors) errors")
                     .foregroundColor(Color(nsColor: tally.errors == 0 ? Palette.NS.safe : Palette.NS.unsafe)))
                 HStack(spacing: 4) {
                     Text("Network")
-                    Text("\(tally.failed) failed").foregroundColor(tally.failed == 0 ? LabColours.text : Color(nsColor: Palette.NS.unsafe))
+                    Text(verbatim: "\(tally.failed) failed").foregroundColor(tally.failed == 0 ? LabColours.text : Color(nsColor: Palette.NS.unsafe))
                         .fontWeight(.medium)
-                    Text("of \(tally.total)")
+                    Text(verbatim: "of \(tally.total)")
                 }
             }
             if let display = model.display { item("Display", Text(display)) }

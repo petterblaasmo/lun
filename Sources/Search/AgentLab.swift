@@ -385,6 +385,8 @@ final class AgentLab: NSObject, NSWindowDelegate {
 
     private(set) var panel: LabPanel?
     private var view: LabView?
+    /// What the Lab shows, once it has been made.
+    var model: LabModel? { view?.model }
     /// The tab whose page is on the stage, and whose agent.
     private(set) weak var hosted: Tab?
     private var client: String?
@@ -803,16 +805,21 @@ final class AgentLab: NSObject, NSWindowDelegate {
             break
         }
         model.marks = marks
-        // The ripple once the pointer is there, and a drag's far end after.
-        let there = Motion.duration(.slow)
+        // The ripple once the pointer is there, and a drag's far end after:
+        // at once where nothing should move.
+        let later: (@escaping @MainActor () -> Void) -> Void = { change in
+            let there = Motion.duration(.slow)
+            guard there > 0 else { return change() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + there) { MainActor.assumeIsolated { change() } }
+        }
         if kind == .click {
-            DispatchQueue.main.asyncAfter(deadline: .now() + there) { [weak model] in
+            later { [weak model] in
                 guard let model, model.marks.tab == tab.id else { return }
                 model.marks.clicks += 1
             }
         }
         if kind == .drag, let to {
-            DispatchQueue.main.asyncAfter(deadline: .now() + there) { [weak model] in
+            later { [weak model] in
                 guard let model, model.marks.tab == tab.id else { return }
                 model.marks.pointer = to
                 model.marks.moves += 1

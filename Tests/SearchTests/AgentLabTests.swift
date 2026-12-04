@@ -253,7 +253,7 @@ final class AgentLabTests: XCTestCase {
         XCTAssertEqual(stage.holder.bounds.width, viewport.width, accuracy: 0.01, "but its own size inside")
         XCTAssertEqual(stage.holder.bounds.height, viewport.height, accuracy: 0.01)
         XCTAssertEqual(web.frame.size, viewport)
-        XCTAssertEqual(stage.caption.stringValue, LabFit.caption(viewport, scale: scale))
+        XCTAssertEqual(stage.caption.stringValue, LabFit.caption(viewport, scale: scale, device: "1440p"))
         let width = try await web.evaluateJavaScript("innerWidth") as? Int
         XCTAssertEqual(width, 2560, "laid out at its own width")
 
@@ -320,7 +320,8 @@ final class AgentLabTests: XCTestCase {
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
         chrome.draw(in: root.bounds)
-        let clip = NSBezierPath(roundedRect: root.stage.convert(root.stage.screen.frame, to: root), xRadius: Radius.control, yRadius: Radius.control)
+        let corner = root.stage.screen.layer?.cornerRadius ?? Radius.control
+        let clip = NSBezierPath(roundedRect: root.stage.convert(root.stage.screen.frame, to: root), xRadius: corner, yRadius: corner)
         clip.addClip()
         page.draw(in: rect)
         NSGraphicsContext.restoreGraphicsState()
