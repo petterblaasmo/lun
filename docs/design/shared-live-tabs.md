@@ -1,6 +1,8 @@
 # One live page per tab across windows (#475)
 
-A design note, not built yet. With Settings › Tabs › Same tabs in every
+The design record. Built as described under **As built** at the end
+(Sources/Search/Handover.swift); the rest is the note as it was written
+before. With Settings › Tabs › Same tabs in every
 window on, each window lists the same open tabs, but each holds its own
 `Tab` and its own web view for each (Twins.swift). Picking a tab in a
 second window starts a second copy of the page: video starts over, a
@@ -70,8 +72,9 @@ the object or be let go first, as `detach` does:
 
 ## Setting
 
-Petter's rule: no new Settings switch. The issue asks for "independent" and
-"shared" to be a choice. Two options to decide on:
+Decided: what Same tabs in every window does. Petter's rule: no new
+Settings switch. The issue asks for "independent" and "shared" to be a
+choice. The two options were:
 
 - **(Recommended)** make it what Same tabs in every window does. That switch
   is off unless asked for, and whoever turns it on asked for Arc's sidebar.
@@ -87,3 +90,38 @@ picked in the other: one web view, same object, rows and sessions right) is
 about a day. The card for step 2 and the refusals above, another day, then
 some hand testing with two windows, video and a form, because the offscreen
 tests can't play media.
+
+## As built
+
+- **Who gets the page** is one pure rule, `Handover.decide`, over every
+  other window's live page for the tab: one out of sight is taken; one on
+  screen is taken by the window you are looking at, unless it is busy
+  (typed into, `holdsTyped`, a call, sound, video, recording), when this
+  window shows the card; one *held* is never moved and this window shows
+  the card. Show Here (`asked`) takes a busy page too, and for a held one
+  brings that window forward on it.
+- **Held** (`Browser.keeps`): full screen, Picture in Picture, the
+  floating video, a peek over it, a tab being renamed, a held dialog, a
+  permission or certificate question, Web Inspector, a developer tools
+  package, the find bar on it, an agent's handle to it or its watch
+  window, and bench, agent and private tabs. Rather than refusing to a
+  second copy, as the note first had it, these show the card: nothing
+  loads twice.
+- **The swap** is `Browser.exchange`: each Tab takes the other's place in
+  its window's row, its pair (`trade`, `Parked.replaceTab` for a space in
+  memory) and its window's front, `prepare` points each at its new window,
+  and the sleeping one is first restored at the live one's address and
+  history. Extensions read it as a move (`Extensions.follow` sees the id
+  in the other window). Both sessions are written.
+- **The card** (`Tab.elsewhere`, `ElsewhereCard` in Stage.swift) is drawn
+  in the page's place, in a pane too, over the page's last picture
+  (`Tab.snapshot` of the live page). Waking the tab takes it away.
+- **Cards follow**: a window changing its tabs on screen posts
+  `Handover.shown`; another window's card whose page is now out of sight
+  takes it, and one whose page is live nowhere (its window closed) wakes
+  its own. A card never takes a page still on screen elsewhere.
+- **Also through the hand-over**: a space come back to (its tabs on
+  screen, `wakeOnScreen`) and the other panes of a pair picked.
+- **Not yet**: a window closing hands none of its live pages to the
+  others: they close with it, and the other windows' tabs for them load
+  again, as before.
