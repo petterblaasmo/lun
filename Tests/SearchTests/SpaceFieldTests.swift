@@ -375,7 +375,7 @@ final class SpaceFieldTests: XCTestCase {
         XCTAssertEqual(browser.space.id, first)
 
         let card = try XCTUnwrap(SettingsIndex.item(SettingsPanel.spaceColour))
-        XCTAssertTrue(SettingsIndex.applies(card, browser.prefs), "shown with spaces off")
+        XCTAssertTrue(SettingsIndex.applies(card, browser.layout), "shown with spaces off")
         XCTAssertEqual(card.page, .appearance)
 
         XCTAssertEqual(browser.wash, .colour(1), "the one space's colour, worn")

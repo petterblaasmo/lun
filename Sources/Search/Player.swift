@@ -66,7 +66,7 @@ extension Browser {
     /// three of four playing tabs had no row). Empty with the switch off,
     /// with the tabs across the top, or with the sidebar as icons only.
     var players: [Tab] {
-        guard prefs.showsPlayer, prefs.sidebar, !prefs.iconColumn, !sounding.isEmpty else { return [] }
+        guard prefs.showsPlayer, layout.sidebar, !layout.iconColumn, !sounding.isEmpty else { return [] }
         let shown = visibleTabIDs
         let all = tabs + parkedTabs
         return sounding.reversed().compactMap { id in
@@ -108,6 +108,8 @@ extension Browser {
 struct PlayerRow: View {
     @Environment(\.greys) private var greys
     @ObservedObject var browser: Browser
+    /// Where this window has its tabs (#502).
+    private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
 
@@ -134,7 +136,7 @@ struct PlayerRow: View {
         }
         .padding(.leading, 10)
         .padding(.trailing, 7)
-        .frame(height: prefs.sideRow)
+        .frame(height: layout.sideRow)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)

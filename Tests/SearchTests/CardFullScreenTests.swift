@@ -16,9 +16,9 @@ final class CardFullScreenTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll() }
         let prefs = browser.prefs
-        let saved = (prefs.sidebar, prefs.cards, prefs.cardsInFullScreen)
-        defer { prefs.sidebar = saved.0; prefs.cards = saved.1; prefs.cardsInFullScreen = saved.2 }
-        prefs.sidebar = true
+        let saved = (prefs.defaultSidebar, prefs.cards, prefs.cardsInFullScreen)
+        defer { prefs.defaultSidebar = saved.0; prefs.cards = saved.1; prefs.cardsInFullScreen = saved.2 }
+        prefs.defaultSidebar = true
         prefs.cards = true
         prefs.cardsInFullScreen = false
 
@@ -32,7 +32,7 @@ final class CardFullScreenTests: XCTestCase {
         prefs.cards = false
         XCTAssertFalse(browser.asCards, "Edge to edge chosen: never a card")
         prefs.cards = true
-        prefs.sidebar = false
+        prefs.defaultSidebar = false
         XCTAssertFalse(browser.asCards, "Tabs across the top: never a card")
     }
 

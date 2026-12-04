@@ -127,8 +127,8 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
             // The column's foot is on the side the column is on, and the
             // popup hangs inward from it.
             let bounds = content.bounds, flipped = content.isFlipped
-            let prefs = (targetBrowser ?? Extensions.shared.browser)?.prefs
-            let column = prefs?.sidebar == true, right = prefs?.sidePosition == .right
+            let browser = targetBrowser ?? Extensions.shared.browser
+            let column = browser?.sidebar == true, right = browser?.prefs.sidePosition == .right
             let spot = column
                 ? NSRect(x: right ? bounds.maxX - 24 : bounds.minX + 24, y: flipped ? bounds.maxY - 24 : bounds.minY + 24, width: 1, height: 1)
                 : NSRect(x: bounds.maxX - 60, y: flipped ? bounds.minY + 40 : bounds.maxY - 40, width: 1, height: 1)

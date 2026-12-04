@@ -69,12 +69,12 @@ final class HiddenColumnFindTests: XCTestCase {
             activationPolicy = NSApp.activationPolicy()
             NSApp.setActivationPolicy(.prohibited)
             let prefs = Shared.prefs
-            let previous = (prefs.sidebar, prefs.splitView, prefs.sideHides, prefs.sidePosition)
-            restorePreferences = { (prefs.sidebar, prefs.splitView, prefs.sideHides, prefs.sidePosition) = previous }
+            let previous = (prefs.defaultSidebar, prefs.splitView, prefs.sideHides, prefs.sidePosition)
+            restorePreferences = { (prefs.defaultSidebar, prefs.splitView, prefs.sideHides, prefs.sidePosition) = previous }
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.sidePosition = .left
         browser.prefs.splitView = true
         browser.prefs.sideHides = true

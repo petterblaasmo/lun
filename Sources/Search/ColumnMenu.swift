@@ -24,7 +24,7 @@ enum ColumnMenu {
             menu.addItem(item)
         }
         add("New Tab") { [weak browser] in browser?.launch() }
-        if browser.prefs.showsPinFolders, !browser.websitePopup {
+        if browser.layout.showsPinFolders, !browser.websitePopup {
             add("New Folder") { [weak browser] in _ = browser?.newPinFolder() }
             add("New Live Folder…") { [weak browser] in
                 guard let browser else { return }

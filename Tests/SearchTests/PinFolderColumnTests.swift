@@ -108,7 +108,7 @@ final class PinFolderColumnTests: XCTestCase {
         let work = try XCTUnwrap(browser.newPinFolder(named: "Work", holding: two, rename: false))
         _ = browser.newPinFolder(named: "Inner", in: work, rename: false)
         SideBar.drawnPinLines = []
-        let width = Double(browser.prefs.columnWidth)
+        let width = Double(browser.layout.columnWidth)
         let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: 600))
         host.frame = NSRect(x: 0, y: 0, width: width, height: 600)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -135,7 +135,7 @@ final class PinFolderColumnTests: XCTestCase {
         for on in [false, true] {
             browser.prefs.roomyTabs = on
             SideBar.drawnPinFrames = [:]
-            let width = Double(browser.prefs.columnWidth)
+            let width = Double(browser.layout.columnWidth)
             let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: 360))
             host.appearance = NSAppearance(named: .aqua)
             host.frame = NSRect(x: 0, y: 0, width: width, height: 360)
@@ -148,7 +148,7 @@ final class PinFolderColumnTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             let folder = try XCTUnwrap(SideBar.drawnPinFrames[work])
             let pin = try XCTUnwrap(SideBar.drawnPinFrames[two.id])
-            XCTAssertEqual(folder.height, browser.prefs.sideRow, "roomier \(on)")
+            XCTAssertEqual(folder.height, browser.layout.sideRow, "roomier \(on)")
             XCTAssertEqual(folder.height, pin.height, "roomier \(on)")
             if let out = ProcessInfo.processInfo.environment["SNAPSHOT_DIR"],
                let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) {
@@ -186,7 +186,7 @@ final class PinFolderColumnTests: XCTestCase {
         // Where the rows' own space is in the window: the column's 10-point
         // inset, and the lines' tops as they were drawn.
         func line(_ id: UUID) throws -> CGRect { try XCTUnwrap(SideBar.drawnPinFrames[id]) }
-        let row = browser.prefs.sideRow + 2
+        let row = browser.layout.sideRow + 2
         let origin = try XCTUnwrap(SideBar.drawnPinTop)
         func at(_ y: CGFloat) -> NSPoint { NSPoint(x: 80, y: window.frame.height - (origin + y)) }
 
@@ -318,15 +318,15 @@ final class PinFolderColumnTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.pinFolders,
+        let previous = (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.pinFolders,
                         prefs.usesSpaces, prefs.sharesPins)
         restorePreferences = {
-            (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.pinFolders,
+            (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.pinFolders,
              prefs.usesSpaces, prefs.sharesPins) = previous
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         // The address bar above the rows would move every row this presses.
         browser.prefs.addressLine = false
         browser.prefs.usesTabGroups = false

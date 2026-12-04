@@ -181,8 +181,8 @@ final class SidebarJoinTests: XCTestCase {
         browser.pair(t[1], with: t[0], onLeft: false)
         try await settle()
         // The split stands as two lines; "three" is the row under them.
-        let line = browser.prefs.sideRow
-        let start = NSPoint(x: 70, y: window.frame.height - Metrics.strip - (2 * line + 2) - line / 2)
+        let line = browser.layout.sideRow
+        let start = NSPoint(x: 70, y: window.frame.height - Shared.prefs.defaultLayout.strip - (2 * line + 2) - line / 2)
         try await carry(from: start, up: (2 * line + 2) / 2 * 0.8, in: window)
         try await rest()
         XCTAssertEqual(TabJoin.shared.shown?.targetID, t[1].id, "beside the page of it that is nearest")
@@ -231,7 +231,7 @@ final class SidebarJoinTests: XCTestCase {
 
     /// How far a row is carried before its neighbour makes way: half a
     /// row and its gap.
-    private var reach: CGFloat { (Shared.prefs.sideRow + 2) / 2 }
+    private var reach: CGFloat { (Shared.prefs.defaultLayout.sideRow + 2) / 2 }
     private var hand = NSPoint.zero
 
     private func setUp() async throws -> (Browser, [Search.Tab], NSWindow) {
@@ -239,13 +239,13 @@ final class SidebarJoinTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.addressLine)
+        let previous = (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.addressLine)
         restorePreferences = {
-            (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.addressLine) = previous
+            (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs, prefs.addressLine) = previous
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         // The address bar above the rows would move every row this presses.
         browser.prefs.addressLine = false
         browser.prefs.usesTabGroups = false
@@ -273,8 +273,8 @@ final class SidebarJoinTests: XCTestCase {
 
     /// The middle of the row at `index`, counted from the top.
     private func rowPoint(_ index: Int, in window: NSWindow) -> NSPoint {
-        let line = Shared.prefs.sideRow
-        return NSPoint(x: 70, y: window.frame.height - Metrics.strip - CGFloat(index) * (line + 2) - line / 2)
+        let line = Shared.prefs.defaultLayout.sideRow
+        return NSPoint(x: 70, y: window.frame.height - Shared.prefs.defaultLayout.strip - CGFloat(index) * (line + 2) - line / 2)
     }
 
     private func carry(row: Int, up distance: CGFloat, in window: NSWindow) async throws {

@@ -30,18 +30,18 @@ final class NarrowStripTests: XCTestCase {
         XCTAssertFalse(prefs.narrowsToIcons)
         prefs.sideWidth = Metrics.sideMin
         prefs.narrowed = true
-        XCTAssertFalse(prefs.narrowStrip)
-        XCTAssertFalse(prefs.iconColumn)
-        XCTAssertEqual(prefs.columnWidth, Metrics.sideMin)
+        XCTAssertFalse(prefs.defaultLayout.narrowStrip)
+        XCTAssertFalse(prefs.defaultLayout.iconColumn)
+        XCTAssertEqual(prefs.defaultLayout.columnWidth, Metrics.sideMin)
     }
 
     func testNeverUnderTheLineWithTitles() {
         let prefs = Preferences()
         prefs.narrowsToIcons = true
         prefs.sideWidth = Metrics.sideMin
-        XCTAssertEqual(prefs.columnWidth, Metrics.narrowLine)
+        XCTAssertEqual(prefs.defaultLayout.columnWidth, Metrics.narrowLine)
         prefs.sideWidth = 300
-        XCTAssertEqual(prefs.columnWidth, 300)
+        XCTAssertEqual(prefs.defaultLayout.columnWidth, 300)
     }
 
     func testNarrowedIsTheStripAndKeepsTheWidthForLater() {
@@ -49,12 +49,12 @@ final class NarrowStripTests: XCTestCase {
         prefs.narrowsToIcons = true
         prefs.sideWidth = 260
         prefs.narrowed = true
-        XCTAssertTrue(prefs.narrowStrip)
-        XCTAssertTrue(prefs.iconColumn)
-        XCTAssertEqual(prefs.columnWidth, Metrics.iconColumn)
-        XCTAssertTrue(Preferences().narrowStrip, "still a strip after a relaunch")
+        XCTAssertTrue(prefs.defaultLayout.narrowStrip)
+        XCTAssertTrue(prefs.defaultLayout.iconColumn)
+        XCTAssertEqual(prefs.defaultLayout.columnWidth, Metrics.iconColumn)
+        XCTAssertTrue(Preferences().defaultLayout.narrowStrip, "still a strip after a relaunch")
         prefs.narrowed = false
-        XCTAssertEqual(prefs.columnWidth, 260)
+        XCTAssertEqual(prefs.defaultLayout.columnWidth, 260)
     }
 
     func testTheEdgeHeldNarrowsAtTheLineAndBack() {
@@ -77,11 +77,11 @@ final class NarrowStripTests: XCTestCase {
         prefs.narrowsToIcons = true
         prefs.narrowed = true
         prefs.sideIcons = true
-        XCTAssertFalse(prefs.narrowStrip, "icons only keeps back, forward and reload")
-        XCTAssertTrue(prefs.iconColumn)
+        XCTAssertFalse(prefs.defaultLayout.narrowStrip, "icons only keeps back, forward and reload")
+        XCTAssertTrue(prefs.defaultLayout.iconColumn)
         prefs.sideIcons = false
-        prefs.sidebar = false
-        XCTAssertFalse(prefs.narrowStrip)
-        XCTAssertFalse(prefs.iconColumn)
+        prefs.defaultSidebar = false
+        XCTAssertFalse(prefs.defaultLayout.narrowStrip)
+        XCTAssertFalse(prefs.defaultLayout.iconColumn)
     }
 }

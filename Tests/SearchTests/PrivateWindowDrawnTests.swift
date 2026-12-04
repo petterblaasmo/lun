@@ -46,7 +46,7 @@ final class PrivateWindowDrawnTests: XCTestCase {
 
     private func dressed(_ browser: Browser) {
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.addressLine = false
         browser.prefs.sideHides = false
         browser.folded = false

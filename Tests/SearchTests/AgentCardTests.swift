@@ -46,10 +46,10 @@ final class AgentCardTests: XCTestCase {
     func testDrawn() async throws {
         _ = NSApplication.shared
         let prefs = Shared.prefs
-        let before = (prefs.sidebar, prefs.glass, prefs.showsUpdateReady, prefs.updateHiddenBuild, prefs.sideHides,
+        let before = (prefs.defaultSidebar, prefs.glass, prefs.showsUpdateReady, prefs.updateHiddenBuild, prefs.sideHides,
                       prefs.sidePosition, prefs.sideWidth)
         restore = {
-            (prefs.sidebar, prefs.glass, prefs.showsUpdateReady, prefs.updateHiddenBuild, prefs.sideHides,
+            (prefs.defaultSidebar, prefs.glass, prefs.showsUpdateReady, prefs.updateHiddenBuild, prefs.sideHides,
              prefs.sidePosition, prefs.sideWidth) = before
         }
         prefs.sideHides = false
@@ -72,7 +72,7 @@ final class AgentCardTests: XCTestCase {
             for dark in [false, true] {
                 let look = "\(glass ? "glass" : "solid")-\(dark ? "dark" : "light")"
                 for width in [Metrics.sideMin, Metrics.side] {
-                    prefs.sidebar = true
+                    prefs.defaultSidebar = true
                     prefs.sideWidth = width
                     let name = "column-\(Int(width))-\(look)"
                     let column = try show(Column(browser: browser, prefs: prefs), width: width, height: 360, dark: dark)
@@ -94,8 +94,8 @@ final class AgentCardTests: XCTestCase {
                     close(column)
                 }
 
-                prefs.sidebar = false
-                let strip = try show(Strip(browser: browser, prefs: prefs), width: 900, height: Metrics.strip, dark: dark)
+                prefs.defaultSidebar = false
+                let strip = try show(Strip(browser: browser, prefs: prefs), width: 900, height: Shared.prefs.defaultLayout.strip, dark: dark)
                 updater.setStageForTest(.none)
                 agents.showForTest(nil)
                 let top = try await picture(strip, nil)

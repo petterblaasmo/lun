@@ -67,14 +67,14 @@ final class ToolbarHairlineTests: XCTestCase {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let before = (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.glass)
-        restore = { (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.glass) = before }
+        let before = (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.glass)
+        restore = { (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.glass) = before }
         window?.contentView = nil
         window?.close()
         browser?.closeAll()
         let browser = Browser(record: WindowRecord())
         self.browser = browser
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.addressLine = true
         prefs.addressPlace = .page
         prefs.glass = glass

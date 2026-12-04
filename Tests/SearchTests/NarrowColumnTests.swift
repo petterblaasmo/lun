@@ -43,7 +43,7 @@ final class NarrowColumnTests: XCTestCase {
         @ObservedObject var held: Held
         var body: some View {
             SideBar(browser: browser, prefs: prefs, onDrag: { held.width = $0 })
-                .frame(width: held.width ?? prefs.columnWidth, height: NarrowColumnTests.height)
+                .frame(width: held.width ?? prefs.defaultLayout.columnWidth, height: NarrowColumnTests.height)
         }
     }
 
@@ -54,13 +54,13 @@ final class NarrowColumnTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesSpaces, prefs.spaceButtons, prefs.foldButton, prefs.sideWidth, prefs.sideHides,
+        let previous = (prefs.defaultSidebar, prefs.usesSpaces, prefs.spaceButtons, prefs.foldButton, prefs.sideWidth, prefs.sideHides,
                         prefs.sidePosition)
         restorePreferences = {
-            (prefs.sidebar, prefs.usesSpaces, prefs.spaceButtons, prefs.foldButton, prefs.sideWidth, prefs.sideHides,
+            (prefs.defaultSidebar, prefs.usesSpaces, prefs.spaceButtons, prefs.foldButton, prefs.sideWidth, prefs.sideHides,
              prefs.sidePosition) = previous
         }
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.addressLine = false
         // On the left, where the lights are: a test before this one may have
         // left the column on the right, and its edge's line then drawn at x 0.
@@ -141,11 +141,11 @@ final class NarrowColumnTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesSpaces, prefs.sideWidth, prefs.sideHides, prefs.sidePosition)
+        let previous = (prefs.defaultSidebar, prefs.usesSpaces, prefs.sideWidth, prefs.sideHides, prefs.sidePosition)
         restorePreferences = {
-            (prefs.sidebar, prefs.usesSpaces, prefs.sideWidth, prefs.sideHides, prefs.sidePosition) = previous
+            (prefs.defaultSidebar, prefs.usesSpaces, prefs.sideWidth, prefs.sideHides, prefs.sidePosition) = previous
         }
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.addressLine = false
         prefs.sidePosition = .left
         prefs.sideHides = false
@@ -201,7 +201,7 @@ final class NarrowColumnTests: XCTestCase {
         defer { titled.close() }
         guard let close = titled.standardWindowButton(.closeButton)?.frame,
               let zoom = titled.standardWindowButton(.zoomButton)?.frame else { return 79 }
-        return Lights.centre.x - close.width / 2 + (zoom.minX - close.minX) + zoom.width
+        return Lights.centreX - close.width / 2 + (zoom.minX - close.minX) + zoom.width
     }
 
     private struct Shot {

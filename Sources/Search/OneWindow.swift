@@ -218,6 +218,8 @@ extension Browsers {
         current.tucked = true
         next.shut = false
         next.folded = current.folded
+        // One window to the eye: its tabs stay where they were (#502).
+        next.sidebar = current.sidebar
         // A folded column that was out stays out: the pointer that brought
         // it is still on it, after a swipe to another profile above all, and
         // put away here it waited for the pointer to go back to the edge.

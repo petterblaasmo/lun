@@ -35,6 +35,10 @@ struct WindowRecord: Codable {
     /// Its column, or the strip across the top, folded away with ⌘S (see
     /// Fold.swift). Nil, as in any line written before it was kept: shown.
     var folded: Bool?
+    /// Its tabs down a side (true) or across the top (false), as ⇧⌘S left
+    /// them in this window (#502). Nil, as in any line written before each
+    /// window had its own: as Settings has them.
+    var sidebar: Bool?
 
     init(space: UUID = Space.firstID) { self.space = space }
 
@@ -47,6 +51,7 @@ struct WindowRecord: Codable {
         merge = try? values.decode(UUID.self, forKey: .merge)
         tucked = try? values.decode(Bool.self, forKey: .tucked)
         folded = try? values.decode(Bool.self, forKey: .folded)
+        sidebar = try? values.decode(Bool.self, forKey: .sidebar)
     }
 
     var rect: NSRect? { frame.map(NSRectFromString).flatMap { $0.width > 100 && $0.height > 100 ? $0 : nil } }
@@ -132,6 +137,14 @@ enum Browsers {
         return all.first { $0.window === window }
     }
 
+    /// Where the tabs were in the window last in front, for a window opened
+    /// when none is open to take it from (#502).
+    static var lastSidebar: Bool?
+    /// Where a new window's tabs go: as the window in front has them, the
+    /// one it is opened from, or as the last window had them, or else as
+    /// Settings has them.
+    static var startingSidebar: Bool { front?.sidebar ?? lastSidebar ?? Shared.prefs.defaultSidebar }
+
     /// A window of ours came to the front.
     static func becameKey(_ browser: Browser) {
         // One kept away for a small window, brought forward by something
@@ -155,6 +168,7 @@ enum Browsers {
         if !browser.tucked, let window = browser.window, window.isExcludedFromWindowsMenu { window.isExcludedFromWindowsMenu = false }
         browser.shut = false
         Front.shared.set(browser)
+        if !browser.isPopup { lastSidebar = browser.sidebar }
         Spaces.current = browser.spaceID
         if #available(macOS 15.4, *) { Extensions.shared.focused(browser) }
     }
@@ -540,6 +554,7 @@ enum Browsers {
         // kept as they are for the next one (see Profiles.swift).
         let owned = browser.usesFiles && !browser.isPopup
         if owned { browser.leaveFiles() }
+        if !browser.isPopup { lastSidebar = browser.sidebar }
         if remembered {
             closed.append((record(of: browser, rows: true, keeping: true), Date()))
             if closed.count > 10 { closed.removeFirst(closed.count - 10) }
@@ -620,6 +635,7 @@ enum Browsers {
         record.merge = browser.mergeID
         record.tucked = browser.tucked ? true : nil
         record.folded = browser.folded ? true : nil
+        record.sidebar = browser.sidebar
         return record
     }
 

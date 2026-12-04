@@ -34,29 +34,29 @@ final class FavoritesSettingTests: XCTestCase {
 
     func testTheTilesAndTheSharingEachTakeWhatTheyNeed() {
         let prefs = Preferences()
-        let was = (prefs.favorites, prefs.sidebar, prefs.sideIcons, prefs.usesSpaces, prefs.sharesPins)
-        defer { (prefs.favorites, prefs.sidebar, prefs.sideIcons, prefs.usesSpaces, prefs.sharesPins) = was }
+        let was = (prefs.favorites, prefs.defaultSidebar, prefs.sideIcons, prefs.usesSpaces, prefs.sharesPins)
+        defer { (prefs.favorites, prefs.defaultSidebar, prefs.sideIcons, prefs.usesSpaces, prefs.sharesPins) = was }
         prefs.favorites = true
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.sideIcons = false
         prefs.usesSpaces = true
         prefs.sharesPins = true
-        XCTAssertTrue(prefs.showsFavoriteTiles)
+        XCTAssertTrue(prefs.defaultLayout.showsFavoriteTiles)
         XCTAssertTrue(prefs.sharesSquares)
         prefs.sideIcons = true
-        XCTAssertFalse(prefs.showsFavoriteTiles, "the column of icons keeps its one width of tile")
+        XCTAssertFalse(prefs.defaultLayout.showsFavoriteTiles, "the column of icons keeps its one width of tile")
         XCTAssertTrue(prefs.sharesSquares, "…and its squares are still the favourites")
         prefs.sideIcons = false
-        prefs.sidebar = false
-        XCTAssertFalse(prefs.showsFavoriteTiles, "across the top a pin is a tab of the strip")
+        prefs.defaultSidebar = false
+        XCTAssertFalse(prefs.defaultLayout.showsFavoriteTiles, "across the top a pin is a tab of the strip")
         XCTAssertTrue(prefs.sharesSquares)
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.usesSpaces = false
-        XCTAssertTrue(prefs.showsFavoriteTiles)
+        XCTAssertTrue(prefs.defaultLayout.showsFavoriteTiles)
         XCTAssertFalse(prefs.sharesSquares, "one space: its squares are its own")
         prefs.usesSpaces = true
         prefs.favorites = false
-        XCTAssertFalse(prefs.showsFavoriteTiles || prefs.sharesSquares)
+        XCTAssertFalse(prefs.defaultLayout.showsFavoriteTiles || prefs.sharesSquares)
     }
 
     func testTheSettingsFileCarriesIt() throws {
@@ -502,13 +502,13 @@ final class FavoritesDrawnTests: XCTestCase {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let was = (prefs.sidebar, prefs.sideIcons, prefs.favorites, prefs.listsPins, prefs.usesSpaces,
+        let was = (prefs.defaultSidebar, prefs.sideIcons, prefs.favorites, prefs.listsPins, prefs.usesSpaces,
                    prefs.usesTabGroups, prefs.pinPreviews, prefs.sideWidth)
         restore = {
-            (prefs.sidebar, prefs.sideIcons, prefs.favorites, prefs.listsPins, prefs.usesSpaces,
+            (prefs.defaultSidebar, prefs.sideIcons, prefs.favorites, prefs.listsPins, prefs.usesSpaces,
              prefs.usesTabGroups, prefs.pinPreviews, prefs.sideWidth) = was
         }
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.sideIcons = false
         prefs.listsPins = true
         prefs.usesSpaces = false

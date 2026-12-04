@@ -67,7 +67,7 @@ enum KeptSettings {
         keep("homeTuning", \.homeTuning)
         keep("homeShuffle", \.homeShuffle)
         keep("homeThemeImage", \.homeThemeImage)
-        keep("sidebar", \.sidebar)
+        keep("sidebar", \.defaultSidebar)
         keep("sidePanelWidth", \.sidePanelWidth)
         keep("sidePosition", \.sidePosition)
         keep("sideHides", \.sideHides)

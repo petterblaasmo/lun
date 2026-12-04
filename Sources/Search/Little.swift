@@ -291,7 +291,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         tab.onZoom = { [weak note] _, value in note?.say("\(Int((value * 100).rounded()))%") }
         // The lights centred in the line over the page, which is taller
         // than the browser's strip.
-        Lights.keep(window, centreX: { _ in Lights.centre.x }, strip: { _ in LittleBar.height }) {}
+        Lights.keep(window, centreX: { _ in Lights.centreX }, strip: { _ in LittleBar.height }) {}
         retitle()
         titling = tab.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
             MainActor.assumeIsolated { self?.retitle() }

@@ -37,7 +37,7 @@ extension Browser {
     /// Whether the pinned rows are drawn in folders now: the switch on, the
     /// rows shown, and a folder to draw. With none, the rows are drawn as
     /// they always were.
-    var showsPinFolderRows: Bool { prefs.showsPinFolders && !pinFolders.isEmpty }
+    var showsPinFolderRows: Bool { layout.showsPinFolders && !pinFolders.isEmpty }
 
     /// The pinned rows as the folders count them: each with the folder
     /// it is in, a pin every space shows at the top.

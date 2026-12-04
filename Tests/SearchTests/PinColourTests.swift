@@ -250,7 +250,7 @@ final class PinColourTests: XCTestCase {
         prefs.sideHides = false
         prefs.sidePosition = .left
         prefs.glass = false
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.sideWidth = Metrics.side
         prefs.usesSpaces = true
         prefs.listsPins = false

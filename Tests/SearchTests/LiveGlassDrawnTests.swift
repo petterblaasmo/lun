@@ -21,7 +21,7 @@ final class LiveGlassDrawnTests: XCTestCase {
 
     override func setUp() async throws {
         let prefs = Shared.prefs
-        was = (prefs.liquidTabs, prefs.sidebar, prefs.glass, prefs.showsReading)
+        was = (prefs.liquidTabs, prefs.defaultSidebar, prefs.glass, prefs.showsReading)
     }
 
     override func tearDown() async throws {
@@ -30,7 +30,7 @@ final class LiveGlassDrawnTests: XCTestCase {
         windows.removeAll()
         browsers.removeAll()
         let prefs = Shared.prefs
-        (prefs.liquidTabs, prefs.sidebar, prefs.glass, prefs.showsReading) = was
+        (prefs.liquidTabs, prefs.defaultSidebar, prefs.glass, prefs.showsReading) = was
         try await Task.sleep(for: .milliseconds(200))
         try await super.tearDown()
     }
@@ -45,7 +45,7 @@ final class LiveGlassDrawnTests: XCTestCase {
             browser.newsShowing = false
             let prefs = browser.prefs
             prefs.liquidTabs = true
-            prefs.sidebar = true
+            prefs.defaultSidebar = true
             prefs.glass = false
             // Retired at off: the reading fill gave the ground its size.
             prefs.showsReading = false
@@ -79,7 +79,7 @@ final class LiveGlassDrawnTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(1200))
         let host = try XCTUnwrap(window.contentView)
         host.layoutSubtreeIfNeeded()
-        let column = NSRect(x: 0, y: 0, width: min(host.bounds.width, browser.prefs.columnWidth + 16), height: host.bounds.height)
+        let column = NSRect(x: 0, y: 0, width: min(host.bounds.width, browser.layout.columnWidth + 16), height: host.bounds.height)
         let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: column))
         host.cacheDisplay(in: column, to: rep)
         if let folder = ProcessInfo.processInfo.environment["LUN_PICTURES"],
