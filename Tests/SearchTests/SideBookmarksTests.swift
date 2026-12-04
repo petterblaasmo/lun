@@ -31,24 +31,24 @@ final class SideBookmarksTests: XCTestCase {
         let prefs = Preferences()
         prefs.bookmarksBar = true
         XCTAssertFalse(prefs.bookmarksInSidebar)
-        XCTAssertFalse(prefs.sideBookmarks)
+        XCTAssertFalse(prefs.defaultLayout.sideBookmarks)
         prefs.bookmarksInSidebar = true
-        XCTAssertTrue(prefs.sideBookmarks)
+        XCTAssertTrue(prefs.defaultLayout.sideBookmarks)
         XCTAssertTrue(Preferences().bookmarksInSidebar, "kept")
-        prefs.sidebar = false
-        XCTAssertFalse(prefs.sideBookmarks, "with the tabs across the top the bar stays above the page")
+        prefs.defaultSidebar = false
+        XCTAssertFalse(prefs.defaultLayout.sideBookmarks, "with the tabs across the top the bar stays above the page")
     }
 
     func testOnlyWithTheBarShown() {
         Store.settings.set(true, forKey: "sidebar")
         let prefs = Preferences()
         prefs.bookmarksInSidebar = true
-        XCTAssertFalse(prefs.sideBookmarks, "the bar hidden is hidden in the column too")
+        XCTAssertFalse(prefs.defaultLayout.sideBookmarks, "the bar hidden is hidden in the column too")
         // One choice in Lun, on the bar's own row (BookmarksPlace).
         XCTAssertNil(SettingsIndex.item("bookmarks.side"))
         XCTAssertEqual(prefs.bookmarksPlace, .off)
         prefs.bookmarksBar = true
-        XCTAssertTrue(prefs.sideBookmarks)
+        XCTAssertTrue(prefs.defaultLayout.sideBookmarks)
         XCTAssertEqual(prefs.bookmarksPlace, .side)
     }
 

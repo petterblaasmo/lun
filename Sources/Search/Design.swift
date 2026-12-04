@@ -312,8 +312,9 @@ enum Metrics {
     /// up with. Shorter tab bar, with the tabs across the top, takes it down
     /// to a few points above and below the 28-point tabs: a strip, not a
     /// toolbar. The column keeps the full band, as its first row shares it.
-    @MainActor static var strip: CGFloat {
-        Shared.prefs.sidebar ? 48 : Shared.prefs.compactStrip ? 36 : 44
+    /// Each window's own, as its tabs are laid out (TabLayout.strip).
+    static func strip(sidebar: Bool, compact: Bool) -> CGFloat {
+        sidebar ? 48 : compact ? 36 : 44
     }
     /// The row under the tabs across the top, with back, forward, reload and
     /// the page's address in it (AddressRow).
@@ -358,12 +359,12 @@ enum Metrics {
     /// The same two, for the doors Settings leaves shown (idea 815): all
     /// three unless some are hidden, nothing when none is, or when they are
     /// in the row above the page (Toolbar).
-    @MainActor static func helm(_ prefs: Preferences) -> CGFloat {
-        let n = CGFloat(prefs.rowHelmDoors)
+    @MainActor static func helm(_ layout: TabLayout) -> CGFloat {
+        let n = CGFloat(layout.rowHelmDoors)
         return n == 0 ? 0 : n * 26 + (n - 1) * 2 + 8
     }
-    @MainActor static func helmDoors(_ prefs: Preferences) -> CGFloat {
-        let n = CGFloat(prefs.rowHelmDoors)
+    @MainActor static func helmDoors(_ layout: TabLayout) -> CGFloat {
+        let n = CGFloat(layout.rowHelmDoors)
         return n == 0 ? 0 : n * 26 + (n - 1) * 4
     }
     /// Tabs are a fixed width rather than the width of their titles, so the

@@ -170,10 +170,10 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(store.object(forKey: RetiredSettings.aside("sidebar.roomy")) as? Bool, true)
 
         let prefs = Preferences()
-        let was = (prefs.roomyTabs, prefs.sidebar, prefs.sideIcons)
-        defer { (prefs.roomyTabs, prefs.sidebar, prefs.sideIcons) = was }
-        (prefs.roomyTabs, prefs.sidebar, prefs.sideIcons) = (false, true, false)
-        XCTAssertEqual(prefs.sideRow, 32)
+        let was = (prefs.roomyTabs, prefs.defaultSidebar, prefs.sideIcons)
+        defer { (prefs.roomyTabs, prefs.defaultSidebar, prefs.sideIcons) = was }
+        (prefs.roomyTabs, prefs.defaultSidebar, prefs.sideIcons) = (false, true, false)
+        XCTAssertEqual(prefs.defaultLayout.sideRow, 32)
         XCTAssertEqual(prefs.sideTitle, 13)
     }
 
@@ -296,9 +296,9 @@ final class RetiredSettingsTests: XCTestCase {
 
     func testTheBookmarksBarIsOneChoiceOverTwoKeys() {
         let prefs = Preferences()
-        let was = (prefs.sidebar, prefs.bookmarksBar, prefs.bookmarksInSidebar)
-        defer { prefs.sidebar = was.0; prefs.bookmarksBar = was.1; prefs.bookmarksInSidebar = was.2 }
-        prefs.sidebar = true
+        let was = (prefs.defaultSidebar, prefs.bookmarksBar, prefs.bookmarksInSidebar)
+        defer { prefs.defaultSidebar = was.0; prefs.bookmarksBar = was.1; prefs.bookmarksInSidebar = was.2 }
+        prefs.defaultSidebar = true
         prefs.bookmarksPlace = .side
         XCTAssertTrue(prefs.bookmarksBar && prefs.bookmarksInSidebar)
         XCTAssertEqual(prefs.bookmarksPlace, .side)
@@ -308,7 +308,7 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertFalse(prefs.bookmarksBar)
         // Across the top there is no sidebar: a bar kept for it shows above.
         prefs.bookmarksPlace = .side
-        prefs.sidebar = false
+        prefs.defaultSidebar = false
         XCTAssertEqual(prefs.bookmarksPlace, .above)
         XCTAssertEqual(BookmarksPlace.choices(sidebar: false), [.off, .above])
         XCTAssertTrue(SettingsIndex.apply("bookmarks.bar", "off", to: prefs))

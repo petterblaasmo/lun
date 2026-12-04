@@ -9,6 +9,8 @@ struct TabBar: View {
     private var lights: CGFloat { browser.fullScreen ? 12 : Metrics.lights }
 
     @ObservedObject var browser: Browser
+    /// Where this window has its tabs (#502).
+    private var layout: TabLayout { browser.layout }
 
     @Namespace private var pill
     /// The live tab's glass, when it is glass (LiquidTab.swift).
@@ -32,7 +34,7 @@ struct TabBar: View {
     /// the address when it is in sight. The badge was left out, and the row
     /// was laid out 28 points wider than the window gave it.
     private var leading: CGFloat {
-        (helmLeads ? Metrics.helm(browser.prefs) - 8 + Metrics.tabGap : 0)
+        (helmLeads ? Metrics.helm(browser.layout) - 8 + Metrics.tabGap : 0)
             + (browser.prefs.showsProfileDoor ? ProfileBadge.width + Metrics.tabGap : 0)
     }
     /// Back, forward and reload by the lights, when asked; with the address in
@@ -233,12 +235,12 @@ struct TabBar: View {
                         SwipeSided(side: browser.mapDrawn) { _ in
                             if spaceAt > 0 {
                                 page(beside(spaceAt - 1, -1), in: geo.size.width, pill: above)
-                                    .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: -Metrics.strip))
+                                    .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: -layout.strip))
                                     .accessibilityHidden(true)
                             }
                             if spaceAt + 1 < browser.spaces.count {
                                 page(beside(spaceAt + 1, 1), in: geo.size.width, pill: below)
-                                    .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: Metrics.strip))
+                                    .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: layout.strip))
                                     .accessibilityHidden(true)
                             }
                         }
@@ -251,7 +253,7 @@ struct TabBar: View {
                                 if let other = browser.neighbour(step),
                                    step < 0 ? spaceAt == 0 : spaceAt + 1 == browser.spaces.count {
                                     page(other.row, in: geo.size.width, pill: step < 0 ? above : below)
-                                        .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: CGFloat(step) * Metrics.strip))
+                                        .modifier(SwipeShift(offset: browser.spaceSwipeOffset, by: CGFloat(step) * layout.strip))
                                         .accessibilityHidden(true)
                                 }
                             }
@@ -262,9 +264,9 @@ struct TabBar: View {
                             SwipeCard(side: browser.swipeSide, browser: browser, inline: true)
                         }
                     }
-                    .frame(width: making ? min(540, row.room) : row.run, height: Metrics.strip, alignment: stands && !making ? .bottomLeading : .leading)
+                    .frame(width: making ? min(540, row.room) : row.run, height: layout.strip, alignment: stands && !making ? .bottomLeading : .leading)
                     // Only up and down: a neighbour's row may run wider than this one.
-                    .mask(Rectangle().frame(width: 4000, height: Metrics.strip))
+                    .mask(Rectangle().frame(width: 4000, height: layout.strip))
 
                     // The way to a new page, right after the tabs rather than
                     // at the end of their run, so it is there however far the
@@ -334,13 +336,13 @@ struct TabBar: View {
                 // own lies over it, from end to end (#1321).
                 if !making {
                     DragStrip()
-                        .frame(height: stands ? Metrics.strip - TabBar.band : (Metrics.strip - TabBar.band) / 2)
+                        .frame(height: stands ? layout.strip - TabBar.band : (layout.strip - TabBar.band) / 2)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
         }
-        .frame(height: Metrics.strip)
+        .frame(height: layout.strip)
         .onAppear { SpaceSwipe.shared.start(for: browser) }
         // A link dragged onto the row opens there.
         .onDrop(of: [.url, .text], isTargeted: $landing) { providers in
@@ -430,7 +432,7 @@ struct TabBar: View {
                 ForEach(pinsShown) { tab in
                     rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
                             width: each, room: strip - lights - 12,
-                            height: stands ? TabBar.band : Metrics.strip, interactive: false, pill: pill)
+                            height: stands ? TabBar.band : layout.strip, interactive: false, pill: pill)
                 }
                 if line { PinLine() }
                 let spaced = GroupBand.spaced(groupsShown.map(\.group), looseAfter: !looseShown.isEmpty)
@@ -445,7 +447,7 @@ struct TabBar: View {
                     ForEach(members) { tab in
                         rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
                                 width: each, room: strip - lights - 12,
-                                height: stands ? TabBar.band : Metrics.strip, interactive: false, pill: pill)
+                                height: stands ? TabBar.band : layout.strip, interactive: false, pill: pill)
                             .background {
                                 if banded { GroupBand(group: drawn.group, piece: tab.id, last: tab.id == members.last?.id) }
                             }
@@ -455,18 +457,18 @@ struct TabBar: View {
                 ForEach(looseShown) { tab in
                     rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
                             width: each, room: strip - lights - 12,
-                            height: stands ? TabBar.band : Metrics.strip, interactive: false, pill: pill)
+                            height: stands ? TabBar.band : layout.strip, interactive: false, pill: pill)
                 }
             } else {
                 ForEach(Array(shown.enumerated()).filter { fit.contains($0.element.id) }, id: \.element.id) { index, tab in
                     if line, index == firstLoose { PinLine() }
                     rowItem(tab, in: row.tabs, splits: row.splits, activeID: row.active,
                             width: each, room: strip - lights - 12,
-                            height: stands ? TabBar.band : Metrics.strip, interactive: false, pill: pill)
+                            height: stands ? TabBar.band : layout.strip, interactive: false, pill: pill)
                 }
             }
         }
-        .frame(height: stands ? TabBar.band : Metrics.strip)
+        .frame(height: stands ? TabBar.band : layout.strip)
         .allowsHitTesting(false)
     }
 
@@ -502,7 +504,7 @@ struct TabBar: View {
         let isPairRepresentative = pair?.left == tab.id
         return rowItem(tab, in: browser.tabs, splits: browser.splits, activeID: browser.activeID,
                        width: each, room: strip - lights - leading - 12,
-                       height: stands ? TabBar.band : Metrics.strip, interactive: true, pill: pill)
+                       height: stands ? TabBar.band : layout.strip, interactive: true, pill: pill)
             .background {
                 if browser.prefs.splitView && !isPairRepresentative {
                     SplitDropZone(browser: browser, tab: tab, kind: .strip)
@@ -704,7 +706,7 @@ struct TabBar: View {
     /// until they have been, the helm and the bookmarks stand in for them —
     /// unless the helm leads, when nothing at the far end may be a real zero.
     private func room(in strip: CGFloat) -> CGFloat {
-        let far = doors > 0 || browser.prefs.navigationLeft || browser.showsAddressRow ? doors : Metrics.helm(browser.prefs) + 26
+        let far = doors > 0 || browser.prefs.navigationLeft || browser.showsAddressRow ? doors : Metrics.helm(browser.layout) + 26
         return max(0, strip - lights - dot - leading - 12 - Metrics.plusWidth - Metrics.tabRowHold - far - 3 * Metrics.tabGap)
     }
 
@@ -962,6 +964,8 @@ private struct TabPill: View, Equatable {
     @Environment(\.greys) private var greys
     @Environment(\.rowCarrying) private var rowCarrying
     let browser: Browser
+    /// Where this window has its tabs (#502).
+    private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var tab: Tab
     let live: Bool
@@ -1041,7 +1045,7 @@ private struct TabPill: View, Equatable {
     /// a name cut down to "…" says nothing, so the title stands in for it.
     /// A warning is said however little room there is, the lock first.
     private var rest: AtRest? {
-        guard live && !editing, let said = AtRest.said(tab.restAddress, always: prefs.saysAddressOnTab) else { return nil }
+        guard live && !editing, let said = AtRest.said(tab.restAddress, always: layout.saysAddressOnTab) else { return nil }
         return said.warns || titleRoom - AtRestLine.besideName(said, size: 12.5) >= Metrics.tabTitleRoom ? said : nil
     }
     private var atRest: Bool { rest != nil }
@@ -1743,8 +1747,8 @@ struct Carried: ViewModifier {
         let point = TabDrag.shared.pointer(in: browser)
         // The column's rows are measured from inside its edges.
         let off = browser.isPastEdge(point) || (vertical
-            ? location.x < -Metrics.sideInset - slack || location.x > browser.prefs.columnWidth - Metrics.sideInset + slack
-            : location.y < -slack || location.y > Metrics.strip + slack)
+            ? location.x < -Metrics.sideInset - slack || location.x > browser.layout.columnWidth - Metrics.sideInset + slack
+            : location.y < -slack || location.y > browser.layout.strip + slack)
         if off != lifted { lifted = off }
         if off {
             TabLift.shared.carry(carried, browser: browser, at: point)
@@ -2115,7 +2119,7 @@ struct TabMenu: View {
     /// 1092): only when every one of them can go in one.
     @ViewBuilder
     private func pickedFolderMenu(_ picked: [Tab]) -> some View {
-        if browser.prefs.showsPinFolders && picked.allSatisfy({ browser.takesFolder($0) }), let first = picked.first {
+        if browser.layout.showsPinFolders && picked.allSatisfy({ browser.takesFolder($0) }), let first = picked.first {
             Button("New Folder with \(picked.count) Pins") {
                 browser.undoableMove {
                     if let made = browser.newPinFolder(holding: first) { browser.movePins(picked, into: made) }
@@ -2139,10 +2143,10 @@ struct TabMenu: View {
 
     @ViewBuilder
     private var singleMenu: some View {
-        let rows = browser.prefs.showsPinRows
+        let rows = browser.layout.showsPinRows
         // A favourite's tile has no title: its menu starts with its name,
         // the one it was given or its page's.
-        if tab.pin != nil, browser.prefs.showsFavoriteTiles, !(tab.listed && rows) {
+        if tab.pin != nil, browser.layout.showsFavoriteTiles, !(tab.listed && rows) {
             Text(PinPreviewCard.heading(tab))
             Divider()
         }
@@ -2175,10 +2179,10 @@ struct TabMenu: View {
             // space's own into a folder, a new one or one there is.
             // New Live Folder… on a square too, where it lands at the top
             // of the rows: it holds a feed, not this pin.
-            if browser.prefs.showsPinFolders && !browser.takesFolder(tab) {
+            if browser.layout.showsPinFolders && !browser.takesFolder(tab) {
                 Button("New Live Folder…") { LiveFolders.ask(for: browser, in: nil) }
             }
-            if browser.prefs.showsPinFolders && browser.takesFolder(tab) {
+            if browser.layout.showsPinFolders && browser.takesFolder(tab) {
                 Button("New Folder") { browser.undoableMove { browser.newPinFolder(holding: tab) } }
                 Button("New Live Folder…") { LiveFolders.ask(for: browser, in: tab.pinFolder) }
                 let folders = browser.pinFolders
@@ -2392,7 +2396,7 @@ struct TabMenu: View {
         }
         Button("Close Other Tabs") { browser.closeOthers(but: tab) }
             .disabled(browser.tabs.count < 2)
-        Button(browser.prefs.sidebar ? "Close Tabs Below" : "Close Tabs to the Right") { browser.closeTabsBelow(tab) }
+        Button(browser.sidebar ? "Close Tabs Below" : "Close Tabs to the Right") { browser.closeTabsBelow(tab) }
             .disabled(browser.tabsBelow(tab).isEmpty)
         // ⌘⇧T, and the History menu's Recently Closed, where few think to
         // look for it: here too, where tabs are closed.

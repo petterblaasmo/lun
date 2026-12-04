@@ -18,15 +18,15 @@ final class PlayerTests: XCTestCase {
     override func setUp() {
         _ = NSApplication.shared
         browser = Browser(record: WindowRecord())
-        sidebar = browser.prefs.sidebar
-        browser.prefs.sidebar = true
+        sidebar = browser.prefs.defaultSidebar
+        browser.prefs.defaultSidebar = true
         browser.prefs.showsPlayer = true
     }
 
     override func tearDown() {
         browser.closeAll()
         browser.prefs.showsPlayer = false
-        browser.prefs.sidebar = sidebar
+        browser.prefs.defaultSidebar = sidebar
         browser = nil
     }
 
@@ -79,9 +79,9 @@ final class PlayerTests: XCTestCase {
         browser.prefs.showsPlayer = false
         XCTAssertNil(browser.player, "The switch off")
         browser.prefs.showsPlayer = true
-        browser.prefs.sidebar = false
+        browser.prefs.defaultSidebar = false
         XCTAssertNil(browser.player, "The tabs across the top")
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         XCTAssertTrue(browser.player === a)
         browser.close(a)
         XCTAssertNil(browser.player, "A closed tab has nothing to show")
@@ -102,16 +102,16 @@ final class PlayerStackTests: XCTestCase {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let browser = Browser(record: WindowRecord())
-        let sidebar = browser.prefs.sidebar, shows = browser.prefs.showsPlayer
+        let sidebar = browser.prefs.defaultSidebar, shows = browser.prefs.showsPlayer
         let usesSpaces = browser.prefs.usesSpaces, spaces = browser.spaces
         defer {
             browser.closeAll()
-            browser.prefs.sidebar = sidebar
+            browser.prefs.defaultSidebar = sidebar
             browser.prefs.showsPlayer = shows
             browser.prefs.usesSpaces = usesSpaces
             browser.spaces = spaces
         }
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.showsPlayer = true
         browser.prefs.usesSpaces = true
         let first = browser.spaceID, second = UUID()

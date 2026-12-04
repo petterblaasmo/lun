@@ -1603,11 +1603,11 @@ final class Bench {
                 "offering": browser.offering != nil,
                 "modal": NSApp.modalWindow.map { "\(type(of: $0)) “\($0.title)”" } ?? "",
                 "look": browser.prefs.look.rawValue,
-                "sidebar": browser.prefs.sidebar,
+                "sidebar": browser.sidebar,
                 "sidePosition": browser.prefs.sidePosition.rawValue,
                 "sideWidth": Double(browser.prefs.sideWidth),
                 // The column as drawn, and whether it is icons only.
-                "columnWidth": Double(browser.prefs.columnWidth),
+                "columnWidth": Double(browser.layout.columnWidth),
                 "sideIcons": browser.prefs.sideIcons,
                 "appearance": NSApp.appearance?.name.rawValue ?? "system",
                 "key": NSApp.keyWindow.map { "\(type(of: $0)) “\($0.title)”" } ?? "",
@@ -1903,13 +1903,13 @@ final class Bench {
             // own hover answers, the one left and then the one entered, as
             // AppKit hands them over in one pass. Test runs only.
             guard Store.testing else { answer(["error": "hoversweep is for test runs"]); return }
-            guard let window = browser.window ?? Links.window, browser.prefs.sidebar else {
+            guard let window = browser.window ?? Links.window, browser.sidebar else {
                 answer(["error": "hoversweep needs the tabs down the side"])
                 return
             }
             let prefs = browser.prefs
             // The rows on screen, top to bottom.
-            let fit = Int((Double(window.frame.height) - Double(Metrics.strip) - 60) / (Double(prefs.sideRow) + 2))
+            let fit = Int((Double(window.frame.height) - Double(browser.layout.strip) - 60) / (Double(browser.layout.sideRow) + 2))
             let order = browser.displayedTabs.map(\.id).filter { Bench.hoverRows[$0] != nil }
             let rows = max(1, min(request["rows"] as? Int ?? fit, fit, order.count))
             let interval = request["interval"] as? Double ?? 1.0 / 60
@@ -2313,9 +2313,9 @@ final class Bench {
             SpaceSwipe.shared.start(for: browser)
             // Over the column, halfway down; or over the bar across the top;
             // or, "overField", over the middle of the field being typed in.
-            var inWindow = browser.prefs.sidebar
-                ? NSPoint(x: min(60, browser.prefs.columnWidth / 2), y: window.frame.height / 2)
-                : NSPoint(x: window.frame.width / 2, y: window.frame.height - Metrics.strip / 2)
+            var inWindow = browser.sidebar
+                ? NSPoint(x: min(60, browser.layout.columnWidth / 2), y: window.frame.height / 2)
+                : NSPoint(x: window.frame.width / 2, y: window.frame.height - browser.layout.strip / 2)
             if request["overField"] as? Bool == true {
                 guard let editor = window.firstResponder as? NSTextView, let field = editor.delegate as? NSTextField
                 else { answer(["error": "no field is being typed in"]); return }
@@ -2396,7 +2396,7 @@ final class Bench {
             func look(_ width: CGFloat?) {
                 guard let web = browser.active?.web, let window = web.window else { return }
                 let frame = web.convert(web.bounds, to: nil)
-                drawn.append(["edge": Double(width ?? browser.prefs.columnWidth), "minX": Double(frame.minX),
+                drawn.append(["edge": Double(width ?? browser.layout.columnWidth), "minX": Double(frame.minX),
                               "maxX": Double(frame.maxX), "window": Double(window.frame.width)])
             }
             func step(_ n: Int) {
@@ -2559,7 +2559,7 @@ final class Bench {
                 view.subviews.forEach(walk)
             }
             walk(root)
-            answer(["lines": lines, "folded": browser.folded, "sidebar": browser.prefs.sidebar])
+            answer(["lines": lines, "folded": browser.folded, "sidebar": browser.sidebar])
 
         case "cross":
             // A tab's cross clicked as a hand clicks it (#308), the tab's own
@@ -2577,7 +2577,7 @@ final class Bench {
             // so its video plays on while its window is put away.
             guard Store.testing, Bench.pagesShown else { answer(["error": "cross needs a test run with pages on"]); return }
             let column = request["where"] as? String == "column"
-            let size = NSSize(width: column ? Double(browser.prefs.columnWidth) : 1100, height: column ? 600 : Double(Metrics.strip))
+            let size = NSSize(width: column ? Double(browser.layout.columnWidth) : 1100, height: column ? 600 : Double(browser.layout.strip))
             let host = column
                 ? NSHostingView(rootView: AnyView(SideBar(browser: browser, prefs: browser.prefs).frame(width: size.width, height: size.height)))
                 : NSHostingView(rootView: AnyView(TabBar(browser: browser).frame(width: size.width, height: size.height).background(Palette.ground)))
@@ -3458,7 +3458,7 @@ final class Bench {
                 out["details"] = SettingsFile.details(reading)
                 if request["take"] as? Bool == true { out["said"] = browser.takeSettings(reading) }
             }
-            out["sidebar"] = browser.prefs.sidebar
+            out["sidebar"] = browser.sidebar
             out["look"] = browser.prefs.look.rawValue
             out["engine"] = browser.prefs.engine.rawValue
             answer(out)
@@ -4164,8 +4164,8 @@ final class Bench {
                             "tip": IconTiles.tips[id] ?? "", "pair": IconTiles.pairs[id].flatMap { named[$0] } ?? ""]
                 }.sorted { (($0["frame"] as? [Double])?[1] ?? 0) < (($1["frame"] as? [Double])?[1] ?? 0) }
                 answer([
-                    "on": browser.prefs.iconColumn, "layout": browser.prefs.tabsLayout.rawValue,
-                    "columnWidth": Double(browser.prefs.columnWidth), "sideWidth": Double(browser.prefs.sideWidth),
+                    "on": browser.layout.iconColumn, "layout": browser.prefs.tabsLayout.rawValue,
+                    "columnWidth": Double(browser.layout.columnWidth), "sideWidth": Double(browser.prefs.sideWidth),
                     "tiles": tiles,
                     "lights": (browser.window ?? Links.window).map(Bench.lights(of:)) ?? [],
                 ])
@@ -4421,9 +4421,9 @@ final class Bench {
             // list. Nothing is shown or brought forward. Test runs only.
             guard Store.testing else { answer(["error": "columnscroll only works on a --test run"]); return }
             guard let window = browser.window ?? Links.window, let frame = window.contentView?.superview,
-                  browser.prefs.sidebar
+                  browser.sidebar
             else { answer(["error": "columnscroll needs the tabs down the side"]); return }
-            let width = Double(browser.prefs.columnWidth), whole = Double(window.frame.width)
+            let width = Double(browser.layout.columnWidth), whole = Double(window.frame.width)
             let onRight = browser.prefs.sidePosition == .right
             func scrolls(in view: NSView) -> [NSScrollView] {
                 (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)
@@ -5682,9 +5682,9 @@ final class Bench {
             // each tab of the run was laid out, [minX, maxX] ("items").
             guard let path = request["path"] as? String else { answer(["error": "strip needs a path"]); return }
             let width = request["width"] as? Double ?? 1100
-            let host = NSHostingView(rootView: TabBar(browser: browser).frame(width: width, height: Metrics.strip).background(Palette.ground)
+            let host = NSHostingView(rootView: TabBar(browser: browser).frame(width: width, height: browser.layout.strip).background(Palette.ground)
                 .environment(\.recordsBands, true))
-            host.frame = NSRect(x: 0, y: 0, width: width, height: Double(Metrics.strip))
+            host.frame = NSRect(x: 0, y: 0, width: width, height: Double(browser.layout.strip))
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
             switch request["appearance"] as? String {
             case "dark": window.appearance = NSAppearance(named: .darkAqua)
@@ -5841,7 +5841,7 @@ final class Bench {
             guard let path = request["path"] as? String else { answer(["error": "fold needs a path"]); return }
             guard browser.folded, browser.peeking else { answer(["error": "fold and peek first: ui folded on, ui peek on"]); return }
             let width = request["width"] as? Double ?? 1100
-            let size = NSSize(width: width, height: browser.prefs.sidebar ? 500 : 120)
+            let size = NSSize(width: width, height: browser.sidebar ? 500 : 120)
             let host = NSHostingView(rootView: ZStack(alignment: .topLeading) {
                 Color.red
                 Fold(browser: browser, prefs: browser.prefs)
@@ -5938,6 +5938,8 @@ final class Bench {
                 "littles": LittleWindow.all.map { $0.tab.address?.absoluteString ?? "" },
                 // What each one's view has loaded: a tab only waiting to wake has none.
                 "pages": LittleWindow.all.map { $0.tab.built?.url?.absoluteString ?? "" },
+                // Which web view holds each one's page, as `split state` names a tab's.
+                "webs": LittleWindow.all.map { $0.tab.built.map { String(UInt(bitPattern: ObjectIdentifier($0).hashValue), radix: 16) } ?? "" },
                 // Each one's space chosen for it, "" for none (see Links.open).
                 "space": LittleWindow.all.map { $0.chosenSpace?.uuidString ?? "" },
                 // What each one's Open in says ("" for Open in Lun) and offers.
@@ -6163,7 +6165,7 @@ final class Bench {
                 let now = browser.pinFolders
                 let name = { (id: UUID?) -> Any in id.flatMap { id in now.first { $0.id == id }?.name } ?? NSNull() }
                 var out: [String: Any] = [
-                    "setting": browser.prefs.pinFolders, "rows": browser.prefs.showsPinRows,
+                    "setting": browser.prefs.pinFolders, "rows": browser.layout.showsPinRows,
                     "drawsFolders": browser.showsPinFolderRows,
                     "folders": now.map { ["id": $0.id.uuidString, "name": $0.name, "parent": name($0.parent),
                                           "collapsed": $0.collapsed, "depth": PinTree.depth(of: $0.id, in: now),
@@ -6264,7 +6266,7 @@ final class Bench {
                 // lines it drew read back: kind, depth, title, folded.
                 // "roomy": Settings › Appearance › Roomier tabs first.
                 if let roomy = request["roomy"] as? Bool { browser.prefs.roomyTabs = roomy }
-                let width = Double(browser.prefs.columnWidth)
+                let width = Double(browser.layout.columnWidth)
                 let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: 800))
                 host.frame = NSRect(x: 0, y: 0, width: width, height: 800)
                 let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -6280,7 +6282,7 @@ final class Bench {
                         return [kind[0], kind[2], SideBar.drawnPinFrames[line.id].map { Double($0.height) } ?? NSNull()]
                     }
                     answer(state(["drawn": SideBar.drawnPinLines, "heights": heights,
-                                  "row": Double(browser.prefs.sideRow), "roomy": browser.prefs.roomyTabs]))
+                                  "row": Double(browser.layout.sideRow), "roomy": browser.prefs.roomyTabs]))
                     window.contentView = nil
                 }
                 return
@@ -6292,7 +6294,7 @@ final class Bench {
                 // pin's id; "part": "top" (its upper third) or "middle"; or
                 // "at": "above" or "below" every line.
                 guard let folder = named("name") else { answer(["error": "no folder “\(request["name"] as? String ?? "")”"]); return }
-                let width = Double(browser.prefs.columnWidth)
+                let width = Double(browser.layout.columnWidth)
                 let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: 2000))
                 host.frame = NSRect(x: 0, y: 0, width: width, height: 2000)
                 let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -6343,7 +6345,7 @@ final class Bench {
             guard Store.testing else { answer(["error": "column only works on a --test run — it would picture your tabs"]); return }
             guard let path = request["path"] as? String else { answer(["error": "column needs a path"]); return }
             let height = request["height"] as? Double ?? 600
-            let width = Double(browser.prefs.columnWidth)
+            let width = Double(browser.layout.columnWidth)
             AddressLine.benchHovering = request["hovering"] as? Bool ?? false
             // "width": the picture wider than the column, for what opens past it.
             let shown = max(width, request["width"] as? Double ?? width)
@@ -6669,7 +6671,7 @@ final class Bench {
             if let on = request["dusk"] as? Bool { browser.prefs.darkensPages = on }
             if let on = request["captures"] as? Bool { browser.prefs.capturesPages = on }
             if let zoom = request["pageZoom"] as? Double { browser.prefs.pageZoom = zoom }
-            if let on = request["sidebar"] as? Bool { browser.prefs.sidebar = on }
+            if let on = request["sidebar"] as? Bool { browser.prefs.defaultSidebar = on }
             // Swipe between pages, standing in for the Mac's own setting.
             if let on = request["swipepages"] as? Bool, Store.testing { Swipe.testing = on }
             // Ask.sure answered without a sheet: yes or no to every question
@@ -7140,6 +7142,13 @@ final class Bench {
             else { browser.focusPane(page) }
             reply()
 
+        case "showHere":
+            // The card's Show Here, pressed: the tab's page, live in another
+            // window, comes to this one (PageHandover.swift).
+            guard let page = tab() else { answer(["error": "split showHere needs id"]); return }
+            browser.showHere(page)
+            reply()
+
         case "detach":
             guard let page = tab() else { answer(["error": "split detach needs id"]); return }
             browser.detachSplit(page)
@@ -7410,6 +7419,13 @@ final class Bench {
                     "canBack": tab.canGoBack,
                     "canForward": tab.canGoForward,
                     "built": tab.built != nil,
+                    // Its page on screen in another window, the card in its
+                    // place here (PageHandover.swift).
+                    "elsewhere": tab.elsewhere != nil,
+                    // Whether another window's hand-over would leave its page
+                    // here: hung on by something here, or busy on screen.
+                    "handoverHeld": browser.keeps(tab),
+                    "handoverBusy": browser.holder(tab).busy,
                     "shy": tab.shy,
                     "bench": tab.bench,
                     "asleep": tab.asleep,
@@ -8079,8 +8095,8 @@ private final class LayoutRecord {
 extension Bench {
     /// How far the column's rows are scrolled, if they scroll.
     @MainActor static func columnOffset(_ browser: Browser) -> Double? {
-        guard let window = browser.window, let frame = window.contentView?.superview, browser.prefs.sidebar else { return nil }
-        let width = Double(browser.prefs.columnWidth), whole = Double(window.frame.width)
+        guard let window = browser.window, let frame = window.contentView?.superview, browser.sidebar else { return nil }
+        let width = Double(browser.layout.columnWidth), whole = Double(window.frame.width)
         let onRight = browser.prefs.sidePosition == .right
         func scrolls(in view: NSView) -> [NSScrollView] {
             (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls)

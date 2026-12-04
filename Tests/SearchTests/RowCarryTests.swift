@@ -110,8 +110,8 @@ final class RowCarryTests: XCTestCase {
             NSGraphicsContext.saveGraphicsState()
             NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
             NSColor.systemRed.setFill()
-            NSRect(x: 0, y: view.bounds.height - Metrics.strip - y - 0.5, width: 8, height: 1).fill()
-            NSRect(x: view.bounds.width - 8, y: view.bounds.height - Metrics.strip - y - 0.5, width: 8, height: 1).fill()
+            NSRect(x: 0, y: view.bounds.height - Shared.prefs.defaultLayout.strip - y - 0.5, width: 8, height: 1).fill()
+            NSRect(x: view.bounds.width - 8, y: view.bounds.height - Shared.prefs.defaultLayout.strip - y - 0.5, width: 8, height: 1).fill()
             NSGraphicsContext.restoreGraphicsState()
             try rep.representation(using: .png, properties: [:])?
                 .write(to: URL(fileURLWithPath: String(format: "%@/%03d.png", folder, n)))
@@ -127,10 +127,10 @@ final class RowCarryTests: XCTestCase {
     /// off the row, for looking at by eye.
     func testATabCarriedOffTheTopRowIsLifted() async throws {
         let browser = makeBrowser()
-        browser.prefs.sidebar = false
+        browser.prefs.defaultSidebar = false
         browser.select(browser.tabs[4])
         let shots = ProcessInfo.processInfo.environment["ROW_CARRY_SHOTS"]
-        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: Metrics.strip),
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: Shared.prefs.defaultLayout.strip),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: TabBar(browser: browser))
@@ -140,7 +140,7 @@ final class RowCarryTests: XCTestCase {
         let inside = NSPoint(x: window.frame.midX, y: window.frame.midY)
         TabDrag.testPointer = inside
         defer { TabDrag.testPointer = nil }
-        let y = Metrics.strip / 2
+        let y = Shared.prefs.defaultLayout.strip / 2
         // The last of five, each about 150 wide after the lights.
         let grab: CGFloat = 800
         try await send(.leftMouseDown, at: NSPoint(x: grab, y: y), in: window)
@@ -212,11 +212,11 @@ final class RowCarryTests: XCTestCase {
         TabDrag.testPointer = NSPoint(x: window.frame.minX + 70, y: window.frame.minY + point(y: y, in: window).y)
         defer { TabDrag.testPointer = nil }
         try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
-        for x in stride(from: CGFloat(73), through: browser.prefs.columnWidth + 30, by: 3) {
+        for x in stride(from: CGFloat(73), through: browser.layout.columnWidth + 30, by: 3) {
             try await send(.leftMouseDragged, at: NSPoint(x: x, y: point(y: y, in: window).y), in: window)
         }
         XCTAssertEqual(TabLift.shared.shown, t[2].id)
-        try await send(.leftMouseUp, at: NSPoint(x: browser.prefs.columnWidth + 30, y: point(y: y, in: window).y), in: window)
+        try await send(.leftMouseUp, at: NSPoint(x: browser.layout.columnWidth + 30, y: point(y: y, in: window).y), in: window)
         try await settle()
     }
 
@@ -230,7 +230,7 @@ final class RowCarryTests: XCTestCase {
         let inside = NSPoint(x: window.frame.midX, y: window.frame.midY)
         TabDrag.testPointer = inside
         defer { TabDrag.testPointer = nil }
-        let y = Metrics.strip / 2
+        let y = Shared.prefs.defaultLayout.strip / 2
         try await send(.leftMouseDown, at: NSPoint(x: 800, y: y), in: window)
         try await send(.leftMouseDragged, at: NSPoint(x: 808, y: y), in: window)
         XCTAssertFalse(TabLift.shared.carrying, "still in the window")
@@ -254,8 +254,8 @@ final class RowCarryTests: XCTestCase {
         TabDrag.testPointer = NSPoint(x: window.frame.midX, y: window.frame.midY)
         defer { TabDrag.testPointer = nil }
         let x = Metrics.lights + (browser.prefs.usesSpaces && !browser.prefs.showsSpaceButtons ? SpaceDot.width + Metrics.tabGap : 0) + Metrics.pinWidth / 2
-        try await send(.leftMouseDown, at: NSPoint(x: x, y: Metrics.strip / 2), in: window)
-        for y in stride(from: Metrics.strip / 2 - 6, through: -40, by: -6) {
+        try await send(.leftMouseDown, at: NSPoint(x: x, y: Shared.prefs.defaultLayout.strip / 2), in: window)
+        for y in stride(from: Shared.prefs.defaultLayout.strip / 2 - 6, through: -40, by: -6) {
             try await send(.leftMouseDragged, at: NSPoint(x: x, y: y), in: window)
         }
         XCTAssertEqual(CarryGuard.count, 1, "carried")
@@ -273,7 +273,7 @@ final class RowCarryTests: XCTestCase {
         try await settle()
         TabDrag.testPointer = NSPoint(x: window.frame.midX, y: window.frame.midY)
         defer { TabDrag.testPointer = nil }
-        let width = browser.prefs.columnWidth
+        let width = browser.layout.columnWidth
         let y = point(y: 16, in: window).y
         try await send(.leftMouseDown, at: NSPoint(x: 70, y: y), in: window)
         try await send(.leftMouseDragged, at: NSPoint(x: 60, y: y), in: window)
@@ -292,8 +292,8 @@ final class RowCarryTests: XCTestCase {
     private var floating: Bool { TabLift.shared.content?.window?.isVisible == true }
 
     private func makeTopRow(_ browser: Browser) throws -> NSWindow {
-        browser.prefs.sidebar = false
-        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: Metrics.strip),
+        browser.prefs.defaultSidebar = false
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: Shared.prefs.defaultLayout.strip),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: TabBar(browser: browser))
@@ -308,8 +308,8 @@ final class RowCarryTests: XCTestCase {
         try await settle()
         TabDrag.testPointer = NSPoint(x: window.frame.midX, y: window.frame.midY)
         addTeardownBlock { @MainActor in TabDrag.testPointer = nil }
-        try await send(.leftMouseDown, at: NSPoint(x: 400, y: Metrics.strip / 2), in: window)
-        for y in stride(from: Metrics.strip / 2 - 6, through: -40, by: -6) {
+        try await send(.leftMouseDown, at: NSPoint(x: 400, y: Shared.prefs.defaultLayout.strip / 2), in: window)
+        for y in stride(from: Shared.prefs.defaultLayout.strip / 2 - 6, through: -40, by: -6) {
             try await send(.leftMouseDragged, at: NSPoint(x: 400, y: y), in: window)
         }
         XCTAssertTrue(floating, "lifted")
@@ -324,9 +324,9 @@ final class RowCarryTests: XCTestCase {
         let wasGiving = browser.prefs.tabsGive
         defer { browser.prefs.tabsGive = wasGiving }
         browser.prefs.tabsGive = true
-        browser.prefs.sidebar = false
+        browser.prefs.defaultSidebar = false
         let order = browser.tabs.map(\.id)
-        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: Metrics.strip),
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: Shared.prefs.defaultLayout.strip),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = NSHostingView(rootView: TabBar(browser: browser))
@@ -335,7 +335,7 @@ final class RowCarryTests: XCTestCase {
         try await settle()
         TabDrag.testPointer = NSPoint(x: window.frame.midX, y: window.frame.midY)
         defer { TabDrag.testPointer = nil }
-        let y = Metrics.strip / 2
+        let y = Shared.prefs.defaultLayout.strip / 2
         let grab: CGFloat = 350
         try await send(.leftMouseDown, at: NSPoint(x: grab, y: y), in: window)
         for x in stride(from: grab + 3, through: grab + 240, by: 3) {
@@ -361,13 +361,13 @@ final class RowCarryTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs)
+        let previous = (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs)
         restorePreferences = {
-            (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs) = previous
+            (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs) = previous
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.addressLine = false
         browser.prefs.usesTabGroups = false
         browser.prefs.splitView = true
@@ -393,7 +393,7 @@ final class RowCarryTests: XCTestCase {
 
     /// A point down the rows, from their top, in the window's terms.
     private func point(y: CGFloat, in window: NSWindow) -> NSPoint {
-        NSPoint(x: 70, y: window.frame.height - Metrics.strip - y)
+        NSPoint(x: 70, y: window.frame.height - Shared.prefs.defaultLayout.strip - y)
     }
 
     private func settle() async throws {

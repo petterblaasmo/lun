@@ -1072,7 +1072,7 @@ extension Browser {
         if activeID != tab.id { select(tab) }
         // The column of icons has no address in a tile either: the card
         // hangs from the tile, as from a square.
-        if tab.pin != nil || prefs.iconColumn, SiteCardPanel.hasSquare(tab.id) {
+        if tab.pin != nil || layout.iconColumn, SiteCardPanel.hasSquare(tab.id) {
             if editingTab != nil { cancelTabEdit() }
             SiteCardPanel.show(for: tab, in: self)
         } else {

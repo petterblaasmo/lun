@@ -129,11 +129,11 @@ final class SpaceDialDrawnTests: XCTestCase {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll() }
-        let previous = (browser.prefs.usesSpaces, browser.prefs.glass, browser.prefs.sidebar)
-        defer { (browser.prefs.usesSpaces, browser.prefs.glass, browser.prefs.sidebar) = previous }
+        let previous = (browser.prefs.usesSpaces, browser.prefs.glass, browser.prefs.defaultSidebar)
+        defer { (browser.prefs.usesSpaces, browser.prefs.glass, browser.prefs.defaultSidebar) = previous }
         browser.prefs.usesSpaces = true
         browser.prefs.glass = false
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         let id = browser.space.id
         let was = (browser.space.colour, browser.space.washStrength)
         defer { browser.restoreLook(id, colour: was.0, gradient: nil, strength: was.1) }

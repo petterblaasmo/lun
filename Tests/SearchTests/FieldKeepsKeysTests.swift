@@ -43,7 +43,7 @@ final class FieldKeepsKeysTests: XCTestCase {
         browser.welcoming = false
         browser.newsShowing = false
         let prefs = browser.prefs
-        let saved = (prefs.floatingNewTab, prefs.sidebar)
+        let saved = (prefs.floatingNewTab, prefs.defaultSidebar)
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 900, height: 600),
                               styleMask: [.titled, .closable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
@@ -54,10 +54,10 @@ final class FieldKeepsKeysTests: XCTestCase {
             window.close()
             browser.closeAll()
             prefs.floatingNewTab = saved.0
-            prefs.sidebar = saved.1
+            prefs.defaultSidebar = saved.1
         }
         prefs.floatingNewTab = false
-        prefs.sidebar = false
+        prefs.defaultSidebar = false
         browser.newTab()
         let pageTab = try XCTUnwrap(browser.active)
         pageTab.go(to: URL(string: "about:blank")!)

@@ -47,10 +47,10 @@ final class HelmAlignTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         browser.closeAll()
         // A new tab: nowhere to go back or forward to, so all three dimmed.
-        let band = Lights.centre.y * 2
+        let band = (browser.layout.strip / 2) * 2
         let drawn = try ink(Helm(browser: browser), band: band)
         let centre = (drawn.top + drawn.bottom) / 2
-        XCTAssertEqual(centre, Lights.centre.y, accuracy: 0.5, "the symbols' middle is the lights' middle")
+        XCTAssertEqual(centre, (browser.layout.strip / 2), accuracy: 0.5, "the symbols' middle is the lights' middle")
         try dimmedNotGone(drawn, band: band, dark: false)
     }
 
@@ -59,7 +59,7 @@ final class HelmAlignTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
         let browser = Browser(record: WindowRecord())
         browser.closeAll()
-        let band = Lights.centre.y * 2
+        let band = (browser.layout.strip / 2) * 2
         try dimmedNotGone(try ink(Helm(browser: browser), band: band, dark: true), band: band, dark: true)
     }
 

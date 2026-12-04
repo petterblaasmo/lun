@@ -625,6 +625,10 @@ final class AgentControl: ObservableObject {
     /// The one whose question is up. One at a time: the next comes up once
     /// it is answered, and waits until then.
     @Published private(set) var asking: AgentSession?
+    /// Whether an agent holds a handle to this tab: its page stays in the
+    /// window the agent found it in (PageHandover.swift), so the handle still
+    /// answers there.
+    func knows(_ id: Tab.ID) -> Bool { sessions.contains { $0.pages.values.contains(id) } }
     /// No more than this many at once.
     static let crowd = 8
     /// A question a headless page asked — alert, confirm, prompt — held for
@@ -1341,7 +1345,7 @@ final class AgentControl: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak session] in session?.justAdmitted = false }
         guard let browser = session.browser else { return }
         // Folded away, icons only (no room for the line), or a page full screen.
-        let bare = browser.folded || browser.prefs.iconColumn || browser.active.map { browser.fillsHere($0) } == true
+        let bare = browser.folded || browser.layout.iconColumn || browser.active.map { browser.fillsHere($0) } == true
         if bare {
             browser.announce("\(session.client) was let in automatically — File › Stop Agent (⌃⌥⌘.) stops it")
         }

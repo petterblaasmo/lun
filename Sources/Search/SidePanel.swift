@@ -191,7 +191,7 @@ extension Browser {
     /// getLayout says it: away from the column, so on the left only when
     /// the column is on the right (ContentView's `sideOnRight`).
     var sidePanelSide: String {
-        prefs.sidebar && prefs.sidePosition == .right ? "left" : "right"
+        layout.sidebar && prefs.sidePosition == .right ? "left" : "right"
     }
 
     /// Closed: an extension's page is let go, as Chrome does.

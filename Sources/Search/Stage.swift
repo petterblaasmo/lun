@@ -107,6 +107,13 @@ struct Page: View {
                     .transition(.opacity)
             }
 
+            if let elsewhere = tab.elsewhere, tab.asleep, let browser {
+                // Its page is on screen in another window: one page for each
+                // tab, not a copy loading here (PageHandover.swift).
+                ElsewhereCard(picture: elsewhere.picture, corner: corner) { browser.showHere(tab) }
+                    .transition(.opacity)
+            }
+
             if let failure = tab.failure {
                 Trouble(message: failure, tab: tab, browser: browser, signIn: tab.wifiSignIn) { tab.reload() }
                     .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
@@ -119,9 +126,60 @@ struct Page: View {
         .animation(Motion.quick, value: tab.failure)
         .animation(Motion.quick, value: tab.wifiSignIn)
         .animation(Motion.quick, value: tab.floating)
+        .animation(Motion.quick, value: tab.elsewhere == nil)
         .animation(Motion.quick, value: tab.reader)
         .animation(Motion.quick, value: tab.showingPDF)
         .animation(Motion.dissolve, value: tab.cover == nil)
+    }
+}
+
+/// A tab whose page is on screen in another window (PageHandover.swift): the
+/// page as that window last showed it, faded under the ground, and a card
+/// saying where it is. A click anywhere on it, or Show Here, brings it.
+struct ElsewhereCard: View {
+    var picture: NSImage?
+    var corner: CGFloat = 0
+    let showHere: () -> Void
+
+    var body: some View {
+        ZStack {
+            Palette.ground
+            if let picture {
+                // No smaller than nothing, as the waking cover: a picture
+                // from a window of another shape mustn't size the stage.
+                Image(nsImage: picture)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+                    .clipped()
+                    .opacity(0.28)
+                    .accessibilityHidden(true)
+            }
+            VStack(spacing: 14) {
+                Image(systemName: "macwindow.on.rectangle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+                VStack(spacing: 6) {
+                    Text("Open in another window")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                    Text("Each tab is one page, in the window that shows it.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.muted)
+                }
+                .multilineTextAlignment(.center)
+                Pill("Show Here", filled: true, large: true, action: showHere)
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 24)
+            .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous), fill: Palette.raised)
+            .padding(24)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: showHere)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .accessibilityElement(children: .contain)
     }
 }
 

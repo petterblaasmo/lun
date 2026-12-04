@@ -48,8 +48,8 @@ final class PinSpeakerTests: XCTestCase {
 
     func testDrawnOnPinnedSquares() async throws {
         let prefs = Shared.prefs
-        let before = (prefs.sidebar, prefs.sideHides, prefs.sidePosition, prefs.sideWidth, prefs.glass)
-        restore = { (prefs.sidebar, prefs.sideHides, prefs.sidePosition, prefs.sideWidth, prefs.glass) = before }
+        let before = (prefs.defaultSidebar, prefs.sideHides, prefs.sidePosition, prefs.sideWidth, prefs.glass)
+        restore = { (prefs.defaultSidebar, prefs.sideHides, prefs.sidePosition, prefs.sideWidth, prefs.glass) = before }
         prefs.sideHides = false
         prefs.sidePosition = .left
         prefs.glass = false
@@ -71,7 +71,7 @@ final class PinSpeakerTests: XCTestCase {
 
         for dark in [false, true] {
             let look = dark ? "dark" : "light"
-            prefs.sidebar = true
+            prefs.defaultSidebar = true
             prefs.sideWidth = Metrics.side
             let column = try show(Column(browser: browser, prefs: prefs), width: Metrics.side, height: 240, dark: dark)
             playing.noisy = false
@@ -86,8 +86,8 @@ final class PinSpeakerTests: XCTestCase {
             XCTAssertGreaterThan(differs(loud, muted), 4, "\(look): the muted speaker is another")
             close(column)
 
-            prefs.sidebar = false
-            let strip = try show(Strip(browser: browser, prefs: prefs), width: 900, height: Metrics.strip, dark: dark)
+            prefs.defaultSidebar = false
+            let strip = try show(Strip(browser: browser, prefs: prefs), width: 900, height: Shared.prefs.defaultLayout.strip, dark: dark)
             playing.muted = false
             let top = try await picture(strip, "strip-quiet-\(look)")
             playing.noisy = true

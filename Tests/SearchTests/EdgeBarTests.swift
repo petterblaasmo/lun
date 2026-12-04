@@ -158,7 +158,7 @@ final class EdgeBarTests: XCTestCase {
         browser.fullScreen = true
         XCTAssertFalse(browser.edgeBarWanted, "in full screen the top edge is the menu bar's")
         browser.fullScreen = false
-        browser.prefs.sidebar = false
+        browser.prefs.defaultSidebar = false
         XCTAssertFalse(browser.edgeBarWanted, "the strip across the top comes down whole")
     }
 
@@ -203,13 +203,13 @@ final class EdgeBarTests: XCTestCase {
             NSApp.setActivationPolicy(.prohibited)
         }
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.sideHides, prefs.splitView)
+        let previous = (prefs.defaultSidebar, prefs.sideHides, prefs.splitView)
         if restorePreferences == nil {
-            restorePreferences = { (prefs.sidebar, prefs.sideHides, prefs.splitView) = previous }
+            restorePreferences = { (prefs.defaultSidebar, prefs.sideHides, prefs.splitView) = previous }
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.sideHides = false
         browser.prefs.splitView = false
         browser.tabs.last?.restore(url: URL(string: "about:blank#one")!, title: "one")

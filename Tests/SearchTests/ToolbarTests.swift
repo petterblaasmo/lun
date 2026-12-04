@@ -17,28 +17,28 @@ final class ToolbarTests: XCTestCase {
         let prefs = browser.prefs
         prefs.hidesExtensionsDoor = false
         prefs.addressLine = true
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.addressPlace = .side
-        XCTAssertFalse(prefs.toolbar, "In the column: no row above the page")
-        XCTAssertEqual(prefs.rowHelmDoors, prefs.helmDoors, "the lights' row keeps its doors")
-        XCTAssertTrue(prefs.footPuzzle, "and the foot its puzzle")
-        XCTAssertTrue(prefs.footDownloads, "and downloads")
+        XCTAssertFalse(prefs.defaultLayout.toolbar, "In the column: no row above the page")
+        XCTAssertEqual(prefs.defaultLayout.rowHelmDoors, prefs.helmDoors, "the lights' row keeps its doors")
+        XCTAssertTrue(prefs.defaultLayout.footPuzzle, "and the foot its puzzle")
+        XCTAssertTrue(prefs.defaultLayout.footDownloads, "and downloads")
 
         prefs.addressPlace = .page
-        XCTAssertTrue(prefs.toolbar, "Above the page with the tabs down a side")
-        XCTAssertEqual(prefs.rowHelmDoors, 0, "back, forward and reload go up to the row")
-        XCTAssertEqual(Metrics.helm(prefs), 0, "and the lights' row makes no room for them")
-        XCTAssertFalse(prefs.footPuzzle, "the puzzle goes up to the row too")
-        XCTAssertFalse(prefs.footDownloads, "and downloads, there with the column folded away")
+        XCTAssertTrue(prefs.defaultLayout.toolbar, "Above the page with the tabs down a side")
+        XCTAssertEqual(prefs.defaultLayout.rowHelmDoors, 0, "back, forward and reload go up to the row")
+        XCTAssertEqual(Metrics.helm(prefs.defaultLayout), 0, "and the lights' row makes no room for them")
+        XCTAssertFalse(prefs.defaultLayout.footPuzzle, "the puzzle goes up to the row too")
+        XCTAssertFalse(prefs.defaultLayout.footDownloads, "and downloads, there with the column folded away")
 
-        prefs.sidebar = false
-        XCTAssertFalse(prefs.toolbar, "Tabs across the top: the row under them has all of it")
-        XCTAssertEqual(prefs.rowHelmDoors, prefs.helmDoors)
+        prefs.defaultSidebar = false
+        XCTAssertFalse(prefs.defaultLayout.toolbar, "Tabs across the top: the row under them has all of it")
+        XCTAssertEqual(prefs.defaultLayout.rowHelmDoors, prefs.helmDoors)
 
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.addressLine = false
-        XCTAssertFalse(prefs.toolbar, "The address not shown: no row for it")
-        XCTAssertTrue(prefs.footDownloads, "downloads back at the column's foot")
+        XCTAssertFalse(prefs.defaultLayout.toolbar, "The address not shown: no row for it")
+        XCTAssertTrue(prefs.defaultLayout.footDownloads, "downloads back at the column's foot")
     }
 
     /// Folded away, the card that comes down from the top edge has back,
@@ -50,7 +50,7 @@ final class ToolbarTests: XCTestCase {
         defer { browser.closeAll() }
         let prefs = browser.prefs
         prefs.addressLine = true
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.addressPlace = .side
         browser.folded = true
         XCTAssertTrue(browser.edgeBarWanted, "folded, nothing of the column in the window")
@@ -71,7 +71,7 @@ final class ToolbarTests: XCTestCase {
         browser.newsShowing = false
         let prefs = browser.prefs
         prefs.addressLine = true
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         browser.newTab()
         try XCTUnwrap(browser.active).go(to: URL(string: "about:blank")!)
         browser.folded = true
@@ -104,22 +104,22 @@ final class ToolbarTests: XCTestCase {
         XCTAssertTrue(SettingsIndex.find("above the page").contains { $0.id == "address.shown" })
 
         let prefs = Shared.prefs
-        let was = (prefs.addressLine, prefs.sidebar, prefs.addressPlace)
-        defer { (prefs.addressLine, prefs.sidebar, prefs.addressPlace) = was }
-        prefs.sidebar = true
+        let was = (prefs.addressLine, prefs.defaultSidebar, prefs.addressPlace)
+        defer { (prefs.addressLine, prefs.defaultSidebar, prefs.addressPlace) = was }
+        prefs.defaultSidebar = true
         let old: [(Bool, AddressPlace, AddressBar)] = [(false, .side, .hidden), (false, .page, .hidden), (true, .side, .column), (true, .page, .above)]
         for (shown, place, bar) in old {
             prefs.addressLine = shown
             prefs.addressPlace = place
             XCTAssertEqual(prefs.addressBar, bar, "\(shown) \(place)")
         }
-        prefs.sidebar = false
+        prefs.defaultSidebar = false
         prefs.addressLine = true
         prefs.addressPlace = .side
         XCTAssertEqual(prefs.addressBar, .above, "across the top, shown is over the page")
         XCTAssertEqual(AddressBar.choices(sidebar: false), [.hidden, .above])
 
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.addressBar = .above
         XCTAssertTrue(prefs.addressLine)
         XCTAssertEqual(prefs.addressPlace, .page)
@@ -137,9 +137,9 @@ final class ToolbarTests: XCTestCase {
     /// column's top row is: one title bar across the two.
     func testTheRowInTheCardIsOnTheLightsLine() {
         let prefs = Shared.prefs
-        prefs.sidebar = true
-        XCTAssertEqual(Metrics.cardGap + Toolbar.inCard / 2, Metrics.strip / 2)
-        XCTAssertLessThan(Toolbar.height, Metrics.strip, "edge to edge it is slimmer than the column's top row (#396)")
+        prefs.defaultSidebar = true
+        XCTAssertEqual(Metrics.cardGap + Toolbar.inCard / 2, Shared.prefs.defaultLayout.strip / 2)
+        XCTAssertLessThan(Toolbar.height, Shared.prefs.defaultLayout.strip, "edge to edge it is slimmer than the column's top row (#396)")
         XCTAssertGreaterThanOrEqual(Toolbar.inCard, 30, "room for the 28 point address and the buttons' band")
     }
 }

@@ -273,7 +273,8 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         window.delegate = self
         let id = tab.id
         window.contentView = NSHostingView(rootView: LittleView(tab: tab, note: note, keep: { [weak self] in self?.keep() },
-                                                                openIn: openIn, keepIn: { [weak self] in self?.keep(in: $0) })
+                                                                openIn: openIn, keepIn: { [weak self] in self?.keep(in: $0) },
+                                                                holds: { [weak self] in self?.kept == false })
             .overlay {
                 TabSwitcherOverlay(
                     switcher: LittleWindow.switcher,
@@ -291,7 +292,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         tab.onZoom = { [weak note] _, value in note?.say("\(Int((value * 100).rounded()))%") }
         // The lights centred in the line over the page, which is taller
         // than the browser's strip.
-        Lights.keep(window, centreX: { _ in Lights.centre.x }, strip: { _ in LittleBar.height }) {}
+        Lights.keep(window, centreX: { _ in Lights.centreX }, strip: { _ in LittleBar.height }) {}
         retitle()
         titling = tab.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
             MainActor.assumeIsolated { self?.retitle() }
@@ -670,6 +671,12 @@ struct LittleView: View {
     /// box and the code card, laid over the page (CardsOverPage); none for
     /// a window that has no such list.
     var cards: Browser? = nil
+    /// Whether the page is still this window's. Kept into the browser, it
+    /// isn't: the tab's next view is the browser's stage's to show, and
+    /// asked for here as the window closed, SwiftUI's last update of it
+    /// took that view into the closing window. The browser's stage went on
+    /// thinking it held the page, and the tab stayed an empty grey for good.
+    var holds: () -> Bool = { true }
 
     var body: some View {
         if let keep, let openIn {
@@ -725,7 +732,7 @@ struct LittleView: View {
 
     private func page(corner: CGFloat) -> some View {
         ZStack {
-            WebStage(page: tab.built ?? tab.web, corner: corner)
+            WebStage(page: holds() ? tab.built ?? tab.web : nil, corner: corner)
             if let cards { CardsOverPage(browser: cards, tab: tab.id) }
             // A page that never came says so, with Try again, as in a tab.
             if let failure = tab.failure {
