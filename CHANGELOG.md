@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Site Information has Clear Cookies and Site Data: it signs you out of that one site and empties what it keeps on this Mac (cookies, storage, caches, for every address under it), then loads the page again. Every other site keeps its sign-in, where History › Clear Browsing Data clears them all.
+
 ## 0.2.0
 
 - ⌘K's Search Tabs lists every open tab, not only the six last looked at, and every tab that answers to what you type, not only three: the list scrolls past eight rows, and ⌘K held down walks on down it, so any tab is a ⌘K away, as with ⌃Tab.
