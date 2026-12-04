@@ -272,23 +272,26 @@ final class MCPServer {
 
     // MARK: - pictures at other widths and colour schemes
 
-    /// One picture of a page, after laying it out at `width` and showing it
-    /// in `scheme` when given (emulate), with a moment for it to settle.
-    static func picture(_ server: MCPServer, page: Any, width: Double?, scheme: String?,
-                        full: Bool) throws -> (png: Data, answer: [String: Any]) {
+    /// One picture of a page, after laying it out at `width` or as `device`
+    /// and showing it in `scheme` when given (emulate), with a moment for it
+    /// to settle. `shown`: what emulate said it showed, if it was asked.
+    static func picture(_ server: MCPServer, page: Any, width: Double?, device: String? = nil, scheme: String?,
+                        full: Bool) throws -> (png: Data, answer: [String: Any], shown: [String: Any]) {
         // Not the agent's own step: export_test leaves it out.
         var change: [String: Any] = ["do": "emulate", "page": page, "record": false]
         if let width { change["width"] = width }
+        if let device { change["device"] = device }
         if let scheme { change["color_scheme"] = scheme }
+        var shown: [String: Any] = [:]
         if change.count > 2 {
-            _ = try headless(server.lun.ask(change))
+            shown = try headless(server.lun.ask(change))
             Thread.sleep(forTimeInterval: 0.5)
         }
         var answer = try server.lun.ask(["do": "shot", "page": page, "full": full])
         guard let png = Data(base64Encoded: answer.removeValue(forKey: "png") as? String ?? ""), !png.isEmpty else {
             throw Refusal("no_picture", "Lun gave no picture")
         }
-        return (png, answer)
+        return (png, answer, shown)
     }
 
     /// What emulate says of a page now, to put it back to afterwards.
@@ -298,7 +301,8 @@ final class MCPServer {
 
     static func putBack(_ server: MCPServer, page: Any, _ before: [String: Any]) {
         _ = try? server.lun.ask(["do": "emulate", "page": page, "record": false, "width": before["width"] ?? 1280,
-                                 "height": before["height"] ?? 800, "color_scheme": before["color_scheme"] ?? "none"])
+                                 "height": before["height"] ?? 800, "color_scheme": before["color_scheme"] ?? "none",
+                                 "device": before["device"] ?? "none", "user_agent": before["user_agent"] ?? ""])
     }
 
     /// emulate's refusal of a live tab, as the tool that asked.
@@ -322,12 +326,30 @@ final class MCPServer {
     /// side, so several fit; the file keeps every pixel.
     static let sentEdge = 1400
 
-    /// A headless page at each width in each colour scheme, saved as PNGs,
-    /// and put back as it was.
+    /// What screenshots' widths are: CSS pixels, or a device's name that
+    /// Lun knows (its AgentDevices), [375, 1280] unless given.
+    static func sizes(_ value: Any?) -> [(width: Double?, device: String?)] {
+        let given = value.map { ($0 as? [Any]) ?? [$0] } ?? [375, 1280]
+        return given.compactMap { item in
+            if let width = number(item) { return (width, nil) }
+            if let device = item as? String { return (nil, device) }
+            return nil
+        }
+    }
+
+    /// A device's name in a file's: "iPhone SE" is iphone-se.
+    static func fileName(_ device: String) -> String {
+        device.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator: "-")
+    }
+
+    /// A headless page at each width or device in each colour scheme, saved
+    /// as PNGs, and put back as it was.
     static func screenshots(_ server: MCPServer, _ arguments: [String: Any]) throws -> Any {
         let page = arguments["page"] ?? ""
-        let widths = (arguments["widths"] as? [Any])?.compactMap(number) ?? number(arguments["widths"]).map { [$0] } ?? [375, 1280]
-        guard (1...6).contains(widths.count) else { throw Refusal("bad_request", "widths: one to six widths in CSS pixels") }
+        let widths = sizes(arguments["widths"])
+        guard (1...6).contains(widths.count) else {
+            throw Refusal("bad_request", "widths: one to six widths in CSS pixels or device names")
+        }
         let shown = try schemes(arguments["color_schemes"]) ?? ["light", "dark"]
         let full = arguments["full"] as? Bool == true
         let inline = arguments["inline"] as? Bool ?? true
@@ -335,13 +357,16 @@ final class MCPServer {
         defer { putBack(server, page: page, before) }
         var shots: [[String: Any]] = []
         var images: [[String: Any]] = []
-        for width in widths {
+        for (width, device) in widths {
             for scheme in shown {
-                let (png, answer) = try picture(server, page: page, width: width, scheme: scheme, full: full)
+                let (png, answer, laid) = try picture(server, page: page, width: width, device: device, scheme: scheme, full: full)
                 let handle = answer["page"] as? String ?? "page"
-                let file = try saved(png, name: "\(handle)-\(Int(width))-\(scheme)", kind: "png", binary: true)
-                var shot: [String: Any] = ["width": Int(width), "color_scheme": scheme, "file": file.path,
+                let named = laid["device"] as? String
+                let across = width.map { Int($0) } ?? laid["width"] as? Int ?? 0
+                let file = try saved(png, name: "\(handle)-\(named.map(fileName) ?? String(across))-\(scheme)", kind: "png", binary: true)
+                var shot: [String: Any] = ["width": across, "color_scheme": scheme, "file": file.path,
                                            "pixels": "\(answer["width"] ?? 0)x\(answer["height"] ?? 0)"]
+                if device != nil, let named { shot["device"] = named }
                 if answer["cut"] as? Bool == true { shot["cut"] = true }
                 if let hidden = answer["blackedOut"] as? Int, hidden > 0 { shot["blackedOut"] = hidden }
                 shots.append(shot)
@@ -371,7 +396,7 @@ final class MCPServer {
         let changing = width != nil || scheme != nil
         let before = changing ? try layout(server, page: page) : [:]
         defer { if changing { putBack(server, page: page, before) } }
-        let (png, answer) = try picture(server, page: page, width: width, scheme: scheme, full: arguments["full"] as? Bool == true)
+        let (png, answer, _) = try picture(server, page: page, width: width, scheme: scheme, full: arguments["full"] as? Bool == true)
         let handle = answer["page"] as? String ?? "page"
         var out: [String: Any] = ["page": handle, "file": file.path, "pixels": "\(answer["width"] ?? 0)x\(answer["height"] ?? 0)"]
         let exists = FileManager.default.fileExists(atPath: file.path)
@@ -496,6 +521,12 @@ final class MCPServer {
     ]
     static let element: [String: Any] = ["type": "string", "description": "Such as p1.s3.e12, from the last read_page"]
 
+    /// The devices Lun knows, as the tools' descriptions name them (Lun's
+    /// AgentDevices has their sizes). WebKit has no public way to change
+    /// the pixel ratio or send touch, and an agent should know.
+    static let devices = "iPhone, iPhone SE, Android phone, iPad, iPad landscape, laptop, desktop, 1080p, 1440p, 4K; "
+        + "a size and user agent only: the pixel ratio stays the Mac's and there is no touch"
+
     static let tools: [Tool] = [
         Tool(name: "list_tabs",
              description: "Your tabs in Lun, each with a page handle (mine: true; headless: true for one in no window). The "
@@ -509,16 +540,19 @@ final class MCPServer {
                  + "disconnect. profile: a name such as \"work\" keeps its cookies and storage on this Mac between "
                  + "connections instead, so a sign-in lasts (the person can sign in for you with show_tab). live: true "
                  + "opens it at the end of the person's tab row instead, signed in as they are. "
+                 + "device lays a headless tab out as a named device: its size and user agent at once (" + devices + "); "
+                 + "width and height given too win over the device's. "
                  + "The first call asks the person in Lun's window; it waits for them.",
              schema: ["type": "object", "properties": [
                  "url": ["type": "string"],
                  "live": ["type": "boolean", "description": "In the person's window, signed in as they are (default false)"],
                  "width": ["type": "number", "description": "A headless tab's width in CSS pixels, 320 to 3840"],
                  "height": ["type": "number", "description": "A headless tab's height in CSS pixels, 240 to 2160"],
+                 "device": ["type": "string", "description": "A headless tab's device, such as iPhone or laptop: size and user agent"],
                  "profile": ["type": "string", "description": "A kept profile's name: cookies and storage last between connections"],
                  "timeout": loadSeconds,
              ], "required": ["url"]],
-             run: passing("open", ["url", "live", "width", "height", "profile", "timeout"])),
+             run: passing("open", ["url", "live", "width", "height", "device", "profile", "timeout"])),
         Tool(name: "list_profiles",
              description: "The kept profiles open_tab's profile can name: each with when it was made and last used, and by "
                  + "which agent. The person deletes them in Settings.",
@@ -679,7 +713,9 @@ final class MCPServer {
         Tool(name: "emulate",
              description: "Show a headless tab as another setting would: color_scheme (light, dark), reduced_motion "
                  + "(reduce), contrast (more), media (print, screen), user_agent (from its next load), and width and "
-                 + "height in CSS pixels. Each kept until changed; none (or \"\" for user_agent) puts one back. Returns "
+                 + "height in CSS pixels. device sets a named device's size and user agent at once (" + devices + "); "
+                 + "width, height or user_agent given too win over the device's, and none puts Lun's own back at 1280 × 800. "
+                 + "Each kept until changed; none (or \"\" for user_agent) puts one back. Returns "
                  + "what is emulated now.",
              schema: pageArguments([
                  "color_scheme": ["type": "string", "enum": ["light", "dark", "none"]],
@@ -689,8 +725,10 @@ final class MCPServer {
                  "user_agent": ["type": "string"],
                  "width": ["type": "number"],
                  "height": ["type": "number"],
+                 "device": ["type": "string", "description": "A device's name, such as iPhone or laptop, or none"],
              ]),
-             run: passing("emulate", ["page", "color_scheme", "reduced_motion", "contrast", "media", "user_agent", "width", "height"])),
+             run: passing("emulate", ["page", "color_scheme", "reduced_motion", "contrast", "media", "user_agent", "width", "height",
+                                      "device"])),
         Tool(name: "performance_trace",
              description: "Record a headless tab with WebKit's timeline and script profiler while it loads again (reload: "
                  + "false records it as it is, for seconds), and sum it up: ms spent scripting, on style, layout and paint, "
@@ -830,10 +868,13 @@ final class MCPServer {
         Tool(name: "screenshots",
              description: "PNGs of a headless tab at several widths, in light and dark, in one call: each laid out at its "
                  + "width (CSS pixels) and color scheme, saved to a file, and sent smaller unless inline is false; the tab "
-                 + "is put back as it was. Defaults: widths [375, 1280], color_schemes [light, dark]. full: true pictures "
-                 + "whole pages. Secret fields are blacked out.",
+                 + "is put back as it was. Defaults: widths [375, 1280], color_schemes [light, dark]. A width can be a "
+                 + "device's name instead, such as [\"iPhone\", \"laptop\"]: laid out at its size; its user agent only "
+                 + "reaches a page from its next load, so for a page that reads it, emulate the device and reload first. "
+                 + "full: true pictures whole pages. Secret fields are blacked out.",
              schema: pageArguments([
-                 "widths": ["type": "array", "items": ["type": "number"], "description": "One to six widths in CSS pixels"],
+                 "widths": ["type": "array", "items": ["anyOf": [["type": "number"], ["type": "string"]]],
+                            "description": "One to six widths in CSS pixels or device names"],
                  "color_schemes": ["type": "array", "items": ["type": "string", "enum": ["light", "dark"]]],
                  "full": ["type": "boolean", "description": "Whole pages, not only what is in view"],
                  "inline": ["type": "boolean", "description": "Send the pictures as well as saving them (default true)"],
