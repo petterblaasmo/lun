@@ -88,6 +88,13 @@ final class Browser: NSObject, ObservableObject {
                 DispatchQueue.main.async { held.forEach { $0.present() } }
             }
             guard oldValue != activeID else { return }
+            // Another window's card may take the page this one just left
+            // (Handover.swift): once this change is through.
+            if mirrors, twinsJoined {
+                DispatchQueue.main.async { [weak self] in
+                    NotificationCenter.default.post(name: Handover.shown, object: self)
+                }
+            }
             // In front now: its page, if it was waiting its turn out of
             // sight, loads at once (LoadTurns).
             if let activeID { tabs.first { $0.id == activeID }?.hurry() }
@@ -2386,6 +2393,10 @@ final class Browser: NSObject, ObservableObject {
         finishDisplay(0)
     }
 
+    /// Whether a page has a question up in this window: the screen, the
+    /// camera, a place or notifications (Handover.swift leaves it here).
+    func asks(_ tab: Tab) -> Bool { decideTab === tab || displayTab === tab }
+
     private func finishDisplay(_ decision: Int) {
         guard let reply = decideDisplay else { return }
         decideDisplay = nil
@@ -3753,6 +3764,12 @@ final class Browser: NSObject, ObservableObject {
                 twinsChanged(in: space)
             }
             .store(in: &bag)
+        NotificationCenter.default.publisher(for: Handover.shown)
+            .sink { [weak self] note in
+                guard let self, (note.object as? Browser) !== self else { return }
+                elsewhereChanged()
+            }
+            .store(in: &bag)
 
         // The spaces are every window's: one renamed, added or taken away in
         // another window is so here too.
@@ -5112,7 +5129,7 @@ final class Browser: NSObject, ObservableObject {
     /// The session written a moment from now, for other files.
     func writeSessionSoon() { rememberSession() }
 
-    private func rememberSession() {
+    func rememberSession() {
         // The other windows hear at once; the file waits a moment.
         twinsSoon()
         guard !remembering else { return }
@@ -5966,6 +5983,10 @@ final class Browser: NSObject, ObservableObject {
         // Back on a tab with the caret still in a box, the list may come again.
         looked = nil
         guard tab.id != activeID else { return }
+        // With Same tabs in every window, the page itself when another
+        // window has it live, rather than a copy; or a card while that
+        // window keeps it (Handover.swift).
+        let (tab, waits) = handOver(tab)
         // An extension's panel opened for one tab goes and comes with it.
         sidePanelFollows(tab)
         // Coming back to the tab whose video is out brings it home first, so
@@ -5975,19 +5996,21 @@ final class Browser: NSObject, ObservableObject {
         if floatPrevious { leaving() }
         // Asleep here and read in another window since: it wakes where that
         // window is (see Twins.swift).
-        catchUp(tab)
+        if !waits { catchUp(tab) }
         activeID = tab.id
         tab.touch()
         // A tab brought back from last time, or waking from ⌘W while pinned,
         // opens the moment you look at it — and only if there was nothing to
         // wake is this the other case, one whose page quietly died while you
         // were elsewhere, which revive() checks for on its own.
-        if !tab.wake() { tab.revive() }
+        if !waits, !tab.wake() { tab.revive() }
         // Show the page now rather than after SwiftUI's update (see PaneStage.show(now:)).
         if activeSplit == nil, let window { PaneStage.stages.object(forKey: window)?.show(now: tab) }
         if let pair = activeSplit {
             for other in tabs where pair.contains(other.id) && other.id != tab.id {
-                if !other.isBlank, !other.wake() { other.revive() }
+                guard !other.isBlank else { continue }
+                let (pane, waits) = handOver(other)
+                if !waits, !pane.wake() { pane.revive() }
             }
         }
         rememberSession()
@@ -8433,6 +8456,14 @@ final class Browser: NSObject, ObservableObject {
         tabs = row
         if active == nil, blank { return frontBlank() }
         activeID = active ?? row.first?.id
+    }
+
+    /// One tab of the row traded for another, in its place and its pair:
+    /// a page handed between windows (Handover.swift).
+    func trade(_ old: Tab, for new: Tab) {
+        guard let index = tabs.firstIndex(where: { $0 === old }) else { return }
+        tabs[index] = new
+        replaceSplitMember(old.id, with: new.id)
     }
 
     private func replaceSplitMember(_ old: Tab.ID, with new: Tab.ID) {

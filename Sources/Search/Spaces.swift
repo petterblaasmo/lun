@@ -675,9 +675,9 @@ extension Browser {
                 back.tabs.contains { $0.id == active } ? active : (back.tabs.first { $0.pin == nil } ?? back.tabs[0]).id
             }
             showRow(back.tabs, active: front, splits: back.splits, blank: true)
-            for tab in tabs where visibleTabIDs.contains(tab.id) {
-                if !tab.wake() { tab.revive() }
-            }
+            // A page live in another window comes over, as a tab picked
+            // does (Handover.swift).
+            for tab in tabs where visibleTabIDs.contains(tab.id) { wakeOnScreen(tab) }
             // The page now, as a tab switch does (see PaneStage.show(now:)),
             // rather than after the whole column has been built again.
             if activeSplit == nil, let active, let window { PaneStage.stages.object(forKey: window)?.show(now: active) }
