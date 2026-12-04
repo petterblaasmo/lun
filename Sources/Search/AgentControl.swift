@@ -2177,7 +2177,7 @@ final class AgentControl: ObservableObject {
         var out: [String: Any] = ["page": session.handle(for: tab), "url": AgentRules.url(tab.address?.absoluteString ?? ""),
                                   "title": tab.title, "loading": tab.loading]
         if session.browser?.agentPages.contains(where: { $0 === tab }) == true { out["headless"] = true }
-        if !session.own.contains(tab.id), AgentRules.isDevTab(tab) {
+        if !session.own.contains(tab.id), session.consent.usesDevServers, AgentRules.isDevTab(tab) {
             out["dev"] = true
             if tab === session.browser?.active { out["looking"] = true }
         }
