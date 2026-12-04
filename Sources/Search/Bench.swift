@@ -872,6 +872,8 @@ final class Bench {
                                                                   timestamp: ProcessInfo.processInfo.systemUptime,
                                                                   windowNumber: window.windowNumber, context: nil, eventNumber: 0,
                                                                   clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0) {
+                                    // Seen by the Lab first, as its watch on the event queue would.
+                                    if type == .leftMouseDown { AgentLab.shared.clicked(event) }
                                     if type == .leftMouseDown { hit?.mouseDown(with: event) } else { hit?.mouseUp(with: event) }
                                 }
                             }
@@ -897,6 +899,9 @@ final class Bench {
                         MainActor.assumeIsolated { AgentPicks.shared.send(tab, to: session) }
                     }
                 }
+            // Keep Open in the Agent Lab, as its button would.
+            case "pin":
+                if (request["on"] as? Bool ?? true) != AgentHub.shared.pinned { AgentLab.shared.togglePin() }
             // The switch in Settings turned off, as its click would.
             case "off": browser.prefs.agents = false
             default: break
@@ -906,6 +911,8 @@ final class Bench {
             // What Copy for Agent last put on this run's own clipboard.
             out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
+            out["hub"] = ["pinned": AgentHub.shared.pinned, "tabs": AgentHub.shared.tabs.count, "labOpen": AgentLab.shared.isOpen,
+                          "free": AgentLab.shared.model?.free ?? false, "you": AgentLab.shared.model?.you != nil]
             if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                 var watched = AgentWatch.shared.state(shown.id)
                 watched["window"] = AgentLab.shared.panel?.title ?? ""

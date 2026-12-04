@@ -43,6 +43,10 @@ When the page needs a sign-in, open it with `profile` (such as `"work"`): its co
 
 When they mean an element on a page ("this button", "the card that's off"), call `get_selection` with `pick: true`: Lun puts a picker on the page they're looking at, they point at it (↑ for what holds it) and click, and you get it. Tell them first that the picker is coming. They can also right-click it in Lun and choose **Send to** you; then call `get_selection` with `wait` (say 60). You get a picture of it, its selector and Playwright locator, its text, box, styles and parents, and its source file, line and components when the page's framework says (React, Vue, Svelte). In a tab of yours you have read, you also get an element handle to click or type into straight away. Go to the source file it names before you search the codebase.
 
+## Where the person is
+
+When the person keeps the Agent Lab open (Keep Open), it's a hub: its tabs, cookies and storage last between connections, and you're given its tabs when you connect (`list_tabs`). They may have been browsing in it themselves. Call `view_state` on a tab before you act: its address, viewport and device, scroll, and `you`: what they last clicked, what they selected and what has the keys. Carry on from there rather than starting over.
+
 ## Turn it into a test
 
 When you've clicked through a flow that should keep working, `export_test` writes what you did in that tab as a Playwright test: `file` such as `tests/e2e/checkout.spec.ts`, and `name`. Your waits become `expect`s, so `wait_for` the result of each step you care about. Your mocks become `page.route`, and text typed into a password or card field comes from `LUN_SECRET_1` onward in the environment, never the file. Read the test before you hand it over: check each element is found the way a person would describe it, and add the assertions only you know.
