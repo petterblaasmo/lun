@@ -388,7 +388,10 @@ final class Updater: ObservableObject {
                 arguments += ["--env", "\(key)=\(value)"]
             }
         }
-        return arguments + [Bundle.main.bundleURL.path]
+        arguments.append(Bundle.main.bundleURL.path)
+        // A Lun with a folder of its own comes back to that folder.
+        if let root = Store.userDataDirectory { arguments += ["--args", "--user-data-dir", root.path] }
+        return arguments
     }
 
     private static func fetch() async -> Release? {

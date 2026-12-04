@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Lun can keep everything of its own in a folder you name: `open -n -a Lun --args --user-data-dir ~/Lun-Work` keeps that Lun's tabs, spaces, profiles, history, bookmarks and settings in ~/Lun-Work, and its cookies and sign-ins apart from every other folder's, so two Luns can run side by side as different people. A relative folder is from where Lun was started. Without it nothing moves. A folder that can't be used, or one given twice, is said, and Lun doesn't start.
+
 ## 0.2.1
 
 - On Wi-Fi that wants you to sign in first, as in a café, a hotel or on campus, a site no longer asks whether to trust a certificate that "can't prove who it is": its page says the Wi-Fi wants you to sign in, with a button that opens the sign-in page in a tab beside it, and Try again once you're in. Lun looks only when a page fails, with one plain request to captive.apple.com, the page macOS itself checks.

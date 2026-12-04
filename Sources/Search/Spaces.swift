@@ -287,7 +287,7 @@ enum Spaces {
     @MainActor static func store(for id: UUID) -> WKWebsiteDataStore {
         guard ownsStore(id) else { return Profiles.store(profile(of: id)) }
         if let made = stores[id] { return made }
-        let made = WKWebsiteDataStore(forIdentifier: id)
+        let made = WKWebsiteDataStore(forIdentifier: Store.webKitID(id))
         if Store.keepsSignIns { Store.followSignIns(made) } else { Store.followCookies(made) }
         BrowserProxy.shared.attach(made)
         stores[id] = made
@@ -390,7 +390,7 @@ enum Spaces {
     /// `store`: nil for one never opened this run, removed by its id alone.
     @MainActor static func eraseStore(_ store: WKWebsiteDataStore?, id: UUID) {
         // Its saved session cookies, by id: the store may never have been opened.
-        SessionCookies.forget(identifier: id)
+        SessionCookies.forget(identifier: Store.webKitID(id))
         if let store {
             guard store !== Store.websites else { return }
             Browsers.all.first?.forgetDownloads(of: store)
@@ -419,7 +419,9 @@ enum Spaces {
         // kept in memory only sets it up, and writes nothing.
         _ = WKWebsiteDataStore.nonPersistent()
         for text in pending {
-            guard let id = UUID(uuidString: text) else { continue }
+            // Kept by the space's or profile's own id; WebKit knows it by the
+            // one it was made under.
+            guard let id = UUID(uuidString: text).map({ Store.webKitID($0) }) else { continue }
             Task { @MainActor in
                 do { try await WKWebsiteDataStore.remove(forIdentifier: id) } catch {
                     // Gone already is as good as removed; anything else is

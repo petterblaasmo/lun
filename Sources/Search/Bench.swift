@@ -6576,10 +6576,12 @@ final class Bench {
                         }
                         Task { @MainActor in
                             var left: [String: [String]] = [:]
-                            for id in erasing where ids.contains(id) {
+                            for kept in erasing {
+                                let id = Store.webKitID(kept)
+                                guard ids.contains(id) else { continue }
                                 let records = await WKWebsiteDataStore(forIdentifier: id)
                                     .dataRecords(ofTypes: WKWebsiteDataStore.allWebsiteDataTypes())
-                                left[id.uuidString] = records.map { "\($0.displayName): \($0.dataTypes.sorted().joined(separator: ","))" }
+                                left[kept.uuidString] = records.map { "\($0.displayName): \($0.dataTypes.sorted().joined(separator: ","))" }
                             }
                             answer(out.merging(["stores": ids.map(\.uuidString), "erasingRecords": left]) { a, _ in a })
                         }
