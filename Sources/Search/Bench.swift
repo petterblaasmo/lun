@@ -817,6 +817,7 @@ final class Bench {
                 guard let made else { answer(["error": "the question isn't drawn"]); return }
                 switch which {
                 case "tabs": agents.toggleTabs(event: made)
+                case "dev": agents.toggleDevServers(event: made)
                 case "always": agents.toggleAlways(event: made)
                 default: agents.answer(allow: which == "allow", event: made)
                 }
