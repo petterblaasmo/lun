@@ -87,6 +87,11 @@ final class AgentCardTests: XCTestCase {
                     _ = try await picture(column, "\(name)-agent-idle")
                     agents.showForTest("Claude Code", in: browser, auto: true)
                     _ = try await picture(column, "\(name)-agent-always")
+                    // A file saved in its folder (AgentFiles): a line more.
+                    agents.showForTest("Claude Code", in: browser, files: [
+                        AgentFile(name: "invoice-2026-11.pdf", bytes: 48_213, done: true)])
+                    let saved = try await picture(column, "\(name)-agent-file")
+                    XCTAssertGreaterThan(differs(card, saved, rows: 360 - 36 - 52..<(360 - 36)), 40, "\(name): the file's line")
                     agents.showForTest("Claude Code", in: browser)
                     updater.setStageForTest(.ready(release(700)))
                     let both = try await picture(column, "\(name)-both")
