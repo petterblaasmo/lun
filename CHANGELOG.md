@@ -19,6 +19,9 @@
 ## Unreleased
 
 - Bookmarks and folders on the bookmarks bar can be dragged to a new place along it, as in Chrome and Safari: a line shows where one will go, and dropping it on the middle of a folder puts it in the folder.
+## Unreleased
+
+- A Settings tab you leave and come back to opens where you were reading, with Find a setting's results too, instead of back at the top (macOS 15 and later). Picking a section still opens it at its top.
 
 ## 0.2.1
 
