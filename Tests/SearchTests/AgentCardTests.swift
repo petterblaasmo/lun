@@ -23,6 +23,7 @@ final class AgentCardTests: XCTestCase {
         for window in windows { window.contentView = nil; window.close() }
         for browser in browsers { browser.closeAll() }
         restore?()
+        AgentControl.shared.restForTest = nil
         AgentControl.shared.showForTest(nil)
         Updater.shared.setStageForTest(.none)
         windows.removeAll()
@@ -107,6 +108,12 @@ final class AgentCardTests: XCTestCase {
                     XCTAssertNotNil(agents.stopButton?.window, "\(name): Stop is drawn")
                     agents.showForTest("Claude Code", in: browser, busy: false)
                     _ = try await picture(column, "\(name)-agent-idle")
+                    // Quiet for a minute: folded away, still connected.
+                    agents.restForTest = 0
+                    agents.refold()
+                    let rest = try await picture(column, "\(name)-agent-resting")
+                    XCTAssertLessThan(differs(none, rest, rows: 360 - 36 - 40..<(360 - 36)), 40, "\(name): folded away")
+                    agents.restForTest = nil
                     agents.showForTest("Claude Code", in: browser, auto: true)
                     _ = try await picture(column, "\(name)-agent-always")
                     agents.showForTest("Claude Code", in: browser)
@@ -125,6 +132,12 @@ final class AgentCardTests: XCTestCase {
                 let pill = try await picture(strip, "strip-agent-\(look)")
                 XCTAssertGreaterThan(differs(top, pill), 40, "\(look): the pill")
                 XCTAssertNotNil(agents.stopButton?.window, "\(look): Stop in the strip")
+                agents.restForTest = 0
+                agents.refold()
+                let rest = try await picture(strip, "strip-agent-resting-\(look)")
+                XCTAssertLessThan(differs(top, rest), 40, "\(look): the pill folded away")
+                agents.restForTest = nil
+                agents.refold()
                 updater.setStageForTest(.ready(release(700)))
                 _ = try await picture(strip, "strip-both-\(look)")
                 agents.showForTest("Claude Code", in: browser, auto: true)
