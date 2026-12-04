@@ -183,8 +183,10 @@ enum PinTree {
     /// it holds unless it is folded. A pin whose folder is gone is at the
     /// top. `pins` are the rows only, in their order; `showing`, a pin
     /// drawn even inside a folded folder, as Arc keeps the page you are on
-    /// in sight.
-    static func lines(pins: [(id: UUID, folder: UUID?)], folders: [PinFolder], showing: UUID? = nil) -> [Line] {
+    /// in sight; `open`, pins drawn there too: a folder is folded to tidy
+    /// away what rests in it, not the pages still in use (#461).
+    static func lines(pins: [(id: UUID, folder: UUID?)], folders: [PinFolder], showing: UUID? = nil,
+                      open: Set<UUID> = []) -> [Line] {
         let folders = sanitized(folders)
         let home = homes(folders)
         var out: [Line] = []
@@ -195,7 +197,7 @@ enum PinTree {
             for entry in interleaved(pins: here, folders: level) {
                 switch entry {
                 case .pin(let id):
-                    if !folded || id == showing { out.append(.pin(id, depth: depth)) }
+                    if !folded || id == showing || open.contains(id) { out.append(.pin(id, depth: depth)) }
                 case .folder(let id):
                     guard let folder = byID[id] else { continue }
                     if !folded { out.append(.folder(folder, depth: depth)) }
