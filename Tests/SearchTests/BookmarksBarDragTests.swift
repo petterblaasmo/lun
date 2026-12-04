@@ -96,7 +96,7 @@ final class BookmarksBarDragTests: XCTestCase {
            let png = rep.representation(using: .png, properties: [:]) {
             try png.write(to: URL(fileURLWithPath: folder).appendingPathComponent("\(name)-\(dark ? "dark" : "light").png"))
         }
-        XCTAssertFalse(window.isVisible, "never on a screen")
+        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
         window.contentView = nil
         return rep
     }
