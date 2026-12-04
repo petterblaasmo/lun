@@ -563,6 +563,12 @@ def main():
         t.ok("M4: nor tick the box", agents().get("wantsTabs") is False, agents())
         agents("click", on="tabs")
         t.ok("M4: a fresh click on the box ticks it", agents().get("wantsTabs") is True, agents())
+        # Your tab here is on 127.0.0.1, a dev server: unticked, it is only read.
+        t.ok("Use my dev servers is ticked to begin with", agents().get("wantsDevServers") is True, agents())
+        agents("click", on="dev", stale=True)
+        t.ok("M4: nor untick Use my dev servers", agents().get("wantsDevServers") is True, agents())
+        agents("click", on="dev")
+        t.ok("M4: a fresh click unticks it", agents().get("wantsDevServers") is False, agents())
         agents("click", on="allow")
         listed, err = said("list_tabs", {}, b.answer(n))
         urls = [p["url"] for p in listed.get("tabs", [])] if not err else []
