@@ -60,6 +60,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `skredsvig-grez-900.jpg`: October Morning at Grez, by Christian Skredsvig, 1881–82.
+  https://commons.wikimedia.org/wiki/File:Christian_Skredsvig_-_October_Morning_at_Grez_-_NG.M.00303_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `normann-fishing-village-900.jpg`: A Fishing Village in the North of Norway, by Adelsteen Normann, 1880.
   https://commons.wikimedia.org/wiki/File:Adelsteen_Normann_-_A_fishing_Village_in_the_North_of_Norway_-_NG.M.04360_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `munthe-courtyard-900.jpg`: Country Courtyard, by Gerhard Munthe, 1875.
