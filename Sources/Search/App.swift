@@ -1513,8 +1513,11 @@ struct ContentView: View {
         guard !browser.fieldShowing, browser.editingTab == nil else { return }
         DispatchQueue.main.async {
             guard !browser.fieldShowing, browser.editingTab == nil else { return }
-            // Search's own pages have no web view to hand the keys to.
-            guard browser.active?.page == nil, let web = browser.active?.web, let window = web.window else { return }
+            // Search's own pages have no web view to hand the keys to, nor
+            // has a tab asleep: asking for one would build a page that never
+            // loads, and with Same tabs in every window a tab showing the
+            // card for another window's page would then keep its own.
+            guard browser.active?.page == nil, let web = browser.active?.built, let window = web.window else { return }
             if let responder = window.firstResponder as? NSView,
                responder === web || responder.isDescendant(of: web) { return }
             window.makeFirstResponder(web)

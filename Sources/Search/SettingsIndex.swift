@@ -475,7 +475,7 @@ enum SettingsIndex {
               words: ["rename", "name", "title", "double click", "click", "tab name"]),
         .init(id: "tabs.mirror", group: "tabwindows", icon: "rectangle.on.rectangle",
               title: "Same tabs in every window", detail: "Each window lists the same open tabs in a space, as it lists the same pins",
-              more: "A tab opened, closed, moved, grouped or renamed in one window is so in the others. Each window shows the page on its own, so the same tab can be open in two windows at once. Private tabs stay in their window, and closing a window leaves its tabs in the others.",
+              more: "A tab opened, closed, moved, grouped or renamed in one window is so in the others. Each tab is one page, as in Arc: picked in another window, it moves there as it is, and the window it left shows where it went, with Show Here to bring it back. Private tabs stay in their window, and closing a window leaves its tabs in the others.",
               keys: ["tabs.mirror"], words: ["mirror", "arc", "sync tabs", "shared tabs", "every window", "all windows", "same tabs", "windows"]),
 
         // Browsing

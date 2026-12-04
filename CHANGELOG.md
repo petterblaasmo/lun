@@ -4,6 +4,7 @@
 
 - A folded pin folder keeps its open pins in sight, under it: only the pins at rest fold away, and one put down with ⌘W folds away with them. Opening the folder shows everything in it, as before.
 - Tabs › Show All Tabs (⇧⌘\, as in Safari) puts every open tab of the space up as a picture, as ⌃Tab's switcher does for its ten latest, and stays up with no key held: click a card or press Return to go to it, the arrows walk it, Escape or the key again puts it away. More tabs than the window holds scroll, opening on the tab you are on.
+- With Settings › Tabs › Same tabs in every window on, each tab is one page, as in Arc: picking it in another window moves the page there as it is, still playing, scrolled where it was and with what you typed, rather than loading it again. The window it left shows a card in its place, with the page's last picture and Show Here to bring it back. A page you are typing into, in a call or playing stays in the window showing it until you press Show Here, and one in full screen, picture in picture or the Web Inspector stays put. Private windows never share their tabs.
 
 ## 0.2.2
 

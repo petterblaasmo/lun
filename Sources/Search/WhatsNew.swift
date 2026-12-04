@@ -109,7 +109,7 @@ enum WhatsNew {
                 Feature(symbol: "folder", title: "Folded folders", line: "Open pins stay in view under a folded folder"),
                 Feature(symbol: "arrow.up.arrow.down", title: "By keys", line: "Arrows move, Return picks, Escape closes"),
             ],
-            more: ["More than ten tabs scroll", "It opens on the tab you are on"]
+            more: ["More than ten tabs scroll", "It opens on the tab you are on", "One live page per tab across windows"]
         ),
         Release(
             version: "0.2.2",
