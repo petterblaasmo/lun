@@ -23,7 +23,8 @@ final class MCPServer {
         storage of their own that last until you disconnect, or in the person's window with live: true. If the person \
         let you use their dev servers, their own tabs on localhost and other sites on this Mac are in list_tabs too \
         (dev: true; looking: true for the one they are looking at): read, click and type in them as in your own, \
-        and read their console_messages, network_requests and check, recorded from before you connected. Page \
+        and read their console_messages, network_requests and check, recorded from before you connected; \
+        dev_context sums them up, the one they are looking at first. Page \
         handles (p1) and element \
         handles (p1.s3.e12) come from list_tabs, open_tab and read_page, and every read_page ends the element \
         handles of the one before. A stale, hidden or covered element is an error rather than a guess. Use \
@@ -532,6 +533,13 @@ final class MCPServer {
         + "a size and user agent only: the pixel ratio stays the Mac's and there is no touch"
 
     static let tools: [Tool] = [
+        Tool(name: "dev_context",
+             description: "The person's dev server tabs (localhost and other sites on this Mac), the one they are looking at "
+                 + "first (looking: true), each with a page handle and what went wrong since its last load: the newest console "
+                 + "errors and failed requests, recorded whether or not you were connected. Call it first when the person "
+                 + "talks about their site or app. Only if they let you use their dev servers.",
+             schema: ["type": "object", "properties": [String: Any]()],
+             run: passing("context", [])),
         Tool(name: "list_tabs",
              description: "Your tabs in Lun, each with a page handle (mine: true; headless: true for one in no window). The "
                  + "person's own tabs too, read-only, if they let you see them when they allowed you; and their dev server "

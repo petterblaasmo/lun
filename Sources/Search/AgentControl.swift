@@ -519,6 +519,9 @@ final class AgentSession: ObservableObject, Identifiable {
     @Published fileprivate(set) var wantsTabs = false
     /// "Always allow", as ticked in the question so far.
     @Published fileprivate(set) var wantsAlways = false
+    /// Only looking (`lun context`): answered with your dev tabs, if it is
+    /// remembered with them, and gone; never a question, a card or a tab.
+    fileprivate(set) var peek = false
     /// "Use my dev servers", as ticked in the question so far: ticked to
     /// begin with, as working on your dev server is what an agent is for.
     @Published fileprivate(set) var wantsDevServers = true
@@ -1055,7 +1058,7 @@ final class AgentControl: ObservableObject {
             asking = next
         }
         let allowed = sessions.first { $0.consent.state == .allowed }
-        let shown = allowed ?? sessions.first
+        let shown = allowed ?? sessions.first { !$0.peek }
         if shown !== session { session = shown }
         let room = allowed?.browser.map(ObjectIdentifier.init)
         if room != shownIn { shownIn = room }
@@ -1343,6 +1346,7 @@ final class AgentControl: ObservableObject {
     /// the question goes up.
     private func greet(_ session: AgentSession, passed: Set<String>) {
         let trust = AgentTrust.shared
+        if session.peek { return peeked(session, passed: passed) }
         session.consent.hello()
         session.asked = Date()
         session.askedUptime = ProcessInfo.processInfo.systemUptime
@@ -1371,6 +1375,85 @@ final class AgentControl: ObservableObject {
         began(session)
         pump(session)
     }
+
+    /// `lun context`, run by an agent's hook before each prompt: your dev
+    /// tabs and what went wrong in them, answered at once to a program you
+    /// said to always allow with your dev servers (AgentTrust.match, as any
+    /// connection is checked), and to anything else nothing — no question,
+    /// no card, nothing to wait for. Read only, and gone once answered: no
+    /// handles, no tab of its own, nothing it can do next.
+    private func peeked(_ session: AgentSession, passed: Set<String>) {
+        let hello = session.hello
+        session.hello = nil
+        guard let entry = AgentTrust.match(client: session.client, launcher: session.launcher, passed: passed,
+                                           among: AgentTrust.shared.remembered), entry.devServers == true else {
+            hello?(AgentRefusal(code: "not_remembered", message: "Not let in without asking with the person's dev servers",
+                                hint: "Use Lun's tools once and tick Use my dev servers and Always allow.").said)
+            DispatchQueue.main.async { [weak self, weak session] in
+                if let self, let session { self.end(session, "looked, not remembered") }
+            }
+            return
+        }
+        var seen = entry
+        seen.path = session.launcher?.path ?? entry.path
+        AgentTrust.shared.used(seen)
+        devContext(nil) { [weak self, weak session] out in
+            var out = out
+            out["peeked"] = true
+            hello?(out)
+            DispatchQueue.main.async {
+                if let self, let session { self.end(session, "looked") }
+            }
+        }
+    }
+
+    /// Your dev tabs, the one you are looking at first, each with what its
+    /// recording says went wrong since its last load: console errors and
+    /// failed requests, the newest few. With a session, each has a page
+    /// handle it may use (dev_context); without, none (`lun context`).
+    func devContext(_ session: AgentSession?, _ done: @escaping ([String: Any]) -> Void) {
+        let front = Self.window(in: Browsers.all, front: Browsers.front)?.active
+        let tabs = Browsers.all.filter { !$0.isPrivate }.flatMap(\.tabs).filter(AgentRules.isDevTab)
+            .sorted { a, _ in a === front }
+        func ask(_ inspector: AgentInspector, _ body: String, _ arguments: [String: Any] = [:]) async -> [String: Any]? {
+            await withCheckedContinuation { done in
+                inspector.call(body, arguments) { done.resume(returning: (try? $0.get()) as? [String: Any]) }
+            }
+        }
+        Task { @MainActor in
+            var rows: [[String: Any]] = []
+            for tab in tabs.prefix(Self.mostDevTabs) {
+                var row: [String: Any] = ["url": AgentRules.url(tab.pageAddress?.absoluteString ?? ""), "title": tab.title]
+                if let session { row["page"] = session.handle(for: tab) }
+                if tab === front { row["looking"] = true }
+                if tab.loading { row["loading"] = true }
+                if tab.asleep { row["asleep"] = true }
+                if let failure = tab.failure { row["failure"] = AgentRules.scrubbed(failure) }
+                if let inspector = DevTabRecorder.shared.inspector(for: tab),
+                   let mark = await ask(inspector, "return await lunAgent.mark();"), let since = mark["load"] as? Int {
+                    let console = await ask(inspector, "return await lunAgent.consoleMessages(options);",
+                                            ["options": ["since": since, "level": "error", "max": 5, "budget": 6000]])
+                    let network = await ask(inspector, "return await lunAgent.networkRequests(options);",
+                                            ["options": ["since": since, "failed": true, "max": 5, "budget": 6000]])
+                    row["errors"] = (console?["messages"] as? [[String: Any]] ?? []).map { message in
+                        message.filter { ["text", "url", "line", "column"].contains($0.key) }
+                    }
+                    row["moreErrors"] = console?["omitted"] as? Int ?? 0
+                    row["failed"] = (network?["requests"] as? [[String: Any]] ?? []).map { request in
+                        request.filter { ["method", "url", "status", "error"].contains($0.key) }
+                    }
+                    row["moreFailed"] = network?["omitted"] as? Int ?? 0
+                } else {
+                    row["recorded"] = false
+                }
+                rows.append(row)
+            }
+            done(["devTabs": rows, "more": max(0, tabs.count - Self.mostDevTabs)])
+        }
+    }
+
+    /// The dev tabs dev_context and `lun context` name at most.
+    static let mostDevTabs = 8
 
     /// Let in without asking, said where you'll see it: the column's line
     /// (or the strip's) says so for a few seconds; with neither there — the
@@ -1626,6 +1709,7 @@ final class AgentControl: ObservableObject {
         if verb == "hello" {
             session.greeted = true
             session.client = AgentRules.clientName(request["client"])
+            session.peek = request["peek"] as? Bool == true
             session.browser = Self.window(in: Browsers.all, front: Browsers.front)
             guard session.browser != nil else {
                 refuse(AgentRefusal(code: "no_window", message: "Lun has no window open"))
@@ -1666,6 +1750,15 @@ final class AgentControl: ObservableObject {
                         "client": session.client])
             case "tabs":
                 tabs(session, browser, answer)
+            case "context":
+                guard session.consent.usesDevServers else {
+                    throw AgentRefusal(code: "not_yours", message: "You weren't let use the person's dev servers",
+                                       hint: "They tick Use my dev servers when they allow you.")
+                }
+                devContext(session) { [weak self] out in
+                    guard let self, self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                    answer(out)
+                }
             case "open":
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
                 if request["live"] as? Bool == true {
