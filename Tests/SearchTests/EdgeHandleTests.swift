@@ -149,13 +149,13 @@ final class EdgeHandleTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
         let prefs = browser.prefs
-        let was = (prefs.sidebar, prefs.sideIcons, prefs.sidePosition, prefs.narrowed)
+        let was = (prefs.defaultSidebar, prefs.sideIcons, prefs.sidePosition, prefs.narrowed)
         defer {
-            (prefs.sidebar, prefs.sideIcons, prefs.sidePosition, prefs.narrowed) = was
+            (prefs.defaultSidebar, prefs.sideIcons, prefs.sidePosition, prefs.narrowed) = was
             browser.closeAll()
         }
-        (prefs.sidebar, prefs.sideIcons, prefs.sidePosition, prefs.narrowed) = (true, false, .left, false)
-        let width = prefs.columnWidth
+        (prefs.defaultSidebar, prefs.sideIcons, prefs.sidePosition, prefs.narrowed) = (true, false, .left, false)
+        let width = prefs.defaultLayout.columnWidth
         let host = NSHostingView(rootView: SideBar(browser: browser, prefs: prefs).frame(width: width, height: 360))
         host.frame = CGRect(x: 0, y: 0, width: width, height: 360)
         let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)

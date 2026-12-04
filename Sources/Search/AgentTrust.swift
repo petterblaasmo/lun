@@ -28,9 +28,11 @@ import Security
 // parent must pass the requirement remembered, and the client give the same
 // name; anything else and the question is asked. Stop suspends it (asked
 // again until you tick "Always allow" again), and it runs out by itself 30
-// days after it was granted or 7 days after it was last used. It never
-// carries "Let it see my open tabs": let in without asking, an agent sees
-// only its own tabs.
+// days after it was granted or 7 days after it was last used — or, given
+// your dev servers, only 7 days after it was last used, so an agent you
+// work with every week is never asked again. It never carries "Let it see
+// my open tabs": let in without asking, an agent sees its own tabs, and
+// your dev servers' if you ticked that with "Always allow".
 //
 // Kept in the keychain's data protection half, under Search's own access
 // group, as the switch's mark is (SwitchMark): only an app signed as Search
@@ -273,6 +275,9 @@ struct RememberedAgent: Codable, Equatable, Identifiable {
     /// program that couldn't otherwise be remembered. Never honoured outside
     /// a test run.
     var simulated: Bool?
+    /// "Use my dev servers", ticked with "Always allow": carried when it is
+    /// let in without asking, and it lasts for as long as it is used.
+    var devServers: Bool?
 
     var id: String { client + "\n" + requirement }
 
@@ -281,8 +286,12 @@ struct RememberedAgent: Codable, Equatable, Identifiable {
     /// …and for this long after it was last let in, whichever ends first.
     static let idleLasts: TimeInterval = 7 * 86_400
 
-    /// When it is forgotten by itself.
-    var expires: Date { min(added.addingTimeInterval(Self.lasts), used.addingTimeInterval(Self.idleLasts)) }
+    /// When it is forgotten by itself: 7 days unused, and for one without
+    /// your dev servers 30 days after it was granted at most.
+    var expires: Date {
+        let idle = used.addingTimeInterval(Self.idleLasts)
+        return devServers == true ? idle : min(added.addingTimeInterval(Self.lasts), idle)
+    }
     func expired(at now: Date) -> Bool { now >= expires }
 }
 
@@ -394,11 +403,11 @@ final class AgentTrust: ObservableObject {
     /// Remembered as allowed, from now on: the client by its name, the
     /// program that started it by its signature. Only a launcher that can be.
     @discardableResult
-    func remember(client: String, launcher: AgentLauncher, now: Date = Date()) -> Bool {
+    func remember(client: String, launcher: AgentLauncher, devServers: Bool = false, now: Date = Date()) -> Bool {
         guard usable, let requirement = launcher.allowlisted else { return false }
         let entry = RememberedAgent(client: client, requirement: requirement, team: launcher.team,
                                     identifier: launcher.identifier, signer: launcher.who, path: launcher.path,
-                                    added: now, used: now)
+                                    added: now, used: now, devServers: devServers ? true : nil)
         return keep(entry)
     }
 
@@ -433,10 +442,11 @@ final class AgentTrust: ObservableObject {
     /// The bench's, in a probe's world only: a requirement remembered for a
     /// launcher that couldn't otherwise be — a test harness's own.
     @discardableResult
-    func rememberSimulated(client: String, requirement: String, added: Date = Date()) -> Bool {
+    func rememberSimulated(client: String, requirement: String, added: Date = Date(), devServers: Bool = false) -> Bool {
         guard Store.testing, usable else { return false }
         return keep(RememberedAgent(client: client, requirement: requirement, team: "TESTTEAM", identifier: "probe",
-                                    signer: "a probe", path: "", added: added, used: added, simulated: true))
+                                    signer: "a probe", path: "", added: added, used: added, simulated: true,
+                                    devServers: devServers ? true : nil))
     }
 
     private func keep(_ entry: RememberedAgent) -> Bool {

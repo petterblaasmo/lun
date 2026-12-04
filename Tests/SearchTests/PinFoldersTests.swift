@@ -114,6 +114,21 @@ final class PinFoldersTests: XCTestCase {
                        [.folder(work, depth: 0), .pin(c.id, depth: 2)])
     }
 
+    /// #461: a folded folder still shows its pins holding a page, under
+    /// it; pins at rest fold away, and opening it shows all, as before.
+    func testAFoldedFolderKeepsItsOpenPinsInSight() {
+        var work = folder("Work", collapsed: true)
+        let docs = folder("Docs", in: work.id)
+        let a = def("A", folder: work.id), b = def("B", folder: work.id), c = def("C", folder: docs.id)
+        let pins = [a, b, c].map { ($0.id, $0.folder) }
+        XCTAssertEqual(PinTree.lines(pins: pins, folders: [work, docs], open: [b.id, c.id]),
+                       [.folder(work, depth: 0), .pin(c.id, depth: 2), .pin(b.id, depth: 1)])
+        XCTAssertEqual(PinTree.lines(pins: pins, folders: [work, docs], open: []), [.folder(work, depth: 0)])
+        work.collapsed = false
+        XCTAssertEqual(PinTree.lines(pins: pins, folders: [work, docs], open: [b.id]),
+                       PinTree.lines(pins: pins, folders: [work, docs]))
+    }
+
     func testAPinWhoseFolderIsGoneIsAtTheTop() {
         let a = def("A", folder: UUID())
         XCTAssertEqual(PinTree.lines(pins: [(a.id, a.folder)], folders: []), [.pin(a.id, depth: 0)])

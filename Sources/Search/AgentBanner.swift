@@ -58,7 +58,7 @@ struct AgentStatus: View {
 
     var body: some View {
         if let session = agents.session, session.browser === browser, !agents.resting {
-            AgentStatusFace(session: session, style: style, prefs: browser.prefs)
+            AgentStatusFace(session: session, style: style, prefs: browser.prefs, layout: browser.layout)
                 .environment(\.spaceTint, browser.washSpace.tint)
         }
     }
@@ -74,6 +74,8 @@ private struct AgentStatusFace: View {
     @ObservedObject var session: AgentSession
     let style: AgentStatus.Style
     @ObservedObject var prefs: Preferences
+    /// Its window's, for the height of a row in its column.
+    let layout: TabLayout
     @Environment(\.greys) private var greys
     @Environment(\.spaceTint) private var tint
     @State private var hovering = false
@@ -132,7 +134,7 @@ private struct AgentStatusFace: View {
         }
         .padding(.leading, 10)
         .padding(.trailing, 6)
-        .frame(height: AgentStatus.cardHeight(row: prefs.sideRow, auto: session.auto, saved: session.files.last != nil))
+        .frame(height: AgentStatus.cardHeight(row: layout.sideRow, auto: session.auto, saved: session.files.last != nil))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
@@ -310,6 +312,15 @@ private struct AgentQuestion: View {
                 set: { _ in AgentControl.shared.toggleTabs(event: NSApp.currentEvent) }))
                 .background(ClickSpot { AgentControl.shared.tabsBox = $0 }.padding(.vertical, -Self.reach))
                 .modifier(Kept())
+            // Ticked to begin with: your tabs on localhost and other sites
+            // on this Mac, read and used as its own are (DevServer).
+            Ticked("Use my dev servers", on: Binding(
+                get: { session.wantsDevServers },
+                set: { _ in AgentControl.shared.toggleDevServers(event: NSApp.currentEvent) }))
+                .background(ClickSpot { AgentControl.shared.devBox = $0 }.padding(.vertical, -Self.reach))
+                .modifier(Kept())
+                .help("Your tabs on localhost, 127.0.0.1 and .test: it may read them, click and type in them, and read "
+                    + "their console and requests, without your sign-ins. Never another site, and never closed.")
             // Off unless picked: a click on it opens the folder panel
             // (AgentFiles), another takes the folder back.
             Ticked(folderTitle, on: Binding(
@@ -380,7 +391,9 @@ private struct AgentQuestion: View {
     private var alwaysHelp: String {
         guard let launcher = session.launcher else { return "" }
         return "Next time, if it is started by \(launcher.name), signed by \(launcher.who), and calls itself “\(session.client)”, "
-            + "it is let in without asking, for 30 days at most and 7 after it was last used, seeing only its own tabs. "
+            + (session.wantsDevServers
+                ? "it is let in without asking, with your dev servers, until it goes unused for 7 days. "
+                : "it is let in without asking, for 30 days at most and 7 after it was last used, seeing only its own tabs. ")
             + "Stop shows as ever, and stopping it asks again next time. Forget it in Settings › About › Developer."
     }
 

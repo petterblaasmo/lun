@@ -39,9 +39,10 @@ enum LiveFolders {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { refreshAll() }
     }
 
-    /// Every live folder of every space, while the switch is on.
+    /// Every live folder of every space, while the switch is on and a
+    /// window shows the folders.
     static func refreshAll() {
-        guard Shared.prefs.showsPinFolders else { return }
+        guard Browsers.all.contains(where: { $0.layout.showsPinFolders }) else { return }
         PinFolders.load()
         for (space, folders) in PinFolders.bySpace {
             for folder in folders where folder.isLive { refresh(folder.id, in: space) }

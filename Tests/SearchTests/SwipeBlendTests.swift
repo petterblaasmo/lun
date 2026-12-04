@@ -33,10 +33,10 @@ final class SwipeBlendTests: XCTestCase {
         Store.settings.set(false, forKey: Motion.lightKey)
         browser = Browser(record: WindowRecord())
         let prefs = browser.prefs
-        let was = (prefs.usesSpaces, prefs.sidebar, prefs.glass, prefs.spaceButtons, prefs.usesTabGroups, browser.spaces)
+        let was = (prefs.usesSpaces, prefs.defaultSidebar, prefs.glass, prefs.spaceButtons, prefs.usesTabGroups, browser.spaces)
         restore = { [browser] in
             prefs.usesSpaces = was.0
-            prefs.sidebar = was.1
+            prefs.defaultSidebar = was.1
             prefs.glass = was.2
             prefs.spaceButtons = was.3
             prefs.usesTabGroups = was.4
@@ -44,7 +44,7 @@ final class SwipeBlendTests: XCTestCase {
             Store.settings.set(light, forKey: Motion.lightKey)
         }
         prefs.usesSpaces = true
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.glass = false
         prefs.spaceButtons = true
         prefs.usesTabGroups = false
@@ -246,7 +246,7 @@ final class SwipeBlendTests: XCTestCase {
     /// In the bar across the top only the space above or below is drawn,
     /// one sliding in from further along on the side it comes from.
     func testInTheBarOnlyTheSpaceAboveOrBelow() {
-        browser.prefs.sidebar = false
+        browser.prefs.defaultSidebar = false
         browser.spaceSwipe = -0.625 * page
         XCTAssertEqual(ends?.near, ids[0])
         XCTAssertEqual(ends?.far, ids[1])
@@ -452,7 +452,7 @@ final class SwipeBlendTests: XCTestCase {
         park()
         for (name, glass, sidebar) in [("column", false, true), ("glass", true, true), ("bar", false, false)] {
             browser.prefs.glass = glass
-            browser.prefs.sidebar = sidebar
+            browser.prefs.defaultSidebar = sidebar
             for dark in [false, true] {
                 var strips: [(String, [NSBitmapImageRep])] = []
                 for (label, blends) in [("before", false), ("after", true)] {
@@ -594,20 +594,20 @@ final class SwipeBlendTests: XCTestCase {
     /// the window's own ground.
     private func pictured(dark: Bool) -> NSView {
         let prefs = browser.prefs
-        if prefs.sidebar {
+        if prefs.defaultSidebar {
             return show(Watching(browser: browser) { browser in
                 ZStack {
                     if prefs.glass { GlassGround(browser) } else { Palette.frame }
                     SideBar(browser: browser, prefs: prefs)
                 }
-            }, width: prefs.columnWidth, height: 470, dark: dark)
+            }, width: prefs.defaultLayout.columnWidth, height: 470, dark: dark)
         }
         return show(Watching(browser: browser) { browser in
             ZStack {
                 if prefs.glass { GlassGround(browser) } else { Palette.frame }
                 TabBar(browser: browser)
             }
-        }, width: 560, height: Metrics.strip, dark: dark)
+        }, width: 560, height: Shared.prefs.defaultLayout.strip, dark: dark)
     }
 
     /// The strips one under the other, each a row of pictures under its name.

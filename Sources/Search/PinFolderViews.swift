@@ -9,6 +9,8 @@ import SwiftUI
 struct PinFolderHeading: View {
     @Environment(\.greys) private var greys
     @ObservedObject var browser: Browser
+    /// Where this window has its tabs (#502).
+    private var layout: TabLayout { browser.layout }
     /// For the row's size: a tab's own, roomier tabs and all.
     @ObservedObject var prefs: Preferences
     let folder: PinFolder
@@ -25,7 +27,7 @@ struct PinFolderHeading: View {
 
     /// A heading's height: a tab row's, so a folder sits among the pins as
     /// one more of them; with icons only, a group heading's.
-    static func height(_ prefs: Preferences, compact: Bool) -> CGFloat {
+    static func height(_ prefs: TabLayout, compact: Bool) -> CGFloat {
         compact ? GroupHeading.compactHeight : prefs.sideRow
     }
 
@@ -98,7 +100,7 @@ struct PinFolderHeading: View {
         .foregroundStyle(titleColour(hovering: false))
         .padding(.horizontal, 10)
         .padding(.leading, Metrics.nestInset(depth))
-        .frame(height: Self.height(prefs, compact: false))
+        .frame(height: Self.height(layout, compact: false))
         .frame(maxWidth: .infinity, alignment: .leading)
         .help(tip)
         .onChange(of: editing) { _, now in
@@ -184,6 +186,8 @@ struct PinFolderHeading: View {
 struct FeedItemRow: View {
     @Environment(\.greys) private var greys
     let browser: Browser
+    /// Where this window has its tabs (#502).
+    private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     let item: FeedItem
     let depth: Int
@@ -211,7 +215,7 @@ struct FeedItemRow: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.leading, Metrics.nestInset(depth))
-                .frame(height: prefs.sideRow)
+                .frame(height: layout.sideRow)
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
         }

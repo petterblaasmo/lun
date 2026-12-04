@@ -37,7 +37,7 @@ extension Browser {
     /// Whether the pinned rows are drawn in folders now: the switch on, the
     /// rows shown, and a folder to draw. With none, the rows are drawn as
     /// they always were.
-    var showsPinFolderRows: Bool { prefs.showsPinFolders && !pinFolders.isEmpty }
+    var showsPinFolderRows: Bool { layout.showsPinFolders && !pinFolders.isEmpty }
 
     /// The pinned rows as the folders count them: each with the folder
     /// it is in, a pin every space shows at the top.
@@ -50,11 +50,14 @@ extension Browser {
         Browser.pinRowLines(listedPins, folders: pinFolders, showing: activeID)
     }
 
-    /// `showing`: the tab in front, drawn even inside a folded folder.
+    /// `showing`: the tab in front, drawn even inside a folded folder. So
+    /// is every pin holding its page; one at rest (put down with ⌘W, or not
+    /// opened since launch) folds away with its folder.
     static func pinRowLines(_ rows: [Tab], folders: [PinFolder], showing: Tab.ID?) -> [PinRowLine] {
         let byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return PinTree.lines(pins: rows.map { ($0.id, $0.everywhere ? nil : $0.pinFolder) },
-                             folders: folders, showing: showing)
+                             folders: folders, showing: showing,
+                             open: Set(rows.filter { !$0.asleep }.map(\.id)))
             .compactMap { line -> PinRowLine? in
                 switch line {
                 case .folder(let folder, let depth): return .folder(folder, depth: depth)

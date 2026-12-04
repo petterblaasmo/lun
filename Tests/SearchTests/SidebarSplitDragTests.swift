@@ -124,13 +124,13 @@ final class SidebarSplitDragTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs)
+        let previous = (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs)
         restorePreferences = {
-            (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs) = previous
+            (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs) = previous
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         // The address bar above the rows would move every row this presses.
         browser.prefs.addressLine = false
         browser.prefs.usesTabGroups = false
@@ -186,12 +186,12 @@ final class SidebarSplitDragTests: XCTestCase {
     }
 
     private func rowPoint(_ index: Int, in window: NSWindow) -> NSPoint {
-        NSPoint(x: 70, y: window.frame.height - Metrics.strip - 14 - CGFloat(index) * 28)
+        NSPoint(x: 70, y: window.frame.height - Shared.prefs.defaultLayout.strip - 14 - CGFloat(index) * 28)
     }
 
     private func pagePoint(_ share: CGFloat, in window: NSWindow) -> NSPoint {
         let side = window.frame.width - 600
-        return NSPoint(x: side + 600 * share, y: window.frame.height - Metrics.strip - 70)
+        return NSPoint(x: side + 600 * share, y: window.frame.height - Shared.prefs.defaultLayout.strip - 70)
     }
 
     private func send(_ type: NSEvent.EventType, at point: NSPoint, in window: NSWindow) async throws {

@@ -10,8 +10,10 @@ shows or brings forward a window.
 - off, each window's open tabs are its own, as before;
 - on, every window lists them all: opened, named, grouped and closed in one
   window, so in the other;
-- the same tab picked in both windows has its page in both, and back in the
-  first it is still there;
+- the same tab picked in the second window takes the first window's live
+  page, not loaded again (a number its script set is still there), and the
+  first shows the card in its place; picked back in the first, it comes
+  back the same way;
 - closing a window leaves its tabs in the other, and a relaunch brings both
   windows back with the same tabs, still twinned.
 """
@@ -104,20 +106,35 @@ def main():
 
         sv.sp("close", id=tid(2, "c"), window=2)
         t.ok("closed in 2, closed in 1", settled(lambda: u("c") not in urls(1)), urls(1))
+        # 1 was showing c: it goes to b, and takes the live page 2 had on
+        # screen; 2 shows the card, with no page of its own behind it.
+        t.ok("…1 on b takes 2's page", settled(lambda: (tab(2, "b") or {}).get("elsewhere")), tab(2, "b"))
+        t.ok("…and 2 builds no copy under the card", settled(lambda: not tab(2, "b")["built"]), tab(2, "b"))
 
-        # The same tab picked in both windows: each shows the page.
+        # One page for each tab (PageHandover.swift): asked for in 2 while 1
+        # shows it, the window in front takes the live page itself.
         sv.sp("select", id=tid(1, "b"))
-        sv.sp("select", id=tid(2, "b"), window=2)
-        t.ok("picked in both: on screen in 1", settled(lambda: (tab(1, "b") or {}).get("built") and title(1, tid(1, "b")) == "b"),
+        t.ok("on screen in 1", settled(lambda: (tab(1, "b") or {}).get("built") and title(1, tid(1, "b")) == "b"), tab(1, "b"))
+        sv.cmd({"do": "eval", "id": tid(1, "b"), "js": "window.counted = 42; true"})
+        web = tab(1, "b")["web"]
+        # 2 shows the card for it: Show Here, pressed in 2, now in front.
+        sv.cmd({"do": "windows", "action": "front", "n": 2})
+        t.ok("2 shows the card for it", state(2)["activeID"] == tid(2, "b") and tab(2, "b")["elsewhere"], tab(2, "b"))
+        sv.sp("showHere", id=tid(2, "b"), window=2)
+        counted = lambda n: sv.cmd({"do": "eval", "id": tid(n, "b"), "js": "window.counted || 0", "window": n}).get("value")
+        t.ok("picked in 2: the live page comes over", settled(lambda: (tab(2, "b") or {}).get("web") == web), (web, tab(2, "b")))
+        t.ok("…not loaded again: what its script set is still there", counted(2) == 42, counted(2))
+        t.ok("…in front in 2", state(2)["activeID"] == tid(2, "b"), state(2)["activeID"])
+        t.ok("1 keeps its tab, asleep, with the card", settled(lambda: (tab(1, "b") or {}).get("elsewhere") and not tab(1, "b")["built"]),
              tab(1, "b"))
-        t.ok("picked in both: on screen in 2", settled(lambda: (tab(2, "b") or {}).get("built") and title(2, tid(2, "b")) == "b"),
-             tab(2, "b"))
+        t.ok("one tab for it in each window", [x["url"] for x in state(1)["tabs"]].count(u("b")) == 1
+             and [x["url"] for x in state(2)["tabs"]].count(u("b")) == 1, (urls(1), urls(2)))
+        # Back in 1: the page comes back the same way, and 2 shows the card.
+        sv.cmd({"do": "windows", "action": "front", "n": 1})
         sv.sp("select", id=tid(1, "a"))
         sv.sp("select", id=tid(1, "b"))
-        t.ok("back in 1, its page is still there", settled(lambda: title(1, tid(1, "b")) == "b" and not tab(1, "b")["blank"]),
-             tab(1, "b"))
-        t.ok("…and still in 2", title(2, tid(2, "b")) == "b", tab(2, "b"))
-        t.ok("each window its own view", tab(1, "b")["web"] != tab(2, "b")["web"], (tab(1, "b"), tab(2, "b")))
+        t.ok("back in 1, the same page", settled(lambda: (tab(1, "b") or {}).get("web") == web) and counted(1) == 42, tab(1, "b"))
+        t.ok("…and 2 shows the card", settled(lambda: (tab(2, "b") or {}).get("elsewhere") and not tab(2, "b")["built"]), tab(2, "b"))
 
         # Taken to another page in 1 while 2 looks elsewhere: 2 follows.
         sv.sp("select", id=tid(2, "a"), window=2)

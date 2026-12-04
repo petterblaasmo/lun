@@ -96,7 +96,7 @@ final class OptionClickTests: XCTestCase {
         let window = makeColumn(browser)
         try await settle()
         // The pair is two lines, 0–32 and 32–64: its lower half is t[1].
-        try await click(NSPoint(x: 70, y: window.frame.height - Metrics.strip - 48), in: window, option: true)
+        try await click(NSPoint(x: 70, y: window.frame.height - Shared.prefs.defaultLayout.strip - 48), in: window, option: true)
         XCTAssertTrue(browser.splits.isEmpty, "apart")
         XCTAssertEqual(browser.activeID, t[0].id, "the other page stays on screen")
         XCTAssertEqual(browser.tabs.map(\.id), t.map(\.id), "both stay, in place")
@@ -111,7 +111,7 @@ final class OptionClickTests: XCTestCase {
         let window = makeColumn(browser)
         try await settle()
         // Rows: t[0] 0–32, the pair 34–98 (t[1] 34–66, t[2] 66–98).
-        try await click(NSPoint(x: 70, y: window.frame.height - Metrics.strip - 82), in: window, option: true)
+        try await click(NSPoint(x: 70, y: window.frame.height - Shared.prefs.defaultLayout.strip - 82), in: window, option: true)
         XCTAssertEqual(browser.split(for: t[2])?.tabs, [t[0].id, t[2].id], "out of its pair, beside the page")
         XCTAssertNil(browser.split(for: t[1]), "its old partner is a tab of its own")
     }
@@ -136,7 +136,7 @@ final class OptionClickTests: XCTestCase {
 
     func testOptionClickAcrossTheTopPutsTheTabBesideThePage() async throws {
         let browser = makeBrowser()
-        browser.prefs.sidebar = false
+        browser.prefs.defaultSidebar = false
         let t = browser.tabs
         browser.select(t[0])
         let window = makeStrip(browser)
@@ -154,7 +154,7 @@ final class OptionClickTests: XCTestCase {
         try await settle()
         // The pin's square, which answers only a double click while it is on
         // screen (it goes home): ⌥-click is heard all the same.
-        try await click(NSPoint(x: 40, y: window.frame.height - Metrics.strip - 17), in: window, option: true)
+        try await click(NSPoint(x: 40, y: window.frame.height - Shared.prefs.defaultLayout.strip - 17), in: window, option: true)
         XCTAssertNotNil(browser.activeSplit, "its page split, as ⌥⌘N splits it")
         XCTAssertNil(browser.editingPin)
     }
@@ -166,13 +166,13 @@ final class OptionClickTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs)
+        let previous = (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs)
         restorePreferences = {
-            (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs) = previous
+            (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins, prefs.roomyTabs) = previous
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.addressLine = false
         browser.prefs.usesTabGroups = false
         browser.prefs.splitView = true
@@ -192,7 +192,7 @@ final class OptionClickTests: XCTestCase {
     }
 
     private func makeStrip(_ browser: Browser) -> NSWindow {
-        let window = makeWindow(root: TabBar(browser: browser), width: 900, height: Metrics.strip)
+        let window = makeWindow(root: TabBar(browser: browser), width: 900, height: Shared.prefs.defaultLayout.strip)
         browser.window = window
         return window
     }
@@ -210,11 +210,11 @@ final class OptionClickTests: XCTestCase {
 
     /// The middle of a pill in the 900-point strip of four tabs.
     private func pillPoint(_ index: Int) -> NSPoint {
-        NSPoint(x: 195 + CGFloat(index) * 150, y: Metrics.strip / 2)
+        NSPoint(x: 195 + CGFloat(index) * 150, y: Shared.prefs.defaultLayout.strip / 2)
     }
 
     private func rowPoint(_ index: Int, in window: NSWindow) -> NSPoint {
-        NSPoint(x: 70, y: window.frame.height - Metrics.strip - 16 - CGFloat(index) * 34)
+        NSPoint(x: 70, y: window.frame.height - Shared.prefs.defaultLayout.strip - 16 - CGFloat(index) * 34)
     }
 
     private func settle() async throws {

@@ -1,10 +1,13 @@
 import AppKit
+import SwiftUI
 
 /// In full screen, moving the pointer to the top of the screen brings macOS's
 /// menu bar and the bar with the window's buttons down over the window. With
 /// the content running under the title bar, as it does here, they lay over
 /// the strip of tabs and the bookmarks bar and covered them (idea 854).
-/// Safari and Chrome push their bars down instead, by exactly what came down.
+/// Safari and Chrome bring their bars down instead, by exactly what came
+/// down, over the top of the page, which stays where it is (#449; see
+/// ContentView.revealed).
 ///
 /// What came down is measured, not inferred: the bottom of the title bar's
 /// container (the buttons' bar and its accessories), on the screen, against
@@ -130,8 +133,11 @@ final class FullScreenReveal: NSObject {
         }
         // Set only when it moves: each set redraws the whole window and
         // rebuilds its menus, and the layout rect changes at every step of
-        // a resize.
-        if browser.revealInset != inset { browser.revealInset = inset }
+        // a resize. On the glide: it follows macOS's slide step by step
+        // where the accessory says how far it is out, and slides the bars
+        // itself where only the end is known. Under Reduce Motion they are
+        // there at once.
+        if browser.revealInset != inset { withAnimation(Motion.glide) { browser.revealInset = inset } }
     }
 
     /// How far down from the top of the window's content the bars start:

@@ -203,6 +203,11 @@ final class History: ObservableObject {
     /// Its profile deleted: nothing more is written.
     private var retired = false
     private var loading: HistoryLoad?
+    /// Read from its file: until then it doesn't know what it holds.
+    var loaded: Bool { loading == nil }
+    /// Posted when places are cleared (`forget()`, `forget(since:)`), with
+    /// the time from which, as "since"; the object is the history.
+    static let cleared = Notification.Name("SearchHistoryCleared")
     private var duringLoad: [(History) -> Void] = []
     private var publishingLoad = false
 
@@ -487,6 +492,7 @@ final class History: ObservableObject {
         weights = [:]
         visitedHosts = []
         save()
+        NotificationCenter.default.post(name: History.cleared, object: self, userInfo: ["since": Date.distantPast])
     }
 
     /// The places last visited at `since` or after, as Clear History's
@@ -497,6 +503,9 @@ final class History: ObservableObject {
     /// forgetting one line takes it.
     func forget(since: Date) {
         if loading != nil { duringLoad.append { $0.forget(since: since) } }
+        // Said even when nothing here was that new: another device's places
+        // from then go too (ICloudSync.historyCleared).
+        NotificationCenter.default.post(name: History.cleared, object: self, userInfo: ["since": since])
         let going = visits.values.filter { $0.last >= since }
         guard !going.isEmpty else { return }
         for visit in going {

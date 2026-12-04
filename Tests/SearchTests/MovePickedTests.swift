@@ -104,11 +104,11 @@ final class MovePickedTests: XCTestCase {
         activationPolicy = NSApp.activationPolicy()
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let previous = (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins)
-        restorePreferences = { (prefs.sidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins) = previous }
+        let previous = (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins)
+        restorePreferences = { (prefs.defaultSidebar, prefs.usesTabGroups, prefs.splitView, prefs.listsPins) = previous }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.usesTabGroups = true
         browser.prefs.splitView = false
         browser.prefs.listsPins = false

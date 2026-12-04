@@ -80,6 +80,13 @@ struct Page: View {
                     .transition(.asymmetric(insertion: .identity, removal: .opacity))
             }
 
+            if tab.showingPDF, tab.isWeb, !tab.asleep, !tab.floating, tab.failure == nil {
+                // The PDF's pages and contents, from its corner.
+                PDFColumn(tab: tab)
+                    .id(tab.id)
+                    .transition(.opacity)
+            }
+
             if tab.reader, Shared.prefs.readerFollowsLook {
                 // One for each tab: the look it shows is the one the tab's
                 // article wears.
@@ -100,6 +107,13 @@ struct Page: View {
                     .transition(.opacity)
             }
 
+            if let elsewhere = tab.elsewhere, tab.asleep, let browser {
+                // Its page is on screen in another window: one page for each
+                // tab, not a copy loading here (PageHandover.swift).
+                ElsewhereCard(picture: elsewhere.picture, corner: corner) { browser.showHere(tab) }
+                    .transition(.opacity)
+            }
+
             if let failure = tab.failure {
                 Trouble(message: failure, tab: tab, browser: browser, signIn: tab.wifiSignIn) { tab.reload() }
                     .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
@@ -112,8 +126,60 @@ struct Page: View {
         .animation(Motion.quick, value: tab.failure)
         .animation(Motion.quick, value: tab.wifiSignIn)
         .animation(Motion.quick, value: tab.floating)
+        .animation(Motion.quick, value: tab.elsewhere == nil)
         .animation(Motion.quick, value: tab.reader)
+        .animation(Motion.quick, value: tab.showingPDF)
         .animation(Motion.dissolve, value: tab.cover == nil)
+    }
+}
+
+/// A tab whose page is on screen in another window (PageHandover.swift): the
+/// page as that window last showed it, faded under the ground, and a card
+/// saying where it is. A click anywhere on it, or Show Here, brings it.
+struct ElsewhereCard: View {
+    var picture: NSImage?
+    var corner: CGFloat = 0
+    let showHere: () -> Void
+
+    var body: some View {
+        ZStack {
+            Palette.ground
+            if let picture {
+                // No smaller than nothing, as the waking cover: a picture
+                // from a window of another shape mustn't size the stage.
+                Image(nsImage: picture)
+                    .resizable()
+                    .aspectRatio(contentMode: .fill)
+                    .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+                    .clipped()
+                    .opacity(0.28)
+                    .accessibilityHidden(true)
+            }
+            VStack(spacing: 14) {
+                Image(systemName: "macwindow.on.rectangle")
+                    .font(.system(size: 20))
+                    .foregroundStyle(Palette.muted)
+                    .accessibilityHidden(true)
+                VStack(spacing: 6) {
+                    Text("Open in another window")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(Palette.ink)
+                    Text("Each tab is one page, in the window that shows it.")
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.muted)
+                }
+                .multilineTextAlignment(.center)
+                Pill("Show Here", filled: true, large: true, action: showHere)
+            }
+            .padding(.horizontal, 28)
+            .padding(.vertical, 24)
+            .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous), fill: Palette.raised)
+            .padding(24)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: showHere)
+        .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -624,6 +690,10 @@ final class StageView: NSView {
     /// How much smaller than this view the card is, across and down.
     private var cardShort = CGSize.zero
     private var cardCorner: CGFloat = 0
+    /// How much of the page's top the bars cover, brought down over it in
+    /// full screen (FullScreenReveal): cut away rather than the page moved
+    /// or laid out again, so it stays where it is under them (#449).
+    private(set) var cardCut: CGFloat = 0
     /// Made once and kept: no layer is made while the card moves.
     private lazy var cardMask: CALayer = {
         let mask = CALayer()
@@ -632,7 +702,7 @@ final class StageView: NSView {
         return mask
     }()
 
-    func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true) {
+    func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true, cut: CGFloat = 0) {
         cardDriven = true
         cardCentred = centred
         cardFrom = nil
@@ -640,6 +710,7 @@ final class StageView: NSView {
         cardSize = card
         cardShort = .zero
         cardCorner = corner
+        cardCut = max(0, cut)
         // Cut once this view is laid out in this same pass, where it is
         // put for this frame: cut before, under Reduce Motion, the page was
         // cut to its new card a frame before it moved there.
@@ -652,12 +723,13 @@ final class StageView: NSView {
     /// column's edge held, or the far page of two — lost half the cut from
     /// each side: a strip of it stayed under the column, and on glass, with
     /// the column on the right, showed through it (ColumnDragTests).
-    func clip(short: CGSize, corner: CGFloat, from leading: CGFloat) {
+    func clip(short: CGSize, corner: CGFloat, from leading: CGFloat, cut: CGFloat = 0) {
         cardDriven = true
         cardSize = nil
         cardShort = short
         cardFrom = leading
         cardCorner = corner
+        cardCut = max(0, cut)
         applyCard()
     }
 
@@ -682,7 +754,7 @@ final class StageView: NSView {
         guard let layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if cardShort.width < 0.25, cardShort.height < 0.25 {
+        if cardShort.width < 0.25, cardShort.height < 0.25, cardCut < 0.25 {
             if layer.mask != nil { layer.mask = nil }
             layer.cornerRadius = cardCorner
             layer.maskedCorners = roundCorners
@@ -691,13 +763,16 @@ final class StageView: NSView {
         } else {
             layer.cornerRadius = 0
             layer.masksToBounds = false
-            let size = CGSize(width: max(0, bounds.width - cardShort.width), height: max(0, bounds.height - cardShort.height))
+            let size = CGSize(width: max(0, bounds.width - cardShort.width),
+                              height: max(0, bounds.height - cardShort.height - cardCut))
             cardMask.cornerRadius = cardCorner
             cardMask.maskedCorners = roundCorners
             // In the page's middle across: that is where the card is, the
             // page wider than it carried to stay centred in it (ContentView's
-            // offsets). At its top down, as the page's top is the card's.
-            cardMask.frame = CGRect(x: cardFrom ?? (cardCentred ? cardShort.width / 2 : 0), y: isFlipped ? 0 : bounds.height - size.height,
+            // offsets). At its top down, as the page's top is the card's,
+            // less what the bars cover.
+            cardMask.frame = CGRect(x: cardFrom ?? (cardCentred ? cardShort.width / 2 : 0),
+                                    y: isFlipped ? cardCut : bounds.height - cardCut - size.height,
                                     width: size.width, height: size.height)
             if layer.mask !== cardMask { layer.mask = cardMask }
         }

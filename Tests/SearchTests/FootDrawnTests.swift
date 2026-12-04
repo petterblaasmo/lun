@@ -87,15 +87,15 @@ final class FootDrawnTests: XCTestCase {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let was = (prefs.sidebar, prefs.sideIcons, prefs.usesSpaces, prefs.spaceButtons, prefs.addressLine,
+        let was = (prefs.defaultSidebar, prefs.sideIcons, prefs.usesSpaces, prefs.spaceButtons, prefs.addressLine,
                    prefs.addressPlace, prefs.doorsUp, prefs.alwaysShowsDownloads, prefs.sideWidth)
         let hidden = (prefs.hidesExtensionsDoor, prefs.hidesBookmarksDoor, prefs.favorites, prefs.usesTabGroups, prefs.foldButton)
         restore = {
-            (prefs.sidebar, prefs.sideIcons, prefs.usesSpaces, prefs.spaceButtons, prefs.addressLine,
+            (prefs.defaultSidebar, prefs.sideIcons, prefs.usesSpaces, prefs.spaceButtons, prefs.addressLine,
              prefs.addressPlace, prefs.doorsUp, prefs.alwaysShowsDownloads, prefs.sideWidth) = was
             (prefs.hidesExtensionsDoor, prefs.hidesBookmarksDoor, prefs.favorites, prefs.usesTabGroups, prefs.foldButton) = hidden
         }
-        prefs.sidebar = true
+        prefs.defaultSidebar = true
         prefs.sideIcons = false
         prefs.usesSpaces = true
         prefs.spaceButtons = true

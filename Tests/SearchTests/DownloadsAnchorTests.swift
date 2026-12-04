@@ -62,13 +62,13 @@ final class DownloadsAnchorTests: XCTestCase {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let before = (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.alwaysShowsDownloads, prefs.downloadsOpening)
+        let before = (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.alwaysShowsDownloads, prefs.downloadsOpening)
         restore = {
-            (prefs.sidebar, prefs.addressLine, prefs.addressPlace, prefs.alwaysShowsDownloads, prefs.downloadsOpening) = before
+            (prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace, prefs.alwaysShowsDownloads, prefs.downloadsOpening) = before
         }
         let browser = Browser(record: WindowRecord())
         self.browser = browser
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.addressLine = true
         browser.prefs.addressPlace = .page
         browser.prefs.alwaysShowsDownloads = true
@@ -94,13 +94,13 @@ final class DownloadsAnchorTests: XCTestCase {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
-        let before = (prefs.sidebar, prefs.doorsUp, prefs.alwaysShowsDownloads, prefs.downloadsOpening, prefs.sideWidth)
+        let before = (prefs.defaultSidebar, prefs.doorsUp, prefs.alwaysShowsDownloads, prefs.downloadsOpening, prefs.sideWidth)
         restore = {
-            (prefs.sidebar, prefs.doorsUp, prefs.alwaysShowsDownloads, prefs.downloadsOpening, prefs.sideWidth) = before
+            (prefs.defaultSidebar, prefs.doorsUp, prefs.alwaysShowsDownloads, prefs.downloadsOpening, prefs.sideWidth) = before
         }
         let browser = Browser(record: WindowRecord())
         self.browser = browser
-        browser.prefs.sidebar = true
+        browser.prefs.defaultSidebar = true
         browser.prefs.doorsUp = doorsUp
         browser.prefs.alwaysShowsDownloads = true
         browser.prefs.downloadsOpening = .popover

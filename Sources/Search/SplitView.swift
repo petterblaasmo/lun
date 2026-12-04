@@ -229,7 +229,7 @@ private struct PaneLayers: View {
                 // Beside the downloads tab at the window's edge, not under
                 // it (DownloadFlight.swift).
                 let room = browser.downloadsEdge ? DownloadFlight.edgeRoom : 0
-                let right = browser.prefs.sidebar && browser.prefs.sidePosition == .right
+                let right = browser.sidebar && browser.prefs.sidePosition == .right
                 LinkBubble(status: browser.linkStatus, page: paired ? tab.built : nil,
                            leadingRoom: right ? 0 : room, trailingRoom: right ? room : 0)
             }

@@ -50,7 +50,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testEveryVersionOfLunHasACardNewestFirst() {
         let versions = WhatsNew.releases.map(\.version)
-        XCTAssertEqual(versions, ["0.2.2", "0.2.1", "0.2.0", "0.1.13", "0.1.12", "0.1.11", "0.1.10", "0.1.9", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.1.2", "0.1.1", "0.1.0"])
+        XCTAssertEqual(versions, ["0.3.1", "0.3.0", "0.2.2", "0.2.1", "0.2.0", "0.1.13", "0.1.12", "0.1.11", "0.1.10", "0.1.9", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.1.2", "0.1.1", "0.1.0"])
         for (newer, older) in zip(versions, versions.dropFirst()) {
             XCTAssertTrue(WhatsNew.older(older, than: newer), "\(older) before \(newer)")
         }
@@ -81,7 +81,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testEachVersionsDateAsItCameOut() {
         XCTAssertEqual(WhatsNew.releases.map(\.date),
-                       ["4 December", "4 December", "4 December", "3 December", "3 December", "3 December", "2 December", "2 December", "1 December", "1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
+                       ["4 December", "4 December", "4 December", "4 December", "4 December", "3 December", "3 December", "3 December", "2 December", "2 December", "1 December", "1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
     }
 
     func testTheMockedUpCardsSayWhatTheMockupSays() throws {
@@ -116,7 +116,7 @@ final class WhatsNewTests: XCTestCase {
     // MARK: - stepping through the versions
 
     func testStepsGoBackAndForthAndStopAtTheEnds() {
-        var version = "0.2.2"
+        var version = "0.3.1"
         XCTAssertNil(WhatsNew.step(from: version, back: false), "nothing newer than the newest")
         var seen = [version]
         while let older = WhatsNew.step(from: version, back: true) {
@@ -301,7 +301,7 @@ final class WhatsNewTests: XCTestCase {
         let folder = try XCTUnwrap(WhatsNew.pictures)
         XCTAssertEqual(folder.standardizedFileURL, root.appendingPathComponent("WhatsNew").standardizedFileURL)
         let paintings = WhatsNew.releases.map(\.painting)
-        XCTAssertEqual(paintings, ["normann-fishing-village-900.jpg", "munthe-courtyard-900.jpg", "werenskiold-september-900.jpg", "hertervig-tarn-900.jpg", "peterssen-summer-900.jpg", "sohlberg-rondane-900.jpg", "kittelsen-soria-900.jpg", "thaulow-simoa-900.jpg", "astrup-midsummer-900.jpg", "fearnley-labro-900.jpg", "gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
+        XCTAssertEqual(paintings, ["egedius-storm-900.jpg", "skredsvig-grez-900.jpg", "normann-fishing-village-900.jpg", "munthe-courtyard-900.jpg", "werenskiold-september-900.jpg", "hertervig-tarn-900.jpg", "peterssen-summer-900.jpg", "sohlberg-rondane-900.jpg", "kittelsen-soria-900.jpg", "thaulow-simoa-900.jpg", "astrup-midsummer-900.jpg", "fearnley-labro-900.jpg", "gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
                                    "dahl-stalheim-900.webp", "nielsen-hellesund-900.webp", "balke-nordkapp-900.webp",
                                    "munch-starry-900.webp"])
         XCTAssertEqual(Set(paintings).count, paintings.count, "one painting each")
@@ -310,7 +310,7 @@ final class WhatsNewTests: XCTestCase {
     }
 
     func testOnlyTheNewestHasAPictureOfItsOwn() throws {
-        let hero = try XCTUnwrap(try release("0.2.2").hero)
+        let hero = try XCTUnwrap(try release("0.3.1").hero)
         XCTAssertNotNil(WhatsNew.image(hero.light))
         XCTAssertNotNil(WhatsNew.image(hero.dark))
         XCTAssertTrue(WhatsNew.releases.dropFirst().allSatisfy { $0.hero == nil })
@@ -327,7 +327,7 @@ final class WhatsNewTests: XCTestCase {
         }
         // A painting and a picture of its own for each release: the newest
         // only keeps its picture, so it grows by about a painting a version.
-        XCTAssertLessThan(bytes, 800_000)
+        XCTAssertLessThan(bytes, 900_000)
         let build = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
         XCTAssertTrue(build.contains("WhatsNew/"), "build.sh copies them into the app")
         XCTAssertFalse(build.contains("CHANGELOG.md"), "the changelog is no longer in the app")
