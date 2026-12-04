@@ -572,11 +572,13 @@ struct WhatsNewCard: View {
     @State var listing = false
 
     /// As wide as the site's card, a little narrower than a panel: it has
-    /// a column of text, not a list.
-    static let width: CGFloat = 440
+    /// a column of text, not a list, with room either side to breathe.
+    static let width: CGFloat = 480
+    /// The text's distance from the card's sides, the foot's too.
+    static let side: CGFloat = 30
     /// The band the painting fills, inset from the card's edges by `inset`
     /// with its corners matching the card's.
-    static let heroHeight: CGFloat = 200
+    static let heroHeight: CGFloat = 216
     static let inset: CGFloat = 8
     /// The window's picture on it: from the painting's corner, at the scale
     /// the site's drawn windows are (a 1000-point window 720 wide).
@@ -641,20 +643,20 @@ struct WhatsNewCard: View {
                     .kerning(-0.72)
                     .foregroundStyle(Palette.ink)
                     .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 5)
-                    .padding(.bottom, 7)
+                    .padding(.top, 8)
+                    .padding(.bottom, 10)
                     .accessibilityAddTraits(.isHeader)
                 Text(release.lead)
                     .font(.system(size: 13.5))
-                    .lineSpacing(3)
+                    .lineSpacing(4.5)
                     .foregroundStyle(Palette.muted)
                     .fixedSize(horizontal: false, vertical: true)
                 features(release)
-                    .padding(.top, 14)
+                    .padding(.top, 22)
                 if !release.more.isEmpty { more(release) }
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 20)
+            .padding(.horizontal, Self.side)
+            .padding(.top, 26)
         }
         .frame(width: Self.width, alignment: .topLeading)
     }
@@ -734,13 +736,13 @@ struct WhatsNewCard: View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(release.features.enumerated()), id: \.offset) { _, feature in
                 Rule(inset: 0)
-                HStack(spacing: 12) {
+                HStack(spacing: 14) {
                     Image(systemName: feature.symbol)
                         .font(.system(size: 15))
                         .foregroundStyle(Palette.soft)
-                        .frame(width: 20)
+                        .frame(width: 22)
                         .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 2) {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text(feature.title)
                             .font(.system(size: 13.5, weight: .semibold))
                             .foregroundStyle(Palette.ink)
@@ -749,7 +751,7 @@ struct WhatsNewCard: View {
                     Spacer(minLength: 8)
                     if let action = feature.action { offer(action, for: feature) }
                 }
-                .padding(.vertical, 10)
+                .padding(.vertical, 14)
             }
         }
     }
@@ -801,10 +803,10 @@ struct WhatsNewCard: View {
             sentence
                 .font(.system(size: 15, weight: .medium))
                 .kerning(-0.225)
-                .lineSpacing(3)
+                .lineSpacing(4)
                 .foregroundStyle(Palette.muted)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.top, 11)
+                .padding(.top, 16)
         }
     }
 
@@ -824,9 +826,9 @@ struct WhatsNewCard: View {
             Spacer()
             Pill("Done", filled: true, large: true, action: close)
         }
-        .padding(.horizontal, 22)
-        .padding(.top, 16)
-        .padding(.bottom, 18)
+        .padding(.horizontal, Self.side)
+        .padding(.top, 24)
+        .padding(.bottom, 24)
     }
 
     /// "You missed 2 updates", above the foot when the update jumped over
@@ -870,8 +872,8 @@ struct WhatsNewCard: View {
                     .transition(.opacity)
                 }
             }
-            .padding(.horizontal, 22)
-            .padding(.top, 16)
+            .padding(.horizontal, WhatsNewCard.side)
+            .padding(.top, 22)
         }
 
         /// One missed version: its number, its headline, and an arrow to its card.
