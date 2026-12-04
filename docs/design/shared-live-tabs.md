@@ -1,7 +1,7 @@
 # One live page per tab across windows (#475)
 
 The design record. Built as described under **As built** at the end
-(Sources/Search/Handover.swift); the rest is the note as it was written
+(Sources/Search/PageHandover.swift); the rest is the note as it was written
 before. With Settings › Tabs › Same tabs in every
 window on, each window lists the same open tabs, but each holds its own
 `Tab` and its own web view for each (Twins.swift). Picking a tab in a
@@ -93,7 +93,7 @@ tests can't play media.
 
 ## As built
 
-- **Who gets the page** is one pure rule, `Handover.decide`, over every
+- **Who gets the page** is one pure rule, `PageHandover.decide`, over every
   other window's live page for the tab: one out of sight is taken; one on
   screen is taken by the window you are looking at, unless it is busy
   (typed into, `holdsTyped`, a call, sound, video, recording), when this
@@ -117,7 +117,7 @@ tests can't play media.
   in the page's place, in a pane too, over the page's last picture
   (`Tab.snapshot` of the live page). Waking the tab takes it away.
 - **Cards follow**: a window changing its tabs on screen posts
-  `Handover.shown`; another window's card whose page is now out of sight
+  `PageHandover.shown`; another window's card whose page is now out of sight
   takes it, and one whose page is live nowhere (its window closed) wakes
   its own. A card never takes a page still on screen elsewhere.
 - **Also through the hand-over**: a space come back to (its tabs on

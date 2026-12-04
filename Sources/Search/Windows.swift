@@ -554,8 +554,8 @@ enum Browsers {
         if #available(macOS 15.4, *) { Extensions.shared.detach(browser) }
         browser.closeAll()
         // Its pages gone, a card another window showed for one wakes that
-        // window's own (Handover.swift).
-        NotificationCenter.default.post(name: Handover.shown, object: browser)
+        // window's own (PageHandover.swift).
+        NotificationCenter.default.post(name: PageHandover.shown, object: browser)
         ContentView.forget(browser)
         frames[ObjectIdentifier(browser)] = nil
         if Front.shared.browser === browser {

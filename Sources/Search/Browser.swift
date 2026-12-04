@@ -89,10 +89,10 @@ final class Browser: NSObject, ObservableObject {
             }
             guard oldValue != activeID else { return }
             // Another window's card may take the page this one just left
-            // (Handover.swift): once this change is through.
+            // (PageHandover.swift): once this change is through.
             if mirrors, twinsJoined {
                 DispatchQueue.main.async { [weak self] in
-                    NotificationCenter.default.post(name: Handover.shown, object: self)
+                    NotificationCenter.default.post(name: PageHandover.shown, object: self)
                 }
             }
             // In front now: its page, if it was waiting its turn out of
@@ -2394,7 +2394,7 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// Whether a page has a question up in this window: the screen, the
-    /// camera, a place or notifications (Handover.swift leaves it here).
+    /// camera, a place or notifications (PageHandover.swift leaves it here).
     func asks(_ tab: Tab) -> Bool { decideTab === tab || displayTab === tab }
 
     private func finishDisplay(_ decision: Int) {
@@ -3764,7 +3764,7 @@ final class Browser: NSObject, ObservableObject {
                 twinsChanged(in: space)
             }
             .store(in: &bag)
-        NotificationCenter.default.publisher(for: Handover.shown)
+        NotificationCenter.default.publisher(for: PageHandover.shown)
             .sink { [weak self] note in
                 guard let self, (note.object as? Browser) !== self else { return }
                 elsewhereChanged()
@@ -5985,7 +5985,7 @@ final class Browser: NSObject, ObservableObject {
         guard tab.id != activeID else { return }
         // With Same tabs in every window, the page itself when another
         // window has it live, rather than a copy; or a card while that
-        // window keeps it (Handover.swift).
+        // window keeps it (PageHandover.swift).
         let (tab, waits) = handOver(tab)
         // An extension's panel opened for one tab goes and comes with it.
         sidePanelFollows(tab)
@@ -8459,7 +8459,7 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// One tab of the row traded for another, in its place and its pair:
-    /// a page handed between windows (Handover.swift).
+    /// a page handed between windows (PageHandover.swift).
     func trade(_ old: Tab, for new: Tab) {
         guard let index = tabs.firstIndex(where: { $0 === old }) else { return }
         tabs[index] = new

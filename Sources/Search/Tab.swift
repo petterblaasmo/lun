@@ -713,7 +713,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     @Published var floating = false
 
     /// With Same tabs in every window, this tab's page is live in another
-    /// window and on screen there (Handover.swift): its window shows a card
+    /// window and on screen there (PageHandover.swift): its window shows a card
     /// in the page's place, over the page's last picture, rather than
     /// loading a second copy. Woken here, the card goes.
     @Published var elsewhere: Elsewhere?

@@ -4,13 +4,13 @@ import WebKit
 import XCTest
 @testable import Search
 
-/// One live page for each tab (Handover.swift): which window gets a page,
+/// One live page for each tab (PageHandover.swift): which window gets a page,
 /// worked out on its own; then two windows of the test world, far off every
 /// screen, with Same tabs in every window on and one real page between them,
 /// a number set in it by script before it changes windows and read after.
 /// The card drawn, light and dark: LUN_PICTURES keeps the pictures.
 @MainActor
-final class HandoverTests: XCTestCase {
+final class PageHandoverTests: XCTestCase {
     override class func setUp() {
         TestWorld.enter()
         super.setUp()
@@ -18,39 +18,39 @@ final class HandoverTests: XCTestCase {
 
     // MARK: - who gets the page
 
-    private func holder(shown: Bool = false, held: Bool = false, busy: Bool = false) -> Handover.Holder {
-        Handover.Holder(shown: shown, held: held, busy: busy)
+    private func holder(shown: Bool = false, held: Bool = false, busy: Bool = false) -> PageHandover.Holder {
+        PageHandover.Holder(shown: shown, held: held, busy: busy)
     }
 
     func testNoneLiveElsewhereIsItsOwn() {
-        XCTAssertEqual(Handover.decide([]), .own)
-        XCTAssertEqual(Handover.decide([], asked: true), .own)
+        XCTAssertEqual(PageHandover.decide([]), .own)
+        XCTAssertEqual(PageHandover.decide([], asked: true), .own)
     }
 
     func testOneOutOfSightIsTaken() {
-        XCTAssertEqual(Handover.decide([holder()]), .take(0))
+        XCTAssertEqual(PageHandover.decide([holder()]), .take(0))
         // Playing or typed into out of sight: nobody there loses it.
-        XCTAssertEqual(Handover.decide([holder(busy: true)]), .take(0))
+        XCTAssertEqual(PageHandover.decide([holder(busy: true)]), .take(0))
     }
 
     func testTheWindowLookedAtTakesOneOnScreen() {
-        XCTAssertEqual(Handover.decide([holder(shown: true)]), .take(0))
+        XCTAssertEqual(PageHandover.decide([holder(shown: true)]), .take(0))
     }
 
     func testABusyPageOnScreenStaysUntilAskedFor() {
-        XCTAssertEqual(Handover.decide([holder(shown: true, busy: true)]), .wait(0))
-        XCTAssertEqual(Handover.decide([holder(shown: true, busy: true)], asked: true), .take(0))
+        XCTAssertEqual(PageHandover.decide([holder(shown: true, busy: true)]), .wait(0))
+        XCTAssertEqual(PageHandover.decide([holder(shown: true, busy: true)], asked: true), .take(0))
     }
 
     func testAHeldPageIsNeverTaken() {
-        XCTAssertEqual(Handover.decide([holder(shown: true, held: true)]), .wait(0))
-        XCTAssertEqual(Handover.decide([holder(shown: true, held: true)], asked: true), .wait(0))
-        XCTAssertEqual(Handover.decide([holder(held: true)], asked: true), .wait(0))
+        XCTAssertEqual(PageHandover.decide([holder(shown: true, held: true)]), .wait(0))
+        XCTAssertEqual(PageHandover.decide([holder(shown: true, held: true)], asked: true), .wait(0))
+        XCTAssertEqual(PageHandover.decide([holder(held: true)], asked: true), .wait(0))
     }
 
     func testOneOutOfSightBeforeOneOnScreen() {
-        XCTAssertEqual(Handover.decide([holder(shown: true), holder()]), .take(1))
-        XCTAssertEqual(Handover.decide([holder(held: true), holder(shown: true, busy: true)]), .wait(1))
+        XCTAssertEqual(PageHandover.decide([holder(shown: true), holder()]), .take(1))
+        XCTAssertEqual(PageHandover.decide([holder(held: true), holder(shown: true, busy: true)]), .wait(1))
     }
 
     // MARK: - two windows

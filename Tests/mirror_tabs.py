@@ -111,7 +111,7 @@ def main():
         t.ok("…1 on b takes 2's page", settled(lambda: (tab(2, "b") or {}).get("elsewhere")), tab(2, "b"))
         t.ok("…and 2 builds no copy under the card", settled(lambda: not tab(2, "b")["built"]), tab(2, "b"))
 
-        # One page for each tab (Handover.swift): asked for in 2 while 1
+        # One page for each tab (PageHandover.swift): asked for in 2 while 1
         # shows it, the window in front takes the live page itself.
         sv.sp("select", id=tid(1, "b"))
         t.ok("on screen in 1", settled(lambda: (tab(1, "b") or {}).get("built") and title(1, tid(1, "b")) == "b"), tab(1, "b"))

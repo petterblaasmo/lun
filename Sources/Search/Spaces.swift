@@ -676,7 +676,7 @@ extension Browser {
             }
             showRow(back.tabs, active: front, splits: back.splits, blank: true)
             // A page live in another window comes over, as a tab picked
-            // does (Handover.swift).
+            // does (PageHandover.swift).
             for tab in tabs where visibleTabIDs.contains(tab.id) { wakeOnScreen(tab) }
             // The page now, as a tab switch does (see PaneStage.show(now:)),
             // rather than after the whole column has been built again.

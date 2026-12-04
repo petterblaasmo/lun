@@ -102,7 +102,7 @@ struct Page: View {
 
             if let elsewhere = tab.elsewhere, tab.asleep, let browser {
                 // Its page is on screen in another window: one page for each
-                // tab, not a copy loading here (Handover.swift).
+                // tab, not a copy loading here (PageHandover.swift).
                 ElsewhereCard(picture: elsewhere.picture, corner: corner) { browser.showHere(tab) }
                     .transition(.opacity)
             }
@@ -125,7 +125,7 @@ struct Page: View {
     }
 }
 
-/// A tab whose page is on screen in another window (Handover.swift): the
+/// A tab whose page is on screen in another window (PageHandover.swift): the
 /// page as that window last showed it, faded under the ground, and a card
 /// saying where it is. A click anywhere on it, or Show Here, brings it.
 struct ElsewhereCard: View {

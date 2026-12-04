@@ -32,7 +32,7 @@ import WebKit
 
 /// Where a tab picked in one window gets its page from, given every other
 /// window's live page for it.
-enum Handover: Equatable {
+enum PageHandover: Equatable {
     /// Its own: none live elsewhere, or none it may take.
     case own
     /// The live page at this place among the holders, traded for.
@@ -58,7 +58,7 @@ enum Handover: Equatable {
     /// nobody loses it; then one on screen, the window you are looking at
     /// getting it, unless it is busy and Show Here wasn't asked. Otherwise
     /// the card, for the one on screen first.
-    static func decide(_ holders: [Holder], asked: Bool = false) -> Handover {
+    static func decide(_ holders: [Holder], asked: Bool = false) -> PageHandover {
         if let at = holders.firstIndex(where: { !$0.shown && !$0.held }) { return .take(at) }
         if let at = holders.firstIndex(where: { $0.shown && !$0.held && (asked || !$0.busy) }) { return .take(at) }
         if let at = holders.firstIndex(where: \.shown) ?? holders.indices.first { return .wait(at) }
@@ -103,8 +103,8 @@ extension Browser {
     }
 
     /// A live page in this window, as another window's hand-over sees it.
-    func holder(_ tab: Tab) -> Handover.Holder {
-        Handover.Holder(shown: isOpen && visibleTabIDs.contains(tab.id), held: keeps(tab),
+    func holder(_ tab: Tab) -> PageHandover.Holder {
+        PageHandover.Holder(shown: isOpen && visibleTabIDs.contains(tab.id), held: keeps(tab),
                         busy: tab.typing || tab.holdsTyped || tab.onCall || tab.noisy || tab.playingVideo || tab.recording)
     }
 
@@ -117,7 +117,7 @@ extension Browser {
             tab.elsewhere = nil
             return (tab, false)
         }
-        switch Handover.decide(live.map { $0.browser.holder($0.tab) }) {
+        switch PageHandover.decide(live.map { $0.browser.holder($0.tab) }) {
         case .own:
             tab.elsewhere = nil
             return (tab, false)
@@ -146,7 +146,7 @@ extension Browser {
     func showHere(_ tab: Tab) {
         guard tabs.contains(where: { $0 === tab }) else { return }
         let live = holders(of: tab)
-        let decided = live.isEmpty ? .own : Handover.decide(live.map { $0.browser.holder($0.tab) }, asked: true)
+        let decided = live.isEmpty ? .own : PageHandover.decide(live.map { $0.browser.holder($0.tab) }, asked: true)
         switch decided {
         case .own:
             wakeOwn(tab)
@@ -173,7 +173,7 @@ extension Browser {
                 wakeOwn(tab)
                 continue
             }
-            if case .take(let at) = Handover.decide(live.map { $0.browser.holder($0.tab) }),
+            if case .take(let at) = PageHandover.decide(live.map { $0.browser.holder($0.tab) }),
                !live[at].browser.visibleTabIDs.contains(live[at].tab.id) {
                 take(tab, from: live[at].tab, in: live[at].browser)
             }

@@ -601,7 +601,7 @@ final class AgentControl: ObservableObject {
     /// it is answered, and waits until then.
     @Published private(set) var asking: AgentSession?
     /// Whether an agent holds a handle to this tab: its page stays in the
-    /// window the agent found it in (Handover.swift), so the handle still
+    /// window the agent found it in (PageHandover.swift), so the handle still
     /// answers there.
     func knows(_ id: Tab.ID) -> Bool { sessions.contains { $0.pages.values.contains(id) } }
     /// No more than this many at once.
