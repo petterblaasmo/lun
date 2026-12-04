@@ -30,6 +30,11 @@ extension Browser {
 // "Icon only" do, rather than emptying each one's name (idea 334). Folders
 // keep their names: every folder has the same icon, so a row of them would
 // be a row of guesses, where a site's icon tells one from another.
+//
+// Each one can be dragged along the bar to a new place, as in Chrome and
+// Safari (#512): a line shows where it will go, and a folder's middle takes
+// it in. The bar is the bookmarks' top level, so this is the same order as
+// the Bookmarks page and the column show.
 
 struct BookmarksBar: View {
     @ObservedObject var browser: Browser
@@ -38,6 +43,9 @@ struct BookmarksBar: View {
     /// side: the ground's colour and no line of its own, the card's edge
     /// being the line (see CardEdge).
     var onFrame = false
+    /// A drag drawn as under way, for the pictures of it: what is carried
+    /// and where it would land.
+    var carried: (id: Bookmark.ID, aim: BookmarkOutline.Aim)? = nil
 
     static let height: CGFloat = 30
     /// The space between two on the bar, and the air at its ends.
@@ -50,6 +58,28 @@ struct BookmarksBar: View {
     @State private var widths: [Bookmark.ID: CGFloat] = [:]
     /// The bar's own width.
     @State private var room: CGFloat = 0
+    /// The one being dragged along the bar, and where it would land.
+    @State private var dragging: Bookmark.ID?
+    @State private var aimed: BookmarkOutline.Aim?
+
+    /// Where a drop lands on one, by how far across it the pointer is: the
+    /// left half before it, the right half after. A folder's middle half
+    /// takes it in, so its ends are still a place beside it.
+    static func zone(at x: CGFloat, width: CGFloat, isFolder: Bool) -> BookmarkOutline.Zone {
+        let part = x / max(width, 1)
+        guard isFolder else { return part < 0.5 ? .before : .after }
+        return part < 0.25 ? .before : part > 0.75 ? .after : .into
+    }
+
+    /// `id` dropped on `node`, the one at `index` on the bar. The bar is the
+    /// top level, so before and after are places there.
+    static func land(_ id: Bookmark.ID, on node: Bookmark, at index: Int, _ zone: BookmarkOutline.Zone, in bookmarks: Bookmarks) {
+        switch zone {
+        case .before: bookmarks.move(id, into: nil, at: index)
+        case .after: bookmarks.move(id, into: nil, at: index + 1)
+        case .into: bookmarks.move(id, into: node.id)
+        }
+    }
 
     /// How many, from the first, the bar holds in `room`, given their
     /// widths: all of them if they fit, or as many as fit beside the ».
@@ -100,7 +130,42 @@ struct BookmarksBar: View {
                         widths[node.id] = $0.width
                         Bench.barLaid(node.id, $0)
                     }
-                    .opacity(index < shown ? 1 : 0)
+                    .background {
+                        if aimed == BookmarkOutline.Aim(id: node.id, zone: .into) {
+                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.hover)
+                        }
+                    }
+                    .overlay(alignment: aimed?.zone == .after ? .trailing : .leading) {
+                        if aimed?.id == node.id, let zone = aimed?.zone, zone != .into {
+                            // In the gap beside it, where it will go.
+                            Capsule()
+                                .fill(Palette.ink.opacity(0.55))
+                                .frame(width: 2, height: 18)
+                                .offset(x: (zone == .after ? 1 : -1) * (BookmarksBar.gap / 2 + 1))
+                        }
+                    }
+                    .onDrag {
+                        dragging = node.id
+                        settleWhenLetGo()
+                        return NSItemProvider(object: node.id.uuidString as NSString)
+                    }
+                    .onDrop(of: [.text], delegate: Spot(
+                        width: widths[node.id] ?? 1,
+                        isFolder: node.isFolder,
+                        allowed: { dragging != nil && dragging != node.id },
+                        aim: { zone in
+                            let aim = zone.map { BookmarkOutline.Aim(id: node.id, zone: $0) }
+                            if aim != aimed { aimed = aim }
+                        },
+                        land: { zone in
+                            guard let id = dragging else { return false }
+                            aimed = nil
+                            dragging = nil
+                            withAnimation(Motion.settle) { BookmarksBar.land(id, on: node, at: index, zone, in: bookmarks) }
+                            return true
+                        }
+                    ))
+                    .opacity(index < shown ? (dragging == node.id ? 0.4 : 1) : 0)
                     .allowsHitTesting(index < shown)
                     .accessibilityHidden(index >= shown)
                 }
@@ -142,6 +207,54 @@ struct BookmarksBar: View {
         }
         .overlay(alignment: .bottom) {
             if !onFrame { Rectangle().fill(Palette.hairline).frame(height: 1) }
+        }
+        .onAppear {
+            if let carried { dragging = carried.id; aimed = carried.aim }
+        }
+    }
+
+    /// SwiftUI says when one lands on the bar, not when it is let go
+    /// anywhere else or the drag is called off, which would leave the line
+    /// and the faded one where they were (as BookmarkOutline found, #391).
+    /// The button coming up says it.
+    private func settleWhenLetGo() {
+        let aimed = $aimed, dragging = $dragging
+        Timer.scheduledTimer(withTimeInterval: 0.2, repeats: true) { timer in
+            guard NSEvent.pressedMouseButtons & 1 == 0 else { return }
+            timer.invalidate()
+            MainActor.assumeIsolated {
+                aimed.wrappedValue = nil
+                dragging.wrappedValue = nil
+            }
+        }
+    }
+
+    /// One on the bar as a place to drop: which side of it, or into a
+    /// folder, by where the pointer is across its width. Only a drag that
+    /// began on this bar is taken; text from a page dragged over it isn't.
+    private struct Spot: DropDelegate {
+        let width: CGFloat
+        let isFolder: Bool
+        let allowed: () -> Bool
+        let aim: (BookmarkOutline.Zone?) -> Void
+        let land: (BookmarkOutline.Zone) -> Bool
+
+        func validateDrop(info: DropInfo) -> Bool { allowed() }
+
+        func dropUpdated(info: DropInfo) -> DropProposal? {
+            guard allowed() else {
+                aim(nil)
+                return DropProposal(operation: .forbidden)
+            }
+            aim(BookmarksBar.zone(at: info.location.x, width: width, isFolder: isFolder))
+            return DropProposal(operation: .move)
+        }
+
+        func dropExited(info: DropInfo) { aim(nil) }
+
+        func performDrop(info: DropInfo) -> Bool {
+            guard allowed() else { return false }
+            return land(BookmarksBar.zone(at: info.location.x, width: width, isFolder: isFolder))
         }
     }
 

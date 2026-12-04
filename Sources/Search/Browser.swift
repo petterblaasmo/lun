@@ -705,6 +705,10 @@ final class Browser: NSObject, ObservableObject {
     /// it again when it is gone back to (SettingsPanel.tabID). Not
     /// published: only the panel reads it, as it appears.
     var settingsQueries: [UUID: String] = [:]
+    /// How far down each Settings tab was read, by section ("found" for
+    /// Find a setting's results), for the tab to open there again when it
+    /// is gone back to (#488). Not published, as settingsQueries.
+    var settingsScrolls: [UUID: [String: CGFloat]] = [:]
     /// The Settings page it opens on next.
     var settingsPage: SettingsPanel.Page {
         get {
@@ -9576,8 +9580,20 @@ final class Browser: NSObject, ObservableObject {
         // Tabs open on your other devices (Sync with iCloud), as Safari
         // shows iCloud Tabs: under your own places, a page here already
         // being the same row.
+        var elsewhere = 0
         for page in ICloudSync.shared.offers(for: typed) where seen.insert(History.identity(for: page.url)).inserted {
             list.append(page)
+            elsewhere += 1
+        }
+        // Then where your other devices have been, in the two rows those
+        // tabs leave: only in a space with the Personal profile's history,
+        // the one that syncs, so a signed-out space's or another profile's
+        // field never offers it.
+        if history === Profiles.history(Profile.personalID) {
+            for place in ICloudSync.shared.historyOffers(for: typed, limit: 2 - elsewhere)
+            where seen.insert(History.identity(for: place.url)).inserted {
+                list.append(place)
+            }
         }
         // Last in the list, and only when what was typed cannot be a place.
         if !typed.isEmpty, Address.url(from: typed) == nil {
@@ -10189,6 +10205,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                made: webView.configuration.mediaTypesRequiringUserActionForPlayback)
                 PrivacySignal.apply(to: preferences, shy: shy)
                 HTTPSFirst.apply(to: preferences, for: url)
+            }
+            // A dev server's tab of yours recorded from before the request
+            // leaves, the first time held until its inspector answers; any
+            // other site's not at all (DevTabRecorder).
+            if policy == .allow, action.targetFrame?.isMainFrame == true, let tab = self?.tab(for: webView) {
+                DevTabRecorder.shared.going(tab, webView, to: action.request.url) { decisionHandler(policy, preferences) }
+                return
             }
             decisionHandler(policy, preferences)
         }
@@ -11511,6 +11534,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         (webView as? PageView)?.showFirstFrame()
         SessionCookies.pageFinished(in: webView.configuration.websiteDataStore)
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
+        tab.notePDF()
         if ownBoxWatch == tab.id { watchOwnBox(tab) }
         let typed = typedTo.removeValue(forKey: tab.id)
         tab.uncover()

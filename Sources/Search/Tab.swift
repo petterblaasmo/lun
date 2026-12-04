@@ -497,6 +497,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     func didCommit() {
         documentGeneration &+= 1
+        if showingPDF { showingPDF = false }
         lastHeard = nil
         built?.draftFrames.removeAll()
         popupGesture.clear()
@@ -649,10 +650,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                 "sheet": Reader.sheet,
                 "readerLook": Reader.look.rawValue,
             ]
-            view.callAsyncJavaScript(Reader.show, arguments: arguments, in: nil, in: Web.world) { [weak self] result in
+            view.callAsyncJavaScript(Reader.show, arguments: arguments, in: nil, in: Web.world) { [weak self, weak view] result in
                 let worked = (try? result.get()) as? String == "read"
                 if worked { self?.reader = true }
                 done(worked)
+                if worked, let view, Diagrams.wanted(twin.html) { Diagrams.draw(in: view) }
             }
         }
     }
@@ -1435,6 +1437,17 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// WebKit's own limits for a PDF's scale (UnifiedPDFPlugin's minimum and
     /// maximum zoom), which its bar's − and + stop at.
     static let pdfZooms: ClosedRange<CGFloat> = 0.2...6
+
+    /// `showsPDF`, as of the page's last load: what the stage puts the
+    /// PDF's pages beside (PDFPages.swift). Published, where `showsPDF`
+    /// is only asked.
+    @Published private(set) var showingPDF = false
+
+    /// Once a page has come in.
+    func notePDF() {
+        let now = showsPDF
+        if showingPDF != now { showingPDF = now }
+    }
 
     /// Whether the page is a PDF that WebKit draws itself, its bar over it.
     var showsPDF: Bool {
@@ -2778,6 +2791,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// back-forward cache. The tab keeps its address; `web` builds again the
     /// next time anyone asks for it.
     private func discard() {
+        DevTabRecorder.shared.forget(id)
         loadGeneration &+= 1
         seekingTwin = false
         sent = nil

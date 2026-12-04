@@ -4,10 +4,10 @@ import WebKit
 // WebKit's inspector on a coding agent's headless page: connected without a
 // window before the page's first load, so what the page logs, what it
 // throws and what it asks the network for are recorded from its first
-// request. Only an agent's headless pages have one. Their cookies and
-// storage are the agent's connection's, and nothing of yours is in them, so
-// all the inspector sees is the agent's own. Your tabs never get one, nor
-// does a live tab of the agent's, which is signed in as you are.
+// request. An agent's headless pages have one: their cookies and storage
+// are the agent's connection's, and nothing of yours is in them, so all the
+// inspector sees is the agent's own. Of your tabs, only one on a dev server
+// on this Mac does (DevTabRecorder), and only while agents may use Lun.
 //
 // The link is DeveloperInspectorLink, shared with Developer Tools Full. The
 // script (AgentInspectorScript) runs in WebKit's hidden inspector page,
@@ -100,6 +100,9 @@ final class AgentInspector {
             }
         }
     }
+
+    /// Web Inspector's own window is up over it.
+    var visible: Bool { link.visible }
 
     func close() {
         if connecting { finish(false) }

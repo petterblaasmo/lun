@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.1",
+            date: "4 December",
+            headline: "Diagrams, PDFs and more.",
+            lead: "Markdown shows its Mermaid diagrams, a PDF gets a column of its pages, and history follows you between your Macs.",
+            painting: "egedius-storm-900.jpg",
+            hero: Picture(light: "diagrams-light.jpg", dark: "diagrams-dark.jpg"),
+            features: [
+                Feature(symbol: "flowchart", title: "Diagrams", line: "Mermaid in Markdown, in Lun's own greys"),
+                Feature(symbol: "doc.richtext", title: "PDF pages", line: "Thumbnails and contents beside a PDF"),
+                Feature(symbol: "icloud", title: "History in iCloud", line: "Places from your other Macs as you type"),
+            ],
+            more: ["Drag bookmarks along the bar", "Settings keeps your place", "Share a page as a QR code", "Full screen keeps the page still", "Agents work in your localhost tabs"]
+        ),
+        Release(
             version: "0.3.0",
             date: "4 December",
             headline: "Every tab at a glance.",
             lead: "Show All Tabs lays out every open tab in the space, and a folded folder keeps its open pins in view.",
             painting: "skredsvig-grez-900.jpg",
-            hero: Picture(light: "all-tabs-light.jpg", dark: "all-tabs-dark.jpg"),
             features: [
                 Feature(symbol: "square.grid.3x3", title: "Show All Tabs", keys: ["⇧", "⌘", "\\"], line: " shows every tab in the space"),
                 Feature(symbol: "folder", title: "Folded folders", line: "Open pins stay in view under a folded folder"),

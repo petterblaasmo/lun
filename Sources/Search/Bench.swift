@@ -771,6 +771,7 @@ final class Bench {
             let agents = AgentControl.shared
             switch request["action"] as? String ?? "state" {
             case "allow": agents.answerForTest(allow: true, seesTabs: request["tabs"] as? Bool ?? false,
+                                               devServers: request["dev"] as? Bool ?? false,
                                                always: request["always"] as? Bool ?? false,
                                                simulate: request["simulate"] as? Bool ?? false)
             // Remembered agents (AgentTrust), in this world's own keychain
@@ -782,7 +783,7 @@ final class Bench {
                 let added = Date().addingTimeInterval(-86_400 * (request["agedDays"] as? Double ?? 0))
                 let ok = AgentTrust.shared.rememberSimulated(client: request["client"] as? String ?? "",
                                                              requirement: request["requirement"] as? String ?? "",
-                                                             added: added)
+                                                             added: added, devServers: request["dev"] as? Bool ?? false)
                 guard ok else { answer(["error": "nothing remembered: this build has nowhere safe to keep it"]); return }
             case "forget":
                 if let client = request["client"] as? String {
@@ -816,6 +817,7 @@ final class Bench {
                 guard let made else { answer(["error": "the question isn't drawn"]); return }
                 switch which {
                 case "tabs": agents.toggleTabs(event: made)
+                case "dev": agents.toggleDevServers(event: made)
                 case "always": agents.toggleAlways(event: made)
                 default: agents.answer(allow: which == "allow", event: made)
                 }

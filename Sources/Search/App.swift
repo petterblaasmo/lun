@@ -762,6 +762,9 @@ struct ContentView: View {
                     if browser.prefs.showsLoadingLine, fullscreenTab == nil, let tab = browser.active {
                         TabLoadingLine(tab: tab, tint: browser.washSpace.tint)
                             .padding(.horizontal, cardCorner)
+                            // Along what is seen of the page, under the bars
+                            // brought down over its top.
+                            .offset(y: revealed)
                     }
                 }
                 .padding(.leading, sideOnRight ? laidFar + panelRoom : 0)
@@ -796,7 +799,7 @@ struct ContentView: View {
                                                                     : -(laidLeading - laidTrailing) / 2,
                                                      height: -roomed.height),
                                       scale: displayScale))
-                .modifier(CardEdge(on: (cards && !browser.prefs.splitView) || topCard || rowsInCard, insets: cardInsets,
+                .modifier(CardEdge(on: (cards && !browser.prefs.splitView) || topCard || rowsInCard, insets: revealedCard,
                                    corner: cardCorner, scale: displayScale))
                 // The page's own view cut to the card, on the same frames.
                 // With no card too, while the edge of a column on the right
@@ -806,7 +809,7 @@ struct ContentView: View {
                 // last points until the edge was let go (ColumnDragTests).
                 .modifier(CardClip(card: pageInsets, corner: cardCorner, scale: displayScale,
                                    on: cards || topCard || (edgeHeld && sideOnRight && browser.glassUnder),
-                                   squareTop: topCard || rowsInCard, centred: !edgeHeld))
+                                   squareTop: topCard || rowsInCard, centred: !edgeHeld, cut: revealed))
 
             // An extension's side panel, on the side away from the column
             // (see SidePanel.swift); two pages in Split View share what's left.
@@ -824,6 +827,7 @@ struct ContentView: View {
                 TabBar(browser: browser)
                     .environment(\.greys, topCard ? .frame : .white)
                     .environment(\.spaceTint, browser.washSpace.tint)
+                    .offset(y: revealed)
                     .transition(.bar(.top))
             }
             if addressRow > 0 {
@@ -833,6 +837,7 @@ struct ContentView: View {
                     .padding(.leading, farGap)
                     .padding(.trailing, farGap + panelRoom)
                     .padding(.top, band)
+                    .offset(y: revealed)
                     .zIndex(2)
                     .transition(.opacity)
             }
@@ -851,6 +856,7 @@ struct ContentView: View {
                     .padding(.leading, sideOnRight ? far : side)
                     .padding(.trailing, sideOnRight ? side : far)
                     .padding(.top, rowsTop)
+                    .offset(y: revealed)
                     .zIndex(2)
                     .transition(.opacity)
             }
@@ -864,6 +870,7 @@ struct ContentView: View {
                     .padding(.leading, sideOnRight ? far : side)
                     .padding(.trailing, sideOnRight ? side : far)
                     .padding(.top, rowsTop + band + addressRow + toolbarHeight)
+                    .offset(y: revealed)
                     .transition(.opacity)
             }
         }
@@ -926,6 +933,8 @@ struct ContentView: View {
                 .overlay(alignment: .topTrailing) {
                     if browser.finding {
                         FindBar(browser: browser)
+                            // Down with the bars over the page's top, not under them.
+                            .offset(y: revealed)
                             .transition(.bar(.top))
                     }
                 }
@@ -998,6 +1007,21 @@ struct ContentView: View {
         // The rows above the page inside the card: the card starts above them.
         return EdgeInsets(top: topCard ? band : rowsInCard ? rowsTop : chrome.height, leading: sideOnRight ? far : chrome.width,
                           bottom: farGap, trailing: sideOnRight ? chrome.width : far)
+    }
+
+    /// What the menu bar brought down in full screen takes from the top
+    /// (FullScreenReveal), where there are bars to bring down with it. The
+    /// bars and the card's top come down over the page by that much, as
+    /// Safari's do; the page itself stays where it is, laid out as it was,
+    /// its top cut under them (#449). Pushed down with them, it jumped and
+    /// was laid out again each time the pointer went to the top.
+    private var revealed: CGFloat { fullscreenTab == nil ? browser.revealInset : 0 }
+
+    /// The card with its top brought down with the bars.
+    private var revealedCard: EdgeInsets {
+        var insets = cardInsets
+        insets.top += revealed
+        return insets
     }
 
     /// The page in that card: under the address row and the bookmarks bar,
@@ -1311,6 +1335,10 @@ struct ContentView: View {
     var body: some View {
         let _ = Bench.count("content")
         window_
+            // The window's own layer stays where it is as the menu bar comes
+            // down in full screen: its bars come down by themselves, over the
+            // page (`revealed`). What is over it here moves down whole.
+            .padding(.top, -browser.revealInset)
             // The column folded away, and out again at the edge (see Fold.swift).
             .overlay(alignment: sideOnRight ? .trailing : .leading) {
                 if fullscreenTab == nil {
@@ -1385,8 +1413,9 @@ struct ContentView: View {
             // is pressed the page is on its way, and the field is not what
             // there is to watch.
             .animation(browser.fieldShowing ? Motion.settle : Motion.quick, value: browser.fieldShowing)
-            // The menu bar brought down in full screen takes the top: the bars
-            // start under it (see FullScreenReveal).
+            // The menu bar brought down in full screen takes the top: the
+            // column, and all that comes over the page, start under it (see
+            // FullScreenReveal).
             .padding(.top, browser.revealInset)
             .ignoresSafeArea()
             .background(windowSetup)

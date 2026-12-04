@@ -267,6 +267,10 @@ cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 # (Autoconsent.swift), read only while Refuse cookie banners is on.
 mkdir -p "$APP/Contents/Resources/Autoconsent"
 cp Autoconsent/autoconsent.js Autoconsent/rules.json Autoconsent/LICENSE "$APP/Contents/Resources/Autoconsent/"
+# Mermaid and its licence (Diagrams.swift), read only for a markdown file
+# with a diagram in it, in reading mode.
+mkdir -p "$APP/Contents/Resources/Mermaid"
+cp Mermaid/mermaid.js Mermaid/LICENSE "$APP/Contents/Resources/Mermaid/"
 # The What's New card's pictures (WhatsNew.swift): a painting of
 # lunbrowser.com's for each version, and 0.1.6's feature as Lun draws it.
 mkdir -p "$APP/Contents/Resources/WhatsNew"

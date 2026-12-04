@@ -15,7 +15,7 @@ import IOKit
 //   - CloudKit container iCloud.com.lunbrowser.lun, the private
 //     database, one zone "Search", one record type "Item". CKSyncEngine.
 //   - A record's name says what it holds: device.<uuid> (one device's open
-//     tabs), pins.<space>, pinfolders.<space> (the folders a space's pinned
+//     tabs), history.<uuid> (the places it visited last), pins.<space>, pinfolders.<space> (the folders a space's pinned
 //     rows are in, see PinFolders.swift), spaces, bookmarks, settings. A
 //     record name a build doesn't know is kept and never applied, so a
 //     Search from before pinfolders (1.0.16 and older) and the iPhone pass
@@ -42,8 +42,10 @@ import IOKit
 // Only the Personal profile syncs: its spaces, each space's own pins, its
 // bookmarks; the pins every space shows (Settings › Spaces & Pins) stay on
 // this Mac. Open tabs go up as one list, every window's of every space,
-// never a private tab, never a pinned one (pins travel as pins). History,
-// passwords, cookies and site data never sync.
+// never a private tab, never a pinned one (pins travel as pins). History
+// goes as each device's last places, the Personal profile's shared history
+// only, read by the others and never merged into theirs. Passwords, cookies
+// and site data never sync.
 //
 // The folder sync (Sync.swift, "Sync Macs through a folder") is the other way
 // to do part of this. The two are never on together: each switch is off
@@ -105,6 +107,38 @@ struct DeviceTabs: Codable, Equatable {
     }
 }
 
+/// The places one device visited last, as the other devices see them: its
+/// newest, at most `limit`. Only that device writes it, so it is never
+/// merged; the others offer what's in it as they offer its open tabs.
+struct DeviceHistory: Codable, Equatable {
+    struct Place: Codable, Equatable, Hashable {
+        var url: String
+        var title: String
+        var count: Int
+        var last: Date
+    }
+
+    var name: String
+    var at: Date
+    var places: [Place]
+
+    /// About 100 KB of JSON, well under what one record may hold (1 MB).
+    static let limit = 500
+
+    /// Places as they go up: newest first, at most `limit`, addresses too
+    /// long to be worth sending left out, long titles cut.
+    static func trimmed(_ places: [Place]) -> [Place] {
+        places.filter { $0.url.count <= 2048 }
+            .sorted { $0.last > $1.last }
+            .prefix(limit)
+            .map { place in
+                var place = place
+                if place.title.count > 300 { place.title = String(place.title.prefix(300)) }
+                return place
+            }
+    }
+}
+
 /// The settings every device shares, and only these.
 struct SharedSettings: Codable, Equatable {
     /// Engine's raw value.
@@ -161,8 +195,18 @@ struct ICloudLedger: Codable, Equatable {
     /// is merged space by space (ICloudMerge.merge(spaces:)). Optional, so
     /// a ledger from before it still reads.
     var spacesBase: Data?
+    /// Times this Mac's history was cleared in (Clear History): another
+    /// device's places from then are not offered here either, though that
+    /// device still has them. Optional, so a ledger from before it reads.
+    var cleared: [Cleared]?
+
+    struct Cleared: Codable, Equatable {
+        var from: Date
+        var to: Date
+    }
 
     var deviceKey: String { "device." + device }
+    var historyKey: String { "history." + device }
 
     /// This ledger, as `mac`'s own. One that came from another Mac
     /// (Migration Assistant, a backup restored on a new Mac) carries that
@@ -583,11 +627,16 @@ protocol ICloudLocal: AnyObject {
     func adopt(bookmarks: [Bookmark])
     func settings() -> SharedSettings
     func adopt(settings: SharedSettings)
+    /// The places this Mac visited, newest first; nil while the history is
+    /// still being read from its file, when what it holds isn't known yet.
+    func history() -> [DeviceHistory.Place]?
 }
 
 extension ICloudLocal {
     /// None, for a stand-in that has no groups.
     func openGroups(for pages: [DeviceTabs.Page]) -> [DeviceTabs.Group]? { nil }
+    /// Not known, for a stand-in that has no history: none goes up.
+    func history() -> [DeviceHistory.Place]? { nil }
 }
 
 // MARK: - sync
@@ -675,6 +724,8 @@ final class ICloudSync: ObservableObject {
     @Published private(set) var on: Bool
     /// The other devices' open tabs, by device id.
     @Published private(set) var others: [String: DeviceTabs] = [:]
+    /// The other devices' last places, by device id.
+    @Published private(set) var othersHistory: [String: DeviceHistory] = [:]
     @Published private(set) var lastSynced: Date?
     @Published private(set) var problem: String?
     @Published private(set) var account: Account = .unknown
@@ -703,6 +754,11 @@ final class ICloudSync: ObservableObject {
     private(set) var retryDelay: TimeInterval?
     /// Shrinks the waits in the tests.
     var retryScale: TimeInterval = 1
+    /// How often this Mac's history goes up while it browses: every page
+    /// would be a write. A clearing goes up at once (`historyCleared`).
+    var historyPace: TimeInterval = 300
+    /// History was cleared here: the next publish sends it whatever the pace.
+    private var historyDue = false
 
     init(local: ICloudLocal, defaults: UserDefaults, file: URL?, available: Bool,
          mac: String? = ThisMac.fingerprint,
@@ -855,7 +911,9 @@ final class ICloudSync: ObservableObject {
         let engine = self.engine
         stop()
         if let engine, ledger.joined {
-            engine.delete([ledger.deviceKey])
+            // This Mac's history leaves the others with its tabs, when it
+            // ever went up.
+            engine.delete([ledger.deviceKey] + (ledger.values[ledger.historyKey] == nil ? [] : [ledger.historyKey]))
             Task.detached { _ = try? await ICloudSync.outside { try await engine.send() }; await engine.close() }
         } else {
             engine?.close()
@@ -863,6 +921,7 @@ final class ICloudSync: ObservableObject {
         ledger = ledger.fresh()
         save()
         others = [:]
+        othersHistory = [:]
         lastSynced = nil
         problem = nil
     }
@@ -881,6 +940,7 @@ final class ICloudSync: ObservableObject {
         ledger = ledger.fresh()
         save()
         others = [:]
+        othersHistory = [:]
         lastSynced = nil
     }
 
@@ -892,6 +952,13 @@ final class ICloudSync: ObservableObject {
         for name in [Spaces.changed, Pins.changed, Bookmarks.saved] {
             NotificationCenter.default.publisher(for: name).sink(receiveValue: poke).store(in: &bag)
         }
+        // Only the Personal profile's shared history goes up (MacSide.history).
+        NotificationCenter.default.publisher(for: History.cleared)
+            .sink { [weak self] note in
+                guard let history = note.object as? History, history === Profiles.history(Profile.personalID),
+                      let since = note.userInfo?["since"] as? Date else { return }
+                self?.historyCleared(since: since)
+            }.store(in: &bag)
         NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
             .sink { [weak self] _ in
                 guard let self else { return }
@@ -1102,6 +1169,7 @@ final class ICloudSync: ObservableObject {
            ledger.offer(ledger.deviceKey, data, now: now) {
             due.append(ledger.deviceKey)
         }
+        offerHistory(now: now, into: &due)
         let spaces = local.spaces()
         // `nothing`: no pins, folders or bookmarks, the one space or the
         // settings a new install has. It goes up only over a record this
@@ -1134,6 +1202,36 @@ final class ICloudSync: ObservableObject {
         save()
         engine?.save(due)
         return due
+    }
+
+    /// This Mac's last places, when the pace allows or it was just cleared,
+    /// and only when they changed. Nothing while the history is still being
+    /// read: an empty list then would clear this Mac's places everywhere.
+    /// None goes up until there is one to send.
+    private func offerHistory(now: Date, into due: inout [String]) {
+        let key = ledger.historyKey
+        if !historyDue, let at = ledger.at[key], now.timeIntervalSince(at) < historyPace { return }
+        guard let places = local.history().map(DeviceHistory.trimmed) else { return }
+        let last = ledger.values[key].flatMap { ICloudMerge.decode(DeviceHistory.self, $0) }
+        guard last != nil || !places.isEmpty else { return }
+        historyDue = false
+        // As JSON: a date read back from it may differ from the one here
+        // by a hair, and every look would be a change.
+        guard ICloudMerge.encode(last?.places) != ICloudMerge.encode(places) || last?.name != local.deviceName,
+              let data = ICloudMerge.outgoing(DeviceHistory(name: local.deviceName, at: now, places: places),
+                                              over: nil, shape: .device),
+              ledger.offer(key, data, now: now) else { return }
+        due.append(key)
+    }
+
+    /// History cleared here from `since` on (Clear History): this Mac's
+    /// places go up at once, and the other devices' from that time are no
+    /// longer offered here.
+    func historyCleared(since: Date, now: Date = Date()) {
+        ledger.cleared = (ledger.cleared ?? []) + [ICloudLedger.Cleared(from: since, to: now)]
+        historyDue = true
+        save()
+        schedule(after: 0.5)
     }
 
     // MARK: what comes in
@@ -1212,6 +1310,8 @@ final class ICloudSync: ObservableObject {
         let readable: Bool
         if key.hasPrefix("device.") {
             readable = ICloudMerge.decode(DeviceTabs.self, data) != nil
+        } else if key.hasPrefix("history.") {
+            readable = ICloudMerge.decode(DeviceHistory.self, data) != nil
         } else if key.hasPrefix("pins.") {
             readable = ICloudMerge.decode([PinDef].self, data) != nil
         } else if key.hasPrefix("pinfolders.") {
@@ -1237,6 +1337,10 @@ final class ICloudSync: ObservableObject {
             let id = String(key.dropFirst("device.".count))
             guard id != ledger.device, let tabs = ICloudMerge.decode(DeviceTabs.self, data) else { return }
             others[id] = tabs
+        } else if key.hasPrefix("history.") {
+            let id = String(key.dropFirst("history.".count))
+            guard id != ledger.device, let history = ICloudMerge.decode(DeviceHistory.self, data) else { return }
+            othersHistory[id] = history
         } else if key.hasPrefix("pins."), let space = UUID(uuidString: String(key.dropFirst("pins.".count))) {
             guard local.spaces().contains(where: { $0.id == space }),
                   var defs = ICloudMerge.decode([PinDef].self, data) else { return }
@@ -1283,6 +1387,7 @@ final class ICloudSync: ObservableObject {
     func removed(_ key: String) {
         ledger.removed(key)
         if key.hasPrefix("device.") { others[String(key.dropFirst("device.".count))] = nil }
+        if key.hasPrefix("history.") { othersHistory[String(key.dropFirst("history.".count))] = nil }
         save()
     }
 
@@ -1357,6 +1462,7 @@ final class ICloudSync: ObservableObject {
             noted(now)
             ledger = ledger.fresh()
             others = [:]
+            othersHistory = [:]
             save()
         case .needsAttention, .unreachable:
             noted(now)
@@ -1381,6 +1487,7 @@ final class ICloudSync: ObservableObject {
         ledger = ledger.fresh()
         save()
         others = [:]
+        othersHistory = [:]
         lastSynced = nil
         problem = nil
     }
@@ -1418,6 +1525,12 @@ final class ICloudSync: ObservableObject {
         for (key, value) in saved.values where key.hasPrefix("device.") && key != own {
             if let tabs = ICloudMerge.decode(DeviceTabs.self, value) { others[String(key.dropFirst("device.".count))] = tabs }
         }
+        let ownHistory = saved.claimed(by: mac).historyKey
+        for (key, value) in saved.values where key.hasPrefix("history.") && key != ownHistory {
+            if let history = ICloudMerge.decode(DeviceHistory.self, value) {
+                othersHistory[String(key.dropFirst("history.".count))] = history
+            }
+        }
         return saved
     }
 
@@ -1448,6 +1561,39 @@ final class ICloudSync: ObservableObject {
             }
         }
         return out
+    }
+
+    #if DEBUG
+    /// Another device's places, as if fetched, for the drawn tests: the
+    /// address field asks the shared sync, which never runs in a test.
+    func pretend(history: DeviceHistory?, from id: String) { othersHistory[id] = history }
+    #endif
+
+    /// Places the other devices visited, for what was typed: the address
+    /// field lists them under this Mac's own places and the other devices'
+    /// tabs. A site's name typed from its start comes first, then the
+    /// places visited most. None from a time this Mac's history was
+    /// cleared in.
+    func historyOffers(for typed: String, limit: Int = 2) -> [Suggestion] {
+        let words = typed.trimmingCharacters(in: .whitespaces).lowercased()
+        guard on, words.count >= 2, limit > 0 else { return [] }
+        let cleared = ledger.cleared ?? []
+        var found: [(place: DeviceHistory.Place, url: URL, device: String, fits: Bool)] = []
+        var seen = Set<String>()
+        for (_, device) in othersHistory.sorted(by: { $0.value.at > $1.value.at }) {
+            for place in device.places where !cleared.contains(where: { $0.from <= place.last && place.last <= $0.to }) {
+                guard let url = URL(string: place.url), let host = url.host()?.lowercased() else { continue }
+                let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+                let fits = bare.hasPrefix(words)
+                guard fits || place.title.lowercased().contains(words) || place.url.lowercased().contains(words),
+                      seen.insert(History.identity(for: url)).inserted else { continue }
+                found.append((place, url, device.name.isEmpty ? "Mac" : device.name, fits))
+            }
+        }
+        return found
+            .sorted { ($0.fits ? 1 : 0, $0.place.count, $0.place.last) > ($1.fits ? 1 : 0, $1.place.count, $1.place.last) }
+            .prefix(limit)
+            .map { Suggestion(key: Address.editable($0.url), title: "Visited on \($0.device)", url: $0.url, kind: .elsewhere) }
     }
 
     /// The line under the switch.
@@ -1568,6 +1714,16 @@ final class MacSide: ICloudLocal {
     func settings() -> SharedSettings { ICloudMerge.settings(Shared.prefs) }
 
     func adopt(settings: SharedSettings) { ICloudMerge.apply(settings, to: Shared.prefs) }
+
+    /// The Personal profile's own history: never a space signed out of the
+    /// others (Spaces.history), whose pages stay in that space.
+    func history() -> [DeviceHistory.Place]? {
+        let history = Profiles.history(Profile.personalID)
+        guard history.loaded else { return nil }
+        return history.everything().prefix(DeviceHistory.limit).map {
+            DeviceHistory.Place(url: $0.url.absoluteString, title: $0.title, count: $0.count, last: $0.last)
+        }
+    }
 }
 
 // MARK: - CloudKit

@@ -139,6 +139,8 @@ struct SettingsPanel: View {
     /// The row on top of Appearance, in a card of its own: the space's
     /// colour, its field drawn in the card (see `after`).
     static let spaceColour = "space.colour"
+    /// What Find a setting's results are kept under in settingsScrolls.
+    static let foundKey = "found"
 
     var body: some View {
         let _ = Bench.count("settings")
@@ -154,7 +156,12 @@ struct SettingsPanel: View {
             DispatchQueue.main.async { finding = true }
         }
         .onChange(of: query) { _, words in
-            if let tabID { browser.settingsQueries[tabID] = words.isEmpty ? nil : words }
+            guard let tabID else { return }
+            let kept: String? = words.isEmpty ? nil : words
+            // New words find other rows: their list opens at its top. The
+            // words put back as the tab comes back keep their place.
+            if browser.settingsQueries[tabID] != kept { browser.settingsScrolls[tabID]?[SettingsPanel.foundKey] = nil }
+            browser.settingsQueries[tabID] = kept
         }
     }
 
@@ -213,6 +220,8 @@ struct SettingsPanel: View {
             ForEach(Page.blocks.flatMap { $0 }) { item in
                 PageRow(page: item, on: !searching && (whiteAt ?? page) == item,
                         count: searching ? counts[item] ?? 0 : nil) {
+                    // A section picked opens at its top, as before.
+                    if let tabID { browser.settingsScrolls[tabID]?[item.rawValue] = nil }
                     query = ""
                     page = item
                 }
@@ -433,6 +442,8 @@ struct SettingsPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .onAppear { if let lit { reader.scrollTo(lit, anchor: .center) } }
+                .modifier(KeepsScroll(browser: browser, tabID: tabID,
+                                      key: searching ? SettingsPanel.foundKey : page.rawValue, resumes: lit == nil))
             }
             // A page of its own opens at its top. One scroll view kept for
             // them all opened Tabs as far down as General had been read.
@@ -621,6 +632,7 @@ struct SettingsPanel: View {
                 // under the pointer, where it read as a caption.
                 TextLink("\(group.page.title) › \(group.title)", symbol: "arrow.right") {
                     let first = byGroup[group.id]?.first
+                    if let tabID { browser.settingsScrolls[tabID]?[group.page.rawValue] = nil }
                     query = ""
                     page = group.page
                     lit = first?.findOnly == false ? first?.id : nil
@@ -2251,5 +2263,51 @@ private struct RememberedAgents: View {
         let format = RelativeDateTimeFormatter()
         format.unitsStyle = .full
         return Date().timeIntervalSince(date) < 60 ? "just now" : format.localizedString(for: date, relativeTo: Date())
+    }
+}
+
+/// Where a Settings tab was scrolled to, kept as it is read and set again
+/// when the tab is gone back to (#488): only the tab on screen is drawn, so
+/// going to another tab took the scroll view, and the place, away. The
+/// scroll view is made again for each section, so the place is read as it
+/// is made. macOS 15 says where a scroll view is; on 14 a section opens at
+/// its top, as before.
+private struct KeepsScroll: ViewModifier {
+    let browser: Browser
+    let tabID: UUID?
+    let key: String
+    /// Off when a found row is being shown instead.
+    let resumes: Bool
+
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *), let tabID {
+            content.modifier(Kept(browser: browser, tabID: tabID, key: key,
+                                  from: resumes ? browser.settingsScrolls[tabID]?[key] : nil))
+        } else {
+            content
+        }
+    }
+
+    @available(macOS 15, *)
+    private struct Kept: ViewModifier {
+        let browser: Browser
+        let tabID: UUID
+        let key: String
+        @State private var position: ScrollPosition
+
+        init(browser: Browser, tabID: UUID, key: String, from y: CGFloat?) {
+            self.browser = browser
+            self.tabID = tabID
+            self.key = key
+            _position = State(initialValue: y.map { ScrollPosition(y: $0) } ?? ScrollPosition(edge: .top))
+        }
+
+        func body(content: Content) -> some View {
+            content
+                .scrollPosition($position)
+                .onScrollGeometryChange(for: CGFloat.self, of: { $0.contentOffset.y }) { _, y in
+                    browser.settingsScrolls[tabID, default: [:]][key] = y > 1 ? y : nil
+                }
+        }
     }
 }

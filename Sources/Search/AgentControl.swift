@@ -96,6 +96,9 @@ struct AgentConsent: Equatable {
     private(set) var state: State = .connected
     /// "Let it see my open tabs", ticked when it was allowed.
     private(set) var seesTabs = false
+    /// "Use my dev servers", ticked when it was allowed: your tabs on a
+    /// site on this Mac (DevServer) are read and used as its own are.
+    private(set) var usesDevServers = false
 
     /// It said who it is: the question goes up. Once.
     @discardableResult
@@ -106,15 +109,17 @@ struct AgentConsent: Equatable {
     }
 
     /// Your answer. Only to a question that is up.
-    mutating func answer(allow: Bool, seesTabs: Bool) {
+    mutating func answer(allow: Bool, seesTabs: Bool, devServers: Bool = false) {
         guard state == .asking else { return }
         state = allow ? .allowed : .refused
         self.seesTabs = allow && seesTabs
+        usesDevServers = allow && devServers
     }
 
     mutating func end() {
         state = .ended
         seesTabs = false
+        usesDevServers = false
     }
 
     /// What a request may do now.
@@ -129,10 +134,11 @@ struct AgentConsent: Equatable {
     }
 
     /// A tab of its own it may read and drive; one of yours only read, and
-    /// only if you said so.
-    func may(_ use: Use, own: Bool) -> Bool {
+    /// only if you said so; one of yours on a dev server read and driven,
+    /// if you said so.
+    func may(_ use: Use, own: Bool, dev: Bool = false) -> Bool {
         guard state == .allowed else { return false }
-        return own || (use == .read && seesTabs)
+        return own || (use == .read && seesTabs) || (dev && usesDevServers)
     }
 }
 
@@ -323,7 +329,26 @@ enum AgentRules {
     /// tab is never there at all: not listed, not found, not said to exist.
     static func refusal(for tab: Tab, own: Bool, consent: AgentConsent, use: AgentConsent.Use) -> String? {
         if tab.shy { return "stale_page" }
-        return consent.may(use, own: own) ? nil : "not_yours"
+        return consent.may(use, own: own, dev: isDevTab(tab)) ? nil : "not_yours"
+    }
+
+    /// A tab of yours on a dev server on this Mac: never a private tab, nor
+    /// a tab of an agent's (the bench's), whoever's it is.
+    static func isDevTab(_ tab: Tab) -> Bool {
+        !tab.shy && !tab.bench && DevServer.matches(tab.pageAddress)
+    }
+
+    /// Headers whose values are your sign-ins, hidden in what a dev tab of
+    /// yours sent and was sent: the rest, and the bodies, are the dev
+    /// server's own.
+    static let signInHeaders: Set<String> = ["cookie", "set-cookie", "authorization", "proxy-authorization",
+                                             "x-csrf-token", "x-xsrf-token", "x-api-key"]
+
+    static func hidingSignIns(_ headers: Any?) -> Any? {
+        guard let headers = headers as? [String: Any] else { return headers }
+        var out = headers
+        for key in headers.keys where signInHeaders.contains(key.lowercased()) { out[key] = "(hidden)" }
+        return out
     }
 
     /// The size a headless page is laid out at, in points: as asked, within
@@ -494,6 +519,12 @@ final class AgentSession: ObservableObject, Identifiable {
     @Published fileprivate(set) var wantsTabs = false
     /// "Always allow", as ticked in the question so far.
     @Published fileprivate(set) var wantsAlways = false
+    /// Only looking (`lun context`): answered with your dev tabs, if it is
+    /// remembered with them, and gone; never a question, a card or a tab.
+    fileprivate(set) var peek = false
+    /// "Use my dev servers", as ticked in the question so far: ticked to
+    /// begin with, as working on your dev server is what an agent is for.
+    @Published fileprivate(set) var wantsDevServers = true
     /// The folder picked in the question so far for its files, and why the
     /// one picked last couldn't be.
     @Published fileprivate(set) var wantsFolder: URL?
@@ -708,6 +739,7 @@ final class AgentControl: ObservableObject {
         accepting = source
         listener = fd
         running = true
+        DevTabRecorder.shared.set(true)
         Self.log.notice("listening")
     }
 
@@ -766,6 +798,7 @@ final class AgentControl: ObservableObject {
 
     func stop() {
         for each in sessions { end(each, "the setting was turned off") }
+        DevTabRecorder.shared.set(false)
         guard running else { return }
         accepting?.cancel()
         accepting = nil
@@ -1029,7 +1062,7 @@ final class AgentControl: ObservableObject {
             asking = next
         }
         let allowed = sessions.first { $0.consent.state == .allowed }
-        let shown = allowed ?? sessions.first
+        let shown = allowed ?? sessions.first { !$0.peek }
         if shown !== session { session = shown }
         let room = allowed?.browser.map(ObjectIdentifier.init)
         if room != shownIn { shownIn = room }
@@ -1128,6 +1161,7 @@ final class AgentControl: ObservableObject {
     weak var allowButton: NSView?
     weak var refuseButton: NSView?
     weak var tabsBox: NSView?
+    weak var devBox: NSView?
     weak var alwaysBox: NSView?
     weak var folderBox: NSView?
     /// Stop, as drawn: in the column's foot or the strip.
@@ -1144,7 +1178,7 @@ final class AgentControl: ObservableObject {
     func answer(allow: Bool, event: NSEvent?) {
         guard let session = asking, session.consent.state == .asking,
               clicked(event, on: allow ? allowButton : refuseButton, session) else { return }
-        decide(allow: allow, seesTabs: session.wantsTabs, now: Date())
+        decide(allow: allow, seesTabs: session.wantsTabs, devServers: session.wantsDevServers, now: Date())
     }
 
     /// "Let it see my open tabs", ticked or unticked: the same click, on
@@ -1152,6 +1186,12 @@ final class AgentControl: ObservableObject {
     func toggleTabs(event: NSEvent?) {
         guard let session = asking, session.consent.state == .asking, clicked(event, on: tabsBox, session) else { return }
         session.wantsTabs.toggle()
+    }
+
+    /// "Use my dev servers", ticked or unticked: the same click, on the box.
+    func toggleDevServers(event: NSEvent?) {
+        guard let session = asking, session.consent.state == .asking, clicked(event, on: devBox, session) else { return }
+        session.wantsDevServers.toggle()
     }
 
     /// "Save and attach files in a folder": a fresh click on the box picks
@@ -1220,6 +1260,7 @@ final class AgentControl: ObservableObject {
         let view: NSView? = switch which {
         case "allow": allowButton
         case "tabs": tabsBox
+        case "dev": devBox
         case "always": alwaysBox
         case "folder": folderBox
         default: refuseButton
@@ -1257,18 +1298,18 @@ final class AgentControl: ObservableObject {
     }
 
     /// The bench's answer, in a test run (Bench `agents`).
-    func answerForTest(allow: Bool, seesTabs: Bool, always: Bool = false, simulate: Bool = false) {
+    func answerForTest(allow: Bool, seesTabs: Bool, devServers: Bool = false, always: Bool = false, simulate: Bool = false) {
         guard Store.testing else { return }
         if always, let session = asking, session.noAlways == nil { session.wantsAlways = true }
         // "Always" ticked for the launcher a harness can't sign (see decide).
         if simulate, let session = asking { session.wantsAlways = true; session.simulated = true }
-        decide(allow: allow, seesTabs: seesTabs, now: .distantFuture)
+        decide(allow: allow, seesTabs: seesTabs, devServers: devServers, now: .distantFuture)
     }
 
-    private func decide(allow: Bool, seesTabs: Bool, now: Date) {
+    private func decide(allow: Bool, seesTabs: Bool, devServers: Bool, now: Date) {
         guard let session = asking, session.consent.state == .asking, now.timeIntervalSince(session.asked) > 0.5 else { return }
-        session.consent.answer(allow: allow, seesTabs: seesTabs)
-        Self.log.notice("\(allow ? "allowed" : "not allowed", privacy: .public)\(allow && seesTabs ? ", with your tabs" : "", privacy: .public)")
+        session.consent.answer(allow: allow, seesTabs: seesTabs, devServers: devServers)
+        Self.log.notice("\(allow ? "allowed" : "not allowed", privacy: .public)\(allow && seesTabs ? ", with your tabs" : "", privacy: .public)\(allow && devServers ? ", with your dev servers" : "", privacy: .public)")
         // Remembered only as ticked, and only a program that can be: the
         // box isn't there otherwise, and this says so again.
         // "Always allow" ticked again: whatever Stop suspended under its
@@ -1278,10 +1319,10 @@ final class AgentControl: ObservableObject {
         // can't have signed: remembered by its own requirement.
         if allow, session.simulated, Store.testing, session.noAlways != nil, let launcher = session.launcher,
            !launcher.requirement.isEmpty {
-            AgentTrust.shared.rememberSimulated(client: session.client, requirement: launcher.requirement)
+            AgentTrust.shared.rememberSimulated(client: session.client, requirement: launcher.requirement, devServers: devServers)
         }
         if allow, session.wantsAlways, session.noAlways == nil, let launcher = session.launcher,
-           AgentTrust.shared.remember(client: session.client, launcher: launcher) {
+           AgentTrust.shared.remember(client: session.client, launcher: launcher, devServers: devServers) {
             Self.log.notice("always allowed from now on: \(session.client, privacy: .public), started by \(launcher.identifier, privacy: .public) of team \(launcher.team, privacy: .public)")
         }
         // The folder only as picked, and only with Allow.
@@ -1290,7 +1331,8 @@ final class AgentControl: ObservableObject {
         let hello = session.hello
         session.hello = nil
         if allow {
-            hello?(["allowed": true, "seesTabs": session.consent.seesTabs, "files": session.folder != nil])
+            hello?(["allowed": true, "seesTabs": session.consent.seesTabs, "devServers": session.consent.usesDevServers,
+                    "files": session.folder != nil])
             began(session)
             pump(session)
         } else {
@@ -1308,6 +1350,7 @@ final class AgentControl: ObservableObject {
     /// the question goes up.
     private func greet(_ session: AgentSession, passed: Set<String>) {
         let trust = AgentTrust.shared
+        if session.peek { return peeked(session, passed: passed) }
         session.consent.hello()
         session.asked = Date()
         session.askedUptime = ProcessInfo.processInfo.systemUptime
@@ -1321,8 +1364,9 @@ final class AgentControl: ObservableObject {
         }
         session.auto = true
         session.admittedBy = entry.id
-        // Your tabs never without a click of yours in the question.
-        session.consent.answer(allow: true, seesTabs: false)
+        // Your tabs never without a click of yours in the question; your dev
+        // servers as that click said, when it said to always allow.
+        session.consent.answer(allow: true, seesTabs: false, devServers: entry.devServers == true)
         var seen = entry
         seen.path = session.launcher?.path ?? entry.path
         trust.used(seen)
@@ -1330,10 +1374,90 @@ final class AgentControl: ObservableObject {
         admitted(session)
         let hello = session.hello
         session.hello = nil
-        hello?(["allowed": true, "seesTabs": session.consent.seesTabs, "remembered": true])
+        hello?(["allowed": true, "seesTabs": session.consent.seesTabs, "devServers": session.consent.usesDevServers,
+                "remembered": true])
         began(session)
         pump(session)
     }
+
+    /// `lun context`, run by an agent's hook before each prompt: your dev
+    /// tabs and what went wrong in them, answered at once to a program you
+    /// said to always allow with your dev servers (AgentTrust.match, as any
+    /// connection is checked), and to anything else nothing — no question,
+    /// no card, nothing to wait for. Read only, and gone once answered: no
+    /// handles, no tab of its own, nothing it can do next.
+    private func peeked(_ session: AgentSession, passed: Set<String>) {
+        let hello = session.hello
+        session.hello = nil
+        guard let entry = AgentTrust.match(client: session.client, launcher: session.launcher, passed: passed,
+                                           among: AgentTrust.shared.remembered), entry.devServers == true else {
+            hello?(AgentRefusal(code: "not_remembered", message: "Not let in without asking with the person's dev servers",
+                                hint: "Use Lun's tools once and tick Use my dev servers and Always allow.").said)
+            DispatchQueue.main.async { [weak self, weak session] in
+                if let self, let session { self.end(session, "looked, not remembered") }
+            }
+            return
+        }
+        var seen = entry
+        seen.path = session.launcher?.path ?? entry.path
+        AgentTrust.shared.used(seen)
+        devContext(nil) { [weak self, weak session] out in
+            var out = out
+            out["peeked"] = true
+            hello?(out)
+            DispatchQueue.main.async {
+                if let self, let session { self.end(session, "looked") }
+            }
+        }
+    }
+
+    /// Your dev tabs, the one you are looking at first, each with what its
+    /// recording says went wrong since its last load: console errors and
+    /// failed requests, the newest few. With a session, each has a page
+    /// handle it may use (dev_context); without, none (`lun context`).
+    func devContext(_ session: AgentSession?, _ done: @escaping ([String: Any]) -> Void) {
+        let front = Self.window(in: Browsers.all, front: Browsers.front)?.active
+        let tabs = Browsers.all.filter { !$0.isPrivate }.flatMap(\.tabs).filter(AgentRules.isDevTab)
+            .sorted { a, _ in a === front }
+        func ask(_ inspector: AgentInspector, _ body: String, _ arguments: [String: Any] = [:]) async -> [String: Any]? {
+            await withCheckedContinuation { done in
+                inspector.call(body, arguments) { done.resume(returning: (try? $0.get()) as? [String: Any]) }
+            }
+        }
+        Task { @MainActor in
+            var rows: [[String: Any]] = []
+            for tab in tabs.prefix(Self.mostDevTabs) {
+                var row: [String: Any] = ["url": AgentRules.url(tab.pageAddress?.absoluteString ?? ""), "title": tab.title]
+                if let session { row["page"] = session.handle(for: tab) }
+                if tab === front { row["looking"] = true }
+                if tab.loading { row["loading"] = true }
+                if tab.asleep { row["asleep"] = true }
+                if let failure = tab.failure { row["failure"] = AgentRules.scrubbed(failure) }
+                if let inspector = DevTabRecorder.shared.inspector(for: tab),
+                   let mark = await ask(inspector, "return await lunAgent.mark();"), let since = mark["load"] as? Int {
+                    let console = await ask(inspector, "return await lunAgent.consoleMessages(options);",
+                                            ["options": ["since": since, "level": "error", "max": 5, "budget": 6000]])
+                    let network = await ask(inspector, "return await lunAgent.networkRequests(options);",
+                                            ["options": ["since": since, "failed": true, "max": 5, "budget": 6000]])
+                    row["errors"] = (console?["messages"] as? [[String: Any]] ?? []).map { message in
+                        message.filter { ["text", "url", "line", "column"].contains($0.key) }
+                    }
+                    row["moreErrors"] = console?["omitted"] as? Int ?? 0
+                    row["failed"] = (network?["requests"] as? [[String: Any]] ?? []).map { request in
+                        request.filter { ["method", "url", "status", "error"].contains($0.key) }
+                    }
+                    row["moreFailed"] = network?["omitted"] as? Int ?? 0
+                } else {
+                    row["recorded"] = false
+                }
+                rows.append(row)
+            }
+            done(["devTabs": rows, "more": max(0, tabs.count - Self.mostDevTabs)])
+        }
+    }
+
+    /// The dev tabs dev_context and `lun context` name at most.
+    static let mostDevTabs = 8
 
     /// Let in without asking, said where you'll see it: the column's line
     /// (or the strip's) says so for a few seconds; with neither there — the
@@ -1369,8 +1493,13 @@ final class AgentControl: ObservableObject {
                 session.own.insert(tab.id)
             }
         }
-        // Its pages where you can see them, without taking your focus.
-        AgentLab.shared.open()
+        // Its pages where you can see them, without taking your focus: the
+        // Lab once it has a headless page to show — the hub's, now, or the
+        // first it opens (work(on:)). An agent working in your dev tabs
+        // works where you already are, and no window comes up for it.
+        if let browser = session.browser, browser.agentPages.contains(where: { session.own.contains($0.id) }) {
+            AgentLab.shared.open()
+        }
         guard watch == nil else { return }
         watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -1403,6 +1532,7 @@ final class AgentControl: ObservableObject {
         // A headless page it works in is the one the Lab shows; a live tab
         // of yours only when show_tab asks.
         if let tab, session.browser?.agentPages.contains(where: { $0 === tab }) == true {
+            AgentLab.shared.open()
             AgentLab.shared.working(on: tab, client: session.client)
         }
     }
@@ -1439,6 +1569,7 @@ final class AgentControl: ObservableObject {
         }
         return ["running": running, "connected": true, "state": state, "client": session.client,
                 "program": session.program, "seesTabs": session.consent.seesTabs, "wantsTabs": session.wantsTabs,
+                "devServers": session.consent.usesDevServers, "wantsDevServers": session.wantsDevServers,
                 "drawn": allowButton?.window != nil && tabsBox?.window != nil,
                 "own": session.own.count, "pages": pages, "sessions": sessions.count,
                 "allowedCount": sessions.filter { $0.consent.state == .allowed }.count,
@@ -1523,6 +1654,20 @@ final class AgentControl: ObservableObject {
     /// the agent's own has one.
     private func inspected(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ tool: String) throws -> (Tab, AgentInspector) {
         let tab = try self.tab(request, session, browser, .drive)
+        // A dev server's tab of yours: what it recorded (DevTabRecorder),
+        // read, never changed — no mocks, conditions or preferences of its.
+        if !session.own.contains(tab.id), AgentRules.isDevTab(tab) {
+            guard Self.readsYourDevTab.contains(tool) else {
+                throw AgentRefusal(code: "not_headless", message: "\(tool) works only in a headless tab of your own",
+                                   hint: "Open the address with open_tab, without live: the person's dev tab is read, never changed.")
+            }
+            guard let inspector = DevTabRecorder.shared.inspector(for: tab) else {
+                throw AgentRefusal(code: "no_inspector", message: "This tab of the person's isn't recorded",
+                                   hint: "It records from its next load; Web Inspector open on it keeps it from recording.")
+            }
+            guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+            return (tab, inspector)
+        }
         guard browser.agentPages.contains(where: { $0 === tab }) else {
             throw AgentRefusal(code: "not_headless", message: "\(tool) works only in a headless tab of your own",
                                hint: "Open the address with open_tab, without live.")
@@ -1536,6 +1681,16 @@ final class AgentControl: ObservableObject {
         guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
         return (tab, inspector)
     }
+
+    /// A tab it may use as its own: one of its own, or a dev server's tab
+    /// of yours when you let it use your dev servers. Its controls get
+    /// handles; your other tabs are read, never touched.
+    private func usable(_ tab: Tab, _ session: AgentSession) -> Bool {
+        session.own.contains(tab.id) || (session.consent.usesDevServers && AgentRules.isDevTab(tab))
+    }
+
+    /// The inspector's tools that read a dev server's tab of yours.
+    static let readsYourDevTab: Set<String> = ["console_messages", "network_requests", "network_request", "check"]
 
     /// What the inspector's script said, as an answer for the page.
     private func said(_ result: Result<Any?, AgentRefusal>, _ tab: Tab, _ session: AgentSession,
@@ -1571,6 +1726,7 @@ final class AgentControl: ObservableObject {
         if verb == "hello" {
             session.greeted = true
             session.client = AgentRules.clientName(request["client"])
+            session.peek = request["peek"] as? Bool == true
             session.browser = Self.window(in: Browsers.all, front: Browsers.front)
             guard session.browser != nil else {
                 refuse(AgentRefusal(code: "no_window", message: "Lun has no window open"))
@@ -1607,9 +1763,19 @@ final class AgentControl: ObservableObject {
         do {
             switch verb {
             case "status":
-                answer(["allowed": true, "seesTabs": session.consent.seesTabs, "client": session.client])
+                answer(["allowed": true, "seesTabs": session.consent.seesTabs, "devServers": session.consent.usesDevServers,
+                        "client": session.client])
             case "tabs":
                 tabs(session, browser, answer)
+            case "context":
+                guard session.consent.usesDevServers else {
+                    throw AgentRefusal(code: "not_yours", message: "You weren't let use the person's dev servers",
+                                       hint: "They tick Use my dev servers when they allow you.")
+                }
+                devContext(session) { [weak self] out in
+                    guard let self, self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+                    answer(out)
+                }
             case "open":
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
                 if request["live"] as? Bool == true {
@@ -1669,6 +1835,10 @@ final class AgentControl: ObservableObject {
             case "go":
                 let tab = try self.tab(request, session, browser, .drive)
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
+                if !session.own.contains(tab.id), !DevServer.matches(url) {
+                    throw AgentRefusal(code: "refused_address", message: "A dev tab of the person's goes only to sites on this Mac",
+                                       hint: "Open other sites with open_tab.")
+                }
                 tab.go(to: url)
                 note(tab, ["do": "goto", "url": url.absoluteString])
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
@@ -1684,6 +1854,9 @@ final class AgentControl: ObservableObject {
                 }
             case "close":
                 let tab = try self.tab(request, session, browser, .drive)
+                guard session.own.contains(tab.id) else {
+                    throw AgentRefusal(code: "not_yours", message: "That tab is the person's own: it is used, never closed")
+                }
                 let handle = request["page"] as? String ?? ""
                 dismissDialog(tab.id)
                 forgetInspector(tab.id)
@@ -1738,8 +1911,14 @@ final class AgentControl: ObservableObject {
                 }
                 let missing = AgentRefusal(code: "stale_request", message: "No request \(id) is kept for that page",
                                            hint: "Call network_requests again: only the last thousand are kept.")
-                inspector.call("return await lunAgent.networkRequest(id, body);", ["id": id, "body": request["body"] as? Bool ?? true]) { [weak self] in
-                    self?.said($0, tab, session, missing: missing, answer)
+                let yours = !session.own.contains(tab.id)
+                inspector.call("return await lunAgent.networkRequest(id, body);", ["id": id, "body": request["body"] as? Bool ?? true]) { [weak self] result in
+                    guard yours else { self?.said(result, tab, session, missing: missing, answer); return }
+                    self?.said(result.map { value in
+                        guard var out = value as? [String: Any] else { return value }
+                        for key in ["requestHeaders", "responseHeaders"] where out[key] != nil { out[key] = AgentRules.hidingSignIns(out[key]) }
+                        return out
+                    }, tab, session, missing: missing, answer)
                 }
             case "storage":
                 try storage(request, session, browser, answer)
@@ -1917,6 +2096,8 @@ final class AgentControl: ObservableObject {
         let refusal = found.map { AgentRules.refusal(for: $0, own: session.own.contains($0.id), consent: session.consent, use: use) }
             ?? "stale_page"
         switch refusal {
+        case nil where use == .drive && !session.own.contains(found!.id) && found!.asleep:
+            throw AgentRefusal(code: "asleep", message: "That tab is asleep, and isn't woken for an agent")
         case nil:
             // Taken over in its watch window: the person's until handed back.
             if AgentWatch.shared.held(found!.id) {
@@ -1927,7 +2108,9 @@ final class AgentControl: ObservableObject {
             return found!
         case "not_yours":
             throw AgentRefusal(code: "not_yours", message: "That tab is the person's own: it can be read, never used",
-                               hint: "Open the address in a tab of your own with open_tab.")
+                               hint: found.map(AgentRules.isDevTab) == true
+                                   ? "It is on a dev server, but you weren't let use the person's dev servers. Open the address with open_tab."
+                                   : "Open the address in a tab of your own with open_tab.")
         default:
             if session.pages[handle] != nil { session.forget(handle) }
             throw AgentRefusal(code: "stale_page", message: "No page \(handle.isEmpty ? "given" : "“\(handle)”")", hint: "Use list_tabs or open_tab.")
@@ -1998,6 +2181,10 @@ final class AgentControl: ObservableObject {
         var out: [String: Any] = ["page": session.handle(for: tab), "url": AgentRules.url(tab.address?.absoluteString ?? ""),
                                   "title": tab.title, "loading": tab.loading]
         if session.browser?.agentPages.contains(where: { $0 === tab }) == true { out["headless"] = true }
+        if !session.own.contains(tab.id), session.consent.usesDevServers, AgentRules.isDevTab(tab) {
+            out["dev"] = true
+            if tab === session.browser?.active { out["looking"] = true }
+        }
         if let device = devices[tab.id] { out["device"] = device }
         if let held = dialogs[tab.id] {
             var said: [String: Any] = ["kind": held.kind, "message": AgentRules.scrubbed(held.message)]
@@ -2059,7 +2246,7 @@ final class AgentControl: ObservableObject {
             case .failure(let refusal): answer(refusal.said)
             case .success(var out):
                 session.snaps[handle] = snap
-                let own = session.own.contains(tab.id)
+                let own = self.usable(tab, session)
                 out["nodes"] = (out["nodes"] as? [[String: Any]] ?? []).map { node in
                     var node = node
                     let index = node.removeValue(forKey: "e") as? Int ?? -1
@@ -2108,7 +2295,7 @@ final class AgentControl: ObservableObject {
             switch result {
             case .failure(let refusal): answer(refusal.said)
             case .success(let out):
-                let own = session.own.contains(tab.id)
+                let own = self.usable(tab, session)
                 var text = out["text"] as? String ?? ""
                 if let marked = try? NSRegularExpression(pattern: "\u{1}" + NSRegularExpression.escapedPattern(for: mark) + "(\\d+)\u{2}") {
                     // Your tabs are read, never touched: no handles to touch them by.
@@ -2399,7 +2586,8 @@ final class AgentControl: ObservableObject {
         let (tab, inspector) = try inspected(request, session, browser, "check")
         let reload = request["reload"] as? Bool ?? true
         let extra = Double(AgentRules.count(request["seconds"], 1, 0...30))
-        let audit = request["accessibility"] as? Bool ?? true
+        // Lighthouse runs in an agent's own page only.
+        let audit = (request["accessibility"] as? Bool ?? true) && session.own.contains(tab.id)
         if reload, !["http", "https"].contains(tab.web.url?.scheme ?? "") {
             throw AgentRefusal(code: "bad_request", message: "check loads an http or https page again")
         }
@@ -2760,10 +2948,10 @@ final class AgentControl: ObservableObject {
         if let url = out["url"] as? String { out["url"] = AgentRules.url(url) }
         out["secondsAgo"] = Int(Date().timeIntervalSince(pick.at))
         if let tab = Browsers.all.flatMap({ $0.tabs + $0.agentPages }).first(where: { $0.id == pick.tab }) {
-            if session.own.contains(tab.id) || session.consent.seesTabs {
+            if usable(tab, session) || session.consent.seesTabs {
                 let handle = session.handle(for: tab)
                 out["page"] = handle
-                if session.own.contains(tab.id), let snap = pick.snap, let index = pick.index, session.snaps[handle] == snap {
+                if usable(tab, session), let snap = pick.snap, let index = pick.index, session.snaps[handle] == snap {
                     out["element"] = "\(handle).s\(snap).e\(index)"
                 }
             }
@@ -3102,7 +3290,7 @@ final class AgentControl: ObservableObject {
         let tab = try self.tab(request, session, browser, .read)
         let timeout = min(max(request["timeout"] as? Double ?? 10, 0), 30)
         let condition: AgentRules.Condition
-        switch AgentRules.condition(request, own: session.own.contains(tab.id)) {
+        switch AgentRules.condition(request, own: usable(tab, session)) {
         case .failure(let refusal): throw refusal
         case .success(let made): condition = made
         }

@@ -35,16 +35,18 @@ import Foundation
 //     lun mcp --user-data-dir PATH    the Lun opened with that folder
 //
 // The same tools from a terminal or a script, one page and one answer a
-// run (Verbs): lun check, shot, compare, lighthouse and open.
+// run (Verbs): lun check, shot, compare, lighthouse and open. And `lun
+// context`, for an agent's hook: your dev tabs, without asking (DevContext).
 
 let usage = """
     usage: lun mcp [--world NAME | --user-data-dir PATH]
            lun check|shot|compare|lighthouse|open URL [options] [--json] [--world NAME | --user-data-dir PATH]
+           lun context [--json] [--world NAME | --user-data-dir PATH]
 
       mcp                 an MCP server over stdio, for a coding agent:
                             claude mcp add lun -- \(LunVersion.helperPath) mcp
                             codex mcp add lun -- \(LunVersion.helperPath) mcp
-    \(Verbs.usage)  --world NAME        a test world's Lun instead of yours (or SEARCH_PROBE=NAME)
+    \(Verbs.usage)\(DevContext.usage)  --world NAME        a test world's Lun instead of yours (or SEARCH_PROBE=NAME)
       --user-data-dir PATH  the Lun opened with that folder (Lun's --user-data-dir)
       --version           Lun's version
 
@@ -84,6 +86,8 @@ switch arguments.first {
 case "mcp":
     let lun = LunConnection(world: world(from: arguments), dataFolder: dataFolder(from: arguments))
     MCPServer(lun: lun).serve()
+case "context":
+    exit(DevContext.run(Array(arguments.dropFirst()), world: world(from: arguments), dataFolder: dataFolder(from: arguments)))
 case let verb? where Verbs.names.contains(verb):
     exit(Verbs.run(verb, Array(arguments.dropFirst()), world: world(from: arguments), dataFolder: dataFolder(from: arguments)))
 case "--version", "version":

@@ -92,6 +92,9 @@ final class ICloudSyncTests: XCTestCase {
         func adopt(bookmarks: [Bookmark]) { marks = bookmarks; adopted.append("bookmarks") }
         func settings() -> SharedSettings { shared }
         func adopt(settings: SharedSettings) { shared = settings; adopted.append("settings") }
+        /// Nil: still being read from its file.
+        var places: [DeviceHistory.Place]? = []
+        func history() -> [DeviceHistory.Place]? { places }
     }
 
     private var defaults: UserDefaults!
@@ -421,6 +424,116 @@ final class ICloudSyncTests: XCTestCase {
         XCTAssertEqual(sync.offers(for: "s"), [], "one letter is too little to go looking")
         sync.removed("device.PHONE-1")
         XCTAssertTrue(sync.others.isEmpty)
+    }
+
+    // MARK: - history (#665)
+
+    private func place(_ url: String, _ title: String, count: Int = 1, ago: TimeInterval = 60) -> DeviceHistory.Place {
+        DeviceHistory.Place(url: url, title: title, count: count, last: Date(timeIntervalSinceNow: -ago))
+    }
+
+    func testThisMacsHistoryGoesUpAtItsPaceAndOnlyWhenItChanged() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.places = [place("https://a.example/", "A")]
+        let sync = await joined(mac, engine)
+        let key = sync.ledger.historyKey
+        XCTAssertTrue(engine.saved.contains(key), "the first goes up with the join")
+        let sent = sync.ledger.values[key].flatMap { ICloudMerge.decode(DeviceHistory.self, $0) }
+        XCTAssertEqual(sent?.places.map(\.url), mac.places?.map(\.url))
+        XCTAssertEqual(sent?.name, "Test Mac")
+        engine.saved = []
+        mac.places?.insert(place("https://b.example/", "B", ago: 1), at: 0)
+        sync.publish()
+        XCTAssertEqual(engine.saved, [], "a page visited a moment later waits for the pace")
+        sync.historyPace = 0
+        sync.publish()
+        XCTAssertEqual(engine.saved, [key])
+        engine.saved = []
+        sync.publish()
+        XCTAssertEqual(engine.saved, [], "the same places again are not a change")
+    }
+
+    func testNoHistoryGoesUpWhileItIsBeingReadOrWhenThereIsNone() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.places = nil
+        let sync = await joined(mac, engine)
+        sync.historyPace = 0
+        XCTAssertFalse(engine.saved.contains(sync.ledger.historyKey))
+        mac.places = []
+        sync.publish()
+        XCTAssertFalse(engine.saved.contains(sync.ledger.historyKey), "none, and never was: nothing to send")
+    }
+
+    func testOnlyTheNewestPlacesGoAndLongOnesAreCut() {
+        let many = (0..<(DeviceHistory.limit + 20)).map { place("https://\($0).example/", "\($0)", ago: Double($0)) }
+        let long = place("https://x.example/" + String(repeating: "a", count: 3000), "Long")
+        let wordy = place("https://wordy.example/", String(repeating: "w", count: 500), ago: 0)
+        let out = DeviceHistory.trimmed(many + [long, wordy])
+        XCTAssertEqual(out.count, DeviceHistory.limit)
+        XCTAssertEqual(out.first?.url, "https://wordy.example/")
+        XCTAssertEqual(out.first?.title.count, 300)
+        XCTAssertFalse(out.contains { $0.url == long.url })
+        XCTAssertEqual(out.last?.url, "https://\(DeviceHistory.limit - 2).example/")
+    }
+
+    func testAnotherDevicesHistoryIsOfferedAndOurOwnIsNot() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        let sync = await joined(mac, engine)
+        let other = DeviceHistory(name: "Studio Mac", at: Date(), places: [
+            place("https://recipes.example/soup", "Leek soup"),
+            place("https://soupsite.example/", "Soups", count: 9),
+        ])
+        sync.arrived("history.MAC-2", data: json(other), at: Date(), fields: nil)
+        sync.arrived(sync.ledger.historyKey, data: json(DeviceHistory(name: "x", at: Date(), places: [place("https://mine.example/soup", "Mine")])),
+                     at: .distantPast, fields: nil)
+        XCTAssertEqual(sync.othersHistory.keys.sorted(), ["MAC-2"])
+        let offers = sync.historyOffers(for: "soup")
+        XCTAssertEqual(offers.map(\.url.absoluteString), ["https://soupsite.example/", "https://recipes.example/soup"],
+                       "a site's name typed from its start first")
+        XCTAssertEqual(offers.first?.kind, .elsewhere)
+        XCTAssertEqual(offers.first?.title, "Visited on Studio Mac")
+        XCTAssertEqual(sync.historyOffers(for: "soup", limit: 1).count, 1)
+        XCTAssertEqual(sync.historyOffers(for: "s"), [], "one letter is too little to go looking")
+        sync.removed("history.MAC-2")
+        XCTAssertTrue(sync.othersHistory.isEmpty)
+    }
+
+    func testClearingHistoryGoesUpAtOnceAndHidesTheOthersPlacesFromThen() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.places = [place("https://a.example/", "A")]
+        let sync = await joined(mac, engine)
+        let other = DeviceHistory(name: "Studio Mac", at: Date(), places: [
+            place("https://soup.example/today", "Today's soup", ago: 600),
+            place("https://soup.example/old", "Old soup", ago: 86_400 * 3),
+        ])
+        sync.arrived("history.MAC-2", data: json(other), at: Date(), fields: nil)
+        engine.saved = []
+        // Clear History, "the last hour": this Mac's places go, and so does
+        // what the other Mac visited in that hour, here.
+        mac.places = []
+        sync.historyCleared(since: Date(timeIntervalSinceNow: -3600))
+        sync.publish()
+        XCTAssertEqual(engine.saved, [sync.ledger.historyKey], "within the pace, a clearing goes at once")
+        let sent = sync.ledger.values[sync.ledger.historyKey].flatMap { ICloudMerge.decode(DeviceHistory.self, $0) }
+        XCTAssertEqual(sent?.places, [], "cleared here, cleared from the record")
+        XCTAssertEqual(sync.historyOffers(for: "soup").map(\.url.absoluteString), ["https://soup.example/old"])
+        // A place the other Mac visits after the clearing is offered again.
+        var later = other
+        later.places.insert(place("https://soup.example/new", "New soup", ago: 0), at: 0)
+        sync.arrived("history.MAC-2", data: json(later), at: Date(), fields: nil)
+        XCTAssertTrue(sync.historyOffers(for: "soup").map(\.url.absoluteString).contains("https://soup.example/new"))
+    }
+
+    func testTurningOffTakesThisMacsHistoryAwayToo() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        mac.places = [place("https://a.example/", "A")]
+        let sync = await joined(mac, engine)
+        sync.arrived("history.MAC-2", data: json(DeviceHistory(name: "M", at: Date(), places: [place("https://b.example/", "B")])),
+                     at: Date(), fields: nil)
+        let keys = [sync.ledger.deviceKey, sync.ledger.historyKey]
+        sync.turnOff()
+        XCTAssertEqual(engine.deleted, keys)
+        XCTAssertTrue(sync.othersHistory.isEmpty)
     }
 
     // MARK: - tab groups with the open tabs (idea 1093)

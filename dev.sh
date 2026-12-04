@@ -107,7 +107,7 @@ launch
 echo "watching Sources for saves (Ctrl-C to stop watching; Lun Dev stays open)"
 while true; do
   sleep 1
-  changed="$(find Sources Package.swift WhatsNew Autoconsent Icon -newer "$STAMP" -type f \
+  changed="$(find Sources Package.swift WhatsNew Autoconsent Mermaid Icon -newer "$STAMP" -type f \
     ! -name '.*' -print -quit 2>/dev/null || true)"
   [ -z "$changed" ] && continue
   # A save often comes as several writes, or a few files at once: wait
