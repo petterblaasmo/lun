@@ -121,13 +121,13 @@ final class FullScreenRevealPageTests: XCTestCase {
     private func makeBrowser(sidebar: Bool, split: Bool = false) -> Browser {
         _ = NSApplication.shared
         let prefs = Shared.prefs
-        let saved = (prefs.sidebar, prefs.splitView, prefs.sideHides, prefs.addressLine, prefs.glass, prefs.usesSpaces)
+        let saved = (prefs.defaultSidebar, prefs.splitView, prefs.sideHides, prefs.addressLine, prefs.glass, prefs.usesSpaces)
         restore = {
-            (prefs.sidebar, prefs.splitView, prefs.sideHides, prefs.addressLine, prefs.glass, prefs.usesSpaces) = saved
+            (prefs.defaultSidebar, prefs.splitView, prefs.sideHides, prefs.addressLine, prefs.glass, prefs.usesSpaces) = saved
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        browser.prefs.sidebar = sidebar
+        browser.prefs.defaultSidebar = sidebar
         browser.prefs.splitView = split
         browser.prefs.sideHides = false
         browser.prefs.glass = false
