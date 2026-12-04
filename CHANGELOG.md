@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.1
+
+- Bookmarks and folders on the bookmarks bar can be dragged to a new place along it, as in Chrome and Safari: a line shows where one will go, and dropping it on the middle of a folder puts it in the folder.
+- A Settings tab you leave and come back to opens where you were reading, with Find a setting's results too, instead of back at the top (macOS 15 and later). Picking a section still opens it at its top.
+- File › Share… has QR Code: the page's address as a code a phone's camera opens, made on this Mac.
+- A markdown file in reading mode draws its Mermaid diagrams: a `mermaid` code block (a flowchart, a sequence diagram, a Gantt chart…) shows as the diagram, in Lun's own greys, in the reading page's light or dark. Mermaid comes with Lun, so nothing is fetched to draw one, and a block it can't read stays as code.
+- Sync with iCloud takes your history along: the address field offers places you visited on your other Macs, under your own, as "Visited on" that Mac. Each Mac sends its last 500 places, end-to-end encrypted, at most every five minutes and at once when you clear its history; turning sync off takes them away again. Only the Personal profile's history goes, never a private window's or a space signed out of the others.
+- A PDF has its pages and contents a click away: the button in its top corner opens a column of the pages, small, and the document's contents where it has them; choosing one goes there. Back still leaves the PDF, not each page you went to. Reading, finding, zooming and filling in forms stay WebKit's own.
+
 ## 0.3.0
 
 - A folded pin folder keeps its open pins in sight, under it: only the pins at rest fold away, and one put down with ⌘W folds away with them. Opening the folder shows everything in it, as before.
@@ -16,24 +25,6 @@
 - A coding agent can save downloads and attach files, in one folder you pick when it asks: tick Save and attach files in a folder… in its question and choose the folder. A download in its own tabs is saved there under a name that never replaces a file, and the column's card names the last one with its size; `attach_file` gives a page's file field files from that folder only, and `list_files` names them. Off unless you pick one, never for an agent let in without asking, never in your own tabs, and your home folder itself, Library, hidden folders and Lun's own folder can't be picked. Stop ends a download still coming and removes what came of it.
 - The Agent Lab looks like a browser the agent is driving: its tabs, the address with its lock, and the device it is laid out as along the top; a pointer of its own that glides to each click and ripples, the box of what it touches lit, and what it types shown in a bubble, with a password only ever as dots; each step it took down the side with how long it took and what failed; and the page's size, scale, console errors and failed requests along the foot. Pick one of its tabs to watch it without changing what the agent works in.
 - Keep Open in the Agent Lab keeps it as a hub between agents: its tabs stay when the agent goes, their cookies and storage last in a store of the hub's own, and the next agent you let in carries on in them. While no agent is working you can use its pages yourself, without Take Over; a You mark shows where you last clicked, and an agent can ask where you are with the new view_state tool, which never says what is in a password field. Pages on localhost, 127.0.0.1, [::1] and .local addresses wear a small dev badge. Lun remembers Keep Open from one launch to the next.
-## Unreleased
-
-- Bookmarks and folders on the bookmarks bar can be dragged to a new place along it, as in Chrome and Safari: a line shows where one will go, and dropping it on the middle of a folder puts it in the folder.
-## Unreleased
-
-- A Settings tab you leave and come back to opens where you were reading, with Find a setting's results too, instead of back at the top (macOS 15 and later). Picking a section still opens it at its top.
-## Unreleased
-
-- File › Share… has QR Code: the page's address as a code a phone's camera opens, made on this Mac.
-## Unreleased
-
-- A markdown file in reading mode draws its Mermaid diagrams: a `mermaid` code block (a flowchart, a sequence diagram, a Gantt chart…) shows as the diagram, in Lun's own greys, in the reading page's light or dark. Mermaid comes with Lun, so nothing is fetched to draw one, and a block it can't read stays as code.
-## Unreleased
-
-- Sync with iCloud takes your history along: the address field offers places you visited on your other Macs, under your own, as "Visited on" that Mac. Each Mac sends its last 500 places, end-to-end encrypted, at most every five minutes and at once when you clear its history; turning sync off takes them away again. Only the Personal profile's history goes, never a private window's or a space signed out of the others.
-## Unreleased
-
-- A PDF has its pages and contents a click away: the button in its top corner opens a column of the pages, small, and the document's contents where it has them; choosing one goes there. Back still leaves the PDF, not each page you went to. Reading, finding, zooming and filling in forms stay WebKit's own.
 
 ## 0.2.1
 

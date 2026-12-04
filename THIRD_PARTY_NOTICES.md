@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `egedius-storm-900.jpg`: Approaching Storm, by Halfdan Egedius, 1896.
+  https://commons.wikimedia.org/wiki/File:Halfdan_Egedius_-_Approaching_Storm_-_NG.M.00506_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `skredsvig-grez-900.jpg`: October Morning at Grez, by Christian Skredsvig, 1881–82.
   https://commons.wikimedia.org/wiki/File:Christian_Skredsvig_-_October_Morning_at_Grez_-_NG.M.00303_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `normann-fishing-village-900.jpg`: A Fishing Village in the North of Norway, by Adelsteen Normann, 1880.

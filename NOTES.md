@@ -1,1 +1,1 @@
-Lun 0.3.0: Show All Tabs (⇧⌘\) lays out every open tab in the space, and a folded pin folder keeps its open pins in view.
+Lun 0.3.1: Markdown shows its Mermaid diagrams; a PDF gets a column of pages and contents; history from your other Macs is offered as you type, with Sync with iCloud on; bookmarks drag along the bar; a Settings tab keeps your place; and File › Share… makes a QR code.
