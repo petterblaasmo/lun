@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.4
+
+- A coding agent opening an address on your dev server works in your tab already on it, signed in as you are, and takes that tab to the page it asked for, instead of opening a copy of its own; localhost and 127.0.0.1 are one server. It opens a tab of its own only when it asks for one, or for a size, device or kept profile.
+
 ## 0.3.3
 
 - A tab of yours a coding agent works in has the agent's line under the page, in the Agent Lab's look: which agent, what it is doing now, and how many steps it has taken. Steps opens them all over the line, each with how long it took and why one failed, and Copy All copies them; Stop stops that agent. A typed step says which field it went in, and a password only as bullets.
