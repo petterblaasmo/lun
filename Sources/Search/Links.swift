@@ -146,6 +146,9 @@ final class Links: NSObject, NSApplicationDelegate {
         Disk.drain()
         // And a change iCloud hasn't been offered yet (see ICloudSync.flush).
         ICloudSync.shared.flush()
+        // No app an extension started stays running once Lun has gone,
+        // as with Chrome (idea 1549).
+        if #available(macOS 15.4, *) { ExtensionNative.stopAll() }
     }
 
     /// The nearest thing to a crash reporter a browser with no server can
