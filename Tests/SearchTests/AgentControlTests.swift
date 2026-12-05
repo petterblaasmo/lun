@@ -157,6 +157,26 @@ final class AgentControlTests: XCTestCase {
         XCTAssertNil(AgentRules.address(InternalPage.scheme + "://settings"))
     }
 
+    /// open_tab on a dev server you have a tab on uses yours: the same
+    /// server is the same scheme, host and port, this Mac's names one.
+    func testTheSameDevServer() {
+        func same(_ a: String, _ b: String) -> Bool { AgentRules.sameServer(URL(string: a), URL(string: b)) }
+        XCTAssertTrue(same("http://localhost:3000/projects/lun", "http://localhost:3000/"))
+        XCTAssertTrue(same("http://localhost:3000/a", "http://127.0.0.1:3000/b"))
+        XCTAssertTrue(same("http://[::1]:3000/", "http://LOCALHOST:3000"))
+        XCTAssertTrue(same("http://myapp.test/", "http://myapp.test:80/x"))
+        XCTAssertFalse(same("http://localhost:3000/", "http://localhost:3001/"))
+        XCTAssertFalse(same("http://localhost:3000/", "https://localhost:3000/"))
+        XCTAssertFalse(same("http://a.test/", "http://b.test/"))
+        XCTAssertFalse(same("http://localhost/", "http://localhost:8080/"))
+
+        func page(_ a: String, _ b: String) -> Bool { AgentRules.samePage(URL(string: a), URL(string: b)) }
+        XCTAssertTrue(page("http://localhost:3000/app#top", "http://localhost:3000/app"))
+        XCTAssertTrue(page("http://localhost:3000", "http://localhost:3000/"))
+        XCTAssertFalse(page("http://localhost:3000/app", "http://localhost:3000/app?b=1"))
+        XCTAssertFalse(page("http://localhost:3000/app", "http://localhost:3000/other"))
+    }
+
     func testWhereItsPagesMayGoByThemselves() {
         for allowed in ["https://a.com", "http://a.com", "about:blank", "blob:https://a.com/x", "data:text/plain,x"] {
             XCTAssertTrue(AgentRules.mayLoad(URL(string: allowed)!), allowed)

@@ -124,7 +124,8 @@ enum Verbs {
     static func perform(_ verb: String, _ address: String, _ parsed: Parsed,
                         _ server: MCPServer) throws -> (answer: [String: Any], found: Bool) {
         var open: [String: Any] = ["url": address]
-        if verb == "open" { open["live"] = true }
+        // Its own tab to check or picture, never a dev tab of the person's.
+        if verb == "open" { open["live"] = true } else { open["new"] = true }
         if verb == "check", let width = try parsed.number("width") { open["width"] = width }
         let opened = try tool("open_tab", open, server)
         let page = opened["page"] as? String ?? ""
