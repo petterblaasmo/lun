@@ -111,18 +111,23 @@ final class DevTabRecorder {
         // The request waits a second at most; the inspector is given longer,
         // as one WebKit makes afresh for a page it inspected before takes
         // seconds, and records from the next load once it answers.
-        var gone = false
-        let leave = {
-            guard !gone else { return }
-            gone = true
-            go()
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: leave)
+        let once = Once()
+        let leave: @MainActor () -> Void = { if once.first() { go() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { leave() } }
         inspector.connect(patience: 15) { [weak self, weak inspector] ok in
             defer { leave() }
             guard !ok, let self, let inspector, self.kept[tab.id]?.inspector === inspector else { return }
             AgentControl.log.notice("a dev tab's inspector didn't answer")
             self.forget(tab.id)
+        }
+    }
+
+    /// True the first time it is asked, and never again.
+    private final class Once {
+        private var done = false
+        func first() -> Bool {
+            defer { done = true }
+            return !done
         }
     }
 
