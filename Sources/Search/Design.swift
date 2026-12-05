@@ -90,6 +90,10 @@ enum Palette {
     static let badge = Color(red: 0.93, green: 0.24, blue: 0.21)
     /// Something is recording: the Mac's own red, as its menu bar's dot.
     static let recording = Color(nsColor: .systemRed)
+    /// A page using the camera, or the microphone: the Mac's own green and
+    /// orange, as its menu bar's dots (CaptureSign).
+    static let camera = Color(nsColor: .systemGreen)
+    static let microphone = Color(nsColor: .systemOrange)
 
     // MARK: a private window (#352)
 
