@@ -1197,12 +1197,20 @@ struct Trouble: View {
     private var host: String? { tab?.shownURL?.host().map(Address.withoutWWW) }
     private var code: Int { tab?.failureCode ?? 0 }
     private var offline: Bool { code == NSURLErrorNotConnectedToInternet }
+    /// Waiting for a dev server on this Mac to answer (DevServerWait).
+    private var waiting: Bool { message == DevServerWaitPolicy.waiting }
+    /// The server waited for, by its host and port: localhost:3000.
+    private var server: String {
+        guard let url = tab?.shownURL, let host = url.host() else { return host ?? "the server" }
+        return url.port.map { "\(host):\($0)" } ?? host
+    }
     /// The message's own lines: a second one is a hint (DNSRetryPolicy).
     private var lines: [String] { message.split(separator: "\n", maxSplits: 1).map(String.init) }
 
     /// What happened, said of the site where it is the site's.
     private var title: String {
         if signIn != nil { return "This Wi-Fi wants you to sign in" }
+        if waiting { return "Waiting for \(server)" }
         guard let host else { return lines.first ?? message }
         switch code {
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "Couldn’t find \(host)"
@@ -1219,6 +1227,7 @@ struct Trouble: View {
         if signIn != nil {
             return "It’s holding \(host ?? "this page") until you do. Once you’re signed in, try again."
         }
+        if waiting { return "Its dev server isn’t answering. The page loads by itself as soon as it does." }
         guard host != nil else { return lines.count > 1 ? lines[1] : nil }
         switch code {
         // Tried again by itself in a moment (DNSRetry), and said so.
@@ -1237,6 +1246,8 @@ struct Trouble: View {
     /// What the site's end of the way says, where the failure is the site's.
     private var verdict: String? {
         if signIn != nil { return "Held back" }
+        // Nothing of the way to say: the server is on this Mac.
+        if waiting { return nil }
         switch code {
         case NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed: return "Not found"
         case NSURLErrorTimedOut: return "No answer"
@@ -1255,7 +1266,7 @@ struct Trouble: View {
                     .opacity(0.6)
                     .overlay(alignment: .bottomTrailing) {
                         Image(systemName: signIn != nil ? "wifi.exclamationmark" : offline ? "wifi.slash"
-                              : code == NSURLErrorTimedOut ? "clock" : "exclamationmark")
+                              : waiting ? "hourglass" : code == NSURLErrorTimedOut ? "clock" : "exclamationmark")
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(Palette.muted)
                             .frame(width: 28, height: 28)
@@ -1274,6 +1285,12 @@ struct Trouble: View {
                         .font(.system(size: 13))
                         .foregroundStyle(Palette.muted)
                 }
+                if waiting {
+                    ProgressView()
+                        .controlSize(.small)
+                        .padding(.top, 6)
+                        .accessibilityLabel("Waiting")
+                }
             }
             .multilineTextAlignment(.center)
             if let host, let verdict { way(to: host, verdict) }
@@ -1281,10 +1298,13 @@ struct Trouble: View {
                 if let signIn {
                     Pill("Open sign-in page", filled: true, large: true) { openSignIn(signIn) }
                     Pill("Try again", large: true, action: retry)
+                } else if waiting {
+                    // It loads by itself: trying now is the lesser way.
+                    Pill("Try now", large: true, action: retry)
                 } else {
                     Pill("Try again", filled: true, large: true, action: retry)
                 }
-                if signIn == nil, let browser, let host, browser.searchURL(for: host) != nil {
+                if signIn == nil, !waiting, let browser, let host, browser.searchURL(for: host) != nil {
                     Pill("Search the web for it", large: true) {
                         if let url = browser.searchURL(for: host) { tab?.web.open(url) }
                     }

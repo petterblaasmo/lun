@@ -7797,6 +7797,10 @@ final class Bench {
             // another is still to come (DNSRetry).
             "dnsTries": tab.dnsRetry.done,
             "dnsPending": tab.dnsRetry.pending,
+            // Asks made of a dev server the page waits for, and whether it
+            // still waits (DevServerWait).
+            "devAsks": tab.devWait.asks,
+            "devWaiting": tab.devWait.waiting,
             "hollow": tab.hollow,
             "view": tab.built?.url?.absoluteString ?? "",
             "bench": tab.bench,

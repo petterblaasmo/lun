@@ -10193,6 +10193,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                let tab = self?.tab(for: webView) ?? self?.littleTab(for: webView) {
                 tab.dnsRetry.going(to: url, method: action.request.httpMethod,
                                    form: [.formSubmitted, .formResubmitted].contains(action.navigationType))
+                tab.devWait.going(to: url, method: action.request.httpMethod,
+                                  form: [.formSubmitted, .formResubmitted].contains(action.navigationType))
                 if DNSRetry.failsForTest(url) {
                     decisionHandler(.cancel, preferences)
                     self?.failForTest(webView, url)
@@ -11607,6 +11609,15 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if provisional { tab?.failed(at: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
         tab?.failureCode = code
         if let tab { lookForWiFiSignIn(tab, code, nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
+        // A dev server on this Mac not taking visits may be on its way back:
+        // waited for, and the page loaded by itself once it answers
+        // (DevServerWait).
+        if let tab, provisional, let failing = tab.failedAt,
+           tab.devWait.takes(code, failing, devMode: DevMode.shared.isOn(failing, shy: tab.shy)) {
+            tab.dnsRetry.stop()
+            tab.failure = tab.devWait.failed(failing)
+            return
+        }
         // A site that couldn't be found may be there a moment later: tried
         // again by itself, as Chrome does, and said honestly (DNSRetry).
         if let tab, DNSRetryPolicy.isLookupFailure(code),
