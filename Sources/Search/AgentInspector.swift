@@ -71,12 +71,29 @@ final class AgentInspector {
         frontend.evaluateJavaScript(AgentInspectorScript.source) { [weak self] result, _ in
             guard let self, self.connecting, self.attempt == mine else { return }
             guard result as? Bool == true else { return self.again(until: deadline, mine) }
+            let answered = FirstAnswer()
             frontend.callAsyncJavaScript("return await lunAgent.ready();", arguments: [:], in: nil, in: .page) { [weak self] ready in
-                guard let self, self.connecting, self.attempt == mine else { return }
+                guard answered.first(), let self, self.connecting, self.attempt == mine else { return }
                 if (try? ready.get()) as? Bool == true {
                     self.finish(true)
                 } else {
                     self.again(until: deadline, mine)
+                }
+            }
+            // WebKit slows the timers of a page out of sight the longer it
+            // stays so, and this one never shows: the script's own
+            // half-second bound on ready() came to outlast the patience, and
+            // a dev tab went unrecorded. Bounded here as well, on whether
+            // the page's target is there, which needs no timer.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self] in
+                guard let self, self.connecting, self.attempt == mine, answered.first() else { return }
+                frontend.evaluateJavaScript("lunAgent.targeted()") { [weak self] targeted, _ in
+                    guard let self, self.connecting, self.attempt == mine else { return }
+                    if targeted as? Bool == true {
+                        self.finish(true)
+                    } else {
+                        self.again(until: deadline, mine)
+                    }
                 }
             }
         }
@@ -131,5 +148,14 @@ final class AgentInspector {
         if connecting { finish(false) }
         ready = false
         link.close()
+    }
+}
+
+/// True the first time it is asked, and never again.
+private final class FirstAnswer {
+    private var done = false
+    func first() -> Bool {
+        defer { done = true }
+        return !done
     }
 }
