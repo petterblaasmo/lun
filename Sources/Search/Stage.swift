@@ -1020,7 +1020,16 @@ final class StageView: NSView {
         // With the inspector docked, WebKit lays the page and it out side by
         // side as this view changes size; setting the page's frame here would
         // cover the inspector.
-        if !(docked && subviews.contains(where: Self.isInspector)) {
+        if !(docked && subviews.contains(where: Self.isInspector)),
+           let web = wanted as? WKWebView, let device = DevMode.shared.device(for: web) {
+            // A device's size, in Developer Mode (DevEmulation): in the
+            // middle across, from the top, no larger than the stage.
+            _ = pinned.letGo(rest: nil)
+            let size = CGSize(width: min(device.width, bounds.width), height: min(device.height, bounds.height))
+            let scale = window?.backingScaleFactor ?? 2
+            let x = ((bounds.width - size.width) / 2 * scale).rounded() / scale
+            wanted.frame = CGRect(x: x, y: isFlipped ? 0 : bounds.height - size.height, width: size.width, height: size.height)
+        } else if !(docked && subviews.contains(where: Self.isInspector)) {
             let clipped = pinned.clipsStage
             let shift = pinned.place(wanted as? WKWebView, in: self)
             wanted.frame = bounds.offsetBy(dx: shift, dy: 0)

@@ -10,7 +10,9 @@ Checked: a page on 127.0.0.1 is in Developer Mode and recorded from its first
 load without any agent (DevTabRecorder); its line counts the console's error
 and the failed request; the page is the line's height shorter, so nothing of
 it is under the line; the panel opens over the line and takes its room from
-the page too, and gives it back closed; turned off for the site, the line goes, the page has
+the page too, and gives it back closed; a device picked lays the page out
+at its width, dark and light are what the page sees, a slow network holds
+its requests back and offline lets none through, and all of it goes back; turned off for the site, the line goes, the page has
 its whole height back and nothing is recorded; turned on again, it records
 from the next load once its inspector answers again.
 """
@@ -112,6 +114,37 @@ def main():
         st = devmode(page, panel="")
         t.ok("and closes", st["panel"] == "", st)
         t.ok("giving the room back", until(lambda: sv.ev(page, "innerHeight") == shorter) is not None, sv.ev(page, "innerHeight"))
+
+        # What it emulates, as the line's pickers set it.
+        wide = sv.ev(page, "innerWidth")
+        st = devmode(page, device="iPhone")
+        t.ok("a device picked", st["device"] == "iPhone", st)
+        t.ok("the page is laid out at its width", until(lambda: sv.ev(page, "innerWidth") == 393) is not None,
+             sv.ev(page, "innerWidth"))
+        devmode(page, scheme="dark")
+        t.ok("dark, as the page sees it",
+             until(lambda: sv.ev(page, "matchMedia('(prefers-color-scheme: dark)').matches") is True) is not None)
+        time.sleep(1)
+        picture("dev-device")
+        devmode(page, scheme="light")
+        t.ok("and light", until(lambda: sv.ev(page, "matchMedia('(prefers-color-scheme: light)').matches") is True) is not None)
+
+        def timed():
+            sv.ev(page, "window.took = null; window.t0 = performance.now(); "
+                        "fetch('/api/ping?' + Math.random()).then(() => window.took = performance.now() - t0, "
+                        "() => window.took = -1); true")
+            return until(lambda: sv.ev(page, "window.took"), within=10)
+        quick = timed()
+        devmode(page, network="slow")
+        slow = until(lambda: (lambda took: took if took and took > 350 else None)(timed()), within=15)
+        t.ok(f"a slow network holds requests back ({quick and round(quick)} → {slow and round(slow)} ms)", slow is not None, slow)
+        devmode(page, network="offline")
+        t.ok("offline, requests fail", until(lambda: timed() == -1, within=15) is not None)
+        st = devmode(page, device="", scheme="", network="normal")
+        t.ok("all back as it was", st["device"] == "" and st["scheme"] == "" and st["network"] == "normal", st)
+        t.ok("the page fills the stage again", until(lambda: sv.ev(page, "innerWidth") == wide) is not None,
+             sv.ev(page, "innerWidth"))
+        t.ok("and its requests go through", (lambda took: took is not None and took >= 0)(timed()))
 
         st = devmode(page, set=False)
         t.ok("turned off for the site", st["on"] is False, st)

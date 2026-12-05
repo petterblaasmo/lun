@@ -116,6 +116,9 @@ final class DevTabRecorder {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { leave() } }
         inspector.connect(patience: 15) { [weak self, weak inspector] ok in
             defer { leave() }
+            // What you had it emulate, on the inspector anew (DevEmulation).
+            let emulation = DevMode.shared.emulation(for: tab)
+            if ok, emulation != DevEmulation() { emulation.apply(to: tab, only: inspector) }
             guard !ok, let self, let inspector, self.kept[tab.id]?.inspector === inspector else { return }
             AgentControl.log.notice("a dev tab's inspector didn't answer")
             self.forget(tab.id)

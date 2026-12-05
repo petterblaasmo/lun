@@ -316,7 +316,10 @@ final class PaneStage: NSView {
         if devWatch == nil {
             // A site turned in or out of Developer Mode: its page's line.
             devWatch = DevMode.shared.objectWillChange.merge(with: Shared.prefs.$developerLocal.map { _ in () })
-                .sink { [weak self] _ in self?.queue() }
+                .sink { [weak self] _ in
+                    self?.queue()
+                    for slot in self?.slots ?? [] { slot.needsLayout = true }
+                }
         }
         let ids = tabs.map(ObjectIdentifier.init)
         if ids != watched {
