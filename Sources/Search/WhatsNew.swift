@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.4",
+            date: "6 December",
+            headline: "Your agent, in your tab.",
+            lead: "A coding agent opening your dev server works in the tab you already have on it, signed in as you are, not a copy of its own.",
+            painting: "heyerdahl-mill-900.jpg",
+            hero: Picture(light: "agent-dev-tab-light.jpg", dark: "agent-dev-tab-dark.jpg"),
+            features: [
+                Feature(symbol: "hammer", title: "Your dev tab", line: "localhost opens in the tab you have"),
+                Feature(symbol: "person.crop.circle", title: "Signed in", line: "Your session, not a blank copy"),
+                Feature(symbol: "plus.square.on.square", title: "Its own", line: "Only when it asks for one"),
+            ],
+            more: ["localhost and 127.0.0.1 are one server", "lun check and lun shot keep their own tab"]
+        ),
+        Release(
             version: "0.3.3",
             date: "5 December",
             headline: "Watch your agent work.",
             lead: "A coding agent in your tabs says what it's doing, asks before it submits, and offers to close its tabs when it's done.",
             painting: "krohg-leiv-900.jpg",
-            hero: Picture(light: "agent-ask-light.jpg", dark: "agent-ask-dark.jpg"),
             features: [
                 Feature(symbol: "list.bullet.rectangle", title: "Agent line", line: "What it's doing, its steps, and Stop"),
                 Feature(symbol: "hand.raised", title: "Ask first", line: "Nothing sent until you say Submit"),

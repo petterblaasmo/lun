@@ -1,1 +1,1 @@
-Lun 0.3.3: a coding agent working in your tabs shows what it does on a line under the page, with its steps, Stop, and a summary of what it changed once it's done; you can follow it, or keep its tab beside yours; its tabs are grouped and closed in one go; it asks before it submits a form on the sites you choose; the element it acts on is outlined; and a notification says when it needs you.
+Lun 0.3.4: a coding agent opening your dev server works in the tab you already have on it, signed in as you are, instead of opening a copy of its own.
