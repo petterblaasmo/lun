@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.3",
+            date: "5 December",
+            headline: "Watch your agent work.",
+            lead: "A coding agent in your tabs says what it's doing, asks before it submits, and offers to close its tabs when it's done.",
+            painting: "krohg-leiv-900.jpg",
+            hero: Picture(light: "agent-ask-light.jpg", dark: "agent-ask-dark.jpg"),
+            features: [
+                Feature(symbol: "list.bullet.rectangle", title: "Agent line", line: "What it's doing, its steps, and Stop"),
+                Feature(symbol: "hand.raised", title: "Ask first", line: "Nothing sent until you say Submit"),
+                Feature(symbol: "rectangle.split.2x1", title: "Watch it", line: "Follow it, or keep its tab beside yours"),
+            ],
+            more: ["Its tabs grouped and closed in one go", "A summary of what it changed", "Where it acts, outlined", "A notification when it needs you"]
+        ),
+        Release(
             version: "0.3.2",
             date: "5 December",
             headline: "Your dev server, at home.",
             lead: "A localhost page gets the Agent Lab's status line: its errors and requests, a device to try it on, and a wait while it restarts.",
             painting: "backer-evening-900.jpg",
-            hero: Picture(light: "dev-panel-light.jpg", dark: "dev-panel-dark.jpg"),
             features: [
                 Feature(symbol: "hammer", title: "Status line", line: "Errors, requests and tools under the page"),
                 Feature(symbol: "ladybug", title: "Problems", line: "Errors and failed requests, copied in a click"),

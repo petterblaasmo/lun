@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `krohg-leiv-900.jpg`: Leiv Eirikson Discovering America, by Christian Krohg, 1893.
+  https://commons.wikimedia.org/wiki/File:Christian_Krohg_-_Leiv_Eirikson_discovering_America_-_NG.M.00558_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `backer-evening-900.jpg`: Evening, Interior, by Harriet Backer, 1890.
   https://commons.wikimedia.org/wiki/File:Harriet_Backer_-_Evening,_Interior_-_NG.M.02216_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `egedius-storm-900.jpg`: Approaching Storm, by Halfdan Egedius, 1896.
