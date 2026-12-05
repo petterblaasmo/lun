@@ -715,6 +715,16 @@ final class AgentControl: ObservableObject {
             self?.located(session, at, typed: verb == "type" ? request["text"] as? String : nil,
                           appended: verb == "type" && request["replace"] as? Bool == false,
                           chose: verb == "select" ? request["value"] as? String : nil)
+            // On a site you chose, a step that sends a form waits for you.
+            if verb == "click" || verb == "type" {
+                let element = LabSteps.element(role: at["role"] as? String ?? "", name: at["name"] as? String ?? "")
+                let submits = verb == "click" ? at["submits"] as? Bool == true : request["submit"] as? Bool == true
+                let clear = AgentAsk.shared.clear(tab, client: session.client, what: verb == "type" ? "Enter in \(element)" : element,
+                                                  submits: submits,
+                                                  resume: { [weak self] in self?.run(verb, request, in: session, answer) },
+                                                  refuse: { answer($0.said) })
+                guard clear else { return }
+            }
             // What the field held is for the summary only, never a test's.
             var bare = at
             bare["before"] = nil
@@ -1194,6 +1204,7 @@ final class AgentControl: ObservableObject {
         session.source = nil
         work(on: nil, session)
         if session.watching { AgentFollow.shared.drop() }
+        AgentAsk.shared.forget(session.own)
         // Its tabs left in your window: offered to close, in one go.
         if was == .allowed, let browser = session.browser {
             let left = browser.tabs.filter { session.own.contains($0.id) }
@@ -1671,7 +1682,7 @@ final class AgentControl: ObservableObject {
         guard let session else {
             return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked, "pages": pages,
                     "sessions": 0, "heights": heights, "following": AgentFollow.shared.pending,
-                    "done": AgentDone.shared.state,
+                    "done": AgentDone.shared.state, "ask": AgentAsk.shared.state,
                     "active": Browsers.all.first?.active.map { Bench.short($0) } ?? ""]
         }
         let state: String = switch session.consent.state {
@@ -1702,7 +1713,7 @@ final class AgentControl: ObservableObject {
                 "steps": session.steps.all.count, "stepsText": session.steps.text,
                 "watching": session.watching, "following": AgentFollow.shared.pending,
                 "touched": (session.browser?.tabs ?? []).filter { session.touched.contains($0.id) }.map { Bench.short($0) },
-                "done": AgentDone.shared.state,
+                "done": AgentDone.shared.state, "ask": AgentAsk.shared.state,
                 "active": session.browser?.active.map { Bench.short($0) } ?? "",
                 "heights": heights,
                 "launcher": session.launcher.map { ["path": $0.path, "identifier": $0.identifier, "team": $0.team,
@@ -2155,6 +2166,11 @@ final class AgentControl: ObservableObject {
                                        hint: "Enter, Tab, Escape, Backspace, an arrow, or one character, after shift+, alt+ or ctrl+. Never cmd.")
                 }
                 guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
+                // Enter sends a form: on a site you chose, asked first.
+                let enter = ["enter", "return"].contains((request["key"] as? String ?? "").lowercased())
+                guard AgentAsk.shared.clear(tab, client: session.client, what: "Enter", submits: enter,
+                                            resume: { [weak self] in self?.run(verb, request, in: session, answer) },
+                                            refuse: { answer($0.said) }) else { return }
                 PageRoom.headless.house(tab)
                 AgentLab.shared.mark(.press, on: tab, keys: LabKeys.glyphs(request["key"] as? String ?? ""), step: session.step)
                 PageHands.key(tab.web, code: key.code, characters: key.characters, flags: key.flags)

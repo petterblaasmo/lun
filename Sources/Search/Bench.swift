@@ -795,14 +795,17 @@ final class Bench {
             // opens them: "id" the agent's tab, "open" true or false; and
             // "lineselect", that tab picked, as you would to watch it. An
             // agent's tab is never find's: named here by its id alone.
-            // "linewatch", its Watch pressed: "on" true or false.
-            case "linepanel", "lineselect", "linewatch":
+            // "linewatch", its Watch pressed: "on" true or false; "lineask",
+            // its question answered: "allow" true or false.
+            case "linepanel", "lineselect", "linewatch", "lineask":
                 let ref = (request["id"] as? String ?? "").lowercased()
                 guard !ref.isEmpty, let tab = browser.tabs.first(where: { $0.id.uuidString.lowercased().hasPrefix(ref) }) else {
                     answer(missing(request)); return
                 }
                 if request["action"] as? String == "lineselect" {
                     browser.select(tab)
+                } else if request["action"] as? String == "lineask" {
+                    if request["allow"] as? Bool ?? true { AgentAsk.shared.allow(tab) } else { AgentAsk.shared.deny(tab) }
                 } else if request["action"] as? String == "linewatch" {
                     guard let session = agents.lineSession(for: tab) else { answer(missing(request)); return }
                     agents.watch(session, request["on"] as? Bool ?? true)
@@ -813,6 +816,11 @@ final class Bench {
             // Lun, as its monitor would take one: with "id", in that agent
             // tab's page, which makes it yours.
             case "quiet": AgentFollow.shared.quietForTest = request["after"] as? Double
+            // Ask before submitting on a site (AgentAsk), as the line's hand
+            // turns it on or off: "site", "on"; and how long a call waits.
+            case "asksite":
+                AgentAsk.shared.set(request["on"] as? Bool ?? true, for: (request["site"] as? String ?? "").lowercased())
+                if let after = request["patience"] as? Double { AgentAsk.shared.patienceForTest = after }
             case "touch":
                 AgentFollow.shared.touch()
                 let ref = (request["id"] as? String ?? "").lowercased()
