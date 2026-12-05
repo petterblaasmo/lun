@@ -972,6 +972,8 @@ struct SettingsPanel: View {
         case "tabs.undoReopens": Switch(on: $prefs.undoReopensTab)
         case "tabs.switcherBehindFirst": Switch(on: $prefs.switcherBehindFirst)
         case "tabs.switcherLeavesOutPins": Switch(on: $prefs.switcherLeavesOutPins)
+        case TabKeyPins.key:
+            Segmented(options: [(TabKeyPins.all, "All"), (.squares, "Squares"), (.none, "None")], selection: $prefs.tabKeyPins)
         case "tabs.frontBeside": Switch(on: $prefs.frontLinksBeside)
         case "tabs.swipeBackCloses": Switch(on: $prefs.swipeBackCloses)
         case "tabs.mirror": Switch(on: $prefs.mirrorsTabs)

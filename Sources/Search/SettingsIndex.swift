@@ -428,10 +428,17 @@ enum SettingsIndex {
               more: "A link you ⌘-click, middle-click or open with Open Link in New Tab comes right after the page in the ⌃Tab switcher, the newest first. Off, it comes after the tab you were on before.",
               keys: ["tabs.switcherBehindFirst"], words: ["ctrl tab", "switcher", "background", "recent", "new tab"]),
         .init(id: "tabs.switcherLeavesOutPins", group: "closing", icon: "pin.slash",
-              title: "Switching tabs by key leaves out pinned tabs", detail: "⌃Tab, Next and Previous Tab, and ⌘1 to ⌘8 move among regular tabs only",
-              more: "Pinned tabs stay in their places, a click away. From a pinned tab, Next Tab goes to the first regular tab and Previous Tab to the last. Off, pinned tabs come first, alongside regular tabs.",
+              title: "The ⌃Tab switcher leaves out pinned tabs", detail: "Only your regular open tabs appear in the switcher",
+              more: "Pinned tabs stay in their places, a click away. Off, the switcher includes pinned tabs that are awake or in front.",
               keys: ["tabs.switcherLeavesOutPins"],
-              words: ["ctrl tab", "switcher", "pins", "pinned", "exclude", "next tab", "previous tab", "cmd 1", "numbers", "skip"]),
+              words: ["ctrl tab", "switcher", "pins", "pinned", "exclude", "skip"]),
+        // Found rather than drawn: a row of its own would be one past the
+        // rows Settings has room for.
+        .init(id: TabKeyPins.key, group: "closing", icon: "pin.slash",
+              title: "Pins counted by Next Tab, Previous Tab and ⌘1–9", detail: "All pinned tabs, pinned squares only, or none",
+              more: "The keys always count regular tabs. Squares counts the pinned squares first and passes over pinned rows, in folders and out. None starts ⌘1 at the first regular tab; from a pin, Next Tab goes to the first of them and Previous Tab to the last.",
+              keys: [TabKeyPins.key], words: ["next tab", "previous tab", "cmd 1", "numbers", "pins", "pinned", "rows", "squares", "exclude", "skip"],
+              findOnly: true),
         .init(id: "tabs.lazy", group: "newtabs", icon: "hourglass",
               title: "Load background tabs when you go to them", detail: "A link opened behind the page waits until you go to its tab",
               more: "With ⌘-click, the middle button, or a batch of links from another app. ⇧⌘-click still takes you there at once.",
@@ -1402,6 +1409,7 @@ extension SettingsIndex {
             "pins.peek": prefs.pinsPeek,
             "pins.linksNewTab": prefs.pinLinksOpenTabs,
             "keys.backspaceBack": prefs.backspaceGoesBack,
+            TabKeyPins.key: prefs.tabKeyPins.rawValue,
             "links.peek": prefs.peekChoice.rawValue,
             "pages.120": prefs.fastPages.rawValue,
             "swipe.history": prefs.holdsHistory,
@@ -1456,6 +1464,9 @@ extension SettingsIndex {
         case "keys.backspaceBack":
             guard let on = value as? Bool else { return false }
             prefs.backspaceGoesBack = on
+        case TabKeyPins.key:
+            guard let pins = (value as? String).flatMap(TabKeyPins.init) else { return false }
+            prefs.tabKeyPins = pins
         case "sidebar.slides":
             guard let on = value as? Bool else { return false }
             prefs.slidesColumn = on
