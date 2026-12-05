@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.2",
+            date: "5 December",
+            headline: "Your dev server, at home.",
+            lead: "A localhost page gets the Agent Lab's status line: its errors and requests, a device to try it on, and a wait while it restarts.",
+            painting: "backer-evening-900.jpg",
+            hero: Picture(light: "dev-panel-light.jpg", dark: "dev-panel-dark.jpg"),
+            features: [
+                Feature(symbol: "hammer", title: "Status line", line: "Errors, requests and tools under the page"),
+                Feature(symbol: "ladybug", title: "Problems", line: "Errors and failed requests, copied in a click"),
+                Feature(symbol: "iphone", title: "Try it on", line: "A phone's size, dark, or a slow network"),
+            ],
+            more: ["Waits while the server restarts", "Recorded without an agent", "Records again after you come back", "What's New has more room"]
+        ),
+        Release(
             version: "0.3.1",
             date: "4 December",
             headline: "Diagrams, PDFs and more.",
             lead: "Markdown shows its Mermaid diagrams, a PDF gets a column of its pages, and history follows you between your Macs.",
             painting: "egedius-storm-900.jpg",
-            hero: Picture(light: "diagrams-light.jpg", dark: "diagrams-dark.jpg"),
             features: [
                 Feature(symbol: "flowchart", title: "Diagrams", line: "Mermaid in Markdown, in Lun's own greys"),
                 Feature(symbol: "doc.richtext", title: "PDF pages", line: "Thumbnails and contents beside a PDF"),
