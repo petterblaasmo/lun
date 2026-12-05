@@ -712,9 +712,14 @@ final class AgentControl: ObservableObject {
         let (tab, _, snap, index) = try element(request, session, browser)
         page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: index)) { [weak self] found in
             let at = (try? found.get()) ?? [:]
-            self?.located(session, at, typed: verb == "type" ? request["text"] as? String : nil)
-            let kept: ([String: Any]) -> Void = { out in
-                if out["error"] == nil { self?.note(tab, AgentRecorder.step(verb, request, at: at)) }
+            self?.located(session, at, typed: verb == "type" ? request["text"] as? String : nil,
+                          appended: verb == "type" && request["replace"] as? Bool == false,
+                          chose: verb == "select" ? request["value"] as? String : nil)
+            // What the field held is for the summary only, never a test's.
+            var bare = at
+            bare["before"] = nil
+            let kept: ([String: Any]) -> Void = { [bare] out in
+                if out["error"] == nil { self?.note(tab, AgentRecorder.step(verb, request, at: bare)) }
                 answer(out)
             }
             do {
@@ -1192,7 +1197,8 @@ final class AgentControl: ObservableObject {
         // Its tabs left in your window: offered to close, in one go.
         if was == .allowed, let browser = session.browser {
             let left = browser.tabs.filter { session.own.contains($0.id) }
-            AgentDone.shared.finished(client: session.client, tabs: left, touched: session.touched, in: browser)
+            AgentDone.shared.finished(client: session.client, tabs: left, touched: session.touched, in: browser,
+                                      summary: AgentSummary(session.steps))
         }
         // A download still coming stops, and what came of it goes; what
         // finished stays in its folder.
@@ -1616,11 +1622,13 @@ final class AgentControl: ObservableObject {
 
     /// The element the request in hand acts on, for the Lab's steps and
     /// the agent's own.
-    private func located(_ session: AgentSession, _ element: [String: Any], typed: String?) {
+    private func located(_ session: AgentSession, _ element: [String: Any], typed: String?,
+                         appended: Bool = false, chose: String? = nil) {
         AgentLab.shared.located(session.step, element, typed: typed)
         guard let trail = session.trail, element["role"] != nil else { return }
         session.steps.located(trail, role: element["role"] as? String ?? "", name: element["name"] as? String ?? "",
-                              secret: element["secret"] as? Bool == true, typed: typed)
+                              secret: element["secret"] as? Bool == true, typed: typed,
+                              before: element["before"] as? String, appended: appended, chose: chose)
     }
 
     /// The dot goes to the tab it is working in now, and off the one before.

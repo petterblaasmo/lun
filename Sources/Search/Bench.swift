@@ -820,10 +820,15 @@ final class Bench {
                     agents.touched(tab)
                 }
             // The offer to close an agent's tabs once it is done (AgentDone),
-            // its buttons pressed: "close" or "keep".
+            // its buttons pressed: "close", "keep", or "summary" (its
+            // summary opened, or closed with "open": false).
             case "done":
                 guard let done = AgentDone.shared.all.first else { answer(["error": "nothing offered"]); return }
-                if request["press"] as? String == "close" { AgentDone.shared.close(done) } else { AgentDone.shared.keep(done) }
+                switch request["press"] as? String {
+                case "close": AgentDone.shared.close(done)
+                case "summary": AgentDone.shared.showSummary(request["open"] as? Bool ?? true, for: done)
+                default: AgentDone.shared.keep(done)
+                }
             // Idle and letting go sooner, in seconds.
             case "idle":
                 agents.idleForTest = request["after"] as? Double
