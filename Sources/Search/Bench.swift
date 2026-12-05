@@ -797,7 +797,8 @@ final class Bench {
             // agent's tab is never find's: named here by its id alone.
             // "linewatch", its Watch pressed: "on" true or false; "lineask",
             // its question answered: "allow" true or false.
-            case "linepanel", "lineselect", "linewatch", "lineask":
+            // "linebeside", its Watch Beside pressed: "on" true or false.
+            case "linepanel", "lineselect", "linewatch", "lineask", "linebeside":
                 let ref = (request["id"] as? String ?? "").lowercased()
                 guard !ref.isEmpty, let tab = browser.tabs.first(where: { $0.id.uuidString.lowercased().hasPrefix(ref) }) else {
                     answer(missing(request)); return
@@ -809,6 +810,9 @@ final class Bench {
                 } else if request["action"] as? String == "linewatch" {
                     guard let session = agents.lineSession(for: tab) else { answer(missing(request)); return }
                     agents.watch(session, request["on"] as? Bool ?? true)
+                } else if request["action"] as? String == "linebeside" {
+                    guard let session = agents.lineSession(for: tab) else { answer(missing(request)); return }
+                    agents.showBeside(session, request["on"] as? Bool ?? true)
                 } else {
                     AgentLines.shared.show(request["open"] as? Bool ?? true, for: tab)
                 }
@@ -4746,6 +4750,17 @@ final class Bench {
                 let rect = live.convert(live.bounds, to: nil)
                 guard let chrome = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { answer(["error": "nothing drawn"]); return }
                 frame.cacheDisplay(in: frame.bounds, to: chrome)
+                // The other pages on screen (a split's, or an agent's
+                // beside), pictured where they are, while this one settles.
+                final class Others { var taken: [(tab: Tab, rect: NSRect, image: NSImage)] = [] }
+                let others = Others()
+                for other in browser.tabs where other !== tab && browser.visibleTabIDs.contains(other.id) {
+                    guard let web = other.built, web.window === window else { continue }
+                    let place = web.convert(web.bounds, to: nil)
+                    web.takeSnapshot(with: nil) { image, _ in
+                        MainActor.assumeIsolated { if let image { others.taken.append((other, place, image)) } }
+                    }
+                }
                 let stand = room ?? makeRoom()
                 // The tab's own page by default — as it is, reader view or
                 // things hidden included — lent to the room for the picture
@@ -4794,6 +4809,12 @@ final class Bench {
                                     // "marks": what is drawn over the page, as the
                                     // window has it above the page (AgentMarks).
                                     if request["marks"] as? Bool == true { AgentMarks.picture(tab, size: rect.size)?.draw(in: rect) }
+                                    for other in others.taken {
+                                        other.image.draw(in: other.rect)
+                                        if request["marks"] as? Bool == true {
+                                            AgentMarks.picture(other.tab, size: other.rect.size)?.draw(in: other.rect)
+                                        }
+                                    }
                                     NSGraphicsContext.restoreGraphicsState()
                                     do {
                                         try drawn.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))

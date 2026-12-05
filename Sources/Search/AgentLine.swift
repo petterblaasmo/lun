@@ -11,7 +11,8 @@ import SwiftUI
 // in another of its tabs, or waiting), and how many steps it has taken;
 // Steps opens a panel over it with all of them, as the Lab lists them, and
 // Copy All; the hand is Ask before submitting on the tab's site
-// (AgentAsk); the eye is Watching (AgentFollow); Stop stops that agent. The
+// (AgentAsk); the eye is Watching (AgentFollow), the split beside it Watch
+// Beside (AgentBeside); Stop stops that agent. The
 // stage makes the page that much shorter (PaneStage), as it does for the
 // status line, so nothing of the page is under it.
 
@@ -81,6 +82,17 @@ struct AgentLine: View {
                 AgentControl.shared.watch(session, !session.watching)
             }
             .fixedSize()
+            // Watch Beside: its tab beside yours (AgentBeside), with Split
+            // View on.
+            if session.browser?.prefs.splitView == true {
+                DevIconButton(symbol: "rectangle.split.2x1", help: session.beside
+                                  ? "Stop showing the agent's tab beside yours"
+                                  : "Show the agent's tab beside the one you're on",
+                              on: session.beside) {
+                    AgentControl.shared.showBeside(session, !session.beside)
+                }
+                .fixedSize()
+            }
             DevIconButton(symbol: "stop.fill", help: "Stop \(session.client.isEmpty ? "the agent" : session.client)") {
                 AgentControl.shared.stop(session)
             }

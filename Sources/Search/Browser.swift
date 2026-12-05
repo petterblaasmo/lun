@@ -199,7 +199,11 @@ final class Browser: NSObject, ObservableObject {
 
     var visibleTabIDs: Set<Tab.ID> {
         guard let activeID else { return [] }
-        guard let pair = activeSplit else { return [activeID] }
+        guard let pair = activeSplit else {
+            // An agent's tab watched beside the page (AgentBeside).
+            if let beside = AgentBeside.tab(in: self) { return [activeID, beside.id] }
+            return [activeID]
+        }
         return Set(pair.tabs)
     }
 

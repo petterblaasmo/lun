@@ -574,6 +574,16 @@ final class AgentSession: ObservableObject, Identifiable {
     /// Watching, from its line: your window goes to the tab of yours it
     /// works in, once you have left Lun alone (AgentFollow).
     @Published fileprivate(set) var watching = false
+    /// Watch Beside, from its line: the tab of yours it works in, beside the
+    /// page you are on (AgentBeside).
+    @Published fileprivate(set) var beside = false
+    /// The last tab of yours it worked in, for Watch Beside.
+    fileprivate weak var lastLive: Tab?
+    /// What Watch Beside shows: that tab, while it is open.
+    var besideTab: Tab? {
+        guard let tab = lastLive, browser?.tabs.contains(where: { $0 === tab }) == true else { return nil }
+        return tab
+    }
     /// Its tabs in your window, together in a group named after it.
     fileprivate var group: UUID?
     /// The tabs of its own you clicked or typed in: yours from then on,
@@ -1108,8 +1118,22 @@ final class AgentControl: ObservableObject {
     func watch(_ session: AgentSession, _ on: Bool) {
         guard has(session), session.watching != on else { return }
         session.watching = on
+        if on, session.beside { showBeside(session, false) }
         if on { follow(session) } else { AgentFollow.shared.drop() }
     }
+
+    /// Watch Beside from an agent line: its tab beside yours, or not. Turned
+    /// on from its own tab, you go back to yours, with it beside.
+    func showBeside(_ session: AgentSession, _ on: Bool) {
+        guard has(session), session.beside != on else { return }
+        session.beside = on
+        if on, session.watching { watch(session, false) }
+        if on, let browser = session.browser, let tab = session.besideTab { AgentBeside.back(in: browser, from: tab) }
+        AgentBeside.shared.changed()
+    }
+
+    /// The agents watched beside your page.
+    var beside: [AgentSession] { sessions.filter { $0.beside && $0.consent.state == .allowed } }
 
     private func follow(_ session: AgentSession) {
         guard session.watching, let tab = session.workingOn, let browser = session.browser,
@@ -1220,6 +1244,7 @@ final class AgentControl: ObservableObject {
         session.source = nil
         work(on: nil, session)
         if session.watching { AgentFollow.shared.drop() }
+        if session.beside { AgentBeside.shared.changed() }
         AgentAsk.shared.forget(session.own)
         AgentMarks.shared.forget(session.own)
         // Done by itself, rather than stopped by you: said, if you aren't
@@ -1677,6 +1702,10 @@ final class AgentControl: ObservableObject {
         if let before = session.workingOn, before !== tab { before.agentWorking = false }
         session.workingOn = tab
         if let tab, !tab.agentWorking { tab.agentWorking = true }
+        if let tab, session.browser?.tabs.contains(where: { $0 === tab }) == true, session.lastLive !== tab {
+            session.lastLive = tab
+            if session.beside { AgentBeside.shared.changed() }
+        }
         follow(session)
         // A headless page it works in is the one the Lab shows; a live tab
         // of yours only when show_tab asks.
@@ -1713,7 +1742,9 @@ final class AgentControl: ObservableObject {
             return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked, "pages": pages,
                     "sessions": 0, "heights": heights, "following": AgentFollow.shared.pending,
                     "done": AgentDone.shared.state, "doneAway": AgentDone.shared.awayState, "ask": AgentAsk.shared.state,
-                    "active": Browsers.all.first?.active.map { Bench.short($0) } ?? ""]
+                    "active": Browsers.all.first?.active.map { Bench.short($0) } ?? "",
+                    "visible": Browsers.all.first.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? [],
+                    "besideShown": Browsers.all.first.flatMap { AgentBeside.tab(in: $0) }.map { Bench.short($0) } ?? ""]
         }
         let state: String = switch session.consent.state {
         case .connected: "connected"
@@ -1741,10 +1772,12 @@ final class AgentControl: ObservableObject {
                 // Its line under your tabs (AgentLine), and its own steps.
                 "lined": (session.browser?.tabs ?? []).filter { lined.contains($0.id) }.map { Bench.short($0) },
                 "steps": session.steps.all.count, "stepsText": session.steps.text,
-                "watching": session.watching, "following": AgentFollow.shared.pending,
+                "watching": session.watching, "following": AgentFollow.shared.pending, "beside": session.beside,
                 "touched": (session.browser?.tabs ?? []).filter { session.touched.contains($0.id) }.map { Bench.short($0) },
                 "done": AgentDone.shared.state, "doneAway": AgentDone.shared.awayState, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,
                 "active": session.browser?.active.map { Bench.short($0) } ?? "",
+                "visible": session.browser.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? [],
+                "besideShown": session.browser.flatMap { AgentBeside.tab(in: $0) }.map { Bench.short($0) } ?? "",
                 "heights": heights,
                 "launcher": session.launcher.map { ["path": $0.path, "identifier": $0.identifier, "team": $0.team,
                                                      "adhoc": $0.adhoc, "signed": $0.signed] } ?? [:]]
