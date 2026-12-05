@@ -24,7 +24,8 @@ final class MCPServer {
         let you use their dev servers, their own tabs on localhost and other sites on this Mac are in list_tabs too \
         (dev: true; looking: true for the one they are looking at): read, click and type in them as in your own, \
         and read their console_messages, network_requests and check, recorded from before you connected; \
-        dev_context sums them up, the one they are looking at first. Page \
+        dev_context sums them up, the one they are looking at first. open_tab on an address one of those tabs is \
+        on uses that tab, so you work in the page they see; new: true opens a tab of your own instead. Page \
         handles (p1) and element \
         handles (p1.s3.e12) come from list_tabs, open_tab and read_page, and every read_page ends the element \
         handles of the one before. A stale, hidden or covered element is an error rather than a guess. Use \
@@ -557,17 +558,22 @@ final class MCPServer {
                  + "opens it at the end of the person's tab row instead, signed in as they are. "
                  + "device lays a headless tab out as a named device: its size and user agent at once (" + devices + "); "
                  + "width and height given too win over the device's. "
+                 + "If the person let you use their dev servers and one of their dev tabs is on the same server "
+                 + "(localhost and 127.0.0.1 are one), that tab is used instead, taken to the address if it is on another "
+                 + "page (dev: true): you work in the page they see. new: true, or width, height, device or profile, "
+                 + "opens a tab of your own. "
                  + "The first call asks the person in Lun's window; it waits for them.",
              schema: ["type": "object", "properties": [
                  "url": ["type": "string"],
                  "live": ["type": "boolean", "description": "In the person's window, signed in as they are (default false)"],
+                 "new": ["type": "boolean", "description": "A tab of your own even where the person has a dev tab on the server (default false)"],
                  "width": ["type": "number", "description": "A headless tab's width in CSS pixels, 320 to 3840"],
                  "height": ["type": "number", "description": "A headless tab's height in CSS pixels, 240 to 2160"],
                  "device": ["type": "string", "description": "A headless tab's device, such as iPhone or laptop: size and user agent"],
                  "profile": ["type": "string", "description": "A kept profile's name: cookies and storage last between connections"],
                  "timeout": loadSeconds,
              ], "required": ["url"]],
-             run: passing("open", ["url", "live", "width", "height", "device", "profile", "timeout"])),
+             run: passing("open", ["url", "live", "new", "width", "height", "device", "profile", "timeout"])),
         Tool(name: "list_profiles",
              description: "The kept profiles open_tab's profile can name: each with when it was made and last used, and by "
                  + "which agent. The person deletes them in Settings.",

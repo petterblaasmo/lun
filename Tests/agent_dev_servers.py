@@ -14,8 +14,11 @@ with Use my dev servers: list_tabs gives your dev tab (dev, looking) and
 never your tab elsewhere; console_messages and network_requests have what
 happened before it connected; network_request hides your cookie and
 authorization; dev_context sums it up; read_page and a click work in your
-tab; it can't take your tab to another site, close it or mock it; and the
-Agent Lab never comes up. Remembered with your dev servers, `lun context`
+tab; open_tab on your dev server uses your tab, not a new one (localhost and
+127.0.0.1 one server), taking it to another page of the site if asked,
+while new, or a headless tab's size, opens one of its own; it can't take
+your tab to another site, close it or mock it; and the Agent Lab never
+comes up. Remembered with your dev servers, `lun context`
 from the launcher prints your tab and what went wrong in it at once, with
 no question and no session left; from anything else, or remembered without
 them, it prints nothing. Let in again without asking, it has your dev tabs.
@@ -162,6 +165,26 @@ def main():
         again, err2 = a.tool("read_page", page=page)
         t.ok("click: works in your own tab", not err and not err2 and "clicked" in json.dumps(again), (x, again))
         t.ok("and no Agent Lab came up for it", ac.agents()["hub"]["labOpen"] is False, ac.agents()["hub"])
+
+        # open_tab on your dev server: your tab, not a copy of its own.
+        x, err = a.tool("open_tab", url=f"{BASE}/app")
+        t.ok("open_tab on your dev tab's page: your tab", not err and x.get("page") == page and x.get("dev") is True, x)
+        x, err = a.tool("open_tab", url=f"http://localhost:{srv.server_port}/app#top")
+        t.ok("open_tab: localhost and 127.0.0.1 are one server", not err and x.get("page") == page
+             and "127.0.0.1" in x.get("url", ""), x)
+        x, err = a.tool("open_tab", url=f"{BASE}/other")
+        t.ok("open_tab on another page of it: your tab, taken there", not err and x.get("page") == page
+             and x.get("url", "").endswith("/other"), x)
+        a.tool("navigate", page=page, url=f"{BASE}/app")
+        listed, err = a.tool("list_tabs")
+        t.ok("open_tab: no tab of its own opened for any of that",
+             not err and not any(x.get("mine") for x in listed.get("tabs", [])), listed)
+        for ask in ({"new": True}, {"width": 390}):
+            x, err = a.tool("open_tab", url=f"{BASE}/app", **ask)
+            t.ok(f"open_tab with {ask}: a headless tab of its own", not err and x.get("page") != page
+                 and x.get("headless") is True and not x.get("dev"), x)
+            if not err:
+                a.tool("close_tab", page=x["page"])
 
         x, err = a.tool("navigate", page=page, url="https://example.com/")
         t.ok("never takes your tab to another site", err and ac.code(x) == "refused_address", x)

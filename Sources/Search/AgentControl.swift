@@ -338,6 +338,31 @@ enum AgentRules {
         !tab.shy && !tab.bench && DevServer.matches(tab.pageAddress)
     }
 
+    /// The same dev server: the same scheme and port, and the same host,
+    /// this Mac's own names for itself (localhost, 127.0.0.1, ::1) one.
+    static func sameServer(_ a: URL?, _ b: URL?) -> Bool {
+        func server(_ url: URL?) -> (String, String, Int)? {
+            guard let url, let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+                  var host = url.host?.lowercased(), !host.isEmpty else { return nil }
+            host = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            if ["localhost", "127.0.0.1", "::1"].contains(host) { host = "localhost" }
+            return (scheme, host, url.port ?? (scheme == "https" ? 443 : 80))
+        }
+        guard let a = server(a), let b = server(b) else { return false }
+        return a == b
+    }
+
+    /// One page: the same address but for its fragment.
+    static func samePage(_ a: URL?, _ b: URL?) -> Bool {
+        func page(_ url: URL?) -> String? {
+            guard let url, var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+            parts.fragment = nil
+            if parts.path.isEmpty { parts.path = "/" }
+            return parts.string
+        }
+        return sameServer(a, b) && page(a) != nil && page(a) == page(b)
+    }
+
     /// Headers whose values are your sign-ins, hidden in what a dev tab of
     /// yours sent and was sent: the rest, and the bodies, are the dev
     /// server's own.
@@ -1852,7 +1877,7 @@ final class AgentControl: ObservableObject {
         if !session.own.contains(tab.id), AgentRules.isDevTab(tab) {
             guard Self.readsYourDevTab.contains(tool) else {
                 throw AgentRefusal(code: "not_headless", message: "\(tool) works only in a headless tab of your own",
-                                   hint: "Open the address with open_tab, without live: the person's dev tab is read, never changed.")
+                                   hint: "Open the address with open_tab and new: true: the person's dev tab is read, never changed.")
             }
             guard let inspector = DevTabRecorder.shared.inspector(for: tab) else {
                 throw AgentRefusal(code: "no_inspector", message: "This tab of the person's isn't recorded",
@@ -1880,6 +1905,46 @@ final class AgentControl: ObservableObject {
     /// handles; your other tabs are read, never touched.
     private func usable(_ tab: Tab, _ session: AgentSession) -> Bool {
         session.own.contains(tab.id) || (session.consent.usesDevServers && AgentRules.isDevTab(tab))
+    }
+
+    /// The dev tab of yours an agent's open_tab means, when you let it use
+    /// your dev servers: one on the same server, so it works in the page
+    /// you see, signed in as you are, rather than a copy of its own. The one
+    /// already on that page first, then the one you are looking at, then
+    /// the one you were on last. None when it asks for a tab of its own:
+    /// new, or a headless tab's size, device or kept profile.
+    private func yourDevTab(for url: URL, _ request: [String: Any], _ session: AgentSession, _ browser: Browser) -> Tab? {
+        guard session.consent.usesDevServers, request["new"] as? Bool != true,
+              ["width", "height", "device", "profile"].allSatisfy({ request[$0] == nil }) else { return nil }
+        let tabs = browser.tabs.filter {
+            AgentRules.isDevTab($0) && !$0.asleep && !AgentWatch.shared.held($0.id)
+                && AgentRules.sameServer($0.pageAddress, url)
+        }
+        return tabs.first { AgentRules.samePage($0.pageAddress, url) }
+            ?? tabs.first { $0 === browser.active }
+            ?? tabs.max { $0.touched < $1.touched }
+    }
+
+    /// Your dev tab, for an agent's open_tab: taken to the page it asked
+    /// for if it is on another (on your own host name for this Mac, so you
+    /// stay signed in), and said to be yours.
+    private func openYours(_ tab: Tab, _ url: URL, _ request: [String: Any], _ session: AgentSession,
+                           _ answer: @escaping ([String: Any]) -> Void) {
+        work(on: tab, session)
+        func said(_ out: [String: Any]) {
+            var out = out
+            out["note"] = "The person's own tab on this dev server, as they see it. open_tab with new: true opens one of your own."
+            answer(out)
+        }
+        guard !AgentRules.samePage(tab.pageAddress, url) else { return settle(tab, session, timeout: request["timeout"] as? Double ?? 20, said) }
+        var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        parts?.host = tab.pageAddress?.host
+        let there = parts?.url ?? url
+        tab.go(to: there)
+        note(tab, ["do": "goto", "url": there.absoluteString])
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            self?.settle(tab, session, timeout: request["timeout"] as? Double ?? 20, said)
+        }
     }
 
     /// The inspector's tools that read a dev server's tab of yours.
@@ -1971,7 +2036,9 @@ final class AgentControl: ObservableObject {
                 }
             case "open":
                 guard let url = AgentRules.address(request["url"] as? String ?? "") else { throw Self.badAddress }
-                if request["live"] as? Bool == true {
+                if let yours = yourDevTab(for: url, request, session, browser) {
+                    openYours(yours, url, request, session, answer)
+                } else if request["live"] as? Bool == true {
                     if request["device"] != nil {
                         throw AgentRefusal(code: "bad_request", message: "device is for a headless tab of your own",
                                            hint: "Leave out live, or leave out device.")
