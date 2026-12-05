@@ -7037,9 +7037,16 @@ final class Browser: NSObject, ObservableObject {
     /// reopens with those, as Move to Space does. Not a pin: pins are
     /// already in every window.
     func moveToWindow(_ tab: Tab, _ target: Browser?, at point: NSPoint? = nil) {
-        guard target?.isPopup != true else { return }
-        guard tab.pin == nil, !tab.bench, target !== self, tabs.contains(where: { $0.id == tab.id }),
-              target != nil || tabs.count > 1 || !tab.isBlank,
+        moveToWindow([tab], target, at: point)
+    }
+
+    /// Several tabs carried together: all received before the new window
+    /// opens, so one drag makes one destination and keeps their order.
+    func moveToWindow(_ moving: [Tab], _ target: Browser?, at point: NSPoint? = nil) {
+        guard !moving.isEmpty, target?.isPopup != true else { return }
+        guard moving.allSatisfy({ tab in tab.pin == nil && !tab.bench && tabs.contains(where: { $0.id == tab.id }) }),
+              target !== self,
+              target != nil || tabs.count > 1 || moving.contains(where: { !$0.isBlank }),
               // A window of another profile is another browser: never there.
               target.map({ $0.profileID == profileID }) ?? true,
               // A private tab only ever into a private window, and the
@@ -7047,11 +7054,13 @@ final class Browser: NSObject, ObservableObject {
               target.map({ $0.isPrivate == isPrivate }) ?? true
         else { return }
         let destination = target ?? Browser(record: WindowRecord(space: spaceID), privately: isPrivate)
-        // With Same tabs in every window, it is there already: that window
-        // goes to it, and this one keeps it (see Twins.swift).
-        if !showTwin(tab, in: destination) {
-            detach(tab)
-            destination.receive(tab)
+        for tab in moving {
+            // With Same tabs in every window, it is there already: that window
+            // goes to it, and this one keeps it (see Twins.swift).
+            if !showTwin(tab, in: destination) {
+                detach(tab)
+                destination.receive(tab)
+            }
         }
         if target == nil {
             // Dragged out: the new window where the tab was let go, its row
@@ -7085,6 +7094,12 @@ final class Browser: NSObject, ObservableObject {
         guard tab.pin == nil, !tab.bench else { return false }
         let past = isPastEdge(point)
         guard past || tearing else { return false }
+        // The tabs picked with it go along (#2042); a tab alone goes alone,
+        // its split's other page staying here as before (carried would bring it).
+        let picked = pickedTabs
+        let moving = picked.count > 1 && picked.contains(where: { $0.id == tab.id })
+            ? carried(with: tab).filter { $0.pin == nil && !$0.bench } : [tab]
+        guard !moving.isEmpty else { return false }
         // Over this window, only a window in front of it at that point counts.
         let over: Browser?
         if past {
@@ -7094,9 +7109,10 @@ final class Browser: NSObject, ObservableObject {
             over = Browser.front(at: point, among: Browsers.all.filter { $0.isOpen && $0.window?.frame.contains(point) == true })
                 .flatMap { front in others.contains { $0 === front } ? front : nil }
         }
-        guard over != nil || tabs.count > 1 else { return false }
+        // Torn off into a new window, something stays behind, as with one tab.
+        guard over != nil || tabs.count > moving.count else { return false }
         // After the drag has let go, not inside it.
-        DispatchQueue.main.async { [weak self] in self?.moveToWindow(tab, over, at: point) }
+        DispatchQueue.main.async { [weak self] in self?.moveToWindow(moving, over, at: point) }
         return true
     }
 
