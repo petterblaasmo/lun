@@ -67,6 +67,7 @@ enum SettingsFile {
         bool("sidebar", \.defaultSidebar),
         choice("sidebar.position", \.sidePosition),
         bool("sidebar.icons", \.sideIcons),
+        bool("sidebar.icons.crossMiddle", \.iconCrossInMiddle),
         bool("address.shown", \.addressLine),
         choice("address.place", \.addressPlace),
         bool("bookmarks.bar", \.bookmarksBar),
@@ -87,6 +88,7 @@ enum SettingsFile {
         coded("search.keywords", \.keywords),
         bool("launcher.on", \.launcher),
         codedOrNone("launcher.key", \.launcherKey),
+        bool("launcher.inSearch", \.launcherInSearch),
         // Pages, links and video.
         bool("links.show", \.showsLinks),
         bool(Preferences.littleKey, \.littleLinks),
