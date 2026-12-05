@@ -97,6 +97,7 @@ final class AgentAsk: ObservableObject {
     /// Submit, on the line.
     func allow(_ tab: Tab) {
         guard let question = questions.removeValue(forKey: tab.id) else { return }
+        AgentMarks.shared.release(tab.id)
         granted.insert("\(tab.id)|\(question.what)")
         let resume = question.resume
         question.resume = nil
@@ -107,6 +108,7 @@ final class AgentAsk: ObservableObject {
     /// Don't, on the line.
     func deny(_ tab: Tab) {
         guard let question = questions.removeValue(forKey: tab.id) else { return }
+        AgentMarks.shared.release(tab.id)
         if let refuse = question.refuse {
             question.resume = nil
             question.refuse = nil
