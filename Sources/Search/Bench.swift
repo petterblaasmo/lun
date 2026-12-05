@@ -795,16 +795,24 @@ final class Bench {
             // opens them: "id" the agent's tab, "open" true or false; and
             // "lineselect", that tab picked, as you would to watch it. An
             // agent's tab is never find's: named here by its id alone.
-            case "linepanel", "lineselect":
+            // "linewatch", its Watch pressed: "on" true or false.
+            case "linepanel", "lineselect", "linewatch":
                 let ref = (request["id"] as? String ?? "").lowercased()
                 guard !ref.isEmpty, let tab = browser.tabs.first(where: { $0.id.uuidString.lowercased().hasPrefix(ref) }) else {
                     answer(missing(request)); return
                 }
                 if request["action"] as? String == "lineselect" {
                     browser.select(tab)
+                } else if request["action"] as? String == "linewatch" {
+                    guard let session = agents.lineSession(for: tab) else { answer(missing(request)); return }
+                    agents.watch(session, request["on"] as? Bool ?? true)
                 } else {
                     AgentLines.shared.show(request["open"] as? Bool ?? true, for: tab)
                 }
+            // Watching's quiet, in seconds; and "touch", a click of yours in
+            // Lun, as its monitor would take one.
+            case "quiet": AgentFollow.shared.quietForTest = request["after"] as? Double
+            case "touch": AgentFollow.shared.touch()
             // Idle and letting go sooner, in seconds.
             case "idle":
                 agents.idleForTest = request["after"] as? Double

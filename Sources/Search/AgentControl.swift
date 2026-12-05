@@ -571,6 +571,9 @@ final class AgentSession: ObservableObject, Identifiable {
     @Published fileprivate(set) var steps = LabSteps()
     /// Its own row for the request in hand.
     fileprivate var trail: Int?
+    /// Watching, from its line: your window goes to the tab of yours it
+    /// works in, once you have left Lun alone (AgentFollow).
+    @Published fileprivate(set) var watching = false
 
     /// Why "Always allow" isn't offered, or nil when it is.
     var noAlways: String? {
@@ -1069,6 +1072,23 @@ final class AgentControl: ObservableObject {
         end(session, "stopped from the window")
     }
 
+    /// Watching from an agent line: on, the window goes to the tab of yours
+    /// it works in now, or the next one, once you have left Lun alone.
+    func watch(_ session: AgentSession, _ on: Bool) {
+        guard has(session), session.watching != on else { return }
+        session.watching = on
+        if on { follow(session) } else { AgentFollow.shared.drop() }
+    }
+
+    private func follow(_ session: AgentSession) {
+        guard session.watching, let tab = session.workingOn, let browser = session.browser,
+              session.own.contains(tab.id), browser.tabs.contains(where: { $0 === tab }) else { return }
+        AgentFollow.shared.follow(tab, in: browser) { [weak self, weak session] in
+            guard let self, let session, has(session) else { return false }
+            return session.busy && session.workingOn === tab
+        }
+    }
+
     /// The allowed agent working in a tab of your window, for its line.
     func lineSession(for tab: Tab) -> AgentSession? {
         guard lined.contains(tab.id) else { return nil }
@@ -1146,6 +1166,7 @@ final class AgentControl: ObservableObject {
         session.source?.cancel()
         session.source = nil
         work(on: nil, session)
+        if session.watching { AgentFollow.shared.drop() }
         // A download still coming stops, and what came of it goes; what
         // finished stays in its folder.
         for each in session.downloads where !each.file.done && !each.file.failed { each.cancel() }
@@ -1580,6 +1601,7 @@ final class AgentControl: ObservableObject {
         if let before = session.workingOn, before !== tab { before.agentWorking = false }
         session.workingOn = tab
         if let tab, !tab.agentWorking { tab.agentWorking = true }
+        follow(session)
         // A headless page it works in is the one the Lab shows; a live tab
         // of yours only when show_tab asks.
         if let tab, session.browser?.agentPages.contains(where: { $0 === tab }) == true {
@@ -1613,7 +1635,8 @@ final class AgentControl: ObservableObject {
                                  uniquingKeysWith: { first, _ in first })
         guard let session else {
             return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked, "pages": pages,
-                    "sessions": 0, "heights": heights]
+                    "sessions": 0, "heights": heights, "following": AgentFollow.shared.pending,
+                    "active": Browsers.all.first?.active.map { Bench.short($0) } ?? ""]
         }
         let state: String = switch session.consent.state {
         case .connected: "connected"
@@ -1641,6 +1664,8 @@ final class AgentControl: ObservableObject {
                 // Its line under your tabs (AgentLine), and its own steps.
                 "lined": (session.browser?.tabs ?? []).filter { lined.contains($0.id) }.map { Bench.short($0) },
                 "steps": session.steps.all.count, "stepsText": session.steps.text,
+                "watching": session.watching, "following": AgentFollow.shared.pending,
+                "active": session.browser?.active.map { Bench.short($0) } ?? "",
                 "heights": heights,
                 "launcher": session.launcher.map { ["path": $0.path, "identifier": $0.identifier, "team": $0.team,
                                                      "adhoc": $0.adhoc, "signed": $0.signed] } ?? [:]]

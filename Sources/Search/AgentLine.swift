@@ -10,9 +10,9 @@ import SwiftUI
 // The line says which agent, what it is doing now (or that it is working
 // in another of its tabs, or waiting), and how many steps it has taken;
 // Steps opens a panel over it with all of them, as the Lab lists them, and
-// Copy All; Stop stops that agent. The stage makes the page that much
-// shorter (PaneStage), as it does for the status line, so nothing of the
-// page is under it.
+// Copy All; the eye is Watching (AgentFollow); Stop stops that agent. The
+// stage makes the page that much shorter (PaneStage), as it does for the
+// status line, so nothing of the page is under it.
 
 /// Which tabs have their steps panel open. For the session only.
 @MainActor
@@ -54,6 +54,12 @@ struct AgentLine: View {
                 .layoutPriority(-1)
             Spacer(minLength: 0)
             stepsButton
+            DevIconButton(symbol: session.watching ? "eye.fill" : "eye",
+                          help: session.watching ? "Stop following the agent" : "Follow the agent to its tabs when you're not using Lun",
+                          on: session.watching) {
+                AgentControl.shared.watch(session, !session.watching)
+            }
+            .fixedSize()
             DevIconButton(symbol: "stop.fill", help: "Stop \(session.client.isEmpty ? "the agent" : session.client)") {
                 AgentControl.shared.stop(session)
             }
