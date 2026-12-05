@@ -129,7 +129,9 @@ def main():
         ac.agents("lineselect", id=two)
         t.ok("its line with it", ac.until(lambda: height(two) == full), height(two))
 
-        # A tab it closes itself; then one left, and kept.
+        # A tab it closes itself; then one left, and kept. After a stop, Lun
+        # asks no one for ten seconds (AgentControl.quiet).
+        time.sleep(11)
         b = ac.Client("claude-code")
         clients.append(b)
         out, err, three = open_live(b, "/form?three=1", asks=True)
