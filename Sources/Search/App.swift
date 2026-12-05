@@ -652,9 +652,29 @@ struct CursorGround: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
-private final class CursorGroundView: NSView {
+final class CursorGroundView: NSView {
+    // Under the New Tab page's tiles too, where a click on the canvas is
+    // the page's, not this view's.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .arrow)
+    }
+
+    // The field's editor sets the I-beam from a tracking area of its own,
+    // which a cursor rect doesn't answer: leaving the field onto the New
+    // Tab page kept the I-beam until the pointer crossed something else
+    // (#881). An update of this view's own puts the arrow back.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeInActiveApp, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        NSCursor.arrow.set()
     }
 
     // Re-arm the rect each time this view joins a window or changes size, so
@@ -1231,6 +1251,13 @@ struct ContentView: View {
             Omnibox(browser: browser, over: true, high: true)
         } else if !browser.prefs.splitView {
             ZStack {
+                // The arrow over the New Tab page's canvas and tiles once the
+                // pointer leaves the field, whichever way it goes (#881).
+                if browser.fieldShowing {
+                    CursorGround()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea()
+                }
                 HomeGrid(browser: browser)
                 // The iPhone beta, a line under the field for now (IPhoneAsk.swift).
                 IPhoneAskNewTab(browser: browser)

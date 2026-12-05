@@ -224,6 +224,11 @@ private struct PaneLayers: View {
             Page(tab: tab, holdsPage: false, corner: corner, browser: browser)
 
             if focused {
+                if browser.fieldShowing {
+                    CursorGround()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea()
+                }
                 if tab.isBlank { HomeGrid(browser: browser) }
                 // Over a page with the field on the window, the window's.
                 if !(browser.fieldOnWindow && !tab.isBlank) {
