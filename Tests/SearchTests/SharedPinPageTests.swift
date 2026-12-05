@@ -440,7 +440,7 @@ final class SharedPinPageTests: XCTestCase {
             }
             let record = Browsers.record(of: browser, rows: true)
             let keys = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(record)) as? [String: Any]).keys
-            XCTAssertTrue(Set(keys).isSubset(of: ["id", "space", "frame", "rows", "merge", "tucked", "folded"]),
+            XCTAssertTrue(Set(keys).isSubset(of: ["id", "space", "frame", "rows", "merge", "tucked", "folded", "sidebar"]),
                           "The window's line has nothing a build from before doesn't know: \(keys.sorted())")
 
             // Opened from those rows (its spaces are the file's: the first
