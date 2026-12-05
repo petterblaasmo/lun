@@ -566,6 +566,11 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate weak var workingOn: Tab?
     /// The Agent Lab's row for the request in hand.
     fileprivate var step: Int?
+    /// What it did, kept whether or not the Lab is open: the agent line
+    /// under a tab of yours it works in lists it (AgentLine).
+    @Published fileprivate(set) var steps = LabSteps()
+    /// Its own row for the request in hand.
+    fileprivate var trail: Int?
 
     /// Why "Always allow" isn't offered, or nil when it is.
     var noAlways: String? {
@@ -590,7 +595,9 @@ final class AgentSession: ObservableObject, Identifiable {
     /// p1 → the tab it names. Its own tabs, and yours once listed.
     fileprivate var pages: [String: Tab.ID] = [:]
     /// The tabs it opened, and the ones those opened.
-    fileprivate(set) var own: Set<Tab.ID> = []
+    fileprivate(set) var own: Set<Tab.ID> = [] {
+        didSet { AgentControl.shared.relined() }
+    }
     /// p1 → the number of its last read.
     fileprivate var snaps: [String: Int] = [:]
     /// Its headless pages' cookies and storage: a store of its own, in
@@ -656,6 +663,9 @@ final class AgentControl: ObservableObject {
     /// The one whose question is up. One at a time: the next comes up once
     /// it is answered, and waits until then.
     @Published private(set) var asking: AgentSession?
+    /// The tabs of your windows an allowed agent works in: each has its
+    /// agent line under the page (AgentLine), and the stage makes room.
+    @Published private(set) var lined: Set<Tab.ID> = []
     /// Whether an agent holds a handle to this tab: its page stays in the
     /// window the agent found it in (PageHandover.swift), so the handle still
     /// answers there.
@@ -694,7 +704,7 @@ final class AgentControl: ObservableObject {
         let (tab, _, snap, index) = try element(request, session, browser)
         page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: index)) { [weak self] found in
             let at = (try? found.get()) ?? [:]
-            AgentLab.shared.located(session.step, at, typed: verb == "type" ? request["text"] as? String : nil)
+            self?.located(session, at, typed: verb == "type" ? request["text"] as? String : nil)
             let kept: ([String: Any]) -> Void = { out in
                 if out["error"] == nil { self?.note(tab, AgentRecorder.step(verb, request, at: at)) }
                 answer(out)
@@ -994,12 +1004,20 @@ final class AgentControl: ObservableObject {
             let handle = request["page"] as? String ?? (request["element"] as? String).map { String($0.split(separator: ".").first ?? "") }
             let step = verb == "hello" ? nil : AgentLab.shared.began(verb, request, tab: handle.flatMap { session.pages[$0] })
             session.step = step
+            let trail = verb == "hello" ? nil : session.steps.begin(verb, target: LabSteps.target(verb, request),
+                                                                    tab: handle.flatMap { session.pages[$0] },
+                                                                    at: ProcessInfo.processInfo.systemUptime)
+            session.trail = trail
             let answer: ([String: Any]) -> Void = { [weak self, weak session] out in
                 guard !answered, let self, let session else { return }
                 answered = true
                 let code = ((out["error"] as? [String: Any])?["code"] as? String) ?? "ok"
                 AgentLab.shared.ended(step, error: code == "ok" ? nil : code)
                 if session.step == step { session.step = nil }
+                if let trail {
+                    session.steps.end(trail, error: code == "ok" ? nil : code, at: ProcessInfo.processInfo.systemUptime)
+                    if session.trail == trail { session.trail = nil }
+                }
                 Self.log.notice("\(verb, privacy: .public) \(request["page"] as? String ?? request["element"] as? String ?? "", privacy: .public) \(code, privacy: .public)")
                 self.say(self.reply(out, to: request), to: session)
                 session.working = false
@@ -1045,6 +1063,29 @@ final class AgentControl: ObservableObject {
         for each in sessions { end(each, "stopped from the window") }
     }
 
+    /// Stop on an agent line: that agent alone.
+    func stop(_ session: AgentSession) {
+        guard has(session) else { return }
+        end(session, "stopped from the window")
+    }
+
+    /// The allowed agent working in a tab of your window, for its line.
+    func lineSession(for tab: Tab) -> AgentSession? {
+        guard lined.contains(tab.id) else { return nil }
+        return sessions.first { $0.consent.state == .allowed && $0.own.contains(tab.id) }
+    }
+
+    /// Which of your tabs have a line, after an agent took a tab, let one
+    /// go, was let in, or went.
+    func relined() {
+        var now: Set<Tab.ID> = []
+        for session in sessions where session.consent.state == .allowed {
+            let live = Set(session.browser?.tabs.map(\.id) ?? [])
+            now.formUnion(session.own.intersection(live))
+        }
+        if now != lined { lined = now }
+    }
+
     /// Whether a connection is still one of them.
     private func has(_ session: AgentSession) -> Bool { sessions.contains { $0 === session } }
 
@@ -1053,6 +1094,7 @@ final class AgentControl: ObservableObject {
     /// another was answered starts its half second afresh, so the click
     /// that answered the one before can't answer it too.
     private func show() {
+        relined()
         let next = sessions.first { $0.consent.state == .asking }
         if next !== asking {
             if let next {
@@ -1524,6 +1566,15 @@ final class AgentControl: ObservableObject {
         }
     }
 
+    /// The element the request in hand acts on, for the Lab's steps and
+    /// the agent's own.
+    private func located(_ session: AgentSession, _ element: [String: Any], typed: String?) {
+        AgentLab.shared.located(session.step, element, typed: typed)
+        guard let trail = session.trail, element["role"] != nil else { return }
+        session.steps.located(trail, role: element["role"] as? String ?? "", name: element["name"] as? String ?? "",
+                              secret: element["secret"] as? Bool == true, typed: typed)
+    }
+
     /// The dot goes to the tab it is working in now, and off the one before.
     private func work(on tab: Tab?, _ session: AgentSession) {
         if let before = session.workingOn, before !== tab { before.agentWorking = false }
@@ -1556,9 +1607,13 @@ final class AgentControl: ObservableObject {
         let marked = Browsers.all.flatMap(\.tabs).filter(\.agentWorking).map { Bench.short($0) }
         // Every headless page there is, whoever's.
         let pages = Browsers.all.reduce(0) { $0 + $1.agentPages.count }
+        // How tall each tab's page in your windows is laid out, in points:
+        // an agent's line takes its height from it (AgentLine).
+        let heights = Dictionary(Browsers.all.flatMap(\.tabs).map { (Bench.short($0), Int($0.web.frame.height)) },
+                                 uniquingKeysWith: { first, _ in first })
         guard let session else {
             return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked, "pages": pages,
-                    "sessions": 0]
+                    "sessions": 0, "heights": heights]
         }
         let state: String = switch session.consent.state {
         case .connected: "connected"
@@ -1583,6 +1638,10 @@ final class AgentControl: ObservableObject {
                 "files": session.files.map { ["name": $0.name, "bytes": $0.bytes, "done": $0.done, "failed": $0.failed] },
                 "pillDrawn": stopButton?.window != nil, "overPage": stopOverPage,
                 "workingOn": session.workingOn.map { Bench.short($0) } ?? "", "marked": marked,
+                // Its line under your tabs (AgentLine), and its own steps.
+                "lined": (session.browser?.tabs ?? []).filter { lined.contains($0.id) }.map { Bench.short($0) },
+                "steps": session.steps.all.count, "stepsText": session.steps.text,
+                "heights": heights,
                 "launcher": session.launcher.map { ["path": $0.path, "identifier": $0.identifier, "team": $0.team,
                                                      "adhoc": $0.adhoc, "signed": $0.signed] } ?? [:]]
     }
@@ -2822,7 +2881,7 @@ final class AgentControl: ObservableObject {
         var step: [String: Any] = ["do": "drag", "dx": dx, "dy": dy]
         self.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: from)) { [weak self] found in
             step["at"] = (try? found.get()) ?? [:]
-            AgentLab.shared.located(session.step, (try? found.get()) ?? [:], typed: nil)
+            self?.located(session, (try? found.get()) ?? [:], typed: nil)
             guard to >= 0 else { self?.dragged(tab, session, page, snap, from, to, dx, dy, step, answer); return }
             self?.page(tab, session, PageScripts.locate(key: Self.key, snap: snap, index: to)) { target in
                 step["toAt"] = (try? target.get()) ?? [:]

@@ -58,7 +58,8 @@ struct LabSteps: Equatable {
         if let typed {
             let shown = Self.masked(typed, secret: secret)
             all[index].keys = shown
-            all[index].target = secret ? shown : Self.quoted(shown)
+            // Which field, then what went in it: `textbox "Name" "Ada"`.
+            all[index].target = "\(element) \(secret ? shown : Self.quoted(shown))"
         } else {
             all[index].target = element
         }
@@ -71,6 +72,19 @@ struct LabSteps: Equatable {
     }
 
     func step(_ id: Int?) -> LabStep? { all.first { $0.id == id } }
+
+    /// The steps as text, one a line, for Copy All: what was done, to what,
+    /// how long it took, and why one failed. A secret's text is never in
+    /// it, only its bullets.
+    var text: String {
+        all.enumerated().map { index, step in
+            var line = "\(index + 1). \(step.verb)"
+            if !step.target.isEmpty { line += " \(step.target)" }
+            if let took = step.took { line += " (\(Self.duration(took)))" }
+            if let error = step.error { line += " failed: \(error.replacingOccurrences(of: "_", with: " "))" }
+            return line
+        }.joined(separator: "\n")
+    }
 
     /// "38 ms", "1.2 s", "14 s".
     static func duration(_ seconds: TimeInterval) -> String {
@@ -693,32 +707,45 @@ struct LabStepsList: View {
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
                 .padding(.bottom, 8)
-            if model.steps.all.isEmpty {
+            LabStepsColumn(steps: model.steps)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(LabColours.raised)
+    }
+}
+
+/// The steps themselves, the newest kept in view: the Lab's list, and the
+/// agent line's panel under a tab of yours (AgentLine).
+struct LabStepsColumn: View {
+    let steps: LabSteps
+
+    var body: some View {
+        if steps.all.isEmpty {
+            VStack(alignment: .leading) {
                 Text("What the agent does shows here, step by step.")
                     .font(.system(size: 12))
                     .foregroundStyle(LabColours.muted)
                     .padding(.horizontal, 14)
                 Spacer(minLength: 0)
-            } else {
-                ScrollViewReader { reader in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 2) {
-                            ForEach(model.steps.all) { step in
-                                LabStepRow(step: step, now: step.id == model.steps.all.last?.id).id(step.id)
-                            }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        } else {
+            ScrollViewReader { reader in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 2) {
+                        ForEach(steps.all) { step in
+                            LabStepRow(step: step, now: step.id == steps.all.last?.id).id(step.id)
                         }
-                        .padding(.horizontal, 8)
-                        .padding(.bottom, 8)
                     }
-                    .onAppear { if let last = model.steps.all.last { reader.scrollTo(last.id, anchor: .bottom) } }
-                    .onChange(of: model.steps.all.last?.id) { _, last in
-                        if let last { reader.scrollTo(last, anchor: .bottom) }
-                    }
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 8)
+                }
+                .onAppear { if let last = steps.all.last { reader.scrollTo(last.id, anchor: .bottom) } }
+                .onChange(of: steps.all.last?.id) { _, last in
+                    if let last { reader.scrollTo(last, anchor: .bottom) }
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(LabColours.raised)
     }
 }
 

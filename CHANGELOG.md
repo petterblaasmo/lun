@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- A tab of yours a coding agent works in has the agent's line under the page, in the Agent Lab's look: which agent, what it is doing now, and how many steps it has taken. Steps opens them all over the line, each with how long it took and why one failed, and Copy All copies them; Stop stops that agent. A typed step says which field it went in, and a password only as bullets.
+
 ## 0.3.2
 
 - The What's New card has more room and comes in gently: a little wider, with more space around the headline, each feature's symbol on a soft tile in the window's colour, the rest as chips under And more, and its parts arriving one after another when it opens.
