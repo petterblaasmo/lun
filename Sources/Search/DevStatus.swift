@@ -21,19 +21,20 @@ import SwiftUI
 struct DevFoot: View {
     /// What the stage takes from a page for it: the line, and the panel
     /// over it while that is open (DevPanel); and a coding agent's line
-    /// and its steps, while one works in the tab (AgentLine).
+    /// and its steps, while one works in the tab (AgentLine), or the line
+    /// offering its tabs closed once it is done (AgentDone).
     @MainActor
     static func room(_ tab: Tab) -> CGFloat {
         let mode = DevMode.shared
         let dev = mode.isOn(tab) ? DevStatusLine.height + (mode.panel(for: tab) != nil ? DevPanel.height : 0) : 0
-        return dev + AgentLines.room(tab)
+        return dev + AgentLines.room(tab) + AgentDone.room(tab)
     }
 
     /// Whether a tab's page has a foot at all: its site in Developer Mode,
-    /// or an agent working in it.
+    /// an agent working in it, or one done with it.
     @MainActor
     static func footed(_ tab: Tab) -> Bool {
-        DevMode.shared.isOn(tab) || AgentControl.shared.lined.contains(tab.id)
+        DevMode.shared.isOn(tab) || AgentControl.shared.lined.contains(tab.id) || AgentDone.shared.offer(for: tab) != nil
     }
 
     let browser: Browser
@@ -47,13 +48,15 @@ struct DevFoot: View {
     @ObservedObject private var prefs = Shared.prefs
     @ObservedObject private var agents = AgentControl.shared
     @ObservedObject private var lines = AgentLines.shared
+    @ObservedObject private var done = AgentDone.shared
 
     var body: some View {
         let dev = mode.isOn(tab)
         let agent = agents.lineSession(for: tab)
+        let offer = agent == nil ? done.offer(for: tab) : nil
         // As the stage decides it: a page of the web on screen here, tall
         // enough to spare the line.
-        if dev || agent != nil, tab.isWeb, !tab.asleep, !tab.floating, page.height > DevStatusLine.height * 3 {
+        if dev || agent != nil || offer != nil, tab.isWeb, !tab.asleep, !tab.floating, page.height > DevStatusLine.height * 3 {
             VStack(spacing: 0) {
                 PageFoot(corner: corner)
                     .fill(LabColours.raised, style: FillStyle(eoFill: true))
@@ -67,6 +70,10 @@ struct DevFoot: View {
                                 .frame(height: DevPanel.height)
                         }
                         AgentLine(tab: tab, session: agent)
+                            .frame(height: AgentLine.height)
+                    }
+                    if let offer {
+                        AgentDoneLine(offer: offer)
                             .frame(height: AgentLine.height)
                     }
                     if dev {

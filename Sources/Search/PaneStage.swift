@@ -316,10 +316,12 @@ final class PaneStage: NSView {
         if devWatch == nil {
             // A site turned in or out of Developer Mode: its page's line.
             // And an agent come into one of your tabs, or gone, or its
-            // steps opened over its line (AgentLine).
+            // steps opened over its line (AgentLine); or done, with tabs
+            // left (AgentDone).
             devWatch = DevMode.shared.objectWillChange.merge(with: Shared.prefs.$developerLocal.map { _ in () },
                                                              AgentControl.shared.$lined.map { _ in () },
-                                                             AgentLines.shared.objectWillChange)
+                                                             AgentLines.shared.objectWillChange,
+                                                             AgentDone.shared.objectWillChange)
                 .sink { [weak self] _ in
                     self?.queue()
                     for slot in self?.slots ?? [] { slot.needsLayout = true }
