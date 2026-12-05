@@ -56,6 +56,9 @@ final class MediaKeysKeeper {
 
     /// Whether Search is the active app.
     var active: () -> Bool = { NSApp?.isActive ?? false }
+    /// Whether the paused tab keeps the media keys even in the background
+    /// (Settings › Browsing › Video, found by the find field, #822).
+    var keepsInBackground: () -> Bool = { Shared.prefs.keepsMediaKeys }
     /// The tab paused last.
     private weak var last: HandsKeysBack?
     /// Its ten seconds ran out with Search in front: it kept the keys.
@@ -85,17 +88,28 @@ final class MediaKeysKeeper {
     }
 
     /// A tab's ten seconds ran out: true to hand the keys back now, false
-    /// when it is the one paused last and Search is in front.
+    /// when it is the one paused last and Search is in front, or when keeping
+    /// the media keys on a paused tab is turned on (#822).
     func handsBack(_ tab: HandsKeysBack) -> Bool {
-        guard last === tab, active() else { return true }
+        guard last === tab, active() || keepsInBackground() else { return true }
         keeping = true
         return false
     }
 
     /// Search went to the background: the tab that kept the keys, if any.
+    /// Left alone while keeping media keys on a paused tab is turned on.
     func left() -> HandsKeysBack? {
+        guard !keepsInBackground() else { return nil }
         defer { keeping = false }
         return keeping ? last : nil
+    }
+
+    /// Called when Keep media keys on a paused tab (Settings › Browsing ›
+    /// Video) is turned off: with Search in the background, the tab that
+    /// kept the keys hands them back.
+    func settingChanged() {
+        guard !active() else { return }
+        left()?.handBack()
     }
 }
 

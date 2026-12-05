@@ -534,6 +534,14 @@ enum SettingsIndex {
               title: "Space and arrow keys control videos", detail: "Space plays or pauses a clicked video, and ← → skip five seconds, as in Chrome",
               more: "For videos with the browser's own controls. Players a site draws itself, as on YouTube, keep their own keys.",
               keys: ["video.keys"], words: ["space bar", "spacebar", "arrow keys", "seek", "pause", "play", "keyboard", "video"]),
+        // For the few who listen in Lun with another music app beside it: a
+        // row of its own would be one past the rows Settings has room for,
+        // so only the find field shows it.
+        .init(id: "media.keepKeys", group: "video", icon: "playpause",
+              title: "Keep media keys on a paused tab", detail: "The play key and AirPods stay on the tab you paused instead of handing back after 10 s",
+              more: "Off, Lun hands the media keys back ten seconds after a pause in the background so another music app can take them. Turn this on if you listen in Lun and pressing play would otherwise open Apple Music.",
+              keys: ["media.keepKeys"], words: ["media keys", "play", "pause", "airpods", "now playing", "apple music", "youtube music", "spotify", "audio"],
+              findOnly: true),
         .init(id: "fullscreen.escapeTwice", group: "video", icon: "escape",
               title: "Press Esc twice to leave full screen", detail: "The first press shows a reminder, as in Arc",
               keys: ["fullscreen.escapeTwice"], words: ["escape", "full screen"]),
@@ -1402,6 +1410,7 @@ extension SettingsIndex {
             "pins.peek": prefs.pinsPeek,
             "pins.linksNewTab": prefs.pinLinksOpenTabs,
             "keys.backspaceBack": prefs.backspaceGoesBack,
+            "media.keepKeys": prefs.keepsMediaKeys,
             "links.peek": prefs.peekChoice.rawValue,
             "pages.120": prefs.fastPages.rawValue,
             "swipe.history": prefs.holdsHistory,
@@ -1456,6 +1465,9 @@ extension SettingsIndex {
         case "keys.backspaceBack":
             guard let on = value as? Bool else { return false }
             prefs.backspaceGoesBack = on
+        case "media.keepKeys":
+            guard let on = value as? Bool else { return false }
+            prefs.keepsMediaKeys = on
         case "sidebar.slides":
             guard let on = value as? Bool else { return false }
             prefs.slidesColumn = on
