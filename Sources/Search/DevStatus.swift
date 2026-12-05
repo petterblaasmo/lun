@@ -91,7 +91,7 @@ struct DevStatusLine: View {
         HStack(spacing: 14) {
             HStack(spacing: 8) {
                 DevChip(dark: true)
-                if width >= 560, let url = tab.pageAddress {
+                if width >= 860, let url = tab.pageAddress {
                     // The whole address, selectable to copy a part of it.
                     Text(url.absoluteString)
                         .font(.system(size: 11.5, design: .monospaced))
@@ -103,8 +103,13 @@ struct DevStatusLine: View {
                 }
             }
             .layoutPriority(-1)
-            if width >= 420, viewport.width > 0 {
-                item("Viewport", Text(verbatim: "\(Int(viewport.width))×\(Int(viewport.height))"))
+            if width >= 640, viewport.width > 0 {
+                // A device's size where one is picked, as the stage lays it
+                // out (DevEmulation), no larger than the room.
+                let shown = mode.emulation(for: tab).size.map {
+                    CGSize(width: min($0.width, viewport.width), height: min($0.height, viewport.height))
+                } ?? viewport
+                item("Viewport", Text(verbatim: "\(Int(shown.width))×\(Int(shown.height))"))
                 item("Scale", Text(verbatim: "\(Int((tab.zoom * 100).rounded()))%"))
             }
             if let tally {
@@ -125,6 +130,7 @@ struct DevStatusLine: View {
                 }
             }
             Spacer(minLength: 0)
+            if width >= 480 { DevEmulationMenus(tab: tab) }
             tools
         }
         .font(.system(size: 12).monospacedDigit())

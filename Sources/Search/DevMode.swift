@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import WebKit
 
 // Developer Mode, site by site (byearc's "developer view", Cra's Developer
 // Mode): a status line under the page (DevStatus.swift) with its whole
@@ -35,6 +36,8 @@ final class DevMode: ObservableObject {
     /// The panel open over a tab's status line, and at what (DevPanel):
     /// for as long as Lun runs.
     @Published private(set) var panels: [Tab.ID: DevPanel.Kind] = [:]
+    /// What a tab in it emulates (DevEmulation): for as long as Lun runs.
+    @Published private(set) var emulations: [Tab.ID: DevEmulation] = [:]
 
     init(store: UserDefaults = Store.settings) {
         self.store = store
@@ -101,6 +104,23 @@ final class DevMode: ObservableObject {
 
     /// The panel opened at `kind` over a tab's line, or closed with nil.
     func show(_ kind: DevPanel.Kind?, for tab: Tab) { panels[tab.id] = kind }
+
+    func emulation(for tab: Tab) -> DevEmulation { emulations[tab.id] ?? DevEmulation() }
+
+    /// What `tab` emulates from now: put to its page at once, through its
+    /// recorder's inspector, and again each time that connects anew.
+    func emulate(_ emulation: DevEmulation, for tab: Tab) {
+        emulations[tab.id] = emulation == DevEmulation() ? nil : emulation
+        emulation.apply(to: tab)
+    }
+
+    /// The size a page's view is laid out at on the stage, for a tab in
+    /// Developer Mode emulating a device; nil to fill the stage.
+    func device(for web: WKWebView) -> CGSize? {
+        guard !emulations.isEmpty,
+              let tab = Browsers.all.lazy.flatMap(\.tabs).first(where: { $0.built === web }), isOn(tab) else { return nil }
+        return emulations[tab.id]?.size
+    }
 
     /// Whether reloads of the site at `url` skip the cache.
     func skipsCache(_ url: URL?) -> Bool {

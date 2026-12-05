@@ -986,6 +986,16 @@ final class Bench {
             if request["reload"] as? Bool == true { tab.reload() }
             // Its panel (DevPanel), as the line's Console and Network open it.
             if let kind = request["panel"] as? String { mode.show(DevPanel.Kind(rawValue: kind), for: tab) }
+            // What it emulates (DevEmulation), as the line's pickers set it:
+            // "device" a name or "", "scheme" light/dark or "", "network"
+            // normal/slow/verySlow/offline.
+            if request["device"] != nil || request["scheme"] != nil || request["network"] != nil {
+                var next = mode.emulation(for: tab)
+                if let device = request["device"] as? String { next.device = device.isEmpty ? nil : device }
+                if let scheme = request["scheme"] as? String { next.scheme = scheme.isEmpty ? nil : scheme }
+                if let network = request["network"] as? String { next.network = DevEmulation.Network(rawValue: network) ?? .normal }
+                mode.emulate(next, for: tab)
+            }
             // And what its recorder has (DevTabRecorder), for its status line.
             DevTabRecorder.shared.tally(tab) { tally in
                 answer(["on": mode.isOn(tab), "local": mode.local, "cacheOff": mode.skipsCache(tab.pageAddress),
@@ -993,6 +1003,8 @@ final class Bench {
                         "command": Command.named("view.developerMode") != nil,
                         "recording": DevTabRecorder.shared.recording(tab.id),
                         "panel": mode.panel(for: tab)?.rawValue ?? "",
+                        "device": mode.emulation(for: tab).device ?? "", "scheme": mode.emulation(for: tab).scheme ?? "",
+                        "network": mode.emulation(for: tab).network.rawValue,
                         "tally": tally.map { ["errors": $0.errors, "failed": $0.failed, "total": $0.total] } ?? [:]])
             }
 
