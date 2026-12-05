@@ -17,9 +17,9 @@ import SwiftUI
 // The quiet card alone was easy to miss. So a newer build first comes as a
 // bubble in its place (UpdateBubble): outlined, with a dot, the version and
 // a bold Restart, × under the pointer, once a build. × puts the bubble away and the quiet
-// card stays. With no column of words to hold it (tabs across the top, the
-// column hidden or in icons), the bubble sits in the page's bottom corner on
-// the column's side instead (UpdatePopup).
+// card stays. Only ever in the column: with no column of words on screen
+// (tabs across the top, the column hidden or in icons) it waits there, and
+// never comes over a page.
 
 enum UpdateNotice {
     static let key = "update.notice"
@@ -60,14 +60,6 @@ enum UpdateNotice {
     @MainActor
     static func popup(_ updater: Updater, _ prefs: Preferences) -> (kind: Kind, release: Updater.Release)? {
         popup(updater.stage, on: prefs.showsUpdateReady, hidden: prefs.updateHiddenBuild, answered: updater.poppedBuild)
-    }
-
-    /// Whether the column of words is on screen to hold the bubble, so the
-    /// page's corner shows none. A hidden column brought out by the pointer
-    /// counts: it shows its own bubble, and the corner's sat under it, two
-    /// of the same notice one over the other.
-    static func inColumn(sidebar: Bool, icons: Bool, folded: Bool, peeking: Bool) -> Bool {
-        sidebar && !icons && (!folded || peeking)
     }
 
     static func popupTitle(_ kind: Kind, version: String) -> String {
@@ -203,15 +195,12 @@ struct UpdateNoticePill: View {
 
 /// A newer build, the first time: one outlined line with a dot, the
 /// version and Restart (or Install) in bold; × under the pointer. In the
-/// column in place of the quiet card, or in the page's bottom corner,
-/// on the ground, where there is no column of words.
+/// column in place of the quiet card.
 struct UpdateBubble: View {
     let kind: UpdateNotice.Kind
     let release: Updater.Release
     let row: CGFloat
     let title: CGFloat
-    /// Over a page rather than on the column: on the window's ground.
-    var grounded = false
 
     @State private var hovering = false
 
@@ -241,7 +230,6 @@ struct UpdateBubble: View {
         .padding(.trailing, 10)
         .frame(height: row)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shape.fill(grounded ? Palette.ground : .clear))
         .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 1))
         .contentShape(shape)
         .hovers($hovering)
@@ -291,42 +279,6 @@ private struct UpdateBubbleButton: View {
         .focusable(false)
         .hovers($hovering)
     }
-}
-
-/// The bubble where no column of words holds it: tabs across the top, the
-/// column hidden, or the column of icons. In the page's bottom corner on the
-/// column's side, clear of the page's middle and its top.
-struct UpdatePopup: View {
-    @ObservedObject var browser: Browser
-    /// Where this window has its tabs (#502).
-    private var layout: TabLayout { browser.layout }
-    @ObservedObject var prefs: Preferences
-    @ObservedObject private var updater = Updater.shared
-
-    static let margin: CGFloat = 12
-
-    var body: some View {
-        let fresh = browser.welcoming || inColumn ? nil : UpdateNotice.popup(updater, prefs)
-        ZStack(alignment: corner) {
-            if let fresh {
-                UpdateBubble(kind: fresh.kind, release: fresh.release, row: 32, title: 13, grounded: true)
-                    .fixedSize()
-                    .padding(Self.margin)
-                    .transition(.card(from: right ? .bottomTrailing : .bottomLeading))
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: corner)
-        .padding(.leading, layout.sidebar && !right && !browser.folded ? layout.columnWidth : 0)
-        .padding(.trailing, layout.sidebar && right && !browser.folded ? layout.columnWidth : 0)
-        .animation(Motion.settle, value: fresh?.release.build)
-    }
-
-    /// The column of words, on screen: the bubble is in it (UpdateNoticeRow).
-    private var inColumn: Bool {
-        UpdateNotice.inColumn(sidebar: layout.sidebar, icons: layout.iconColumn, folded: browser.folded, peeking: browser.peeking)
-    }
-    private var right: Bool { layout.sidebar && prefs.sidePosition == .right }
-    private var corner: Alignment { right ? .bottomTrailing : .bottomLeading }
 }
 
 /// Restart or Install, and the coding agent's Stop on its card

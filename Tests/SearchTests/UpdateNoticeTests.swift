@@ -49,18 +49,6 @@ final class UpdateNoticeTests: XCTestCase {
         XCTAssertEqual(UpdateNotice.button(.waiting), "Install")
     }
 
-    func testOneBubbleWhereverTheColumnIs() {
-        // The column of words on screen holds the bubble; the corner has none.
-        XCTAssertTrue(UpdateNotice.inColumn(sidebar: true, icons: false, folded: false, peeking: false))
-        // Hidden and brought out by the pointer: still the column's, or two
-        // bubbles stood one over the other.
-        XCTAssertTrue(UpdateNotice.inColumn(sidebar: true, icons: false, folded: true, peeking: true))
-        // Hidden, icons only, or tabs across the top: the page's corner.
-        XCTAssertFalse(UpdateNotice.inColumn(sidebar: true, icons: false, folded: true, peeking: false))
-        XCTAssertFalse(UpdateNotice.inColumn(sidebar: true, icons: true, folded: false, peeking: false))
-        XCTAssertFalse(UpdateNotice.inColumn(sidebar: false, icons: false, folded: false, peeking: false))
-    }
-
     func testThePopupComesOnceABuild() {
         let next = release(500)
         XCTAssertEqual(UpdateNotice.popup(.ready(next), on: true, hidden: 0, answered: 0)?.kind, .ready)
@@ -196,8 +184,8 @@ final class UpdateNoticeTests: XCTestCase {
     }
 
     /// The bubble the first time: in the column in place of the quiet card,
-    /// and the quiet card once answered; with the tabs across the top, in
-    /// the page's bottom corner. Light and dark.
+    /// and the quiet card once answered. Light and dark. Never over a page:
+    /// nothing draws it but the column (UpdateNoticeRow).
     func testTheBubbleComesFirst() async throws {
         _ = NSApplication.shared
         let prefs = Shared.prefs
@@ -234,24 +222,6 @@ final class UpdateNoticeTests: XCTestCase {
             updater.answerPopup(0)
             close(column)
 
-            // The page's bottom corner, with the tabs across the top.
-            prefs.defaultSidebar = false
-            let page = try show(UpdatePopup(browser: browser, prefs: prefs).background(Palette.ground),
-                                width: 900, height: 360, dark: dark)
-            updater.setStageForTest(.none)
-            let none = try await picture(page, nil)
-            updater.setStageForTest(.ready(release(800)))
-            let ready = try await picture(page, "bubble-corner-\(look)")
-            XCTAssertGreaterThan(differs(none, ready, rows: 300..<360), 1_000, "\(look): drawn in the bottom corner")
-            XCTAssertEqual(differs(none, ready, rows: 0..<280), 0, "\(look): small, nothing above the corner")
-            updater.answerPopup(800)
-            let answered = try await picture(page, nil)
-            XCTAssertEqual(differs(none, answered), 0, "\(look): answered, it goes")
-            updater.setStageForTest(.ready(release(801)))
-            let newer = try await picture(page, nil)
-            XCTAssertGreaterThan(differs(none, newer), 1_000, "\(look): a newer build comes again")
-            updater.answerPopup(0)
-            close(page)
         }
     }
 
