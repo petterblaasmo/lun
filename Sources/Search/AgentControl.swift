@@ -715,7 +715,10 @@ final class AgentControl: ObservableObject {
             self?.located(session, at, typed: verb == "type" ? request["text"] as? String : nil,
                           appended: verb == "type" && request["replace"] as? Bool == false,
                           chose: verb == "select" ? request["value"] as? String : nil)
-            // On a site you chose, a step that sends a form waits for you.
+            let box = (at["box"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue }
+            let yours = browser.tabs.contains { $0 === tab }
+            // On a site you chose, a step that sends a form waits for you,
+            // what it would press marked on the page while it asks.
             if verb == "click" || verb == "type" {
                 let element = LabSteps.element(role: at["role"] as? String ?? "", name: at["name"] as? String ?? "")
                 let submits = verb == "click" ? at["submits"] as? Bool == true : request["submit"] as? Bool == true
@@ -723,12 +726,15 @@ final class AgentControl: ObservableObject {
                                                   submits: submits,
                                                   resume: { [weak self] in self?.run(verb, request, in: session, answer) },
                                                   refuse: { answer($0.said) })
-                guard clear else { return }
+                guard clear else {
+                    if yours, AgentAsk.shared.question(for: tab) != nil {
+                        AgentMarks.shared.hold(tab, verb: AgentMarks.asking, box: box)
+                    }
+                    return
+                }
             }
             // Marked where it acts, in a tab of yours.
-            if browser.tabs.contains(where: { $0 === tab }) {
-                AgentMarks.shared.mark(tab, verb: LabSteps.tool(verb), box: (at["box"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue })
-            }
+            if yours { AgentMarks.shared.mark(tab, verb: LabSteps.tool(verb), box: box) }
             // What the field held, and where, are for the line only, never a test's.
             var bare = at
             bare["before"] = nil
@@ -1123,12 +1129,15 @@ final class AgentControl: ObservableObject {
             ? window.firstResponder as? NSView
             : window.contentView?.hitTest(event.locationInWindow)
         guard let view, let tab = browser.tabs.first(where: { view.isDescendant(of: $0.web) }) else { return }
-        touched(tab)
+        touched(tab, scrolled: event.type == .scrollWheel || event.type == .keyDown)
     }
 
-    func touched(_ tab: Tab) {
+    func touched(_ tab: Tab, scrolled: Bool = false) {
         for session in sessions where session.own.contains(tab.id) { session.touched.insert(tab.id) }
         AgentDone.shared.touched(tab)
+        // Scrolled, by wheel or key: a mark held over the page would be
+        // left where the element was (AgentMarks.hold).
+        if scrolled { AgentMarks.shared.release(tab.id) }
     }
 
     /// The allowed agent working in a tab of your window, for its line.

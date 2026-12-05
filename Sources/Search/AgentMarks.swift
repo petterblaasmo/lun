@@ -3,7 +3,9 @@ import SwiftUI
 
 // Where a coding agent acts in a tab of yours: an outline over the element
 // it clicks, types in, picks from or points at, with what it does, for a
-// moment, so you can follow it on the page and not only on its line. Drawn
+// moment, so you can follow it on the page and not only on its line; and
+// the button it would press while its line asks you first (AgentAsk), for as
+// long as the question is up, so you see what Submit would send. Drawn
 // over the page by Lun, never put in the page: nothing the page can see,
 // and nothing it can catch (hit testing off). An element out of sight is
 // not marked: the step scrolls it into view itself.
@@ -18,6 +20,8 @@ final class AgentMarks: ObservableObject {
 
     /// How long a mark stays.
     static let lasting: TimeInterval = 1.6
+    /// What a held mark says: the line asks whether to send it.
+    static let asking = "Submit?"
     /// The bench's, in a test run: long enough to picture it.
     var lastingForTest: TimeInterval?
 
@@ -27,24 +31,44 @@ final class AgentMarks: ObservableObject {
         /// The element, in CSS pixels from the page's top left as it is
         /// on screen.
         let box: CGRect
+        /// Kept until let go, not for a moment: what a question is about.
+        var held = false
     }
 
     @Published private(set) var marks: [Tab.ID: Mark] = [:]
 
     /// The agent acts on an element in a tab of yours.
     func mark(_ tab: Tab, verb: String, box: [Double]?) {
-        guard let box, box.count == 4, box[2] > 0, box[3] > 0 else { return }
-        let rect = CGRect(x: box[0], y: box[1], width: box[2], height: box[3])
-        let view = tab.web.bounds.size
-        let scale = Self.scale(tab)
-        let seen = CGRect(x: 0, y: 0, width: view.width / scale, height: view.height / scale)
-        guard seen.intersects(rect) else { return }
-        let mark = Mark(verb: verb, box: rect)
+        guard let mark = Self.mark(tab, verb: verb, box: box) else { return }
         marks[tab.id] = mark
         DispatchQueue.main.asyncAfter(deadline: .now() + (lastingForTest ?? Self.lasting)) { [weak self] in
             guard let self, marks[tab.id]?.id == mark.id else { return }
             marks[tab.id] = nil
         }
+    }
+
+    /// The element a question is about, marked until the question goes
+    /// (`release`), or the agent acts again in the tab.
+    func hold(_ tab: Tab, verb: String, box: [Double]?) {
+        guard var mark = Self.mark(tab, verb: verb, box: box) else { return }
+        mark.held = true
+        marks[tab.id] = mark
+    }
+
+    /// The question in the tab answered, or gone: its mark with it.
+    func release(_ tab: Tab.ID) {
+        if marks[tab]?.held == true { marks[tab] = nil }
+    }
+
+    /// A mark of the element at `box`, if any of it is in sight.
+    private static func mark(_ tab: Tab, verb: String, box: [Double]?) -> Mark? {
+        guard let box, box.count == 4, box[2] > 0, box[3] > 0 else { return nil }
+        let rect = CGRect(x: box[0], y: box[1], width: box[2], height: box[3])
+        let view = tab.web.bounds.size
+        let scale = scale(tab)
+        let seen = CGRect(x: 0, y: 0, width: view.width / scale, height: view.height / scale)
+        guard seen.intersects(rect) else { return nil }
+        return Mark(verb: verb, box: rect)
     }
 
     func forget(_ tabs: Set<Tab.ID>) {
@@ -82,7 +106,7 @@ final class AgentMarks: ObservableObject {
 
     /// For the bench.
     var state: [[String: Any]] {
-        marks.map { ["tab": String($0.key.uuidString.prefix(8)).lowercased(), "verb": $0.value.verb,
+        marks.map { ["tab": String($0.key.uuidString.prefix(8)).lowercased(), "verb": $0.value.verb, "held": $0.value.held,
                      "box": [$0.value.box.minX, $0.value.box.minY, $0.value.box.width, $0.value.box.height]] }
     }
 }

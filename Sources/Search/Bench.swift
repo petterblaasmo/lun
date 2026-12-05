@@ -814,7 +814,8 @@ final class Bench {
                 }
             // Watching's quiet, in seconds; and "touch", a click of yours in
             // Lun, as its monitor would take one: with "id", in that agent
-            // tab's page, which makes it yours.
+            // tab's page, which makes it yours; "scrolled", a wheel or key
+            // there.
             case "quiet": AgentFollow.shared.quietForTest = request["after"] as? Double
             // How long the mark where an agent acts stays (AgentMarks).
             case "marklasting": AgentMarks.shared.lastingForTest = request["seconds"] as? Double
@@ -827,7 +828,7 @@ final class Bench {
                 AgentFollow.shared.touch()
                 let ref = (request["id"] as? String ?? "").lowercased()
                 if !ref.isEmpty, let tab = browser.tabs.first(where: { $0.id.uuidString.lowercased().hasPrefix(ref) }) {
-                    agents.touched(tab)
+                    agents.touched(tab, scrolled: request["scrolled"] as? Bool == true)
                 }
             // The offer to close an agent's tabs once it is done (AgentDone),
             // its buttons pressed: "close", "keep", or "summary" (its
