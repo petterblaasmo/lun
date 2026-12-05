@@ -58,8 +58,16 @@ final class Browser: NSObject, ObservableObject {
     @Published private(set) var selectedTabIDs: Set<Tab.ID> = []
     private var selectionAnchor: Tab.ID?
     @Published private(set) var splits: [TabSplit] = [] {
-        // A pair taken apart can leave a peek's tab off screen.
-        didSet { if peekTab != nil { followPeek() } }
+        didSet {
+            // A pair taken apart can leave a peek's tab off screen.
+            if peekTab != nil { followPeek() }
+            // Pages say where they are as they scroll only while something
+            // wants it: here, Scroll Together (see Tab.scrollsTogether).
+            let together = Set(splits.filter(\.scrollsTogether).flatMap(\.tabs))
+            for tab in tabs + parkedTabs where tab.scrollsTogether != together.contains(tab.id) {
+                tab.scrollsTogether = together.contains(tab.id)
+            }
+        }
     }
     /// Named tab sections in the current space, in display order: each
     /// group straight after the one holding it (GroupTree.ordered), however
