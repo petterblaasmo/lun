@@ -231,6 +231,7 @@ enum KeptSettings {
         keep("handoff", \.handoff)
         keep("commandBar", \.commandBar)
         keep("floatingNewTab", \.floatingNewTab)
+        keep("newTabEveryTime", \.newTabEveryTime)
         keep("fieldOnWindow", \.fieldOnWindow)
         keep("fieldHidesPage", \.fieldHidesPage)
         keep("launcher", \.launcher)

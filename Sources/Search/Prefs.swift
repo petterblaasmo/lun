@@ -1332,6 +1332,12 @@ final class Preferences: ObservableObject {
     @Published var floatingNewTab: Bool {
         didSet { store.set(floatingNewTab, forKey: "newtab.floating") }
     }
+    /// ⌘T opens another new tab even with an empty one open, as Safari's
+    /// does, instead of going to that one (#1945; idea 1638). Off unless
+    /// asked for.
+    @Published var newTabEveryTime: Bool {
+        didSet { store.set(newTabEveryTime, forKey: "tabs.newEveryTime") }
+    }
     /// The field raised over a page (⌘T floating, ⌘L) centred on the whole
     /// window and nearer the top, as Arc and Zen have it, rather than on
     /// the page beside the column (idea 753). Off unless asked for.
@@ -1613,6 +1619,7 @@ final class Preferences: ObservableObject {
         commandBar = store.object(forKey: "commandbar") as? Bool ?? true
         handoff = store.bool(forKey: "handoff")
         floatingNewTab = store.bool(forKey: "newtab.floating")
+        newTabEveryTime = store.bool(forKey: "tabs.newEveryTime")
         fieldOnWindow = store.bool(forKey: "field.window")
         fieldHidesPage = store.bool(forKey: "field.hidesPage")
         launcher = store.bool(forKey: "launcher.on")
