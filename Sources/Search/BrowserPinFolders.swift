@@ -156,15 +156,64 @@ extension Browser {
         setPinFolderFolded(id, !folder.collapsed)
     }
 
+    /// The folder and every folder inside it, however deep.
+    func pinFolderSubtree(_ id: UUID) -> Set<UUID> {
+        let folders = pinFolders
+        var ids: Set<UUID> = [id]
+        var grew = true
+        while grew {
+            grew = false
+            for folder in folders where !ids.contains(folder.id) {
+                if let parent = folder.parent, ids.contains(parent) {
+                    ids.insert(folder.id)
+                    grew = true
+                }
+            }
+        }
+        return ids
+    }
+
+    /// Whether the folder, or one inside it, holds a pin: Delete Folder and
+    /// Pins is offered only then.
+    func hasPins(inFolder id: UUID) -> Bool {
+        let subtree = pinFolderSubtree(id)
+        return tabs.contains { $0.pin != nil && $0.pinFolder.map(subtree.contains) == true }
+    }
+
     /// Delete Folder: what it held, folders and pins, goes up into the
     /// folder that held it, where it was. No pin is closed.
-    func deletePinFolder(_ id: UUID) {
+    ///
+    /// `deletingPins`, Delete Folder and Pins (#839): the folder, the folders
+    /// in it and every pin inside them go, closed as one act so that one
+    /// ⇧⌘T brings all their pages back as tabs.
+    func deletePinFolder(_ id: UUID, deletingPins: Bool = false) {
         let folders = pinFolders
         guard let gone = folders.first(where: { $0.id == id }) else { return }
-        if editingPinFolder == id { editingPinFolder = nil }
-        LiveFolders.forget(id)
-        savePinFolders(PinTree.dissolving(id, pins: pinRowPlaces, folders: folders))
-        for tab in tabs where tab.pinFolder == id { tab.pinFolder = gone.parent }
+        guard deletingPins else {
+            if editingPinFolder == id { editingPinFolder = nil }
+            LiveFolders.forget(id)
+            savePinFolders(PinTree.dissolving(id, pins: pinRowPlaces, folders: folders))
+            for tab in tabs where tab.pinFolder == id { tab.pinFolder = gone.parent }
+            arrangePinFolders()
+            writeSession(now: true)
+            return
+        }
+        let subtree = pinFolderSubtree(id)
+        if let editing = editingPinFolder, subtree.contains(editing) { editingPinFolder = nil }
+        for removed in subtree { LiveFolders.forget(removed) }
+        savePinFolders(folders.filter { !subtree.contains($0.id) })
+        let doomed = tabs.filter { $0.pin != nil && $0.pinFolder.map(subtree.contains) == true }
+        let onScreen = visibleTabIDs
+        closingTogether(.tabs) { _ in
+            // The ones out of sight first, so none inside the folder is
+            // brought to the front only to be closed right after.
+            for tab in doomed where !onScreen.contains(tab.id) && tabs.contains(where: { $0.id == tab.id }) {
+                deletePin(tab)
+            }
+            for tab in doomed where onScreen.contains(tab.id) && tabs.contains(where: { $0.id == tab.id }) {
+                deletePin(tab)
+            }
+        }
         arrangePinFolders()
         writeSession(now: true)
     }

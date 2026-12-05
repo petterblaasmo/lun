@@ -2850,6 +2850,18 @@ final class Browser: NSObject, ObservableObject {
         writeSession(now: true)
     }
 
+    /// Delete on a pin: unpinned and closed, so ⇧⌘T brings it back as a
+    /// tab. A pinned pair goes together (see unpin).
+    func deletePin(_ tab: Tab) {
+        let members = pinnedPair(of: tab)
+            .map { pair in pair.tabs.compactMap { id in tabs.first { $0.id == id } } }
+            ?? [tab]
+        unpin(tab)
+        for member in members where tabs.contains(where: { $0.id == member.id }) {
+            close(member)
+        }
+    }
+
     /// `keepingSplit`: still in its Split View, for a pinned split carried
     /// out among the tabs whole (see unpinDropped), and for this function
     /// on its way through a pair's other members.
@@ -6529,7 +6541,7 @@ final class Browser: NSObject, ObservableObject {
     /// Tabs closed as one act: remembered together, so
     /// that one ⇧⌘T brings every one of them back (see reopen(batch:)), and
     /// the one you were on, if it went too, in front.
-    private func closingTogether(_ kind: CloseKind = .clear, _ close: (UUID) -> Void) {
+    func closingTogether(_ kind: CloseKind = .clear, _ close: (UUID) -> Void) {
         let batch = UUID(), was = activeID
         batching = (batch, kind)
         defer {

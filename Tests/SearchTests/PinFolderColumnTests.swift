@@ -341,4 +341,46 @@ final class PinFolderColumnTests: XCTestCase {
         }
         return browser
     }
+
+    /// Delete Folder and Pins (#839): the folder, the folders in it and every
+    /// pin inside them go; a folder beside it and a pin outside stay, and one
+    /// ⇧⌘T brings all three pages back as tabs.
+    func testDeleteFolderAndPinsRemovesSubtreeAndAllowsSingleReopen() throws {
+        let browser = makeBrowser()
+        let (one, two, three, four) = try pinned(browser)
+        let work = try XCTUnwrap(browser.newPinFolder(named: "Work", holding: two, rename: false))
+        let docs = try XCTUnwrap(browser.newPinFolder(named: "Docs", in: work, rename: false))
+        browser.movePin(three, into: work)
+        browser.movePin(four, into: docs)
+        let empty = try XCTUnwrap(browser.newPinFolder(named: "Empty", rename: false))
+
+        XCTAssertTrue(browser.hasPins(inFolder: work))
+        XCTAssertTrue(browser.hasPins(inFolder: docs))
+        XCTAssertFalse(browser.hasPins(inFolder: empty))
+
+        browser.select(one)
+        browser.deletePinFolder(work, deletingPins: true)
+        XCTAssertFalse(browser.pinFolders.contains { $0.id == work || $0.id == docs })
+        XCTAssertTrue(browser.pinFolders.contains { $0.id == empty })
+        XCTAssertEqual(browser.listedPins.map(\.id), [one.id], "only the pin outside the folder is left")
+        XCTAssertFalse(browser.tabs.contains { [two.id, three.id, four.id].contains($0.id) })
+        XCTAssertEqual(Pins.defs(browser.spaceID).map(\.title), ["one"])
+
+        browser.reopen()
+        let hosts = Set(browser.tabs.compactMap { $0.address?.host() })
+        XCTAssertTrue(hosts.isSuperset(of: ["two.example", "three.example", "four.example"]))
+    }
+
+    /// Plain Delete Folder still keeps the pins, in the folder above.
+    func testDeleteFolderKeepsItsPins() throws {
+        let browser = makeBrowser()
+        let (_, two, three, _) = try pinned(browser)
+        let work = try XCTUnwrap(browser.newPinFolder(named: "Work", holding: two, rename: false))
+        browser.movePin(three, into: work)
+        browser.deletePinFolder(work)
+        XCTAssertFalse(browser.pinFolders.contains { $0.id == work })
+        XCTAssertEqual(browser.listedPins.count, 4)
+        XCTAssertNil(two.pinFolder)
+        XCTAssertNil(three.pinFolder)
+    }
 }
