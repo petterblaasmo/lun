@@ -290,7 +290,7 @@ final class Preferences: ObservableObject {
     @Published var foldsToIcons: Bool {
         didSet { store.set(foldsToIcons, forKey: "sidebar.foldIcons") }
     }
-    /// Pulled narrower than Metrics.narrowLine, the column becomes a strip
+    /// Pulled past its least width (Metrics.narrowLine), the column becomes a strip
     /// of the sites' marks with its buttons, and pulled back out it has its
     /// titles again: under that width the rows' titles, the lights' row and
     /// the foot ran into each other. Off unless asked for; Settings ›

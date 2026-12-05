@@ -196,9 +196,10 @@ final class PinFoldersTests: XCTestCase {
         XCTAssertEqual(insets[4] - insets[3], Metrics.nestStepDeep)
         XCTAssertEqual(insets[12], insets[Metrics.nestDeepest])
         XCTAssertEqual(insets, insets.sorted(), "never less in for a deeper line")
-        // The narrowest column still leaves a title its room at any depth:
-        // the column's insets, the row's own air, the fold mark, the icon.
-        let left = Metrics.sideMin - 2 * Metrics.sideInset - 2 * 10 - insets[12] - 10 - 6 - 17 - 8
+        // A column of 176, the least before it went down to Metrics.sideMin
+        // (#767), still leaves a title its room at any depth: the column's
+        // insets, the row's own air, the fold mark, the icon.
+        let left = 176 - 2 * Metrics.sideInset - 2 * 10 - insets[12] - 10 - 6 - 17 - 8
         XCTAssertGreaterThanOrEqual(left, Metrics.tabTitleRoom)
     }
 

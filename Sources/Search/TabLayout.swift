@@ -26,10 +26,10 @@ struct TabLayout {
     var iconColumn: Bool { sidebar && prefs.sideIcons || narrowStrip }
     /// The column's width as drawn: fixed with icons only, pulled by its
     /// edge otherwise (the width pulled is kept for when titles come back),
-    /// and never under the line while narrowing to the strip is on.
+    /// and never under the least width while narrowing to the strip is on.
     var columnWidth: CGFloat {
         iconColumn ? Metrics.iconColumn
-            : prefs.narrowsToIcons ? max(Metrics.narrowLine, prefs.sideWidth) : prefs.sideWidth
+            : prefs.narrowsToIcons ? max(Metrics.sideMin, prefs.sideWidth) : prefs.sideWidth
     }
     /// One tab's line in the column.
     var sideRow: CGFloat { iconColumn ? Metrics.iconTile : prefs.roomyTabs ? 40 : 32 }
