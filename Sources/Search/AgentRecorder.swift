@@ -38,6 +38,13 @@ extension PageScripts {
       });
       out.count = same.length;
       out.nth = same.indexOf(el);
+      // Whether pressing it sends a form, or says it does: asked about
+      // first on a site you chose (AgentAsk).
+      var form = el.form || (el.closest && el.closest('form'));
+      var kind = (el.getAttribute('type') || (el.tagName === 'BUTTON' ? 'submit' : '')).toLowerCase();
+      if (/^(BUTTON|INPUT)$/.test(el.tagName) && form && (kind === 'submit' || kind === 'image')) out.submits = true;
+      else if (/^(button|link|menuitem)$/.test(out.role) && out.name.length < 40 &&
+               /^(save|submit|send|publish|confirm|pay|buy|place order|delete|post|update)\b/i.test(out.name)) out.submits = true;
       // What a field holds before the step changes it, for the summary an
       // agent leaves (AgentSummary). Never a secret field's.
       if (!out.secret) {

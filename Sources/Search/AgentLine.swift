@@ -10,7 +10,8 @@ import SwiftUI
 // The line says which agent, what it is doing now (or that it is working
 // in another of its tabs, or waiting), and how many steps it has taken;
 // Steps opens a panel over it with all of them, as the Lab lists them, and
-// Copy All; the eye is Watching (AgentFollow); Stop stops that agent. The
+// Copy All; the hand is Ask before submitting on the tab's site
+// (AgentAsk); the eye is Watching (AgentFollow); Stop stops that agent. The
 // stage makes the page that much shorter (PaneStage), as it does for the
 // status line, so nothing of the page is under it.
 
@@ -42,17 +43,37 @@ struct AgentLine: View {
     @ObservedObject var tab: Tab
     @ObservedObject var session: AgentSession
     @ObservedObject private var lines = AgentLines.shared
+    @ObservedObject private var ask = AgentAsk.shared
 
     var body: some View {
+        let question = ask.question(for: tab)
         HStack(spacing: 12) {
             AgentLineChip(name: session.client.isEmpty ? "Agent" : session.client, busy: session.busy)
-            Text(now)
-                .font(.system(size: 12))
-                .foregroundStyle(LabColours.text)
-                .lineLimit(1)
-                .truncationMode(.middle)
-                .layoutPriority(-1)
-            Spacer(minLength: 0)
+            if let question {
+                // Asked before it sends a form here (AgentAsk).
+                (Text("Submit? ").fontWeight(.semibold) + Text("\(question.what)"))
+                    .font(.system(size: 12))
+                    .foregroundStyle(LabColours.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(-1)
+                Spacer(minLength: 0)
+                DevTextButton(title: "Submit") { ask.allow(tab) }
+                    .help("Let \(name) press it")
+                    .fixedSize()
+                DevTextButton(title: "Don't") { ask.deny(tab) }
+                    .help("Tell \(name) not to")
+                    .fixedSize()
+            } else {
+                Text(now)
+                    .font(.system(size: 12))
+                    .foregroundStyle(LabColours.text)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .layoutPriority(-1)
+                Spacer(minLength: 0)
+            }
+            askButton
             stepsButton
             DevIconButton(symbol: session.watching ? "eye.fill" : "eye",
                           help: session.watching ? "Stop following the agent" : "Follow the agent to its tabs when you're not using Lun",
@@ -70,11 +91,32 @@ struct AgentLine: View {
         .padding(.leading, 10)
         .padding(.trailing, 6)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LabColours.raised)
+        .background {
+            ZStack {
+                LabColours.raised
+                if question != nil { LabColours.agent.opacity(0.28) }
+            }
+        }
         .overlay(alignment: .top) { LabColours.line.frame(height: 1) }
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Coding agent")
+        .accessibilityLabel(question == nil ? "Coding agent" : "Coding agent asks before submitting")
+    }
+
+    private var name: String { session.client.isEmpty ? "the agent" : session.client }
+
+    /// The hand: ask before it submits on this tab's site, or stop asking.
+    @ViewBuilder
+    private var askButton: some View {
+        if let site = AgentAsk.site(tab.address) {
+            let on = ask.sites.contains(site)
+            DevIconButton(symbol: on ? "hand.raised.fill" : "hand.raised",
+                          help: on ? "Stop asking before agents submit on \(site)" : "Ask before agents submit on \(site)",
+                          on: on) {
+                ask.set(!on, for: site)
+            }
+            .fixedSize()
+        }
     }
 
     /// What it is doing now, in this tab or another of its own; or that it
