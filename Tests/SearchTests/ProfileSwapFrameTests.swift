@@ -19,6 +19,10 @@ final class ProfileSwapFrameTests: XCTestCase {
             isReleasedWhenClosed = false
         }
         override var isVisible: Bool { shown }
+        /// Shown, a window is kept on its screen by macOS: CI's runner has a
+        /// small one, which moved and shortened these large frames. The
+        /// frames here are the test's, whatever screen it runs on.
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
         override func makeKeyAndOrderFront(_ sender: Any?) {
             shown = true
             setFrame(NSRect(x: frame.minX + 60, y: frame.minY + 40, width: 1180, height: 780), display: false)
