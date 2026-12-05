@@ -1231,6 +1231,7 @@ class WebsiteAddressField: RoomyField {
     var pasteAndGo: ((URL) -> Void)?
     var canPasteAndGo: () -> Bool = { true }
     var pasteAndGoPasteboard: () -> NSPasteboard = { .general }
+    var copyExpandedAddress: ((String, NSRange) -> String?)?
 
     fileprivate lazy var addressEditor: AddressEditor = {
         // This initializer builds the text storage and layout machinery.
@@ -1252,6 +1253,16 @@ class WebsiteAddressField: RoomyField {
 
 private final class AddressEditor: NSTextView {
     weak var field: WebsiteAddressField?
+
+    override func copy(_ sender: Any?) {
+        guard let field,
+              let text = field.copyExpandedAddress?(string, selectedRange()) else {
+            return super.copy(sender)
+        }
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(text, forType: .string)
+    }
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let native = super.menu(for: event)
