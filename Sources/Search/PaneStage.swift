@@ -238,6 +238,7 @@ final class PaneStage: NSView {
     /// Each divider, the one after page `index` at `index`.
     fileprivate var dividers: [PaneDivider] { [divider] + moreDividers }
     private var watching: [AnyCancellable] = []
+    private var devWatch: AnyCancellable?
     private var watched: [ObjectIdentifier] = []
     private var queued = false
     private var monitor: Any?
@@ -312,6 +313,11 @@ final class PaneStage: NSView {
     }
 
     private func apply(_ tabs: [Tab], split: TabSplit?, focused: Tab.ID?) {
+        if devWatch == nil {
+            // A site turned in or out of Developer Mode: its page's line.
+            devWatch = DevMode.shared.objectWillChange.merge(with: Shared.prefs.$developerLocal.map { _ in () })
+                .sink { [weak self] _ in self?.queue() }
+        }
         let ids = tabs.map(ObjectIdentifier.init)
         if ids != watched {
             watched = ids
@@ -483,6 +489,13 @@ final class PaneStage: NSView {
             for index in tabs.indices where shown(index) { frames[index] = area }
             for line in lines { line.isHidden = true }
         }
+        // Developer Mode's status line under a page whose site is in it
+        // (DevStatus.swift): the page that much shorter, and SwiftUI draws
+        // the line in the room left — not while the page fills the screen,
+        // nor on one too short to spare it.
+        for index in tabs.indices where frames[index].height > DevStatusLine.height * 4 && footed(tabs[index]) {
+            frames[index].size.height -= DevStatusLine.height
+        }
         for (index, slot) in slots.enumerated() {
             let frame = index < frames.count ? frames[index] : .zero
             let visible = index < tabs.count && shown(index) && frame.width > 0
@@ -549,6 +562,11 @@ final class PaneStage: NSView {
             let frames = now
             DispatchQueue.main.async { [weak self] in self?.onFrames?(frames) }
         }
+    }
+
+    /// Whether a page has the status line under it.
+    private func footed(_ tab: Tab) -> Bool {
+        tab.id != immersedID && page(tab) != nil && DevMode.shared.isOn(tab)
     }
 
     /// The pages' width between the dividers.

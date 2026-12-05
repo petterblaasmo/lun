@@ -1640,10 +1640,7 @@ final class AgentControl: ObservableObject {
     /// the Lab's status line; nil for a page with no inspector.
     func tally(_ tab: Tab, _ done: @escaping (LabTally?) -> Void) {
         guard let inspector = inspectors[tab.id], inspector.ready else { return done(nil) }
-        inspector.call("return lunAgent.tally();") { result in
-            guard let counts = (try? result.get()) as? [String: Any] else { return done(nil) }
-            done(LabTally(errors: counts["errors"] as? Int ?? 0, failed: counts["failed"] as? Int ?? 0, total: counts["total"] as? Int ?? 0))
-        }
+        inspector.tally(done)
     }
 
     private func forgetInspector(_ id: Tab.ID) {

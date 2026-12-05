@@ -77,6 +77,9 @@ struct SplitStage: View {
                                    hovered: hovered == tab.id, corner: corner)
                             .frame(width: frame.width, height: frame.height)
                             .offset(x: frame.minX, y: frame.minY)
+                        // Developer Mode's line, in the room the stage
+                        // left under the page (PaneStage.footed).
+                        DevFoot(browser: browser, tab: tab, page: frame, corner: corner)
                     }
                 }
                 // Move, take out or close the page under the pointer, with

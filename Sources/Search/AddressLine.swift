@@ -150,6 +150,8 @@ struct AddressLine: View {
         let trailing: AnyView?
         let movesWindow: Bool
         @Environment(\.greys) private var greys
+        /// For the dev chip, a site in Developer Mode.
+        @ObservedObject private var mode = DevMode.shared
         /// The line and its site button, for the site card to hang under.
         @State private var line = ViewAnchor.Box()
         @State private var options = ViewAnchor.Box()
@@ -202,6 +204,11 @@ struct AddressLine: View {
                     Ask()
                 }
                 Spacer(minLength: 0)
+                if tab.page == nil, mode.isOn(tab) {
+                    // As the Agent Lab marks one: the status line under the
+                    // page has the rest (DevStatus.swift).
+                    DevChip()
+                }
                 if tab.isWeb, !row {
                     // The site card (#1240), for a page on the web: its
                     // room kept at rest, the button itself under the

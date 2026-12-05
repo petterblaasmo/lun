@@ -5,6 +5,7 @@
 - The What's New card has more room and comes in gently: a little wider, with more space around the headline, each feature's symbol on a soft tile in the window's colour, the rest as chips under And more, and its parts arriving one after another when it opens.
 - A tab of yours on a dev server on this Mac keeps its console, errors and requests from its first load whenever its site is in Developer Mode, not only while coding agents may use Lun: what your own dev tools in it show next. Turning Developer Mode off for the site lets it go.
 - A dev server tab that went to another site and back, or was open while coding agents were turned off and on again, is recorded again from its next load once its inspector answers, a few seconds on; before, it went unrecorded until it was closed.
+- A site in Developer Mode (any site on this Mac, by itself) has a status line under its page in the Agent Lab's dark look, in place of the floating bar: its address, the page's size and scale, the console's errors and the failed requests since it last loaded, and Web Inspector, Reload Ignoring Cache, Cache Off and × as before. The page is that much shorter, so nothing of it is hidden under the line, and the address field marks the site "dev".
 
 ## 0.3.1
 

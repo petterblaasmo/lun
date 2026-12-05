@@ -928,8 +928,6 @@ struct ContentView: View {
                                    leadingRoom: sideOnRight ? 0 : room, trailingRoom: sideOnRight ? room : 0)
                     }
                 }
-                // Developer Mode's bar, for a site in it (DevMode.swift).
-                .overlay(alignment: .bottomTrailing) { DevBar(browser: browser, tab: tab) }
                 .overlay(alignment: .topTrailing) {
                     if browser.finding {
                         FindBar(browser: browser)

@@ -1,0 +1,215 @@
+import AppKit
+import SwiftUI
+
+// Developer Mode's status line (DevMode.swift), under a page whose site is
+// in it, in the Agent Lab's look: drawn dark in either appearance, as the
+// Lab's own line is. The site, the page's size and scale, the console's
+// errors and the failed requests since the page last loaded — as its dev
+// tab's recorder has them (DevTabRecorder), for a site on this Mac — and
+// the tools the floating bar had: Web Inspector, a reload that skips the
+// cache, the cache kept off for the site's reloads, and × to turn
+// Developer Mode off for the site.
+//
+// It takes a line of the window rather than floating over the page, as the
+// Lab's does: the stage makes the page that much shorter (PaneStage), so
+// nothing of the page is under the line, and the page's corners stand on
+// the line's colour.
+
+/// The status line in the room the stage left under a page whose site is
+/// in Developer Mode (PaneStage.footed), the page's rounded foot standing
+/// on it rather than on the window.
+struct DevFoot: View {
+    let browser: Browser
+    @ObservedObject var tab: Tab
+    /// Where the page is on the stage, from its top left.
+    let page: CGRect
+    /// The page's corners, as a card on the window's frame (see CardEdge).
+    let corner: CGFloat
+    @ObservedObject private var mode = DevMode.shared
+    /// For Settings' switch for local sites.
+    @ObservedObject private var prefs = Shared.prefs
+
+    var body: some View {
+        // As the stage decides it: a page of the web on screen here, tall
+        // enough to spare the line.
+        if mode.isOn(tab), tab.isWeb, !tab.asleep, !tab.floating, page.height > DevStatusLine.height * 3 {
+            VStack(spacing: 0) {
+                PageFoot(corner: corner)
+                    .fill(LabColours.raised, style: FillStyle(eoFill: true))
+                    .frame(height: corner)
+                    .clipped()
+                    .allowsHitTesting(false)
+                DevStatusLine(browser: browser, tab: tab, viewport: page.size, corner: corner)
+                    .frame(height: DevStatusLine.height)
+                    .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: corner, bottomTrailingRadius: corner,
+                                                      style: .continuous))
+            }
+            .frame(width: page.width)
+            .offset(x: page.minX, y: page.maxY - corner)
+            .transition(.opacity)
+        }
+    }
+}
+
+/// What a page's rounded foot leaves of the strip it stands on: its two
+/// corners, filled even-odd, the page's own shape taken out.
+private struct PageFoot: Shape {
+    let corner: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path(rect)
+        path.addPath(UnevenRoundedRectangle(bottomLeadingRadius: corner, bottomTrailingRadius: corner, style: .continuous)
+            .path(in: CGRect(x: rect.minX, y: rect.maxY - corner * 2, width: rect.width, height: corner * 2)))
+        return path
+    }
+}
+
+/// What the line counts, for a page with a recorder.
+struct DevStatusLine: View {
+    static let height: CGFloat = 28
+
+    let browser: Browser
+    @ObservedObject var tab: Tab
+    let viewport: CGSize
+    let corner: CGFloat
+    @ObservedObject private var mode = DevMode.shared
+    @State private var tally: LabTally?
+    @State private var width: CGFloat = 0
+
+    var body: some View {
+        HStack(spacing: 14) {
+            HStack(spacing: 8) {
+                DevChip(dark: true)
+                if width >= 560, let url = tab.pageAddress {
+                    // The whole address, selectable to copy a part of it.
+                    Text(url.absoluteString)
+                        .font(.system(size: 11.5, design: .monospaced))
+                        .foregroundStyle(LabColours.text)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: 360, alignment: .leading)
+                }
+            }
+            .layoutPriority(-1)
+            if width >= 420, viewport.width > 0 {
+                item("Viewport", Text(verbatim: "\(Int(viewport.width))×\(Int(viewport.height))"))
+                item("Scale", Text(verbatim: "\(Int((tab.zoom * 100).rounded()))%"))
+            }
+            if let tally {
+                item("Console", Text(verbatim: tally.errors == 1 ? "1 error" : "\(tally.errors) errors")
+                    .foregroundColor(Color(nsColor: tally.errors == 0 ? Palette.NS.safe : Palette.NS.unsafe)))
+                HStack(spacing: 4) {
+                    Text("Network")
+                    Text(verbatim: "\(tally.failed) failed")
+                        .foregroundColor(tally.failed == 0 ? LabColours.text : Color(nsColor: Palette.NS.unsafe))
+                        .fontWeight(.medium)
+                    Text(verbatim: "of \(tally.total)")
+                }
+                .fixedSize()
+            }
+            Spacer(minLength: 0)
+            tools
+        }
+        .font(.system(size: 12).monospacedDigit())
+        .foregroundStyle(LabColours.muted)
+        .lineLimit(1)
+        .padding(.leading, 10 + corner / 3)
+        .padding(.trailing, 6 + corner / 3)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(LabColours.raised)
+        .overlay(alignment: .top) { LabColours.line.frame(height: 1) }
+        .environment(\.colorScheme, .dark)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .task(id: tab.id) { await count() }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Developer Mode")
+    }
+
+    private var tools: some View {
+        let url = tab.pageAddress
+        let noCache = mode.skipsCache(url)
+        return HStack(spacing: 2) {
+            DevTool(symbol: "hammer", help: "Web Inspector", keys: "view.inspector") { browser.toggleWebInspector() }
+            DevTool(symbol: "arrow.clockwise", help: "Reload Ignoring Cache", keys: "view.reloadOrigin") {
+                tab.reload(fromOrigin: true)
+            }
+            DevTool(symbol: noCache ? "externaldrive.fill.badge.xmark" : "externaldrive.badge.xmark",
+                    help: noCache ? "Cache Off for This Site's Reloads — Turn On" : "Turn Cache Off for This Site's Reloads",
+                    on: noCache) {
+                mode.setSkipsCache(!noCache, for: url)
+            }
+            DevTool(symbol: "xmark", help: "Turn Off Developer Mode for This Site", keys: "view.developerMode") {
+                mode.set(false, for: url, shy: tab.shy)
+            }
+        }
+        .fixedSize()
+    }
+
+    private func item(_ name: String, _ value: Text) -> some View {
+        HStack(spacing: 4) {
+            Text(name)
+            value.foregroundColor(LabColours.text).fontWeight(.medium)
+        }
+        .fixedSize()
+    }
+
+    /// The recorder's counts, each second the line is up: nothing for a page
+    /// with none (a site elsewhere, or Web Inspector already open on it).
+    private func count() async {
+        tally = nil
+        while !Task.isCancelled {
+            tally = await withCheckedContinuation { done in
+                DevTabRecorder.shared.tally(tab) { done.resume(returning: $0) }
+            }
+            try? await Task.sleep(nanoseconds: 1_000_000_000)
+        }
+    }
+}
+
+/// "dev": a site in Developer Mode, in the status line and the address
+/// field, as the Agent Lab marks one.
+struct DevChip: View {
+    /// On the Lab's dark line, rather than the window's own field.
+    var dark = false
+
+    var body: some View {
+        Text("dev")
+            .font(.system(size: 11.5, weight: .medium))
+            .foregroundStyle(dark ? LabColours.text : Palette.ink)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 1)
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
+                .fill(LabColours.agent.opacity(dark ? 0.3 : 0.18)))
+            .fixedSize()
+            .help("Developer Mode: a site on this Mac, or one you turned it on for")
+            .accessibilityLabel("Developer Mode")
+    }
+}
+
+/// One of the line's tools.
+private struct DevTool: View {
+    let symbol: String
+    let help: String
+    var keys: String?
+    var on = false
+    let act: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        let shown = keys.flatMap { ShortcutStore.shared.display($0) }.map { "\(help) (\($0))" } ?? help
+        Button(action: act) {
+            Image(systemName: symbol)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(on || hovering ? LabColours.text : LabColours.muted)
+                .frame(width: 24, height: 22)
+                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                    .fill(on ? LabColours.agent.opacity(0.4) : hovering ? LabColours.fill : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(Gives())
+        .hovers($hovering)
+        .help(shown)
+        .accessibilityLabel(help)
+    }
+}

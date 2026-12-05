@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Developer Mode's status line under a dev server's page, in a hidden probe.
+
+Build first (`./build.sh`), then `/usr/bin/python3 Tests/dev_status_line.py
+[PICTURES]`. A world of its own with Developer Mode on for sites on this Mac,
+and coding agents off. No window is shown; with PICTURES, the window is
+pictured in light and dark from its own drawing, never the screen.
+
+Checked: a page on 127.0.0.1 is in Developer Mode and recorded from its first
+load without any agent (DevTabRecorder); its line counts the console's error
+and the failed request; the page is the line's height shorter, so nothing of
+it is under the line; turned off for the site, the line goes, the page has
+its whole height back and nothing is recorded; turned on again, it records
+from the next load once its inspector answers again.
+"""
+
+import sys
+import time
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import split_view as sv  # noqa: E402
+
+sv.use("dev-status")
+PICTURES = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+LINE = 28
+
+APP = """<!doctype html><meta charset=utf-8><title>Dev app</title>
+<style>:root{color-scheme:light dark}body{font:16px system-ui;margin:0;padding:32px}
+footer{position:fixed;bottom:0;left:0;right:0;padding:10px 32px;background:#2563eb;color:#fff}</style>
+<h1>Dev app</h1><p>Served from this Mac.</p><footer>A footer fixed to the page's foot</footer>
+<script>
+  console.error('chat config missing');
+  fetch('/api/chat-config');
+</script>"""
+
+
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body, status = (APP, 200) if self.path == "/app" else ("missing", 404)
+        data = body.encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *a):
+        pass
+
+
+sv.srv.RequestHandlerClass = H
+
+
+def devmode(page, **f):
+    return sv.cmd({"do": "devmode", "id": page, **f})
+
+
+def until(check, within=10):
+    end = time.time() + within
+    while time.time() < end:
+        got = check()
+        if got:
+            return got
+        time.sleep(0.2)
+    return None
+
+
+def picture(name):
+    if PICTURES is None:
+        return
+    PICTURES.mkdir(parents=True, exist_ok=True)
+    for look in ("light", "dark"):
+        sv.cmd({"do": "ui", "look": look})
+        time.sleep(0.8)
+        sv.cmd({"do": "pages", "on": True})
+        try:
+            time.sleep(0.5)
+            sv.cmd({"do": "picture", "path": str(PICTURES / f"{name}-{look}.png")})
+        finally:
+            sv.cmd({"do": "pages", "on": False})
+    sv.cmd({"do": "ui", "look": "light"})
+
+
+def main():
+    t = sv.T()
+    try:
+        sv.setup(**{"developer.local": True})
+        sv.launch()
+        page = sv.page("app")
+        st = devmode(page)
+        t.ok("a site on this Mac is in Developer Mode by itself", st["on"] is True, st)
+        t.ok("recorded from its first load, with no agent", st["recording"] is True, st)
+        counted = until(lambda: (lambda s: s if s["tally"].get("errors", 0) >= 1 and s["tally"].get("failed", 0) >= 1 else None)(devmode(page)))
+        # WebKit logs the failed request as an error of its own, too.
+        t.ok("the line counts its console errors and its failed request", counted is not None
+             and counted["tally"]["errors"] >= 1 and counted["tally"]["failed"] == 1, counted or devmode(page))
+        shorter = sv.ev(page, "innerHeight")
+        picture("dev-status-line")
+
+        st = devmode(page, set=False)
+        t.ok("turned off for the site", st["on"] is False, st)
+        taller = until(lambda: (lambda h: h if h and h > shorter else None)(sv.ev(page, "innerHeight")))
+        t.ok(f"the page has the line's room back ({shorter} → {taller})", taller == shorter + LINE, (shorter, taller))
+        t.ok("and is no longer recorded", until(lambda: devmode(page)["recording"] is False) is not None, devmode(page))
+        picture("dev-status-off")
+
+        # WebKit makes the inspector's page afresh, a few seconds on — and
+        # only for an app that isn't hidden, as a probe's is: its pages
+        # painting, off every screen, for the wait.
+        sv.cmd({"do": "pages", "on": True})
+        try:
+            st = devmode(page, set=True)
+            t.ok("on again", st["on"] is True, st)
+            ready = until(lambda: devmode(page)["tally"] != {}, within=25)
+            t.ok("its inspector answers again", ready is not None, devmode(page))
+            devmode(page, reload=True)
+            again = until(lambda: (lambda s: s if s["tally"].get("failed", 0) >= 1 else None)(devmode(page)))
+            t.ok("recorded again from the next load", again is not None, devmode(page))
+        finally:
+            sv.cmd({"do": "pages", "on": False})
+        back = until(lambda: (lambda h: h if h == shorter else None)(sv.ev(page, "innerHeight")))
+        t.ok("and the page makes room for the line again", back == shorter, sv.ev(page, "innerHeight"))
+    finally:
+        t.done()
+        sv.finish()
+    sys.exit(1 if t.failed else 0)
+
+
+if __name__ == "__main__":
+    main()

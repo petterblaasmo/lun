@@ -116,6 +116,16 @@ final class AgentInspector {
     /// the inspector page with `arguments` as its variables. A frontend
     /// WebKit made afresh (it does, now and then) gets the script again
     /// first; what the old one recorded is gone with it.
+    /// The console's errors and the failed requests since the page last
+    /// loaded, of how many: the Agent Lab's status line, and Developer
+    /// Mode's.
+    func tally(_ done: @escaping (LabTally?) -> Void) {
+        call("return lunAgent.tally();") { result in
+            guard let counts = (try? result.get()) as? [String: Any] else { return done(nil) }
+            done(LabTally(errors: counts["errors"] as? Int ?? 0, failed: counts["failed"] as? Int ?? 0, total: counts["total"] as? Int ?? 0))
+        }
+    }
+
     func call(_ body: String, _ arguments: [String: Any] = [:], _ done: @escaping (Result<Any?, AgentRefusal>) -> Void) {
         guard let frontend = link.frontend(besides: web) else {
             return done(.failure(AgentRefusal(code: "no_inspector", message: "The page's inspector is gone")))

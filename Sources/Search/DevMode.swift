@@ -2,9 +2,10 @@ import AppKit
 import SwiftUI
 
 // Developer Mode, site by site (byearc's "developer view", Cra's Developer
-// Mode): the page's whole address and a slim bar of the tools you reach for
-// while building a site — Web Inspector, a reload that skips the cache, and
-// a cache kept off for the site's reloads.
+// Mode): a status line under the page (DevStatus.swift) with its whole
+// address, what went wrong in it, and the tools you reach for while
+// building a site — Web Inspector, a reload that skips the cache, and a
+// cache kept off for the site's reloads.
 //
 // On by itself for a site on this Mac — localhost, 127.0.0.1, [::1], and
 // names ending in .localhost or .test — unless Settings › About › Developer
@@ -12,9 +13,7 @@ import SwiftUI
 // ⇧⌥⌘I, and remembered for that site. Nothing changes for any other site:
 // someone who never opens a local server never sees it.
 //
-// The bar floats over the page's bottom corner, as the link bubble does,
-// rather than taking a line of the window: the page keeps its size, which
-// is what a developer is looking at. × turns it off for the site.
+// × on the line turns it off for the site.
 
 @MainActor
 final class DevMode: ObservableObject {
@@ -112,73 +111,5 @@ extension Browser {
     func toggleDeveloperMode() {
         guard let tab = active, DevMode.host(of: tab.pageAddress) != nil else { return }
         DevMode.shared.toggle(tab)
-    }
-}
-
-/// The bar, over the page's bottom corner while its site is in Developer
-/// Mode: the whole address, then the tools.
-struct DevBar: View {
-    let browser: Browser
-    @ObservedObject var tab: Tab
-    @ObservedObject private var mode = DevMode.shared
-    /// For Settings' switch for local sites.
-    @ObservedObject private var prefs = Shared.prefs
-
-    var body: some View {
-        if mode.isOn(tab), let url = tab.pageAddress {
-            let noCache = mode.skipsCache(url)
-            HStack(spacing: 2) {
-                Image(systemName: "chevron.left.forwardslash.chevron.right")
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Palette.muted)
-                    .padding(.leading, 9)
-                    .padding(.trailing, 4)
-                    .help("Developer Mode")
-                // The whole address, selectable to copy a part of it.
-                Text(url.absoluteString)
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(Palette.ink)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: 420, alignment: .leading)
-                    .padding(.trailing, 6)
-                Rectangle().fill(Palette.rule).frame(width: 1, height: 14)
-                tool("hammer", "Web Inspector", keys: "view.inspector") { browser.toggleWebInspector() }
-                tool("arrow.clockwise", "Reload Ignoring Cache", keys: "view.reloadOrigin") {
-                    tab.reload(fromOrigin: true)
-                }
-                tool(noCache ? "externaldrive.fill.badge.xmark" : "externaldrive.badge.xmark",
-                     noCache ? "Cache Off for This Site's Reloads — Turn On" : "Turn Cache Off for This Site's Reloads",
-                     on: noCache) {
-                    mode.setSkipsCache(!noCache, for: url)
-                }
-                tool("xmark", "Turn Off Developer Mode for This Site", keys: "view.developerMode") {
-                    mode.set(false, for: url, shy: tab.shy)
-                }
-                .padding(.trailing, 3)
-            }
-            .frame(height: 26)
-            // It floats over the page, as the address list does.
-            .elevated(.float, in: Capsule())
-            .padding(10)
-            .transition(.opacity)
-        }
-    }
-
-    private func tool(_ symbol: String, _ help: String, keys: String? = nil, on: Bool = false,
-                      action: @escaping () -> Void) -> some View {
-        let shown = keys.flatMap { ShortcutStore.shared.display($0) }.map { "\(help) (\($0))" } ?? help
-        return Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(on ? Palette.ink : Palette.muted)
-                .frame(width: 22, height: 22)
-                .background(on ? Palette.wash : .clear, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .help(shown)
-        .accessibilityLabel(help)
     }
 }
