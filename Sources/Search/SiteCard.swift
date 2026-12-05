@@ -432,6 +432,11 @@ struct SiteCard: View {
                 if DevMode.host(of: tab.pageAddress) != nil {
                     Developer(tab: tab)
                 }
+                // While coding agents may use Lun: whether one asks you
+                // before it sends a form here, as the hand on its line sets.
+                if prefs.agents, !tab.shy, origin != nil, let site = AgentAsk.site(tab.pageAddress) {
+                    AgentsAsk(site: site)
+                }
                 if prefs.keepsSitesAwake, tab.awakeHost != nil {
                     Line("Keep This Site Awake") {
                         Switch(on: Binding(get: { browser.keepsAwake(tab) }, set: { browser.keepAwake($0, for: tab) }))
@@ -719,6 +724,20 @@ struct SiteCard: View {
                 Switch(on: Binding(get: { mode.isOn(tab) }, set: { mode.set($0, for: tab.pageAddress, shy: tab.shy) }))
             }
             .help("The page's whole address and quick tools: Web Inspector, reload ignoring cache, cache off")
+        }
+    }
+
+    /// Ask before submitting for the site (AgentAsk.swift): the same as
+    /// the hand on an agent's line, before any agent is here.
+    private struct AgentsAsk: View {
+        let site: String
+        @ObservedObject private var ask = AgentAsk.shared
+
+        var body: some View {
+            Line("Agents Ask Before Submitting") {
+                Switch(on: Binding(get: { ask.sites.contains(site) }, set: { ask.set($0, for: site) }))
+            }
+            .help("A coding agent asks you before it sends a form on \(site): its line names the button, and it goes on only once you say Submit")
         }
     }
 

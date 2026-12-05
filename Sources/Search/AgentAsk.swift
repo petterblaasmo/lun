@@ -4,8 +4,9 @@ import Foundation
 // coding agent sends a form (a submit button, a Save, Send or Pay, a field
 // typed with submit, or Enter pressed), its line asks you, naming what it
 // is about to press, and it goes on only once you say Submit. Turned on or
-// off for a site from the hand on the agent's line there; kept between
-// launches, in Lun's own settings, never as a row of its own in Settings.
+// off for a site from the hand on the agent's line there, or from the site's
+// card; kept between launches, in Lun's own settings, never as a row of its
+// own in Settings.
 //
 // A call waits for you a while. Not answered by then, the agent is told
 // you're being asked and to call again; the question stays up, and your
