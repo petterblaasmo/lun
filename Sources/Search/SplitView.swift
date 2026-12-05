@@ -17,6 +17,8 @@ struct SplitStage: View {
     /// ContentView.immersing), never on the stage's own.
     var immersed: Tab.ID? = nil
     @ObservedObject private var drag = TabDrag.shared
+    /// An agent's tab watched beside the page (AgentBeside).
+    @ObservedObject private var beside = AgentBeside.shared
     /// Where each page on screen is, as the stage last said.
     @State private var frames: [Tab.ID: CGRect] = [:]
     /// The page under the pointer, with two up.
@@ -30,6 +32,11 @@ struct SplitStage: View {
     @MainActor
     static func shown(_ ahead: PageAhead.Shown?, in browser: Browser) -> (tabs: [Tab], split: TabSplit?, focused: Tab.ID?) {
         if let ahead { return (ahead.tabs, ahead.split, ahead.front.id) }
+        // An agent's tab watched beside yours: the two as a pair of the
+        // stage's own, never one of the row's (AgentBeside).
+        if let yours = browser.active, let agents = AgentBeside.tab(in: browser) {
+            return ([yours, agents], AgentBeside.shared.pair(yours, agents), yours.id)
+        }
         let split = browser.activeSplit
         let tabs: [Tab] = split.map { pair in pair.tabs.compactMap { id in browser.tabs.first { $0.id == id } } }
             ?? browser.active.map { [$0] } ?? []
@@ -50,10 +57,25 @@ struct SplitStage: View {
         // left and the pages past the right edge, for good.
         PaneStageView(
             tabs: shown, split: split, focused: stage.focused,
-            commit: { id, sizes in browser.setSplitSizes(id, sizes) },
-            focus: { tab in browser.focusPane(tab) },
+            commit: { id, sizes in
+                if id == beside.id { beside.commit(sizes) } else { browser.setSplitSizes(id, sizes) }
+            },
+            // The agent's page beside yours is never the one in front: a
+            // click there is in its page, and yours stays the tab you're on.
+            focus: { tab in if !(beside.isPair(split) && tab.id != split?.left) { browser.focusPane(tab) } },
             frames: { frames = $0 },
             action: { action in
+                if beside.isPair(split) {
+                    switch action {
+                    case .even: beside.commit([0.5, 0.5])
+                    case .separate, .closeBoth:
+                        for session in AgentControl.shared.beside where session.browser === browser {
+                            AgentControl.shared.showBeside(session, false)
+                        }
+                    case .swap, .scrollTogether: break
+                    }
+                    return
+                }
                 switch action {
                 case .swap: browser.swapSplit()
                 case .even: browser.evenSplit()
@@ -88,7 +110,7 @@ struct SplitStage: View {
                 // Settings › Browsing › Mouse and trackpad › Controls over a
                 // page in Split View on. Not while a tab is carried over the
                 // pages.
-                if browser.prefs.splitControls, own, split != nil, shown.count > 1, drag.preview == nil {
+                if browser.prefs.splitControls, own, split != nil, !beside.isPair(split), shown.count > 1, drag.preview == nil {
                     ZStack(alignment: .topLeading) {
                         ForEach(Array(shown.enumerated()), id: \.element.id) { index, tab in
                             if let frame = frames[tab.id], hovered == tab.id || onControls == tab.id {
