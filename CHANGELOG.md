@@ -6,6 +6,7 @@
 - A tab of yours on a dev server on this Mac keeps its console, errors and requests from its first load whenever its site is in Developer Mode, not only while coding agents may use Lun: what your own dev tools in it show next. Turning Developer Mode off for the site lets it go.
 - A dev server tab that went to another site and back, or was open while coding agents were turned off and on again, is recorded again from its next load once its inspector answers, a few seconds on; before, it went unrecorded until it was closed.
 - A site in Developer Mode (any site on this Mac, by itself) has a status line under its page in the Agent Lab's dark look, in place of the floating bar: its address, the page's size and scale, the console's errors and the failed requests since it last loaded, and Web Inspector, Reload Ignoring Cache, Cache Off and × as before. The page is that much shorter, so nothing of it is hidden under the line, and the address field marks the site "dev".
+- The status line's Console and Network open a panel over it: Problems (the errors and failed requests since the page last loaded), Console and Network, the newest in view, each row copied with a click and Copy All for the problems at once, to paste for an agent or into an issue. The page makes room for it as it does for the line, and gets it back when it closes.
 
 ## 0.3.1
 

@@ -19,6 +19,13 @@ import SwiftUI
 /// in Developer Mode (PaneStage.footed), the page's rounded foot standing
 /// on it rather than on the window.
 struct DevFoot: View {
+    /// What the stage takes from a page for it: the line, and the panel
+    /// over it while that is open (DevPanel).
+    @MainActor
+    static func room(_ tab: Tab) -> CGFloat {
+        DevStatusLine.height + (DevMode.shared.panel(for: tab) != nil ? DevPanel.height : 0)
+    }
+
     let browser: Browser
     @ObservedObject var tab: Tab
     /// Where the page is on the stage, from its top left.
@@ -39,6 +46,10 @@ struct DevFoot: View {
                     .frame(height: corner)
                     .clipped()
                     .allowsHitTesting(false)
+                if let kind = mode.panel(for: tab) {
+                    DevPanelView(tab: tab, kind: kind)
+                        .frame(height: DevPanel.height)
+                }
                 DevStatusLine(browser: browser, tab: tab, viewport: page.size, corner: corner)
                     .frame(height: DevStatusLine.height)
                     .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: corner, bottomTrailingRadius: corner,
@@ -97,16 +108,21 @@ struct DevStatusLine: View {
                 item("Scale", Text(verbatim: "\(Int((tab.zoom * 100).rounded()))%"))
             }
             if let tally {
-                item("Console", Text(verbatim: tally.errors == 1 ? "1 error" : "\(tally.errors) errors")
-                    .foregroundColor(Color(nsColor: tally.errors == 0 ? Palette.NS.safe : Palette.NS.unsafe)))
-                HStack(spacing: 4) {
-                    Text("Network")
-                    Text(verbatim: "\(tally.failed) failed")
-                        .foregroundColor(tally.failed == 0 ? LabColours.text : Color(nsColor: Palette.NS.unsafe))
-                        .fontWeight(.medium)
-                    Text(verbatim: "of \(tally.total)")
+                // Each opens the panel at its own (DevPanel).
+                opens(.console) {
+                    item("Console", Text(verbatim: tally.errors == 1 ? "1 error" : "\(tally.errors) errors")
+                        .foregroundColor(Color(nsColor: tally.errors == 0 ? Palette.NS.safe : Palette.NS.unsafe)))
                 }
-                .fixedSize()
+                opens(.network) {
+                    HStack(spacing: 4) {
+                        Text("Network")
+                        Text(verbatim: "\(tally.failed) failed")
+                            .foregroundColor(tally.failed == 0 ? LabColours.text : Color(nsColor: Palette.NS.unsafe))
+                            .fontWeight(.medium)
+                        Text(verbatim: "of \(tally.total)")
+                    }
+                    .fixedSize()
+                }
             }
             Spacer(minLength: 0)
             tools
@@ -130,20 +146,36 @@ struct DevStatusLine: View {
         let url = tab.pageAddress
         let noCache = mode.skipsCache(url)
         return HStack(spacing: 2) {
-            DevTool(symbol: "hammer", help: "Web Inspector", keys: "view.inspector") { browser.toggleWebInspector() }
-            DevTool(symbol: "arrow.clockwise", help: "Reload Ignoring Cache", keys: "view.reloadOrigin") {
+            DevIconButton(symbol: "hammer", help: "Web Inspector", keys: "view.inspector") { browser.toggleWebInspector() }
+            DevIconButton(symbol: "arrow.clockwise", help: "Reload Ignoring Cache", keys: "view.reloadOrigin") {
                 tab.reload(fromOrigin: true)
             }
-            DevTool(symbol: noCache ? "externaldrive.fill.badge.xmark" : "externaldrive.badge.xmark",
+            DevIconButton(symbol: noCache ? "externaldrive.fill.badge.xmark" : "externaldrive.badge.xmark",
                     help: noCache ? "Cache Off for This Site's Reloads — Turn On" : "Turn Cache Off for This Site's Reloads",
                     on: noCache) {
                 mode.setSkipsCache(!noCache, for: url)
             }
-            DevTool(symbol: "xmark", help: "Turn Off Developer Mode for This Site", keys: "view.developerMode") {
+            DevIconButton(symbol: "xmark", help: "Turn Off Developer Mode for This Site", keys: "view.developerMode") {
                 mode.set(false, for: url, shy: tab.shy)
             }
         }
         .fixedSize()
+    }
+
+    /// A count that opens the panel at `kind`, or closes it there.
+    private func opens(_ kind: DevPanel.Kind, _ label: () -> some View) -> some View {
+        let open = mode.panel(for: tab) == kind
+        return Button { mode.show(open ? nil : kind, for: tab) } label: {
+            label()
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                    .fill(open ? LabColours.fill : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(Gives())
+        .padding(.horizontal, -6)
+        .help(open ? "Close the panel" : "Show \(kind.title)")
     }
 
     private func item(_ name: String, _ value: Text) -> some View {
@@ -188,7 +220,7 @@ struct DevChip: View {
 }
 
 /// One of the line's tools.
-private struct DevTool: View {
+struct DevIconButton: View {
     let symbol: String
     let help: String
     var keys: String?
