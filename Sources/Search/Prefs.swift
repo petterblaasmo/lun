@@ -972,6 +972,16 @@ final class Preferences: ObservableObject {
         }
     }
     nonisolated static let backspaceKey = "keys.backspaceBack"
+    /// Tab goes to each link on a page too, as Safari's "Press Tab to
+    /// highlight each item on a webpage" does (see Web.tabLinks). Off, as in
+    /// Safari: ⌥Tab reaches the links meanwhile (#2107).
+    @Published var tabHighlightsLinks: Bool {
+        didSet {
+            store.set(tabHighlightsLinks, forKey: Preferences.tabLinksKey)
+            Web.tabLinksEverywhere()
+        }
+    }
+    nonisolated static let tabLinksKey = "keys.tabLinks"
     /// Pins as in Arc: a link from a pinned tab to another site opens in a
     /// peek, so the pin stays on its page (see Peek.swift), and ⌘W takes it
     /// back to the page it was pinned at. Half of "Pins keep their site"
@@ -1656,6 +1666,7 @@ final class Preferences: ObservableObject {
         optionClickSplits = store.bool(forKey: "links.optionSplit")
         splitControls = store.bool(forKey: "split.controls")
         backspaceGoesBack = store.bool(forKey: Preferences.backspaceKey)
+        tabHighlightsLinks = store.bool(forKey: Preferences.tabLinksKey)
         pinsPeek = keepsSite
         readsTwins = store.bool(forKey: "reader.twins")
         // On for everyone who never touched it (Drice, 25 Nov 2026).

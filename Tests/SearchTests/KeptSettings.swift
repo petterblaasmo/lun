@@ -176,6 +176,7 @@ enum KeptSettings {
         keep("peekStays", \.peekStays)
         keep("optionClickSplits", \.optionClickSplits)
         keep("backspaceGoesBack", \.backspaceGoesBack)
+        keep("tabHighlightsLinks", \.tabHighlightsLinks)
         keep("pinsPeek", \.pinsPeek)
         keep("readsTwins", \.readsTwins)
         keep("readerFollowsLook", \.readerFollowsLook)
