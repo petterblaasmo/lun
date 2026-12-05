@@ -118,7 +118,7 @@ struct AgentMarkLayer: View {
         .clipped()
         .offset(x: page.minX, y: page.minY)
         .allowsHitTesting(false)
-        .animation(.easeOut(duration: 0.15), value: marks.marks[tab.id])
+        .animation(Motion.quick, value: marks.marks[tab.id])
         .accessibilityHidden(true)
     }
 }
@@ -155,6 +155,8 @@ enum AgentNotice {
     }
 
     /// Clicked: the tab of yours in front; a headless page's, the Lab.
+    /// Lun is made active by the click itself (SiteNotifications.clicked):
+    /// never by an agent's own code.
     static func clicked(_ info: [AnyHashable: Any]) {
         let id = (info[SiteNotifications.senderKey] as? String).flatMap(UUID.init(uuidString:))
         if let id, let browser = Browsers.all.first(where: { $0.tabs.contains { $0.id == id } }),
@@ -164,6 +166,5 @@ enum AgentNotice {
         } else {
             AgentLab.shared.open()
         }
-        NSApp.activate()
     }
 }

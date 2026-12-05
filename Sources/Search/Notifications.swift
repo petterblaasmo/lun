@@ -183,7 +183,12 @@ final class SiteNotifications: NSObject {
 
     /// Clicked: the site's tab in front, and the click to its worker.
     func clicked(_ info: [AnyHashable: Any]) {
-        if info["search.kind"] as? String == AgentNotice.kind { return AgentNotice.clicked(info) }
+        // An agent's: its tab or the Lab, Lun in front for your click.
+        if info["search.kind"] as? String == AgentNotice.kind {
+            AgentNotice.clicked(info)
+            NSApp.activate()
+            return
+        }
         let key = info["search.key"] as? String
         let from = key.flatMap { stores.removeValue(forKey: $0) }
         bringForward(info, from: from)
