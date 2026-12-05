@@ -34,12 +34,12 @@ final class AgentLabLookTests: XCTestCase {
         let email = steps.begin("type", target: "", tab: nil, at: 0)
         XCTAssertEqual(steps.step(email)?.target, "", "nothing of the text before the field is known")
         steps.located(email, role: "textbox", name: "Email", secret: false, typed: "petter@fjord.example")
-        XCTAssertEqual(steps.step(email)?.target, "\u{201C}petter@fjord.example\u{201D}")
+        XCTAssertEqual(steps.step(email)?.target, "textbox \u{201C}Email\u{201D} \u{201C}petter@fjord.example\u{201D}")
         XCTAssertEqual(steps.step(email)?.keys, "petter@fjord.example")
         for typed in ["hunter2", "a much longer password than eight letters"] {
             let password = steps.begin("type", target: "", tab: nil, at: 0)
             steps.located(password, role: "textbox", name: "Password", secret: true, typed: typed)
-            XCTAssertEqual(steps.step(password)?.target, LabSteps.bullets)
+            XCTAssertEqual(steps.step(password)?.target, "textbox \u{201C}Password\u{201D} \(LabSteps.bullets)")
             XCTAssertEqual(steps.step(password)?.keys, LabSteps.bullets, "nor how long it is")
             XCTAssertFalse(steps.all.contains { $0.target.contains(typed) || ($0.keys ?? "").contains(typed) })
         }

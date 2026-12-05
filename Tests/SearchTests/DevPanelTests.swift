@@ -95,13 +95,22 @@ final class DevPanelTests: XCTestCase {
     }
 
     func testOpenedForOneTab() {
-        let one = Tab(), other = Tab()
-        defer { DevMode.shared.show(nil, for: one) }
+        let one = Tab(), other = Tab(), web = Tab()
+        one.restore(url: URL(string: "http://localhost:3000/")!, title: "One")
+        other.restore(url: URL(string: "http://localhost:3000/other")!, title: "Other")
+        web.restore(url: URL(string: "https://example.com/")!, title: "Web")
+        let before = DevMode.shared.localOverride
+        DevMode.shared.localOverride = true
+        defer {
+            DevMode.shared.show(nil, for: one)
+            DevMode.shared.localOverride = before
+        }
         DevMode.shared.show(.network, for: one)
         XCTAssertEqual(DevMode.shared.panel(for: one), .network)
         XCTAssertNil(DevMode.shared.panel(for: other))
         XCTAssertEqual(DevFoot.room(one), DevStatusLine.height + DevPanel.height)
         XCTAssertEqual(DevFoot.room(other), DevStatusLine.height)
+        XCTAssertEqual(DevFoot.room(web), 0, "no foot, no room")
     }
 
     // MARK: -
