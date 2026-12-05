@@ -563,6 +563,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                 if failedAt != nil { failedAt = nil }
                 // A page came, or the tab went elsewhere: no more tries.
                 if dnsRetryMade { dnsRetry.stop() }
+                if devWaitMade { devWait.stop() }
             }
         }
     }
@@ -581,6 +582,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         return DNSRetry(tab: self)
     }()
     private var dnsRetryMade = false
+    /// The wait for a dev server on this Mac that isn't answering
+    /// (DevServerWait.swift).
+    private(set) lazy var devWait: DevServerWait = {
+        devWaitMade = true
+        return DevServerWait(tab: self)
+    }()
+    private var devWaitMade = false
     /// How far down the page you are, nought to one. The tab's own pill fills
     /// with it. Kept apart from the rest of the tab (see Reading): it changes
     /// all the way down a page, and only the fill has any use for it.
