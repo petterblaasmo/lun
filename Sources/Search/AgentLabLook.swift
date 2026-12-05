@@ -27,6 +27,12 @@ struct LabStep: Identifiable, Equatable {
     var took: TimeInterval?
     /// Its refusal's code, if it failed.
     var error: String?
+    /// The element it acted on, as read_page names it.
+    var element: String?
+    /// For a step that changed a field (type, select_option): what it held
+    /// before and after, as may be shown: bullets for a secret field.
+    var before: String?
+    var after: String?
 
     var done: Bool { took != nil }
 }
@@ -52,9 +58,18 @@ struct LabSteps: Equatable {
 
     /// What it acted on, once the element is known; and for one typed
     /// into, what may be shown of the text.
-    mutating func located(_ id: Int, role: String, name: String, secret: Bool, typed: String?) {
+    mutating func located(_ id: Int, role: String, name: String, secret: Bool, typed: String?,
+                          before: String? = nil, appended: Bool = false, chose: String? = nil) {
         guard let index = all.firstIndex(where: { $0.id == id }) else { return }
         let element = Self.element(role: role, name: name)
+        all[index].element = element
+        if let typed {
+            all[index].before = Self.value(before ?? "", secret: secret)
+            all[index].after = Self.value(appended ? (before ?? "") + typed : typed, secret: secret)
+        } else if let chose {
+            all[index].before = Self.value(before ?? "", secret: secret)
+            all[index].after = Self.value(chose, secret: secret)
+        }
         if let typed {
             let shown = Self.masked(typed, secret: secret)
             all[index].keys = shown
@@ -99,6 +114,12 @@ struct LabSteps: Equatable {
     }
 
     static func quoted(_ text: String) -> String { "\u{201C}\(text)\u{201D}" }
+
+    /// A field's value in a summary: quoted, "empty", or bullets.
+    static func value(_ text: String, secret: Bool) -> String {
+        if secret { return bullets }
+        return text.isEmpty ? "empty" : quoted(masked(text, secret: false))
+    }
 
     /// `button "Sign in"`: an element as read_page names it.
     static func element(role: String, name: String) -> String {

@@ -73,6 +73,10 @@ struct DevFoot: View {
                             .frame(height: AgentLine.height)
                     }
                     if let offer {
+                        if offer.summaryOpen {
+                            AgentSummaryPanel(offer: offer)
+                                .frame(height: DevPanel.height)
+                        }
                         AgentDoneLine(offer: offer)
                             .frame(height: AgentLine.height)
                     }

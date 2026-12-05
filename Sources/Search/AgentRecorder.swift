@@ -38,6 +38,14 @@ extension PageScripts {
       });
       out.count = same.length;
       out.nth = same.indexOf(el);
+      // What a field holds before the step changes it, for the summary an
+      // agent leaves (AgentSummary). Never a secret field's.
+      if (!out.secret) {
+        if (el.tagName === 'SELECT') out.before = el.selectedIndex >= 0 ? squash(el.options[el.selectedIndex].text) : '';
+        else if (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && !/^(checkbox|radio|file|button|submit|reset|image)$/i.test(el.type || '')))
+          out.before = String(el.value).slice(0, 300);
+        else if (el.isContentEditable) out.before = squash(el.innerText).slice(0, 300);
+      }
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) {
         var label = el.labels && el.labels.length ? squash(el.labels[0].innerText) : '';
         if (label) out.label = label;

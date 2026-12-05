@@ -9,7 +9,9 @@ is pictured in light and dark from its own drawing, never the screen.
 
 Checked: the live tabs an agent opens are together in a group named after
 it, and yours stays out of it; a tab of its own you click in is yours; once
-it is stopped, its tabs left have a line offering to close them, and Close
+it is stopped, its tabs left have a line offering to close them, with a
+summary of what it did (pages, fields before → after, a secret only as
+bullets) to open over it, and Close
 closes only the ones you didn't use; a tab it closes itself takes its group
 with it when it was the last; and Keep leaves its tabs as they are.
 """
@@ -87,6 +89,13 @@ def main():
              len(mine) == 1 and set(mine[0]["tabs"]) == {one, two}, gs)
         t.ok("and yours stays out of it", not any(yours in g["tabs"] for g in gs), gs)
 
+        # What it does, for its summary.
+        read, _ = a.tool("read_page", page="p1")
+        name_box = ac.node(read, "textbox", "Name")["element"]
+        a.tool("type", element=name_box, text="Ada")
+        a.tool("type", element=name_box, text="Ada Lovelace")
+        a.tool("type", element=ac.node(read, "textbox", "Password")["element"], text="new-secret-9")
+
         ac.agents("touch", id=two)
         t.ok("a tab of its own you click in is yours", ac.agents().get("touched") == [two], ac.agents())
         ac.agents("lineselect", id=one)
@@ -101,6 +110,16 @@ def main():
         t.ok("on a line under them, where its own was",
              ac.until(lambda: height(one) == full - LINE), (full, height(one)))
         picture("agent-done")
+        summary = done[0].get("summary", "") if done else ""
+        t.ok("its summary: the pages it went to", "Pages (2):" in summary and "/form?two=1" in summary, summary)
+        t.ok("the field it changed, before → after", "textbox “Name”: empty → “Ada Lovelace”" in summary, summary)
+        t.ok("a secret only as bullets", "new-secret-9" not in summary and "•••• → ••••" in summary, summary)
+        sv.cmd({"do": "agents", "action": "done", "press": "summary"})
+        t.ok("opened over the line, it takes its room from the page",
+             ac.until(lambda: height(one) == full - LINE - 180), height(one))
+        picture("agent-summary")
+        sv.cmd({"do": "agents", "action": "done", "press": "summary", "open": False})
+        t.ok("and gives it back closed", ac.until(lambda: height(one) == full - LINE), height(one))
 
         sv.cmd({"do": "agents", "action": "done", "press": "close"})
         st = ac.agents()

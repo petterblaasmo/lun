@@ -18,12 +18,16 @@ final class AgentDone: ObservableObject {
         let tabs: Set<Tab.ID>
         fileprivate(set) var touched: Set<Tab.ID>
         weak var browser: Browser?
+        /// What it did (AgentSummary), and whether that is open over the line.
+        let summary: AgentSummary
+        fileprivate(set) var summaryOpen = false
 
-        init(client: String, tabs: Set<Tab.ID>, touched: Set<Tab.ID>, browser: Browser) {
+        init(client: String, tabs: Set<Tab.ID>, touched: Set<Tab.ID>, browser: Browser, summary: AgentSummary) {
             self.client = client
             self.tabs = tabs
             self.touched = touched
             self.browser = browser
+            self.summary = summary
         }
 
         /// Its tabs still open.
@@ -35,13 +39,20 @@ final class AgentDone: ObservableObject {
     @Published private(set) var all: [Offer] = []
 
     /// An agent gone: its tabs still in your window, offered.
-    func finished(client: String, tabs: [Tab], touched: Set<Tab.ID>, in browser: Browser) {
+    func finished(client: String, tabs: [Tab], touched: Set<Tab.ID>, in browser: Browser, summary: AgentSummary) {
         guard !tabs.isEmpty else { return }
         // One agent at a time works in your rows: a newer offer replaces one there.
         all.removeAll { $0.browser === browser || $0.browser == nil }
         let ids = Set(tabs.map(\.id))
         all.append(Offer(client: client.isEmpty ? "Agent" : client, tabs: ids,
-                         touched: touched.intersection(ids), browser: browser))
+                         touched: touched.intersection(ids), browser: browser, summary: summary))
+    }
+
+    /// Summary on the line, open or closed.
+    func showSummary(_ open: Bool, for offer: Offer) {
+        guard offer.summaryOpen != open else { return }
+        offer.summaryOpen = open
+        objectWillChange.send()
     }
 
     /// The offer a tab's line is, while the tab is open.
@@ -75,15 +86,16 @@ final class AgentDone: ObservableObject {
     /// What the stage takes from a page for it: the line, where the
     /// agent's own was.
     static func room(_ tab: Tab) -> CGFloat {
-        guard !AgentControl.shared.lined.contains(tab.id), shared.offer(for: tab) != nil else { return 0 }
-        return AgentLine.height
+        guard !AgentControl.shared.lined.contains(tab.id), let offer = shared.offer(for: tab) else { return 0 }
+        return AgentLine.height + (offer.summaryOpen ? DevPanel.height : 0)
     }
 
     /// For the bench.
     var state: [[String: Any]] {
         all.map { offer in
             ["client": offer.client, "left": offer.left.map { Bench.short($0) },
-             "closable": offer.closable.map { Bench.short($0) }]
+             "closable": offer.closable.map { Bench.short($0) }, "summary": offer.summary.text(client: offer.client),
+             "summaryOpen": offer.summaryOpen]
         }
     }
 }
@@ -106,6 +118,7 @@ struct AgentDoneLine: View {
                 .truncationMode(.tail)
                 .layoutPriority(-1)
             Spacer(minLength: 0)
+            summaryButton
             if closable > 0 {
                 DevTextButton(title: closable == 1 ? "Close Tab" : "Close \(closable) Tabs") { done.close(offer) }
                     .help(yours > 0 ? "Close the agent's tabs you haven't used" : "Close the agent's tabs")
@@ -125,6 +138,22 @@ struct AgentDoneLine: View {
         .environment(\.colorScheme, .dark)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Coding agent done")
+    }
+
+    private var summaryButton: some View {
+        let open = offer.summaryOpen
+        return Button { done.showSummary(!open, for: offer) } label: {
+            Text("Summary")
+                .foregroundStyle(open ? LabColours.text : LabColours.muted)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 2)
+                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                    .fill(open ? LabColours.fill : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(Gives())
+        .fixedSize()
+        .help(open ? "Close the summary" : "What the agent did: pages, fields changed and what it pressed")
     }
 
     private func words(left: Int, yours: Int) -> String {
