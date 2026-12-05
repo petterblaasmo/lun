@@ -941,6 +941,8 @@ struct SideBar: View {
     @MainActor static var measured: [String: CGFloat] = [:]
     /// The tab in front's row as last drawn, in the window. Test runs only.
     @MainActor static var liveRows: [UUID: CGRect] = [:]
+    /// The New tab row as last drawn, in the window. Test runs only.
+    @MainActor static var newTabRow: CGRect?
     /// What the scrolled rows last drew of their plan (loose). Test runs only.
     @MainActor static var window: [String: CGFloat] = [:]
     /// The pinned rows' lines as last drawn with folders, for the bench
@@ -1031,7 +1033,7 @@ struct SideBar: View {
     /// among them and the room after it, added up as rowsHeight adds up the
     /// column's own.
     private struct PreviewLine: Identifiable {
-        enum Kind { case pin(PinRowLine), heading(TabGroup), tab(Tab, group: TabGroup? = nil), keep, newTab }
+        enum Kind { case pin(PinRowLine), heading(TabGroup), tab(Tab, group: TabGroup? = nil), keep, newTab, newTabOnTop }
         let id: AnyHashable
         let kind: Kind
         let y: CGFloat
@@ -1084,9 +1086,10 @@ struct SideBar: View {
             }
         }
         if keeps { add("keep", .keep, KeepLine.height) }
+        if newTabOnTop { add("new-tab", .newTabOnTop, rowHeight) }
         for tab in rest { add(tab.id, .tab(tab), lines(tab) * rowHeight, front: tab.id == front) }
         // The row that makes another, with its gap above it (newTab).
-        guard prefs.showsNewTabRow else { return (out, tints) }
+        guard newTabAtFoot else { return (out, tints) }
         if let last = out.last {
             out[out.count - 1] = PreviewLine(id: last.id, kind: last.kind, y: last.y, height: last.height, after: 0, front: last.front)
             y -= last.after
@@ -1130,6 +1133,8 @@ struct SideBar: View {
             KeepLine(clears: false) {}
         case .newTab:
             newTab
+        case .newTabOnTop:
+            newTabButton
         }
     }
 
@@ -1573,14 +1578,16 @@ struct SideBar: View {
         .padding(.bottom, pins.isEmpty && ghost == nil ? 0 : SideBar.gap)
     }
 
-    /// The groups, the line and the loose tabs, each where it lies down the
-    /// column, added up from the rows' known heights as a VStack with a gap
-    /// between each would lay them out (groupBlock, the rows' steps).
+    /// The groups, the line, the New tab row when it is on top and the
+    /// loose tabs, each where it lies down the column, added up from the
+    /// rows' known heights as a VStack with a gap between each would lay
+    /// them out (groupBlock, the rows' steps).
     fileprivate struct ColumnPlan {
         struct Unit: Identifiable {
             enum Kind {
                 case group(TabGroup, members: [Tab], ghost: Tab?)
                 case keep
+                case newTab
                 case row(LooseRow)
                 case ghost(Tab)
             }
@@ -1632,6 +1639,9 @@ struct SideBar: View {
         if showsLine(kept: keptCount, listed: browser.listedPins.count, loose: loose.filter { !$0.isBlank }.count) {
             add("keep", .keep, KeepLine.height)
         }
+        // Above the loose tabs, where a new one goes with New tab position
+        // on Top (Browser.placeForNew): under the groups and the line.
+        if newTabOnTop { add("new-tab", .newTab, rowHeight) }
         let ghost: Int? = if case .loose(let at)? = crossing?.target { at } else { nil }
         plan.steps = steps(loose)
         plan.loose = loose
@@ -1832,6 +1842,8 @@ struct SideBar: View {
             groupBlock(group, members: members, ghost: ghost)
         case .keep:
             KeepLine(clears: !plan.steps.isEmpty) { browser.clearTabs() }
+        case .newTab:
+            newTabButton
         case .ghost(let carried):
             RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)
         case .row(let row):
@@ -2139,7 +2151,7 @@ struct SideBar: View {
         VStack(alignment: .leading, spacing: 0) {
             listed
             loose
-            if prefs.showsNewTabRow { newTab }
+            if newTabAtFoot { newTab }
         }
     }
 
@@ -2164,14 +2176,24 @@ struct SideBar: View {
     /// An agent done here, having left nothing in the window (AgentDoneStatus).
     private var agentDoneHere: Bool { !icons && AgentDoneStatus.shown(in: browser) }
 
+    /// The row that makes another: under the last tab, or above the loose
+    /// tabs with New tab position on Top, where the tab it makes goes
+    /// (#2080). Hidden, it is in neither place.
+    private var newTabOnTop: Bool { prefs.showsNewTabRow && prefs.newTabPlace == .top }
+    private var newTabAtFoot: Bool { prefs.showsNewTabRow && prefs.newTabPlace != .top }
+
+    /// Under the last tab, with its gap above it.
+    private var newTab: some View {
+        newTabButton.padding(.top, SideBar.gap)
+    }
+
     /// The row that makes a tab. Out of sight while the tab in front is an
     /// empty one: that row is the new tab, and two rows one over the other
     /// both said "New Tab". Its room is kept, so nothing under the pointer
     /// moves when it goes and comes.
-    @ViewBuilder
-    private var newTab: some View {
+    private var newTabButton: some View {
         let taken = browser.active?.isBlank == true
-        Group {
+        return Group {
             if icons {
                 Quiet(icon: "plus", title: "", height: rowHeight, size: prefs.sideTitle, centred: true) { browser.launch() }
                     .shortcutHelp("New Tab", "file.newTab")
@@ -2185,7 +2207,14 @@ struct SideBar: View {
         .accessibilityHidden(taken)
         // The column's menu on a right-click, as round it.
         .overlay { RightClick(menu: columnMenu) }
-        .padding(.top, SideBar.gap)
+        // Where it is drawn, for the bench (`columnscroll`). Test runs only.
+        .background {
+            if Store.testing {
+                Color.clear
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { SideBar.newTabRow = $0 }
+                    .onDisappear { SideBar.newTabRow = nil }
+            }
+        }
     }
 
     /// The doors from one end of the column to the other, the top fading

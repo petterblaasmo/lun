@@ -74,6 +74,7 @@ enum SettingsFile {
         sites("tabs.awakeSites", \.awakeSites),
         line("tabs.close.after", \.tabLife, out: { $0.rawValue }, in: { Plist.int($0).flatMap(TabLife.init) }),
         bool("newtab.floating", \.floatingNewTab),
+        choice("tabs.newPlace", \.newTabPlace),
         // Spaces, profiles and pins.
         bool("spaces", \.usesSpaces),
         bool("profiles.oneWindow", \.profilesInOneWindow),
