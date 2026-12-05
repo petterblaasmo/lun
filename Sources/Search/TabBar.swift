@@ -1403,9 +1403,9 @@ struct Carried: ViewModifier {
     /// Given to a tab in no group: where it is drawn is kept there, for a
     /// tab carried out of a group to land beside it (#1009).
     var loose: LooseFrames? = nil
-    /// Let go outside the window, or lifted off the row across the top
-    /// (true) and let go over the page: true when the tab was taken
-    /// elsewhere — another window, or a new one (see Browser.dragOut).
+    /// Let go outside the window, or lifted off the row (true: out of the
+    /// row across the top, or out to the side of the column) and let go
+    /// over the page: true when the tab was taken elsewhere — another window, or a new one (see Browser.dragOut).
     var outside: ((_ lifted: Bool) -> Bool)? = nil
     var browser: Browser? = nil
     var tab: Tab? = nil
@@ -1549,7 +1549,7 @@ struct Carried: ViewModifier {
                                         browser.dropTabIntoStrip(source, before: target)
                                     }
                                 case .outside:
-                                    if !browser.dragOut(source, at: finished.point, tearing: lifted && !vertical) {
+                                    if !browser.dragOut(source, at: finished.point, tearing: lifted) {
                                         if let onDropTab { onDropTab(source, value.location) }
                                         else if source.id == tab.id { onDrop?(value.location) }
                                     }
@@ -1557,7 +1557,7 @@ struct Carried: ViewModifier {
                                     if reordered { move(from) }
                                 }
                             }
-                        } else if land?(value.location) != true, outside?(lifted && !vertical) != true {
+                        } else if land?(value.location) != true, outside?(lifted) != true {
                             if let onDropTab, let tab { onDropTab(tab, value.location) }
                             else { onDrop?(value.location) }
                         }
