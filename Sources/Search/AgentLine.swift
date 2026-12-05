@@ -105,7 +105,7 @@ struct AgentLine: View {
 }
 
 /// The agent's name on the line, with a dot that is lit while it works.
-private struct AgentLineChip: View {
+struct AgentLineChip: View {
     let name: String
     let busy: Bool
 

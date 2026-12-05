@@ -574,6 +574,11 @@ final class AgentSession: ObservableObject, Identifiable {
     /// Watching, from its line: your window goes to the tab of yours it
     /// works in, once you have left Lun alone (AgentFollow).
     @Published fileprivate(set) var watching = false
+    /// Its tabs in your window, together in a group named after it.
+    fileprivate var group: UUID?
+    /// The tabs of its own you clicked or typed in: yours from then on,
+    /// never closed for you when it is done (AgentDone).
+    fileprivate(set) var touched: Set<Tab.ID> = []
 
     /// Why "Always allow" isn't offered, or nil when it is.
     var noAlways: String? {
@@ -1089,6 +1094,23 @@ final class AgentControl: ObservableObject {
         }
     }
 
+    /// A click, key or scroll of yours (AgentFollow's monitor) in the page
+    /// of an agent's tab: that tab is yours from now on. Not one on its
+    /// line, or anywhere else in the window.
+    func touched(by event: NSEvent) {
+        guard let window = event.window, let browser = Browsers.all.first(where: { $0.window === window }) else { return }
+        let view = event.type == .keyDown
+            ? window.firstResponder as? NSView
+            : window.contentView?.hitTest(event.locationInWindow)
+        guard let view, let tab = browser.tabs.first(where: { view.isDescendant(of: $0.web) }) else { return }
+        touched(tab)
+    }
+
+    func touched(_ tab: Tab) {
+        for session in sessions where session.own.contains(tab.id) { session.touched.insert(tab.id) }
+        AgentDone.shared.touched(tab)
+    }
+
     /// The allowed agent working in a tab of your window, for its line.
     func lineSession(for tab: Tab) -> AgentSession? {
         guard lined.contains(tab.id) else { return nil }
@@ -1167,6 +1189,11 @@ final class AgentControl: ObservableObject {
         session.source = nil
         work(on: nil, session)
         if session.watching { AgentFollow.shared.drop() }
+        // Its tabs left in your window: offered to close, in one go.
+        if was == .allowed, let browser = session.browser {
+            let left = browser.tabs.filter { session.own.contains($0.id) }
+            AgentDone.shared.finished(client: session.client, tabs: left, touched: session.touched, in: browser)
+        }
         // A download still coming stops, and what came of it goes; what
         // finished stays in its folder.
         for each in session.downloads where !each.file.done && !each.file.failed { each.cancel() }
@@ -1636,6 +1663,7 @@ final class AgentControl: ObservableObject {
         guard let session else {
             return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked, "pages": pages,
                     "sessions": 0, "heights": heights, "following": AgentFollow.shared.pending,
+                    "done": AgentDone.shared.state,
                     "active": Browsers.all.first?.active.map { Bench.short($0) } ?? ""]
         }
         let state: String = switch session.consent.state {
@@ -1665,6 +1693,8 @@ final class AgentControl: ObservableObject {
                 "lined": (session.browser?.tabs ?? []).filter { lined.contains($0.id) }.map { Bench.short($0) },
                 "steps": session.steps.all.count, "stepsText": session.steps.text,
                 "watching": session.watching, "following": AgentFollow.shared.pending,
+                "touched": (session.browser?.tabs ?? []).filter { session.touched.contains($0.id) }.map { Bench.short($0) },
+                "done": AgentDone.shared.state,
                 "active": session.browser?.active.map { Bench.short($0) } ?? "",
                 "heights": heights,
                 "launcher": session.launcher.map { ["path": $0.path, "identifier": $0.identifier, "team": $0.team,
@@ -1872,6 +1902,9 @@ final class AgentControl: ObservableObject {
                     }
                     let tab = browser.benchOpen(url, agent: true)
                     session.own.insert(tab.id)
+                    session.group = browser.groupAgentTab(tab, named: session.client.isEmpty ? "Agent" : session.client,
+                                                          into: session.group)
+                    AgentFollow.shared.listen()
                     note(tab, ["do": "goto", "url": url.absoluteString])
                     work(on: tab, session)
                     PageRoom.headless.house(tab)

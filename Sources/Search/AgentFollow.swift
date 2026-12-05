@@ -71,11 +71,16 @@ final class AgentFollow {
 
     /// Clicks, keys and scrolls in any of Lun's windows are yours: the
     /// bench's commands and an agent's own events never come through here.
-    private func listen() {
+    /// From an agent's first tab in your window: in an agent's page, they
+    /// also make that tab yours (AgentControl.touched).
+    func listen() {
         guard monitor == nil else { return }
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown,
                                                               .otherMouseDown, .scrollWheel]) { event in
-            MainActor.assumeIsolated { AgentFollow.shared.touch() }
+            MainActor.assumeIsolated {
+                AgentFollow.shared.touch()
+                AgentControl.shared.touched(by: event)
+            }
             return event
         }
     }

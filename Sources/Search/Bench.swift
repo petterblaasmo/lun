@@ -810,9 +810,20 @@ final class Bench {
                     AgentLines.shared.show(request["open"] as? Bool ?? true, for: tab)
                 }
             // Watching's quiet, in seconds; and "touch", a click of yours in
-            // Lun, as its monitor would take one.
+            // Lun, as its monitor would take one: with "id", in that agent
+            // tab's page, which makes it yours.
             case "quiet": AgentFollow.shared.quietForTest = request["after"] as? Double
-            case "touch": AgentFollow.shared.touch()
+            case "touch":
+                AgentFollow.shared.touch()
+                let ref = (request["id"] as? String ?? "").lowercased()
+                if !ref.isEmpty, let tab = browser.tabs.first(where: { $0.id.uuidString.lowercased().hasPrefix(ref) }) {
+                    agents.touched(tab)
+                }
+            // The offer to close an agent's tabs once it is done (AgentDone),
+            // its buttons pressed: "close" or "keep".
+            case "done":
+                guard let done = AgentDone.shared.all.first else { answer(["error": "nothing offered"]); return }
+                if request["press"] as? String == "close" { AgentDone.shared.close(done) } else { AgentDone.shared.keep(done) }
             // Idle and letting go sooner, in seconds.
             case "idle":
                 agents.idleForTest = request["after"] as? Double
