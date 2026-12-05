@@ -11,7 +11,8 @@ line's height shorter than a tab of yours beside it; the agent's steps are
 kept whether or not the Lab is open, a secret typed is only bullets in
 them, and Copy All's text has them in order; the steps panel takes its
 room from the page too and gives it back; once the agent is stopped the
-line goes and the page has its height back.
+line goes, the line offering to close its tab in its place; kept, the page
+has its height back.
 """
 
 import json
@@ -104,6 +105,10 @@ def main():
 
         ac.agents("stop")
         t.ok("stopped, the line goes", ac.until(lambda: ac.agents().get("lined", []) == []), ac.agents())
+        # Its tab left open has the line offering to close it (AgentDone)
+        # in its place; kept, the page has its height back.
+        t.ok("its done line in its place", ac.agents().get("done") and height(tab) == full - LINE, height(tab))
+        sv.cmd({"do": "agents", "action": "done", "press": "keep"})
         t.ok("and the page has its height back", ac.until(lambda: height(tab) == full), height(tab))
     finally:
         for c in clients:
