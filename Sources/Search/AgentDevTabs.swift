@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import WebKit
 
@@ -7,9 +8,12 @@ import WebKit
 // threw and asked the network for is there when an agent asks — whether or
 // not an agent was connected when it happened.
 //
-// Only while "Let coding agents use Lun" is on, and only for a site on this
-// Mac: localhost and its subdomains, the loopback addresses and .test
-// (DevMode.isLocal), never another site, a private tab or the bench's. A
+// While "Let coding agents use Lun" is on, or while the site is in
+// Developer Mode (DevMode, on by itself for these unless Settings › About ›
+// Developer says otherwise), for your own dev environment's status line
+// and problems. Only ever a site on this Mac: localhost and its
+// subdomains, the loopback addresses and .test (DevMode.isLocal), never
+// another site, a private tab or the bench's. A
 // tab that goes from your dev server to any other site has its inspector
 // closed before the request leaves, and what it had recorded goes with it.
 //
@@ -34,29 +38,56 @@ final class DevTabRecorder {
     private struct Kept {
         let inspector: AgentInspector
         weak var web: WKWebView?
+        weak var tab: Tab?
     }
 
     private var kept: [Tab.ID: Kept] = [:]
+    private var watching: Set<AnyCancellable> = []
 
-    /// Recording, while coding agents may use Lun (AgentControl.start).
+    /// Recording for agents, while coding agents may use Lun
+    /// (AgentControl.start).
     private(set) var on = false
 
-    /// Whether a tab going to `url` is recorded: one of yours, on a site on
-    /// this Mac.
+    init(mode: DevMode? = nil) {
+        let mode = mode ?? .shared
+        self.mode = mode
+        // Developer Mode turned on or off for a site, or for every site on
+        // this Mac at once: its open tabs follow.
+        mode.$sites.dropFirst().merge(with: Shared.prefs.$developerLocal.dropFirst().map { _ in [String: Bool]() })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in MainActor.assumeIsolated { self?.follow() } }
+            .store(in: &watching)
+    }
+
+    private let mode: DevMode
+
+    /// Whether a tab going to `url` may be recorded at all: one of yours, on
+    /// a site on this Mac.
     static func records(_ tab: Tab, going url: URL?) -> Bool {
         !tab.shy && !tab.bench && DevServer.matches(url)
     }
 
+    /// Whether it is now: for agents, or for its site's Developer Mode.
+    func wants(_ tab: Tab, going url: URL?) -> Bool {
+        Self.records(tab, going: url) && (on || mode.isOn(url, shy: tab.shy))
+    }
+
     /// Turned on with the agents' setting: every dev tab already open is
-    /// recorded from now; turned off, every inspector closes.
+    /// recorded from now; turned off, only those in Developer Mode stay.
     func set(_ on: Bool, tabs: [Tab]? = nil) {
         self.on = on
-        guard on else {
-            for id in Array(kept.keys) { forget(id) }
-            return
-        }
+        follow(tabs)
+    }
+
+    /// Every open tab recorded or let go, as it should be now: one started
+    /// records from here on, the rest from its next load.
+    func follow(_ tabs: [Tab]? = nil) {
+        for (id, held) in kept where !(held.tab.map { wants($0, going: $0.pageAddress) } ?? false) { forget(id) }
         for tab in tabs ?? Browsers.all.flatMap(\.tabs) {
-            guard let web = tab.built, !tab.asleep else { continue }
+            guard let web = tab.built, !tab.asleep, wants(tab, going: tab.pageAddress) else {
+                forget(tab.id)
+                continue
+            }
             going(tab, web, to: tab.pageAddress)
         }
     }
@@ -68,7 +99,7 @@ final class DevTabRecorder {
     /// answer (a second at most), as an agent's headless page does.
     func going(_ tab: Tab, _ web: WKWebView, to url: URL?, _ go: @escaping () -> Void = {}) {
         prune()
-        guard on, Self.records(tab, going: url) else {
+        guard wants(tab, going: url) else {
             forget(tab.id)
             return go()
         }
@@ -76,12 +107,27 @@ final class DevTabRecorder {
         forget(tab.id)
         // Web Inspector is up on it: yours, and left as it is.
         guard !(DeveloperInspectorLink(web)?.visible ?? true), let inspector = AgentInspector(web) else { return go() }
-        kept[tab.id] = Kept(inspector: inspector, web: web)
-        inspector.connect(patience: 1) { [weak self, weak inspector] ok in
-            defer { go() }
+        kept[tab.id] = Kept(inspector: inspector, web: web, tab: tab)
+        // The request waits a second at most; the inspector is given longer,
+        // as one WebKit makes afresh for a page it inspected before takes
+        // seconds, and records from the next load once it answers.
+        let once = Once()
+        let leave: @MainActor () -> Void = { if once.first() { go() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { MainActor.assumeIsolated { leave() } }
+        inspector.connect(patience: 15) { [weak self, weak inspector] ok in
+            defer { leave() }
             guard !ok, let self, let inspector, self.kept[tab.id]?.inspector === inspector else { return }
             AgentControl.log.notice("a dev tab's inspector didn't answer")
             self.forget(tab.id)
+        }
+    }
+
+    /// True the first time it is asked, and never again.
+    private final class Once {
+        private var done = false
+        func first() -> Bool {
+            defer { done = true }
+            return !done
         }
     }
 

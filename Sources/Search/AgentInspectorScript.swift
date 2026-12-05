@@ -893,15 +893,27 @@ enum AgentInspectorScript {
         }
     }
 
-    // Recording, once the page's target has answered a command: the
-    // frontend's own, sent as it made the target, turned its console and
-    // network on before it.
-    async function ready() {
+    // The page's target is there, with its console and network: listened
+    // to from now on.
+    function targeted() {
         const target = WI.pageTarget ?? WI.mainTarget;
         if (!target?.NetworkAgent || !target.ConsoleAgent)
             return false;
         listen();
-        await roundTrip(target);
+        return true;
+    }
+
+    // Recording, once the page's target has answered a command: the
+    // frontend's own, sent as it made the target, turned its console and
+    // network on before it.
+    async function ready() {
+        if (!targeted())
+            return false;
+        const target = WI.pageTarget ?? WI.mainTarget;
+        // A frontend WebKit made afresh for a page it was connected to
+        // before can leave the first command unanswered; what it records
+        // comes all the same.
+        await Promise.race([roundTrip(target), new Promise((resolve) => setTimeout(resolve, 500))]);
         return true;
     }
 
@@ -940,6 +952,9 @@ enum AgentInspectorScript {
             return {errors: messages.filter((entry) => entry.n > since && entry.level === "error").length,
                 failed: asked.filter((entry) => entry.state === "failed" || (entry.status ?? 0) >= 400).length, total: asked.length};
         },
+        // ready() without its wait, for a frontend whose timers WebKit has
+        // slowed (AgentInspector.install).
+        targeted,
         addMock, clearMocks, mocks: () => mocks.map(mockRow), setConditions, setPreferences,
         preferences: () => ({...preferences}), conditions: () => ({...conditions}),
         startTrace, stopTrace, startCoverage, stopCoverage,
