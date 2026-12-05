@@ -144,7 +144,7 @@ final class Updater: ObservableObject {
     }
 
     private var lastKey: String { "update.checked" }
-    /// The build whose popup was answered (UpdatePopup): it comes once a
+    /// The build whose bubble was answered (UpdateBubble): it comes once a
     /// build, and the quiet card in the column stays after it.
     nonisolated static let poppedKey = "update.popup.answered"
     @Published private(set) var poppedBuild = Store.settings.integer(forKey: Updater.poppedKey)
