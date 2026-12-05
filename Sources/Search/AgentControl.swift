@@ -725,9 +725,14 @@ final class AgentControl: ObservableObject {
                                                   refuse: { answer($0.said) })
                 guard clear else { return }
             }
-            // What the field held is for the summary only, never a test's.
+            // Marked where it acts, in a tab of yours.
+            if browser.tabs.contains(where: { $0 === tab }) {
+                AgentMarks.shared.mark(tab, verb: LabSteps.tool(verb), box: (at["box"] as? [Any])?.compactMap { ($0 as? NSNumber)?.doubleValue })
+            }
+            // What the field held, and where, are for the line only, never a test's.
             var bare = at
             bare["before"] = nil
+            bare["box"] = nil
             let kept: ([String: Any]) -> Void = { [bare] out in
                 if out["error"] == nil { self?.note(tab, AgentRecorder.step(verb, request, at: bare)) }
                 answer(out)
@@ -1205,6 +1210,15 @@ final class AgentControl: ObservableObject {
         work(on: nil, session)
         if session.watching { AgentFollow.shared.drop() }
         AgentAsk.shared.forget(session.own)
+        AgentMarks.shared.forget(session.own)
+        // Done by itself, rather than stopped by you: said, if you aren't
+        // looking at its tab.
+        if was == .allowed, !why.hasPrefix("stopped") {
+            let summary = AgentSummary(session.steps)
+            let left = session.browser?.tabs.filter { session.own.contains($0.id) } ?? []
+            AgentNotice.post("\(session.client.isEmpty ? "The agent" : session.client) is done", AgentNotice.done(summary, left: left.count),
+                             tab: left.first)
+        }
         // Its tabs left in your window: offered to close, in one go.
         if was == .allowed, let browser = session.browser {
             let left = browser.tabs.filter { session.own.contains($0.id) }
@@ -1713,7 +1727,7 @@ final class AgentControl: ObservableObject {
                 "steps": session.steps.all.count, "stepsText": session.steps.text,
                 "watching": session.watching, "following": AgentFollow.shared.pending,
                 "touched": (session.browser?.tabs ?? []).filter { session.touched.contains($0.id) }.map { Bench.short($0) },
-                "done": AgentDone.shared.state, "ask": AgentAsk.shared.state,
+                "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,
                 "active": session.browser?.active.map { Bench.short($0) } ?? "",
                 "heights": heights,
                 "launcher": session.launcher.map { ["path": $0.path, "identifier": $0.identifier, "team": $0.team,
@@ -2855,6 +2869,10 @@ final class AgentControl: ObservableObject {
         }.map(String.init)
         let before = watch.handedBack(tab.id)
         watch.show(tab, client: session.client, ask: ask, hold: request["take_over"] as? Bool == true)
+        if ask != nil || request["take_over"] as? Bool == true {
+            AgentNotice.post("\(session.client.isEmpty ? "The agent" : session.client) needs you",
+                             ask ?? "It asks you to take over a page", tab: yours ? tab : nil)
+        }
         let wait = min(max(request["wait"] as? Double ?? 0, 0), 600)
         let started = Date()
         func look() {

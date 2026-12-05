@@ -7,6 +7,7 @@
 - An agent's tabs in your window are together in a tab group named after it. Once it's done, a line under the tabs it left open offers to close them in one go or keep them; a tab of its own you clicked or typed in is yours and is never closed by it. Agents are also asked to close tabs they're done with.
 - The line an agent leaves has its Summary: the pages it went to, each field it changed with what it held before and after (a password only as bullets), and what it pressed, with Copy.
 - Ask before submitting, per site: the hand on an agent's line turns it on for that tab's site. There, before the agent presses a submit button (or a Save, Send, Pay…), types with submit or presses Enter, its line asks you, naming the button, and it goes on only once you say Submit. Don't tells it no.
+- Where an agent acts in a tab of yours, the element is outlined for a moment with what it does (type, click…), drawn by Lun over the page, never in it. A Mac notification says when it asks before submitting, when it asks you to take over a page, and when it's done by itself, with what it did, unless you're already looking at its tab.
 
 ## 0.3.2
 
