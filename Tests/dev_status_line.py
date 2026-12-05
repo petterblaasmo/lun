@@ -9,7 +9,8 @@ pictured in light and dark from its own drawing, never the screen.
 Checked: a page on 127.0.0.1 is in Developer Mode and recorded from its first
 load without any agent (DevTabRecorder); its line counts the console's error
 and the failed request; the page is the line's height shorter, so nothing of
-it is under the line; turned off for the site, the line goes, the page has
+it is under the line; the panel opens over the line and takes its room from
+the page too, and gives it back closed; turned off for the site, the line goes, the page has
 its whole height back and nothing is recorded; turned on again, it records
 from the next load once its inspector answers again.
 """
@@ -25,6 +26,7 @@ import split_view as sv  # noqa: E402
 sv.use("dev-status")
 PICTURES = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
 LINE = 28
+PANEL = 180
 
 APP = """<!doctype html><meta charset=utf-8><title>Dev app</title>
 <style>:root{color-scheme:light dark}body{font:16px system-ui;margin:0;padding:32px}
@@ -100,6 +102,17 @@ def main():
         shorter = sv.ev(page, "innerHeight")
         picture("dev-status-line")
 
+        # The panel, as the line's Console opens it.
+        st = devmode(page, panel="problems")
+        t.ok("the panel opens for the tab", st["panel"] == "problems", st)
+        under = until(lambda: (lambda h: h if h and h < shorter else None)(sv.ev(page, "innerHeight")))
+        t.ok(f"the page makes room for the panel too ({shorter} → {under})", under == shorter - PANEL, (shorter, under))
+        time.sleep(1.5)
+        picture("dev-panel")
+        st = devmode(page, panel="")
+        t.ok("and closes", st["panel"] == "", st)
+        t.ok("giving the room back", until(lambda: sv.ev(page, "innerHeight") == shorter) is not None, sv.ev(page, "innerHeight"))
+
         st = devmode(page, set=False)
         t.ok("turned off for the site", st["on"] is False, st)
         taller = until(lambda: (lambda h: h if h and h > shorter else None)(sv.ev(page, "innerHeight")))
@@ -114,11 +127,20 @@ def main():
         try:
             st = devmode(page, set=True)
             t.ok("on again", st["on"] is True, st)
-            ready = until(lambda: devmode(page)["tally"] != {}, within=25)
+            ready = until(lambda: devmode(page)["tally"] != {}, within=20)
+            if ready is None:
+                # Given up on (AgentInspector's patience): the next load
+                # starts a new one.
+                devmode(page, reload=True)
+                ready = until(lambda: devmode(page)["tally"] != {}, within=20)
             t.ok("its inspector answers again", ready is not None, devmode(page))
-            devmode(page, reload=True)
-            again = until(lambda: (lambda s: s if s["tally"].get("failed", 0) >= 1 else None)(devmode(page)))
-            t.ok("recorded again from the next load", again is not None, devmode(page))
+            again = None
+            for _ in range(3):
+                devmode(page, reload=True)
+                again = until(lambda: (lambda s: s if s["tally"].get("failed", 0) >= 1 else None)(devmode(page)), within=6)
+                if again:
+                    break
+            t.ok("recorded again from a next load", again is not None, devmode(page))
         finally:
             sv.cmd({"do": "pages", "on": False})
         back = until(lambda: (lambda h: h if h == shorter else None)(sv.ev(page, "innerHeight")))

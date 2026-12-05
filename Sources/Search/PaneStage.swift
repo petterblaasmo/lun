@@ -493,8 +493,9 @@ final class PaneStage: NSView {
         // (DevStatus.swift): the page that much shorter, and SwiftUI draws
         // the line in the room left — not while the page fills the screen,
         // nor on one too short to spare it.
-        for index in tabs.indices where frames[index].height > DevStatusLine.height * 4 && footed(tabs[index]) {
-            frames[index].size.height -= DevStatusLine.height
+        for index in tabs.indices where footed(tabs[index]) {
+            let room = DevFoot.room(tabs[index])
+            if frames[index].height > room + DevStatusLine.height * 3 { frames[index].size.height -= room }
         }
         for (index, slot) in slots.enumerated() {
             let frame = index < frames.count ? frames[index] : .zero

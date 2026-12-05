@@ -971,8 +971,9 @@ final class Bench {
             // Developer Mode (DevMode.swift) for a tab's site, as its site
             // card's switch and ⇧⌥⌘I set it: "set" true/false, "cache"
             // true/false for its cache off, "reload" true reloads as ⌘R
-            // does; and whether it is recorded, with what its status line
-            // counts. Test runs only.
+            // does, "panel" problems/console/network or "" its panel; and
+            // whether it is recorded, with what its status line counts.
+            // Test runs only.
             guard Store.testing else { answer(["error": "devmode only works on a --test run"]); return }
             guard let tab = find(request, in: browser) else { answer(missing(request)); return }
             let mode = DevMode.shared
@@ -983,12 +984,15 @@ final class Bench {
             }
             if let off = request["cache"] as? Bool { mode.setSkipsCache(off, for: tab.pageAddress) }
             if request["reload"] as? Bool == true { tab.reload() }
+            // Its panel (DevPanel), as the line's Console and Network open it.
+            if let kind = request["panel"] as? String { mode.show(DevPanel.Kind(rawValue: kind), for: tab) }
             // And what its recorder has (DevTabRecorder), for its status line.
             DevTabRecorder.shared.tally(tab) { tally in
                 answer(["on": mode.isOn(tab), "local": mode.local, "cacheOff": mode.skipsCache(tab.pageAddress),
                         "sites": mode.sites, "address": tab.pageAddress?.absoluteString ?? "",
                         "command": Command.named("view.developerMode") != nil,
                         "recording": DevTabRecorder.shared.recording(tab.id),
+                        "panel": mode.panel(for: tab)?.rawValue ?? "",
                         "tally": tally.map { ["errors": $0.errors, "failed": $0.failed, "total": $0.total] } ?? [:]])
             }
 

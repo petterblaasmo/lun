@@ -32,6 +32,9 @@ final class DevMode: ObservableObject {
     /// Sites whose reloads skip the cache, until Lun quits: a switch you
     /// flip while working, not a setting to find again weeks later.
     @Published private(set) var cacheOff: Set<String> = []
+    /// The panel open over a tab's status line, and at what (DevPanel):
+    /// for as long as Lun runs.
+    @Published private(set) var panels: [Tab.ID: DevPanel.Kind] = [:]
 
     init(store: UserDefaults = Store.settings) {
         self.store = store
@@ -93,6 +96,11 @@ final class DevMode: ObservableObject {
     }
 
     func toggle(_ tab: Tab) { set(!isOn(tab), for: tab.pageAddress, shy: tab.shy) }
+
+    func panel(for tab: Tab) -> DevPanel.Kind? { panels[tab.id] }
+
+    /// The panel opened at `kind` over a tab's line, or closed with nil.
+    func show(_ kind: DevPanel.Kind?, for tab: Tab) { panels[tab.id] = kind }
 
     /// Whether reloads of the site at `url` skip the cache.
     func skipsCache(_ url: URL?) -> Bool {
