@@ -432,9 +432,11 @@ struct AddressRow: View {
                     Door(icon: "rectangle.split.2x1", help: "Open in Split View", shortcut: "tabs.split") { browser.splitKey() }
                 }
                 Door(icon: "link", help: "Copy Address", shortcut: "tabs.copyAddress") { browser.copyAddress() }
+                // At the row's right end: the card hangs back from it, to
+                // stay over the window (#773).
                 SiteDoor(browser: browser, tab: tab) {
                     guard let view = here.view else { return }
-                    SiteCardPanel.toggle(for: tab, in: browser, under: view, button: view)
+                    SiteCardPanel.toggle(for: tab, in: browser, under: view, button: view, trailing: true)
                 }
                 .background(ViewAnchor(box: here))
             }
