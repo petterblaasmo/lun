@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A tab of yours a coding agent works in has the agent's line under the page, in the Agent Lab's look: which agent, what it is doing now, and how many steps it has taken. Steps opens them all over the line, each with how long it took and why one failed, and Copy All copies them; Stop stops that agent. A typed step says which field it went in, and a password only as bullets.
+- Watching, the eye on an agent's line: your window goes to the tab of yours the agent works in, so you see what it does, once you've left Lun alone a few seconds and only while it works. Off until you turn it on, for that agent alone.
 
 ## 0.3.2
 
