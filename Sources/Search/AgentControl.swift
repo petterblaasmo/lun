@@ -1179,6 +1179,8 @@ final class AgentControl: ObservableObject {
         if shown !== session { session = shown }
         let room = allowed?.browser.map(ObjectIdentifier.init)
         if room != shownIn { shownIn = room }
+        // Another agent here: the last one's Done goes (AgentDoneStatus).
+        if let browser = allowed?.browser { AgentDone.shared.dismissAway(in: browser) }
         refold()
     }
 
@@ -1228,11 +1230,16 @@ final class AgentControl: ObservableObject {
             AgentNotice.post("\(session.client.isEmpty ? "The agent" : session.client) is done", AgentNotice.done(summary, left: left.count),
                              tab: left.first)
         }
-        // Its tabs left in your window: offered to close, in one go.
+        // Its tabs left in your window: offered to close, in one go. None
+        // left, its summary where its card was.
         if was == .allowed, let browser = session.browser {
             let left = browser.tabs.filter { session.own.contains($0.id) }
-            AgentDone.shared.finished(client: session.client, tabs: left, touched: session.touched, in: browser,
-                                      summary: AgentSummary(session.steps))
+            if left.isEmpty {
+                AgentDone.shared.finishedAway(client: session.client, in: browser, summary: AgentSummary(session.steps))
+            } else {
+                AgentDone.shared.finished(client: session.client, tabs: left, touched: session.touched, in: browser,
+                                          summary: AgentSummary(session.steps))
+            }
         }
         // A download still coming stops, and what came of it goes; what
         // finished stays in its folder.
@@ -1705,7 +1712,7 @@ final class AgentControl: ObservableObject {
         guard let session else {
             return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked, "pages": pages,
                     "sessions": 0, "heights": heights, "following": AgentFollow.shared.pending,
-                    "done": AgentDone.shared.state, "ask": AgentAsk.shared.state,
+                    "done": AgentDone.shared.state, "doneAway": AgentDone.shared.awayState, "ask": AgentAsk.shared.state,
                     "active": Browsers.all.first?.active.map { Bench.short($0) } ?? ""]
         }
         let state: String = switch session.consent.state {
@@ -1736,7 +1743,7 @@ final class AgentControl: ObservableObject {
                 "steps": session.steps.all.count, "stepsText": session.steps.text,
                 "watching": session.watching, "following": AgentFollow.shared.pending,
                 "touched": (session.browser?.tabs ?? []).filter { session.touched.contains($0.id) }.map { Bench.short($0) },
-                "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,
+                "done": AgentDone.shared.state, "doneAway": AgentDone.shared.awayState, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,
                 "active": session.browser?.active.map { Bench.short($0) } ?? "",
                 "heights": heights,
                 "launcher": session.launcher.map { ["path": $0.path, "identifier": $0.identifier, "team": $0.team,

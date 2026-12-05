@@ -21,6 +21,7 @@ struct SideBar: View {
     private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject private var agents = AgentControl.shared
+    @ObservedObject private var agentsDone = AgentDone.shared
     @ObservedObject private var updater = Updater.shared
     @Environment(\.colorScheme) private var colourScheme
     /// On the window's ground, beside the page's card (see CardEdge): the
@@ -390,6 +391,7 @@ struct SideBar: View {
             }
             .padding(.bottom, CGFloat(browser.players.count) * (rowHeight + SideBar.playerGap)
                      + (agentHere && !icons ? agentCard + SideBar.playerGap : 0)
+                     + (agentDoneHere ? AgentDoneStatus.cardHeight(row: rowHeight) + SideBar.playerGap : 0)
                      + (updateHere ? rowHeight + SideBar.playerGap : 0))
 
             VStack(spacing: 0) {
@@ -398,6 +400,13 @@ struct SideBar: View {
                 // in the column rather than over the page (AgentBanner).
                 if agentHere, !icons {
                     AgentStatus(browser: browser, style: .row)
+                        .padding(.horizontal, Metrics.sideInset)
+                        .padding(.bottom, SideBar.playerGap)
+                        .transition(.opacity)
+                }
+                // Its card once it's done, having worked out of sight.
+                if agentDoneHere {
+                    AgentDoneStatus(browser: browser, style: .row)
                         .padding(.horizontal, Metrics.sideInset)
                         .padding(.bottom, SideBar.playerGap)
                         .transition(.opacity)
@@ -438,6 +447,7 @@ struct SideBar: View {
             // The agent's card and "Update ready" come and go on a fade:
             // each had the transition and nothing to carry it.
             .animation(Motion.settle, value: agentHere)
+            .animation(Motion.settle, value: agentDoneHere)
             .animation(Motion.settle, value: updateHere)
         }
         .onChange(of: width) { _, _ in settleDoors() }
@@ -2151,6 +2161,8 @@ struct SideBar: View {
     /// An agent's pill is showing in this window (AgentControl), and not
     /// folded away while it rests.
     private var agentHere: Bool { agents.shownIn == ObjectIdentifier(browser) && !agents.resting }
+    /// An agent done here, having left nothing in the window (AgentDoneStatus).
+    private var agentDoneHere: Bool { !icons && AgentDoneStatus.shown(in: browser) }
 
     /// The row that makes a tab. Out of sight while the tab in front is an
     /// empty one: that row is the new tab, and two rows one over the other
@@ -2233,6 +2245,7 @@ struct SideFoot: View {
             VStack(spacing: 2) {
                 // An agent connected in this window: a click on it is Stop.
                 AgentStatus(browser: browser, style: .icon)
+                AgentDoneStatus(browser: browser, style: .icon)
                 if layout.footDownloads { FetchDoor(browser: browser, fetches: fetches, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing, live: live) }
                 if !layout.toolbar { ExtensionSlot(browser: browser, edge: prefs.sidePosition == .right ? .leading : .trailing, room: 0, puzzle: !prefs.hidesExtensionsDoor, live: live) }
                 if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing) }

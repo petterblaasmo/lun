@@ -833,8 +833,14 @@ final class Bench {
             // The offer to close an agent's tabs once it is done (AgentDone),
             // its buttons pressed: "close", "keep", or "summary" (its
             // summary opened, or closed with "open": false).
+            // "away" true: the Done where its card was, of an agent that
+            // left nothing in the window (AgentDoneStatus).
             case "done":
-                guard let done = AgentDone.shared.all.first else { answer(["error": "nothing offered"]); return }
+                let away = request["away"] as? Bool == true
+                guard let done = away ? AgentDone.shared.away(in: browser) : AgentDone.shared.all.first else {
+                    answer(["error": "nothing offered"]); return
+                }
+                if away, request["press"] as? String != "summary" { AgentDone.shared.dismissAway(in: browser); break }
                 switch request["press"] as? String {
                 case "close": AgentDone.shared.close(done)
                 case "summary": AgentDone.shared.showSummary(request["open"] as? Bool ?? true, for: done)

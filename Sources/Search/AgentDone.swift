@@ -6,6 +6,10 @@ import SwiftUI
 // of its own you clicked or typed in is yours: never closed by this, said
 // so, and kept. Closing them is otherwise up to you, as it always was; and
 // agents are asked to close what they are done with themselves (close_tab).
+//
+// An agent that worked only in pages of its own, out of sight, and left
+// nothing in your window: where its card with Stop was, "Done", with its
+// Summary, until you put it away or the next agent comes (AgentDoneStatus).
 
 @MainActor
 final class AgentDone: ObservableObject {
@@ -37,6 +41,8 @@ final class AgentDone: ObservableObject {
     }
 
     @Published private(set) var all: [Offer] = []
+    /// Agents done with nothing left in your window, one for each window.
+    @Published private(set) var away: [Offer] = []
 
     /// An agent gone: its tabs still in your window, offered.
     func finished(client: String, tabs: [Tab], touched: Set<Tab.ID>, in browser: Browser, summary: AgentSummary) {
@@ -46,6 +52,23 @@ final class AgentDone: ObservableObject {
         let ids = Set(tabs.map(\.id))
         all.append(Offer(client: client.isEmpty ? "Agent" : client, tabs: ids,
                          touched: touched.intersection(ids), browser: browser, summary: summary))
+    }
+
+    /// An agent gone, none of its tabs in your window: its summary where
+    /// its card was, if it did anything.
+    func finishedAway(client: String, in browser: Browser, summary: AgentSummary) {
+        away.removeAll { $0.browser === browser || $0.browser == nil }
+        guard !summary.isEmpty else { return }
+        away.append(Offer(client: client.isEmpty ? "Agent" : client, tabs: [], touched: [], browser: browser, summary: summary))
+    }
+
+    /// The one done in this window, with nothing left in it.
+    func away(in browser: Browser) -> Offer? { away.first { $0.browser === browser } }
+
+    /// Put away, or another agent here now.
+    func dismissAway(in browser: Browser) {
+        guard away.contains(where: { $0.browser === browser }) else { return }
+        away.removeAll { $0.browser === browser }
     }
 
     /// Summary on the line, open or closed.
@@ -88,6 +111,11 @@ final class AgentDone: ObservableObject {
     static func room(_ tab: Tab) -> CGFloat {
         guard !AgentControl.shared.lined.contains(tab.id), let offer = shared.offer(for: tab) else { return 0 }
         return AgentLine.height + (offer.summaryOpen ? DevPanel.height : 0)
+    }
+
+    /// For the bench.
+    var awayState: [[String: Any]] {
+        away.map { ["client": $0.client, "summary": $0.summary.text(client: $0.client), "summaryOpen": $0.summaryOpen] }
     }
 
     /// For the bench.
@@ -161,4 +189,109 @@ struct AgentDoneLine: View {
         guard yours > 0 else { return "Done · \(tabs) left open" }
         return "Done · \(tabs) left open · \(yours == left ? (left == 1 ? "you used it" : "you used them all") : "\(yours) you used stay\(yours == 1 ? "s" : "")")"
     }
+}
+
+/// An agent done in pages out of sight, where its card with Stop was: the
+/// column's card, its icon, or the strip's pill (AgentStatus's styles), with
+/// Summary over it and a cross to put it away.
+struct AgentDoneStatus: View {
+    @ObservedObject var browser: Browser
+    let style: AgentStatus.Style
+    @ObservedObject private var done = AgentDone.shared
+    @ObservedObject private var agents = AgentControl.shared
+    @Environment(\.greys) private var greys
+    @State private var hovering = false
+
+    /// Shown in the window: nothing of an agent's there now.
+    static func shown(in browser: Browser) -> Bool {
+        AgentControl.shared.shownIn != ObjectIdentifier(browser) && AgentDone.shared.away(in: browser) != nil
+    }
+
+    var body: some View {
+        if Self.shown(in: browser), let offer = done.away(in: browser) {
+            Group {
+                switch style {
+                case .icon:
+                    IconButton("checkmark.circle", label: "\(offer.client) is done", glyph: 13, weight: .regular, size: 28, hit: 28,
+                               wash: greys.hover, tip: "\(offer.client) is done. Click for what it did.") {
+                        done.showSummary(true, for: offer)
+                    }
+                case .row: card(offer)
+                case .door: pill(offer)
+                }
+            }
+            .popover(isPresented: Binding(get: { offer.summaryOpen }, set: { done.showSummary($0, for: offer) }),
+                     arrowEdge: style == .door ? .bottom : .trailing) {
+                AgentSummaryPanel(offer: offer)
+                    .frame(width: 380, height: 280)
+            }
+        }
+    }
+
+    private func summary(_ offer: AgentDone.Offer) -> some View {
+        CardButton(title: "Summary", act: { done.showSummary(!offer.summaryOpen, for: offer) })
+            .help("What \(offer.client) did: pages, fields changed and what it pressed")
+    }
+
+    private func cross(_ offer: AgentDone.Offer) -> some View {
+        IconButton("xmark", label: "Put away", glyph: 9, weight: .semibold, size: 18, hit: 22, wash: greys.hover, tip: "Put away") {
+            if let browser = offer.browser { done.dismissAway(in: browser) }
+        }
+    }
+
+    private func card(_ offer: AgentDone.Offer) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "checkmark.circle").font(.system(size: 12)).foregroundStyle(Palette.muted)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(offer.client)
+                    .font(.system(size: browser.prefs.sideTitle))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .foregroundStyle(hovering ? Palette.ink : Palette.muted)
+                Text("Done").font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+            }
+            .layoutPriority(-1)
+            Spacer(minLength: 0)
+            summary(offer)
+            cross(offer)
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .frame(height: AgentDoneStatus.cardHeight(row: browser.layout.sideRow))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(hovering ? greys.hover : .clear))
+        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+        .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .onHover { hovering = $0 }
+        .animation(Motion.quick, value: hovering)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(offer.client) is done")
+    }
+
+    private func pill(_ offer: AgentDone.Offer) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: "checkmark.circle").font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.muted)
+            Text("\(offer.client) · Done")
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+                .foregroundStyle(hovering ? Palette.ink : Palette.soft)
+            summary(offer).padding(.leading, 2)
+            cross(offer)
+        }
+        .padding(.leading, 8)
+        .padding(.trailing, 2)
+        .padding(.vertical, 2)
+        .background(Palette.ground.opacity(hovering ? 1 : 0.6), in: Capsule())
+        .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+        .contentShape(Capsule())
+        .fixedSize()
+        .onHover { hovering = $0 }
+        .animation(Motion.quick, value: hovering)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(offer.client) is done")
+    }
+
+    /// The card's height in the column: two lines, as the agent's with
+    /// "Always allowed".
+    static func cardHeight(row: CGFloat) -> CGFloat { AgentStatus.cardHeight(row: row, auto: true) }
 }
