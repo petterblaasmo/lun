@@ -1242,14 +1242,31 @@ struct ContentView: View {
     /// own whenever a tab has nowhere to be yet.
     @ViewBuilder
     private var field: some View {
-        // SplitStage owns the field whenever Split View is enabled, including
-        // an ordinary tab that is not currently paired. Drawing it here too
-        // leaves two offset address fields on a blank tab.
+        // SplitStage draws the fields in its panes. The ones centred on the
+        // window are drawn here instead, one of them only, for the keys.
         if browser.fieldOnWindow {
             // Settings › The field in the middle of the window: over the
             // whole window, as Arc's, in place of the page's (idea 753).
             Omnibox(browser: browser, over: true, high: true)
+        } else if browser.prefs.splitView, browser.blankFieldOnWindow {
+            // An empty tab's tiles stay with its field: the page's height,
+            // the whole window's width (#919).
+            ZStack {
+                if browser.fieldShowing {
+                    CursorGround()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea()
+                }
+                HomeGrid(browser: browser)
+                Omnibox(browser: browser, over: false, fitted: true, tab: browser.activeID)
+            }
+            .padding(.top, chrome.height)
+            .padding(.bottom, farGap)
         } else if !browser.prefs.splitView {
+            // Centred on the page, not on the window, unless asked for
+            // (Settings › The field in the middle of the window): the column
+            // of tabs is not what the field is standing over.
+            let column = sidebar && !browser.blankFieldOnWindow ? sideWidth : 0
             ZStack {
                 // The arrow over the New Tab page's canvas and tiles once the
                 // pointer leaves the field, whichever way it goes (#881).
@@ -1263,11 +1280,8 @@ struct ContentView: View {
                 IPhoneAskNewTab(browser: browser)
                 Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true))
             }
-            // Centred on the page, not on the window. The column of tabs
-            // is not what the field is standing over, and dimming it along
-            // with the page says otherwise.
-            .padding(.leading, sidebar && !sideOnRight ? sideWidth : 0)
-            .padding(.trailing, sidebar && sideOnRight ? sideWidth : 0)
+            .padding(.leading, sideOnRight ? 0 : column)
+            .padding(.trailing, sideOnRight ? column : 0)
         }
     }
 

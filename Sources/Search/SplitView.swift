@@ -229,10 +229,14 @@ private struct PaneLayers: View {
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
                 }
-                if tab.isBlank { HomeGrid(browser: browser) }
-                // Over a page with the field on the window, the window's.
-                if !(browser.fieldOnWindow && !tab.isBlank) {
-                    Omnibox(browser: browser, over: !tab.isBlank, fitted: true, tab: tab.id)
+                // The window draws its own field and, on an empty tab, the
+                // tiles under it: a second field here could take the keys.
+                if !browser.blankFieldOnWindow {
+                    if tab.isBlank { HomeGrid(browser: browser) }
+                    // Over a page with the field on the window, the window's.
+                    if !(browser.fieldOnWindow && !tab.isBlank) {
+                        Omnibox(browser: browser, over: !tab.isBlank, fitted: true, tab: tab.id)
+                    }
                 }
             }
 

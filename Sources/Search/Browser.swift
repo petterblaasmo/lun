@@ -657,6 +657,11 @@ final class Browser: NSObject, ObservableObject {
     var fieldOnWindow: Bool {
         prefs.fieldOnWindow && editing && !editingInline && active.map { !$0.isBlank } ?? false
     }
+    /// An empty tab's field on the window's centre too (#919). An empty side
+    /// of a pair keeps its own, so it is clear where typing opens a page.
+    var blankFieldOnWindow: Bool {
+        prefs.fieldOnWindow && active?.isBlank == true && activeSplit == nil && pageAhead == nil
+    }
     /// The editing was started in the address line (AddressLine.swift), not
     /// by ⌘L: the field is that line's, and its suggestions hang under it.
     @Published var inlineEdit = false
