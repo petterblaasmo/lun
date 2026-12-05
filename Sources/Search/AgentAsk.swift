@@ -83,6 +83,7 @@ final class AgentAsk: ObservableObject {
         question.resume = resume
         question.refuse = refuse
         questions[tab.id] = question
+        AgentNotice.post("\(client.isEmpty ? "The agent" : client) asks before submitting", "\(what) on \(host)", tab: tab)
         DispatchQueue.main.asyncAfter(deadline: .now() + (patienceForTest ?? Self.patience)) { [weak self, weak question] in
             guard let self, let question, questions[tab.id] === question, let refuse = question.refuse else { return }
             question.resume = nil

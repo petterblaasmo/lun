@@ -80,6 +80,8 @@ struct SplitStage: View {
                         // Developer Mode's line, in the room the stage
                         // left under the page (PaneStage.footed).
                         DevFoot(browser: browser, tab: tab, page: frame, corner: corner)
+                        // Where a coding agent acts on the page (AgentMarks).
+                        AgentMarkLayer(tab: tab, page: frame)
                     }
                 }
                 // Move, take out or close the page under the pointer, with

@@ -38,6 +38,10 @@ extension PageScripts {
       });
       out.count = same.length;
       out.nth = same.indexOf(el);
+      // Where it is on screen, for the mark over it in a tab of yours
+      // (AgentMarks).
+      var r = el.getBoundingClientRect();
+      out.box = [r.left, r.top, r.width, r.height];
       // Whether pressing it sends a form, or says it does: asked about
       // first on a site you chose (AgentAsk).
       var form = el.form || (el.closest && el.closest('form'));

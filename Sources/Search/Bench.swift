@@ -816,6 +816,8 @@ final class Bench {
             // Lun, as its monitor would take one: with "id", in that agent
             // tab's page, which makes it yours.
             case "quiet": AgentFollow.shared.quietForTest = request["after"] as? Double
+            // How long the mark where an agent acts stays (AgentMarks).
+            case "marklasting": AgentMarks.shared.lastingForTest = request["seconds"] as? Double
             // Ask before submitting on a site (AgentAsk), as the line's hand
             // turns it on or off: "site", "on"; and how long a call waits.
             case "asksite":
@@ -4782,6 +4784,9 @@ final class Bench {
                                     NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: drawn)
                                     chrome.draw(in: frame.bounds)
                                     image?.draw(in: rect)
+                                    // "marks": what is drawn over the page, as the
+                                    // window has it above the page (AgentMarks).
+                                    if request["marks"] as? Bool == true { AgentMarks.picture(tab, size: rect.size)?.draw(in: rect) }
                                     NSGraphicsContext.restoreGraphicsState()
                                     do {
                                         try drawn.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
