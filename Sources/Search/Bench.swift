@@ -791,6 +791,20 @@ final class Bench {
                 } else {
                     AgentTrust.shared.forgetAll()
                 }
+            // The steps over a tab's agent line (AgentLine), as its Steps
+            // opens them: "id" the agent's tab, "open" true or false; and
+            // "lineselect", that tab picked, as you would to watch it. An
+            // agent's tab is never find's: named here by its id alone.
+            case "linepanel", "lineselect":
+                let ref = (request["id"] as? String ?? "").lowercased()
+                guard !ref.isEmpty, let tab = browser.tabs.first(where: { $0.id.uuidString.lowercased().hasPrefix(ref) }) else {
+                    answer(missing(request)); return
+                }
+                if request["action"] as? String == "lineselect" {
+                    browser.select(tab)
+                } else {
+                    AgentLines.shared.show(request["open"] as? Bool ?? true, for: tab)
+                }
             // Idle and letting go sooner, in seconds.
             case "idle":
                 agents.idleForTest = request["after"] as? Double

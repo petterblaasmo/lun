@@ -315,7 +315,11 @@ final class PaneStage: NSView {
     private func apply(_ tabs: [Tab], split: TabSplit?, focused: Tab.ID?) {
         if devWatch == nil {
             // A site turned in or out of Developer Mode: its page's line.
-            devWatch = DevMode.shared.objectWillChange.merge(with: Shared.prefs.$developerLocal.map { _ in () })
+            // And an agent come into one of your tabs, or gone, or its
+            // steps opened over its line (AgentLine).
+            devWatch = DevMode.shared.objectWillChange.merge(with: Shared.prefs.$developerLocal.map { _ in () },
+                                                             AgentControl.shared.$lined.map { _ in () },
+                                                             AgentLines.shared.objectWillChange)
                 .sink { [weak self] _ in
                     self?.queue()
                     for slot in self?.slots ?? [] { slot.needsLayout = true }
@@ -570,7 +574,7 @@ final class PaneStage: NSView {
 
     /// Whether a page has the status line under it.
     private func footed(_ tab: Tab) -> Bool {
-        tab.id != immersedID && page(tab) != nil && DevMode.shared.isOn(tab)
+        tab.id != immersedID && page(tab) != nil && DevFoot.footed(tab)
     }
 
     /// The pages' width between the dividers.
