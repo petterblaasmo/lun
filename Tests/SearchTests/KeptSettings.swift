@@ -51,6 +51,7 @@ enum KeptSettings {
         keep("homeTiles", \.homeTiles)
         keep("animatesDownloads", \.animatesDownloads)
         keep("tabClickRenames", \.tabClickRenames)
+        keep("clearKeepsFront", \.clearKeepsFront)
         keep("screenshotsInDownloads", \.screenshotsInDownloads)
         keep("splitControls", \.splitControls)
         keep("meetPiP", \.meetPiP)
