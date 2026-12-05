@@ -7087,8 +7087,9 @@ final class Browser: NSObject, ObservableObject {
     ///
     /// `tearing`: pulled down out of the row across the top, or out to the
     /// side of the column, and let go over this window's own page: a window
-    /// of its own there too, as Chrome and Safari do (#734). A window that fills the screen has no outside to
-    /// let go in, so before, a tab couldn't leave it by dragging at all.
+    /// of its own there too, as Chrome and Safari do (#734). A window that
+    /// fills the screen has no outside to let go in, so before, a tab
+    /// couldn't leave it by dragging at all.
     /// Another Lun window in front of the page there takes it instead.
     func dragOut(_ tab: Tab, at point: NSPoint = NSEvent.mouseLocation, tearing: Bool = false) -> Bool {
         guard tab.pin == nil, !tab.bench else { return false }
@@ -7109,11 +7110,18 @@ final class Browser: NSObject, ObservableObject {
             over = Browser.front(at: point, among: Browsers.all.filter { $0.isOpen && $0.window?.frame.contains(point) == true })
                 .flatMap { front in others.contains { $0 === front } ? front : nil }
         }
-        // Torn off into a new window, something stays behind, as with one tab.
-        guard over != nil || tabs.count > moving.count else { return false }
+        guard canTearOff(moving, to: over) else { return false }
         // After the drag has let go, not inside it.
         DispatchQueue.main.async { [weak self] in self?.moveToWindow(moving, over, at: point) }
         return true
+    }
+
+    /// Whether `moving`, dragged out, can leave this window for `over`, or
+    /// for a new window when nil. Into a new window, a real page can go even
+    /// as the last tab, a blank tab taking its place here, as Move to New
+    /// Window does (#2036); a lone blank tab stays put.
+    func canTearOff(_ moving: [Tab], to over: Browser?) -> Bool {
+        over != nil || tabs.count > moving.count || moving.contains { !$0.isBlank }
     }
 
     /// Of the windows at a point, the one in front.
