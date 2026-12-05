@@ -1,9 +1,10 @@
 # Changelog
 
-## Unreleased
+## 0.3.3
 
 - A tab of yours a coding agent works in has the agent's line under the page, in the Agent Lab's look: which agent, what it is doing now, and how many steps it has taken. Steps opens them all over the line, each with how long it took and why one failed, and Copy All copies them; Stop stops that agent. A typed step says which field it went in, and a password only as bullets.
 - Watching, the eye on an agent's line: your window goes to the tab of yours the agent works in, so you see what it does, once you've left Lun alone a few seconds and only while it works. Off until you turn it on, for that agent alone.
+- "Update ready" is only in the column, or the strip across the top, never over a page.
 - Watch Beside, the split button on an agent's line: the tab it works in, beside the page you're on, so you see what it does without leaving yours. It follows the agent from tab to tab, and never makes a split of your tabs or takes its tab out of its group. Watching and Watch Beside are one or the other.
 - An agent's tabs in your window are together in a tab group named after it. Once it's done, a line under the tabs it left open offers to close them in one go or keep them; a tab of its own you clicked or typed in is yours and is never closed by it. Agents are also asked to close tabs they're done with.
 - The line an agent leaves has its Summary: the pages it went to, each field it changed with what it held before and after (a password only as bullets), and what it pressed, with Copy.
