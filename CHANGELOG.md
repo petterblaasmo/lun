@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.9
+
+- Switching through spaces with no tabs no longer leaves an empty new tab behind in each one.
+
 ## 0.3.8
 
 - A click on blank space or a video no longer opens an ad for another site in a new tab; it shows as a blocked pop-up you can still open.
