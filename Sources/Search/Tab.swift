@@ -1197,6 +1197,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// what you were just reading is what you are most likely to want back.
     /// Written into the session, so a tab's time away counts across quits.
     private(set) var touched = Date()
+    /// Whether `touched` says a look at all: a tab made this run and never
+    /// looked at has only the time it was made there (see FolderPeek).
+    private(set) var looked = false
     /// The document a look for sleep last found something typed in and not
     /// sent (Browser.sleep). A page is only asked as it is about to be let
     /// go, so this is what the tab's menu has to say why it stayed awake.
@@ -2765,7 +2768,12 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         icon = nil
     }
 
-    func touch(at when: Date = Date()) { touched = when }
+    /// `looked`: false for a time that was no look, as a session keeps for
+    /// a pin never looked at.
+    func touch(at when: Date = Date(), looked: Bool = true) {
+        touched = when
+        if looked { self.looked = true }
+    }
 
     /// True when the web view holds nothing — never loaded, or emptied —
     /// while the tab still names a page. The white page, in other words.
