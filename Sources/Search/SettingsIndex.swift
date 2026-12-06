@@ -717,6 +717,13 @@ enum SettingsIndex {
               title: "Fill in your contact details", detail: "Your card in Contacts under name, email, phone and address boxes",
               more: "A click fills the rest of the form's empty boxes too. Only your own card is read, and macOS asks first.",
               keys: ["contacts.fill"], words: ["autofill", "address", "email", "phone", "name", "contacts", "me card"]),
+        // Drawn as a line of Fill in your contact details (Settings'
+        // `after`), as upstream has it, so not a row of its own on the page.
+        .init(id: "cards.fill", group: "forms", icon: "creditcard",
+              title: "Cards and addresses saved in Lun", detail: "Under a checkout's card and address boxes, after Touch ID",
+              more: "Cards stay in this Mac's keychain, never synced, and their security code is never kept. Each fill asks for Touch ID or your Mac's password (a yes lasts a minute for that site). Only the card's own boxes get it, on the page or a known payment service's frame such as Stripe's. Never in private tabs. After a payment, Lun offers to save the card you typed.",
+              keys: ["cards.fill"], words: ["credit card", "debit card", "payment", "checkout", "autofill", "wallet", "visa", "mastercard", "address", "shipping", "billing"],
+              findOnly: true),
 
         // Privacy
         .init(id: "shield", group: "blocking", icon: "shield.lefthalf.filled",
