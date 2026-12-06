@@ -384,6 +384,14 @@ final class Preferences: ObservableObject {
     @Published var glass: Bool {
         didSet { store.set(glass, forKey: "window.glass") }
     }
+    /// In full screen, the menu bar macOS brings down at the top of the
+    /// screen lies over the bars and the page, as before 1.0.17, rather
+    /// than bringing the bars down with it (FullScreenReveal, #2112). Off
+    /// unless turned on: then nothing in the window moves as the menu bar
+    /// comes and goes, and the top of the tabs is under it while it is down.
+    @Published var menuBarOverPage: Bool {
+        didSet { store.set(menuBarOverPage, forKey: "window.menuBarOver") }
+    }
     /// How much grain lies over it, nought to one (GlassGround.mostGrain).
     @Published var glassGrain: Double {
         didSet { store.set(glassGrain, forKey: "window.glass.grain") }
@@ -1535,6 +1543,7 @@ final class Preferences: ObservableObject {
         addressWidth = store.string(forKey: "address.width").flatMap(AddressWidth.init) ?? .small
         addressPlace = store.string(forKey: "address.place").flatMap(AddressPlace.init) ?? .side
         glass = store.bool(forKey: "window.glass")
+        menuBarOverPage = store.bool(forKey: "window.menuBarOver")
         glassGrain = (store.object(forKey: "window.glass.grain") as? Double).map { min(1, max(0, $0)) } ?? 0.2
         glassClear = (store.object(forKey: "window.glass.clear") as? Double).map { min(1, max(0, $0)) } ?? 0.5
         glassStyle = store.string(forKey: "window.glass.style").flatMap(GlassStyle.init) ?? .frosted
@@ -1931,6 +1940,7 @@ final class Preferences: ObservableObject {
         take(\.addressWidth, "address.width", store.string(forKey: "address.width").flatMap(AddressWidth.init), or: .small)
         take(\.addressPlace, "address.place", store.string(forKey: "address.place").flatMap(AddressPlace.init), or: .side)
         take(\.glass, store.bool(forKey: "window.glass"))
+        take(\.menuBarOverPage, store.bool(forKey: "window.menuBarOver"))
         take(\.glassGrain, "window.glass.grain", (store.object(forKey: "window.glass.grain") as? Double).map { min(1, max(0, $0)) }, or: 0.2)
         take(\.glassClear, "window.glass.clear", (store.object(forKey: "window.glass.clear") as? Double).map { min(1, max(0, $0)) }, or: 0.5)
         take(\.glassStyle, "window.glass.style", store.string(forKey: "window.glass.style").flatMap(GlassStyle.init), or: .frosted)

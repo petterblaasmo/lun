@@ -66,15 +66,27 @@ final class FullScreenRevealPageTests: XCTestCase {
         try await checkStaysPut(browser, in: window, cut: 0)
     }
 
-    /// Before and after, in each layout, light and dark: kept only with
-    /// LUN_PICTURES set.
+    /// Settings' menu bar over the page (#2112): the bars stay where they
+    /// are too, under the menu bar, and nothing of the page is cut.
+    func testMenuBarOverThePageNothingMoves() async throws {
+        for sidebar in [false, true] {
+            let browser = makeBrowser(sidebar: sidebar)
+            browser.prefs.menuBarOverPage = true
+            let window = try await host(browser, dark: false)
+            try await checkStaysPut(browser, in: window, cut: 0)
+        }
+    }
+
+    /// Before and after, in each layout, light and dark, and with the menu
+    /// bar over the page: kept only with LUN_PICTURES set.
     func testPictures() async throws {
         guard let folder = ProcessInfo.processInfo.environment["LUN_PICTURES"] else {
             throw XCTSkip("Pictures only with LUN_PICTURES set")
         }
-        for (name, sidebar) in [("top", false), ("column", true)] {
+        for (name, sidebar, over) in [("top", false, false), ("column", true, false), ("top-over", false, true), ("column-over", true, true)] {
             for dark in [false, true] {
                 let browser = makeBrowser(sidebar: sidebar)
+                browser.prefs.menuBarOverPage = over
                 let window = try await host(browser, dark: dark)
                 let look = dark ? "dark" : "light"
                 try await picture(window, to: "\(folder)/reveal-\(name)-rest-\(look).png", reveal: 0)
@@ -122,8 +134,14 @@ final class FullScreenRevealPageTests: XCTestCase {
         _ = NSApplication.shared
         let prefs = Shared.prefs
         let saved = (prefs.defaultSidebar, prefs.splitView, prefs.sideHides, prefs.addressLine, prefs.glass, prefs.usesSpaces)
-        restore = {
-            (prefs.defaultSidebar, prefs.splitView, prefs.sideHides, prefs.addressLine, prefs.glass, prefs.usesSpaces) = saved
+        let over = prefs.menuBarOverPage
+        // As the test found them: a second browser of the same test would
+        // otherwise keep what the first one set.
+        if restore == nil {
+            restore = {
+                (prefs.defaultSidebar, prefs.splitView, prefs.sideHides, prefs.addressLine, prefs.glass, prefs.usesSpaces) = saved
+                prefs.menuBarOverPage = over
+            }
         }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
