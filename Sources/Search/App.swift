@@ -1013,7 +1013,7 @@ struct ContentView: View {
     /// Safari's do; the page itself stays where it is, laid out as it was,
     /// its top cut under them (#449). Pushed down with them, it jumped and
     /// was laid out again each time the pointer went to the top.
-    private var revealed: CGFloat { fullscreenTab == nil ? browser.revealInset : 0 }
+    private var revealed: CGFloat { fullscreenTab == nil ? browser.revealPush : 0 }
 
     /// The card with its top brought down with the bars.
     private var revealedCard: EdgeInsets {
@@ -1331,7 +1331,7 @@ struct ContentView: View {
             // The window's own layer stays where it is as the menu bar comes
             // down in full screen: its bars come down by themselves, over the
             // page (`revealed`). What is over it here moves down whole.
-            .padding(.top, -browser.revealInset)
+            .padding(.top, -browser.revealPush)
             // The column folded away, and out again at the edge (see Fold.swift).
             .overlay(alignment: sideOnRight ? .trailing : .leading) {
                 if fullscreenTab == nil {
@@ -1408,8 +1408,8 @@ struct ContentView: View {
             .animation(browser.fieldShowing ? Motion.settle : Motion.quick, value: browser.fieldShowing)
             // The menu bar brought down in full screen takes the top: the
             // column, and all that comes over the page, start under it (see
-            // FullScreenReveal).
-            .padding(.top, browser.revealInset)
+            // FullScreenReveal), unless Settings has it lie over them (#2112).
+            .padding(.top, browser.revealPush)
             .ignoresSafeArea()
             .background(windowSetup)
             // Spaces turned on or off: the window is as its space asks, or as

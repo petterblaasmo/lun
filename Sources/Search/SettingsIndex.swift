@@ -297,6 +297,14 @@ enum SettingsIndex {
         .init(id: "sidebar.roomy", group: "window", icon: "textformat.size.larger",
               title: "Roomier tabs", detail: "Taller rows and larger titles in the column",
               keys: ["sidebar.roomy"], words: ["bigger", "larger", "text size", "accessibility"], parent: "tabs.layout"),
+        // A row of its own would be one past the rows Settings has room for:
+        // only the find field shows it, with its switch.
+        .init(id: "window.menuBarOver", group: "window", icon: "menubar.rectangle",
+              title: "Menu bar over the page in full screen", detail: "Nothing in the window moves as the menu bar comes down",
+              more: "Off, the tabs and the bars come down by what the menu bar brings down at the top of the screen, over the page, which stays where it is, as in Safari. On, the menu bar lies over them too, and the top of the tabs is under it while it is down.",
+              keys: ["window.menuBarOver"],
+              words: ["menu bar", "full screen", "fullscreen", "overlay", "over", "shift", "move", "push", "jump", "top bar", "hover", "reveal"],
+              findOnly: true),
         .init(id: "sidebar.doorsUp", group: "tablook", icon: "rectangle.topthird.inset.filled",
               title: "Buttons at the top", detail: "Bookmarks, extensions and downloads beside back, forward and reload, when they fit",
               keys: ["sidebar.doorsUp"], words: ["minimal", "toolbar", "footer", "bottom", "icons", "clean"], parent: "tabs.layout"),
@@ -1462,6 +1470,9 @@ extension SettingsIndex {
         case "profiles.oneWindow":
             guard let on = value as? Bool else { return false }
             prefs.profilesInOneWindow = on
+        case "window.menuBarOver":
+            guard let on = value as? Bool else { return false }
+            prefs.menuBarOverPage = on
         case "links.peek":
             guard let choice = (value as? String).flatMap(PeekChoice.init) else { return false }
             prefs.peekChoice = choice

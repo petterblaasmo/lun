@@ -55,6 +55,8 @@ final class FollowFileTests: XCTestCase {
             "showsNewTabRow",
             // The app icon in the Dock is part of the look.
             "appIcon",
+            // The menu bar over the page in full screen (#2112).
+            "menuBarOverPage",
         ])
     }
 
