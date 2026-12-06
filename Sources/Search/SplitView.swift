@@ -12,6 +12,8 @@ struct SplitStage: View {
     @ObservedObject var ahead: PageAhead
     /// Each page's corners, as a card (see CardEdge).
     var corner: CGFloat = 0
+    /// The card's top square, under the row above it (CardClip.squareTop).
+    var squareTop = false
     /// The page lent to WebKit's full screen window, as the window has it:
     /// told with the rest of the chrome, in the same pass (see
     /// ContentView.immersing), never on the stage's own.
@@ -96,7 +98,7 @@ struct SplitStage: View {
                 ForEach(shown) { tab in
                     if let frame = frames[tab.id] {
                         PaneLayers(browser: browser, tab: tab, paired: shown.count > 1, width: frame.width,
-                                   hovered: hovered == tab.id, corner: corner)
+                                   hovered: hovered == tab.id, corner: corner, squareTop: squareTop)
                             .frame(width: frame.width, height: frame.height)
                             .offset(x: frame.minX, y: frame.minY)
                         // Developer Mode's line, in the room the stage
@@ -193,6 +195,8 @@ private struct PaneLayers: View {
     var hovered = false
     /// The page's corners, for Search's own pages drawn here (see InternalPages.swift).
     var corner: CGFloat = 0
+    /// The card's top square (CardClip.squareTop), for the field's cover.
+    var squareTop = false
 
     private var focused: Bool { browser.activeID == tab.id }
 
@@ -235,7 +239,8 @@ private struct PaneLayers: View {
                     if tab.isBlank { HomeGrid(browser: browser) }
                     // Over a page with the field on the window, the window's.
                     if !(browser.fieldOnWindow && !tab.isBlank) {
-                        Omnibox(browser: browser, over: !tab.isBlank, fitted: true, tab: tab.id)
+                        Omnibox(browser: browser, over: !tab.isBlank, fitted: true, tab: tab.id,
+                                corner: corner, squareTop: squareTop)
                     }
                 }
             }
