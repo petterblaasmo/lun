@@ -247,6 +247,17 @@ final class SpaceSwipe {
         SwipeGlide.start(next, to: 0, speed: letGoSpeed)
     }
 
+    /// Another profile's window just come in place of this one by ⌃1–⌃9
+    /// or the menu (Browser.goToSpace): its rows glide in from the side
+    /// `step` says, as a space's of the same profile do. With Reduce
+    /// Motion they are simply there.
+    static func arrive(_ next: Browser, step: Int) {
+        next.spaceStep = step
+        guard !Motion.reduced else { return }
+        next.spaceSwipe = CGFloat(step) * page(next)
+        SwipeGlide.start(next, to: 0)
+    }
+
     /// Where the rows of the window coming in start, these at `at`: where
     /// they were drawn beside these, a page along on the side of `step`.
     static func arrival(step: Int, width: CGFloat, at: CGFloat) -> CGFloat {
