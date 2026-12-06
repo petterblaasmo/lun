@@ -62,15 +62,15 @@ final class ScrollRelayTests: XCTestCase {
 
         tab.scrollsTogether = true
         try await waitFor("where it is with Scroll Together on") { tab.reading > 0 }
-        let first = tab.reading
-        try await scroll(tab, to: 1500)
-        try await waitFor("where it went with Scroll Together on") { tab.reading > first }
 
         tab.scrollsTogether = false
         try await Task.sleep(for: .milliseconds(100))
         let stopped = tab.reading
         try await scroll(tab, to: 2500)
         XCTAssertEqual(tab.reading, stopped)
+
+        tab.scrollsTogether = true
+        try await waitFor("where it is with Scroll Together on again") { tab.reading > stopped }
     }
 
     /// A tall page in a bench tab, the fill off and nothing paired.
