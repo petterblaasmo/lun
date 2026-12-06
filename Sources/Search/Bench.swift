@@ -6319,6 +6319,64 @@ final class Bench {
             case "fold", "open":
                 guard let folder = named("name") else { answer(["error": "no folder “\(request["name"] as? String ?? "")”"]); return }
                 browser.setPinFolderFolded(folder.id, request["action"] as? String == "fold")
+            case "peek":
+                // A folded folder's peek (FolderPeek.swift): why it would not
+                // open now and the pages it lists; "setting" turns its switch
+                // first, and "open" clicks the row at that place.
+                if let on = request["setting"] as? Bool { browser.prefs.pinFolderPeek = on }
+                guard let folder = named("name") else { answer(["error": "no folder “\(request["name"] as? String ?? "")”"]); return }
+                let pages = browser.folderPeek(folder.id)
+                var out: [String: Any] = ["peekOn": browser.prefs.pinFolderPeek, "peek": pages.map(Bench.short),
+                                          "refusal": FolderPeek.refusal(folder.id, in: browser) ?? ""]
+                if let at = request["open"] as? Int {
+                    guard pages.indices.contains(at) else { answer(["error": "nothing at \(at) in that folder's peek"]); return }
+                    FolderPeek.open(pages[at], in: browser)
+                    out["front"] = browser.active.map(Bench.short) ?? NSNull()
+                }
+                // "picture": the column drawn off screen with the list beside
+                // the folder's heading, as resting on it shows it, to a PNG;
+                // the column alone while the list has nothing to show.
+                if let path = request["picture"] as? String, !path.isEmpty {
+                    let width = Double(browser.layout.columnWidth)
+                    let tall = 420.0
+                    let column = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: tall))
+                    column.frame = NSRect(x: 0, y: 0, width: width, height: tall)
+                    let window = NSWindow(contentRect: column.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                    window.appearance = NSApp.effectiveAppearance
+                    window.contentView = column
+                    SideBar.drawnPinFrames = [:]
+                    column.layoutSubtreeIfNeeded()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        column.layoutSubtreeIfNeeded()
+                        let top = Double(SideBar.drawnPinFrames[folder.id]?.minY ?? 0)
+                        let list = pages.isEmpty ? nil : FolderPeekList(browser: browser, name: folder.name, pages: pages)
+                        let root = ZStack(alignment: .topLeading) {
+                            SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: tall)
+                            if let list { list.offset(x: width + Double(Metrics.cardGap), y: max(0, top - 6)) }
+                        }
+                        .frame(width: width + Double(FolderPeekList.width) + 40, height: tall, alignment: .topLeading)
+                        .background(Palette.ground)
+                        window.contentView = nil
+                        let host = NSHostingView(rootView: root)
+                        host.frame = NSRect(origin: .zero, size: NSSize(width: width + Double(FolderPeekList.width) + 40, height: tall))
+                        let stand = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                        stand.appearance = NSApp.effectiveAppearance
+                        stand.contentView = host
+                        host.layoutSubtreeIfNeeded()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            defer { stand.contentView = nil }
+                            guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "nothing drawn"]); return }
+                            host.cacheDisplay(in: host.bounds, to: picture)
+                            do {
+                                try picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                                out["saved"] = path
+                                answer(state(out))
+                            } catch { answer(["error": error.localizedDescription]) }
+                        }
+                    }
+                    return
+                }
+                answer(state(out)); return
             case "rename":
                 guard let folder = named("name"), let to = request["to"] as? String else { answer(["error": "rename needs NAME TO"]); return }
                 browser.renamePinFolder(folder.id, to: to)

@@ -79,6 +79,7 @@ enum SettingsFile {
         bool("profiles.oneWindow", \.profilesInOneWindow),
         bool(SpaceRoutes.key, \.sendsLinksToSpaces),
         bool("pins.favorites", \.favorites),
+        bool("pins.folderPeek", \.pinFolderPeek),
         // Search.
         choice("search.engine", \.engine),
         text("search.custom", \.customEngine),
