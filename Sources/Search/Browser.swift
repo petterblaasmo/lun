@@ -6786,6 +6786,17 @@ final class Browser: NSObject, ObservableObject {
         closingTogether { batch in clear(going, batch: batch) }
     }
 
+    /// The window brought back by the Dock icon, ⌘N or a link after the
+    /// last one was closed, with Settings › General › Start with a fresh
+    /// window: fresh, as a launch leaves it (see Session.fresh). Pins,
+    /// groups and named tabs stay; the others go together, so one ⇧⌘T
+    /// brings them back, and a New Tab is in front (#1060).
+    func startFreshAgain() {
+        let going = tabs.filter { $0.pin == nil && $0.name == nil && !$0.bench && group(of: $0) == nil }
+        if !going.isEmpty { closingTogether { batch in clear(going, batch: batch) } }
+        if active?.isBlank != true { newTab() }
+    }
+
     /// Tabs closed as one act: remembered together, so
     /// that one ⇧⌘T brings every one of them back (see reopen(batch:)), and
     /// the one you were on, if it went too, in front.

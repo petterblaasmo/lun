@@ -385,6 +385,10 @@ enum Browsers {
             // other from now on.
             browser.window?.isExcludedFromWindowsMenu = false
         }
+        // The last window, closed and kept, comes back as a launch would
+        // leave it, with Start with a fresh window: not only after quitting
+        // (#1060).
+        if browser.shut, browser.prefs.startsFresh { browser.startFreshAgain() }
         browser.shut = false
         if let window = browser.window {
             Bench.keepOff(window)
