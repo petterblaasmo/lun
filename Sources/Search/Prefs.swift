@@ -1008,6 +1008,15 @@ final class Preferences: ObservableObject {
         }
     }
     nonisolated static let tabLinksKey = "keys.tabLinks"
+    /// A paused tab keeps the Mac's media keys even after Lun goes to the
+    /// background, instead of handing them back after ten seconds (#822).
+    /// Off unless asked for: another music app gets them back as before.
+    @Published var keepsMediaKeys: Bool {
+        didSet {
+            store.set(keepsMediaKeys, forKey: "media.keepKeys")
+            if !keepsMediaKeys { MediaKeysKeeper.shared.settingChanged() }
+        }
+    }
     /// Pins as in Arc: a link from a pinned tab to another site opens in a
     /// peek, so the pin stays on its page (see Peek.swift), and ⌘W takes it
     /// back to the page it was pinned at. Half of "Pins keep their site"
@@ -1702,6 +1711,7 @@ final class Preferences: ObservableObject {
         splitControls = store.bool(forKey: "split.controls")
         backspaceGoesBack = store.bool(forKey: Preferences.backspaceKey)
         tabHighlightsLinks = store.bool(forKey: Preferences.tabLinksKey)
+        keepsMediaKeys = store.bool(forKey: "media.keepKeys")
         pinsPeek = keepsSite
         readsTwins = store.bool(forKey: "reader.twins")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
