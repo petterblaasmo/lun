@@ -54,6 +54,17 @@ final class ExtensionPinOrderTests: XCTestCase {
         XCTAssertEqual(Extensions.pinning("a", false, pinned: ["c", "a", "b"]), ["c", "b"])
     }
 
+    /// The column of icons stacks the pinned ones one above the other, where
+    /// it used to leave them out altogether (#1045).
+    func testPinnedOnesStackDownTheColumnOfIcons() {
+        let down = ExtensionSlot.cells(3, vertical: true)
+        XCTAssertEqual(down.map(\.minX), [0, 0, 0])
+        XCTAssertEqual(down.map(\.minY), [0, ExtensionSlot.step, 2 * ExtensionSlot.step])
+        XCTAssertEqual(PinCarried.target(travel: CGSize(width: 0, height: ExtensionSlot.step), from: 0, cells: down), 1,
+                       "carried down a step, it lands in the next cell")
+        XCTAssertEqual(ExtensionSlot.cells(3).map(\.minY), [0, 0, 0], "the row is still a row")
+    }
+
     func testADragMovesAndAClickPresses() async throws {
         try await dragThenClick(button: true)
     }
