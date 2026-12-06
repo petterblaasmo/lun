@@ -113,6 +113,11 @@ struct Omnibox: View {
             // ⌘T's and ⌘L's field had no caret (idea 1033).
             if browser.fieldShowing, !browser.editingInline, high || !browser.fieldOnWindow {
                 if over {
+                    // The arrow over the cover once the pointer leaves the
+                    // field (#881).
+                    CursorGround()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea(.all, edges: fitted ? [] : .all)
                     // The page is still there, just out of the way.
                     // Or out of sight, for whoever asked (Settings › Hide
                     // the page behind the field).

@@ -167,7 +167,7 @@ enum Web {
         Store.settings.bool(forKey: Preferences.waitsKey) ? .all : .audio
     }
 
-    /// Every page view there is, for the bench.
+    /// Every live page view, for preferences that apply across windows and for the bench.
     @MainActor static let pages = NSHashTable<PageView>.weakObjects()
 
     /// Closes a view's page now, as freeing the view would. The name is
@@ -803,6 +803,15 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// Where the page last said it was scrolled to; nil until this
     /// document's first word.
     private var lastScroll: Double?
+    /// In a pair with Scroll Together on (Browser.splits): its page says
+    /// where it is as it scrolls, as it does for the reading fill, and
+    /// otherwise keeps quiet (ScrollRelay.script).
+    var scrollsTogether = false {
+        didSet {
+            guard scrollsTogether != oldValue else { return }
+            built?.evaluateInSearch(ScrollRelay.listen(together: scrollsTogether))
+        }
+    }
     /// The resolved address under the pointer, or nil when it leaves a link.
     var onLink: ((Tab, String?) -> Void)?
     /// The page took the keys (see PageView.onKeys).
@@ -1916,7 +1925,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     func pickingFailed(_ reason: String) { onPickTrouble?(self, reason) }
 
     /// Called from the page, a few dozen times a second at most — the script
-    /// already waits for a frame before it says anything.
+    /// already waits for a frame before it says anything — and only while
+    /// the reading fill or Scroll Together wants it (ScrollRelay.script).
     func scrolled(to y: Double, of ceiling: Double, screens: Double? = nil,
                   first: Bool = false, echo: Bool = false) {
         // A new document's first word is where it starts, not a move, nor
@@ -1924,13 +1934,19 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // is a move the page beside it made here.
         if let step = Tab.step(from: lastScroll, to: y, first: first, echo: echo) { onScrollBy?(self, step) }
         lastScroll = y
-        if let screens { self.screens = (max(1, screens) * 10).rounded() / 10 }
+        if let screens { measured(screens: screens) }
         // In hundredths, and only when that changes. The page reports once a
         // frame while it scrolls — 120 times a second on a 120 Hz screen — and
         // each new value had the window redraw the tab's fill, a third of a
         // core on the thread WebKit needs to put the scrolled page on screen.
         let fraction = ceiling > 0 ? (min(1, max(0, y / ceiling)) * 100).rounded() / 100 : 0
         if fraction != reading { reading = fraction }
+    }
+
+    /// How many screens tall the page is, for the tab switcher: said as the
+    /// page loads and changes size, whether or not it says where it is.
+    func measured(screens: Double) {
+        self.screens = (max(1, screens) * 10).rounded() / 10
     }
 
     /// How far a page's word of its scroll says it went by its own: nothing
@@ -4513,6 +4529,15 @@ final class PointerGate: NSResponder {
 final class ScrollRelay: NSObject, WKScriptMessageHandler {
     static let name = "officeScroll"
 
+    // Made when the first page says it is ready. Little windows and peeks
+    // have views of their own, so the setting is told to every page there is.
+    @MainActor private static let readingChanges = Shared.prefs.$showsReading
+        .removeDuplicates()
+        .dropFirst()
+        .sink { on in
+            for page in Web.pages.allObjects { page.evaluateInSearch(listen(reading: on)) }
+        }
+
     weak var tab: Tab?
 
     func userContentController(
@@ -4524,13 +4549,35 @@ final class ScrollRelay: NSObject, WKScriptMessageHandler {
             MainActor.assumeIsolated { tab?.built?.answer(free: side == "free") }
             return
         }
-        guard let y = body["y"] as? Double,
-              let ceiling = body["max"] as? Double
-        else { return }
-        let screens = body["screens"] as? Double
-        let first = body["first"] as? Bool ?? false
-        let echo = body["echo"] as? Bool ?? false
-        MainActor.assumeIsolated { tab?.scrolled(to: y, of: ceiling, screens: screens, first: first, echo: echo) }
+        MainActor.assumeIsolated {
+            _ = ScrollRelay.readingChanges
+            let screens = body["screens"] as? Double
+            if let y = body["y"] as? Double, let ceiling = body["max"] as? Double {
+                let first = body["first"] as? Bool ?? false
+                let echo = body["echo"] as? Bool ?? false
+                tab?.scrolled(to: y, of: ceiling, screens: screens, first: first, echo: echo)
+            } else if let screens {
+                tab?.measured(screens: screens)
+            }
+            // A new document, or one back from WebKit's back/forward cache,
+            // which can have missed a change while it was away: it starts
+            // quiet, and is told whether it is wanted.
+            if body["ready"] as? Bool == true {
+                let reading = Shared.prefs.showsReading, together = tab?.scrollsTogether ?? false
+                if reading || together {
+                    message.webView?.evaluateInSearch(ScrollRelay.listen(reading: reading, together: together))
+                }
+            }
+        }
+    }
+
+    /// Whether a page says where it is as it scrolls: for the reading fill,
+    /// for Scroll Together, or for neither. What isn't given stays as it was.
+    static func listen(reading: Bool? = nil, together: Bool? = nil) -> String {
+        var said: [String] = []
+        if let reading { said.append("reading: \(reading)") }
+        if let together { said.append("together: \(together)") }
+        return "window.__officeScrollListen && window.__officeScrollListen({ \(said.joined(separator: ", ")) }); 0"
     }
 
     /// Run in a page that follows the one beside it (Browser.scrollTogether):
@@ -4553,11 +4600,25 @@ final class ScrollRelay: NSObject, WKScriptMessageHandler {
     /// Search's own world, out of the page's sight.
     static let mark = "__officeTogether"
 
-    /// Reports at most once a frame, and passively, so a page that scrolls
-    /// smoothly without us keeps scrolling smoothly with us.
+    /// Says where the page is at most once a frame, and passively, so a page
+    /// that scrolls smoothly without us keeps scrolling smoothly with us; and
+    /// only while the reading fill or Scroll Together wants it (#994): each
+    /// word can lay the page out and wakes the app's main thread. How tall
+    /// the page is, for the tab switcher, is said as it loads and changes
+    /// size, whatever is on.
     static let script = """
     (function () {
-      var waiting = false;
+      var relay = window.webkit.messageHandlers.\(name);
+      var frame = null, reading = false, together = false, listening = false, lastSize = -1;
+      function height() { return document.documentElement.scrollHeight || 0; }
+      function screens(tall) { return tall / Math.max(1, window.innerHeight); }
+      function measure(ready) {
+        var size = screens(height());
+        var rounded = Math.round(Math.max(1, size) * 10);
+        if (!ready && rounded === lastSize) return;
+        lastSize = rounded;
+        relay.postMessage({ screens: size, ready: ready });
+      }
       // Whether a hand has been on this document: a wheel, a key, a press.
       // Until one has, what moves it is the page settling in — its place
       // put back after a reload or Back, a #place gone to, its own script —
@@ -4571,26 +4632,48 @@ final class ScrollRelay: NSObject, WKScriptMessageHandler {
       }
       hands.forEach(function (kind) { window.addEventListener(kind, touched, { capture: true, passive: true }); });
       function tell(first) {
-        var root = document.documentElement;
-        var y = window.scrollY || root.scrollTop || 0;
-        var ceiling = Math.max(1, (root.scrollHeight || 0) - window.innerHeight);
-        var screens = (root.scrollHeight || 0) / Math.max(1, window.innerHeight);
+        var tall = height();
+        var y = window.scrollY || document.documentElement.scrollTop || 0;
+        var ceiling = Math.max(1, tall - window.innerHeight);
         // Where Scroll Together last put this page (see follow): still
         // there, this scroll was that one, not yours.
         var put = window.\(mark);
         window.\(mark) = null;
         var echo = put != null && Math.abs(y - put) < 1;
-        window.webkit.messageHandlers.\(name).postMessage({ y: y, max: ceiling, screens: screens,
-                                                             first: !!first || !hand, echo: echo });
+        relay.postMessage({ y: y, max: ceiling, screens: screens(tall), first: !!first || !hand, echo: echo });
       }
-      window.addEventListener('scroll', function () {
-        if (waiting) return;
-        waiting = true;
-        requestAnimationFrame(function () { waiting = false; tell(false); });
-      }, { passive: true });
-      // Back from the back-forward cache, the page starts over where it is.
-      window.addEventListener('pageshow', function (e) { if (e.persisted) tell(true); });
-      tell(true);
+      function onScroll() {
+        if (frame !== null) return;
+        frame = requestAnimationFrame(function () { frame = null; tell(false); });
+      }
+      // Its first word once on says where it is, not that it moved.
+      function listen(said) {
+        if ('reading' in said) reading = !!said.reading;
+        if ('together' in said) together = !!said.together;
+        var on = reading || together;
+        if (on === listening) return;
+        listening = on;
+        if (on) {
+          window.addEventListener('scroll', onScroll, { passive: true });
+          tell(true);
+        } else {
+          window.removeEventListener('scroll', onScroll);
+          if (frame !== null) cancelAnimationFrame(frame);
+          frame = null;
+        }
+      }
+      window.__officeScrollListen = listen;
+      window.addEventListener('resize', function () { measure(false); }, { passive: true });
+      // What loads late can make the page taller with no resize of the window.
+      var sizes = new ResizeObserver(function () { measure(false); });
+      sizes.observe(document.documentElement);
+      if (document.body) sizes.observe(document.body);
+      // Back from the back-forward cache, the page starts over where it is,
+      // quiet until told again what is on.
+      window.addEventListener('pageshow', function (e) {
+        if (e.persisted) { listen({ reading: false, together: false }); measure(true); }
+      });
+      measure(true);
     })();
     """
 }
