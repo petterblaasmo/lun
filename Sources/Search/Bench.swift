@@ -538,6 +538,20 @@ final class Bench {
                 answer(["positions": seen, "last": seen.last?[1] ?? -1, "smooth": WheelGlide.on])
             }
 
+        case "pause-capture":
+            // A tab's camera or microphone mark pressed, or its menu item
+            // chosen (CaptureSign.swift): "device" camera or microphone,
+            // "paused" true or false. Only on a SEARCH_PROBE run.
+            guard Store.testing else { answer(["error": "pause-capture only works on a --test run"]); return }
+            guard let tab = find(request, in: browser) else { answer(missing(request)); return }
+            let paused = request["paused"] as? Bool ?? true
+            switch request["device"] as? String {
+            case "camera": tab.pauseCamera(paused)
+            case "microphone": tab.pauseMicrophone(paused)
+            default: answer(["error": "pause-capture needs a device: camera or microphone"]); return
+            }
+            answer(["ok": true])
+
         case "mute":
             // The tab's speaker turned off, as its button would: for probes,
             // whose media must never be heard. Only on a SEARCH_PROBE run.
@@ -4141,6 +4155,65 @@ final class Bench {
             answer(["asking": browser.asking.map { "\($0.host) \($0.wants)" } ?? "", "locationAnswered": Browser.locationAnswered ?? "",
                     "displayAnswered": Browser.displayAnswered as Any? ?? NSNull()])
 
+        case "cards":
+            // Saved cards and addresses (Cards.swift), test runs only: their
+            // shelf is the run's memory, never a keychain. "on": the switch.
+            // "add": a made-up card {number, exp, holder}; "address": one
+            // {name, street, city, postalCode, country}. "paymentOrigin": an
+            // origin to count as a payment service's (a local frame standing
+            // in for Stripe's). "forget": every card, address and yes gone.
+            // "proofAge": the last yes that many seconds old. "pick": the
+            // list's card row by number. "keep"/"drop"/"never": the save
+            // question's buttons. The answer: the cards (titles only), the
+            // list's card and address rows, the question's card, and how
+            // many times a fill asked for Touch ID (answered as `ui confirm`
+            // says).
+            guard Store.testing else { answer(["error": "cards only works on a --test run"]); return }
+            if let on = request["on"] as? Bool { browser.prefs.fillsCards = on }
+            if let origin = request["paymentOrigin"] as? String { CardGate.testPaymentOrigins.insert(origin) }
+            if request["forget"] as? Bool == true {
+                CardKeeper.shelf.cards().forEach { CardKeeper.shelf.remove(card: $0.id) }
+                CardKeeper.shelf.addresses().forEach { CardKeeper.shelf.remove(address: $0.id) }
+                CardKeeper.never = []
+                CardProof.forget()
+                CardGate.testPaymentOrigins = []
+                browser.dropCardOffer()
+            }
+            if let age = request["proofAge"] as? Double { age == 0 ? CardProof.forget() : CardProof.age(age) }
+            if let add = request["add"] as? [String: String] {
+                guard let number = add["number"].flatMap(CardNumber.clean), let expiry = add["exp"].flatMap(CardExpiry.parse),
+                      CardKeeper.shelf.keep(CardSecret(number: number, holder: add["holder"] ?? "", expiry: expiry),
+                                            nickname: add["nickname"] ?? "", replacing: nil) != nil
+                else { answer(["error": "not a card"]); return }
+            }
+            if let add = request["address"] as? [String: String] {
+                let place = SavedAddress(name: add["name"] ?? "", street: add["street"] ?? "", city: add["city"] ?? "",
+                                         postalCode: add["postalCode"] ?? "", country: add["country"] ?? "",
+                                         countryName: SavedAddress.countryName(add["country"] ?? ""), email: add["email"] ?? "")
+                CardKeeper.shelf.keep(place)
+            }
+            if request["keep"] as? Bool == true { browser.keepCardOffer() }
+            if request["drop"] as? Bool == true { browser.dropCardOffer() }
+            if request["never"] as? Bool == true { browser.neverCardOffer() }
+            if let pick = request["pick"] as? Int {
+                guard let list = browser.suggesting, list.cards.indices.contains(pick) else { answer(["error": "no card row \(pick)"]); return }
+                browser.choose(list.cards[pick])
+            }
+            let list = browser.suggesting
+            answer([
+                "on": browser.prefs.fillsCards,
+                "cards": CardKeeper.shelf.cards().map(\.title),
+                "addresses": CardKeeper.shelf.addresses().count,
+                "shown": list != nil,
+                "rows": list?.cards.map(\.title) ?? [],
+                "contacts": list?.contacts.map(\.title) ?? [],
+                "framed": list?.frame != nil,
+                "offer": browser.cardOffering?.title ?? "",
+                "never": CardKeeper.never.sorted(),
+                "proofs": CardProof.asked,
+                "asking": CardProof.asking,
+            ])
+
         case "accounts":
             // The list under the sign-in box the caret is in — passkeys, then
             // passwords — and, with "pick", a click on its row by number,
@@ -4540,6 +4613,7 @@ final class Bench {
                 if let id = browser.activeID, let live = SideBar.liveRows[id] {
                     out["live"] = [Double(live.minY), Double(live.maxY)]
                 }
+                if let row = SideBar.newTabRow { out["newTab"] = [Double(row.minY), Double(row.maxY)] }
                 answer(out)
             }
             // "peek": the column folded away (⌘S) and out over the page, as
@@ -6319,6 +6393,65 @@ final class Bench {
             case "fold", "open":
                 guard let folder = named("name") else { answer(["error": "no folder “\(request["name"] as? String ?? "")”"]); return }
                 browser.setPinFolderFolded(folder.id, request["action"] as? String == "fold")
+            case "peek":
+                // A folded folder's peek (FolderPeek.swift): why it would not
+                // open now and the pages it lists; "setting" turns its switch
+                // first, and "open" clicks the row at that place.
+                if let on = request["setting"] as? Bool { browser.prefs.pinFolderPeek = on }
+                guard let folder = named("name") else { answer(["error": "no folder “\(request["name"] as? String ?? "")”"]); return }
+                let pages = browser.folderPeek(folder.id)
+                var out: [String: Any] = ["peekOn": browser.prefs.pinFolderPeek, "peek": pages.map(Bench.short),
+                                          "refusal": FolderPeek.refusal(folder.id, in: browser) ?? ""]
+                if let at = request["open"] as? Int {
+                    guard pages.indices.contains(at) else { answer(["error": "nothing at \(at) in that folder's peek"]); return }
+                    FolderPeek.open(pages[at], in: browser)
+                    out["front"] = browser.active.map(Bench.short) ?? NSNull()
+                }
+                // "picture": the column drawn off screen with the list beside
+                // the folder's heading, as resting on it shows it, to a PNG;
+                // the column alone while the list has nothing to show.
+                if let path = request["picture"] as? String, !path.isEmpty {
+                    let width = Double(browser.layout.columnWidth)
+                    let tall = 420.0
+                    let column = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: tall))
+                    column.frame = NSRect(x: 0, y: 0, width: width, height: tall)
+                    let window = NSWindow(contentRect: column.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                    window.appearance = NSApp.effectiveAppearance
+                    window.contentView = column
+                    SideBar.drawnPinFrames = [:]
+                    column.layoutSubtreeIfNeeded()
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        column.layoutSubtreeIfNeeded()
+                        // The rows' own space starts at drawnPinTop in the column.
+                        let top = Double((SideBar.drawnPinTop ?? 0) + (SideBar.drawnPinFrames[folder.id]?.minY ?? 0))
+                        let list = pages.isEmpty ? nil : FolderPeekList(browser: browser, name: folder.name, pages: pages)
+                        let root = ZStack(alignment: .topLeading) {
+                            SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: tall)
+                            if let list { list.offset(x: width + Double(Metrics.cardGap), y: max(0, top - 6)) }
+                        }
+                        .frame(width: width + Double(FolderPeekList.width) + 40, height: tall, alignment: .topLeading)
+                        .background(Palette.ground)
+                        window.contentView = nil
+                        let host = NSHostingView(rootView: root)
+                        host.frame = NSRect(origin: .zero, size: NSSize(width: width + Double(FolderPeekList.width) + 40, height: tall))
+                        let stand = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                        stand.appearance = NSApp.effectiveAppearance
+                        stand.contentView = host
+                        host.layoutSubtreeIfNeeded()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                            defer { stand.contentView = nil }
+                            guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "nothing drawn"]); return }
+                            host.cacheDisplay(in: host.bounds, to: picture)
+                            do {
+                                try picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                                out["saved"] = path
+                                answer(state(out))
+                            } catch { answer(["error": error.localizedDescription]) }
+                        }
+                    }
+                    return
+                }
+                answer(state(out)); return
             case "rename":
                 guard let folder = named("name"), let to = request["to"] as? String else { answer(["error": "rename needs NAME TO"]); return }
                 browser.renamePinFolder(folder.id, to: to)
@@ -7894,6 +8027,10 @@ final class Bench {
             "noisy": tab.noisy,
             "stilled": tab.stilled,
             "muted": tab.muted,
+            // The camera and the microphone the page has: "none", "active"
+            // or "muted" (CaptureSign.swift).
+            "camera": Bench.said(tab.capture.camera),
+            "microphone": Bench.said(tab.capture.microphone),
             // Darkened by Search, as the page last said, and what the page
             // was seen to be: dark by itself, light, or not looked at (see
             // Dusk.swift).
@@ -7988,6 +8125,15 @@ final class Bench {
 
     /// Shared with coding agents (PageRoom, in PageHands.swift).
     private var room: NSWindow? { PageRoom.shared.window }
+
+    /// A capture state as the bench says it.
+    static func said(_ state: WKMediaCaptureState) -> String {
+        switch state {
+        case .active: return "active"
+        case .muted: return "muted"
+        default: return "none"
+        }
+    }
 
     // MARK: - nothing on a screen
 

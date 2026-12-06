@@ -78,8 +78,8 @@ enum RetiredSettings {
         // the one you're on. Off: ⌘W on the last page and under the field,
         // keys that leave out pins, the same tabs in every window, ⌘1–⌘9
         // for spaces, site tiles. Set Up Like Arc goes: Lun's choices are
-        // Arc's now.
-        "tabs.sleep", "tabs.newPlace", "tabs.switcherLeavesOutPins", "tabs.closeWindow", "field.closesTab",
+        // Arc's now. New tab position came back (see `returned`).
+        "tabs.sleep", "tabs.switcherLeavesOutPins", "tabs.closeWindow", "field.closesTab",
         "tabs.mirror", "spaces.commandNumbers", "home.tiles", "pins.preview", "arc.setup",
         // Fixed on (see `fixed`).
         "tabs.clickRenames", "pins.list", "pins.colour",
@@ -194,7 +194,7 @@ enum RetiredSettings {
         "pages.dusk", "layout.cards", "sidebar.newTabRow", "bookmarks.iconsOnly",
         "home.theme", "home.theme.image", "home.tuning", "home.shuffle",
         // Tabs & Spaces (see `rows`).
-        "tabs.sleep", SleepPace.key, "tabs.newPlace", "tabs.switcherLeavesOutPins", "tabs.closeWindow",
+        "tabs.sleep", SleepPace.key, "tabs.switcherLeavesOutPins", "tabs.closeWindow",
         "field.closesTab", "tabs.mirror", "spaces.commandNumbers", "home.tiles", "pins.preview",
         // Browsing (see `rows`).
         "links.peek", "links.peekClick", "float.leave", "float.away", "meet.pip", "translate.target", "pageZoom",
@@ -217,8 +217,10 @@ enum RetiredSettings {
     /// New offer if it had one; and whether it had been fixed on rather than
     /// at its default.
     static let returned: [(key: String, wasFixed: Bool)] = [
-        // None now: the five that came back are Lun's call again since the
-        // cut of 1 Dec 2026 (see `rows`).
+        // The five that came back before are Lun's call again since the
+        // cut of 1 Dec 2026 (see `rows`). New tab position came back for
+        // the New Tab row on Top (#2080), in the find field alone.
+        ("tabs.newPlace", false),
     ]
 
     /// Noted once a returned switch's choice is back, so it is done once.

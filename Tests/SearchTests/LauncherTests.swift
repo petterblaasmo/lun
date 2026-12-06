@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor
 final class LauncherTests: XCTestCase {
-    private static let keys = ["launcher.on", "launcher.key"]
+    private static let keys = ["launcher.on", "launcher.key", "launcher.inSearch"]
 
     override class func setUp() {
         TestWorld.enter()
@@ -48,8 +48,11 @@ final class LauncherTests: XCTestCase {
         XCTAssertEqual(LauncherKey.suggested.code, UInt16(kVK_Space))
         XCTAssertTrue(LauncherKey.suggested.combo.isUsable)
         XCTAssertFalse(KeyCombo.isReserved(LauncherKey.suggested.combo))
-        // Spotlight's own, without ⇧, never is.
-        XCTAssertTrue(KeyCombo.isReserved(KeyCombo("space")))
+        XCTAssertTrue(LauncherKey.allows(LauncherKey.suggested.combo))
+        // Spotlight's own, without ⇧, never is the launcher's (a command
+        // inside Lun may have it, #1956), nor an extension's.
+        XCTAssertFalse(LauncherKey.allows(KeyCombo("space")))
+        XCTAssertTrue(KeyCombo.isBrowserOnly(KeyCombo("space")))
     }
 
     func testCarbonGetsTheModifiersHeld() {
@@ -88,6 +91,19 @@ final class LauncherTests: XCTestCase {
         // Another app in front of Search's windows.
         XCTAssertFalse(Launcher.standsAside(active: false, windowShowing: true))
         XCTAssertFalse(Launcher.standsAside(active: false, windowShowing: false))
+    }
+
+    /// Also with Lun in front (#776): off unless turned on, and on, the key
+    /// is the launcher's with a window of Lun's in front as well.
+    func testAlsoWithLunInFrontIsOffUnlessTurnedOn() {
+        XCTAssertFalse(Preferences().launcherInSearch)
+        let prefs = Shared.prefs
+        let saved = prefs.launcherInSearch
+        defer { prefs.launcherInSearch = saved }
+        prefs.launcherInSearch = true
+        XCTAssertTrue(Preferences().launcherInSearch, "kept")
+        XCTAssertFalse(Launcher.standsAside(active: true, windowShowing: true, inFront: prefs.launcherInSearch))
+        XCTAssertTrue(SettingsIndex.find("also with lun in front").contains { $0.id == "launcher.on" })
     }
 
     func testReturnTakesTopSuggestionInGlobalField() throws {

@@ -80,6 +80,7 @@ enum IconTiles {
         var marks: [String] = []
         if tab.shy { marks.append("Private") }
         if tab.recording { marks.append("Recording") }
+        marks += CaptureSign.words(tab)
         if !tab.loading && tab.muted { marks.append("Muted") } else if !tab.loading && tab.noisy { marks.append("Playing sound") }
         if !marks.isEmpty { lines.append(marks.joined(separator: " · ")) }
         return lines.joined(separator: "\n")
@@ -152,6 +153,11 @@ struct IconTile: View, Equatable {
     private var speaker: Bool { CornerSpeaker.shows(for: tab) }
     private var closable: Bool { interactive && live && tab.pin == nil }
     private var crossShows: Bool { closable && dwelled && (hovering || overCross) }
+    /// Close button in the middle of the icon (#778): the tab you're on
+    /// trades its mark for a big × the moment the pointer is over it, and a
+    /// click there closes it, as before idea 1312. Off unless turned on.
+    private var middle: Bool { prefs.iconCrossInMiddle }
+    private var middleCrossShows: Bool { middle && closable && hovering }
 
     /// How long the pointer stays on the tab you're on before its cross
     /// shows: a pass over the column, or a click for the address, is quicker.
@@ -165,7 +171,13 @@ struct IconTile: View, Equatable {
     var body: some View {
         let _ = Bench.count("row")
         ZStack {
-            if interactive, let number = shortcutNumbers[tab.id] {
+            if middleCrossShows {
+                Image(systemName: browser.putsAway(tab) ? "minus" : "xmark")
+                    .font(.system(size: 8, weight: .semibold))
+                    .foregroundStyle(Palette.muted)
+                    .frame(width: 15, height: 15)
+                    .background(Palette.ink.opacity(0.07), in: Circle())
+            } else if interactive, let number = shortcutNumbers[tab.id] {
                 TabShortcutNumber(number: number)
             } else if tab.loading {
                 Ring()
@@ -185,7 +197,13 @@ struct IconTile: View, Equatable {
         // tile cannot close it with that same press; and only after the
         // dwell, in the corner, so neither can a click for its address.
         .overlay(alignment: .topLeading) {
-            if closable { cross }
+            if closable && !middle { cross }
+        }
+        .overlay {
+            if closable && middle {
+                CloseClick(armed: middleCrossShows, act: close)
+                    .frame(width: 22, height: 22)
+            }
         }
         .overlay(alignment: .topTrailing) {
             if tab.recording {
@@ -195,6 +213,9 @@ struct IconTile: View, Equatable {
                     .overlay(Circle().strokeBorder(Palette.ground, lineWidth: 1))
                     .padding(4)
                     .allowsHitTesting(false)
+            } else if tab.capture.camera == .active || tab.capture.microphone == .active {
+                // The camera or the microphone live (CaptureSign.swift).
+                CaptureDot(tab: tab)
             } else if let page = peek {
                 PeekBadge(page: page, size: 12).padding(1)
             }
@@ -227,8 +248,8 @@ struct IconTile: View, Equatable {
         .modifier(OptionClick { if interactive { browser.optionClick(tab) } })
         .overlay { if interactive { MiddleClick(act: close) } }
         .onHover { over in hovering = over }
-        .task(id: closable && (hovering || overCross)) {
-            guard closable && (hovering || overCross) else { dwelled = false; return }
+        .task(id: closable && !middle && (hovering || overCross)) {
+            guard closable && !middle && (hovering || overCross) else { dwelled = false; return }
             try? await Task.sleep(for: Self.crossDwell)
             if !Task.isCancelled { dwelled = true }
         }

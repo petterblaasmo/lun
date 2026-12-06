@@ -13,7 +13,9 @@ import SwiftUI
 // the active app.
 //
 // Only while Search isn't in front with a window: there the key is given
-// back to the page, and ⌘L is the field (see standsAside).
+// back to the page, and ⌘L is the field (see standsAside) — unless Also with
+// Lun in front is on, for one key that brings the same field up everywhere
+// (#776).
 //
 // Its own field and list, not a window's. A window's field shows wherever
 // its browser says it is editing, and on every blank tab, so one shared with
@@ -31,6 +33,13 @@ struct LauncherKey: Codable, Equatable {
 
     /// What Settings offers in one click: Spotlight's key, with ⇧.
     static let suggested = LauncherKey(combo: KeyCombo("space", shift: true), code: 49)
+
+    /// A key the launcher, which listens everywhere, may have: not one of
+    /// the Mac's, nor Spotlight's ⌘Space, which a command inside Lun may
+    /// have (#1956) but a key held across the whole Mac would take from it.
+    static func allows(_ combo: KeyCombo) -> Bool {
+        !KeyCombo.isReserved(combo) && combo != KeyCombo("space")
+    }
 }
 
 @MainActor
@@ -81,9 +90,10 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
 
     /// With a window of Search's in front, the key is the page's: the field
     /// over it is ⌘L's. Everywhere else — another app in front, Search
-    /// minimised or with no window — it is the launcher's.
-    nonisolated static func standsAside(active: Bool, windowShowing: Bool) -> Bool {
-        active && windowShowing
+    /// minimised or with no window — it is the launcher's. `inFront`: Also
+    /// with Lun in front, where the key is the launcher's there too.
+    nonisolated static func standsAside(active: Bool, windowShowing: Bool, inFront: Bool = false) -> Bool {
+        active && windowShowing && !inFront
     }
 
     /// A browser window on screen, not in the Dock.
@@ -99,7 +109,8 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
     var wants: Bool {
         let prefs = Shared.prefs
         guard prefs.launcher, prefs.launcherKey != nil, !ShortcutStore.shared.recording else { return false }
-        return up || !Self.standsAside(active: NSApp.isActive, windowShowing: Self.windowShowing)
+        return up || !Self.standsAside(active: NSApp.isActive, windowShowing: Self.windowShowing,
+                                       inFront: prefs.launcherInSearch)
     }
 
     /// Once, at launch: the key follows the switch, the key chosen, and
@@ -122,6 +133,9 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
         // Published as they are about to change: read once they have.
         let prefs = Shared.prefs
         prefs.$launcher.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.refresh() }
+        }.store(in: &bag)
+        prefs.$launcherInSearch.dropFirst().sink { [weak self] _ in
             DispatchQueue.main.async { self?.refresh() }
         }.store(in: &bag)
         prefs.$launcherKey.dropFirst().sink { [weak self] _ in
@@ -788,7 +802,7 @@ struct LauncherKeyBox: View {
         }
         guard let combo = KeyCombo(event: event) else { return }
         guard combo.isUsable else { return say("Add ⌘, ⌥ or ⌃") }
-        guard !KeyCombo.isReserved(combo) else { return say("Can’t be used") }
+        guard LauncherKey.allows(combo) else { return say("Can’t be used") }
         guard !HotKey.usedByMacOS(code: event.keyCode, modifiers: HotKey.modifiers(of: combo)) else {
             return say("Used by macOS")
         }

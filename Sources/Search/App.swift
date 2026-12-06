@@ -75,7 +75,6 @@ struct SearchApp: App {
         // windows.json (see Windows.swift).
         Window("Lun", id: Browsers.sceneID) {
             SceneRoot(slot: SceneSlot.shared)
-                .frame(minWidth: 640, minHeight: 420)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 780)
@@ -580,14 +579,18 @@ struct SearchApp: App {
                 Button("Passwords…") { browser.managing = true }
                     .shortcut("app.passwords")
             }
-            QuitAndHelp(iphoneAsk: iphoneAsk.open)
+            QuitAndHelp(browser: browser, iphoneAsk: iphoneAsk.open)
         }
     }
 }
 
 /// Quit Search, which can ask first (Settings › General), Help, and
-/// Window › Agent Lab. One value, because a scene's commands take at most ten.
+/// Window › Keep Window on Top and Agent Lab. One value, because a scene's
+/// commands take at most ten.
 private struct QuitAndHelp: Commands {
+    /// The window in front's browser. Not observed, as the other menu
+    /// toggles' isn't: the menu would be built again on every change of it.
+    let browser: Browser
     /// Whether Help offers Search for iPhone… (IPhoneAsk.swift).
     let iphoneAsk: Bool
 
@@ -601,6 +604,12 @@ private struct QuitAndHelp: Commands {
         // The Lab forward, because you asked: it never comes forward from
         // behind your windows by itself (AgentLab.swift).
         CommandGroup(after: .windowArrangement) {
+            Toggle("Keep Window on Top", isOn: Binding(
+                get: { browser.alwaysOnTop },
+                set: { browser.alwaysOnTop = $0 }
+            ))
+            .shortcut("view.alwaysOnTop")
+            .disabled(browser.fullScreen)
             Button(AgentLab.title) { AgentLab.shared.bringForward() }
         }
         CommandGroup(replacing: .help) {
@@ -652,9 +661,29 @@ struct CursorGround: NSViewRepresentable {
     func updateNSView(_ nsView: NSView, context: Context) {}
 }
 
-private final class CursorGroundView: NSView {
+final class CursorGroundView: NSView {
+    // Under the New Tab page's tiles too, where a click on the canvas is
+    // the page's, not this view's.
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .arrow)
+    }
+
+    // The field's editor sets the I-beam from a tracking area of its own,
+    // which a cursor rect doesn't answer: leaving the field onto the New
+    // Tab page kept the I-beam until the pointer crossed something else
+    // (#881). An update of this view's own puts the arrow back.
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach(removeTrackingArea)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.cursorUpdate, .activeInActiveApp, .inVisibleRect],
+                                       owner: self, userInfo: nil))
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        NSCursor.arrow.set()
     }
 
     // Re-arm the rect each time this view joins a window or changes size, so
@@ -685,7 +714,6 @@ struct ContentView: View {
     @State private var held = WeakWindow()
     private var window: NSWindow? { held.window }
     @State private var resting: RestingLights?
-    @State private var reveal: FullScreenReveal?
     /// The room the page leaves for the column and the strip when it isn't
     /// the chrome's own, set without animation: while the column's edge is
     /// held, and as ⌘S folds the column away under Reduce Motion (see
@@ -1013,7 +1041,7 @@ struct ContentView: View {
     /// Safari's do; the page itself stays where it is, laid out as it was,
     /// its top cut under them (#449). Pushed down with them, it jumped and
     /// was laid out again each time the pointer went to the top.
-    private var revealed: CGFloat { fullscreenTab == nil ? browser.revealInset : 0 }
+    private var revealed: CGFloat { fullscreenTab == nil ? browser.revealPush : 0 }
 
     /// The card with its top brought down with the bars.
     private var revealedCard: EdgeInsets {
@@ -1204,6 +1232,9 @@ struct ContentView: View {
             if let offer = browser.offering {
                 PasswordOffer(browser: browser, offer: offer)
                     .transition(.card(from: .top))
+            } else if let offer = browser.cardOffering {
+                CardSaveOffer(browser: browser, offer: offer)
+                    .transition(.card(from: .top))
             }
         }
         .padding(.top, beside ? layout.strip + (browser.prefs.addressLine ? browser.layout.sideRow + 8 : 0)
@@ -1215,6 +1246,7 @@ struct ContentView: View {
                alignment: beside ? (sideOnRight ? .topTrailing : .topLeading) : row ? .topLeading : .top)
         .animation(Motion.settle, value: browser.asking)
         .animation(Motion.settle, value: browser.offering)
+        .animation(Motion.settle, value: browser.cardOffering)
         .ignoresSafeArea()
     }
 
@@ -1222,25 +1254,46 @@ struct ContentView: View {
     /// own whenever a tab has nowhere to be yet.
     @ViewBuilder
     private var field: some View {
-        // SplitStage owns the field whenever Split View is enabled, including
-        // an ordinary tab that is not currently paired. Drawing it here too
-        // leaves two offset address fields on a blank tab.
+        // SplitStage draws the fields in its panes. The ones centred on the
+        // window are drawn here instead, one of them only, for the keys.
         if browser.fieldOnWindow {
             // Settings › The field in the middle of the window: over the
             // whole window, as Arc's, in place of the page's (idea 753).
             Omnibox(browser: browser, over: true, high: true)
-        } else if !browser.prefs.splitView {
+        } else if browser.prefs.splitView, browser.blankFieldOnWindow {
+            // An empty tab's tiles stay with its field: the page's height,
+            // the whole window's width (#919).
             ZStack {
+                if browser.fieldShowing {
+                    CursorGround()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea()
+                }
+                HomeGrid(browser: browser)
+                Omnibox(browser: browser, over: false, fitted: true, tab: browser.activeID)
+            }
+            .padding(.top, chrome.height)
+            .padding(.bottom, farGap)
+        } else if !browser.prefs.splitView {
+            // Centred on the page, not on the window, unless asked for
+            // (Settings › The field in the middle of the window): the column
+            // of tabs is not what the field is standing over.
+            let column = sidebar && !browser.blankFieldOnWindow ? sideWidth : 0
+            ZStack {
+                // The arrow over the New Tab page's canvas and tiles once the
+                // pointer leaves the field, whichever way it goes (#881).
+                if browser.fieldShowing {
+                    CursorGround()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .ignoresSafeArea()
+                }
                 HomeGrid(browser: browser)
                 // The iPhone beta, a line under the field for now (IPhoneAsk.swift).
                 IPhoneAskNewTab(browser: browser)
                 Omnibox(browser: browser, over: !(browser.active?.isBlank ?? true))
             }
-            // Centred on the page, not on the window. The column of tabs
-            // is not what the field is standing over, and dimming it along
-            // with the page says otherwise.
-            .padding(.leading, sidebar && !sideOnRight ? sideWidth : 0)
-            .padding(.trailing, sidebar && sideOnRight ? sideWidth : 0)
+            .padding(.leading, sideOnRight ? 0 : column)
+            .padding(.trailing, sideOnRight ? column : 0)
         }
     }
 
@@ -1315,13 +1368,17 @@ struct ContentView: View {
         ZStack {
             WindowSetup(ready: setUp)
             if let tab = browser.active {
+                // Not the window a view leaving it (Browsers.rehost)
+                // was in: its name and its Handoff are the next browser's.
+                let window = browser.window === window ? window : nil
                 WindowTitle(tab: tab, window: window).id(tab.id)
                 Handoff(tab: tab, prefs: browser.prefs, window: window).id(tab.id)
             }
         }
         // With no tab in front, nothing stays offered from the last one.
         .onChange(of: browser.activeID) { _, id in
-            if id == nil, let window { Handoff.offer(nil, in: window) }
+            // Not from a window this view is leaving (Browsers.rehost).
+            if id == nil, let window, browser.window === window { Handoff.offer(nil, in: window) }
         }
     }
 
@@ -1331,7 +1388,7 @@ struct ContentView: View {
             // The window's own layer stays where it is as the menu bar comes
             // down in full screen: its bars come down by themselves, over the
             // page (`revealed`). What is over it here moves down whole.
-            .padding(.top, -browser.revealInset)
+            .padding(.top, -browser.revealPush)
             // The column folded away, and out again at the edge (see Fold.swift).
             .overlay(alignment: sideOnRight ? .trailing : .leading) {
                 if fullscreenTab == nil {
@@ -1408,8 +1465,8 @@ struct ContentView: View {
             .animation(browser.fieldShowing ? Motion.settle : Motion.quick, value: browser.fieldShowing)
             // The menu bar brought down in full screen takes the top: the
             // column, and all that comes over the page, start under it (see
-            // FullScreenReveal).
-            .padding(.top, browser.revealInset)
+            // FullScreenReveal), unless Settings has it lie over them (#2112).
+            .padding(.top, browser.revealPush)
             .ignoresSafeArea()
             .background(windowSetup)
             // Spaces turned on or off: the window is as its space asks, or as
@@ -1423,6 +1480,7 @@ struct ContentView: View {
                 browser.paintGround(window)
             }
             .onChange(of: browser.glassy) { _, _ in browser.paintGround(window) }
+            .onChange(of: browser.fullScreen) { _, _ in browser.paintGround(window) }
             // The lights sit on the strip's middle, which moves with its height.
             .onChange(of: browser.prefs.compactStrip) { _, _ in
                 DispatchQueue.main.async { Lights.refresh(window); measureLights() }
@@ -1460,7 +1518,7 @@ struct ContentView: View {
                 SecureInput.scheduleRelease()
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { note in
-                if let window, (note.object as? NSWindow) === window {
+                if ours(note) != nil {
                     Browsers.becameKey(browser)
                     // Its video, out since the app was left, comes home now
                     // if another of Lun's windows was in front until here.
@@ -1483,18 +1541,32 @@ struct ContentView: View {
                 }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willEnterFullScreenNotification)) { note in
-                if let window, (note.object as? NSWindow) === window { browser.fullScreen = true; reveal?.entering(); resting?.isHidden = true }
+                if let window = ours(note) { browser.fullScreen = true; FullScreenReveal.of(window, browser: browser).entering(); resting?.isHidden = true }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.willExitFullScreenNotification)) { note in
-                if let window, (note.object as? NSWindow) === window { browser.fullScreen = false; reveal?.leaving() }
+                if let window = ours(note) { browser.fullScreen = false; FullScreenReveal.of(window, browser: browser).leaving() }
             }
             // And as it is once there, or back: a way in that macOS gave up
             // on half way says so only by where the window ends up.
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { note in
-                if let window, (note.object as? NSWindow) === window { browser.fullScreen = window.styleMask.contains(.fullScreen) }
+                if let window = ours(note) {
+                    browser.fullScreen = window.styleMask.contains(.fullScreen)
+                    browser.paintGround(window)
+                }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { note in
-                if let window, (note.object as? NSWindow) === window { browser.fullScreen = window.styleMask.contains(.fullScreen) }
+                if let window = ours(note) {
+                    browser.fullScreen = window.styleMask.contains(.fullScreen)
+                    browser.paintGround(window)
+                }
+            }
+            // Another display, or this one's refresh rate changed: whether
+            // the window may be opaque goes with its screen (paintGround).
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeScreenNotification)) { note in
+                if let window = ours(note) { browser.paintGround(window) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didChangeScreenParametersNotification)) { _ in
+                if let window, browser.window === window { browser.paintGround(window) }
             }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                 resting?.isHidden = true
@@ -1542,6 +1614,9 @@ struct ContentView: View {
             // loads, and with Same tabs in every window a tab showing the
             // card for another window's page would then keep its own.
             guard browser.active?.page == nil, let web = browser.active?.built, let window = web.window else { return }
+            // Not in a window a trade gave the other browser (Browsers.rehost):
+            // its keys are that one's. Any other, WebKit's full screen too, still.
+            if Browsers.tradedAway(window, from: browser) { return }
             if let responder = window.firstResponder as? NSView,
                responder === web || responder.isDescendant(of: web) { return }
             window.makeFirstResponder(web)
@@ -1686,13 +1761,17 @@ struct ContentView: View {
               let titlebar = close.superview
         else { return }
 
-        let view = resting ?? RestingLights()
+        // The circles of the window this view is in now: one moved here by
+        // a trade (Browsers.rehost) finds those the other browser's view put
+        // there, and its own are the other window's, which taken along
+        // would leave that title bar without them.
+        let view = titlebar.subviews.lazy.compactMap { $0 as? RestingLights }.first ?? RestingLights()
         if view.superview !== titlebar {
             view.frame = titlebar.bounds
             view.autoresizingMask = [.width, .height]
             titlebar.addSubview(view, positioned: .above, relativeTo: nil)
-            resting = view
         }
+        if resting !== view { resting = view }
         view.spots = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
             .compactMap { window.standardWindowButton($0) }
             .map { $0.convert($0.bounds, to: view) }
@@ -1702,9 +1781,20 @@ struct ContentView: View {
     /// The window, once there is one: held, dressed, and named for the page
     /// in front so its name doesn't wait for the next change.
     private func setUp(_ window: NSWindow) {
+        // A view in a window that is another browser's by now (a trade,
+        // Browsers.rehost, moved it on again before this turn came) dresses
+        // nothing there: dressed for it a tucked one, it went out of sight.
+        // Asked of the window rather than of browser.window, which can still
+        // be a closed window's when SwiftUI brings its own back anew.
+        if Browsers.tradedAway(window, from: browser) { return }
         held.window = window
         dress(window)
         if let tab = browser.active { WindowTitle.set(tab, in: window) }
+        // Again for a view a trade moved here (Browsers.rehost): its onAppear
+        // came in the window it left. Safe in any window: each is harmless twice.
+        watchKeys()
+        browser.askFocus()
+        handBack()
     }
 
     private func dress(_ window: NSWindow) {
@@ -1740,9 +1830,11 @@ struct ContentView: View {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         // A window put back in full screen is so before any notice says it.
-        browser.fullScreen = window.styleMask.contains(.fullScreen)
-        if reveal == nil { reveal = FullScreenReveal(window: window, browser: browser) }
-        if browser.fullScreen { reveal?.entering() }
+        // Not a tucked one's: its browser keeps the layout of the window on
+        // screen, which it comes into at once (OneWindow.fitTucked, rehost).
+        if !browser.tucked { browser.fullScreen = window.styleMask.contains(.fullScreen) }
+        let reveal = FullScreenReveal.of(window, browser: browser)
+        if window.styleMask.contains(.fullScreen) { reveal.entering() }
         browser.paintGround(window)
         // The strip does the dragging, so the page underneath can't be grabbed
         // by accident while selecting text.
@@ -1812,7 +1904,7 @@ struct ContentView: View {
                 // and only over its card is the card taken.
                 guard browser.tabSwitcher.pressedID != nil else { return event }
                 var at = CGPoint(x: -1, y: -1)
-                if let window, event.window === window, let height = window.contentView?.bounds.height {
+                if let window = ownWindow, event.window === window, let height = window.contentView?.bounds.height {
                     at = CGPoint(x: event.locationInWindow.x, y: height - event.locationInWindow.y)
                 }
                 return browser.liftTabSwitcher(at: at) ? nil : event
@@ -1821,7 +1913,7 @@ struct ContentView: View {
                 // A click in this window means a close is no longer the last
                 // thing done (Browser.lastClose). On the way down, so the
                 // close a click on a tab's cross makes, on the way up, is.
-                guard let window, event.window === window else { return event }
+                guard let window = ownWindow, event.window === window else { return event }
                 Browser.lastClose = nil
                 Browser.lastMove = nil
                 // Where a download a click starts sets off from (DownloadFlight).
@@ -1973,6 +2065,22 @@ struct ContentView: View {
         keyHooks[id] = nil
     }
 
+    /// The window a notice is about, if it is this view's and still its
+    /// browser's: a view whose browser traded windows (Browsers.rehost)
+    /// can hear one more before it goes, about a window that now holds the
+    /// other browser, which it would mark full screen or bring forward.
+    private func ours(_ note: Notification) -> NSWindow? {
+        guard let window, (note.object as? NSWindow) === window, browser.window === window else { return nil }
+        return window
+    }
+
+    /// This view's window while it is still its browser's: not one a trade
+    /// (Browsers.rehost) gave the other browser before setUp has heard.
+    private var ownWindow: NSWindow? {
+        guard let window, browser.window === window else { return nil }
+        return window
+    }
+
     /// Whether a key is this window's to act on.
     private func mine(_ event: NSEvent) -> Bool {
         if let window = event.window, let owner = Browsers.browser(for: window) {
@@ -1980,7 +2088,7 @@ struct ContentView: View {
             // behind takes their keys. Not `acting`, which is the popup
             // itself once it has opened in front (#1146), so no monitor took
             // them and Escape left its camera question up.
-            return owner.isPopup ? ContentView.popupKeys === browser : window === self.window
+            return owner.isPopup ? ContentView.popupKeys === browser : window === ownWindow
         }
         return Browsers.acting === browser
     }
@@ -2122,7 +2230,7 @@ struct ContentView: View {
             browser.boosting == nil && !browser.bookmarksOpen &&
             !browser.veiling && !browser.summoning && !browser.makingSpace &&
             !browser.peekInFront && browser.editingTab == nil &&
-            browser.asking == nil && browser.offering == nil && browser.suggesting == nil
+            browser.asking == nil && browser.offering == nil && browser.cardOffering == nil && browser.suggesting == nil
     }
 
     /// The keys of the top row, by where they sit rather than what they type.
@@ -2693,14 +2801,35 @@ private struct UpdateMenuItem: View {
 }
 
 /// SwiftUI's window, around whichever browser it holds now (see SceneSlot):
-/// a fresh one, laid out afresh, when the old one went with its window.
+/// the slot's own AppKit view, whose browsers' views a trade moves in and
+/// out (Browsers.rehost). No smaller than a browser can be laid out in.
 struct SceneRoot: View {
-    @ObservedObject var slot: SceneSlot
+    let slot: SceneSlot
 
     var body: some View {
-        ContentView(browser: slot.browser)
-            .id(ObjectIdentifier(slot.browser))
+        Slot(slot: slot)
+            .ignoresSafeArea()
+            .frame(minWidth: 640, minHeight: 420)
             .onAppear { Browsers.restoreOnce() }
+    }
+
+    /// A view of its own around the one slot: SwiftUI making its window
+    /// again tears the old one's views down, and the slot itself, handed
+    /// over, could be taken out of the new window by then.
+    private struct Slot: NSViewRepresentable {
+        let slot: SceneSlot
+
+        func makeNSView(context: Context) -> NSView {
+            // At the slot's own size, never zero: the browser's live view
+            // inside would lay itself out at nothing before SwiftUI sizes it.
+            let view = NSView(frame: NSRect(origin: .zero, size: slot.frame.size))
+            slot.frame = view.bounds
+            slot.autoresizingMask = [.width, .height]
+            view.addSubview(slot)
+            return view
+        }
+
+        func updateNSView(_ view: NSView, context: Context) {}
     }
 }
 

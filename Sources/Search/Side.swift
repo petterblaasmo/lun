@@ -126,7 +126,7 @@ struct SideBar: View {
     /// What sits above the pins: the lights' band, and with icons only the
     /// three doors under it.
     private var top: CGFloat {
-        !icons ? layout.strip
+        !icons ? layout.strip + (helmBelow ? SideBar.helmRow : 0)
             : !strip ? lightsBand + (layout.toolbar ? 0 : Metrics.helmDoors(layout) + 8)
             : lightsBand + (stripUp ? stackedDoors : 0)
     }
@@ -139,6 +139,13 @@ struct SideBar: View {
     }
     /// The fold door, where it fits (SideBar.folds).
     private var fold: Bool { SideBar.folds(layout, width: width, fullScreen: browser.fullScreen) }
+
+    /// Back, forward and reload in a row of their own under the lights: the
+    /// column too narrow for them beside the lights (SideBar.helmBelow).
+    private var helmBelow: Bool { !icons && SideBar.helmBelow(width, fullScreen: browser.fullScreen, prefs: layout) }
+    /// What of the lights' row back, forward and reload take: nothing, gone
+    /// down to their own row.
+    private var rowHelm: CGFloat { helmBelow ? 0 : Metrics.helm(layout) }
 
     /// What is left of the lights' row right of back, forward and reload.
     private var beyondHelm: CGFloat { SideBar.beyondHelm(width, fullScreen: browser.fullScreen, fold: fold, prefs: layout) }
@@ -197,18 +204,41 @@ struct SideBar: View {
     static let stripPull: CGFloat = 24
 
     /// The edge held where it would make the column `wanted` wide: the width
-    /// to draw it at, or, narrowing to icons and past the line, the strip
-    /// (no width held; the strip's is fixed) — the same in either direction
-    /// while it is held.
+    /// to draw it at, any width from the least to the most, as Chrome's
+    /// vertical tabs give; or, narrowing to icons and pulled on past the
+    /// least to the line, the strip (no width held; the strip's is fixed) —
+    /// the same in either direction while it is held. Between the line and
+    /// the least the column stays at the least.
     static func held(_ wanted: CGFloat, narrows: Bool) -> (narrow: Bool, width: CGFloat?) {
-        guard narrows else { return (false, min(Metrics.sideMax, max(Metrics.sideMin, wanted))) }
-        if wanted < Metrics.narrowLine { return (true, nil) }
-        return (false, min(Metrics.sideMax, wanted))
+        if narrows, wanted < Metrics.narrowLine { return (true, nil) }
+        return (false, min(Metrics.sideMax, max(Metrics.sideMin, wanted)))
+    }
+
+    /// The least room the lights keep with back, forward and reload beside
+    /// them: what they had at 176, the column's least width before it went
+    /// down to sideMin.
+    static let lightsBeside: CGFloat = 176 - 2 * Metrics.sideInset - Metrics.helmDoors
+    /// The row back, forward and reload have under the lights when they go
+    /// there: the doors, and the air under them before the first row.
+    static let helmRow: CGFloat = 32
+    /// Whether back, forward and reload go down to a row of their own under
+    /// the lights: the column too narrow for them beside the lights, as it
+    /// is under 176. In full screen, with no lights, they keep the row; with
+    /// none of them shown, or up above the page, there is nothing to move.
+    @MainActor static func helmBelow(_ width: CGFloat, fullScreen: Bool, prefs: TabLayout) -> Bool {
+        let doors = Metrics.helmDoors(prefs)
+        return !fullScreen && doors > 0 && width - 2 * Metrics.sideInset - doors < lightsBeside
+    }
+    /// Back, forward and reload's doors as the lights' row has them: none
+    /// when they have gone down under it.
+    @MainActor static func rowHelmDoors(_ width: CGFloat, fullScreen: Bool, prefs: TabLayout) -> CGFloat {
+        helmBelow(width, fullScreen: fullScreen, prefs: prefs) ? 0 : Metrics.helmDoors(prefs)
     }
 
     /// `prefs`: back, forward and reload as Settings leaves them (idea 815).
     @MainActor static func beyondHelm(_ width: CGFloat, fullScreen: Bool, fold: Bool = false, prefs: TabLayout) -> CGFloat {
-        width - 2 * Metrics.sideInset - lights(width, fullScreen: fullScreen, fold: fold, prefs: prefs) - foldDoor(fold) - Metrics.helm(prefs)
+        width - 2 * Metrics.sideInset - lights(width, fullScreen: fullScreen, fold: fold, prefs: prefs) - foldDoor(fold)
+            - (helmBelow(width, fullScreen: fullScreen, prefs: prefs) ? 0 : Metrics.helm(prefs))
     }
     /// The room left of the fold door, or of back, forward and reload, for
     /// the window's buttons: what the row has after the doors, up to
@@ -216,13 +246,18 @@ struct SideBar: View {
     /// column's end once narrowed, and the column, centred, slid its rows
     /// off the left and the door under the zoom button (idea 1010).
     @MainActor static func lights(_ width: CGFloat, fullScreen: Bool, fold: Bool, prefs: TabLayout) -> CGFloat {
-        fullScreen ? 0 : max(0, min(Metrics.sideLights, width - 2 * Metrics.sideInset - Metrics.helmDoors(prefs) - foldDoor(fold)))
+        fullScreen ? 0 : max(0, min(Metrics.sideLights, width - 2 * Metrics.sideInset - rowHelmDoors(width, fullScreen: fullScreen, prefs: prefs) - foldDoor(fold)))
     }
     /// The fold door, when asked for, only where it fits clear of the zoom
     /// button (Metrics.sideLightsLeast): narrower, it goes, as Safari's does,
     /// and ⌘S and the column's menu still fold the column.
     @MainActor static func folds(_ prefs: TabLayout, width: CGFloat, fullScreen: Bool) -> Bool {
-        prefs.foldButton && (fullScreen || width - 2 * Metrics.sideInset - Metrics.helmDoors(prefs) - foldDoor(true) >= Metrics.sideLightsLeast)
+        guard prefs.foldButton else { return false }
+        let room = width - 2 * Metrics.sideInset - rowHelmDoors(width, fullScreen: fullScreen, prefs: prefs) - foldDoor(true)
+        // In full screen the lights are gone: the fold door and the three
+        // doors share the row alone, and at the least width the three fill
+        // it, so the fold door gives way there as it does beside the lights.
+        return fullScreen ? room >= 0 : room >= Metrics.sideLightsLeast
     }
     /// The door that folds the column away, between the lights and back
     /// (FoldDoor), when it is asked for: one door and the air after it.
@@ -233,6 +268,7 @@ struct SideBar: View {
     /// doesn't send them all back down.
     @MainActor static func doorsUp(_ prefs: TabLayout, width: CGFloat, fullScreen: Bool, spaces: Int = 0) -> Bool {
         prefs.doorsUp && prefs.sidebar && !prefs.iconColumn
+            && !helmBelow(width, fullScreen: fullScreen, prefs: prefs)
             && beyondHelm(width, fullScreen: fullScreen, fold: folds(prefs, width: width, fullScreen: fullScreen), prefs: prefs) >= SideFoot.keptWidth(prefs, spaces: spaces)
     }
 
@@ -259,6 +295,9 @@ struct SideBar: View {
         // The column of icons has no room beside anything: its foot keeps them.
         if !prefs.sidebar || prefs.iconColumn { return .foot }
         if prefs.addressLine { return .address }
+        // Back, forward and reload gone down a row under the lights: right
+        // of reload is down there too, with no room beside them.
+        if helmBelow(width, fullScreen: fullScreen, prefs: prefs) { return .foot }
         let free = beyondHelm(width, fullScreen: fullScreen, fold: folds(prefs, width: width, fullScreen: fullScreen), prefs: prefs)
         let doors = Int(((free + 2) / ExtensionSlot.step).rounded(.down))
         // The site controls and the puzzle come first; the pinned ones get
@@ -291,11 +330,11 @@ struct SideBar: View {
                         .frame(width: Metrics.sideInset + lights)
                     // Back, forward and reload's, as tall as they are: above
                     // and below them the band is still title bar.
-                    DragStrip(reserved: SideBar.foldDoor(fold) + (doorsTop ? Metrics.helm(layout) : 0), band: 30, menu: columnMenu)
-                        .frame(width: SideBar.foldDoor(fold) + (doorsTop ? Metrics.helm(layout) : 0))
+                    DragStrip(reserved: SideBar.foldDoor(fold) + (doorsTop ? rowHelm : 0), band: 30, menu: columnMenu)
+                        .frame(width: SideBar.foldDoor(fold) + (doorsTop ? rowHelm : 0))
                     // The doors, when they are up here, at its far end; back,
                     // forward and reload otherwise.
-                    DragStrip(trailing: doorsTop ? upRoom + Metrics.sideInset : Metrics.helm(layout) + extensionsTopWidth + Metrics.sideInset, menu: columnMenu)
+                    DragStrip(trailing: doorsTop ? upRoom + Metrics.sideInset : rowHelm + extensionsTopWidth + Metrics.sideInset, menu: columnMenu)
                 }
                 .frame(height: layout.strip)
             }
@@ -322,11 +361,14 @@ struct SideBar: View {
                         if fold {
                             FoldDoor(browser: browser, right: prefs.sidePosition == .right)
                                 .padding(.trailing, SideBar.foldDoor(true) - 26)
+                                .transition(.opacity)
                         }
                         // At the far end of the row, unless the doors are.
                         if !doorsTop { Spacer(minLength: 0) }
-                        // Gone up to the row above the page, with the address.
-                        if !layout.toolbar { Helm(browser: browser) }
+                        // Gone up to the row above the page, with the address,
+                        // or down to its own row under the lights: it fades
+                        // between the two as the rows move.
+                        if !layout.toolbar, !helmBelow { Helm(browser: browser).transition(.opacity) }
                         // With no address in the column to stand by. The
                         // air Metrics.helm counts after reload, then them.
                         if let room = extensionsTop {
@@ -340,6 +382,11 @@ struct SideBar: View {
                         if doorsTop { Spacer(minLength: 0) }
                     }
                     .frame(height: layout.strip)
+                    // The fold door coming and going, and the room the lights
+                    // take widening by its door, on the column's own glide: it
+                    // went at once and the lights with it, a step under a
+                    // pointer that was still moving.
+                    .animation(Motion.glide, value: fold)
                     // At the column's far end, fading out as the foot rises,
                     // and back (settleDoors). Laid over the row, the width
                     // let go at, not the one held: sized to the edge as it
@@ -353,6 +400,19 @@ struct SideBar: View {
                                 .allowsHitTesting(doorsTop)
                                 .accessibilityHidden(!doorsTop)
                         }
+                    }
+                    // Too narrow for them beside the lights: back, forward
+                    // and reload in a row of their own under them, at the
+                    // row's far end where they sit beside the lights, as a
+                    // narrow toolbar wraps.
+                    if helmBelow {
+                        HStack(spacing: 0) {
+                            Spacer(minLength: 0)
+                            Helm(browser: browser)
+                        }
+                        .frame(height: SideBar.helmRow, alignment: .top)
+                        // In from under the lights, as the rows make room.
+                        .transition(.move(edge: .top).combined(with: .opacity))
                     }
                     // The page's address, when it is to be in sight here and
                     // not above the page (Toolbar): on an empty tab too, where
@@ -382,6 +442,12 @@ struct SideBar: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, inset)
+            // Back, forward and reload going down under the lights or back
+            // up beside them as the edge passes 176, and the rows moving down
+            // with them: on the column's own glide, so a drag across the
+            // threshold moves the buttons and the rows together, rather than
+            // stepping while the pointer is still moving.
+            .animation(Motion.glide, value: helmBelow)
             // Clear of the foot, which sits over the sidebar's bottom edge,
             // and of what plays in another tab, over the foot.
             // The rows' end with the foot, as it rises and goes: this inset
@@ -590,10 +656,20 @@ struct SideBar: View {
                     let wanted = (grabbed ?? layout.columnWidth) + delta
                     let held = SideBar.held(wanted, narrows: prefs.narrowsToIcons)
                     if held.narrow != prefs.narrowed, prefs.narrowsToIcons {
-                        withAnimation(Motion.glide) { prefs.narrowed = held.narrow }
+                        // The strip comes and goes on the column's own
+                        // glide: its width, the rows and the foot with
+                        // it. Set at once, the column went from the least
+                        // width to the strip in a frame while the pointer
+                        // was still pulling it.
+                        withAnimation(Motion.glide) {
+                            prefs.narrowed = held.narrow
+                            live = held.width
+                            onDrag(live)
+                        }
+                    } else {
+                        live = held.width
+                        onDrag(live)
                     }
-                    live = held.width
-                    onDrag(live)
                 },
                 ended: {
                     if let live { prefs.sideWidth = live }
@@ -941,6 +1017,8 @@ struct SideBar: View {
     @MainActor static var measured: [String: CGFloat] = [:]
     /// The tab in front's row as last drawn, in the window. Test runs only.
     @MainActor static var liveRows: [UUID: CGRect] = [:]
+    /// The New tab row as last drawn, in the window. Test runs only.
+    @MainActor static var newTabRow: CGRect?
     /// What the scrolled rows last drew of their plan (loose). Test runs only.
     @MainActor static var window: [String: CGFloat] = [:]
     /// The pinned rows' lines as last drawn with folders, for the bench
@@ -1031,7 +1109,7 @@ struct SideBar: View {
     /// among them and the room after it, added up as rowsHeight adds up the
     /// column's own.
     private struct PreviewLine: Identifiable {
-        enum Kind { case pin(PinRowLine), heading(TabGroup), tab(Tab, group: TabGroup? = nil), keep, newTab }
+        enum Kind { case pin(PinRowLine), heading(TabGroup), tab(Tab, group: TabGroup? = nil), keep, newTab, newTabOnTop }
         let id: AnyHashable
         let kind: Kind
         let y: CGFloat
@@ -1084,9 +1162,10 @@ struct SideBar: View {
             }
         }
         if keeps { add("keep", .keep, KeepLine.height) }
+        if newTabOnTop { add("new-tab", .newTabOnTop, rowHeight) }
         for tab in rest { add(tab.id, .tab(tab), lines(tab) * rowHeight, front: tab.id == front) }
         // The row that makes another, with its gap above it (newTab).
-        guard prefs.showsNewTabRow else { return (out, tints) }
+        guard newTabAtFoot else { return (out, tints) }
         if let last = out.last {
             out[out.count - 1] = PreviewLine(id: last.id, kind: last.kind, y: last.y, height: last.height, after: 0, front: last.front)
             y -= last.after
@@ -1130,6 +1209,8 @@ struct SideBar: View {
             KeepLine(clears: false) {}
         case .newTab:
             newTab
+        case .newTabOnTop:
+            newTabButton
         }
     }
 
@@ -1573,14 +1654,16 @@ struct SideBar: View {
         .padding(.bottom, pins.isEmpty && ghost == nil ? 0 : SideBar.gap)
     }
 
-    /// The groups, the line and the loose tabs, each where it lies down the
-    /// column, added up from the rows' known heights as a VStack with a gap
-    /// between each would lay them out (groupBlock, the rows' steps).
+    /// The groups, the line, the New tab row when it is on top and the
+    /// loose tabs, each where it lies down the column, added up from the
+    /// rows' known heights as a VStack with a gap between each would lay
+    /// them out (groupBlock, the rows' steps).
     fileprivate struct ColumnPlan {
         struct Unit: Identifiable {
             enum Kind {
                 case group(TabGroup, members: [Tab], ghost: Tab?)
                 case keep
+                case newTab
                 case row(LooseRow)
                 case ghost(Tab)
             }
@@ -1632,6 +1715,9 @@ struct SideBar: View {
         if showsLine(kept: keptCount, listed: browser.listedPins.count, loose: loose.filter { !$0.isBlank }.count) {
             add("keep", .keep, KeepLine.height)
         }
+        // Above the loose tabs, where a new one goes with New tab position
+        // on Top (Browser.placeForNew): under the groups and the line.
+        if newTabOnTop { add("new-tab", .newTab, rowHeight) }
         let ghost: Int? = if case .loose(let at)? = crossing?.target { at } else { nil }
         plan.steps = steps(loose)
         plan.loose = loose
@@ -1832,6 +1918,8 @@ struct SideBar: View {
             groupBlock(group, members: members, ghost: ghost)
         case .keep:
             KeepLine(clears: !plan.steps.isEmpty) { browser.clearTabs() }
+        case .newTab:
+            newTabButton
         case .ghost(let carried):
             RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)
         case .row(let row):
@@ -1871,7 +1959,7 @@ struct SideBar: View {
             .modifier(Carried(index: index, steps: looseSteps, vertical: true,
                               space: "rows", onDropTab: { source, point in drop(source, at: point) },
                               groupDestination: { source, point in destination(source, at: point) },
-                              outside: { browser.dragOut(tab) }, browser: browser, tab: tab,
+                              outside: { lifted in browser.dragOut(tab, at: TabDrag.shared.pointer(in: browser), tearing: lifted) }, browser: browser, tab: tab,
                               cross: { cross(tab, $0, from: .rows) },
                               land: { land(tab, $0) }, faded: crossing?.tab == tab.id,
                               row: prefs.splitView ? loose : nil, place: place) {
@@ -1937,7 +2025,7 @@ struct SideBar: View {
                     .modifier(Carried(index: index, steps: memberSteps, vertical: true,
                                       space: "rows", onDropTab: { source, point in drop(source, at: point) },
                                       groupDestination: { source, point in destination(source, at: point) },
-                                      outside: { browser.dragOut(tab) }, browser: browser, tab: tab,
+                                      outside: { lifted in browser.dragOut(tab, at: TabDrag.shared.pointer(in: browser), tearing: lifted) }, browser: browser, tab: tab,
                                       cross: { cross(tab, $0, from: .rows) },
                                       land: { land(tab, $0) }, faded: crossing?.tab == tab.id,
                                       reportsGroup: false) {
@@ -2139,7 +2227,7 @@ struct SideBar: View {
         VStack(alignment: .leading, spacing: 0) {
             listed
             loose
-            if prefs.showsNewTabRow { newTab }
+            if newTabAtFoot { newTab }
         }
     }
 
@@ -2164,14 +2252,24 @@ struct SideBar: View {
     /// An agent done here, having left nothing in the window (AgentDoneStatus).
     private var agentDoneHere: Bool { !icons && AgentDoneStatus.shown(in: browser) }
 
+    /// The row that makes another: under the last tab, or above the loose
+    /// tabs with New tab position on Top, where the tab it makes goes
+    /// (#2080). Hidden, it is in neither place.
+    private var newTabOnTop: Bool { prefs.showsNewTabRow && prefs.newTabPlace == .top }
+    private var newTabAtFoot: Bool { prefs.showsNewTabRow && prefs.newTabPlace != .top }
+
+    /// Under the last tab, with its gap above it.
+    private var newTab: some View {
+        newTabButton.padding(.top, SideBar.gap)
+    }
+
     /// The row that makes a tab. Out of sight while the tab in front is an
     /// empty one: that row is the new tab, and two rows one over the other
     /// both said "New Tab". Its room is kept, so nothing under the pointer
     /// moves when it goes and comes.
-    @ViewBuilder
-    private var newTab: some View {
+    private var newTabButton: some View {
         let taken = browser.active?.isBlank == true
-        Group {
+        return Group {
             if icons {
                 Quiet(icon: "plus", title: "", height: rowHeight, size: prefs.sideTitle, centred: true) { browser.launch() }
                     .shortcutHelp("New Tab", "file.newTab")
@@ -2185,7 +2283,14 @@ struct SideBar: View {
         .accessibilityHidden(taken)
         // The column's menu on a right-click, as round it.
         .overlay { RightClick(menu: columnMenu) }
-        .padding(.top, SideBar.gap)
+        // Where it is drawn, for the bench (`columnscroll`). Test runs only.
+        .background {
+            if Store.testing {
+                Color.clear
+                    .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { SideBar.newTabRow = $0 }
+                    .onDisappear { SideBar.newTabRow = nil }
+            }
+        }
     }
 
     /// The doors from one end of the column to the other, the top fading
@@ -2274,7 +2379,7 @@ struct SideFoot: View {
             // two ends share what the middle leaves equally, so the middle
             // stays centred whatever each end holds. The extensions are by
             // the address or right of reload (SideBar.extensionsPlace).
-            let row = SideFoot.row(layout, isPrivate: browser.isPrivate, extensions: extensionsHere)
+            let row = SideFoot.row(layout, isPrivate: browser.isPrivate, extensions: extensionsHere, spaceButtons: buttonsShown)
             HStack(spacing: 0) {
                 doors(row.lead)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -2312,12 +2417,15 @@ struct SideFoot: View {
     }
 
     /// The row's three parts: the leading end, the middle, the trailing end.
-    @MainActor static func row(_ prefs: TabLayout, isPrivate: Bool, extensions: Bool) -> (lead: [Part], middle: [Part], end: [Part]) {
+    /// `spaceButtons` false: no room for a button per space (buttonsShown),
+    /// the dot stands for them.
+    @MainActor static func row(_ prefs: TabLayout, isPrivate: Bool, extensions: Bool, spaceButtons: Bool = true) -> (lead: [Part], middle: [Part], end: [Part]) {
         var lead: [Part] = [], middle: [Part] = [], end: [Part] = []
+        let buttons = prefs.showsSpaceButtons && spaceButtons
         if prefs.showsProfileDoor { lead.append(.profile) }
         if !prefs.hidesBookmarksDoor { lead.append(.bookmarks) }
-        if isPrivate { middle.append(.privateMark) } else if prefs.usesSpaces && !prefs.showsSpaceButtons { middle.append(.spaceDot) }
-        if prefs.showsSpaceButtons { middle.append(.spaces) }
+        if isPrivate { middle.append(.privateMark) } else if prefs.usesSpaces && !buttons { middle.append(.spaceDot) }
+        if buttons { middle.append(.spaces) }
         if extensions { end.append(.extensions) }
         if prefs.footDownloads { end.append(.downloads) }
         return (lead, middle, end)
@@ -2364,14 +2472,40 @@ struct SideFoot: View {
         return CGFloat(kept) * (26 + 2) - 2
     }
 
+    /// A button per space in the foot's row: asked for, and where they fit
+    /// in its middle, squeezed to 20 each, with its two ends' doors either
+    /// side. Narrower, as the column now goes down to Metrics.sideMin, the
+    /// dot stands for them all, as with the buttons turned off: squeezed
+    /// past that, they ran off both ends of the column.
+    private var buttonsShown: Bool {
+        guard prefs.showsSpaceButtons else { return false }
+        guard !vertical, !up else { return true }
+        let spaces = SpaceButtons.count(prefs, browser.everySpace)
+        guard spaces > 0 else { return true }
+        let row = SideFoot.row(layout, isPrivate: browser.isPrivate, extensions: extensionsHere)
+        func drawn(_ part: Part) -> Bool {
+            switch part {
+            case .extensions: return !prefs.hidesExtensionsDoor
+            case .downloads: return FetchDoor.shows(fetches, prefs, hanging: browser.downloadsHanging)
+            default: return true
+            }
+        }
+        func span(_ count: Int) -> CGFloat { count == 0 ? 0 : CGFloat(count) * (26 + 2) - 2 }
+        let ends = max(span(row.lead.filter(drawn).count), span(row.end.filter(drawn).count))
+        let middle = CGFloat(spaces) * (20 + 2) - 2 + (row.middle.contains(.privateMark) ? 26 + 2 : 0)
+        // The middle is centred, so each end has half of what it leaves.
+        return middle + 2 * ends <= width - 2 * Metrics.sideInset
+    }
+
     /// How many pinned extensions fit beside the doors that stay. Every door
     /// is 26 points, with 2 between them.
     private var room: Int {
         let door: CGFloat = 26 + 2
-        var kept = SpaceButtons.count(prefs, browser.everySpace)  // the spaces' buttons
+        let buttons = buttonsShown
+        var kept = buttons ? SpaceButtons.count(prefs, browser.everySpace) : 0  // the spaces' buttons
         if layout.footPuzzle { kept += 1 }  // the puzzle
         if !prefs.hidesBookmarksDoor { kept += 1 }
-        if prefs.usesSpaces && !prefs.showsSpaceButtons { kept += 1 }  // the dot
+        if prefs.usesSpaces && !buttons { kept += 1 }  // the dot
         if prefs.showsProfileDoor { kept += 1 }
         // Up, downloads keep their place whether running or not.
         if layout.footDownloads, up || FetchDoor.shows(fetches, prefs, hanging: browser.downloadsHanging) { kept += 1 }
@@ -2599,6 +2733,9 @@ private struct PinSquare: View, Equatable {
             if let page = peek {
                 PeekBadge(page: page, size: glyph)
                     .offset(x: scale * 4 / 34, y: -scale * 4 / 34)
+            } else {
+                // The camera or the microphone live (CaptureSign.swift).
+                CaptureDot(tab: tab)
             }
         }
         .animation(Motion.quick, value: peek?.id)
@@ -2809,6 +2946,9 @@ private struct SideRow: View, Equatable {
                             .foregroundStyle(colour.opacity(0.8))
                             .help("Recording")
                     }
+                    // The camera and the microphone the page has, each to
+                    // pause (CaptureSign.swift).
+                    CaptureSign(tab: tab, colour: colour)
                     // A window the page asked for was refused (BlockedPopups).
                     PopupSign(browser: browser, tab: tab, colour: colour)
                     // The page is translated (Translate.swift).

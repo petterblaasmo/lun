@@ -723,6 +723,8 @@ struct LittleView: View {
             }
             .padding(.horizontal, 10)
             .frame(height: 34)
+            // The line is the window's title bar (see LittleBar).
+            .background(DragStrip())
             page(corner: 0)
         }
         .background(Palette.ground)
@@ -845,6 +847,12 @@ struct LittleBar: View {
         }
         .padding(.trailing, Self.gap)
         .frame(height: Self.height)
+        // The line is the window's title bar: a press on it moves the
+        // window and a double-click does what a title bar's does (fills the
+        // screen and back, as System Settings says). The page's view took
+        // the clicks a title bar would have had, and a double-click did
+        // nothing (#2104). Back, Copy and Open in are still their own.
+        .background(DragStrip())
         .animation(Motion.quick, value: tab.canGoBack)
     }
 }
@@ -853,6 +861,9 @@ struct LittleBar: View {
 /// its end and the loading line along its foot; the site lifts a little
 /// while the page loads, as Zen's address does.
 private struct LittleField: View {
+    /// The run at the field's end that is Copy's: the button and its inset.
+    static let copyRun: CGFloat = 32
+
     @ObservedObject var tab: Tab
     let site: String
     let copy: (String) -> Void
@@ -892,6 +903,9 @@ private struct LittleField: View {
         .frame(height: LittleBar.field)
         .background(hovering ? Palette.fillHover : Palette.fill,
                     in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        // Title bar too (see LittleBar), over the field, whose ground would
+        // take the press from a strip under it; not over Copy at its end.
+        .overlay(DragStrip(trailing: LittleField.copyRun))
         .hovers($hovering)
     }
 }
@@ -1089,11 +1103,15 @@ struct PopupWindowView: View {
                         if let offer = browser.offering {
                             PasswordOffer(browser: browser, offer: offer)
                                 .transition(.card(from: .bottom))
+                        } else if let offer = browser.cardOffering {
+                            CardSaveOffer(browser: browser, offer: offer)
+                                .transition(.card(from: .bottom))
                         }
                     }
                     .padding(12)
                     .animation(Motion.settle, value: browser.asking)
                     .animation(Motion.settle, value: browser.offering)
+                    .animation(Motion.settle, value: browser.cardOffering)
                 }
         } else {
             Palette.ground

@@ -972,6 +972,8 @@ struct SettingsPanel: View {
         case "tabs.undoReopens": Switch(on: $prefs.undoReopensTab)
         case "tabs.switcherBehindFirst": Switch(on: $prefs.switcherBehindFirst)
         case "tabs.switcherLeavesOutPins": Switch(on: $prefs.switcherLeavesOutPins)
+        case TabKeyPins.key:
+            Segmented(options: [(TabKeyPins.all, "All"), (.squares, "Squares"), (.none, "None")], selection: $prefs.tabKeyPins)
         case "tabs.frontBeside": Switch(on: $prefs.frontLinksBeside)
         case "tabs.swipeBackCloses": Switch(on: $prefs.swipeBackCloses)
         case "tabs.mirror": Switch(on: $prefs.mirrorsTabs)
@@ -1001,6 +1003,7 @@ struct SettingsPanel: View {
         case "tabs.clickAddressOnly": Switch(on: $prefs.tabClickAddressOnly)
         case "tabs.clickKeepsName": Switch(on: $prefs.tabClickKeepsName)
         case "tabs.clickRenames": Switch(on: $prefs.tabClickRenames)
+        case "tabs.clearKeepsFront": Switch(on: $prefs.clearKeepsFront)
         case "note.groups", "note.awake": Always()
         default: EmptyView()
         }
@@ -1051,6 +1054,7 @@ struct SettingsPanel: View {
         case "fullscreen.escapeTwice": Switch(on: $prefs.escapeTwice)
         case "fullscreen.keepsWindow": Switch(on: $prefs.keepsWindow)
         case "fullscreen.inPlace": Switch(on: $prefs.fullScreenInPlace)
+        case "window.menuBarOver": Switch(on: $prefs.menuBarOverPage)
         case "translate.target":
             if PageTranslator.available { TranslateTargetPicker(prefs: prefs) }
             else { Text("Requires macOS 15").foregroundStyle(Palette.muted) }
@@ -1100,10 +1104,12 @@ struct SettingsPanel: View {
         case "pins.preview": Switch(on: $prefs.pinPreviews)
         case "pins.colour": Switch(on: $prefs.pinColours)
         case "pins.folders": Switch(on: $prefs.pinFolders)
+        case "pins.folderPeek": Switch(on: $prefs.pinFolderPeek)
         case "pins.commandNewTab": Switch(on: $prefs.pinCommandOpensTab)
         case "pins.linksNewTab": Switch(on: $prefs.pinLinksOpenTabs)
         case "newtab.floating":
             Segmented(options: [(true, "Floating field"), (false, "Tab")], selection: $prefs.floatingNewTab)
+        case "tabs.newEveryTime": Switch(on: $prefs.newTabEveryTime)
         case "field.window": Switch(on: $prefs.fieldOnWindow)
         case "field.hidesPage": Switch(on: $prefs.fieldHidesPage)
         case "newtab.recent": Switch(on: $prefs.recentInNewTab)
@@ -1141,6 +1147,17 @@ struct SettingsPanel: View {
                     prefs.fillsContacts = true
                 }
             }))
+        // A copy that can't keep a card in the keychain (no access group)
+        // says so and stays off.
+        case "cards.fill":
+            Switch(on: Binding(get: { prefs.fillsCards }, set: { on in
+                guard on else { prefs.fillsCards = false; return }
+                guard CardKeeper.usable else {
+                    browser.announce("This copy of Lun can't keep cards in the keychain")
+                    return
+                }
+                prefs.fillsCards = true
+            }))
         case "shield": Switch(on: $prefs.shielded)
         case "privacy.cookieBanners": Switch(on: $prefs.refusesCookieBanners)
         case "sites.keep": Switch(on: Binding(get: { !prefs.keepsSignIns }, set: { prefs.keepsSignIns = !$0 }))
@@ -1176,6 +1193,8 @@ struct SettingsPanel: View {
         case "links.optionSplit": Switch(on: $prefs.optionClickSplits)
         case "split.controls": Switch(on: $prefs.splitControls)
         case "keys.backspaceBack": Switch(on: $prefs.backspaceGoesBack)
+        case "keys.tabLinks": Switch(on: $prefs.tabHighlightsLinks)
+        case "media.keepKeys": Switch(on: $prefs.keepsMediaKeys)
         case "autoscroll": Switch(on: $prefs.autoScroll)
         case "wheel.smooth": Switch(on: $prefs.wheelGlides)
         case "pages.bounce": Switch(on: $prefs.bounces)
@@ -1197,6 +1216,7 @@ struct SettingsPanel: View {
         case "about.notes": Pill("What's New…") { WhatsNew.showAgain(in: browser) }
         case "developer.local": Switch(on: $prefs.developerLocal)
         case "bench": Switch(on: $prefs.bench)
+        case "sites.scripts": Switch(on: $prefs.userScripts)
         case "agents": Switch(on: $prefs.agents)
         case "news.updates": OptInSettingsField(betaOnly: false) { _ = browser.open($0, foreground: true) }
         case "news.iphone": OptInSettingsField(betaOnly: true) { _ = browser.open($0, foreground: true) }
@@ -1218,6 +1238,26 @@ struct SettingsPanel: View {
                 Rule()
                 Line("Make Lun open email links", mailDefault ? "Email links from other apps open here" : "So links from other apps open your webmail too") {
                     generalControl("mail.default")
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
+            }
+        case "tabs.layout":
+            // Close button in the middle of the icon, folded in: a line, not
+            // a row of its own, and only with the tabs down a side, where
+            // the column narrows to icons (#778).
+            if browser.sidebar {
+                Rule()
+                Line("Close button in the middle of the icon", "Icons only: the tab you're on shows a big × as soon as the pointer is over it") {
+                    Switch(on: $prefs.iconCrossInMiddle)
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
+            }
+        case "launcher.on":
+            // Also with Lun in front, folded in: only with the key on (#776).
+            if prefs.launcher {
+                Rule()
+                Line("Also with Lun in front", "Your key brings the same field up over Lun's window too") {
+                    Switch(on: $prefs.launcherInSearch)
                 }
                 .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
@@ -1326,11 +1366,26 @@ struct SettingsPanel: View {
                 RememberedAgents()
                 AgentProfileList()
             }
+        case "sites.scripts":
+            if !searched, prefs.userScripts {
+                UserScriptsList()
+            }
         case "devtools":
             DevToolsPackageList().under()
         case "passwords.apple":
             ApplePasswordsCard(prefs: prefs, bare: true)
                 .under()
+        case "contacts.fill":
+            // Cards and addresses saved in Lun, a line of this row rather
+            // than a row of its own (the find field still finds it alone),
+            // and the list of them while it is on.
+            if !searched, let cards = SettingsIndex.item("cards.fill") {
+                Rule()
+                SettingRow(icon: cards.icon, title: cards.title, detail: cards.detail, more: cards.more) {
+                    keptControl(cards.id)
+                }
+                if prefs.fillsCards { SavedCardsSettings(browser: browser).under() }
+            }
         case "profiles":
             if !searched {
                 ProfileList(browser: browser)

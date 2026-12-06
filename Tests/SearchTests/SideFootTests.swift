@@ -119,13 +119,16 @@ final class SideFootTests: XCTestCase {
     func testNoRoomRightOfReloadKeepsThemAtTheFoot() {
         let prefs = laidOut()
         prefs.addressLine = false
+        // 176, the column's least before it went down to Metrics.sideMin (#767).
+        let narrow: CGFloat = 176
         XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: Metrics.sideMin, fullScreen: false), .foot)
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: narrow, fullScreen: false), .foot)
         prefs.hidesBack = true
         prefs.hidesForward = true
-        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: Metrics.sideMin, fullScreen: false), .foot,
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: narrow, fullScreen: false), .foot,
                        "with reload alone, room for one door: not the site controls and the puzzle both")
         prefs.hidesExtensionsDoor = true
-        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: Metrics.sideMin, fullScreen: false), .top(room: 0),
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: narrow, fullScreen: false), .top(room: 0),
                        "the puzzle hidden: the site controls alone")
     }
 

@@ -573,7 +573,7 @@ final class ApplePasswords: ObservableObject {
             disconnect(because: "a request failed (\(String(describing: error)))")
             trouble = "Apple Passwords was disconnected. Connect again to use it."
         default:
-            Self.log.info("A request failed, pairing kept: \(String(describing: error), privacy: .public), \(self.context, privacy: .public)")
+            Self.log.notice("A request failed, pairing kept: \(String(describing: error), privacy: .public), \(self.context, privacy: .public)")
         }
     }
 
@@ -627,6 +627,25 @@ final class ApplePasswords: ObservableObject {
         let site = logins.filter { belongs($0.sites, to: host, wide: wide, registrable: registrable) }
         let own = site.filter { belongs($0.sites, to: host, wide: false, registrable: registrable) }
         return own + site.filter { !own.contains($0) }
+    }
+
+    /// The rows the list under the box gets from the helper's answer: the
+    /// site's accounts in exactFirst's order, less a name Lun's own list
+    /// already has. Every one of them, however many: the list scrolls
+    /// (#1215), and a cap left the sixth account out of reach (#1525).
+    nonisolated static func offered(_ logins: [AppleLogin], to host: String, wide: Bool = true, besides mine: [Kept],
+                                    registrable: (String) -> String = Vault.registrable) -> [AppleLogin] {
+        exactFirst(logins, to: host, wide: wide, registrable: registrable)
+            .filter { theirs in !mine.contains { $0.user.caseInsensitiveCompare(theirs.user) == .orderedSame } }
+    }
+
+    /// The helper answered with accounts and none of them were offered
+    /// (#2071): said in the log, as counts only, with the keys its entries
+    /// carry. Never a name, a site or a title.
+    nonisolated static func noteNoneOffered(_ found: [AppleLogin], offered: Int, wide: Bool) {
+        guard !found.isEmpty, offered == 0 else { return }
+        let bare = found.filter { $0.sites.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty } }.count
+        log.notice("Login names: the helper gave \(found.count, privacy: .public), none offered (\(bare, privacy: .public) with no site, wide \(wide, privacy: .public))")
     }
 
     nonisolated private static func bare(_ host: String) -> String {

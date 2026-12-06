@@ -37,6 +37,8 @@ final class FollowFileTests: XCTestCase {
             // The column narrowed to icons, and the sidebar button beside the
             // window's buttons (#1360, #1351).
             "narrowed", "narrowsToIcons", "foldButton",
+            // Icons only: the close button in the middle of the tile (#778).
+            "iconCrossInMiddle",
             // The bookmarks bar at the top of the sidebar (#1390).
             "bookmarksInSidebar",
             // A click on the tab you're on edits its address only (idea 951).
@@ -47,6 +49,8 @@ final class FollowFileTests: XCTestCase {
             "tabClickKeepsName",
             // Double click to rename (#1601).
             "tabClickRenames",
+            // Clear keeps the tab you're on (#1976).
+            "clearKeepsFront",
             // Icons only on the bookmarks bar (idea 980).
             "bookmarksIconsOnly",
             // The address bar above the page or in the sidebar (#235).
@@ -55,6 +59,8 @@ final class FollowFileTests: XCTestCase {
             "showsNewTabRow",
             // The app icon in the Dock is part of the look.
             "appIcon",
+            // The menu bar over the page in full screen (#2112).
+            "menuBarOverPage",
         ])
     }
 

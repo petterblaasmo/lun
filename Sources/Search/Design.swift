@@ -90,6 +90,10 @@ enum Palette {
     static let badge = Color(red: 0.93, green: 0.24, blue: 0.21)
     /// Something is recording: the Mac's own red, as its menu bar's dot.
     static let recording = Color(nsColor: .systemRed)
+    /// A page using the camera, or the microphone: the Mac's own green and
+    /// orange, as its menu bar's dots (CaptureSign).
+    static let camera = Color(nsColor: .systemGreen)
+    static let microphone = Color(nsColor: .systemOrange)
 
     // MARK: a private window (#352)
 
@@ -418,7 +422,13 @@ enum Metrics {
     /// The air between the column's edges and its rows: the page's card
     /// stands as far from the column as from the window (cardGap).
     static let sideInset: CGFloat = 8
-    static let sideMin: CGFloat = 176
+    /// The least the column with titles is pulled to, as Chrome's vertical
+    /// tabs go: a site's mark and a few letters of its title. Narrower than
+    /// the lights with back, forward and reload beside them, those three go
+    /// down to a row of their own under the lights (SideBar.helmBelow).
+    /// It was 176, and with Narrow to icons on 200: the column was either
+    /// wide or the strip, with nothing between.
+    static let sideMin: CGFloat = 120
     /// How far a line inside folders is set in, `depth` levels down: a
     /// whole step for each of the first few, as a group's tabs are under
     /// its name, then a small one, and no further past nestDeepest. Folders
@@ -438,14 +448,16 @@ enum Metrics {
     /// out over the page (Fold.onColumn): a hand aiming at a row's close
     /// button, at the column's very edge, overshoots it by a few points.
     static let columnSlack: CGFloat = 24
-    /// Narrower than this, with Narrow to icons on, the column is the strip
-    /// of icons (Preferences.narrowStrip).
-    static let narrowLine: CGFloat = 200
+    /// Pulled this far under sideMin, with Narrow to icons on, the column is
+    /// the strip of icons (Preferences.narrowStrip). Between the two it stays
+    /// at sideMin, so the least width with titles can be held and let go at
+    /// without the strip coming at the slightest move.
+    static let narrowLine: CGFloat = sideMin - 24
     static let sideMax: CGFloat = 440
     /// Favorites' tiles at the top of the column (Preferences.favorites):
     /// as tall as this where the column has the width, a tile never
-    /// narrower than favoriteLeast, so the column's narrowest takes three
-    /// to a row and the usual width four, with a site's icon this big in
+    /// narrower than favoriteLeast, so a column of 176 takes three to a
+    /// row, the narrowest two, and the usual width four, with a site's icon this big in
     /// each: Arc's, about half as tall again as a classic square.
     static let favoriteTile: CGFloat = 52
     static let favoriteLeast: CGFloat = 48

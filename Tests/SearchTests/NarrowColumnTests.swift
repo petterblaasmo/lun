@@ -108,7 +108,14 @@ final class NarrowColumnTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(500))
                 let shot = try picture(host, width: width)
                 let label = "space buttons \(buttons), fold door \(fold), width \(Int(width))\(letGo ? " let go" : "")"
-                let row = try XCTUnwrap(shot.span(54), "\(label): the tab's row is drawn")
+                // Under 176, back, forward and reload go down to a row of
+                // their own under the lights, and the rows with them.
+                let below = SideBar.helmBelow(width, fullScreen: false, prefs: prefs.defaultLayout)
+                if let folder = ProcessInfo.processInfo.environment["NARROW_SHOTS"] {
+                    let name = "\(folder)/b\(buttons ? 1 : 0)f\(fold ? 1 : 0)-\(Int(width))\(letGo ? "-letgo" : "").png"
+                    try shot.rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: name))
+                }
+                let row = try XCTUnwrap(shot.span(54 + (below ? SideBar.helmRow : 0)), "\(label): the tab's row is drawn")
                 let lead = row.lowerBound, trail = width - row.upperBound
                 print(String(format: "%@: row lead %.1f trail %.1f, first door %.1f (zoom ends %.1f), foot %.1f–%.1f",
                              label, lead, trail, shot.span(24)?.lowerBound ?? -1, zoom,
@@ -121,16 +128,84 @@ final class NarrowColumnTests: XCTestCase {
                     XCTAssertEqual(lead, trail, accuracy: 1, "\(label): at the usual width the insets match")
                 }
                 // The first door's glyph, at least 4 in from its box: the box
-                // clear of the zoom button.
-                let door = try XCTUnwrap(shot.span(24), "\(label): the lights' row has its doors")
-                XCTAssertGreaterThanOrEqual(door.lowerBound, zoom + 4, "\(label): the first door is clear of the zoom button")
-                XCTAssertLessThanOrEqual(door.upperBound, width - 6, "\(label): and the last inside the column")
+                // clear of the zoom button. Gone down, back, forward and
+                // reload stay inside the column, and the lights' row keeps
+                // only the fold door, where it fits.
+                if below {
+                    let strip = prefs.defaultLayout.strip
+                    let helm = try XCTUnwrap(shot.span(strip + 13), "\(label): back, forward and reload have their row")
+                    XCTAssertGreaterThanOrEqual(helm.lowerBound, Metrics.sideInset, "\(label): back starts inside the rows' inset")
+                    XCTAssertLessThanOrEqual(helm.upperBound, width - 6, "\(label): reload ends inside the column")
+                    if let door = shot.span(24) {
+                        XCTAssertTrue(fold, "\(label): only the fold door stays beside the lights")
+                        XCTAssertGreaterThanOrEqual(door.lowerBound, zoom + 4, "\(label): the fold door is clear of the zoom button")
+                        XCTAssertLessThanOrEqual(door.upperBound, width - 6, "\(label): and inside the column")
+                    }
+                } else {
+                    let door = try XCTUnwrap(shot.span(24), "\(label): the lights' row has its doors")
+                    XCTAssertGreaterThanOrEqual(door.lowerBound, zoom + 4, "\(label): the first door is clear of the zoom button")
+                    XCTAssertLessThanOrEqual(door.upperBound, width - 6, "\(label): and the last inside the column")
+                }
                 if let foot = shot.span(Self.height - 23) {
                     XCTAssertGreaterThanOrEqual(foot.lowerBound, 8, "\(label): the foot starts inside the column")
                     XCTAssertLessThanOrEqual(foot.upperBound, width - 8, "\(label): and ends inside it")
                 }
             }
         }
+    }
+
+    /// The fold door gives way where the row has no room for it: in full
+    /// screen, with no lights, the three doors alone fill the least width,
+    /// and before the column could go under 176 that never came up. With
+    /// the address above the page the three doors aren't in the column's
+    /// row at all, and the fold door has it to itself; back, forward and
+    /// reload never go down under the lights there either, where they are
+    /// already above the page (Toolbar).
+    func testTheFoldDoorGivesWayWhenTheDoorsFillTheRow() {
+        let prefs = Shared.prefs
+        let saved = (prefs.foldButton, prefs.hidesBack, prefs.hidesForward, prefs.hidesReload,
+                     prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace)
+        defer {
+            (prefs.foldButton, prefs.hidesBack, prefs.hidesForward, prefs.hidesReload,
+             prefs.defaultSidebar, prefs.addressLine, prefs.addressPlace) = saved
+        }
+        prefs.foldButton = true
+        prefs.hidesBack = false
+        prefs.hidesForward = false
+        prefs.hidesReload = false
+        prefs.defaultSidebar = true
+        prefs.addressLine = true
+        prefs.addressPlace = .side
+        let layout = prefs.defaultLayout
+
+        // Beside the lights the fold door goes once the lights would have
+        // less than their least (72, under 204 with the three doors' 86),
+        // and comes back under 176, where the three have gone down a row;
+        // with no lights the three doors fill the row alone at the least
+        // width (132: the column's insets, the doors and the fold door).
+        XCTAssertTrue(SideBar.folds(layout, width: Metrics.sideMin, fullScreen: false))
+        XCTAssertFalse(SideBar.folds(layout, width: 176, fullScreen: false))
+        XCTAssertFalse(SideBar.folds(layout, width: 203, fullScreen: false))
+        XCTAssertTrue(SideBar.folds(layout, width: 204, fullScreen: false))
+        XCTAssertFalse(SideBar.folds(layout, width: Metrics.sideMin + 11, fullScreen: true))
+        XCTAssertTrue(SideBar.folds(layout, width: Metrics.sideMin + 12, fullScreen: true))
+
+        // Back, forward and reload go down under the lights only in the
+        // column: the least width has no room for them beside the lights.
+        XCTAssertTrue(SideBar.helmBelow(Metrics.sideMin, fullScreen: false, prefs: layout))
+        XCTAssertTrue(SideBar.helmBelow(175, fullScreen: false, prefs: layout))
+        XCTAssertFalse(SideBar.helmBelow(176, fullScreen: false, prefs: layout))
+        XCTAssertFalse(SideBar.helmBelow(Metrics.sideMin, fullScreen: true, prefs: layout))
+        // Gone down, nothing is right of reload in the lights' row: the
+        // extensions go to the foot rather than beside the lights alone.
+        prefs.addressLine = false
+        XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: 170, fullScreen: false), .foot)
+
+        // The address above the page: no doors in the column's row.
+        prefs.addressLine = true
+        prefs.addressPlace = .page
+        XCTAssertFalse(SideBar.helmBelow(Metrics.sideMin, fullScreen: false, prefs: prefs.defaultLayout))
+        XCTAssertTrue(SideBar.folds(prefs.defaultLayout, width: Metrics.sideMin, fullScreen: true))
     }
 
     /// A long title runs as near the row's right end as the icon sits from
@@ -172,11 +247,14 @@ final class NarrowColumnTests: XCTestCase {
             window.setFrame(NSRect(x: -20_000, y: -20_000, width: width, height: Self.height), display: false)
             try await Task.sleep(for: .milliseconds(400))
             let shot = try picture(host, width: width)
-            let pill = try XCTUnwrap(shot.span(54), "width \(Int(width)): the tab's row is drawn")
+            // Back, forward and reload gone down under the lights, the row
+            // with them.
+            let down = SideBar.helmBelow(width, fullScreen: false, prefs: prefs.defaultLayout) ? SideBar.helmRow : 0
+            let pill = try XCTUnwrap(shot.span(54 + down), "width \(Int(width)): the tab's row is drawn")
             // The title's ink: what is far darker than the row's grey.
-            let ground = shot.colour(Int((pill.lowerBound + 3) * shot.scale), 64)
+            let ground = shot.colour(Int((pill.lowerBound + 3) * shot.scale), 64 + down)
             var last = -1
-            for y in stride(from: 58.0, through: 74.0, by: 0.5) {
+            for y in stride(from: 58.0 + down, through: 74.0 + down, by: 0.5) {
                 for x in Int((pill.lowerBound + 30) * shot.scale)..<Int((pill.upperBound - 1) * shot.scale) {
                     let c = shot.colour(x, CGFloat(y))
                     if abs(c.redComponent - ground.redComponent) + abs(c.greenComponent - ground.greenComponent)

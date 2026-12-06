@@ -60,6 +60,7 @@ enum SettingsFile {
         // Appearance.
         choice("look", \.look),
         bool("window.glass", \.glass),
+        bool("window.menuBarOver", \.menuBarOverPage),
         number("window.glass.grain", \.glassGrain, in: 0...1),
         number("window.glass.clear", \.glassClear, in: 0...1),
         choice("app.icon", \.appIcon),
@@ -67,6 +68,7 @@ enum SettingsFile {
         bool("sidebar", \.defaultSidebar),
         choice("sidebar.position", \.sidePosition),
         bool("sidebar.icons", \.sideIcons),
+        bool("sidebar.icons.crossMiddle", \.iconCrossInMiddle),
         bool("address.shown", \.addressLine),
         choice("address.place", \.addressPlace),
         bool("bookmarks.bar", \.bookmarksBar),
@@ -74,11 +76,16 @@ enum SettingsFile {
         sites("tabs.awakeSites", \.awakeSites),
         line("tabs.close.after", \.tabLife, out: { $0.rawValue }, in: { Plist.int($0).flatMap(TabLife.init) }),
         bool("newtab.floating", \.floatingNewTab),
+        bool("tabs.newEveryTime", \.newTabEveryTime),
+        bool("tabs.clearKeepsFront", \.clearKeepsFront),
+        choice(TabKeyPins.key, \.tabKeyPins),
+        choice("tabs.newPlace", \.newTabPlace),
         // Spaces, profiles and pins.
         bool("spaces", \.usesSpaces),
         bool("profiles.oneWindow", \.profilesInOneWindow),
         bool(SpaceRoutes.key, \.sendsLinksToSpaces),
         bool("pins.favorites", \.favorites),
+        bool("pins.folderPeek", \.pinFolderPeek),
         // Search.
         choice("search.engine", \.engine),
         text("search.custom", \.customEngine),
@@ -87,6 +94,7 @@ enum SettingsFile {
         coded("search.keywords", \.keywords),
         bool("launcher.on", \.launcher),
         codedOrNone("launcher.key", \.launcherKey),
+        bool("launcher.inSearch", \.launcherInSearch),
         // Pages, links and video.
         bool("links.show", \.showsLinks),
         bool(Preferences.littleKey, \.littleLinks),
@@ -95,6 +103,8 @@ enum SettingsFile {
         sites(PageTranslator.alwaysKey, \.translateAlways),
         text("panel.site", \.panelSite),
         bool("float.flicks", \.floatFlicks),
+        bool(Preferences.tabLinksKey, \.tabHighlightsLinks),
+        bool("sites.scripts", \.userScripts),
         bool(Preferences.waitsKey, \.waitsForPlay),
         // Privacy and passwords.
         bool("shield", \.shielded),
@@ -104,6 +114,8 @@ enum SettingsFile {
         bool("passwords.fill", \.fillsPasswords),
         bool("passwords.apple", \.applePasswords),
         bool("contacts.fill", \.fillsContacts),
+        bool("cards.fill", \.fillsCards),
+        bool("media.keepKeys", \.keepsMediaKeys),
     ]
 
     static let keys = Set(lines.map(\.key))
