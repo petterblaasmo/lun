@@ -110,6 +110,7 @@ enum SettingsFile {
         bool("shield", \.shielded),
         bool("privacy.cookieBanners", \.refusesCookieBanners),
         sites("privacy.popupSites", \.popupSites),
+        siteLists("privacy.appSites", \.appSites),
         bool("passwords.save", \.savesPasswords),
         bool("passwords.fill", \.fillsPasswords),
         bool("passwords.apple", \.applePasswords),
@@ -276,6 +277,13 @@ enum SettingsFile {
     /// Sites, sorted, as the settings keep them.
     private static func sites(_ key: String, _ setting: ReferenceWritableKeyPath<Preferences, Set<String>>) -> Line {
         line(key, setting, out: { $0.sorted() }, in: { ($0 as? [String]).map(Set.init) })
+    }
+
+    /// Sites, each with a sorted list of its own: the apps a site may open.
+    /// A site with nothing under it is left out, as Preferences reads it.
+    private static func siteLists(_ key: String, _ setting: ReferenceWritableKeyPath<Preferences, [String: Set<String>]>) -> Line {
+        line(key, setting, out: { $0.mapValues { $0.sorted() } },
+             in: { ($0 as? [String: [String]])?.mapValues(Set.init).filter { !$0.value.isEmpty } })
     }
 
     /// A setting the settings keep as JSON, in the file as a property list

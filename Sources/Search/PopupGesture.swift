@@ -31,6 +31,26 @@ struct PopupGesture {
     /// page's own window for it became (see opened(_:) and claim()).
     private var serial = 0
     private var made: (serial: Int, tab: UUID)?
+    /// The last press of the mouse, for pop-unders (PopUnders.swift): nil
+    /// once a key came after it, or the page went.
+    private(set) var press: PagePress?
+
+    /// AppKit had a press of the mouse on the page, before the page did:
+    /// on no link until Lun's world says otherwise.
+    mutating func pressed(now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
+        press = PagePress(time: now)
+    }
+
+    /// Lun's world says what the press was on: the site of the link under
+    /// it, or nil for none. Only for a press AppKit had.
+    mutating func pressed(on link: String?) {
+        press?.link = link
+    }
+
+    /// A key came after the press: what the page opens now is for the key.
+    mutating func keyed() {
+        press = nil
+    }
 
     mutating func record(origin: String?, kind: String, mainFrame: Bool = false, command: Bool = false, shift: Bool = false,
                          now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
@@ -195,11 +215,22 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
         // Enter can produce trusted clicks while held; those clicks have no
         // repeat flag. The initial keydown already supplied their one grant.
         if (e.type === 'click' && e.detail === 0 && keys.size) return;
-        // And the keys held for it, which say where its window goes.
+        // And the keys held for it, which say where its window goes. A
+        // press of the mouse says so, and the link under it, if any, read
+        // before the page's own handlers can change it (PopUnders.swift).
+        let link = '';
+        if (e.type === 'mousedown') {
+          for (const node of (e.composedPath ? e.composedPath() : [])) {
+            if (!(node instanceof Element) || (node.localName !== 'a' && node.localName !== 'area')) continue;
+            const href = typeof node.href === 'string' ? node.href : node.href && node.href.animVal;
+            if (href) { link = String(href); break; }
+          }
+        }
         window.webkit.messageHandlers.officePopupGesture.postMessage(
           (e.type === 'click' ? 'click' : e.type === 'contextmenu' ? 'menu'
             : e.type === 'mousedown' && e.button === 1 ? 'middle' : 'input')
-          + (e.metaKey ? '+cmd' : '') + (e.shiftKey ? '+shift' : ''));
+          + (e.metaKey ? '+cmd' : '') + (e.shiftKey ? '+shift' : '')
+          + (e.type === 'mousedown' ? '+press' : '') + (link ? '\\n' + link : ''));
       }
       addEventListener('mousedown', note, true);
       addEventListener('keydown', note, true);
@@ -224,12 +255,16 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
         (webView.navigationDelegate as? Browser)?.popupTab(for: webView)
     }
 
-    /// "input", or "input+cmd+shift" with the keys held.
-    nonisolated static func read(_ body: String) -> (kind: String, command: Bool, shift: Bool)? {
-        let parts = body.split(separator: "+").map(String.init)
+    /// "input", or "input+cmd+shift" with the keys held; "+press" for a
+    /// press of the mouse, then the link under it on a line of its own.
+    nonisolated static func read(_ body: String)
+        -> (kind: String, command: Bool, shift: Bool, press: Bool, link: URL?)? {
+        let lines = body.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
+        let parts = (lines.first ?? "").split(separator: "+").map(String.init)
         guard let kind = parts.first, ["input", "middle", "click", "menu"].contains(kind),
-              Set(parts.dropFirst()).isSubset(of: ["cmd", "shift"]) else { return nil }
-        return (kind, parts.contains("cmd"), parts.contains("shift"))
+              Set(parts.dropFirst()).isSubset(of: ["cmd", "shift", "press"]) else { return nil }
+        let link = lines.count > 1 ? URL(string: String(lines[1])) : nil
+        return (kind, parts.contains("cmd"), parts.contains("shift"), parts.contains("press"), link)
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -239,6 +274,11 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
             tab.popupGesture.record(origin: PopupGesture.origin(message.frameInfo), kind: press.kind,
                                      mainFrame: message.frameInfo.isMainFrame,
                                      command: press.command, shift: press.shift)
+            if press.press {
+                tab.popupGesture.pressed(on: BlockedPopups.site(of: press.link))
+            } else if press.kind == "input" {
+                tab.popupGesture.keyed()
+            }
         }
     }
 }

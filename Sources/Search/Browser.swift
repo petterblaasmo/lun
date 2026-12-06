@@ -10917,6 +10917,20 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             if Store.testing { Browser.handedOff.append("\(scheme): no app") }
             return
         }
+        // The site and the app, for Always allow (AppSites.swift): a web
+        // page's registrable domain, and the app's bundle id. Either missing,
+        // the question is asked as before, with no box.
+        let page = popupTab(for: webView)
+        let site = BlockedPopups.site(of: webView.url)
+        let appID = AppSites.id(of: app)
+        if appAllowed(appID, site: site, in: page) {
+            if Store.testing {
+                Browser.handedOff.append("\(scheme): allowed")
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+            return
+        }
         // A test run can't show the question (see Dialogs): it says it would.
         if Store.testing {
             Browser.handedOff.append("\(scheme): asked")
@@ -10930,11 +10944,18 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }
         let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
         // Over its own tab only, as a page's own questions are (see ask).
+        // The box, only where there is a pair to keep. Unticked each time:
+        // a yes for this link is not a yes for every one after.
+        let offered = site.flatMap { site in appID.map { (site: site, app: $0) } }
         ask(from: webView, show: {
             let question = Question("Open \u{201C}\(name)\u{201D}?",
-                                    detail: "\(webView.url?.host() ?? "This page") wants to open \(name).", confirm: "Open")
-            Dialogs.show(question, over: webView) { ok in
+                                    detail: "\(webView.url?.host() ?? "This page") wants to open \(name).", confirm: "Open",
+                                    check: offered.map { AppSites.offer(site: $0.site, app: name, shy: page?.shy ?? false) })
+            Dialogs.show(question, over: webView) { [weak self] ok in
                 guard ok else { return }
+                if let offered, question.checked {
+                    self?.allowApp(offered.app, site: offered.site, in: page)
+                }
                 NSWorkspace.shared.open(url)
             }
         }, drop: {})
@@ -10973,13 +10994,14 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         let from = opener.id
         // The link menu's Open Link in New Tab, asked for in the last second.
         // Read once: reading it takes it.
+        let fromMenu = (webView as? PageView)?.takeBehind() == true
         // A window the page opens for a press of the middle button, as Google
         // Drive's folders do, goes behind too, as a middle-clicked link's tab
         // does and as Chrome puts it; ⇧ as well brings it forward (#1243).
         // So does one for a press with ⌘ held — a palette's ⌘↵, a row's
         // ⌘-click — as a ⌘-clicked link's does and as in Safari (#392).
         // WebKit hands these over with no modifier flags; the press said.
-        let behind = (webView as? PageView)?.takeBehind() == true
+        let behind = fromMenu
             || (clicked && opener.popupGesture.behind && !action.modifierFlags.contains(.shift))
         // Its Open Link in Split View, the same way.
         let beside = (webView as? PageView)?.takeBeside() == true
@@ -10995,6 +11017,19 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }
         let popup = windowFeatures.width != nil || windowFeatures.height != nil
             || windowFeatures.toolbarsVisibility?.boolValue == false
+        // A tab for another site, for a press that wasn't on a link to it:
+        // a pop-under, refused where the blocker is at work, and the tab
+        // says so as for any refused pop-up (see PopUnders.swift). Not the
+        // link menu's own items, which are yours.
+        let page = opener.committed ?? webView.url
+        if clicked, !fromMenu, !beside, Shield.shared.enabled, !Shield.shared.isPaused(on: curtain.host(of: page)),
+           PopUnders.refuses(action.request.url, page: page,
+                             frame: BlockedPopups.site(scheme: action.sourceFrame.securityOrigin.protocol,
+                                                       host: action.sourceFrame.securityOrigin.host),
+                             press: opener.popupGesture.press, sized: popup) {
+            opener.noteBlocked(action.request.url)
+            return nil
+        }
         // A link clicked open in a new tab, to a site Settings sends to
         // another space: there instead, without its opener, which is in
         // another space's store anyway (see SpaceRoutes.swift). A window

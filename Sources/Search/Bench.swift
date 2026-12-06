@@ -868,7 +868,8 @@ final class Bench {
             case "idle":
                 agents.idleForTest = request["after"] as? Double
                 agents.letGoForTest = request["letGo"] as? Double
-            case "deny": agents.answerForTest(allow: false, seesTabs: false)
+            // "all": Don't Allow All.
+            case "deny": agents.answerForTest(allow: false, seesTabs: false, all: request["all"] as? Bool ?? false)
             // The question's folder for files (AgentFiles), as the panel
             // would give it, checked against a home named here.
             case "folder":
@@ -878,7 +879,7 @@ final class Bench {
             // Accessibility would press it: ignored.
             case "press": agents.answer(allow: true, event: nil)
             // A click made on one of the question's controls ("allow",
-            // "deny", "tabs"), or beside it, now or stamped from before the
+            // "deny", "denyAll", "tabs"), or beside it, now or stamped from before the
             // question was up: only a fresh one on the control counts.
             // A hidden probe's window is laid out on demand: the question
             // drawn, so its controls are there to be clicked.
@@ -892,9 +893,19 @@ final class Bench {
                 case "tabs": agents.toggleTabs(event: made)
                 case "dev": agents.toggleDevServers(event: made)
                 case "always": agents.toggleAlways(event: made)
-                default: agents.answer(allow: which == "allow", event: made)
+                default: agents.answer(allow: which == "allow", all: which == "denyAll", event: made)
                 }
-            case "stop": agents.stopSession()
+            // Every agent's Stop, as File › Stop Agent; with "client", that
+            // one's alone, as its card's.
+            case "stop":
+                if let client = request["client"] as? String {
+                    guard let one = agents.sessions.first(where: { $0.client == client }) else {
+                        answer(["error": "no agent \(client)"]); return
+                    }
+                    agents.stop(one)
+                } else {
+                    agents.stopSession()
+                }
             // An agent's page watched in the Agent Lab (AgentWatch), as the
             // Lab's button and its close box would: taken over, handed
             // back, closed; and what it is.

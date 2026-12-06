@@ -1,1 +1,1 @@
-Lun 0.3.7: YouTube videos start in seconds with Shield on, extensions for some sites no longer swell Lun's memory, folder sync stops stuttering, the ⌘L/⌘K field and ⌃Tab switcher go glass with Glass on, and the full-screen column loses an empty row.
+Lun 0.3.8: pop-under ads from a click on blank space are blocked, a site can be always allowed to open an app, New Bookmark… saves any address, and several coding agents each get their own Stop.

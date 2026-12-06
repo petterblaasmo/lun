@@ -644,6 +644,76 @@ final class Bookmarks {
         }
     }
 
+    /// What came of a bookmark typed in by hand (`addTyped`).
+    enum Typed: Equatable {
+        case added(Bookmark)
+        /// The address field wouldn't open it either: a word, or a
+        /// bookmarklet's javascript:, which runs code inside pages and so
+        /// stays out.
+        case notAnAddress
+        /// Kept already, wherever it is filed: one place for each address,
+        /// as ⇧⌘B keeps it.
+        case kept(Bookmark)
+    }
+
+    /// A bookmark for an address you aren't on, from New Bookmark…: read
+    /// the way the address field reads what is typed, filed in `folder` (the
+    /// top level for nil or a folder that is gone), and the next one goes
+    /// there too, as from ⇧⌘B's card. Without a name it is called after
+    /// its address, as a page without a title is.
+    func addTyped(name: String, address: String, into folder: Bookmark.ID?) -> Typed {
+        guard let url = Address.url(from: address) else { return .notAnAddress }
+        if let kept = bookmark(for: url) { return .kept(kept) }
+        let folder = folder.flatMap { bookmark($0)?.isFolder == true ? $0 : nil }
+        let made = insert(.site(name.trimmingCharacters(in: .whitespacesAndNewlines), url), into: folder)
+        lastFolder = folder
+        return .added(made)
+    }
+
+    /// The folders New Bookmark… offers, the top level first, each set in
+    /// under the one it sits in.
+    static func folderChoices(_ roots: [Bookmark]) -> [(id: Bookmark.ID?, title: String)] {
+        [(nil, "Top Level")] + folders(roots).map { found in
+            (found.node.id, String(repeating: "\u{2003}", count: found.depth + 1) + found.node.title)
+        }
+    }
+
+    /// New Bookmark… from the menus: the folder starts at the one picked
+    /// last, as ⇧⌘B's does.
+    func askNew() {
+        askNew(in: lastFolder)
+    }
+
+    /// New Bookmark…: a name, an address and a folder, for a page you aren't
+    /// on (#848). The folder starts at `folder`, the top level for nil.
+    /// What isn't saved comes back as typed, with a line on why.
+    func askNew(in folder: Bookmark.ID?, name: String = "", address: String = "", why: String? = nil) {
+        let choices = Bookmarks.folderChoices(roots)
+        let start = folder
+        let question = Question("New Bookmark", detail: why, confirm: "Add",
+                                fields: [.init(placeholder: "Name", initial: name),
+                                         .init(placeholder: "https://example.com", initial: address)],
+                                choice: .init(label: "Folder:", options: choices.map(\.title),
+                                              picked: choices.firstIndex { $0.id == start } ?? 0))
+        question.ask(over: Links.window) { ok in
+            guard ok else { return }
+            let name = question.texts[0], address = question.texts[1]
+            let picked = question.choice?.picked ?? 0
+            let into = choices.indices.contains(picked) ? choices[picked].id : nil
+            guard !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let again: String
+            switch self.addTyped(name: name, address: address, into: into) {
+            case .added: return
+            case .notAnAddress:
+                again = "Lun can\u{2019}t open \u{201C}\(address)\u{201D} as a page."
+            case .kept(let kept):
+                let place = self.path(to: kept.id)?.last?.title ?? "Top Level"
+                again = "That address is a bookmark already, \u{201C}\(kept.label)\u{201D} in \(place)."
+            }
+            DispatchQueue.main.async { self.askNew(in: into, name: name, address: address, why: again) }
+        }
+    }
+
     /// A folder with bookmarks in it asks first: they all go with it, and
     /// there is no taking it back. Anything else goes at once.
     func askRemove(_ node: Bookmark) {

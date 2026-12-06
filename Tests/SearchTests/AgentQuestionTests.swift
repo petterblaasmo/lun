@@ -167,5 +167,10 @@ final class AgentQuestionTests: XCTestCase {
         XCTAssertEqual(session.consent.state, .asking, "A click on Don't Allow is not one on Allow")
         agents.answer(allow: true, event: nil)
         XCTAssertEqual(session.consent.state, .asking, "A press with no click behind it")
+        XCTAssertNotNil(agents.refuseAllButton?.window, "Don't Allow All is drawn")
+        agents.answer(allow: false, all: true, event: agents.madeClick(on: "refuse", inside: true, stale: false))
+        XCTAssertEqual(session.consent.state, .asking, "A click on Don't Allow is not one on Don't Allow All")
+        agents.answer(allow: false, all: true, event: agents.madeClick(on: "denyAll", inside: false, stale: false))
+        XCTAssertEqual(session.consent.state, .asking, "A click beside Don't Allow All refuses nothing")
     }
 }

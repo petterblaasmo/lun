@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.8
+
+- A click on blank space or a video no longer opens an ad for another site in a new tab; it shows as a blocked pop-up you can still open.
+- The question before a site opens an app has an Always allow box, so a meeting link can open Zoom or Teams without asking every time. Settings › Privacy › Show Sites lists them.
+- Bookmarks › New Bookmark… saves an address you aren't on, in the folder you pick; it's also on the bookmarks bar's and a folder's right-click menu and the Bookmarks page.
+- With several coding agents connected, each has its own Stop, and the question has Don't Allow All to turn away every agent waiting at once.
+- A coding agent's question says where it will work: this window, and which space and profile.
+
 ## 0.3.7
 
 - With Shield on, YouTube videos opened from search or beside another video no longer sit black with a spinner before they start.

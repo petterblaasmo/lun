@@ -967,6 +967,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// A private tab's own Always Allow: only for as long as the tab, never
     /// written anywhere, as its Keep This Site Awake.
     var popupSites: Set<String> = []
+    /// A private tab's own Always allow to open an app (AppSites.swift):
+    /// only for as long as the tab, never written anywhere.
+    var appSites: [String: Set<String>] = [:]
     /// Translate Page (Translate.swift): what the sign beside the title
     /// shows, the run while there is one, the frames that said they're
     /// there, a private tab's own Always Translate, and the page a tab put
@@ -3876,6 +3879,7 @@ final class PageView: WKWebView {
             return
         }
         onTouch?()
+        notePress()
         super.mouseDown(with: event)
     }
 
@@ -4076,7 +4080,14 @@ final class PageView: WKWebView {
 
     override func rightMouseDown(with event: NSEvent) {
         if underCover(event, press: true) { return }
+        notePress()
         super.rightMouseDown(with: event)
+    }
+
+    /// A press about to reach the page, as AppKit has it: before the page
+    /// hears of it, so a pop-under can't come before it (PopUnders.swift).
+    private func notePress() {
+        PopupGestureRelay.tab(for: self)?.popupGesture.pressed()
     }
 
     /// The side buttons a mouse has for back and forward — button 3 and 4.
@@ -4089,7 +4100,9 @@ final class PageView: WKWebView {
         switch event.buttonNumber {
         case 3 where canGoBack: goBack()
         case 4 where canGoForward: goForward()
-        default: super.otherMouseDown(with: event)
+        default:
+            notePress()
+            super.otherMouseDown(with: event)
         }
     }
 

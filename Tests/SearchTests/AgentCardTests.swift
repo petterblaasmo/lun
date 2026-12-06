@@ -109,7 +109,13 @@ final class AgentCardTests: XCTestCase {
                     agents.showForTest("Claude Code", in: browser)
                     let card = try await picture(column, "\(name)-agent")
                     XCTAssertGreaterThan(differs(none, card, rows: 360 - 36 - 40..<(360 - 36)), 40, "\(name): the card")
-                    XCTAssertNotNil(agents.stopButton?.window, "\(name): Stop is drawn")
+                    XCTAssertNotNil(agents.sessions.first?.stopButton?.window, "\(name): Stop is drawn")
+                    // Two agents: a card each, each with its own Stop.
+                    agents.showForTest("Claude Code", in: browser, also: ["Codex"])
+                    let two = try await picture(column, "\(name)-agents-two")
+                    XCTAssertGreaterThan(differs(card, two, rows: 360 - 36 - 80..<(360 - 36)), 40, "\(name): the second card")
+                    XCTAssertEqual(agents.sessions.compactMap { $0.stopButton?.window }.count, 2, "\(name): a Stop for each")
+                    XCTAssertTrue(agents.sessions[0].stopButton !== agents.sessions[1].stopButton, "\(name): not one Stop for both")
                     agents.showForTest("Claude Code", in: browser, busy: false)
                     _ = try await picture(column, "\(name)-agent-idle")
                     // Quiet for a minute: folded away, still connected.
@@ -140,7 +146,11 @@ final class AgentCardTests: XCTestCase {
                 agents.showForTest("Claude Code", in: browser)
                 let pill = try await picture(strip, "strip-agent-\(look)")
                 XCTAssertGreaterThan(differs(top, pill), 40, "\(look): the pill")
-                XCTAssertNotNil(agents.stopButton?.window, "\(look): Stop in the strip")
+                XCTAssertNotNil(agents.sessions.first?.stopButton?.window, "\(look): Stop in the strip")
+                agents.showForTest("Claude Code", in: browser, also: ["Codex"])
+                _ = try await picture(strip, "strip-agents-two-\(look)")
+                XCTAssertEqual(agents.sessions.compactMap { $0.stopButton?.window }.count, 2, "\(look): a pill and Stop for each")
+                agents.showForTest("Claude Code", in: browser)
                 agents.restForTest = 0
                 agents.refold()
                 let rest = try await picture(strip, "strip-agent-resting-\(look)")
