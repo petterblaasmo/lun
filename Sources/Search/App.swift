@@ -489,6 +489,8 @@ struct SearchApp: App {
                     Button("Add This Page to New Tabs") { browser.active.map { browser.addTile(from: $0) } }
                         .disabled(!(browser.active.map(browser.offersTile) ?? false))
                 }
+                // An address you aren't on: one you were given (#848).
+                Button("New Bookmark…") { browser.bookmarks.askNew() }
                 Button("Show Bookmarks…") { browser.bookmarking = true }
                     .shortcut("bookmarks.show")
                 Toggle("Show Bookmarks Bar", isOn: Binding(
