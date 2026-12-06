@@ -6653,10 +6653,14 @@ final class Browser: NSObject, ObservableObject {
     /// another tab picked, another space, a link landing in a tab of its
     /// own. Not with words typed in it, nor pinned, in a split, a script's
     /// or an agent's; and never the row's only tab, which would leave the
-    /// window (a private one too) or the space empty.
-    func goesWhenLeft(_ tab: Tab) -> Bool {
+    /// window (a private one too) empty. Another space is the exception:
+    /// the row's only tab goes then too, as coming back to an empty row
+    /// makes a fresh one (restoreSession), so passing through spaces with
+    /// nothing in them leaves no empty tab behind in each (#901).
+    func goesWhenLeft(_ tab: Tab, forAnotherSpace: Bool = false) -> Bool {
         tab.isBlank && tab.draft.isEmpty && tab.pin == nil && !tab.bench && !tab.agent
-            && split(for: tab) == nil && tabs.count > 1 && tabs.contains { $0 === tab }
+            && split(for: tab) == nil && (tabs.count > 1 || forAnotherSpace && !isPrivate)
+            && tabs.contains { $0 === tab }
     }
 
     /// The empty tab just left, if it is still out of sight and still
@@ -6678,7 +6682,7 @@ final class Browser: NSObject, ObservableObject {
     func leaveBlankForSpace() -> Tab.ID? {
         guard let blank = active, blank.isBlank else { return activeID }
         if blank.draft.isEmpty { blank.draft = typed }
-        guard goesWhenLeft(blank) else { return activeID }
+        guard goesWhenLeft(blank, forAnotherSpace: true) else { return activeID }
         let back = tabBefore(blank)?.id
         tabs.removeAll { $0.id == blank.id }
         blank.close()
