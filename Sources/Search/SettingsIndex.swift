@@ -761,7 +761,7 @@ enum SettingsIndex {
               title: "Offer passkeys", detail: "Touch ID or an iCloud passkey, on sites that offer one",
               keys: ["passkeys"], words: ["webauthn", "touch id"]),
         .init(id: "passwords.apple", group: "apple", icon: "applelogo",
-              title: "Passwords from Apple's Passwords app", detail: "Your Passwords app's accounts and verification codes under their box. Unofficial",
+              title: "Passwords from Apple's Passwords app", detail: "Accounts and codes from the Passwords app, while Save and fill passwords is on. Unofficial",
               more: "Lun talks to the helper Apple made for its Chrome extension, as that extension. Never in private tabs.",
               keys: ["passwords.apple"], words: ["icloud keychain", "apple"]),
         .init(id: "contacts.fill", group: "forms", icon: "person.crop.rectangle",
