@@ -80,6 +80,7 @@ enum IconTiles {
         var marks: [String] = []
         if tab.shy { marks.append("Private") }
         if tab.recording { marks.append("Recording") }
+        marks += CaptureSign.words(tab)
         if !tab.loading && tab.muted { marks.append("Muted") } else if !tab.loading && tab.noisy { marks.append("Playing sound") }
         if !marks.isEmpty { lines.append(marks.joined(separator: " · ")) }
         return lines.joined(separator: "\n")
@@ -212,6 +213,9 @@ struct IconTile: View, Equatable {
                     .overlay(Circle().strokeBorder(Palette.ground, lineWidth: 1))
                     .padding(4)
                     .allowsHitTesting(false)
+            } else if tab.capture.camera == .active || tab.capture.microphone == .active {
+                // The camera or the microphone live (CaptureSign.swift).
+                CaptureDot(tab: tab)
             } else if let page = peek {
                 PeekBadge(page: page, size: 12).padding(1)
             }
