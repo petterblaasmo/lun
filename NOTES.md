@@ -1,1 +1,1 @@
-Lun 0.3.6: fixes brought over from upstream Search. iCloud signs in with Hide My Email, no more quitting on macOS 15, no hang switching big spaces with extensions, extensions keep their microphone and camera, the floating video stays on screen, and smaller fixes for the column, Esc, ⌘Return, ⇧⌘J and Settings.
+Lun 0.3.7: YouTube videos start in seconds with Shield on, extensions for some sites no longer swell Lun's memory, folder sync stops stuttering, the ⌘L/⌘K field and ⌃Tab switcher go glass with Glass on, and the full-screen column loses an empty row.

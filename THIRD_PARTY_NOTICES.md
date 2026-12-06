@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `baade-moonlight-900.jpg`: Clouds in Moonlight, by Knud Baade, 1843.
+  https://commons.wikimedia.org/wiki/File:Knud_Baade_-_Clouds_in_Moonlight_-_NG.M.02666_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `cappelen-holden-900.jpg`: Fra Holden, by August Cappelen, 1850.
   https://commons.wikimedia.org/wiki/File:August_Cappelen._Fra_Holden,_1850.jpg
 - `kittelsen-sprite-900.jpg`: The Water Sprite, by Theodor Kittelsen, 1887.
