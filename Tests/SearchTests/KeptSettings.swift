@@ -107,6 +107,7 @@ enum KeptSettings {
         keep("awakeSites", \.awakeSites)
         keep("popupWindows", \.popupWindows)
         keep("popupSites", \.popupSites)
+        keep("appSites", \.appSites)
         keep("sleepsTabs", \.sleepsTabs)
         keep("dimsSleepingTabs", \.dimsSleepingTabs)
         keep("hidesBack", \.hidesBack)

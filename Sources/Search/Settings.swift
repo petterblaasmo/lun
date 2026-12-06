@@ -1328,6 +1328,7 @@ struct SettingsPanel: View {
                 VStack(spacing: 0) {
                     PermissionSites(browser: browser, prefs: prefs, forgetAll: forgetChoices)
                     PopupSiteList(prefs: prefs)
+                    AppSiteList(prefs: prefs)
                 }
                 .under()
                 .transition(.row(from: .top))
@@ -2139,8 +2140,9 @@ struct PermissionSites: View {
         let saved = CaptureChoices.saved()
         if saved.isEmpty {
             // Asked for and empty says so: nothing let down read as a pill
-            // that did nothing. The sites allowed pop-ups follow, if any.
-            if prefs.popupSites.isEmpty {
+            // that did nothing. The sites allowed pop-ups, and those
+            // allowed to open an app, follow, if any.
+            if prefs.popupSites.isEmpty && prefs.appSites.isEmpty {
                 Rule()
                 Nothing("No site has been allowed or refused anything yet.")
             }

@@ -10917,6 +10917,20 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             if Store.testing { Browser.handedOff.append("\(scheme): no app") }
             return
         }
+        // The site and the app, for Always allow (AppSites.swift): a web
+        // page's registrable domain, and the app's bundle id. Either missing,
+        // the question is asked as before, with no box.
+        let page = popupTab(for: webView)
+        let site = BlockedPopups.site(of: webView.url)
+        let appID = AppSites.id(of: app)
+        if appAllowed(appID, site: site, in: page) {
+            if Store.testing {
+                Browser.handedOff.append("\(scheme): allowed")
+            } else {
+                NSWorkspace.shared.open(url)
+            }
+            return
+        }
         // A test run can't show the question (see Dialogs): it says it would.
         if Store.testing {
             Browser.handedOff.append("\(scheme): asked")
@@ -10930,11 +10944,18 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }
         let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
         // Over its own tab only, as a page's own questions are (see ask).
+        // The box, only where there is a pair to keep. Unticked each time:
+        // a yes for this link is not a yes for every one after.
+        let offered = site.flatMap { site in appID.map { (site: site, app: $0) } }
         ask(from: webView, show: {
             let question = Question("Open \u{201C}\(name)\u{201D}?",
-                                    detail: "\(webView.url?.host() ?? "This page") wants to open \(name).", confirm: "Open")
-            Dialogs.show(question, over: webView) { ok in
+                                    detail: "\(webView.url?.host() ?? "This page") wants to open \(name).", confirm: "Open",
+                                    check: offered.map { AppSites.offer(site: $0.site, app: name, shy: page?.shy ?? false) })
+            Dialogs.show(question, over: webView) { [weak self] ok in
                 guard ok else { return }
+                if let offered, question.checked {
+                    self?.allowApp(offered.app, site: offered.site, in: page)
+                }
                 NSWorkspace.shared.open(url)
             }
         }, drop: {})
