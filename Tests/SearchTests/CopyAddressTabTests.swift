@@ -50,10 +50,12 @@ final class CopyAddressTabTests: XCTestCase {
         XCTAssertEqual(board.string(forType: .string), origin.url("page").absoluteString)
     }
 
+    /// The address alone, which is what is copied: a tab behind the one in
+    /// front, in no window, may not finish loading here.
     private func waitForAddress(_ tab: Search.Tab) async throws {
         let deadline = Date().addingTimeInterval(15)
         while Date() < deadline {
-            if tab.address != nil, !tab.loading { return }
+            if tab.address != nil { return }
             try await Task.sleep(for: .milliseconds(20))
         }
         XCTFail("The tab never got its address")
