@@ -47,6 +47,8 @@ final class FollowFileTests: XCTestCase {
             "tabClickKeepsName",
             // Double click to rename (#1601).
             "tabClickRenames",
+            // Clear keeps the tab you're on (#1976).
+            "clearKeepsFront",
             // Icons only on the bookmarks bar (idea 980).
             "bookmarksIconsOnly",
             // The address bar above the page or in the sidebar (#235).

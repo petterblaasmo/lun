@@ -75,6 +75,7 @@ enum SettingsFile {
         line("tabs.close.after", \.tabLife, out: { $0.rawValue }, in: { Plist.int($0).flatMap(TabLife.init) }),
         bool("newtab.floating", \.floatingNewTab),
         bool("tabs.newEveryTime", \.newTabEveryTime),
+        bool("tabs.clearKeepsFront", \.clearKeepsFront),
         // Spaces, profiles and pins.
         bool("spaces", \.usesSpaces),
         bool("profiles.oneWindow", \.profilesInOneWindow),

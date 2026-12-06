@@ -473,6 +473,13 @@ enum SettingsIndex {
               more: "A click on the tab you're on opens its name to type over, as Rename in its right-click menu does, instead of its address. Edit its address with ⌘L.",
               keys: ["tabs.clickRenames"],
               words: ["rename", "name", "title", "double click", "click", "tab name"]),
+        // Off unless turned on, and found rather than drawn: a row of its
+        // own would be one past the rows Settings has room for.
+        .init(id: "tabs.clearKeepsFront", group: "tabbar", icon: "trash.slash",
+              title: "Clear keeps the tab you're on", detail: "A first click on Clear closes the tabs behind it, a second click that one too",
+              more: "Clear, on the line over your tabs, leaves the tab on screen, or both halves of a split, and closes the other tabs that come and go. Click Clear again to close it too. ⇧⌘T brings back what a click closed.",
+              keys: ["tabs.clearKeepsFront"], words: ["clear", "close tabs", "keep active tab", "arc", "zen", "loose tabs"],
+              findOnly: true),
         .init(id: "tabs.mirror", group: "tabwindows", icon: "rectangle.on.rectangle",
               title: "Same tabs in every window", detail: "Each window lists the same open tabs in a space, as it lists the same pins",
               more: "A tab opened, closed, moved, grouped or renamed in one window is so in the others. Each tab is one page, as in Arc: picked in another window, it moves there as it is, and the window it left shows where it went, with Show Here to bring it back. Private tabs stay in their window, and closing a window leaves its tabs in the others.",
