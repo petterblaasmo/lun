@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.7
+
+- With Shield on, YouTube videos opened from search or beside another video no longer sit black with a spinner before they start.
+- An extension set to run on some sites no longer makes Lun's own process grow by gigabytes; its scripts now run once per page instead of once per overlapping site pattern.
+- With folder sync on, Lun no longer stutters for a moment after each change while it syncs.
+- With Glass on, the ⌘L and ⌘K field, its suggestions and the ⌃Tab switcher are glass too, Liquid or frosted as Glass › Style has it.
+- In full screen, with the address bar above the page and the column's fold button off, the column no longer keeps an empty row above the pins.
+
 ## 0.3.6
 
 - iCloud.com no longer signs you out a second after signing in when a Hide My Email extension is installed.

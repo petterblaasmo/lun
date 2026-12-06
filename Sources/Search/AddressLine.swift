@@ -514,7 +514,7 @@ struct AddressCard: View {
             Omnibox(browser: browser, over: false, listOnly: width)
         }
         .frame(width: untouched ? line : width, alignment: .top)
-        .elevated(.float, in: RoundedRectangle(cornerRadius: untouched ? 10 : 16, style: .continuous))
+        .elevated(.float, in: RoundedRectangle(cornerRadius: untouched ? 10 : 16, style: .continuous), glass: browser.panelGlass)
         .overlay {
             if untouched {
                 // Three points out from the field, so three rounder (Radius).

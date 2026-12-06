@@ -191,6 +191,269 @@ final class YouTubeAdsTests: XCTestCase {
         XCTAssertEqual(run(c, "w.muted + ' ' + w.playbackRate").toString(), "false 1.5")
     }
 
+    /// A video opened inside the page (idea 1487): its player answer loses
+    /// its pre-roll, and the stream then held it black for the ad's length.
+    /// Once the page is that video's and the player has it, a video not
+    /// playing yet is started again through the player, once; one playing,
+    /// one with no ad taken out, and a playlist's are left alone.
+    func testVideoOpenedInsideThePageIsStartedAgainOnce() {
+        let c = context(host: "www.youtube.com")
+        c.evaluateScript("""
+        location.pathname = '/results'; location.search = '?search_query=a';
+        function URLSearchParams(q) { var m = {}; String(q).replace(/^\\?/, '').split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) m[p[0]] = p[1] || ''; }); this.m = m; }
+        URLSearchParams.prototype.get = function (k) { return k in this.m ? this.m[k] : null; };
+        var timers = [], clock = 1e12;
+        Date.now = function () { return clock; };
+        function setTimeout(f) { timers.push(f); }
+        function tick() { clock += 100; var now = timers; timers = []; now.forEach(function (f) { f(); }); }
+        function wait(ms) { for (var i = 0; i < ms / 100; i++) tick(); }
+        var loads = [];
+        var video = { paused: false, readyState: 0, currentTime: 0 };
+        var shown = null;
+        var player = {
+          getVideoData: function () { return { video_id: shown }; },
+          loadVideoById: function (id, at) { loads.push(id + '@' + at); },
+          querySelector: function () { return video; }
+        };
+        var document = { getElementById: function (id) { return id === 'movie_player' ? player : null; },
+                         addEventListener: function () {} };
+        function answer(id, ads) {
+          var a = { responseContext: {}, playabilityStatus: { status: 'OK' }, videoDetails: { videoId: id } };
+          if (ads) a.adPlacements = [{ a: 1 }];
+          return nativeStringify.call(JSON, a);
+        }
+        """)
+        c.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
+        // The answer comes while the page still shows the results.
+        c.evaluateScript("new Response(answer('x', true), 'https://www.youtube.com/youtubei/v1/player').json(); tick();")
+        XCTAssertEqual(run(c, "loads.length").toInt32(), 0, "not that video's page yet")
+        c.evaluateScript("location.pathname = '/watch'; location.search = '?v=x&t=7'; tick();")
+        XCTAssertEqual(run(c, "loads.length").toInt32(), 0, "the player doesn't have it yet")
+        c.evaluateScript("shown = 'x'; wait(700);")
+        XCTAssertEqual(run(c, "loads.length").toInt32(), 0, "given a second to start on its own")
+        c.evaluateScript("wait(400);")
+        XCTAssertEqual(run(c, "loads.join()").toString(), "x@7", "held: started again, at the page's own t")
+        // The player's own answer for the video started again: left alone.
+        c.evaluateScript("JSON.parse(answer('x', true)); tick(); tick();")
+        XCTAssertEqual(run(c, "loads.length").toInt32(), 1)
+
+        // Already playing: nothing held.
+        c.evaluateScript("""
+        location.search = '?v=y'; shown = 'y'; video = { paused: false, readyState: 4, currentTime: 3 };
+        JSON.parse(answer('y', true)); wait(3000);
+        """)
+        XCTAssertEqual(run(c, "loads.length").toInt32(), 1)
+        // No pre-roll taken out: nothing to start again.
+        c.evaluateScript("location.search = '?v=z'; shown = 'z'; video = { paused: false, readyState: 0, currentTime: 0 }; JSON.parse(answer('z', false)); wait(3000);")
+        XCTAssertEqual(run(c, "loads.length").toInt32(), 1)
+        // A playlist's video: loadVideoById would lose the list.
+        c.evaluateScript("location.search = '?v=w&list=PL1'; shown = 'w'; JSON.parse(answer('w', true)); wait(3000);")
+        XCTAssertEqual(run(c, "loads.length").toInt32(), 1)
+        // Never there: the watch gives up, nothing left running.
+        c.evaluateScript("JSON.parse(answer('q', true)); tick();")
+        XCTAssertEqual(run(c, "timers.length").toInt32(), 1)
+        c.evaluateScript("clock += 16000; tick();")
+        XCTAssertEqual(run(c, "timers.length + loads.length").toInt32(), 1)
+
+        // Starting on its own within the second: left alone.
+        c.evaluateScript("""
+        location.search = '?v=s'; shown = 's'; video = { paused: false, readyState: 0, currentTime: 0 };
+        JSON.parse(answer('s', true)); wait(600);
+        video = { paused: false, readyState: 4, currentTime: 0.5 }; wait(3000);
+        """)
+        XCTAssertEqual(run(c, "loads.length").toInt32(), 1)
+        // Held, no t: started where YouTube would start it, not at 0.
+        c.evaluateScript("location.search = '?v=r'; shown = 'r'; video = { paused: false, readyState: 0, currentTime: 0 }; loads2 = []; player.loadVideoById = function (a) { loads2.push(typeof a === 'object' ? 'obj:' + a.videoId : a); }; JSON.parse(answer('r', true)); wait(2500);")
+        XCTAssertEqual(run(c, "loads2.join()").toString(), "obj:r")
+        // A live stream is never started again.
+        c.evaluateScript("location.search = '?v=l'; shown = 'l'; loads2 = []; JSON.parse(nativeStringify.call(JSON, { responseContext: {}, adPlacements: [1], videoDetails: { videoId: 'l', isLive: true } })); wait(3000);")
+        XCTAssertEqual(run(c, "loads2.length").toInt32(), 0)
+        // A throw from the player mid-way doesn't end the watch.
+        c.evaluateScript("location.search = '?v=e'; shown = 'e'; var flaky = 3; var good = player.getVideoData; player.getVideoData = function () { if (flaky-- > 0) throw 1; return { video_id: 'e' }; }; JSON.parse(answer('e', true)); wait(3000); player.getVideoData = good;")
+        XCTAssertEqual(run(c, "loads2.join()").toString(), "obj:e")
+
+        // The restart can also throw while the player finishes binding the new video.
+        c.evaluateScript("""
+        location.search = '?v=retry&t=7'; shown = 'retry'; var attempts = 0;
+        player.loadVideoById = function (id, at) {
+          if (++attempts === 1) throw new Error('player not ready');
+          JSON.parse(answer(id, true));
+          loads2.push(id + '@' + at);
+        };
+        JSON.parse(answer('retry', true)); wait(1200);
+        """)
+        XCTAssertEqual(run(c, "attempts").toInt32(), 1, "the retry waits for the player")
+        c.evaluateScript("wait(4000);")
+        XCTAssertEqual(run(c, "attempts").toInt32(), 2)
+        XCTAssertEqual(run(c, "loads2.join()").toString(), "obj:e,retry@7")
+
+        // A permanently failing player gets one retry, then the watch stops.
+        c.evaluateScript("""
+        location.search = '?v=broken'; shown = 'broken'; attempts = 0;
+        player.loadVideoById = function () { attempts++; throw new Error('player not ready'); };
+        JSON.parse(answer('broken', true)); wait(6000);
+        JSON.parse(answer('broken', true)); wait(3000);
+        """)
+        XCTAssertEqual(run(c, "attempts").toInt32(), 2)
+        XCTAssertEqual(run(c, "timers.length").toInt32(), 0)
+
+        // Pausing before the retry cancels it.
+        c.evaluateScript("""
+        location.search = '?v=paused'; shown = 'paused'; attempts = 0;
+        JSON.parse(answer('paused', true)); wait(1200);
+        video.paused = true; wait(4000);
+        """)
+        XCTAssertEqual(run(c, "attempts").toInt32(), 1)
+        XCTAssertEqual(run(c, "timers.length").toInt32(), 0)
+
+        // Going back to the results cancels the retry for the departed video.
+        c.evaluateScript("""
+        location.search = '?v=left'; shown = 'left'; attempts = 0; video.paused = false;
+        JSON.parse(answer('left', true)); wait(1200);
+        location.pathname = '/results'; tick();
+        """)
+        XCTAssertEqual(run(c, "attempts").toInt32(), 1)
+        XCTAssertEqual(run(c, "timers.length").toInt32(), 0)
+    }
+
+    /// Prefetched thumbnails filling the watch cap, a reused <video> briefly
+    /// holding the previous video's currentTime on a related click, and a
+    /// cached prefetch navigated to >15s later via yt-navigate-finish all
+    /// still restart a video held black (#2028).
+    func testPrefetchCapReusedVideoAndLateNavigateStillRestartHeldVideo() {
+        let c = context(host: "www.youtube.com")
+        c.evaluateScript("""
+        location.pathname = '/'; location.search = '';
+        function URLSearchParams(q) { var m = {}; String(q).replace(/^\\?/, '').split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) m[p[0]] = p[1] || ''; }); this.m = m; }
+        URLSearchParams.prototype.get = function (k) { return k in this.m ? this.m[k] : null; };
+        var timers = [], clock = 1e12, listeners = {};
+        Date.now = function () { return clock; };
+        function setTimeout(f) { timers.push(f); }
+        function tick() { clock += 100; var now = timers; timers = []; now.forEach(function (f) { f(); }); }
+        function wait(ms) { for (var i = 0; i < ms / 100; i++) tick(); }
+        var loads = [], shown = null;
+        var video = { paused: false, readyState: 0, currentTime: 0, videoWidth: 0 };
+        var player = {
+          getVideoData: function () { return { video_id: shown }; },
+          loadVideoById: function (a) { loads.push(typeof a === 'object' ? a.videoId : a); },
+          querySelector: function () { return video; }
+        };
+        var document = {
+          getElementById: function (id) { return id === 'movie_player' ? player : null; },
+          addEventListener: function (n, f) { (listeners[n] = listeners[n] || []).push(f); }
+        };
+        window.addEventListener = function (n, f) { (listeners[n] = listeners[n] || []).push(f); };
+        function emit(n) { (listeners[n] || []).forEach(function (f) { f(); }); }
+        function answer(id) {
+          return nativeStringify.call(JSON, { responseContext: {}, playabilityStatus: { status: 'OK' },
+                                  adPlacements: [{ a: 1 }], videoDetails: { videoId: id } });
+        }
+        """)
+        c.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
+
+        // 1. Three prefetched Home thumbnails fill watching; clicking a 4th must evict a stale prefetch and kick.
+        c.evaluateScript("""
+        JSON.parse(answer('p1')); JSON.parse(answer('p2')); JSON.parse(answer('p3'));
+        location.pathname = '/watch'; location.search = '?v=clicked4'; shown = 'clicked4';
+        JSON.parse(answer('clicked4'));
+        wait(1500);
+        """)
+        XCTAssertEqual(run(c, "loads.join()").toString(), "clicked4", "4th video clicked past 3 prefetches must not be dropped")
+
+        // 2. Related click reuses <video>: briefly holds previous video's readyState=4 & currentTime=12 before emptying to black.
+        c.evaluateScript("""
+        loads = [];
+        location.search = '?v=rel1'; shown = 'rel1';
+        video = { paused: false, readyState: 4, currentTime: 12, videoWidth: 1280 };
+        JSON.parse(answer('rel1'));
+        wait(200);
+        video = { paused: false, readyState: 0, currentTime: 0, videoWidth: 0 };
+        wait(1500);
+        """)
+        XCTAssertEqual(run(c, "loads.join()").toString(), "rel1", "transient previous-video state on related click must not abort watch")
+
+        // 3. Video prefetched 20s ago (past the 15s watch window), then clicked via SPA navigation (yt-navigate-finish).
+        c.evaluateScript("""
+        loads = [];
+        location.pathname = '/'; location.search = ''; shown = null;
+        JSON.parse(answer('cached1'));
+        clock += 20000; tick();
+        location.pathname = '/watch'; location.search = '?v=cached1'; shown = 'cached1';
+        video = { paused: false, readyState: 0, currentTime: 0, videoWidth: 0 };
+        emit('yt-navigate-finish');
+        wait(1500);
+        """)
+        XCTAssertEqual(run(c, "loads.join()").toString(), "cached1", "cached prefetch navigated to >15s later must still restart")
+
+        // 4. Black video with readyState=4 & currentTime>0 but videoWidth===0 (no decoded picture) still restarts.
+        c.evaluateScript("""
+        loads = [];
+        location.search = '?v=blackpic'; shown = 'blackpic';
+        video = { paused: false, readyState: 4, currentTime: 1.2, videoWidth: 0 };
+        JSON.parse(answer('blackpic'));
+        wait(1500);
+        """)
+        XCTAssertEqual(run(c, "loads.join()").toString(), "blackpic", "zero-width black video must not count as playing")
+    }
+
+    /// A video the person paused is theirs: neither the watch after a click
+    /// nor the full load's retry starts it again (#2051 review).
+    func testAVideoThePersonPausedIsNeverRestarted() {
+        let c = context(host: "www.youtube.com")
+        c.evaluateScript("""
+        location.pathname = '/'; location.search = '';
+        function URLSearchParams(q) { var m = {}; String(q).replace(/^\\?/, '').split('&').forEach(function (kv) { var p = kv.split('='); if (p[0]) m[p[0]] = p[1] || ''; }); this.m = m; }
+        URLSearchParams.prototype.get = function (k) { return k in this.m ? this.m[k] : null; };
+        var timers = [], clock = 1e12, listeners = {};
+        Date.now = function () { return clock; };
+        function setTimeout(f) { timers.push(f); }
+        function tick() { clock += 100; var now = timers; timers = []; now.forEach(function (f) { f(); }); }
+        function wait(ms) { for (var i = 0; i < ms / 100; i++) tick(); }
+        var loads = [], shown = null;
+        var video = { paused: false, readyState: 0, currentTime: 0, videoWidth: 0 };
+        var player = {
+          getVideoData: function () { return { video_id: shown }; },
+          loadVideoById: function (a) { loads.push(typeof a === 'object' ? a.videoId : a); },
+          querySelector: function () { return video; }
+        };
+        var document = {
+          getElementById: function (id) { return id === 'movie_player' ? player : null; },
+          addEventListener: function (n, f) { (listeners[n] = listeners[n] || []).push(f); }
+        };
+        window.addEventListener = function (n, f) { (listeners[n] = listeners[n] || []).push(f); };
+        function emit(n) { (listeners[n] || []).forEach(function (f) { f(); }); }
+        function answer(id) {
+          return nativeStringify.call(JSON, { responseContext: {}, playabilityStatus: { status: 'OK' },
+                                  adPlacements: [{ a: 1 }], videoDetails: { videoId: id } });
+        }
+        """)
+        c.evaluateScript(YouTubeAds.page(hosts: YouTubeAds.hosts))
+
+        // Clicked, played a moment, then paused: no restart.
+        c.evaluateScript("""
+        location.pathname = '/watch'; location.search = '?v=paused1'; shown = 'paused1';
+        video = { paused: false, readyState: 4, currentTime: 0.1, videoWidth: 1280 };
+        JSON.parse(answer('paused1'));
+        wait(200);
+        video = { paused: true, readyState: 4, currentTime: 0.2, videoWidth: 1280 };
+        wait(3000);
+        """)
+        XCTAssertEqual(run(c, "loads.join()").toString(), "", "paused after playing briefly: not restarted")
+
+        // A full load kicked once, then paused before the retry: no second kick.
+        c.evaluateScript("""
+        loads = [];
+        location.search = '?v=full1'; shown = 'full1';
+        video = { paused: false, readyState: 0, currentTime: 0, videoWidth: 0 };
+        JSON.parse(answer('full1'));
+        emit('DOMContentLoaded');
+        wait(300);
+        video = { paused: true, readyState: 4, currentTime: 5, videoWidth: 1280 };
+        wait(4000);
+        """)
+        XCTAssertEqual(run(c, "loads.join()").toString(), "full1", "kicked once, then left paused")
+    }
+
     func testRulesBlockAdPathsAndNeverTheVideo() throws {
         let filters = YouTubeAds.rules.compactMap { ($0["trigger"] as? [String: Any])?["url-filter"] as? String }
         let patterns = try filters.map { try NSRegularExpression(pattern: $0) }

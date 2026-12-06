@@ -505,22 +505,30 @@ struct Elevated<S: InsettableShape>: ViewModifier {
     let height: Elevation
     let shape: S
     let fill: Color
+    /// With the window on glass, the card is a pane of the same glass
+    /// (PanelGlass) rather than `fill`, and casts its shadow only round
+    /// itself: the shape it is cast from, under the pane, would show through.
+    var glass: GlassStyle?
 
     func body(content: Content) -> some View {
         let dark = scheme == .dark
-        content
+        return content
             .background {
-                switch height {
-                case .lift:
-                    shape.fill(fill).shadow(color: .black.opacity(dark ? 0.3 : 0.07), radius: 1.5, y: 1)
-                case .float:
-                    shape.fill(fill)
-                        .shadow(color: .black.opacity(dark ? 0.3 : 0.04), radius: 3, y: 2)
-                        .shadow(color: .black.opacity(dark ? 0.5 : 0.12), radius: 18, y: 12)
-                case .overlay:
-                    shape.fill(fill)
-                        .shadow(color: .black.opacity(dark ? 0.3 : 0.06), radius: 6, y: 4)
-                        .shadow(color: .black.opacity(dark ? 0.6 : 0.18), radius: 40, y: 28)
+                if let glass {
+                    ZStack {
+                        lifted(shape.fill(.black))
+                            .mask {
+                                // Room for the deepest shadow round the card.
+                                ZStack {
+                                    Rectangle().padding(-120)
+                                    shape.blendMode(.destinationOut)
+                                }
+                                .compositingGroup()
+                            }
+                        PanelGlass(style: glass, shape: shape, fill: fill)
+                    }
+                } else {
+                    lifted(shape.fill(fill))
                 }
             }
             .overlay {
@@ -530,12 +538,29 @@ struct Elevated<S: InsettableShape>: ViewModifier {
                     .allowsHitTesting(false)
             }
     }
+
+    @ViewBuilder private func lifted(_ card: some View) -> some View {
+        let dark = scheme == .dark
+        switch height {
+        case .lift:
+            card.shadow(color: .black.opacity(dark ? 0.3 : 0.07), radius: 1.5, y: 1)
+        case .float:
+            card
+                .shadow(color: .black.opacity(dark ? 0.3 : 0.04), radius: 3, y: 2)
+                .shadow(color: .black.opacity(dark ? 0.5 : 0.12), radius: 18, y: 12)
+        case .overlay:
+            card
+                .shadow(color: .black.opacity(dark ? 0.3 : 0.06), radius: 6, y: 4)
+                .shadow(color: .black.opacity(dark ? 0.6 : 0.18), radius: 40, y: 28)
+        }
+    }
 }
 
 extension View {
-    /// On a card at `height` over what it lies on (see Elevated).
-    func elevated<S: InsettableShape>(_ height: Elevation, in shape: S, fill: Color = Palette.raised) -> some View {
-        modifier(Elevated(height: height, shape: shape, fill: fill))
+    /// On a card at `height` over what it lies on (see Elevated), of
+    /// `glass` when it is given.
+    func elevated<S: InsettableShape>(_ height: Elevation, in shape: S, fill: Color = Palette.raised, glass: GlassStyle? = nil) -> some View {
+        modifier(Elevated(height: height, shape: shape, fill: fill, glass: glass))
     }
 }
 

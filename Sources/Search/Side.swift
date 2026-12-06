@@ -128,10 +128,15 @@ struct SideBar: View {
     /// With icons only, the band the stacked lights take: gone in full
     /// screen, with them.
     private var lightsBand: CGFloat { browser.fullScreen ? 8 : Metrics.iconLights }
+    /// The lights' row with titles: its band, or in full screen with
+    /// nothing left in it (SideBar.rowEmpty) the air lightsBand leaves.
+    private var lightsRow: CGFloat {
+        SideBar.rowEmpty(layout, width: width, fullScreen: browser.fullScreen, doorsUp: doorsTop) ? lightsBand : layout.strip
+    }
     /// What sits above the pins: the lights' band, and with icons only the
     /// three doors under it.
     private var top: CGFloat {
-        !icons ? layout.strip + (helmBelow ? SideBar.helmRow : 0)
+        !icons ? lightsRow + (helmBelow ? SideBar.helmRow : 0)
             : !strip ? lightsBand + (layout.toolbar ? 0 : Metrics.helmDoors(layout) + 8)
             : lightsBand + (stripUp ? stackedDoors : 0)
     }
@@ -264,6 +269,17 @@ struct SideBar: View {
         // it, so the fold door gives way there as it does beside the lights.
         return fullScreen ? room >= 0 : room >= Metrics.sideLightsLeast
     }
+    /// The lights' row in full screen with nothing left in it: the lights
+    /// gone with macOS's, no fold door, back, forward and reload up above
+    /// the page (or none of them shown) and nothing right of them. It goes
+    /// then, as the column of icons' band does, and the pins start at the
+    /// top rather than under an empty band (#1094).
+    @MainActor static func rowEmpty(_ prefs: TabLayout, width: CGFloat, fullScreen: Bool, doorsUp: Bool) -> Bool {
+        guard fullScreen, !doorsUp, Metrics.helmDoors(prefs) == 0,
+              !folds(prefs, width: width, fullScreen: true) else { return false }
+        if case .top = extensionsPlace(prefs, width: width, fullScreen: true) { return false }
+        return true
+    }
     /// The door that folds the column away, between the lights and back
     /// (FoldDoor), when it is asked for: one door and the air after it.
     static func foldDoor(_ shown: Bool) -> CGFloat { shown ? 26 + 4 : 0 }
@@ -341,7 +357,7 @@ struct SideBar: View {
                     // forward and reload otherwise.
                     DragStrip(trailing: doorsTop ? upRoom + Metrics.sideInset : rowHelm + extensionsTopWidth + Metrics.sideInset, menu: columnMenu)
                 }
-                .frame(height: layout.strip)
+                .frame(height: lightsRow)
             }
 
             VStack(alignment: .leading, spacing: 0) {
@@ -386,7 +402,7 @@ struct SideBar: View {
                         }
                         if doorsTop { Spacer(minLength: 0) }
                     }
-                    .frame(height: layout.strip)
+                    .frame(height: lightsRow)
                     // The fold door coming and going, and the room the lights
                     // take widening by its door, on the column's own glide: it
                     // went at once and the lights with it, a step under a

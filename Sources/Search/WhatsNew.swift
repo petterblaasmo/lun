@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.7",
+            date: "6 December",
+            headline: "Quicker videos, lighter memory.",
+            lead: "YouTube starts in seconds with Shield on, extensions stop swelling Lun's memory, and folder sync stops stuttering.",
+            painting: "baade-moonlight-900.jpg",
+            hero: Picture(light: "night-tabs-light.jpg", dark: "night-tabs-dark.jpg"),
+            features: [
+                Feature(symbol: "play.rectangle", title: "Videos start", line: "No more black wait on YouTube with Shield"),
+                Feature(symbol: "memorychip", title: "Lighter with extensions", line: "Ones for some sites stay small"),
+                Feature(symbol: "arrow.triangle.2.circlepath", title: "Smooth sync", line: "No stutter after each change"),
+            ],
+            more: ["Glass on the ⌘L field and ⌃Tab", "No empty row in full screen"]
+        ),
+        Release(
             version: "0.3.6",
             date: "6 December",
             headline: "Steadier, with fewer snags.",
             lead: "iCloud signs in with Hide My Email, Lun no longer quits on macOS 15, and the floating video stays on screen.",
             painting: "cappelen-holden-900.jpg",
-            hero: Picture(light: "window-tabs-light.jpg", dark: "window-tabs-dark.jpg"),
             features: [
                 Feature(symbol: "icloud", title: "iCloud signs in", line: "With a Hide My Email extension installed"),
                 Feature(symbol: "checkmark.shield", title: "Steady on macOS 15", line: "No more quitting while switching tabs"),
