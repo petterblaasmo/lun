@@ -3595,6 +3595,7 @@ final class Browser: NSObject, ObservableObject {
     weak var window: NSWindow? {
         didSet {
             if window != nil { shut = false }
+            applyWindowLevel()
             // A window of its own: it has no appearance of its own yet.
             if window !== oldValue { woreAppearance = .auto }
             wearSpaceAppearance()
@@ -3621,7 +3622,25 @@ final class Browser: NSObject, ObservableObject {
     var isOpen: Bool { window != nil && !shut && !tucked }
     /// Its window fills the screen. macOS takes the window's buttons away
     /// then, so the room kept for them at the top goes too (idea 184).
-    @Published var fullScreen = false
+    @Published var fullScreen = false {
+        didSet { applyWindowLevel() }
+    }
+    /// Window › Keep Window on Top (#1974): over other apps' windows as
+    /// well as Lun's own, and still a window like any other to work in.
+    /// This window's alone, and only while it is a window: full screen has
+    /// a desktop of its own, where a floating level has nothing to be over.
+    @Published var alwaysOnTop = false {
+        didSet { applyWindowLevel() }
+    }
+
+    func toggleAlwaysOnTop() {
+        alwaysOnTop.toggle()
+    }
+
+    func applyWindowLevel() {
+        guard let window else { return }
+        window.level = alwaysOnTop && !fullScreen ? .floating : .normal
+    }
     /// How far down the top bars sit in full screen while macOS has its menu
     /// bar and the bar with the window's buttons brought down over the top:
     /// they move down with it instead of lying under it (see

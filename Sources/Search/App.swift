@@ -580,14 +580,18 @@ struct SearchApp: App {
                 Button("Passwords…") { browser.managing = true }
                     .shortcut("app.passwords")
             }
-            QuitAndHelp(iphoneAsk: iphoneAsk.open)
+            QuitAndHelp(browser: browser, iphoneAsk: iphoneAsk.open)
         }
     }
 }
 
 /// Quit Search, which can ask first (Settings › General), Help, and
-/// Window › Agent Lab. One value, because a scene's commands take at most ten.
+/// Window › Keep Window on Top and Agent Lab. One value, because a scene's
+/// commands take at most ten.
 private struct QuitAndHelp: Commands {
+    /// The window in front's browser. Not observed, as the other menu
+    /// toggles' isn't: the menu would be built again on every change of it.
+    let browser: Browser
     /// Whether Help offers Search for iPhone… (IPhoneAsk.swift).
     let iphoneAsk: Bool
 
@@ -601,6 +605,12 @@ private struct QuitAndHelp: Commands {
         // The Lab forward, because you asked: it never comes forward from
         // behind your windows by itself (AgentLab.swift).
         CommandGroup(after: .windowArrangement) {
+            Toggle("Keep Window on Top", isOn: Binding(
+                get: { browser.alwaysOnTop },
+                set: { browser.alwaysOnTop = $0 }
+            ))
+            .shortcut("view.alwaysOnTop")
+            .disabled(browser.fullScreen)
             Button(AgentLab.title) { AgentLab.shared.bringForward() }
         }
         CommandGroup(replacing: .help) {
