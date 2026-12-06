@@ -78,6 +78,7 @@ enum SettingsFile {
         bool("tabs.newEveryTime", \.newTabEveryTime),
         bool("tabs.clearKeepsFront", \.clearKeepsFront),
         choice(TabKeyPins.key, \.tabKeyPins),
+        choice("tabs.newPlace", \.newTabPlace),
         // Spaces, profiles and pins.
         bool("spaces", \.usesSpaces),
         bool("profiles.oneWindow", \.profilesInOneWindow),

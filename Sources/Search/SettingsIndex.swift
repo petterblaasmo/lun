@@ -381,10 +381,14 @@ enum SettingsIndex {
               keys: [Motion.instantKey], words: ["animations", "motion", "instant", "faster", "reduce motion", "transitions"]),
 
         // Tabs
+        // Back from the cut of 1 Dec 2026 for the New tab row on Top
+        // (#2080), found rather than drawn: a row of its own would be one
+        // past the rows Settings has room for.
         .init(id: "tabs.newPlace", group: "newtabs", icon: "arrow.right.to.line",
               title: "New tab position", detail: "Where a link or ⌘T's new tab goes in the row",
-              more: "After current puts a link you ⌘-click right after its page; ⌘T's new tab and a page a link opens in front go at the end. Pins stay first; a link from a group stays in it.",
-              keys: ["tabs.newPlace"], words: ["new tab", "order"]),
+              more: "After current puts a link you ⌘-click right after its page; ⌘T's new tab and a page a link opens in front go at the end. Pins stay first; a link from a group stays in it. With the tabs down the side, Top also puts the New Tab row above the tabs, under any groups.",
+              keys: ["tabs.newPlace"], words: ["new tab", "order", "position", "top", "bottom", "new tab button"],
+              findOnly: true),
         .init(id: "tabs.frontBeside", group: "newtabs", icon: "arrow.turn.down.right",
               title: "Links opened in front go beside their page", detail: "A link that opens a new tab lands right after the tab it came from",
               more: "In the order you click them, as ⌘-clicks do, while you go back and forth between the page and the tabs it opened. Going to any other tab starts again right after the page.",
