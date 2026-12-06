@@ -5,12 +5,13 @@ import SwiftUI
 // page's own questions, in the window it asked in only. Never anything over
 // the page after that: while it is allowed, the tab it is working in wears
 // a dot on its icon's corner (AgentMark), moving with it from tab to tab and
-// gone once it is idle; Stop is on a card at the foot of the column, drawn
-// as "Update ready" is — or on a pill at the far end of the strip when the
-// tabs are across the top — while it works and for a minute after, folded
-// away while it rests (AgentControl.rest) and back with its next request;
-// and in File › Stop Agent for as long as it is connected. Not on the
-// tab's row, where it covered the title.
+// gone once it is idle; its Stop is on a card at the foot of the column,
+// drawn as "Update ready" is — or on a pill at the far end of the strip when
+// the tabs are across the top — one for each agent allowed in the window,
+// while they work and for a minute after, folded away while they rest
+// (AgentControl.rest) and back with the next request; and File › Stop Agent,
+// for every one, for as long as one is connected. Not on the tab's row,
+// where it covered the title.
 //
 // Neither the question nor its buttons take the keys: Return never allows,
 // and nothing an agent sends reaches these buttons, which only a click of
@@ -49,17 +50,30 @@ private struct AgentSessionBar: View {
 /// Connected, in the chrome: a card at the foot of the column, drawn as
 /// "Update ready" is (`.row`), a mark there when the column is icons only
 /// (`.icon`), or a pill at the far end of the strip, as the update's
-/// (`.door`). Each with Stop.
+/// (`.door`). One for each agent allowed in the window, each with the Stop
+/// for that agent alone.
 struct AgentStatus: View {
     enum Style { case row, icon, door }
     @ObservedObject var browser: Browser
     let style: Style
+    /// Between one agent's and the next's.
+    var spacing: CGFloat = 2
     @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
-        if let session = agents.session, session.browser === browser, !agents.resting {
-            AgentStatusFace(session: session, style: style, prefs: browser.prefs, layout: browser.layout)
-                .environment(\.spaceTint, browser.washSpace.tint)
+        let shown = agents.resting ? [] : agents.shown(in: browser)
+        if !shown.isEmpty {
+            let faces = ForEach(shown) {
+                AgentStatusFace(session: $0, style: style, prefs: browser.prefs, layout: browser.layout)
+            }
+            Group {
+                if style == .door {
+                    HStack(spacing: spacing) { faces }
+                } else {
+                    VStack(spacing: spacing) { faces }
+                }
+            }
+            .environment(\.spaceTint, browser.washSpace.tint)
         }
     }
 
@@ -67,6 +81,14 @@ struct AgentStatus: View {
     /// "Always allowed" or a file saved, each.
     static func cardHeight(row: CGFloat, auto: Bool, saved: Bool = false) -> CGFloat {
         row + (auto ? 12 : 0) + (saved ? 12 : 0)
+    }
+
+    /// Every card's in a window's column, each with the gap above the next.
+    @MainActor
+    static func cardsHeight(in browser: Browser, row: CGFloat, gap: CGFloat) -> CGFloat {
+        AgentControl.shared.shown(in: browser).reduce(0) {
+            $0 + cardHeight(row: row, auto: $1.auto, saved: !$1.files.isEmpty) + gap
+        }
     }
 }
 
@@ -87,8 +109,8 @@ private struct AgentStatusFace: View {
                 // The column's other small buttons: lit under the pointer,
                 // giving under the press. It was a bare symbol.
                 IconButton("stop.circle", label: "Stop \(session.client)", glyph: 13, weight: .regular, size: 28, hit: 28,
-                           wash: greys.hover, tip: "") { AgentControl.shared.stopSession() }
-                    .background(ClickSpot { AgentControl.shared.stopButton = $0 })
+                           wash: greys.hover, tip: "") { [session] in AgentControl.shared.stop(session) }
+                    .background(ClickSpot { [session] in session.stopButton = $0 })
                     .shortcutHelp("\(AgentWords.short(session)). Click to stop it.", "file.stopAgent")
             case .row: card
             case .door: pill
@@ -103,8 +125,8 @@ private struct AgentStatusFace: View {
     }
 
     private var stop: some View {
-        CardButton(title: "Stop", act: { AgentControl.shared.stopSession() }) {
-            ClickSpot { AgentControl.shared.stopButton = $0 }
+        CardButton(title: "Stop", act: { [session] in AgentControl.shared.stop(session) }) {
+            ClickSpot { [session] in session.stopButton = $0 }
         }
         .shortcutHelp("Disconnect it. Its tabs stay where they are.", "file.stopAgent")
     }
@@ -238,7 +260,8 @@ struct AgentMark: View {
     }
 }
 
-/// File › Stop Agent: there while one is connected.
+/// File › Stop Agent: there while one is connected, and stopping every one
+/// when there are several; each card's or pill's Stop is for its own.
 struct StopAgentMenuItem: View {
     @ObservedObject private var agents = AgentControl.shared
 
@@ -255,12 +278,10 @@ struct StopAgentMenuItem: View {
 enum AgentWords {
     @MainActor
     static func line(_ session: AgentSession) -> String {
-        let more = others
-        guard more > 0 else { return session.busy ? "\(session.client) is using Lun" : "\(session.client), idle" }
-        return "\(session.client) and \(more) more are using Lun"
+        session.busy ? "\(session.client) is using Lun" : "\(session.client), idle"
     }
 
-    /// Agents allowed besides the one named: Stop stops them all.
+    /// Agents allowed besides the one named: File › Stop Agent stops them all.
     @MainActor
     static var others: Int {
         max(0, AgentControl.shared.sessions.filter { $0.consent.state == .allowed }.count - 1)
@@ -360,6 +381,14 @@ private struct AgentQuestion: View {
             // words, with nothing under the pointer or the press.
             HStack(spacing: 8) {
                 Spacer(minLength: 8)
+                // This one and every agent waiting its turn, and nobody new
+                // for a few seconds: always there, for a client that asks
+                // again each time it is told no.
+                Pill("Don't Allow All", large: true) {
+                    AgentControl.shared.answer(allow: false, all: true, event: NSApp.currentEvent)
+                }
+                .background(ClickSpot { AgentControl.shared.refuseAllButton = $0 })
+                .help("Refuse this agent and every one waiting to ask, and take no new ones for a few seconds.")
                 Pill("Don't Allow", large: true) { AgentControl.shared.answer(allow: false, event: NSApp.currentEvent) }
                     .background(ClickSpot { AgentControl.shared.refuseButton = $0 })
                 Pill("Allow", filled: true, large: true) { AgentControl.shared.answer(allow: true, event: NSApp.currentEvent) }

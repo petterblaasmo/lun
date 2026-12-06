@@ -28,9 +28,12 @@ import WebKit
 // automatically". Several agents at once (eight at most), each asked in
 // turn: one question up at a time, the next once it is answered. In your
 // windows' rows only one at a time; beside it, the others work in headless
-// pages. Stop stops them all. After Don't Allow, Stop, or a question left
-// unanswered, nobody asks again for a few seconds, so a client can't bury
-// you in questions.
+// pages. Each has its own Stop in the chrome; File › Stop Agent stops them
+// all. Don't Allow refuses that one alone, and the next one waiting is
+// asked; Don't Allow All refuses every one waiting too. After Don't Allow
+// All, Stop, or a question left unanswered, nobody new connects for a few
+// seconds, so a client can't bury you in questions. One agent never sees
+// or touches another's tabs, not even with "Let it see my open tabs".
 //
 // It works in tabs of its own, headless unless it asks for one in your
 // window. A headless page is in no row: laid out off every screen at the
@@ -589,6 +592,8 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate var stirred = Date()
     /// The tab it is working in now, wearing the dot (Tab.agentWorking).
     fileprivate weak var workingOn: Tab?
+    /// Its Stop, as drawn: in the column's foot or the strip.
+    weak var stopButton: NSView?
     /// The Agent Lab's row for the request in hand.
     fileprivate var step: Int?
     /// What it did, kept whether or not the Lab is open: the agent line
@@ -715,6 +720,11 @@ final class AgentControl: ObservableObject {
     func knows(_ id: Tab.ID) -> Bool { sessions.contains { $0.pages.values.contains(id) } }
     /// No more than this many at once.
     static let crowd = 8
+    /// The allowed agents working in a window, each with its card, pill or
+    /// icon and its own Stop there.
+    func shown(in browser: Browser) -> [AgentSession] {
+        sessions.filter { $0.consent.state == .allowed && $0.browser === browser }
+    }
     /// A question a headless page asked — alert, confirm, prompt — held for
     /// its agent to answer (handle_dialog): nobody else can see the page.
     struct HeldDialog {
@@ -801,7 +811,7 @@ final class AgentControl: ObservableObject {
     private var quietUntil = Date.distantPast
     /// Looks at an allowed agent every few seconds: busy, idle, gone idle.
     private var watch: Timer?
-    /// The window showing its Stop, for the column to make room for it.
+    /// The window showing the first allowed agent's Stop.
     @Published private(set) var shownIn: ObjectIdentifier?
     /// Every agent allowed has asked nothing for a while (`rest`): its card,
     /// pill and mark are folded away. Any request brings them straight back,
@@ -1126,13 +1136,12 @@ final class AgentControl: ObservableObject {
 
     // MARK: ending
 
-    /// Stop: the column's foot, the strip, File › Stop Agent. Every agent
-    /// there is, and any question still up.
+    /// File › Stop Agent: every agent there is, and any question still up.
     func stopSession() {
         for each in sessions { end(each, "stopped from the window") }
     }
 
-    /// Stop on an agent line: that agent alone.
+    /// Stop on an agent's card, pill, icon or line: that agent alone.
     func stop(_ session: AgentSession) {
         guard has(session) else { return }
         end(session, "stopped from the window")
@@ -1326,9 +1335,10 @@ final class AgentControl: ObservableObject {
             if was == .allowed { AgentLab.shared.sessionsEnded() }
         }
         show()
-        // A question you said no to, walked away from, or an agent you
-        // stopped, doesn't come straight back.
-        if was == .refused || (was == .asking && seen) || (was == .allowed && why.hasPrefix("stopped")) {
+        // A question walked away from, or an agent you stopped, doesn't come
+        // straight back, nor does anyone new (Don't Allow All, decide). Don't
+        // Allow alone holds nobody back: the next one waiting is asked.
+        if (was == .asking && seen) || (was == .allowed && why.hasPrefix("stopped")) {
             quietUntil = Date().addingTimeInterval(Self.quiet)
         }
         Self.log.notice("ended: \(why, privacy: .public)")
@@ -1347,12 +1357,11 @@ final class AgentControl: ObservableObject {
     /// told to have landed on the one it presses.
     weak var allowButton: NSView?
     weak var refuseButton: NSView?
+    weak var refuseAllButton: NSView?
     weak var tabsBox: NSView?
     weak var devBox: NSView?
     weak var alwaysBox: NSView?
     weak var folderBox: NSView?
-    /// Stop, as drawn: in the column's foot or the strip.
-    weak var stopButton: NSView?
 
     private func clicked(_ event: NSEvent?, on view: NSView?, _ session: AgentSession) -> Bool {
         let ok = AgentRules.isClick(event, on: view, in: session.browser?.window, after: session.askedUptime + 0.5)
@@ -1360,12 +1369,12 @@ final class AgentControl: ObservableObject {
         return ok
     }
 
-    /// Allow or Don't Allow, from the question in the window: only a fresh
-    /// mouse click on that button (AgentRules.isClick).
-    func answer(allow: Bool, event: NSEvent?) {
-        guard let session = asking, session.consent.state == .asking,
-              clicked(event, on: allow ? allowButton : refuseButton, session) else { return }
-        decide(allow: allow, seesTabs: session.wantsTabs, devServers: session.wantsDevServers, now: Date())
+    /// Allow, Don't Allow or Don't Allow All (`all`), from the question in
+    /// the window: only a fresh mouse click on that button (AgentRules.isClick).
+    func answer(allow: Bool, all: Bool = false, event: NSEvent?) {
+        let button = all ? refuseAllButton : allow ? allowButton : refuseButton
+        guard let session = asking, session.consent.state == .asking, clicked(event, on: button, session) else { return }
+        decide(allow: allow && !all, seesTabs: session.wantsTabs, devServers: session.wantsDevServers, now: Date(), all: all)
     }
 
     /// "Let it see my open tabs", ticked or unticked: the same click, on
@@ -1450,6 +1459,7 @@ final class AgentControl: ObservableObject {
         case "dev": devBox
         case "always": alwaysBox
         case "folder": folderBox
+        case "denyAll": refuseAllButton
         default: refuseButton
         }
         guard let session = asking, let view, let window = view.window else { return nil }
@@ -1462,10 +1472,11 @@ final class AgentControl: ObservableObject {
 
     /// An allowed agent drawn in a window with nothing connected, for the
     /// offscreen pictures (AgentCardTests); nil puts it away. `asking`: its
-    /// question still up, unanswered. Test runs only.
+    /// question still up, unanswered. `also`: more agents allowed after it,
+    /// in the same window. Test runs only.
     func showForTest(_ client: String?, in browser: Browser? = nil, busy: Bool = true,
                      auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false,
-                     folder: URL? = nil, files: [AgentFile] = []) {
+                     folder: URL? = nil, files: [AgentFile] = [], also: [String] = []) {
         guard Store.testing else { return }
         guard let client, let browser else { sessions = []; show(); return }
         let session = AgentSession(fd: -1, program: "test")
@@ -1479,21 +1490,29 @@ final class AgentControl: ObservableObject {
         session.wantsFolder = folder
         if !asking { session.folder = folder }
         session.files = files
-        sessions = [session]
+        sessions = [session] + also.map { name in
+            let more = AgentSession(fd: -1, program: "test")
+            more.client = name
+            more.browser = browser
+            more.consent.hello()
+            more.consent.answer(allow: true, seesTabs: false)
+            return more
+        }
         show()
         shownIn = ObjectIdentifier(browser)
     }
 
     /// The bench's answer, in a test run (Bench `agents`).
-    func answerForTest(allow: Bool, seesTabs: Bool, devServers: Bool = false, always: Bool = false, simulate: Bool = false) {
+    func answerForTest(allow: Bool, seesTabs: Bool, devServers: Bool = false, always: Bool = false, simulate: Bool = false,
+                       all: Bool = false) {
         guard Store.testing else { return }
         if always, let session = asking, session.noAlways == nil { session.wantsAlways = true }
         // "Always" ticked for the launcher a harness can't sign (see decide).
         if simulate, let session = asking { session.wantsAlways = true; session.simulated = true }
-        decide(allow: allow, seesTabs: seesTabs, devServers: devServers, now: .distantFuture)
+        decide(allow: allow && !all, seesTabs: seesTabs, devServers: devServers, now: .distantFuture, all: all)
     }
 
-    private func decide(allow: Bool, seesTabs: Bool, devServers: Bool, now: Date) {
+    private func decide(allow: Bool, seesTabs: Bool, devServers: Bool, now: Date, all: Bool = false) {
         guard let session = asking, session.consent.state == .asking, now.timeIntervalSince(session.asked) > 0.5 else { return }
         session.consent.answer(allow: allow, seesTabs: seesTabs, devServers: devServers)
         Self.log.notice("\(allow ? "allowed" : "not allowed", privacy: .public)\(allow && seesTabs ? ", with your tabs" : "", privacy: .public)\(allow && devServers ? ", with your dev servers" : "", privacy: .public)")
@@ -1524,6 +1543,17 @@ final class AgentControl: ObservableObject {
             pump(session)
         } else {
             hello?(AgentRefusal(code: "not_allowed", message: "You were not allowed to use Lun").said)
+            // Don't Allow All: every one waiting its turn refused too, and
+            // nobody new for a few seconds. Don't Allow alone lets the next
+            // one waiting be asked.
+            if all {
+                quietUntil = Date().addingTimeInterval(Self.quiet)
+                for other in sessions where other !== session && !other.peek && other.consent.state != .allowed {
+                    other.hello?(AgentRefusal(code: "not_allowed", message: "You were not allowed to use Lun").said)
+                    other.hello = nil
+                    end(other, "not allowed, with the rest")
+                }
+            }
             // Said, then gone.
             DispatchQueue.main.async { [weak self, weak session] in
                 if let self, let session { self.end(session, "not allowed") }
@@ -1745,12 +1775,24 @@ final class AgentControl: ObservableObject {
     var letGoForTest: TimeInterval?
     var restForTest: TimeInterval?
 
-    /// Whether the drawn Stop sits over the page you are looking at: never.
-    private var stopOverPage: Bool {
-        guard let stop = stopButton, let window = stop.window,
-              let page = session?.browser?.active?.built, page.window === window else { return false }
+    /// Whether an agent's drawn Stop sits over the page you are looking at:
+    /// never.
+    private func stopOverPage(_ session: AgentSession) -> Bool {
+        guard let stop = session.stopButton, let window = stop.window,
+              let page = session.browser?.active?.built, page.window === window else { return false }
         let spot = stop.convert(stop.bounds, to: nil)
         return page.convert(page.bounds, to: nil).intersects(spot)
+    }
+
+    /// A connection's standing, as the bench says it.
+    private static func word(_ state: AgentConsent.State) -> String {
+        switch state {
+        case .connected: "connected"
+        case .asking: "asking"
+        case .allowed: "allowed"
+        case .refused: "refused"
+        case .ended: "ended"
+        }
     }
 
     /// For the bench's `agents`.
@@ -1764,21 +1806,14 @@ final class AgentControl: ObservableObject {
         let heights = Dictionary(Browsers.all.flatMap(\.tabs).map { (Bench.short($0), Int($0.web.frame.height)) },
                                  uniquingKeysWith: { first, _ in first })
         guard let session else {
-            return ["running": running, "connected": false, "pillDrawn": stopButton?.window != nil, "marked": marked, "pages": pages,
+            return ["running": running, "connected": false, "pillDrawn": false, "marked": marked, "pages": pages,
                     "sessions": 0, "heights": heights, "following": AgentFollow.shared.pending,
                     "done": AgentDone.shared.state, "doneAway": AgentDone.shared.awayState, "ask": AgentAsk.shared.state,
                     "active": Browsers.all.first?.active.map { Bench.short($0) } ?? "",
                     "visible": Browsers.all.first.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? [],
                     "besideShown": Browsers.all.first.flatMap { AgentBeside.tab(in: $0) }.map { Bench.short($0) } ?? ""]
         }
-        let state: String = switch session.consent.state {
-        case .connected: "connected"
-        case .asking: "asking"
-        case .allowed: "allowed"
-        case .refused: "refused"
-        case .ended: "ended"
-        }
-        return ["running": running, "connected": true, "state": state, "client": session.client,
+        return ["running": running, "connected": true, "state": Self.word(session.consent.state), "client": session.client,
                 "program": session.program, "seesTabs": session.consent.seesTabs, "wantsTabs": session.wantsTabs,
                 "devServers": session.consent.usesDevServers, "wantsDevServers": session.wantsDevServers,
                 "drawn": allowButton?.window != nil && tabsBox?.window != nil,
@@ -1792,7 +1827,10 @@ final class AgentControl: ObservableObject {
                 "folder": session.folder?.path ?? "", "wantsFolder": session.wantsFolder?.path ?? "",
                 "folderRefused": session.folderRefused ?? "", "folderDrawn": folderBox?.window != nil,
                 "files": session.files.map { ["name": $0.name, "bytes": $0.bytes, "done": $0.done, "failed": $0.failed] },
-                "pillDrawn": stopButton?.window != nil, "overPage": stopOverPage,
+                "pillDrawn": session.stopButton?.window != nil, "overPage": stopOverPage(session),
+                // Each connection, in the order they came, with its own Stop.
+                "each": sessions.map { ["client": $0.client, "state": Self.word($0.consent.state), "own": $0.own.count,
+                                        "pillDrawn": $0.stopButton?.window != nil] },
                 "workingOn": session.workingOn.map { Bench.short($0) } ?? "", "marked": marked,
                 // Its line under your tabs (AgentLine), and its own steps.
                 "lined": (session.browser?.tabs ?? []).filter { lined.contains($0.id) }.map { Bench.short($0) },
@@ -2360,7 +2398,7 @@ final class AgentControl: ObservableObject {
         let handle = request["page"] as? String ?? ""
         let found = session.pages[handle].flatMap { id in
             browser.tabs.first { $0.id == id } ?? browser.agentPages.first { $0.id == id }
-        }
+        }.flatMap { theirs($0, session) ? nil : $0 }
         let refusal = found.map { AgentRules.refusal(for: $0, own: session.own.contains($0.id), consent: session.consent, use: use) }
             ?? "stale_page"
         switch refusal {
@@ -2383,6 +2421,12 @@ final class AgentControl: ObservableObject {
             if session.pages[handle] != nil { session.forget(handle) }
             throw AgentRefusal(code: "stale_page", message: "No page \(handle.isEmpty ? "given" : "“\(handle)”")", hint: "Use list_tabs or open_tab.")
         }
+    }
+
+    /// Another agent's tab: never there for this one, not listed, found or
+    /// read, whatever it was let see.
+    private func theirs(_ tab: Tab, _ session: AgentSession) -> Bool {
+        sessions.contains { $0 !== session && $0.own.contains(tab.id) }
     }
 
     private func element(_ request: [String: Any], _ session: AgentSession, _ browser: Browser) throws -> (Tab, String, Int, Int) {
@@ -2494,7 +2538,8 @@ final class AgentControl: ObservableObject {
         for (handle, id) in session.pages where !live.contains(id) { session.forget(handle) }
         session.own.formIntersection(live)
         let shown = all.filter { tab in
-            AgentRules.refusal(for: tab, own: session.own.contains(tab.id), consent: session.consent, use: .read) == nil
+            !theirs(tab, session)
+                && AgentRules.refusal(for: tab, own: session.own.contains(tab.id), consent: session.consent, use: .read) == nil
         }
         answer(["tabs": shown.map { tab -> [String: Any] in
             var out = describe(tab, session)
