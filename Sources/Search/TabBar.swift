@@ -1860,6 +1860,11 @@ struct TabAddressField: NSViewRepresentable {
             addressField.pasteAndGo = { [weak coordinator = context.coordinator] url in
                 coordinator?.browser.commitTabEdit(address: url)
             }
+            addressField.copyExpandedAddress = { [weak coordinator = context.coordinator] text, selection in
+                guard let coordinator, let id = coordinator.tab,
+                      let page = coordinator.browser.tabs.first(where: { $0.id == id })?.address else { return nil }
+                return Address.copied(text, selection: selection, from: page)
+            }
         }
         field.isBordered = false
         field.drawsBackground = false
@@ -2326,10 +2331,7 @@ struct TabMenu: View {
         }
         Divider()
         Button("Rename") { browser.beginTabRename(tab) }
-        Button("Duplicate") {
-            browser.select(tab)
-            browser.duplicate()
-        }
+        Button("Duplicate") { browser.duplicate(tab) }
         .disabled(!tab.isWeb)
         // Settings › Site tiles on a new tab: this page as one (HomeTiles.swift).
         if browser.offersTile(tab) {
@@ -2339,18 +2341,15 @@ struct TabMenu: View {
         Button("Site Information…") { browser.showSiteInformation(tab) }
             .disabled(!Browser.offersSiteInformation(tab))
         Button("Copy Address") {
-            browser.select(tab)
-            browser.copyAddress()
+            browser.copyAddress(of: tab)
         }
         .disabled(!tab.isWeb)
         Button("Copy as Markdown Link") {
-            browser.select(tab)
-            browser.copyMarkdownLink()
+            browser.copyMarkdownLink(of: tab)
         }
         .disabled(!tab.isWeb)
         Button("Copy Clean Link") {
-            browser.select(tab)
-            browser.copyCleanLink()
+            browser.copyCleanLink(of: tab)
         }
         .disabled(!tab.isWeb)
         // The Mac's own share picker, AirDrop in it (Sharing.swift).
