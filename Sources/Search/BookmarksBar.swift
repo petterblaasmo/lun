@@ -185,6 +185,7 @@ struct BookmarksBar: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
         .contextMenu {
+            Button("New Bookmark…") { bookmarks.askNew() }
             Button("New Folder…") { bookmarks.askNewFolder(in: nil) }
             Divider()
             Toggle("Show Icons Only", isOn: Binding(
@@ -419,6 +420,7 @@ struct BookmarkActions: View {
         out += [
             .line,
             .button("Rename…") { bookmarks.askRename(node) },
+            .button("New Bookmark Inside…") { bookmarks.askNew(in: node.id) },
             .button("New Folder Inside…") { bookmarks.askNewFolder(in: node.id, made: made) },
             .line,
         ]

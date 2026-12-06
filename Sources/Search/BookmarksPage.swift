@@ -224,6 +224,9 @@ struct BookmarksPanel: View {
             Segmented(options: [(BookmarksLayout.list, "list.bullet"), (BookmarksLayout.grid, "square.grid.2x2")],
                       selection: $layout, symbols: { $0 == .list ? "List" : "Grid" })
             // In the folder shown, as a new folder in a Finder window is.
+            Pill("New Bookmark…") { bookmarks.askNew(in: folder?.id) }
+                .fixedSize()
+            // In the folder shown, as a new folder in a Finder window is.
             Pill("New Folder…") { bookmarks.askNewFolder(in: folder?.id) }
                 .fixedSize()
         }
@@ -240,7 +243,10 @@ struct BookmarksPanel: View {
                 TreeRow(title: "Top Level", symbol: "book", depth: 0, count: bookmarks.count, isOpen: nil, on: here == nil,
                         aimed: aimed == Aim(id: nil, zone: .into, tree: true), dragging: false,
                         toggle: {}, pick: { pick(nil) })
-                    .contextMenu { Button("New Folder…") { bookmarks.askNewFolder(in: nil) } }
+                    .contextMenu {
+                        Button("New Bookmark…") { bookmarks.askNew(in: nil) }
+                        Button("New Folder…") { bookmarks.askNewFolder(in: nil) }
+                    }
                     .modifier(landing(over: nil, tree: true, edges: false))
                 ForEach(showing) { branch in
                     let node = branch.node
