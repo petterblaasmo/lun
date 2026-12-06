@@ -167,6 +167,7 @@ enum Browsers {
         // SwiftUI leaves its own window out of both (idea 1047).
         if !browser.tucked, let window = browser.window, window.isExcludedFromWindowsMenu { window.isExcludedFromWindowsMenu = false }
         browser.shut = false
+        if !browser.isPopup, !browser.tucked, browser.window?.isVisible == true { everShown = true }
         Front.shared.set(browser)
         if !browser.isPopup { lastSidebar = browser.sidebar }
         Spaces.current = browser.spaceID
@@ -280,9 +281,81 @@ enum Browsers {
     /// is shown.
     static func reopen(anyShown: Bool) {
         let browser = ensureWindow()
-        guard anyShown, !browser.isPopup, let window = browser.window else { return }
+        guard !browser.isPopup, let window = browser.window else { return }
+        // A window left out of sight without being minimised, as state
+        // restoration after quitting in full screen leaves one, comes too (#2003).
+        guard anyShown || (!window.isVisible && !window.isMiniaturized) else { return }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Whether a browser window has been shown and made key since launch:
+    /// launch recovery never brings back one you saw and went away from.
+    private(set) static var everShown = false
+
+    /// What launch recovery does when a launch finishes with no browser
+    /// window in sight (#2003).
+    enum LaunchRecovery: Equatable {
+        case none
+        case summon
+        case front
+    }
+
+    /// Whether a launch still needs a browser window made or brought
+    /// forward: one that came to open something (`open -j`) makes a missing
+    /// window without unhiding the app; a plain one that state restoration
+    /// after quitting in full screen left with none in sight makes one or
+    /// brings it forward (#2003).
+    nonisolated static func launchRecovery(
+        plain: Bool,
+        keptAway: Bool,
+        hidden: Bool,
+        testing: Bool,
+        hasLittle: Bool,
+        hasBrowserWindow: Bool,
+        hasShownBrowserWindow: Bool,
+        everShown: Bool
+    ) -> LaunchRecovery {
+        guard !keptAway, !hasLittle else { return .none }
+        if !hasBrowserWindow {
+            if !plain { return .summon }
+            return (!hidden && !testing && !everShown) ? .summon : .none
+        }
+        guard !hasShownBrowserWindow, !everShown, !hidden, !testing else { return .none }
+        return .front
+    }
+
+    /// The browser windows among `windows`: no panels, small windows,
+    /// popups, tucked ones, or AppKit's own (macOS 26's
+    /// `_NSGlassEffectWindow`).
+    static func browserWindows(in windows: [NSWindow]) -> [NSWindow] {
+        windows.filter { isBrowserWindow($0) }
+    }
+
+    /// Whether a browser window among `windows` is in sight, or in the Dock.
+    static func hasShownBrowserWindow(in windows: [NSWindow]) -> Bool {
+        browserWindows(in: windows).contains { window in
+            window.isMiniaturized || (window.isVisible && window.occlusionState.contains(.visible))
+        }
+    }
+
+    /// A browser window there but never shown, made key and brought
+    /// forward at launch.
+    @discardableResult
+    static func frontLaunchWindow() -> Bool {
+        let candidate = [front, primary]
+            .compactMap { browser -> NSWindow? in
+                guard let browser, !browser.isPopup, !browser.tucked, let window = browser.window,
+                      !isAway(window), !window.isMiniaturized else { return nil }
+                return window
+            }
+            .first
+            ?? browserWindows(in: NSApp.windows).first { !isAway($0) && !$0.isMiniaturized }
+        guard let window = candidate else { return false }
+        Bench.keepOff(window)
+        window.makeKeyAndOrderFront(nil)
+        comeForward()
+        return true
     }
 
     /// A window showing the space `id`, found from the one ensureWindow
@@ -441,7 +514,7 @@ enum Browsers {
 
     /// A browser's window, or SwiftUI's own before ContentView has tied it to
     /// its browser: known then by the name its frame is kept under.
-    private static func isBrowserWindow(_ window: NSWindow) -> Bool {
+    static func isBrowserWindow(_ window: NSWindow) -> Bool {
         guard window.contentView != nil, !(window is NSPanel), LittleWindow.owning(window) == nil else { return false }
         if let browser = browser(for: window) { return !browser.isPopup && !browser.tucked }
         return window.frameAutosaveName == sceneID

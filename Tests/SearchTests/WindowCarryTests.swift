@@ -1,3 +1,4 @@
+import AppKit
 import XCTest
 @testable import Search
 
@@ -46,5 +47,67 @@ final class WindowCarryTests: XCTestCase {
     func testNothingStoredWritesTheOpenWindows() {
         let first = window("first"), other = window("other")
         XCTAssertEqual(Browsers.carried([first, other], over: []).map(\.id), [first.id, other.id])
+    }
+
+    /// AppKit's own windows (macOS 26's `_NSGlassEffectWindow`) are not
+    /// browser windows at launch (#2003). Neither window is ordered in.
+    func testIsBrowserWindowIgnoresSystemWindows() {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+
+        let glass = NSWindow(
+            contentRect: NSRect(x: -30_000, y: -30_000, width: 200, height: 40),
+            styleMask: [.borderless],
+            backing: .buffered,
+            defer: false
+        )
+        glass.isReleasedWhenClosed = false
+        defer { glass.close() }
+        XCTAssertFalse(Browsers.isBrowserWindow(glass))
+        XCTAssertTrue(Browsers.browserWindows(in: [glass]).isEmpty)
+
+        let scene = NSWindow(
+            contentRect: NSRect(x: -30_000, y: -30_000, width: 800, height: 600),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        scene.isReleasedWhenClosed = false
+        scene.setFrameAutosaveName(Browsers.sceneID)
+        defer {
+            scene.setFrameAutosaveName("")
+            scene.close()
+        }
+        XCTAssertTrue(Browsers.isBrowserWindow(scene))
+        XCTAssertEqual(Browsers.browserWindows(in: [glass, scene]).count, 1)
+        XCTAssertFalse(Browsers.hasShownBrowserWindow(in: [glass, scene]))
+    }
+
+    /// A launch makes a missing browser window or brings forward one never
+    /// shown after full-screen restoration, and leaves alone a launch with
+    /// one in sight, a hidden one, and one for a small window (#2003).
+    func testLaunchRecoveryDecisions() {
+        func recovery(plain: Bool = true, keptAway: Bool = false, hidden: Bool = false, testing: Bool = false,
+                      hasLittle: Bool = false, hasBrowserWindow: Bool, hasShownBrowserWindow: Bool = false,
+                      everShown: Bool = false) -> Browsers.LaunchRecovery {
+            Browsers.launchRecovery(plain: plain, keptAway: keptAway, hidden: hidden, testing: testing,
+                                    hasLittle: hasLittle, hasBrowserWindow: hasBrowserWindow,
+                                    hasShownBrowserWindow: hasShownBrowserWindow, everShown: everShown)
+        }
+        // A plain launch with no browser window at all: one is made.
+        XCTAssertEqual(recovery(hasBrowserWindow: false), .summon)
+        // One restored out of sight: brought forward.
+        XCTAssertEqual(recovery(hasBrowserWindow: true), .front)
+        // One in sight: nothing to do.
+        XCTAssertEqual(recovery(hasBrowserWindow: true, hasShownBrowserWindow: true), .none)
+        // Shown once already, then left: never brought back.
+        XCTAssertEqual(recovery(hasBrowserWindow: true, everShown: true), .none)
+        // A hidden launch that came to open something, with no window: made, quietly.
+        XCTAssertEqual(recovery(plain: false, hidden: true, testing: true, hasBrowserWindow: false), .summon)
+        // A hidden launch once the window is there: it stays hidden.
+        XCTAssertEqual(recovery(plain: false, hidden: true, hasBrowserWindow: true), .none)
+        // A small window's launch, or the link chooser's, keeps browser windows away.
+        XCTAssertEqual(recovery(keptAway: true, hasBrowserWindow: false), .none)
+        XCTAssertEqual(recovery(hasLittle: true, hasBrowserWindow: false), .none)
     }
 }
