@@ -97,6 +97,67 @@ final class UserScriptsTests: XCTestCase {
         XCTAssertFalse(script.matches(URL(string: "file:///tmp/test.html")))
     }
 
+    func testTrailingSlashIsPartOfTheMatch() throws {
+        // The page's own address keeps its trailing slash, so `/docs/*` covers `/docs/`.
+        let docsPage = try XCTUnwrap(URL(string: "https://example.com/docs/"))
+        XCTAssertEqual(UserScriptPattern.normalized(docsPage), "https://example.com/docs/")
+        let docs = try XCTUnwrap(UserScriptPattern.match("https://example.com/docs/*"))
+        XCTAssertTrue(docs.matches(UserScriptPattern.normalized(docsPage) ?? ""))
+
+        // An empty path still normalizes to `/`.
+        let origin = try XCTUnwrap(URL(string: "https://example.com"))
+        XCTAssertEqual(UserScriptPattern.normalized(origin), "https://example.com/")
+
+        // `@exclude` written the same way keeps the script off the admin page itself.
+        let source = """
+        // ==UserScript==
+        // @match   https://example.com/*
+        // @exclude https://example.com/admin/*
+        // ==/UserScript==
+        console.log('ok');
+        """
+        let script = UserScript(
+            id: "admin.js",
+            file: tempDir.appendingPathComponent("admin.js"),
+            header: UserScript.parseHeader(from: source),
+            source: source
+        )
+        XCTAssertFalse(script.matches(URL(string: "https://example.com/admin/")), "excluded trailing-slash page")
+        XCTAssertTrue(script.matches(URL(string: "https://example.com/")))
+    }
+
+    /// An @exclude can't be stepped around by %-escaping the letters of its
+    /// path, natively or in the page's own check, and the two agree.
+    func testExcludeHoldsAgainstEscapedLetters() throws {
+        let source = """
+        // ==UserScript==
+        // @match   https://example.com/*
+        // @exclude https://example.com/admin/*
+        // ==/UserScript==
+        globalThis.__ran = (globalThis.__ran || 0) + 1;
+        """
+        let header = UserScript.parseHeader(from: source)
+        let script = UserScript(id: "esc.js", file: tempDir.appendingPathComponent("esc.js"), header: header, source: source)
+        XCTAssertEqual(UserScriptPattern.normalized(URL(string: "https://example.com/%61dmin/x?q=%61")!),
+                       "https://example.com/admin/x?q=%61")
+        XCTAssertEqual(UserScriptPattern.unescapingUnreserved("/a%2Fb%20c%7e%2D%zz%4"), "/a%2Fb%20c~-%zz%4")
+        let wrapped = UserScript.wrap(source, matches: header.matches, excludes: header.excludes)
+        func guardRuns(_ path: String) -> Bool {
+            let ctx = JSContext()!
+            ctx.evaluateScript("var location = { protocol: 'https:', hostname: 'example.com', pathname: \(SiteStyles.literal(path)), search: '' }; var __ran = 0;")
+            ctx.evaluateScript(wrapped)
+            return ctx.evaluateScript("__ran")?.toInt32() == 1
+        }
+        for path in ["/admin/", "/%61dmin/", "/%61%64%6D%69%6E/x", "/adm%69n/"] {
+            XCTAssertFalse(script.matches(URL(string: "https://example.com" + path)), path)
+            XCTAssertFalse(guardRuns(path), path)
+        }
+        for path in ["/", "/docs/", "/%2Fadmin/"] {
+            XCTAssertTrue(script.matches(URL(string: "https://example.com" + path)), path)
+            XCTAssertTrue(guardRuns(path), path)
+        }
+    }
+
     func testFolderLoadingSafetyAndIsolation() async throws {
         let scriptsFolder = tempDir.appendingPathComponent("Scripts", isDirectory: true)
         try FileManager.default.createDirectory(at: scriptsFolder, withIntermediateDirectories: true)
