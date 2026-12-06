@@ -135,6 +135,32 @@ final class BlankLeftTests: XCTestCase {
         XCTAssertFalse(browser.tabs.contains(where: \.isBlank))
     }
 
+    /// Spaces with nothing in them, passed through one after another: the
+    /// empty tab each makes goes as it is left, so none is left behind
+    /// (#901), and coming back makes a fresh one.
+    func testPassingThroughEmptySpacesLeavesNoEmptyTab() throws {
+        let browser = window(empty: true)
+        browser.prefs.usesSpaces = true
+        let home = browser.spaceID
+        let away = [UUID(), UUID(), UUID()]
+        browser.spaces = [Space(id: home, name: "Home", colour: 0)]
+            + away.enumerated().map { Space(id: $1, name: "Away \($0)", colour: $0 + 1) }
+        files += away.map { Store.file("session-\($0.uuidString).json") }
+        XCTAssertEqual(browser.tabs.count, 1)
+
+        for id in away {
+            browser.switchSpace(to: id)
+            XCTAssertEqual(browser.tabs.count, 1, "an empty tab while in it")
+            XCTAssertTrue(try XCTUnwrap(browser.active).isBlank)
+        }
+        browser.switchSpace(to: home)
+        for id in away {
+            XCTAssertEqual(try XCTUnwrap(browser.parked[id]).tabs.count, 0, "no empty tab left behind")
+        }
+        XCTAssertEqual(browser.tabs.count, 1)
+        XCTAssertTrue(try XCTUnwrap(browser.active).isBlank, "a fresh one on coming back")
+    }
+
     // MARK: - kept
 
     func testWordsTypedInItKeepIt() async throws {
