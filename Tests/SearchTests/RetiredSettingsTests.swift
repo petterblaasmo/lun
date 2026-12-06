@@ -283,13 +283,13 @@ final class RetiredSettingsTests: XCTestCase {
                                                     "passwords.open", "privacy.forget", "clear.history", "clear.cookies",
                                                     "clear.cache", "contacts.fill"])
         XCTAssertEqual(rows[.about], ["updates.version", "updates.auto", "about.notes", "about.feedback", "about.licences",
-                                      "devtools", "bench", "agents"])
+                                      "devtools", "bench", "sites.scripts", "agents"])
         XCTAssertNil(SettingsIndex.item("arc.setup"))
     }
 
     func testDeveloperIsItsOwnCardOnAbout() {
         let developer = Set(SettingsIndex.items(in: SettingsIndex.developer).map(\.id))
-        XCTAssertEqual(developer, ["devtools", "bench", "agents"])
+        XCTAssertEqual(developer, ["devtools", "bench", "sites.scripts", "agents"])
         XCTAssertEqual(SettingsIndex.group(SettingsIndex.developer)?.page, .about)
         XCTAssertEqual(SettingsIndex.groups(of: .about).last?.id, SettingsIndex.developer, "at the bottom")
     }
@@ -373,7 +373,8 @@ final class RetiredSettingsTests: XCTestCase {
         // one of Lun's calls back, so it is counted here. 43 in 0.1.11: App
         // icon, one row that opens the icon picker, and Links from other apps
         // open in Little Lun (Zen's switch for the same thing), off unless
-        // turned on.
-        XCTAssertLessThanOrEqual(drawn.count, 43)
+        // turned on. 44 with Run your own page scripts (from upstream's
+        // #2019), off unless turned on, beside Developer's other switches.
+        XCTAssertLessThanOrEqual(drawn.count, 44)
     }
 }

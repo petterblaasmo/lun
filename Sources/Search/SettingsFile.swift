@@ -95,6 +95,7 @@ enum SettingsFile {
         sites(PageTranslator.alwaysKey, \.translateAlways),
         text("panel.site", \.panelSite),
         bool("float.flicks", \.floatFlicks),
+        bool("sites.scripts", \.userScripts),
         bool(Preferences.waitsKey, \.waitsForPlay),
         // Privacy and passwords.
         bool("shield", \.shielded),
