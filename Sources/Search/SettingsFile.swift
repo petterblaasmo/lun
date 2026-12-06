@@ -60,6 +60,7 @@ enum SettingsFile {
         // Appearance.
         choice("look", \.look),
         bool("window.glass", \.glass),
+        bool("window.menuBarOver", \.menuBarOverPage),
         number("window.glass.grain", \.glassGrain, in: 0...1),
         number("window.glass.clear", \.glassClear, in: 0...1),
         choice("app.icon", \.appIcon),
@@ -114,6 +115,7 @@ enum SettingsFile {
         bool("passwords.apple", \.applePasswords),
         bool("contacts.fill", \.fillsContacts),
         bool("cards.fill", \.fillsCards),
+        bool("media.keepKeys", \.keepsMediaKeys),
     ]
 
     static let keys = Set(lines.map(\.key))

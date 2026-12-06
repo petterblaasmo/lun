@@ -244,5 +244,11 @@ enum KeptSettings {
         keep("recentInNewTab", \.recentInNewTab)
         keep("arcTabPopup", \.arcTabPopup)
         keep("returnTakesTop", \.returnTakesTop)
+        keep("fillsCards", \.fillsCards)
+        keep("iconCrossInMiddle", \.iconCrossInMiddle)
+        keep("keepsMediaKeys", \.keepsMediaKeys)
+        keep("launcherInSearch", \.launcherInSearch)
+        keep("menuBarOverPage", \.menuBarOverPage)
+        keep("pinFolderPeek", \.pinFolderPeek)
     }
 }
