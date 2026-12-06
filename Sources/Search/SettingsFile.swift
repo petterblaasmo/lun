@@ -112,6 +112,7 @@ enum SettingsFile {
         bool("passwords.fill", \.fillsPasswords),
         bool("passwords.apple", \.applePasswords),
         bool("contacts.fill", \.fillsContacts),
+        bool("cards.fill", \.fillsCards),
     ]
 
     static let keys = Set(lines.map(\.key))

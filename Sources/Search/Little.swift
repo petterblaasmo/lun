@@ -1103,11 +1103,15 @@ struct PopupWindowView: View {
                         if let offer = browser.offering {
                             PasswordOffer(browser: browser, offer: offer)
                                 .transition(.card(from: .bottom))
+                        } else if let offer = browser.cardOffering {
+                            CardSaveOffer(browser: browser, offer: offer)
+                                .transition(.card(from: .bottom))
                         }
                     }
                     .padding(12)
                     .animation(Motion.settle, value: browser.asking)
                     .animation(Motion.settle, value: browser.offering)
+                    .animation(Motion.settle, value: browser.cardOffering)
                 }
         } else {
             Palette.ground

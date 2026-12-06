@@ -1232,6 +1232,9 @@ struct ContentView: View {
             if let offer = browser.offering {
                 PasswordOffer(browser: browser, offer: offer)
                     .transition(.card(from: .top))
+            } else if let offer = browser.cardOffering {
+                CardSaveOffer(browser: browser, offer: offer)
+                    .transition(.card(from: .top))
             }
         }
         .padding(.top, beside ? layout.strip + (browser.prefs.addressLine ? browser.layout.sideRow + 8 : 0)
@@ -1243,6 +1246,7 @@ struct ContentView: View {
                alignment: beside ? (sideOnRight ? .topTrailing : .topLeading) : row ? .topLeading : .top)
         .animation(Motion.settle, value: browser.asking)
         .animation(Motion.settle, value: browser.offering)
+        .animation(Motion.settle, value: browser.cardOffering)
         .ignoresSafeArea()
     }
 
@@ -2226,7 +2230,7 @@ struct ContentView: View {
             browser.boosting == nil && !browser.bookmarksOpen &&
             !browser.veiling && !browser.summoning && !browser.makingSpace &&
             !browser.peekInFront && browser.editingTab == nil &&
-            browser.asking == nil && browser.offering == nil && browser.suggesting == nil
+            browser.asking == nil && browser.offering == nil && browser.cardOffering == nil && browser.suggesting == nil
     }
 
     /// The keys of the top row, by where they sit rather than what they type.
