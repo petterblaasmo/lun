@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `ulfsten-harbour-900.jpg`: A Harbour of Refuge, by Nikolai Ulfsten, 1884.
+  https://commons.wikimedia.org/wiki/File:Nikolai_Ulfsten_-_A_Harbour_of_Refuge_-_NG.M.00317_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `gloersen-vagsli-900.jpg`: Winter at Vågsli in Telemark, by Jacob Gløersen, 1900.
   https://commons.wikimedia.org/wiki/File:Jacob_Gl%C3%B8ersen_-_Winter_at_V%C3%A5gsli_in_Telemark_-_NG.M.02335_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `baade-moonlight-900.jpg`: Clouds in Moonlight, by Knud Baade, 1843.

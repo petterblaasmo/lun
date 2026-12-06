@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.9",
+            date: "6 December",
+            headline: "Empty spaces stay tidy.",
+            lead: "Switching through spaces with no tabs no longer leaves an empty new tab behind in each one.",
+            painting: "ulfsten-harbour-900.jpg",
+            hero: Picture(light: "harbour-tabs-light.jpg", dark: "harbour-tabs-dark.jpg"),
+            features: [
+                Feature(symbol: "square.stack.3d.up.slash", title: "No pile of new tabs", line: "Empty spaces you pass keep none behind"),
+                Feature(symbol: "plus.square", title: "Fresh when you come back", line: "An empty space opens on a new tab"),
+                Feature(symbol: "character.cursor.ibeam", title: "Words you typed stay", line: "A new tab with a search in it is kept"),
+            ],
+            more: ["Pinned and split tabs untouched"]
+        ),
+        Release(
             version: "0.3.8",
             date: "6 December",
             headline: "Fewer ads, fewer questions.",
             lead: "A stray click no longer opens an ad tab, a trusted site opens its app without asking, and you can bookmark a page you aren't on.",
             painting: "gloersen-vagsli-900.jpg",
-            hero: Picture(light: "winter-tabs-light.jpg", dark: "winter-tabs-dark.jpg"),
             features: [
                 Feature(symbol: "hand.raised", title: "No pop-under ads", line: "A click on the page stays on the page"),
                 Feature(symbol: "arrow.up.forward.app", title: "Always allow an app", line: "Meeting links open Zoom without asking"),

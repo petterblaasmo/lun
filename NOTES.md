@@ -1,1 +1,1 @@
-Lun 0.3.8: pop-under ads from a click on blank space are blocked, a site can be always allowed to open an app, New Bookmark… saves any address, and several coding agents each get their own Stop.
+Lun 0.3.9: switching through empty spaces no longer leaves an empty new tab behind in each one.
