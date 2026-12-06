@@ -1227,6 +1227,26 @@ struct SettingsPanel: View {
                 }
                 .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
+        case "tabs.layout":
+            // Close button in the middle of the icon, folded in: a line, not
+            // a row of its own, and only with the tabs down a side, where
+            // the column narrows to icons (#778).
+            if browser.sidebar {
+                Rule()
+                Line("Close button in the middle of the icon", "Icons only: the tab you're on shows a big × as soon as the pointer is over it") {
+                    Switch(on: $prefs.iconCrossInMiddle)
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
+            }
+        case "launcher.on":
+            // Also with Lun in front, folded in: only with the key on (#776).
+            if prefs.launcher {
+                Rule()
+                Line("Also with Lun in front", "Your key brings the same field up over Lun's window too") {
+                    Switch(on: $prefs.launcherInSearch)
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
+            }
         case "icloud":
             // Delete Lun's data from iCloud: an action under Sync.
             if icloud.on {
