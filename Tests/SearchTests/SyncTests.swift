@@ -674,3 +674,75 @@ final class SyncTests: XCTestCase {
         XCTAssertNil(store.object(forKey: "glyph"))
     }
 }
+
+/// #1056: the folder pass reads, decodes, encodes and writes off the main
+/// thread; only the merge and what it changes here run on it.
+@MainActor
+final class SyncPassOffMainTests: XCTestCase {
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    private var folder: URL!
+
+    override func setUp() {
+        super.setUp()
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("lun-sync-pass-\(UUID().uuidString)", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    }
+
+    override func tearDown() {
+        Sync.shared.turnOff()
+        try? FileManager.default.removeItem(at: folder)
+        super.tearDown()
+    }
+
+    private var app: URL { folder.appendingPathComponent(Sync.inside).appendingPathComponent("app", isDirectory: true) }
+    private var own: URL { app.appendingPathComponent(Sync.shared.device + ".json") }
+
+    private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.path) }
+
+    func testThePassReadsTheFolderWhileTheMainThreadIsHeld() async throws {
+        let sync = Sync.shared
+        sync.turnOn(folder)
+        sync.pass()
+        XCTAssertFalse(exists(app), "the pass touches the folder after pass() returns, not in it")
+        // Let the pass start, then hold the main thread and never let go:
+        // the read (which makes the scope's folder) happens all the same,
+        // so it isn't on it.
+        await Task.yield()
+        let held = Date().addingTimeInterval(5)
+        while !exists(app), Date() < held { usleep(10_000) }
+        XCTAssertTrue(exists(app), "the scope's folder was made while the main thread was held")
+        // Then the merge here, and this Mac's file written.
+        let deadline = Date().addingTimeInterval(10)
+        while sync.lastSynced == nil || !exists(own), Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertNotNil(sync.lastSynced)
+        XCTAssertTrue(exists(own), "this Mac's file is written")
+    }
+
+    func testAPassUnderWayWhenSyncIsTurnedOffWritesNothing() async throws {
+        let sync = Sync.shared
+        sync.turnOn(folder)
+        sync.pass()
+        sync.turnOff()
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(exists(own), "Turn Off took this Mac's file away, and the pass under way left it so")
+        XCTAssertFalse(exists(Sync.stateFile("app")))
+        XCTAssertNil(sync.lastSynced)
+    }
+
+    func testAPassStopsOnceSyncWasTurnedOffOnOrMoved() {
+        XCTAssertTrue(Sync.carriesOn(started: 3, now: 3, profile: nil, profiles: []))
+        XCTAssertFalse(Sync.carriesOn(started: 3, now: 4, profile: nil, profiles: []))
+        XCTAssertFalse(Sync.carriesOn(started: 3, now: nil, profile: nil, profiles: []))
+    }
+
+    func testAProfileDeletedWhileThePassWaitedIsLeftAlone() {
+        let kept = UUID(), gone = UUID()
+        XCTAssertTrue(Sync.carriesOn(started: 0, now: 0, profile: kept, profiles: [kept]))
+        XCTAssertFalse(Sync.carriesOn(started: 0, now: 0, profile: gone, profiles: [kept]))
+        XCTAssertFalse(Sync.carriesOn(started: 0, now: 1, profile: kept, profiles: [kept]))
+    }
+}
