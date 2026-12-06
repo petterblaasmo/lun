@@ -666,6 +666,13 @@ enum SettingsIndex {
               title: "New tab", detail: "A floating field over the page, as in Arc, or a tab of its own",
               more: "Floating: ⌘T raises the address field over the page, and finds your open tabs as you type. Return opens what you typed in a new tab; Escape, ⌘W or a click outside puts it away.",
               keys: ["newtab.floating"], words: ["command bar", "cmd t", "spotlight", "floating field", "new tab in a floating field"]),
+        // Off unless turned on, and found rather than drawn: a row of its
+        // own would be one past the rows Settings has room for.
+        .init(id: "tabs.newEveryTime", group: "newtabs", icon: "plus.square.on.square",
+              title: "⌘T always opens another tab", detail: "Even with an empty new tab open, as in Safari",
+              more: "Off, ⌘T goes to the empty new tab you already have, so no row of empty tabs builds up. Either way, a new tab you typed something in keeps it, and ⌘T opens another beside it.",
+              keys: ["tabs.newEveryTime"], words: ["cmd t", "new tab", "empty tab", "blank tab", "another tab", "multiple", "safari", "reuse"],
+              findOnly: true),
         .init(id: "field.window", group: "newtabs", icon: "rectangle.center.inset.filled",
               title: "The field in the middle of the window", detail: "⌘T's and ⌘L's field over a page, centred on the window and higher up",
               more: "As Arc and Zen place it, near where Spotlight comes: the column is dimmed with the page. Off, the field is centred on the page beside the column.",
@@ -1402,6 +1409,7 @@ extension SettingsIndex {
             "pins.peek": prefs.pinsPeek,
             "pins.linksNewTab": prefs.pinLinksOpenTabs,
             "keys.backspaceBack": prefs.backspaceGoesBack,
+            "tabs.newEveryTime": prefs.newTabEveryTime,
             "links.peek": prefs.peekChoice.rawValue,
             "pages.120": prefs.fastPages.rawValue,
             "swipe.history": prefs.holdsHistory,
@@ -1456,6 +1464,9 @@ extension SettingsIndex {
         case "keys.backspaceBack":
             guard let on = value as? Bool else { return false }
             prefs.backspaceGoesBack = on
+        case "tabs.newEveryTime":
+            guard let on = value as? Bool else { return false }
+            prefs.newTabEveryTime = on
         case "sidebar.slides":
             guard let on = value as? Bool else { return false }
             prefs.slidesColumn = on

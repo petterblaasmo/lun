@@ -5833,8 +5833,10 @@ final class Browser: NSObject, ObservableObject {
         // tab is in none, and an empty tab left in a group took the page
         // typed next into it (#1151). Never one with words typed in it
         // either: ⌘T there cleared them and opened nothing (#743). They
-        // stay in it, and the new tab is another.
-        if let blank = tabs.last(where: { $0.isBlank && !$0.bench && !$0.shy && split(for: $0) == nil
+        // stay in it, and the new tab is another. With ⌘T always opens
+        // another tab (find it in Settings), none is reused, as in Safari.
+        if !prefs.newTabEveryTime,
+           let blank = tabs.last(where: { $0.isBlank && !$0.bench && !$0.shy && split(for: $0) == nil
                                           && !(prefs.usesTabGroups && group(of: $0) != nil) && !holdsWords($0) }) {
             placeBlank(blank)
             if activeID != blank.id {
@@ -8322,8 +8324,10 @@ final class Browser: NSObject, ObservableObject {
         comeBackIfShut()
         // Never two empty private tabs, as ⌘T never makes two empty ones:
         // one already open is moved to the chosen position. Not one with
-        // words typed in it (see newTab()).
-        if let blank = tabs.last(where: { $0.isBlank && $0.shy && !$0.bench && split(for: $0) == nil && !holdsWords($0) }) {
+        // words typed in it, nor any with ⌘T always opens another tab on
+        // (see newTab()).
+        if !prefs.newTabEveryTime,
+           let blank = tabs.last(where: { $0.isBlank && $0.shy && !$0.bench && split(for: $0) == nil && !holdsWords($0) }) {
             placeBlank(blank)
             if activeID != blank.id {
                 keepDraft()

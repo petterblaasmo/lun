@@ -1104,6 +1104,7 @@ struct SettingsPanel: View {
         case "pins.linksNewTab": Switch(on: $prefs.pinLinksOpenTabs)
         case "newtab.floating":
             Segmented(options: [(true, "Floating field"), (false, "Tab")], selection: $prefs.floatingNewTab)
+        case "tabs.newEveryTime": Switch(on: $prefs.newTabEveryTime)
         case "field.window": Switch(on: $prefs.fieldOnWindow)
         case "field.hidesPage": Switch(on: $prefs.fieldHidesPage)
         case "newtab.recent": Switch(on: $prefs.recentInNewTab)
