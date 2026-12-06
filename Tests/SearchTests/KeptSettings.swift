@@ -164,6 +164,7 @@ enum KeptSettings {
         keep("darkensPages", \.darkensPages)
         keep("capturesPages", \.capturesPages)
         keep("sitesStyles", \.sitesStyles)
+        keep("userScripts", \.userScripts)
         keep("inspectorChrome", \.inspectorChrome)
         keep("inspectorDark", \.inspectorDark)
         keep("autoScroll", \.autoScroll)

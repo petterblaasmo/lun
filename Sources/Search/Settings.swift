@@ -1203,6 +1203,7 @@ struct SettingsPanel: View {
         case "about.notes": Pill("What's New…") { WhatsNew.showAgain(in: browser) }
         case "developer.local": Switch(on: $prefs.developerLocal)
         case "bench": Switch(on: $prefs.bench)
+        case "sites.scripts": Switch(on: $prefs.userScripts)
         case "agents": Switch(on: $prefs.agents)
         case "news.updates": OptInSettingsField(betaOnly: false) { _ = browser.open($0, foreground: true) }
         case "news.iphone": OptInSettingsField(betaOnly: true) { _ = browser.open($0, foreground: true) }
@@ -1351,6 +1352,10 @@ struct SettingsPanel: View {
                 ConnectAgents(browser: browser)
                 RememberedAgents()
                 AgentProfileList()
+            }
+        case "sites.scripts":
+            if !searched, prefs.userScripts {
+                UserScriptsList()
             }
         case "devtools":
             DevToolsPackageList().under()

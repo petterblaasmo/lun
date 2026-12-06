@@ -892,6 +892,10 @@ enum SettingsIndex {
               title: "Let a script drive Lun", detail: "A local socket for testing; its tabs never take over",
               more: "Its tabs open beside yours with a flask on them. See ./bench.",
               keys: ["bench"], words: ["automation", "script", "developer"]),
+        .init(id: "sites.scripts", group: "developer", icon: "curlybraces",
+              title: "Run your own page scripts", detail: "JavaScript files in your Scripts folder that say where they run",
+              more: "Off by default. Put .js files with a // @match header in Application Support/Lun/Scripts, as for Tampermonkey or Violentmonkey; @exclude, @run-at, @noframes and @inject-into page are read too. Each runs in a world of its own unless it asks for the page's, never in private tabs, an agent's tab or Lun's own pages.",
+              keys: ["sites.scripts"], words: ["userscript", "user script", "user scripts", "greasemonkey", "tampermonkey", "violentmonkey", "javascript", "js", "script", "scripts", "match", "inject", "custom script", "page scripts"]),
         .init(id: "agents", group: "developer", icon: "cursorarrow.rays",
               title: "Let coding agents use Lun", detail: "Claude Code or Codex can ask to browse in tabs of its own, while you watch",
               more: "Each time one connects, the window asks you first, unless you ticked “Always allow” for it — offered only for Claude Code's own `claude`, signed by Anthropic; kept 30 days at most and 7 after its last use, never with your tabs, and asked again after you press Stop; forget it here. It works in tabs of its own: headless ones, in no window, with cookies and storage of their own that go when it disconnects — or stay, in a profile it names, listed and deleted here — or in this window when it asks, where the tab wears a small dot. It can show you a headless tab to watch; take it over to sign in for it, and hand it back. Stop is on the column's foot (or the tab strip) while it works, folded away after a minute with nothing asked, and in File › Stop Agent (⌃⌥⌘.) until it goes. Your tabs it can read only if you tick “Let it see my open tabs”, and never uses; to show it something on a page, right-click it and choose Send to the agent. It never sees your passwords, card numbers, one-time codes, cookies, private tabs or Settings, and can't download or choose files unless you pick a folder for it in the question: then downloads in its own tabs are saved there, and it may attach files from there, nothing outside it. It connects through a file on this Mac only, never the network. Turned on, the line that connects each kind of agent is below, to copy, with Add for an app that adds Lun itself.",
@@ -1458,6 +1462,7 @@ extension SettingsIndex {
             "profiles.oneWindow": prefs.profilesInOneWindow,
             "tabs.mirror": prefs.mirrorsTabs,
             "sidebar.slides": prefs.slidesColumn,
+            "sites.scripts": prefs.userScripts,
             "always": [
                 "splitView": prefs.splitView, "tabs.groups": prefs.usesTabGroups,
                 "panel.sites": prefs.sitesInPanel, "translate": PageTranslator.enabled,
@@ -1517,6 +1522,9 @@ extension SettingsIndex {
         case "sidebar.slides":
             guard let on = value as? Bool else { return false }
             prefs.slidesColumn = on
+        case "sites.scripts":
+            guard let on = value as? Bool else { return false }
+            prefs.userScripts = on
         case "profiles.oneWindow":
             guard let on = value as? Bool else { return false }
             prefs.profilesInOneWindow = on

@@ -102,6 +102,7 @@ enum SettingsFile {
         text("panel.site", \.panelSite),
         bool("float.flicks", \.floatFlicks),
         bool(Preferences.tabLinksKey, \.tabHighlightsLinks),
+        bool("sites.scripts", \.userScripts),
         bool(Preferences.waitsKey, \.waitsForPlay),
         // Privacy and passwords.
         bool("shield", \.shielded),
