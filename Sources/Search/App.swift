@@ -547,7 +547,7 @@ struct SearchApp: App {
                 Divider()
                 Button("Show History…") { browser.recalling = true }
                     .shortcut("history.show")
-                Button("Downloads…") { browser.showDownloads() }
+                Button("Downloads…") { browser.showDownloads(keyed: true) }
                     .shortcut("history.downloads")
                 // Only while tabs close by themselves (Closing.swift).
                 if browser.prefs.tabLife != .never {
@@ -2662,7 +2662,7 @@ struct ContentView: View {
         case "y" where !shifted:
             browser.recalling = true
         case "j" where shifted:
-            browser.showDownloads()
+            browser.showDownloads(keyed: true)
         case "v" where !shifted:
             // Edit › Paste asks AppKit for a target and found none for a
             // SwiftUI field on the Settings page, so ⌘V did nothing there.
