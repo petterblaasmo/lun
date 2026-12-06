@@ -1,5 +1,33 @@
 # Changelog
 
+## 0.3.5
+
+- A tab whose page uses the camera or the microphone says so on the tab, with a mark for each, and either can be paused from there.
+- A tab pulled off the top row or out of the column and let go over the page opens in a window of its own; picked tabs go together, and a window's only page can be dragged out too.
+- Payment cards and postal addresses can be saved in Lun and filled into a checkout's boxes after Touch ID: Settings › Passwords, off unless turned on.
+- Your own page scripts, Tampermonkey-style, can run from a folder: Settings › About › Developer › Run your own page scripts, off unless turned on. A script's `@match https://site/docs/*` also runs on `/docs/` itself.
+- Rest the pointer on a folded pin folder's heading and its pages are listed beside the column; a click opens one and the folder stays folded. Off unless turned on.
+- A pinned folder's menu has Delete Folder and Pins, which removes the folder, the folders in it and every pin inside them at once.
+- The column can be pulled down to 120 points with its titles kept, as Chrome's vertical tabs, rather than stopping at 176.
+- A mouse wheel's notches glide more evenly: they ramp up from rest, run together when you scroll fast, and no longer jump on a busy page.
+- Passwords: the list under a sign-in box shows every account kept for the site, and accounts the Passwords app files under a site's domain show up there too.
+- 1Password's extension keeps its link to the 1Password app, its helper no longer piles up in the background, and an extension Lun restarts stays unlocked.
+- Full screen on a ProMotion display no longer freezes the Mac's own animations, and a window comes back on launch after quitting in full screen.
+- With profiles in one window, choosing another profile's space in full screen stays in full screen, with no animation out and back in.
+- ⌘T's field gets the keys again after the developer tools were open, Copy Address copies the page you right-clicked or are peeking at, a shortened address copies in full, and Duplicate Tab keeps Back and Forward.
+- ⌘T can open another tab every time, as in Safari, even with an empty new tab open; Clear can keep the tab you're on; and Window › Keep Window on Top keeps a window over other apps'. All three off unless chosen.
+- Next Tab, Previous Tab and ⌘1–9 can count the pinned squares and pass over pinned rows: all pins as before, squares only, or none.
+- Tab can go to every link on a page too, as Safari's "Press Tab to highlight each item on a webpage" does. Off, as in Safari.
+- A paused tab can keep the Mac's media keys, so the play key no longer opens Apple Music once Lun is in the background. Off unless turned on.
+- ⌘Space can be given to New Tab or another command in Settings › Keyboard, once Spotlight's shortcut is off.
+- With icons only, the tab you're on can show a big close button in the middle of its icon, and the address field from any app can also open with Lun in front. Both off unless turned on.
+- In full screen, the menu bar can lie over the bars and the page, so nothing in the window moves as it comes down. Off unless turned on.
+- With New tab position on Top, the column's New Tab row sits above the loose tabs, where the tab it makes goes.
+- With tabs on top and Split View, each half shows its own close button at its own end.
+- A small window's title bar zooms on a double-click, and a link that opens a new window stays in the small window.
+- Pages and sites: a site's own right-click menu over a picture keeps Lun's away, the site card opens under its button, Darken This Site follows the page after Back, the pointer is an arrow again as it leaves the New Tab field, an empty tab's field sits in the middle of the window, and pages stop reporting their scroll when nothing uses it.
+- Importing from a damaged Zen session no longer hangs, and Tampermonkey catches script install links on Greasy Fork again.
+
 ## 0.3.4
 
 - A coding agent opening an address on your dev server works in your tab already on it, signed in as you are, and takes that tab to the page it asked for, instead of opening a copy of its own; localhost and 127.0.0.1 are one server. It opens a tab of its own only when it asks for one, or for a size, device or kept profile.

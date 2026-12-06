@@ -1,1 +1,1 @@
-Lun 0.3.4: a coding agent opening your dev server works in the tab you already have on it, signed in as you are, instead of opening a copy of its own.
+Lun 0.3.5: the camera and microphone marked on their tab, each to pause; tabs dragged out into a window of their own; saved cards and addresses filled into forms; your own page scripts; a peek into folded pin folders; a narrower column; a smoother mouse wheel; 1Password that stays connected; and fixes for full screen, passwords, ⌘T, Copy Address and Zen import.

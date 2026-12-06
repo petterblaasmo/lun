@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `kittelsen-sprite-900.jpg`: The Water Sprite, by Theodor Kittelsen, 1887.
+  https://commons.wikimedia.org/wiki/File:Theodor_Kittelsen_-_The_Water_Sprite_-_NG.K%26H.B.03202_-_National_Museum_of_Art,_Architecture_and_Design_(cropped).jpg
 - `heyerdahl-mill-900.jpg`: The Old Mill, by Hans Heyerdahl, 1884.
   https://commons.wikimedia.org/wiki/File:Hans_Heyerdahl_-_The_old_Mill_-_NG.M.00851_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `krohg-leiv-900.jpg`: Leiv Eirikson Discovering America, by Christian Krohg, 1893.

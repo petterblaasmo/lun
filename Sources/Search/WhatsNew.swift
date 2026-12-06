@@ -98,12 +98,26 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.5",
+            date: "6 December",
+            headline: "Who's watching, on the tab.",
+            lead: "A tab using the camera or microphone says so and pauses either, tabs drag out into windows, and cards fill in.",
+            painting: "kittelsen-sprite-900.jpg",
+            hero: Picture(light: "call-marks-light.jpg", dark: "call-marks-dark.jpg"),
+            features: [
+                Feature(symbol: "video", title: "Camera and mic", line: "Marked on their tab, each to pause"),
+                Feature(symbol: "macwindow.on.rectangle", title: "Drag a tab out", line: "Let go over the page for a window of its own"),
+                Feature(symbol: "creditcard", title: "Saved cards", line: "Filled in after Touch ID, once turned on"),
+            ],
+            more: ["Your own page scripts", "Peek into folded pin folders", "A column down to 120", "A smoother mouse wheel",
+                   "1Password stays connected", "Full screen on ProMotion"]
+        ),
+        Release(
             version: "0.3.4",
             date: "6 December",
             headline: "Your agent, in your tab.",
             lead: "A coding agent opening your dev server works in the tab you already have on it, signed in as you are, not a copy of its own.",
             painting: "heyerdahl-mill-900.jpg",
-            hero: Picture(light: "agent-dev-tab-light.jpg", dark: "agent-dev-tab-dark.jpg"),
             features: [
                 Feature(symbol: "hammer", title: "Your dev tab", line: "localhost opens in the tab you have"),
                 Feature(symbol: "person.crop.circle", title: "Signed in", line: "Your session, not a blank copy"),
