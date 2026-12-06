@@ -4907,21 +4907,31 @@ final class Browser: NSObject, ObservableObject {
             // Arc nests them (see PinTree.fromArc), and every page is a row:
             // nothing is left over for a tab group.
             let folded = prefs.listsPins && prefs.pinFolders
-            let filed = folded ? PinTree.fromArc(target.space?.pinned ?? [], into: PinFolders.folders(target.id)) : nil
-            let rows: [(item: ArcSidebar.Item, folder: UUID?)] = filed?.pages
-                ?? (prefs.listsPins ? pinned.filter { $0.folder == nil }.map { ($0.item, nil) } : [])
+            let filed = folded ? PinTree.fromArc(target.space?.pinned ?? [], into: PinFolders.folders(target.id),
+                                                 pins: defs.filter { $0.listed == true }.map { ($0.id, $0.folder) }) : nil
+            let rows: [(id: UUID, item: ArcSidebar.Item, folder: UUID?)] = filed?.pages
+                ?? (prefs.listsPins ? pinned.filter { $0.folder == nil }.map { (UUID(), $0.item, nil) } : [])
             for page in rows where !had.contains(where: { Browser.samePin($0, page.item.url) })
                 && !defs.contains(where: { $0.home == page.item.url.absoluteString }) {
                 let host = page.item.url.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
-                defs.append(PinDef(id: UUID(), letter: host.first.map { String($0).uppercased() } ?? "•",
+                defs.append(PinDef(id: page.id, letter: host.first.map { String($0).uppercased() } ?? "•",
                                    home: page.item.url.absoluteString, title: page.item.title,
                                    name: nil, listed: true, folder: page.folder, titled: true))
                 pins += 1
             }
             if let filed {
+                // Each folder stands under the pins above it that were made:
+                // a page already pinned here made none.
+                let made = Set(defs.map(\.id))
+                let folders = filed.folders.map { folder -> PinFolder in
+                    var folder = folder
+                    folder.pinsAbove = folder.pinsAbove?.filter(made.contains)
+                    if folder.pinsAbove?.isEmpty == true { folder.pinsAbove = nil }
+                    return folder
+                }
                 // Before the pins, so the row rebuilt for them finds their folders.
                 let before = Set(PinFolders.folders(target.id).map(\.id))
-                PinFolders.set(target.id, PinTree.withoutEmpty(filed.folders, keeping: before, pins: defs), from: self)
+                PinFolders.set(target.id, PinTree.withoutEmpty(folders, keeping: before, pins: defs), from: self)
             }
             Pins.set(target.id, defs, from: self)
             let pages = (folded ? [] : rows.isEmpty ? pinned : pinned.filter { $0.folder != nil })

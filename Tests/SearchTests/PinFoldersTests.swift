@@ -577,4 +577,79 @@ final class PinFoldersTests: XCTestCase {
         XCTAssertEqual(PinTree.depth(of: inner?.id ?? UUID(), in: filed.folders), 6)
         XCTAssertEqual(filed.pages.first?.folder, inner?.id)
     }
+
+    /// A space shaped as the one in #1152: loose pages first, then a folder,
+    /// loose pages between folders, a folder inside one; and the file as
+    /// Arc can leave it, a folder's childrenIds still naming a page moved
+    /// out of it to the top (its parentID says so) and missing one moved in.
+    private func arcSpaceWithLoosePages() throws -> Data {
+        func tab(_ id: String, parent: String) -> [String: Any] {
+            ["id": id, "parentID": parent, "title": id, "data": ["tab": ["savedURL": "https://\(id.lowercased()).example/", "savedTitle": id]]]
+        }
+        func list(_ id: String, parent: String, _ children: [String]) -> [String: Any] {
+            ["id": id, "parentID": parent, "title": id, "childrenIds": children, "data": ["list": [:] as [String: Any]]]
+        }
+        let items: [[String: Any]] = [
+            ["id": "pinned", "childrenIds": ["HyloNew", "Swifty", "PullRequests", "Swift", "HyloOld", "Solvers", "Parsers"],
+             "data": ["itemContainer": [:] as [String: Any]]],
+            // Stale: HyloNew was dragged out to the top, and PR3 dragged in
+            // without the folder's own list catching up.
+            list("PullRequests", parent: "pinned", ["PR1", "HyloNew", "PR2"]),
+            tab("HyloNew", parent: "pinned"),
+            tab("Swifty", parent: "pinned"),
+            tab("PR1", parent: "PullRequests"),
+            tab("PR2", parent: "PullRequests"),
+            tab("PR3", parent: "PullRequests"),
+            tab("Swift", parent: "pinned"),
+            tab("HyloOld", parent: "pinned"),
+            list("Solvers", parent: "pinned", ["Z3", "Theory"]),
+            tab("Z3", parent: "Solvers"),
+            list("Theory", parent: "Solvers", ["SMT"]),
+            tab("SMT", parent: "Theory"),
+            list("Parsers", parent: "pinned", ["Memo", "TreeSitter"]),
+            tab("Memo", parent: "Parsers"),
+            tab("TreeSitter", parent: "Parsers"),
+        ]
+        let space: [String: Any] = ["id": "s", "title": "Hylo", "newContainerIDs": ["pinned", "pinned"]]
+        let main: [String: Any] = ["spaces": ["s", space], "items": items, "topAppsContainerIDs": [] as [Any]]
+        return try JSONSerialization.data(withJSONObject: ["sidebar": ["containers": [["global": [:] as [String: Any]], main]]])
+    }
+
+    func testArcsPagesAreInTheFolderTheirParentNames() throws {
+        let pinned = try XCTUnwrap(Arc.parse(arcSpaceWithLoosePages(), profile: nil)?.spaces.first?.pinned)
+        func shape(_ nodes: [ArcSidebar.Node]) -> [String] {
+            nodes.map { node in
+                switch node {
+                case .item(let item): item.title
+                case .folder(let folder): "\(folder.title)(\(shape(folder.items).joined(separator: " ")))"
+                }
+            }
+        }
+        XCTAssertEqual(shape(pinned), ["HyloNew", "Swifty", "PullRequests(PR1 PR2 PR3)", "Swift", "HyloOld",
+                                       "Solvers(Z3 Theory(SMT))", "Parsers(Memo TreeSitter)"])
+    }
+
+    func testArcsFoldersStandAmongItsPagesAsInArc() throws {
+        let pinned = try XCTUnwrap(Arc.parse(arcSpaceWithLoosePages(), profile: nil)?.spaces.first?.pinned)
+        // A row the space already had stays above all of it.
+        let mine = UUID()
+        let filed = PinTree.fromArc(pinned, into: [], pins: [(mine, nil)])
+        let pins = [(id: mine, folder: UUID?.none)] + filed.pages.map { ($0.id, $0.folder) }
+        let names = Dictionary(uniqueKeysWithValues: filed.pages.map { ($0.id, $0.item.title) } + [(mine, "Mine")])
+        let drawn = PinTree.lines(pins: pins, folders: filed.folders).map { line -> String in
+            let indent = String(repeating: "  ", count: line.depth)
+            switch line {
+            case .folder(let folder, _): return indent + folder.name + "/"
+            case .pin(let id, _): return indent + (names[id] ?? "?")
+            case .item: return "?"
+            }
+        }
+        XCTAssertEqual(drawn, [
+            "Mine", "HyloNew", "Swifty",
+            "PullRequests/", "  PR1", "  PR2", "  PR3",
+            "Swift", "HyloOld",
+            "Solvers/", "  Z3", "  Theory/", "    SMT",
+            "Parsers/", "  Memo", "  TreeSitter",
+        ])
+    }
 }

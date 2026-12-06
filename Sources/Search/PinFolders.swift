@@ -520,23 +520,33 @@ enum PinTree {
     /// folder here, made inside `parent` unless one of the same name is
     /// already there, which is filled instead, at every depth Arc has.
     /// Returns the folders as they now are and each page with the folder it
-    /// goes in.
-    static func fromArc(_ nodes: [ArcSidebar.Node], into folders: [PinFolder], parent: UUID? = nil)
-        -> (folders: [PinFolder], pages: [(item: ArcSidebar.Item, folder: UUID?)]) {
+    /// goes in, and the id its pin is to be made with.
+    ///
+    /// A folder made here stands where Arc has it among the pages of its
+    /// level, below those before it and the rows already there (`pins`,
+    /// the space's rows, each with its folder): made with no pins above
+    /// it, every folder went above every page, and Arc's loose pages all
+    /// fell to the end (#1152). One already there keeps its place.
+    static func fromArc(_ nodes: [ArcSidebar.Node], into folders: [PinFolder], parent: UUID? = nil,
+                        pins: [(id: UUID, folder: UUID?)] = [])
+        -> (folders: [PinFolder], pages: [(id: UUID, item: ArcSidebar.Item, folder: UUID?)]) {
         var folders = folders
-        var pages: [(item: ArcSidebar.Item, folder: UUID?)] = []
+        var pages: [(id: UUID, item: ArcSidebar.Item, folder: UUID?)] = []
         func take(_ nodes: [ArcSidebar.Node], parent: UUID?) {
+            var above = pins.filter { $0.folder == parent }.map(\.id)
             for node in nodes {
                 switch node {
                 case .item(let item):
-                    pages.append((item, parent))
+                    let id = UUID()
+                    pages.append((id, item, parent))
+                    above.append(id)
                 case .folder(let inner):
                     let id: UUID
                     if let same = folders.first(where: { $0.parent == parent && !$0.isLive && $0.name.localizedCaseInsensitiveCompare(inner.title) == .orderedSame }) {
                         id = same.id
                     } else {
                         id = UUID()
-                        folders.append(PinFolder(id: id, name: inner.title, parent: parent))
+                        folders.append(PinFolder(id: id, name: inner.title, parent: parent, pinsAbove: above.isEmpty ? nil : above))
                     }
                     take(inner.items, parent: id)
                 }
