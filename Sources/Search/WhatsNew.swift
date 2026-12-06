@@ -98,12 +98,26 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.6",
+            date: "6 December",
+            headline: "Steadier, with fewer snags.",
+            lead: "iCloud signs in with Hide My Email, Lun no longer quits on macOS 15, and the floating video stays on screen.",
+            painting: "cappelen-holden-900.jpg",
+            hero: Picture(light: "window-tabs-light.jpg", dark: "window-tabs-dark.jpg"),
+            features: [
+                Feature(symbol: "icloud", title: "iCloud signs in", line: "With a Hide My Email extension installed"),
+                Feature(symbol: "checkmark.shield", title: "Steady on macOS 15", line: "No more quitting while switching tabs"),
+                Feature(symbol: "pip", title: "Video stays put", line: "The floating video stops at the screen's edge"),
+            ],
+            more: ["No hang switching big spaces", "Extensions keep the microphone", "Pinned extensions with icons only",
+                   "⌘Return in a tab's address", "⇧⌘J closes Downloads", "Always allow OpenCode"]
+        ),
+        Release(
             version: "0.3.5",
             date: "6 December",
             headline: "Who's watching, on the tab.",
             lead: "A tab using the camera or microphone says so and pauses either, tabs drag out into windows, and cards fill in.",
             painting: "kittelsen-sprite-900.jpg",
-            hero: Picture(light: "call-marks-light.jpg", dark: "call-marks-dark.jpg"),
             features: [
                 Feature(symbol: "video", title: "Camera and mic", line: "Marked on their tab, each to pause"),
                 Feature(symbol: "macwindow.on.rectangle", title: "Drag a tab out", line: "Let go over the page for a window of its own"),
