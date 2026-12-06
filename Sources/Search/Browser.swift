@@ -2323,16 +2323,17 @@ final class Browser: NSObject, ObservableObject {
 
     /// Downloads, wherever Settings › Downloads › Open Downloads says.
     /// `toggles`: the button, which closes the list or the panel it opened,
-    /// as a second press on an extension's button does; ⇧⌘J and the menu
-    /// only ever show, as they do the tab.
-    func showDownloads(toggles: Bool = false) {
+    /// as a second press on an extension's button does. `keyed`: ⇧⌘J and
+    /// the menu, which close the side panel they opened too, as the button
+    /// does (#999), but only ever show the tab and the card by the button.
+    func showDownloads(toggles: Bool = false, keyed: Bool = false) {
         switch prefs.downloadsOpening {
         case .tab:
             hoarding = true
         case .popover:
             downloadsHanging = toggles ? !downloadsHanging : true
         case .panel:
-            toggleDownloadsPanel(closes: toggles)
+            toggleDownloadsPanel(closes: toggles || keyed)
         }
     }
     @Published var recallHunt = ""

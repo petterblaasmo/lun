@@ -5,7 +5,8 @@ import XCTest
 
 /// Settings › Downloads › Open Downloads: a tab unless asked for, and each
 /// choice going where it says — the button closing what it opened, ⇧⌘J
-/// only ever showing — and the floating card kept off the button. On the
+/// closing the side panel too but only ever showing the rest — and the
+/// floating card kept off the button. On the
 /// model only: no window is ever shown.
 @MainActor
 final class DownloadsOpeningTests: XCTestCase {
@@ -53,10 +54,10 @@ final class DownloadsOpeningTests: XCTestCase {
     func testUnderTheButton() {
         let browser = Browser(record: WindowRecord())
         browser.prefs.downloadsOpening = .popover
-        browser.showDownloads()
+        browser.showDownloads(keyed: true)
         XCTAssertTrue(browser.downloadsHanging)
         // ⇧⌘J again: still there.
-        browser.showDownloads()
+        browser.showDownloads(keyed: true)
         XCTAssertTrue(browser.downloadsHanging)
         // The button: away.
         browser.showDownloads(toggles: true)
@@ -78,6 +79,26 @@ final class DownloadsOpeningTests: XCTestCase {
         browser.showDownloads(toggles: true)
         XCTAssertNil(browser.sidePanel)
         XCTAssertFalse(browser.sidePanelShown)
+        XCTAssertFalse(browser.hoarding)
+    }
+
+    /// ⇧⌘J opens Downloads in the side panel and closes it on the next
+    /// press, as the button does (#999). A key of your own does the same.
+    func testTheKeyTogglesTheSidePanel() throws {
+        let browser = Browser(record: WindowRecord())
+        browser.prefs.downloadsOpening = .panel
+        browser.showDownloads(keyed: true)
+        XCTAssertEqual(browser.sidePanel, .downloads)
+        XCTAssertTrue(browser.sidePanelShown)
+        browser.showDownloads(keyed: true)
+        XCTAssertNil(browser.sidePanel)
+        XCTAssertFalse(browser.sidePanelShown)
+
+        let command = try XCTUnwrap(Command.all.first { $0.id == "history.downloads" })
+        command.run(browser)
+        XCTAssertEqual(browser.sidePanel, .downloads)
+        command.run(browser)
+        XCTAssertNil(browser.sidePanel)
         XCTAssertFalse(browser.hoarding)
     }
 
