@@ -3303,7 +3303,10 @@ final class Browser: NSObject, ObservableObject {
         return tab.pin == nil || (tab.listed && layout.showsPinRows)
     }
 
-    func commitTabEdit(address: URL? = nil) {
+    /// `aside`: ⌘Return, as in ⌘L's field: the place opens in a new tab and
+    /// the tab being edited keeps its page, behind unless `front` (⇧⌘Return)
+    /// (#1100).
+    func commitTabEdit(address: URL? = nil, aside: Bool = false, front: Bool = false) {
         guard let id = editingTab, let tab = tabs.first(where: { $0.id == id }) else { return }
         if renamingTab {
             guard address == nil else { return }
@@ -3322,7 +3325,13 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         if address == nil, let picked = tabPicked, tabOffers.indices.contains(picked) {
-            takeTabOffer(tabOffers[picked])
+            let offer = tabOffers[picked]
+            if aside, offer.tab == nil, !offer.kind.isCommand {
+                cancelTabEdit()
+                open(offer.url, foreground: front, from: tab, mayWait: true)
+                return
+            }
+            takeTabOffer(offer)
             return
         }
         guard let url = address ?? destination(for: tabDraft) else {
@@ -3333,6 +3342,11 @@ final class Browser: NSObject, ObservableObject {
         editingTab = nil
         tabOffers = []
         tabPicked = nil
+        if aside {
+            tabDraft = ""
+            open(url, foreground: front, from: tab, mayWait: true)
+            return
+        }
         tab.go(to: url)
     }
 

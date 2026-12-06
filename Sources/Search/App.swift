@@ -2219,6 +2219,13 @@ struct ContentView: View {
         return (editor.delegate as? NSTextField)?.delegate is AddressField.Coordinator
     }
 
+    /// Whether the caret is in a tab's own address, typed into in the column
+    /// or across the top (TabAddressField, TabBar.swift).
+    private static func inTabAddressField(_ window: NSWindow) -> Bool {
+        guard let editor = window.firstResponder as? NSTextView else { return false }
+        return (editor.delegate as? NSTextField)?.delegate is TabAddressField.Coordinator
+    }
+
     /// Whether the tab switcher can come up: in this window, with nothing
     /// over the page it would have to cover. The find bar isn't one: it sits
     /// in a corner, stays open, and looks again on the tab picked (#553).
@@ -2590,6 +2597,13 @@ struct ContentView: View {
            browser.editingTab == nil, let window, event.window === window,
            ContentView.inAddressField(window) {
             browser.submit(aside: true, front: shifted)
+            return true
+        }
+        // The same in a tab's own address, typed into in the column or across
+        // the top (#1100): not while renaming it.
+        if event.keyCode == 36 || event.keyCode == 76, browser.editingTab != nil, !browser.renamingTab,
+           let window, event.window === window, ContentView.inTabAddressField(window) {
+            browser.commitTabEdit(aside: true, front: shifted)
             return true
         }
 
