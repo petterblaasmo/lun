@@ -110,20 +110,26 @@ final class OmniboxTransitionTests: XCTestCase {
             return field.convert(field.bounds, to: content)
         }
 
+        // The text field sits a little right of its card's middle, after the
+        // card's icon: the same inset wherever the card is, so it is measured
+        // from the card centred on the window, the same with the column on
+        // either side.
+        var insets: [CGFloat] = []
         for side in [SidebarPosition.left, .right] {
             prefs.sidePosition = side
             prefs.fieldOnWindow = false
             try await Task.sleep(for: .milliseconds(450))
             let pageField = try fieldFrame()
             let column = browser.layout.columnWidth
-            XCTAssertEqual(pageField.midX, content.bounds.midX + (side == .left ? column : -column) / 2, accuracy: 2)
 
             prefs.fieldOnWindow = true
             try await Task.sleep(for: .milliseconds(450))
             let windowField = try fieldFrame()
-            XCTAssertEqual(windowField.midX, content.bounds.midX, accuracy: 2)
+            insets.append(windowField.midX - content.bounds.midX)
+            XCTAssertEqual(pageField.midX - windowField.midX, (side == .left ? column : -column) / 2, accuracy: 2)
             XCTAssertEqual(windowField.midY, pageField.midY, accuracy: 2)
         }
+        XCTAssertEqual(insets[0], insets[1], accuracy: 2, "centred on the window, whichever side the column is on")
 
         browser.newTab()
         try await Task.sleep(for: .milliseconds(400))
@@ -143,8 +149,8 @@ final class OmniboxTransitionTests: XCTestCase {
         XCTAssertTrue(browser.active?.isBlank == true && browser.activeSplit != nil)
         let left = page.web.convert(page.web.bounds, to: content)
         let right = try fieldFrame()
-        XCTAssertGreaterThan(right.midX, content.bounds.midX + 30)
-        XCTAssertEqual(right.midX, (left.maxX + content.bounds.maxX - browser.layout.columnWidth) / 2, accuracy: 8)
+        XCTAssertGreaterThan(right.midX - insets[1], content.bounds.midX + 30)
+        XCTAssertEqual(right.midX - insets[1], (left.maxX + content.bounds.maxX - browser.layout.columnWidth) / 2, accuracy: 8)
     }
 
     private func addressField(in view: NSView) -> AddressField.Field? {
