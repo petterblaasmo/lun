@@ -182,6 +182,18 @@ struct Command: Identifiable {
         case app = "Lun", file = "File", edit = "Edit", view = "View", tabs = "Tabs", spaces = "Spaces", profiles = "Profiles", bookmarks = "Bookmarks", history = "History"
     }
 
+    /// Settings › Shortcuts' search: by name, by key as the menus write it
+    /// ("tab" and "⌘T" both find New Tab), or by the menu it sits in, so
+    /// "bookmark" finds Add This Page too (#1092).
+    func found(by hunt: String, key: KeyCombo?) -> Bool {
+        let words = hunt.trimmingCharacters(in: .whitespaces)
+        guard !words.isEmpty else { return true }
+        let display = key?.display ?? ""
+        return title.localizedCaseInsensitiveContains(words)
+            || section.rawValue.localizedCaseInsensitiveContains(words)
+            || display.localizedCaseInsensitiveContains(words.replacingOccurrences(of: " ", with: ""))
+    }
+
     let id: String
     let title: String
     let section: Section
@@ -367,7 +379,7 @@ struct Command: Identifiable {
         },
 
         Command("history.show", "Show History…", .history, KeyCombo("y")) { $0.recalling = true },
-        Command("history.downloads", "Downloads…", .history, KeyCombo("j", shift: true)) { $0.showDownloads() },
+        Command("history.downloads", "Downloads…", .history, KeyCombo("j", shift: true)) { $0.showDownloads(keyed: true) },
         Command("history.archive", "Archived Tabs…", .history, nil) { $0.archiving = true },
         Command("history.clearData", "Clear Browsing Data…", .history, KeyCombo("delete", shift: true)) { $0.clearBrowsingData() },
         Command("history.clear", "Clear History…", .history, nil) { HistoryClearing.ask(in: $0) },

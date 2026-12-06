@@ -547,7 +547,7 @@ struct SearchApp: App {
                 Divider()
                 Button("Show History…") { browser.recalling = true }
                     .shortcut("history.show")
-                Button("Downloads…") { browser.showDownloads() }
+                Button("Downloads…") { browser.showDownloads(keyed: true) }
                     .shortcut("history.downloads")
                 // Only while tabs close by themselves (Closing.swift).
                 if browser.prefs.tabLife != .never {
@@ -945,7 +945,8 @@ struct ContentView: View {
     @ViewBuilder
     private var stage: some View {
         if browser.prefs.splitView {
-            SplitStage(browser: browser, ahead: browser.ahead, corner: cardCorner, immersed: fullscreenTab?.id)
+            SplitStage(browser: browser, ahead: browser.ahead, corner: cardCorner, squareTop: topCard || rowsInCard,
+                       immersed: fullscreenTab?.id)
         } else if let tab = browser.active {
             Page(tab: tab, corner: cardCorner, browser: browser)
                 .overlay {
@@ -2219,6 +2220,13 @@ struct ContentView: View {
         return (editor.delegate as? NSTextField)?.delegate is AddressField.Coordinator
     }
 
+    /// Whether the caret is in a tab's own address, typed into in the column
+    /// or across the top (TabAddressField, TabBar.swift).
+    private static func inTabAddressField(_ window: NSWindow) -> Bool {
+        guard let editor = window.firstResponder as? NSTextView else { return false }
+        return (editor.delegate as? NSTextField)?.delegate is TabAddressField.Coordinator
+    }
+
     /// Whether the tab switcher can come up: in this window, with nothing
     /// over the page it would have to cover. The find bar isn't one: it sits
     /// in a corner, stays open, and looks again on the tab picked (#553).
@@ -2412,9 +2420,10 @@ struct ContentView: View {
             // takes it away, back to the tab you were on, which is the one
             // touched last. Chosen before closing, so close() doesn't wake a
             // neighbour on the way. Anything typed keeps it; so does being
-            // the last tab, where closing it would close the window.
+            // the last tab open, where closing it would close the window or
+            // open a pin you put down (#1099).
             if let blank = browser.active, blank.isBlank, browser.typed.isEmpty,
-               let back = browser.tabs.filter({ $0.id != blank.id }).max(by: { $0.touched < $1.touched }) {
+               let back = Browser.escapeBack(from: blank, among: browser.tabs) {
                 browser.select(back)
                 browser.close(blank)
                 return true
@@ -2591,6 +2600,13 @@ struct ContentView: View {
             browser.submit(aside: true, front: shifted)
             return true
         }
+        // The same in a tab's own address, typed into in the column or across
+        // the top (#1100): not while renaming it.
+        if event.keyCode == 36 || event.keyCode == 76, browser.editingTab != nil, !browser.renamingTab,
+           let window, event.window === window, ContentView.inTabAddressField(window) {
+            browser.commitTabEdit(aside: true, front: shifted)
+            return true
+        }
 
         // ⌘1 through ⌘9, and ⌘0, by the key rather than the character it
         // types. On AZERTY and many other layouts the top row types &, é, "…
@@ -2646,7 +2662,7 @@ struct ContentView: View {
         case "y" where !shifted:
             browser.recalling = true
         case "j" where shifted:
-            browser.showDownloads()
+            browser.showDownloads(keyed: true)
         case "v" where !shifted:
             // Edit › Paste asks AppKit for a target and found none for a
             // SwiftUI field on the Settings page, so ⌘V did nothing there.

@@ -66,13 +66,21 @@ struct Omnibox: View {
     /// in the middle of the window (idea 753).
     var high = false
 
+    /// The page's card corners, for the cover over a pane (see CardClip):
+    /// cut to them, as the page under it is, not square over them. Nought
+    /// for a cover over more than a card (the whole window's field).
+    var corner: CGFloat = 0
+    var squareTop = false
+
     /// The site chips' editor open, for a picture in a test (HomeTilesTests).
     var tilesEditorForTest: HomeTiles.Editing?
 
     init(browser: Browser, over: Bool, fitted: Bool = false, tab: Tab.ID? = nil, listOnly: CGFloat? = nil, high: Bool = false,
-         tilesEditorForTest: HomeTiles.Editing? = nil) {
+         corner: CGFloat = 0, squareTop: Bool = false, tilesEditorForTest: HomeTiles.Editing? = nil) {
         self.tilesEditorForTest = tilesEditorForTest
         self.high = high
+        self.corner = corner
+        self.squareTop = squareTop
         self.browser = browser
         self.typing = browser.typing
         self.over = over
@@ -123,9 +131,16 @@ struct Omnibox: View {
                     // the page behind the field).
                     // In a light window that is white over white, so the
                     // page is dimmed a little too (Palette.fieldDim).
+                    // Cut to the page's card: square, it painted over the
+                    // window's ground beyond the card's round corners (#1048).
                     Rectangle()
                         .fill(Palette.ground.opacity(browser.prefs.fieldHidesPage ? 1 : 0.74))
                         .overlay(Palette.fieldDim)
+                        .clipShape(Metrics.cardOutline(corner, squareTop: squareTop))
+                        // The whole pane still puts the field away: the
+                        // page's view, cut round only to the eye, would take
+                        // a click in its corners.
+                        .contentShape(Rectangle())
                         .ignoresSafeArea(.all, edges: fitted ? [] : .all)
                         .onTapGesture { browser.dismiss() }
                         .transition(.opacity)

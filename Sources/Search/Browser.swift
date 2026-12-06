@@ -2323,16 +2323,17 @@ final class Browser: NSObject, ObservableObject {
 
     /// Downloads, wherever Settings › Downloads › Open Downloads says.
     /// `toggles`: the button, which closes the list or the panel it opened,
-    /// as a second press on an extension's button does; ⇧⌘J and the menu
-    /// only ever show, as they do the tab.
-    func showDownloads(toggles: Bool = false) {
+    /// as a second press on an extension's button does. `keyed`: ⇧⌘J and
+    /// the menu, which close the side panel they opened too, as the button
+    /// does (#999), but only ever show the tab and the card by the button.
+    func showDownloads(toggles: Bool = false, keyed: Bool = false) {
         switch prefs.downloadsOpening {
         case .tab:
             hoarding = true
         case .popover:
             downloadsHanging = toggles ? !downloadsHanging : true
         case .panel:
-            toggleDownloadsPanel(closes: toggles)
+            toggleDownloadsPanel(closes: toggles || keyed)
         }
     }
     @Published var recallHunt = ""
@@ -3303,7 +3304,10 @@ final class Browser: NSObject, ObservableObject {
         return tab.pin == nil || (tab.listed && layout.showsPinRows)
     }
 
-    func commitTabEdit(address: URL? = nil) {
+    /// `aside`: ⌘Return, as in ⌘L's field: the place opens in a new tab and
+    /// the tab being edited keeps its page, behind unless `front` (⇧⌘Return)
+    /// (#1100).
+    func commitTabEdit(address: URL? = nil, aside: Bool = false, front: Bool = false) {
         guard let id = editingTab, let tab = tabs.first(where: { $0.id == id }) else { return }
         if renamingTab {
             guard address == nil else { return }
@@ -3322,7 +3326,13 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         if address == nil, let picked = tabPicked, tabOffers.indices.contains(picked) {
-            takeTabOffer(tabOffers[picked])
+            let offer = tabOffers[picked]
+            if aside, offer.tab == nil, !offer.kind.isCommand {
+                cancelTabEdit()
+                open(offer.url, foreground: front, from: tab, mayWait: true)
+                return
+            }
+            takeTabOffer(offer)
             return
         }
         guard let url = address ?? destination(for: tabDraft) else {
@@ -3333,6 +3343,11 @@ final class Browser: NSObject, ObservableObject {
         editingTab = nil
         tabOffers = []
         tabPicked = nil
+        if aside {
+            tabDraft = ""
+            open(url, foreground: front, from: tab, mayWait: true)
+            return
+        }
         tab.go(to: url)
     }
 
@@ -6451,6 +6466,15 @@ final class Browser: NSObject, ObservableObject {
         for state in parked.values { for tab in state.tabs { armSwipeClose(tab) } }
     }
 
+    /// Where Escape on a new tab never sent anywhere goes back to: the tab
+    /// touched last, of those still open. Not a pin holding no page: put
+    /// down with ⌘W, or not opened since launch, it is closed as far as you
+    /// can tell, and Escape woke it (#1099). Nil keeps the new tab.
+    static func escapeBack(from blank: Tab, among tabs: [Tab]) -> Tab? {
+        tabs.filter { $0.id != blank.id && !($0.pin != nil && $0.asleep) }
+            .max { $0.touched < $1.touched }
+    }
+
     /// `goingBack`: lands on the tab viewed before this one whatever Settings
     /// says, as a swipe back that closes a link's tab means to.
     func close(_ tab: Tab, goingBack: Bool = false) {
@@ -6761,6 +6785,17 @@ final class Browser: NSObject, ObservableObject {
         let behind = loose.filter { !onScreen.contains($0.id) }
         let going = prefs.clearKeepsFront && !behind.isEmpty ? behind : loose
         closingTogether { batch in clear(going, batch: batch) }
+    }
+
+    /// The window brought back by the Dock icon, ⌘N or a link after the
+    /// last one was closed, with Settings › General › Start with a fresh
+    /// window: fresh, as a launch leaves it (see Session.fresh). Pins,
+    /// groups and named tabs stay; the others go together, so one ⇧⌘T
+    /// brings them back, and a New Tab is in front (#1060).
+    func startFreshAgain() {
+        let going = tabs.filter { $0.pin == nil && $0.name == nil && !$0.bench && group(of: $0) == nil }
+        if !going.isEmpty { closingTogether { batch in clear(going, batch: batch) } }
+        if active?.isBlank != true { newTab() }
     }
 
     /// Tabs closed as one act: remembered together, so
@@ -11528,6 +11563,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     @objc(_webView:queryPermission:forOrigin:completionHandler:)
     func webView(_ webView: WKWebView, queryPermission name: String, forOrigin origin: WKSecurityOrigin,
                  completionHandler: @escaping (WKPermissionDecision) -> Void) {
+        // An extension's own page in a tab: what was answered for the
+        // extension (#2122).
+        if Browser.extensionScheme(origin.protocol) {
+            return completionHandler(Browser.extensionPermission(name, origin: origin, in: webView))
+        }
         let kind: CaptureChoices.Kind? = name == "camera" ? .camera : name == "microphone" ? .microphone : nil
         guard let kind, !origin.host.isEmpty, !Browser.extensionScheme(origin.protocol),
               tab(for: webView)?.agent != true,
@@ -11538,6 +11578,32 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         case true?: completionHandler(.grant)
         case false?: completionHandler(.deny)
         case nil: completionHandler(.prompt)
+        }
+    }
+
+    /// navigator.permissions.query for the camera or microphone from an
+    /// extension's own page (its popup, side panel, a tab of its own or a
+    /// recording offscreen document): what was answered for the extension,
+    /// which askedForCapture keeps under its scheme://id and lets its next
+    /// getUserMedia straight in by. It heard "prompt" for ever, so an
+    /// extension that waits for "granted" (Shani's popup) asked again at
+    /// every open (#2122). The device-name worry of idea 1440 is a site's:
+    /// told "granted", an extension's page is let straight in as soon as it
+    /// asks, and the names come with that. A private window's, or any other
+    /// permission: "prompt", as before.
+    static func extensionPermission(_ name: String, origin: WKSecurityOrigin, in webView: WKWebView) -> WKPermissionDecision {
+        extensionPermission(name, scheme: origin.protocol, host: origin.host,
+                            persistent: webView.configuration.websiteDataStore.isPersistent)
+    }
+
+    static func extensionPermission(_ name: String, scheme: String, host: String, persistent: Bool,
+                                    settings: UserDefaults = Store.settings) -> WKPermissionDecision {
+        let kind: CaptureChoices.Kind? = name == "camera" ? .camera : name == "microphone" ? .microphone : nil
+        guard let kind, persistent, extensionScheme(scheme), !host.isEmpty else { return .prompt }
+        switch CaptureChoices.mediaDecision(kind, origin: "\(scheme.lowercased())://\(host.lowercased())", in: settings) {
+        case true?: return .grant
+        case false?: return .deny
+        case nil: return .prompt
         }
     }
 

@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.6
+
+- iCloud.com no longer signs you out a second after signing in when a Hide My Email extension is installed.
+- Lun no longer quits on macOS 15 while opening, closing or switching tabs.
+- Switching to a space with many tabs or pins no longer hangs for seconds when extensions are installed.
+- Extensions you've allowed to use the microphone or camera no longer ask for it again every time their popup opens.
+- The floating video no longer slides off the screen when dragged to an edge: it stops just inside and springs back if pulled further.
+- Pinned extensions no longer disappear when the column shows icons only.
+- With Start with a fresh window on, reopening a window after closing the last one now starts fresh, as a new launch does.
+- Esc on an empty New Tab no longer opens a pin you closed when it's the only tab open.
+- ⌘Return while typing in a tab's address now opens the result in a new tab, as it does in the ⌘L field.
+- With Downloads set to open in the side panel, pressing ⇧⌘J again now closes it.
+- Searching shortcuts in Settings now also matches the menu name, so "bookmark" finds Add This Page.
+- The page's rounded corners no longer turn square while the floating address field is open over it.
+- The Liquid Glass tab no longer has a pixel clipped off its left and right edges.
+- "Always allow" is now offered for OpenCode's signed `opencode` program, as it is for Claude Code.
+- Settings › Passwords now says that Apple Passwords accounts show under sign-in boxes only while Save and fill passwords is on.
+
 ## 0.3.5
 
 - A tab whose page uses the camera or the microphone says so on the tab, with a mark for each, and either can be paused from there.
