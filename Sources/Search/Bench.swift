@@ -6348,7 +6348,8 @@ final class Bench {
                     column.layoutSubtreeIfNeeded()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         column.layoutSubtreeIfNeeded()
-                        let top = Double(SideBar.drawnPinFrames[folder.id]?.minY ?? 0)
+                        // The rows' own space starts at drawnPinTop in the column.
+                        let top = Double((SideBar.drawnPinTop ?? 0) + (SideBar.drawnPinFrames[folder.id]?.minY ?? 0))
                         let list = pages.isEmpty ? nil : FolderPeekList(browser: browser, name: folder.name, pages: pages)
                         let root = ZStack(alignment: .topLeading) {
                             SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: tall)
