@@ -60,16 +60,30 @@ extension Browser {
         if delay <= 0 { set() } else { DispatchQueue.main.asyncAfter(deadline: .now() + delay) { MainActor.assumeIsolated { set() } } }
     }
 
+    /// Whether the window is marked opaque to the window server. Glass is
+    /// clear, so the Mac's blur shows behind it. An opaque window in full
+    /// screen on a display faster than 60 Hz (ProMotion) lets the window
+    /// server scan it out directly at a variable rate, which froze every
+    /// animation on the Mac, the Dock's and other apps' too, until a banner
+    /// or anything else floating over it made it composite again (#2002).
+    /// Not opaque there, it keeps compositing; the ground stays solid.
+    nonisolated static func prefersOpaqueBacking(glassy: Bool, fullScreen: Bool, maxRefreshRate: Int) -> Bool {
+        guard !glassy else { return false }
+        if fullScreen, maxRefreshRate > 60 { return false }
+        return true
+    }
+
     /// The window under the views: clear for glass, otherwise the colour of
     /// the ground, so a resize or a slide never shows another colour at the
-    /// edge for a frame.
-    func paintGround(_ window: NSWindow?) {
+    /// edge for a frame. `maxRefreshRate`: its screen's, unless a test says.
+    func paintGround(_ window: NSWindow?, maxRefreshRate: Int? = nil) {
         guard let window else { return }
+        let rate = maxRefreshRate ?? window.screen?.maximumFramesPerSecond ?? NSScreen.main?.maximumFramesPerSecond ?? 60
+        let inFullScreen = fullScreen || window.styleMask.contains(.fullScreen)
+        window.isOpaque = Self.prefersOpaqueBacking(glassy: glassy, fullScreen: inFullScreen, maxRefreshRate: rate)
         if glassy {
-            window.isOpaque = false
             window.backgroundColor = .clear
         } else {
-            window.isOpaque = true
             window.backgroundColor = asCards || standsOnCard ? Palette.NS.frame : Palette.NS.ground
         }
     }

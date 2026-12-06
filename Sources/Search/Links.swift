@@ -253,10 +253,19 @@ final class Links: NSObject, NSApplicationDelegate {
             if Shared.prefs.screenshotsInDownloads { Screenshots.shared.watch(true) }
         }
         let plain = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
-        guard !plain else { return }
-        DispatchQueue.main.async {
-            guard !NSApp.windows.contains(where: { $0.contentView != nil && !($0 is NSPanel) }) else { return }
-            Links.summon()
+        if !plain {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { Links.recoverLaunchWindow(plain: false, allowFollowUp: false) }
+            }
+        }
+        // Quit in native full screen, macOS's state restoration can finish
+        // the launch with no browser window in sight until the Dock icon is
+        // clicked (#2003). Looked at once AppKit's restoration has settled:
+        // a window made or brought forward if none came.
+        if !Store.testing {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                MainActor.assumeIsolated { Links.recoverLaunchWindow(plain: plain, allowFollowUp: true) }
+            }
         }
     }
 
@@ -742,6 +751,43 @@ final class Links: NSObject, NSApplicationDelegate {
         guard deliver == nil, window == nil, !summoned else { return }
         summoned = true
         _ = NSApp.delegate?.applicationOpenUntitledFile?(NSApp)
+    }
+
+    /// A launch ends with a browser window in sight: one macOS's state
+    /// restoration left out (after quitting in full screen, #2003), or one
+    /// a launch that came to open something never asked for, is made or
+    /// brought forward.
+    @MainActor
+    private static func recoverLaunchWindow(plain: Bool, allowFollowUp: Bool) {
+        let windows = NSApp.windows
+        let action = Browsers.launchRecovery(
+            plain: plain,
+            keptAway: Browsers.keptAway,
+            hidden: NSApp.isHidden,
+            testing: Store.testing,
+            hasLittle: !LittleWindow.all.isEmpty,
+            hasBrowserWindow: !Browsers.browserWindows(in: windows).isEmpty,
+            hasShownBrowserWindow: Browsers.hasShownBrowserWindow(in: windows),
+            everShown: Browsers.everShown
+        )
+        switch action {
+        case .none:
+            return
+        case .summon:
+            if deliver == nil, window == nil {
+                summon()
+            } else if window == nil {
+                _ = NSApp.delegate?.applicationOpenUntitledFile?(NSApp)
+            }
+            if !NSApp.isHidden, !Store.testing { comeForward() }
+            if allowFollowUp {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                    MainActor.assumeIsolated { recoverLaunchWindow(plain: plain, allowFollowUp: false) }
+                }
+            }
+        case .front:
+            _ = Browsers.frontLaunchWindow()
+        }
     }
 
     /// ⌘⇧F, the Help menu, and the About page all come here: a draft issue
