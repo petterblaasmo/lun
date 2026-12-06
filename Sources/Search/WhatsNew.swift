@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.8",
+            date: "6 December",
+            headline: "Fewer ads, fewer questions.",
+            lead: "A stray click no longer opens an ad tab, a trusted site opens its app without asking, and you can bookmark a page you aren't on.",
+            painting: "gloersen-vagsli-900.jpg",
+            hero: Picture(light: "winter-tabs-light.jpg", dark: "winter-tabs-dark.jpg"),
+            features: [
+                Feature(symbol: "hand.raised", title: "No pop-under ads", line: "A click on the page stays on the page"),
+                Feature(symbol: "arrow.up.forward.app", title: "Always allow an app", line: "Meeting links open Zoom without asking"),
+                Feature(symbol: "bookmark", title: "New Bookmark…", line: "Save an address you aren't on"),
+            ],
+            more: ["A Stop for each coding agent", "Agents say where they'll work"]
+        ),
+        Release(
             version: "0.3.7",
             date: "6 December",
             headline: "Quicker videos, lighter memory.",
             lead: "YouTube starts in seconds with Shield on, extensions stop swelling Lun's memory, and folder sync stops stuttering.",
             painting: "baade-moonlight-900.jpg",
-            hero: Picture(light: "night-tabs-light.jpg", dark: "night-tabs-dark.jpg"),
             features: [
                 Feature(symbol: "play.rectangle", title: "Videos start", line: "No more black wait on YouTube with Shield"),
                 Feature(symbol: "memorychip", title: "Lighter with extensions", line: "Ones for some sites stay small"),
