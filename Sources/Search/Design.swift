@@ -331,6 +331,14 @@ enum Metrics {
     /// this round.
     static let cardGap: CGFloat = 8
     static let cardRadius: CGFloat = 10
+    /// The page's outline on its card: round at all four corners, or at the
+    /// bottom two only when the top of the card is square (CardClip.squareTop),
+    /// the page's top a straight line under the row above it.
+    static func cardOutline(_ corner: CGFloat, squareTop: Bool = false) -> UnevenRoundedRectangle {
+        let top = squareTop ? 0 : corner
+        return UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: corner,
+                                      bottomTrailingRadius: corner, topTrailingRadius: top, style: .continuous)
+    }
     /// A line of a list on one of Lun's own pages (History's visits): as
     /// tall as a tab standing in the column, and drawn as one is.
     static let pageRow: CGFloat = 36
