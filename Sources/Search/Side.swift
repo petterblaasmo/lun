@@ -477,16 +477,17 @@ struct SideBar: View {
                 $0.modifier(EndInset(bottom: footHeight))
             }
             .padding(.bottom, CGFloat(browser.players.count) * (rowHeight + SideBar.playerGap)
-                     + (agentHere && !icons ? agentCard + SideBar.playerGap : 0)
+                     + (agentHere && !icons ? agentCards : 0)
                      + (agentDoneHere ? AgentDoneStatus.cardHeight(row: rowHeight) + SideBar.playerGap : 0)
                      + (updateHere ? rowHeight + SideBar.playerGap : 0))
 
             VStack(spacing: 0) {
                 Spacer()
-                // A coding agent allowed in this window: its card and Stop,
-                // in the column rather than over the page (AgentBanner).
+                // The coding agents allowed in this window: a card and Stop
+                // for each, in the column rather than over the page
+                // (AgentBanner).
                 if agentHere, !icons {
-                    AgentStatus(browser: browser, style: .row)
+                    AgentStatus(browser: browser, style: .row, spacing: SideBar.playerGap)
                         .padding(.horizontal, Metrics.sideInset)
                         .padding(.bottom, SideBar.playerGap)
                         .transition(.opacity)
@@ -2260,16 +2261,17 @@ struct SideBar: View {
     }
     /// Between what plays in another tab and the foot's doors.
     private static let playerGap: CGFloat = 4
-    /// The agent's card at the column's foot (AgentStatus).
-    private var agentCard: CGFloat {
-        AgentStatus.cardHeight(row: rowHeight, auto: agents.session?.auto == true, saved: agents.session?.files.isEmpty == false)
+    /// The agents' cards at the column's foot (AgentStatus), each with the
+    /// gap above the next.
+    private var agentCards: CGFloat {
+        AgentStatus.cardsHeight(in: browser, row: rowHeight, gap: SideBar.playerGap)
     }
     /// "Update ready" is showing at the foot (UpdateNotice); not in the
     /// column of icons, where there is no room for its words.
     private var updateHere: Bool { !icons && UpdateNotice.shown(updater, prefs) != nil }
-    /// An agent's pill is showing in this window (AgentControl), and not
-    /// folded away while it rests.
-    private var agentHere: Bool { agents.shownIn == ObjectIdentifier(browser) && !agents.resting }
+    /// An agent's card is showing in this window (AgentControl), and not
+    /// folded away while they rest.
+    private var agentHere: Bool { !agents.shown(in: browser).isEmpty && !agents.resting }
     /// An agent done here, having left nothing in the window (AgentDoneStatus).
     private var agentDoneHere: Bool { !icons && AgentDoneStatus.shown(in: browser) }
 

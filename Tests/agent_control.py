@@ -15,8 +15,11 @@ password's value kept in the page; typing checked; a real click and the page
 it leads to; addresses Search won't go to and keys it won't press; a
 picture with the password blacked out; your tabs unseen unless allowed,
 read-only when allowed, a private one never; Stop dropping the connection;
-Don't Allow, and no question again straight after. The pill gone as soon as
-the agent disconnects, and shown idle, then let go, when it stops asking.
+Don't Allow for that one alone; Don't Allow All for every one waiting too,
+and no question again straight after. The pill gone as soon as the agent
+disconnects, and shown idle, then let go, when it stops asking. Several at
+once: each with its own Stop, never seeing the other's tabs, Stop on one
+leaving the other working.
 
 "Always allow": not offered for a client the harness's Python started, nor
 for one an ad-hoc signed launcher started; a launcher's own requirement
@@ -610,8 +613,22 @@ def main():
         t.ok("Don't Allow: refused", err and code(x) == "not_allowed", x)
         t.ok("and nothing opened", not any(t_["url"].endswith("/form") and t_["bench"] and not t_["url"].startswith(BASE + "/done")
                                            and t_["id"] not in tabs_before for t_ in sv.cmd({"do": "tabs"})["tabs"]))
+        n = c.send("tools/call", {"name": "list_tabs", "arguments": {}})
+        t.ok("Don't Allow refuses that one alone: asking again is asked at once",
+             until(lambda: agents().get("state") == "asking"), agents())
+        waiting = raw_hold("waiting")
+        t.ok("Don't Allow All: another waits its turn", until(lambda: agents().get("sessions") == 2, 3), agents())
+        until(lambda: agents("draw").get("drawn") is True)
+        time.sleep(0.7)
+        agents("click", on="denyAll")
+        x, err = said("list_tabs", {}, c.answer(n))
+        t.ok("Don't Allow All, clicked: refused", err and code(x) == "not_allowed", x)
+        heard = waiting.makefile("rb").readline()
+        t.ok("Don't Allow All: and the one waiting with it", b"not_allowed" in heard, heard)
+        t.ok("Don't Allow All: nobody left", until(lambda: agents().get("connected") is False, 3), agents())
+        waiting.close()
         x, err = c.tool("list_tabs")
-        t.ok("no new question straight after", err and code(x) == "not_now", x)
+        t.ok("no new question straight after Don't Allow All", err and code(x) == "not_now", x)
 
         # ---- L5: a question walked away from isn't asked again straight away
         time.sleep(11)
@@ -662,7 +679,7 @@ def main():
         x1, err1 = said("open_tab", {}, p1.answer(n1))
         t.ok("several: the first is let in", not err1 and x1.get("headless") is True, x1)
         t.ok("several: then the second is asked", until(lambda: agents().get("asking") == "Codex"), agents())
-        agents("allow")
+        agents("allow", tabs=True)
         x2, err2 = said("open_tab", {}, p2.answer(n2))
         t.ok("several: the second is let in too", not err2 and x2.get("headless") is True, x2)
         t.ok("several: both at once", agents().get("allowedCount") == 2, agents())
@@ -672,12 +689,23 @@ def main():
         t.ok("several: one may work in your window", not err, y)
         y, err = p2.tool("open_tab", url=f"{BASE}/form?live=2", live=True)
         t.ok("several: but only one at a time", err and code(y) == "busy_window", y)
-        t.ok("several: Stop says how many", agents().get("stopTitle") == "Stop 2 Agents", agents())
+        listed, err = p2.tool("list_tabs")
+        urls = [p["url"] for p in listed.get("tabs", [])] if not err else []
+        t.ok("several: with your tabs, yours but never the other agent's",
+             any(u.endswith("/yours") for u in urls) and not any("live=1" in u or "setcookie" in u for u in urls), listed)
+        st = agents("draw")
+        t.ok("several: a Stop drawn for each", [(e["client"], e["pillDrawn"]) for e in st.get("each", [])]
+             == [("Claude Code", True), ("Codex", True)], st)
+        t.ok("several: File › Stop says how many", st.get("stopTitle") == "Stop 2 Agents", st)
+        agents("stop", client="Claude Code")
+        x, err = p1.tool("list_tabs")
+        t.ok("several: one's Stop stops it", err and code(x) == "stopped", x)
+        y, err = p2.tool("read_page", page=x2.get("page"))
+        t.ok("several: and leaves the other working", not err and agents().get("allowedCount") == 1, (y, agents()))
         agents("stop")
-        t.ok("several: Stop stops them all", until(lambda: agents().get("connected") is False), agents())
-        for who in (p1, p2):
-            x, err = who.tool("list_tabs")
-            t.ok("several: and each hears it", err and code(x) == "stopped", x)
+        t.ok("several: File › Stop stops the rest", until(lambda: agents().get("connected") is False), agents())
+        x, err = p2.tool("list_tabs")
+        t.ok("several: and it hears it", err and code(x) == "stopped", x)
         t.ok("several: their headless pages gone", agents().get("pages") == 0, agents())
         p1.close()
         p2.close()
