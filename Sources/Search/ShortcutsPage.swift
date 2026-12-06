@@ -12,7 +12,7 @@ struct ShortcutsPage: View {
     @State private var hunt = ""
     @FocusState private var hunting: Bool
 
-    /// By name, or by key as the menus write it: "tab" and "⌘T" both find New Tab.
+    /// By name, by key as the menus write it, or by menu (Command.found).
     private func shown(_ command: Command) -> Bool {
         if command.section == .spaces, !prefs.usesSpaces { return false }
         if command.section == .profiles, !Profiles.shared.several { return false }
@@ -20,11 +20,7 @@ struct ShortcutsPage: View {
         if Command.dusk.contains(command.id), command.id != Command.darken, !browser.prefs.darkensPages { return false }
         if Command.archive.contains(command.id), prefs.tabLife == .never { return false }
         if Command.capture.contains(command.id), !prefs.capturesPages { return false }
-        let words = hunt.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty else { return true }
-        let key = store.key(for: command.id)?.display ?? ""
-        return command.title.localizedCaseInsensitiveContains(words)
-            || key.localizedCaseInsensitiveContains(words.replacingOccurrences(of: " ", with: ""))
+        return command.found(by: hunt, key: store.key(for: command.id))
     }
 
     /// The keys that pick a tab by its place: not a menu command, and not
