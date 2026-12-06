@@ -118,8 +118,13 @@ struct SideBar: View {
     private var stripUp: Bool { strip && prefs.doorsUp }
     /// The foot's doors one above the other, and the margin under them.
     private var stackedDoors: CGFloat {
-        CGFloat(SideFoot.doors(layout, browser.fetches, hanging: browser.downloadsHanging, spaces: SpaceButtons.count(prefs, browser.everySpace))) * 28 + 8
+        let counted = CGFloat(SideFoot.doors(layout, browser.fetches, hanging: browser.downloadsHanging, spaces: SpaceButtons.count(prefs, browser.everySpace))) * 28 + 8
+        // With pinned extensions stacked over the puzzle (#1045), what
+        // the foot measures is the more.
+        return max(counted, layout.toolbar ? 0 : stackedFoot)
     }
+    /// The stacked foot's height as drawn, with icons only (foot).
+    @State private var stackedFoot: CGFloat = 0
     /// With icons only, the band the stacked lights take: gone in full
     /// screen, with them.
     private var lightsBand: CGFloat { browser.fullScreen ? 8 : Metrics.iconLights }
@@ -2317,6 +2322,9 @@ struct SideBar: View {
     private var foot: some View {
         SideFoot(browser: browser, prefs: prefs, fetches: browser.fetches, vertical: icons, live: doorsFoot, width: width)
             .environment(\.spaceDrop, SpaceDrop(frames: frames, lit: spaceLit))
+            // One above the other, as tall as it is drawn: the pinned
+            // extensions among them aren't counted (stackedDoors).
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if icons { stackedFoot = $0 } }
     }
 
 }
@@ -2333,8 +2341,8 @@ struct SideFoot: View {
     private var layout: TabLayout { browser.layout }
     @ObservedObject var prefs: Preferences
     @ObservedObject var fetches: Fetches
-    /// The column of icons: one above the other, centred, no pinned
-    /// extensions (their list is still the puzzle's).
+    /// The column of icons: one above the other, centred, the pinned
+    /// extensions too, above the puzzle (#1045).
     var vertical = false
     /// Up in the lights' row, right of back, forward and reload, laid out
     /// to its far end: `width` is then what that row has left.
@@ -2352,7 +2360,7 @@ struct SideFoot: View {
                 AgentStatus(browser: browser, style: .icon)
                 AgentDoneStatus(browser: browser, style: .icon)
                 if layout.footDownloads { FetchDoor(browser: browser, fetches: fetches, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing, live: live) }
-                if !layout.toolbar { ExtensionSlot(browser: browser, edge: prefs.sidePosition == .right ? .leading : .trailing, room: 0, puzzle: !prefs.hidesExtensionsDoor, live: live) }
+                if !layout.toolbar { ExtensionSlot(browser: browser, edge: prefs.sidePosition == .right ? .leading : .trailing, puzzle: !prefs.hidesExtensionsDoor, live: live, vertical: true) }
                 if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing) }
                 SpaceButtons(browser: browser, vertical: true)
                 if browser.isPrivate { PrivateMark() } else if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser) }
