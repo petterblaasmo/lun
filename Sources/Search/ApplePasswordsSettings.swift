@@ -13,6 +13,9 @@ struct ApplePasswordsCard: View {
     @ObservedObject private var apple = ApplePasswords.shared
     @State private var code = ""
     @FocusState private var typing: Bool
+    /// Its accounts hang from sign-in boxes only while Lun fills them in, so
+    /// the rows say which switch that is when it is off.
+    static let fillPrompt = "Turn on Save and fill passwords, in Passwords, to see Apple Passwords accounts under sign-in boxes."
 
     var body: some View {
         Group {
@@ -24,7 +27,7 @@ struct ApplePasswordsCard: View {
             } else {
                 Card {
                     Line("Passwords from Apple's Passwords app",
-                         apple.entitled ? "Accounts and verification codes saved in the Passwords app, under their box. Unofficial: Lun talks to the helper Apple made for its Chrome extension, as that extension. Never in private tabs." : ApplePasswords.needsEntitlement) {
+                         apple.entitled ? "Accounts and verification codes saved in the Passwords app, under their box while Save and fill passwords is on. Unofficial: Lun talks to the helper Apple made for its Chrome extension, as that extension. Never in private tabs." : ApplePasswords.needsEntitlement) {
                         Switch(on: $prefs.applePasswords)
                     }
                     if prefs.applePasswords, apple.entitled {
@@ -49,7 +52,7 @@ struct ApplePasswordsCard: View {
                 Line(apple.trouble ?? "Not connected", "macOS stops Apple's helper the moment Lun starts it. The iCloud Passwords extension needs that helper too.") { EmptyView() }
             } else {
                 Line(ApplePasswords.title(state: apple.state, trouble: apple.trouble, connecting: apple.connecting),
-                     "Your Mac shows a code, and you type it here. Once per launch of Lun, and only when you first want an account: under a sign-in box, Connect Apple Passwords… asks for it there.") {
+                     Self.connectDetail(fillsPasswords: prefs.fillsPasswords)) {
                     Pill("Connect…") { Task { await apple.connect() } }
                         .disabled(apple.state == .starting)
                 }
@@ -78,10 +81,22 @@ struct ApplePasswordsCard: View {
                 }
             }
         case .paired:
-            Line("Connected", "Until Lun quits. Accounts show under sign-in boxes, marked Apple Passwords; macOS may ask for Touch ID before one is filled.") {
+            Line("Connected", Self.connectedDetail(fillsPasswords: prefs.fillsPasswords)) {
                 Pill("Disconnect") { apple.disconnect() }
             }
         }
+    }
+
+    static func connectDetail(fillsPasswords: Bool) -> String {
+        "Your Mac shows a code, and you type it here. Once per launch of Lun, and "
+            + (fillsPasswords ? "only when you first want an account: under a sign-in box, Connect Apple Passwords… asks for it there."
+                              : "only when you first want an account. \(fillPrompt)")
+    }
+
+    static func connectedDetail(fillsPasswords: Bool) -> String {
+        "Until Lun quits. "
+            + (fillsPasswords ? "Accounts show under sign-in boxes, marked Apple Passwords; macOS may ask for Touch ID before one is filled."
+                              : fillPrompt)
     }
 
     private func send() {

@@ -6,6 +6,22 @@ import XCTest
 /// again and again must leave the Settings row as it is.
 @MainActor
 final class ApplePasswordsRowTests: XCTestCase {
+    /// Its accounts show only while Lun fills sign-ins in: with that off, the
+    /// Connect… and Connected rows, and the switch's own row, name the switch
+    /// that turns it on (#997).
+    func testRowsNameTheSwitchThatShowsSuggestions() throws {
+        let master = try XCTUnwrap(SettingsIndex.item("passwords.save")).title
+        XCTAssertTrue(try XCTUnwrap(SettingsIndex.item("passwords.apple")).detail.contains(master))
+        XCTAssertTrue(ApplePasswordsCard.connectDetail(fillsPasswords: false).contains(master))
+        XCTAssertTrue(ApplePasswordsCard.connectedDetail(fillsPasswords: false).contains(master))
+        XCTAssertTrue(ApplePasswordsCard.connectedDetail(fillsPasswords: false).hasPrefix("Until Lun quits."))
+
+        let on = ApplePasswordsCard.connectedDetail(fillsPasswords: true)
+        XCTAssertTrue(on.contains("Accounts show under sign-in boxes"))
+        XCTAssertFalse(on.contains(master))
+        XCTAssertFalse(ApplePasswordsCard.connectDetail(fillsPasswords: true).contains(master))
+    }
+
     private func titles(of apple: ApplePasswords) -> (AnyCancellable, () -> [String]) {
         var seen: [String] = []
         let watch = Publishers.CombineLatest3(apple.$state, apple.$trouble, apple.$connecting).sink {
