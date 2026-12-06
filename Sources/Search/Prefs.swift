@@ -78,6 +78,22 @@ enum TabLife: Int, CaseIterable, Identifiable {
     }
 }
 
+/// Which pins Next Tab, Previous Tab and ⌘1–9 count (found in Settings).
+enum TabKeyPins: String {
+    case all, squares, none
+
+    static let key = "tabs.keysPins"
+
+    func includes(isPin: Bool, shownAsRow: Bool) -> Bool {
+        guard isPin else { return true }
+        switch self {
+        case .all: return true
+        case .squares: return !shownAsRow
+        case .none: return false
+        }
+    }
+}
+
 /// Where a new tab goes in the row (Settings › Tabs).
 enum NewTabPlace: String {
     case next, top, end
@@ -540,6 +556,11 @@ final class Preferences: ObservableObject {
     /// tabs (see Browser.switcherRow). Off unless asked for (#1110).
     @Published var switcherLeavesOutPins: Bool {
         didSet { store.set(switcherLeavesOutPins, forKey: "tabs.switcherLeavesOutPins") }
+    }
+    /// Next Tab, Previous Tab and ⌘1–9 count all pins unless asked
+    /// otherwise: pinned squares only, or none (#1963).
+    @Published var tabKeyPins: TabKeyPins {
+        didSet { store.set(tabKeyPins.rawValue, forKey: TabKeyPins.key) }
     }
     /// Where a new tab goes in the row. Next unless asked for.
     @Published var newTabPlace: NewTabPlace {
@@ -1519,6 +1540,7 @@ final class Preferences: ObservableObject {
         homeTiles = store.bool(forKey: "home.tiles")
         switcherBehindFirst = store.bool(forKey: "tabs.switcherBehindFirst")
         switcherLeavesOutPins = store.bool(forKey: "tabs.switcherLeavesOutPins")
+        tabKeyPins = store.string(forKey: TabKeyPins.key).flatMap(TabKeyPins.init(rawValue:)) ?? .all
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         frontLinksBeside = store.object(forKey: "tabs.frontBeside") as? Bool ?? true
         // On for everyone who never touched it (Drice, 25 Nov 2026).

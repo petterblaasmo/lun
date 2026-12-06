@@ -128,6 +128,7 @@ enum KeptSettings {
         keep("undoReopensTab", \.undoReopensTab)
         keep("switcherBehindFirst", \.switcherBehindFirst)
         keep("switcherLeavesOutPins", \.switcherLeavesOutPins)
+        keep("tabKeyPins", \.tabKeyPins)
         keep("newTabPlace", \.newTabPlace)
         keep("frontLinksBeside", \.frontLinksBeside)
         keep("swipeBackCloses", \.swipeBackCloses)

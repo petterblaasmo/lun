@@ -3,14 +3,14 @@ import WebKit
 import XCTest
 @testable import Search
 
-/// #348: Settings › Tabs › Switching tabs by key leaves out pinned tabs. On,
-/// Next and Previous Tab and ⌘1–8 move among regular tabs only, as the ⌃Tab
-/// switcher does; from a pin, Next goes to the first regular tab and
-/// Previous to the last. Off, pins come first, as before.
+/// #348: Next and Previous Tab and ⌘1–8 can leave out pinned tabs
+/// (`tabs.keysPins` None, found in Settings): they move among regular tabs
+/// only; from a pin, Next goes to the first regular tab and Previous to the
+/// last. All, the default, puts pins first, as before.
 @MainActor
 final class TabKeysSkipPinsTests: XCTestCase {
     private var browser: Browser!
-    private var was = false
+    private var was = TabKeyPins.all
 
     override class func setUp() {
         TestWorld.enter()
@@ -23,13 +23,13 @@ final class TabKeysSkipPinsTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
         browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        was = browser.prefs.switcherLeavesOutPins
+        was = browser.prefs.tabKeyPins
         browser.closeAll()
     }
 
     override func tearDown() {
         browser?.closeAll()
-        browser?.prefs.switcherLeavesOutPins = was
+        browser?.prefs.tabKeyPins = was
         browser = nil
         super.tearDown()
     }
@@ -53,7 +53,7 @@ final class TabKeysSkipPinsTests: XCTestCase {
     }
 
     func testOffPinsComeFirst() {
-        browser.prefs.switcherLeavesOutPins = false
+        browser.prefs.tabKeyPins = .all
         let (pins, loose) = row()
         browser.select(index: 0)
         XCTAssertEqual(browser.activeID, pins[0].id)
@@ -63,7 +63,7 @@ final class TabKeysSkipPinsTests: XCTestCase {
     }
 
     func testOnNumbersCountRegularTabsOnly() {
-        browser.prefs.switcherLeavesOutPins = true
+        browser.prefs.tabKeyPins = .none
         let (pins, loose) = row()
         XCTAssertFalse(browser.tabShortcutTargets.contains { target in pins.contains { $0.id == target.id } })
         browser.select(index: 0)
@@ -73,7 +73,7 @@ final class TabKeysSkipPinsTests: XCTestCase {
     }
 
     func testOnNextAndPreviousGoRoundTheRegularTabs() {
-        browser.prefs.switcherLeavesOutPins = true
+        browser.prefs.tabKeyPins = .none
         let (_, loose) = row()
         browser.step(-1)
         XCTAssertEqual(browser.activeID, loose[2].id)
@@ -84,7 +84,7 @@ final class TabKeysSkipPinsTests: XCTestCase {
     }
 
     func testOnFromAPinNextIsTheFirstAndPreviousTheLast() {
-        browser.prefs.switcherLeavesOutPins = true
+        browser.prefs.tabKeyPins = .none
         let (pins, loose) = row()
         browser.select(pins[1])
         browser.step(1)
@@ -94,9 +94,20 @@ final class TabKeysSkipPinsTests: XCTestCase {
         XCTAssertEqual(browser.activeID, loose[2].id)
     }
 
-    /// Lun's call: off, with no row (RetiredSettings).
-    func testOffWithNoRow() {
+    /// Lun's call: the switcher's own switch off, with no row
+    /// (RetiredSettings); the keys' choice found in Settings, with no row
+    /// of its own, and no longer following the switcher's.
+    func testTheSwitcherIsOffWithNoRowAndTheKeysAreFound() throws {
         XCTAssertNil(SettingsIndex.item("tabs.switcherLeavesOutPins"))
         XCTAssertTrue(RetiredSettings.keys.contains("tabs.switcherLeavesOutPins"))
+        let keys = try XCTUnwrap(SettingsIndex.item(TabKeyPins.key))
+        XCTAssertTrue(keys.findOnly)
+        XCTAssertTrue(SettingsIndex.find("next tab pinned").contains { $0.id == TabKeyPins.key })
+        browser.prefs.tabKeyPins = .all
+        browser.prefs.switcherLeavesOutPins = true
+        defer { browser.prefs.switcherLeavesOutPins = false }
+        let (pins, _) = row()
+        browser.select(index: 0)
+        XCTAssertEqual(browser.activeID, pins[0].id, "the switcher's switch is the switcher's alone")
     }
 }
