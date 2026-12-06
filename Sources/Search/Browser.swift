@@ -10591,11 +10591,30 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             // leaves, the first time held until its inspector answers; any
             // other site's not at all (DevTabRecorder).
             if policy == .allow, action.targetFrame?.isMainFrame == true, let tab = self?.tab(for: webView) {
-                DevTabRecorder.shared.going(tab, webView, to: action.request.url) { decisionHandler(policy, preferences) }
+                DevTabRecorder.shared.going(tab, webView, to: action.request.url) {
+                    decisionHandler(Browser.staying(policy, to: action.request.url), preferences)
+                }
                 return
             }
-            decisionHandler(policy, preferences)
+            decisionHandler(Browser.staying(policy, to: action.request.url), preferences)
         }
+    }
+
+    /// WebKit's answer for a web page allowed here: loaded without first
+    /// being tried as an app link. A Safari "Add to Dock" web app claims its
+    /// site's addresses, and told only `.allow`, WebKit handed a link or a
+    /// redirect to that site over to the web app, which opened in place of
+    /// the page (#1140). Arc never did. Allow + 2 is WebKit's
+    /// `_WKNavigationActionPolicyAllowWithoutTryingAppLink`, with no public
+    /// name. Links to another app's own scheme never get here: they are
+    /// cancelled and handed over in `decide` as before.
+    static let allowHere = WKNavigationActionPolicy(rawValue: WKNavigationActionPolicy.allow.rawValue + 2) ?? .allow
+
+    /// The answer WebKit is given for a navigation decided here: a web
+    /// address allowed stays in Search; anything else as it was.
+    static func staying(_ policy: WKNavigationActionPolicy, to url: URL?) -> WKNavigationActionPolicy {
+        guard policy == .allow, let scheme = url?.scheme?.lowercased(), ["http", "https"].contains(scheme) else { return policy }
+        return allowHere
     }
 
     /// Links the window has no business showing — mail, calls, an app's own
