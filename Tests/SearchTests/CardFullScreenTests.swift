@@ -42,4 +42,50 @@ final class CardFullScreenTests: XCTestCase {
         // Fixed at off in Lun: no row for it (RetiredSettings).
         XCTAssertNil(SettingsIndex.items.first { $0.id == "layout.cardsFullScreen" })
     }
+
+    /// Native full screen on ProMotion (> 60 Hz) leaves `window.isOpaque` false
+    /// so the window server stays off direct scanout, which froze the Mac's
+    /// animations, while keeping the solid ground and no glass (#2002).
+    func testFullScreenOnProMotionUsesNonOpaqueBackingWithSolidGround() {
+        XCTAssertTrue(Browser.prefersOpaqueBacking(glassy: false, fullScreen: false, maxRefreshRate: 120))
+        XCTAssertTrue(Browser.prefersOpaqueBacking(glassy: false, fullScreen: true, maxRefreshRate: 60))
+        XCTAssertFalse(Browser.prefersOpaqueBacking(glassy: false, fullScreen: true, maxRefreshRate: 120))
+        XCTAssertFalse(Browser.prefersOpaqueBacking(glassy: true, fullScreen: false, maxRefreshRate: 60))
+
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let savedGlass = browser.prefs.glass
+        defer { browser.prefs.glass = savedGlass }
+        browser.prefs.glass = false
+
+        // Never ordered in: far off every screen, and only painted.
+        let window = NSWindow(
+            contentRect: NSRect(x: -30_000, y: -30_000, width: 900, height: 600),
+            styleMask: [.titled, .closable, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+
+        browser.fullScreen = false
+        browser.paintGround(window, maxRefreshRate: 120)
+        XCTAssertTrue(window.isOpaque)
+        XCTAssertNotEqual(window.backgroundColor, .clear)
+
+        browser.fullScreen = true
+        browser.paintGround(window, maxRefreshRate: 120)
+        XCTAssertFalse(browser.glassy)
+        XCTAssertFalse(window.isOpaque)
+        XCTAssertNotEqual(window.backgroundColor, .clear)
+
+        browser.paintGround(window, maxRefreshRate: 60)
+        XCTAssertTrue(window.isOpaque)
+
+        browser.fullScreen = false
+        browser.paintGround(window, maxRefreshRate: 120)
+        XCTAssertTrue(window.isOpaque)
+    }
 }
