@@ -455,6 +455,9 @@ struct TabSwitcherOverlay: View {
     /// switcher, and each has this over its page. None for a browser's,
     /// which has a switcher of its own.
     var host: Tab.ID?
+    /// The glass the window under it wears (Browser.panelGlass): the
+    /// panels wear it too. None over a small window, which has none.
+    var glass: GlassStyle?
     let pick: (Tab.ID) -> Void
 
     /// A moon's card beside a grid card, at its biggest: small, as the
@@ -535,7 +538,7 @@ struct TabSwitcherOverlay: View {
             }
         }
         .padding(16)
-        .elevated(.overlay, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .elevated(.overlay, in: RoundedRectangle(cornerRadius: 16, style: .continuous), glass: glass)
         .background(GeometryReader { box in
             Color.clear.preference(key: PanelFrame.self, value: box.frame(in: .global))
         })
@@ -612,7 +615,7 @@ struct TabSwitcherOverlay: View {
             }
         }
         .padding(8)
-        .elevated(.overlay, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .elevated(.overlay, in: RoundedRectangle(cornerRadius: 16, style: .continuous), glass: glass)
         .background(GeometryReader { box in
             Color.clear.preference(key: MoonsFrame.self, value: box.frame(in: .global))
         })

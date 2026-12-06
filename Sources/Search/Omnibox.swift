@@ -191,7 +191,7 @@ struct Omnibox: View {
                     // picture as a white or dark smudge (idea 952).
                     UnlessThemed(over: over) { Breath() }
 
-                    Color.clear.elevated(.float, in: shape)
+                    Color.clear.elevated(.float, in: shape, glass: browser.panelGlass)
                 }
             }
             .overlay {

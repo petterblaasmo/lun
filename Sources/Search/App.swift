@@ -1358,6 +1358,7 @@ struct ContentView: View {
             switcher: browser.tabSwitcher,
             tab: { [browser] id in browser.tabs.first { $0.id == id } ?? LittleWindow.holding(id)?.tab },
             current: browser.activeID,
+            glass: browser.panelGlass,
             pick: { [browser] id in browser.commitTabSwitch(picking: id) }
         )
     }

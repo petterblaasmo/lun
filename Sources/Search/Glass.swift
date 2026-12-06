@@ -46,6 +46,11 @@ extension Browser {
     /// Whether the column lays its own opaque ground and wash.
     var columnGround: Bool { !glassUnder && !columnGlass }
 
+    /// The glass a panel floating over the page wears (⌘L's and ⌘K's field
+    /// and the list under it, the ⌃Tab switcher): the window's, Liquid or
+    /// frosted as Glass › Style has it; none while the window isn't glass.
+    var panelGlass: GlassStyle? { glassy ? prefs.glassStyle : nil }
+
     /// The column wearing the glass while it leaves, or back to what it
     /// wears at rest: at once, or `after` the slide.
     func leaveOnGlass(_ on: Bool, after delay: TimeInterval = 0) {
@@ -201,6 +206,46 @@ struct GlassGround: View {
             Palette.frame
         }
     }
+}
+
+/// A floating panel's ground on a glass window (Elevated's `glass`): a pane
+/// of the window's glass over the page rather than the desktop, Liquid or
+/// the Mac's frosted blur of what is under it in the window. Its own colour
+/// lies over the pane, part way, so the ink on it reads over any page: a
+/// busy page under clear glass lost the muted rows' words.
+struct PanelGlass<S: InsettableShape>: View {
+    let style: GlassStyle
+    let shape: S
+    let fill: Color
+
+    /// How much of the panel's own colour lies on the pane. Liquid Glass is
+    /// clear, and takes more than the frosted blur, which is milky already.
+    static func veil(_ style: GlassStyle) -> Double { style == .liquid ? 0.55 : 0.35 }
+
+    var body: some View {
+        ZStack {
+            if style == .liquid, #available(macOS 26, *) {
+                Color.clear.glassEffect(.regular, in: shape)
+            } else {
+                WithinWindow().clipShape(shape)
+            }
+            shape.fill(fill.opacity(Self.veil(style)))
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// The Mac's frosted blur of what is in the window under it.
+private struct WithinWindow: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .popover
+        view.blendingMode = .withinWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }
 
 /// What is behind the window, blurred by the Mac. Kept active when the
