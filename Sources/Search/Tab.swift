@@ -3876,6 +3876,7 @@ final class PageView: WKWebView {
             return
         }
         onTouch?()
+        notePress()
         super.mouseDown(with: event)
     }
 
@@ -4076,7 +4077,14 @@ final class PageView: WKWebView {
 
     override func rightMouseDown(with event: NSEvent) {
         if underCover(event, press: true) { return }
+        notePress()
         super.rightMouseDown(with: event)
+    }
+
+    /// A press about to reach the page, as AppKit has it: before the page
+    /// hears of it, so a pop-under can't come before it (PopUnders.swift).
+    private func notePress() {
+        PopupGestureRelay.tab(for: self)?.popupGesture.pressed()
     }
 
     /// The side buttons a mouse has for back and forward — button 3 and 4.
@@ -4089,7 +4097,9 @@ final class PageView: WKWebView {
         switch event.buttonNumber {
         case 3 where canGoBack: goBack()
         case 4 where canGoForward: goForward()
-        default: super.otherMouseDown(with: event)
+        default:
+            notePress()
+            super.otherMouseDown(with: event)
         }
     }
 

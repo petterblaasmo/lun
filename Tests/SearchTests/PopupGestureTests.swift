@@ -244,6 +244,85 @@ final class PopupGestureTests: XCTestCase {
         XCTAssertNil(read("input+opt"))
     }
 
+    func testRelayReadsAPressAndTheLinkUnderIt() {
+        let press = PopupGestureRelay.read("input+cmd+press\nhttps://shop.example/a+b?c=1")
+        XCTAssertEqual(press?.kind, "input")
+        XCTAssertEqual(press?.command, true)
+        XCTAssertEqual(press?.press, true)
+        XCTAssertEqual(press?.link?.absoluteString, "https://shop.example/a+b?c=1")
+        XCTAssertEqual(PopupGestureRelay.read("middle+press")?.press, true)
+        XCTAssertNil(PopupGestureRelay.read("middle+press")?.link)
+        XCTAssertEqual(PopupGestureRelay.read("input")?.press, false)
+        XCTAssertNil(PopupGestureRelay.read("input+press+opt\nhttps://a.example"))
+    }
+
+    func testRelaySaysWhichLinkWasPressed() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var sent = [], listeners = {};
+        var window = { webkit: { messageHandlers: { officePopupGesture: {
+          postMessage: function (kind) { sent.push(kind); }
+        } } } };
+        function addEventListener(type, callback) { listeners[type] = callback; }
+        function Element(name, href) { this.localName = name; this.href = href; }
+        function press(path) {
+          listeners.mousedown({ type: 'mousedown', button: 0, isTrusted: true, composedPath: function () { return path; } });
+        }
+        """)
+        context.evaluateScript(PopupGestureRelay.script)
+        context.evaluateScript("""
+        press([new Element('span'), new Element('a', 'https://shop.example/x'), new Element('body')]);
+        press([new Element('div'), new Element('a', ''), new Element('body')]);
+        press([new Element('a', { animVal: 'https://svg.example/' })]);
+        press([{ localName: 'a', href: 'https://not-an-element.example/' }]);
+        """)
+        XCTAssertEqual(context.evaluateScript("JSON.stringify(sent)")?.toString(),
+                       #"["input+press\nhttps://shop.example/x","input+press","input+press\nhttps://svg.example/","input+press"]"#)
+        XCTAssertNil(context.exception)
+    }
+
+    func testAPressIsKeptUntilAKey() {
+        var gesture = PopupGesture()
+        // Lun's world, before AppKit had a press: nothing to say it of.
+        gesture.pressed(on: "shop.example")
+        XCTAssertNil(gesture.press)
+        gesture.pressed(now: 3)
+        XCTAssertEqual(gesture.press, PagePress(time: 3, link: nil))
+        gesture.pressed(on: "shop.example")
+        XCTAssertEqual(gesture.press, PagePress(time: 3, link: "shop.example"))
+        gesture.keyed()
+        XCTAssertNil(gesture.press)
+        gesture.pressed(now: 4)
+        gesture.clear()
+        XCTAssertNil(gesture.press)
+    }
+
+    func testAPopUnderIsATabForAnotherSiteAfterAPressNotOnItsLink() {
+        let page = URL(string: "https://stream.example/watch/1")
+        func refuses(_ target: String?, frame: String? = "stream.example", press: PagePress? = PagePress(time: 10),
+                     sized: Bool = false, now: TimeInterval = 10.2) -> Bool {
+            PopUnders.refuses(target.flatMap(URL.init(string:)), page: page, frame: frame, press: press, sized: sized, now: now)
+        }
+        // A press on the video, on blank space: the ad's tab is refused.
+        XCTAssertTrue(refuses("https://routhssortly.com/r?z=1"))
+        // Its own site, a subdomain of it, the frame's site: allowed.
+        XCTAssertFalse(refuses("https://stream.example/next"))
+        XCTAssertFalse(refuses("https://cdn.stream.example/next"))
+        XCTAssertFalse(refuses("https://player.example/full", frame: "player.example"))
+        // The link pressed, or its site.
+        XCTAssertFalse(refuses("https://shop.example/x", press: PagePress(time: 10, link: "shop.example")))
+        XCTAssertTrue(refuses("https://ads.example/x", press: PagePress(time: 10, link: "shop.example")))
+        // A window the page sizes: Sign in with…, a payment.
+        XCTAssertFalse(refuses("https://accounts.google.com/o/oauth2", sized: true))
+        // No press just before: a key, or long ago.
+        XCTAssertFalse(refuses("https://routhssortly.com/", press: nil))
+        XCTAssertFalse(refuses("https://routhssortly.com/", now: 15.5))
+        // Nothing to judge: about:blank, data:.
+        XCTAssertFalse(refuses("about:blank"))
+        XCTAssertFalse(refuses(nil))
+        XCTAssertFalse(refuses("data:text/html,hi"))
+    }
+
     func testRelaySaysWhichKeysWereHeld() throws {
         let context = try XCTUnwrap(JSContext())
         context.evaluateScript("""
@@ -265,7 +344,7 @@ final class PopupGestureTests: XCTestCase {
         listeners.mousedown({ type: 'mousedown', button: 0, metaKey: true, isTrusted: false });
         """)
         XCTAssertEqual(context.evaluateScript("JSON.stringify(sent)")?.toString(),
-                       #"["input+cmd","input+cmd+shift","input+cmd","middle+shift"]"#)
+                       #"["input+cmd","input+cmd+shift","input+cmd+press","middle+shift+press"]"#)
         XCTAssertNil(context.exception)
     }
 
