@@ -287,7 +287,7 @@ enum AgentWords {
 }
 
 /// "Claude Code wants to use Search", Allow or Don't Allow.
-private struct AgentQuestion: View {
+struct AgentQuestion: View {
     @ObservedObject var session: AgentSession
 
     var body: some View {
@@ -402,8 +402,22 @@ private struct AgentQuestion: View {
 
     /// The name is the program's own word for itself; this is macOS's.
     private var detail: String {
-        let from = session.program.isEmpty ? "" : "From \(session.program) on this Mac. "
-        return from + "It works in tabs of its own while you watch, until you press Stop. "
+        let browser = session.browser
+        let space = browser.flatMap { $0.prefs.usesSpaces ? $0.space.name : nil }
+        let profile = browser.flatMap { Profiles.shared.list.count > 1 ? Profiles.shared.profile($0.profileID).name : nil }
+        return Self.detail(program: session.program, space: space, profile: profile)
+    }
+
+    /// Where it will work, said plainly: an agent names no place, so it
+    /// works in the window that was in front, and that is easy to miss when
+    /// Allow is clicked without reading which window asked (#1105). The
+    /// space with spaces on, and the profile with more than one.
+    static func detail(program: String, space: String?, profile: String?) -> String {
+        let from = program.isEmpty ? "" : "From \(program) on this Mac. "
+        let named = [space.flatMap { $0.isEmpty ? nil : "the “\($0)” space" },
+                     profile.flatMap { $0.isEmpty ? nil : "the “\($0)” profile" }].compactMap { $0 }
+        let place = named.isEmpty ? "" : ", in \(named.joined(separator: " of "))"
+        return from + "It works in this window\(place), in tabs of its own while you watch, until you press Stop. "
             + "It never sees passwords, card numbers, private tabs or Settings."
     }
 }
