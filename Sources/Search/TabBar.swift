@@ -2632,12 +2632,15 @@ struct OneClick: ViewModifier {
 /// button; to anything else it isn't there, and the tab goes on as before.
 struct CloseClick: NSViewRepresentable {
     let armed: Bool
+    /// The tab whose cross it is, for a test to find it by.
+    var tab: UUID? = nil
     let act: () -> Void
 
     func makeNSView(context: Context) -> NSView { Cross() }
 
     func updateNSView(_ view: NSView, context: Context) {
         (view as? Cross)?.armed = armed
+        (view as? Cross)?.tab = tab
         (view as? Cross)?.act = act
     }
 
@@ -2647,6 +2650,7 @@ struct CloseClick: NSViewRepresentable {
 
     final class Cross: NSView {
         var armed = false
+        var tab: UUID?
         var act: () -> Void = {}
         private var pressed = false
 
