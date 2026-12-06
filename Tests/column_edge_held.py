@@ -42,8 +42,9 @@ def held(start, end, steps=24):
 
 def follows(drawn):
     """The page's near side as far from the edge at the last held step as
-    at the first."""
-    return abs((drawn[-2]["minX"] - drawn[-2]["edge"]) - (drawn[0]["minX"] - drawn[0]["edge"])) <= 1
+    at the first after the hold's layout: the first step is drawn a frame
+    late, before the page is laid out once for the hold (see held)."""
+    return abs((drawn[-2]["minX"] - drawn[-2]["edge"]) - (drawn[1]["minX"] - drawn[1]["edge"])) <= 1
 
 
 def kept(w, within=4):
