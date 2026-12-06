@@ -38,8 +38,8 @@ final class NarrowStripTests: XCTestCase {
     func testNeverUnderTheLineWithTitles() {
         let prefs = Preferences()
         prefs.narrowsToIcons = true
-        prefs.sideWidth = Metrics.sideMin
-        XCTAssertEqual(prefs.defaultLayout.columnWidth, Metrics.narrowLine)
+        prefs.sideWidth = Metrics.sideMin - 30
+        XCTAssertEqual(prefs.defaultLayout.columnWidth, Metrics.sideMin)
         prefs.sideWidth = 300
         XCTAssertEqual(prefs.defaultLayout.columnWidth, 300)
     }
@@ -61,10 +61,18 @@ final class NarrowStripTests: XCTestCase {
         // Off: clamped as it always was, never the strip.
         XCTAssertEqual(SideBar.held(100, narrows: false).width, Metrics.sideMin)
         XCTAssertFalse(SideBar.held(100, narrows: false).narrow)
-        // On: under the line is the strip, at it and past it titles.
+        // On: under the line is the strip, at it and past it titles, held at
+        // the least width until pulled out past it, then any width at all
+        // down to the least, as Chrome's vertical tabs go (no jump from 200).
+        XCTAssertLessThan(Metrics.narrowLine, Metrics.sideMin)
         XCTAssertTrue(SideBar.held(Metrics.narrowLine - 1, narrows: true).narrow)
         XCTAssertNil(SideBar.held(Metrics.narrowLine - 1, narrows: true).width)
-        XCTAssertEqual(SideBar.held(Metrics.narrowLine, narrows: true).width, Metrics.narrowLine)
+        XCTAssertEqual(SideBar.held(Metrics.narrowLine, narrows: true).width, Metrics.sideMin)
+        XCTAssertFalse(SideBar.held(Metrics.sideMin - 1, narrows: true).narrow)
+        XCTAssertEqual(SideBar.held(Metrics.sideMin - 1, narrows: true).width, Metrics.sideMin)
+        for wanted in stride(from: Metrics.sideMin, through: 200, by: 10) {
+            XCTAssertEqual(SideBar.held(wanted, narrows: true).width, wanted, "\(Int(wanted)) is held as it is")
+        }
         XCTAssertEqual(SideBar.held(1000, narrows: true).width, Metrics.sideMax)
         // Taken from the strip, a short pull brings titles back.
         let fromStrip = Metrics.narrowLine - SideBar.stripPull

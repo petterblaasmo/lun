@@ -353,13 +353,19 @@ final class FavoritesTileTests: XCTestCase {
         XCTAssertLessThanOrEqual(Metrics.favoriteTile, 56)
     }
 
-    func testTheNarrowestColumnTakesThree() {
-        let cells = SideBar.pinCells(7, room: room(Metrics.sideMin), tiles: true)
+    /// 176, the column's least before it went down to Metrics.sideMin
+    /// (#767), takes three; the narrowest two, still tiles.
+    func testANarrowColumnTakesThreeAndTheNarrowestTwo() {
+        let cells = SideBar.pinCells(7, room: room(176), tiles: true)
         XCTAssertEqual(perRow(cells), [3, 2, 2])
         let width = cells[0].width
         XCTAssertGreaterThanOrEqual(width, Metrics.favoriteLeast)
         XCTAssertEqual(cells[0].height, min(Metrics.favoriteTile, width), "never taller than wide")
         XCTAssertGreaterThan(cells[0].height, 44, "…and still a tile, not a square")
+        let least = SideBar.pinCells(7, room: room(Metrics.sideMin), tiles: true)
+        XCTAssertEqual(perRow(least), [2, 2, 2, 1])
+        XCTAssertGreaterThanOrEqual(least[0].width, Metrics.favoriteLeast)
+        XCTAssertGreaterThan(least[0].height, 44, "still a tile at the least width")
     }
 
     func testTheWidestColumnHasWiderTilesNotMore() {
