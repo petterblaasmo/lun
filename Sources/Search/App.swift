@@ -2412,9 +2412,10 @@ struct ContentView: View {
             // takes it away, back to the tab you were on, which is the one
             // touched last. Chosen before closing, so close() doesn't wake a
             // neighbour on the way. Anything typed keeps it; so does being
-            // the last tab, where closing it would close the window.
+            // the last tab open, where closing it would close the window or
+            // open a pin you put down (#1099).
             if let blank = browser.active, blank.isBlank, browser.typed.isEmpty,
-               let back = browser.tabs.filter({ $0.id != blank.id }).max(by: { $0.touched < $1.touched }) {
+               let back = Browser.escapeBack(from: blank, among: browser.tabs) {
                 browser.select(back)
                 browser.close(blank)
                 return true

@@ -6451,6 +6451,15 @@ final class Browser: NSObject, ObservableObject {
         for state in parked.values { for tab in state.tabs { armSwipeClose(tab) } }
     }
 
+    /// Where Escape on a new tab never sent anywhere goes back to: the tab
+    /// touched last, of those still open. Not a pin holding no page: put
+    /// down with ⌘W, or not opened since launch, it is closed as far as you
+    /// can tell, and Escape woke it (#1099). Nil keeps the new tab.
+    static func escapeBack(from blank: Tab, among tabs: [Tab]) -> Tab? {
+        tabs.filter { $0.id != blank.id && !($0.pin != nil && $0.asleep) }
+            .max { $0.touched < $1.touched }
+    }
+
     /// `goingBack`: lands on the tab viewed before this one whatever Settings
     /// says, as a swipe back that closes a link's tab means to.
     func close(_ tab: Tab, goingBack: Bool = false) {
