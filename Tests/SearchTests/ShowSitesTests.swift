@@ -110,4 +110,40 @@ final class ShowSitesTests: XCTestCase {
             XCTAssertGreaterThan(open.size.height, empty.size.height, look)
         }
     }
+
+    /// The sites where agents ask before submitting, turned on from a
+    /// site's card, listed with the rest, each with Remove; the list isn't
+    /// said to be empty while one is there.
+    func testAgentsAskSitesAreListedToRemove() throws {
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        let prefs = Shared.prefs
+        let ask = AgentAsk.shared
+        let before = ask.sites
+        defer { for site in ask.sites where !before.contains(site) { ask.set(false, for: site) } }
+        func list() -> some View {
+            Card {
+                PermissionSites(browser: browser, prefs: prefs, forgetAll: {})
+                PopupSiteList(prefs: prefs)
+                AppSiteList(prefs: prefs)
+                AgentAskSiteList()
+            }
+        }
+        for dark in [false, true] {
+            for key in Store.settings.dictionaryRepresentation().keys where key.hasPrefix("capture.") {
+                Store.settings.removeObject(forKey: key)
+            }
+            for site in ask.sites { ask.set(false, for: site) }
+            let none = try picture(list(), dark: dark, name: "ask-sites-none")
+            ask.set(true, for: "fjord.example")
+            ask.set(true, for: "shop.example")
+            let two = try picture(list(), dark: dark, name: "ask-sites")
+            XCTAssertGreaterThan(two.size.height, none.size.height + 20, "two sites listed, in place of the empty note")
+        }
+        XCTAssertEqual(ask.sites, ["fjord.example", "shop.example"])
+        ask.set(false, for: "fjord.example")
+        XCTAssertEqual(ask.sites, ["shop.example"], "Remove: no longer asked")
+        for site in ask.sites { ask.set(false, for: site) }
+        for site in before { ask.set(true, for: site) }
+    }
 }

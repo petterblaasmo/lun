@@ -172,6 +172,8 @@ def main():
 
         # ---- back to your tab while the person has it: still theirs
         thread, box = in_thread(lambda: a.tool("show_tab", page=wide_page, take_over=True, wait=20))
+        until(lambda: agents().get("watch", {}).get("offered") is True, 10)
+        agents("watch", do2="take")
         until(lambda: agents().get("watch", {}).get("held") is True, 10)
         agents("look", page=wide_page)
         agents("watch", do2="close")
@@ -231,7 +233,7 @@ def main():
         clients.append(a)
         watched, err = a.tool("open_tab", url=f"{BASE}/edges")
         thread, box = in_thread(lambda: a.tool("show_tab", page=watched.get("page", ""), take_over=True, wait=60))
-        until(lambda: agents().get("watch", {}).get("held") is True, 10)
+        until(lambda: agents().get("watch", {}).get("offered") is True, 10)
         agents("stop")
         done, took = timed(thread, 10)
         t.ok("Stop ends a show_tab wait, and its window goes", done and took < 6

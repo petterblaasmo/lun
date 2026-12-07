@@ -1360,6 +1360,7 @@ struct SettingsPanel: View {
                     PermissionSites(browser: browser, prefs: prefs, forgetAll: forgetChoices)
                     PopupSiteList(prefs: prefs)
                     AppSiteList(prefs: prefs)
+                    AgentAskSiteList()
                 }
                 .under()
                 .transition(.row(from: .top))
@@ -2177,7 +2178,7 @@ struct PermissionSites: View {
             // Asked for and empty says so: nothing let down read as a pill
             // that did nothing. The sites allowed pop-ups, and those
             // allowed to open an app, follow, if any.
-            if prefs.popupSites.isEmpty && prefs.appSites.isEmpty {
+            if prefs.popupSites.isEmpty && prefs.appSites.isEmpty && AgentAsk.shared.sites.isEmpty {
                 Rule()
                 Nothing("No site has been allowed or refused anything yet.")
             }
