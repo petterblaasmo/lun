@@ -2689,6 +2689,45 @@ enum ExtensionShims {
         }
       }
 
+      // WebKit's i18n functions answer null (getMessage) when called loose, off
+      // their object: `const t = chrome.i18n.getMessage; t("key")` — how Monarch
+      // Money's bundle reads every string, so its options page had no text.
+      // Chrome's are plain functions. Bound to their object, as Chrome's act.
+      // And getMessage("") is "" in Chrome, where WebKit throws: uBlock
+      // Origin's i18n module asks it for every bare aria-label as it loads,
+      // so the module failed and with it the popup's whole script — its
+      // dashboard button and switches did nothing (idea 975). Before the
+      // content scripts' part ends: Vimium C reads its strings loose there
+      // too, and with every one null, the pattern it rewrites its own style
+      // sheet with was empty, its link hints had no style and keys did
+      // nothing (#1221).
+      for (const ns of new Set([chrome.i18n, root.browser && root.browser.i18n])) {
+        if (!ns) continue;
+        for (const key of ["getMessage", "getUILanguage", "detectLanguage", "getAcceptLanguages"]) {
+          const fn = ns[key];
+          if (typeof fn === "function" && !fn.__searchBound) {
+            const bound = key === "getMessage"
+              ? function (name) { return name === "" ? "" : fn.apply(ns, arguments); }
+              : function () { return fn.apply(ns, arguments); };
+            try { Object.defineProperty(bound, "__searchBound", { value: true }); } catch (e) {}
+            put(ns, key, bound);
+          }
+        }
+      }
+
+      // Chrome's InputDeviceCapabilities, which WebKit never had: Vimium C's
+      // Chrome build makes one for every mouse event it sends (as the
+      // event's sourceCapabilities, which WebKit leaves unread), and with
+      // none to make, its link hints threw before the click, silently, and
+      // a hint picked did nothing (#1221).
+      if (typeof root.InputDeviceCapabilities !== "function") {
+        const InputDeviceCapabilities = class InputDeviceCapabilities {
+          constructor(init) { this.firesTouchEvents = !!(init && init.firesTouchEvents); }
+        };
+        try { Object.defineProperty(root, "InputDeviceCapabilities", { value: InputDeviceCapabilities, configurable: true, writable: true }); }
+        catch (e) {}
+      }
+
       if (inContent) {
         // A content script reads an extension page's frame as
         // webkit-masked-url://hidden/, src and attribute alike, even a frame
@@ -5705,27 +5744,6 @@ enum ExtensionShims {
 
       // Members of namespaces WebKit has.
       if (chrome.i18n && !chrome.i18n.detectLanguage) put(chrome.i18n, "detectLanguage", call("i18n.detectLanguage"));
-      // WebKit's i18n functions answer null (getMessage) when called loose, off
-      // their object: `const t = chrome.i18n.getMessage; t("key")` — how Monarch
-      // Money's bundle reads every string, so its options page had no text.
-      // Chrome's are plain functions. Bound to their object, as Chrome's act.
-      // And getMessage("") is "" in Chrome, where WebKit throws: uBlock
-      // Origin's i18n module asks it for every bare aria-label as it loads,
-      // so the module failed and with it the popup's whole script — its
-      // dashboard button and switches did nothing (idea 975).
-      for (const ns of new Set([chrome.i18n, root.browser && root.browser.i18n])) {
-        if (!ns) continue;
-        for (const key of ["getMessage", "getUILanguage", "detectLanguage", "getAcceptLanguages"]) {
-          const fn = ns[key];
-          if (typeof fn === "function" && !fn.__searchBound) {
-            const bound = key === "getMessage"
-              ? function (name) { return name === "" ? "" : fn.apply(ns, arguments); }
-              : function () { return fn.apply(ns, arguments); };
-            try { Object.defineProperty(bound, "__searchBound", { value: true }); } catch (e) {}
-            put(ns, key, bound);
-          }
-        }
-      }
       if (runtime && !runtime.getContexts) put(runtime, "getContexts", call("runtime.getContexts"));
 
       // Chrome's old FileSystem API — requestFileSystem, entries, FileWriter and
