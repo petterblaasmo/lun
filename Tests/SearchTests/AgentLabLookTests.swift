@@ -22,7 +22,6 @@ final class AgentLabLookTests: XCTestCase {
         for window in windows { window.contentView = nil; window.orderOut(nil) }
         windows.removeAll()
         AgentLab.shared.close()
-        AgentLab.memory = [:]
         Motion.testReduceMotion = nil
         try await super.tearDown()
     }
@@ -148,7 +147,7 @@ final class AgentLabLookTests: XCTestCase {
         _ = NSApplication.shared
         Motion.testReduceMotion = true
         let lab = AgentLab.shared
-        lab.open()
+        lab.openForTest()
         let tab = Tab(bench: true)
         tab.agent = true
         PageRoom.headless.house(tab, size: NSSize(width: 800, height: 600))
@@ -174,27 +173,20 @@ final class AgentLabLookTests: XCTestCase {
 
     // MARK: - the Lab
 
-    func testANarrowLabPutsTheStepsUnderTheStage() {
-        let wide = LabView(frame: NSRect(x: 0, y: 0, width: 1440, height: 900))
-        wide.layoutSubtreeIfNeeded()
-        XCTAssertFalse(wide.sideBelow)
-        XCTAssertEqual(wide.side.frame.width, Metrics.side)
-        XCTAssertEqual(wide.side.frame.minX, wide.stage.frame.maxX)
-        let narrow = LabView(frame: NSRect(x: 0, y: 0, width: 900, height: 900))
-        narrow.layoutSubtreeIfNeeded()
-        XCTAssertTrue(narrow.sideBelow)
-        XCTAssertEqual(narrow.side.frame.width, 900)
-        XCTAssertLessThanOrEqual(narrow.side.frame.height, LabView.below)
-        XCTAssertEqual(narrow.side.frame.maxY, narrow.stage.frame.minY, "right under it")
-        XCTAssertEqual(narrow.stage.frame.width, 900)
+    /// One bar over the page, the stage under it, the window's whole width.
+    func testTheBarIsOverTheStage() {
+        let view = LabView(frame: NSRect(x: 0, y: 0, width: 900, height: 700))
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.bar.frame, NSRect(x: 0, y: 700 - LabView.barHeight, width: 900, height: LabView.barHeight))
+        XCTAssertEqual(view.stage.frame, NSRect(x: 0, y: 0, width: 900, height: 700 - LabView.barHeight))
     }
 
-    /// A live tab shown in the Lab and picked in your window: the bar says
-    /// so at once, not at the agent's next step.
+    /// A page on the stage and taken by a window of yours: the bar says so
+    /// at once, not at the agent's next step.
     func testALiveTabYouPickIsSaidAtOnce() throws {
         _ = NSApplication.shared
         let lab = AgentLab.shared
-        lab.open()
+        lab.openForTest()
         let tab = Tab(bench: true)
         PageRoom.headless.house(tab)
         XCTAssertTrue(lab.host(tab, client: "Claude Code"))
@@ -208,7 +200,6 @@ final class AgentLabLookTests: XCTestCase {
         yours.contentView?.addSubview(tab.web)
         XCTAssertFalse(model.hasPage, "taken by your window")
         XCTAssertTrue(model.away)
-        XCTAssertTrue(lab.panel?.contentView.map { $0 is LabView } ?? false)
         tab.web.removeFromSuperview()
     }
 

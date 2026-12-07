@@ -167,8 +167,8 @@ final class AgentNeeds: ObservableObject {
         for need in all { say(need) }
     }
 
-    /// Clicked: the window it waits in comes forward, on its tab; a page of
-    /// its own, the Lab. Lun is made active by the click itself
+    /// Clicked: the window it waits in comes forward, on its tab, or on its
+    /// page of its own in the stage. Lun is made active by the click itself
     /// (SiteNotifications.clicked): never by an agent's own code.
     static func clicked(_ info: [AnyHashable: Any]) {
         let id = (info[SiteNotifications.senderKey] as? String).flatMap(UUID.init(uuidString:))
@@ -176,8 +176,10 @@ final class AgentNeeds: ObservableObject {
            let tab = browser.tabs.first(where: { $0.id == id }) {
             browser.select(tab)
             Browsers.show(browser)
-        } else if id != nil {
-            AgentLab.shared.open()
+        } else if let id, let session = AgentControl.shared.sessions.first(where: { $0.own.contains(id) }),
+                  let tab = session.ownPages.first(where: { $0.id == id }), let browser = session.browser {
+            AgentControl.shared.look(at: tab, of: session)
+            Browsers.show(browser)
         } else if let key = info[needKey] as? String,
                   let need = shared.all.first(where: { $0.id == key }),
                   let browser = shared.window(of: need)?.0 {

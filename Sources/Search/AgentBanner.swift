@@ -344,11 +344,14 @@ private struct AgentStatusFace: View {
 
 /// One of an agent's own pages, on its card: its icon, ringed as an
 /// agent's, and its title; asked about, the ask's first line instead, with
-/// a mark in the space's colour. A click shows it.
+/// a mark in the space's colour. A click shows it in your window's stage,
+/// and its row is lit while it is there.
 struct AgentPageRow: View {
     @ObservedObject var tab: Tab
     let session: AgentSession
     let need: AgentNeed?
+    /// Which page your window's stage shows, if any (AgentLab).
+    @ObservedObject private var lab = AgentLab.shared
     @Environment(\.greys) private var greys
     @Environment(\.spaceTint) private var tint
     @State private var hovering = false
@@ -387,7 +390,8 @@ struct AgentPageRow: View {
             .padding(.leading, 2)
             .padding(.trailing, 4)
             .frame(maxWidth: .infinity, minHeight: AgentStatus.tabRow, maxHeight: AgentStatus.tabRow, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(hovering ? greys.hover : .clear))
+            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                .fill(lab.hosted === tab ? greys.wash : hovering ? greys.hover : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(Gives(to: 0.98))

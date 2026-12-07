@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Profiles and watching in the Agent Lab (AgentProfiles, AgentWatch): a headless tab
-kept under a name between connections, shown to the person to watch, taken
-over and handed back; what the agent is refused meanwhile; and a profile
-deleted, by Settings or by turning agents off.
+"""Profiles and watching in your window (AgentProfiles, AgentWatch): a
+headless tab kept under a name between connections, put to the person,
+watched once they pick it under the agent's card, taken over and handed
+back; what the agent is refused meanwhile; and a profile deleted, by
+Settings or by turning agents off.
 
-    /usr/bin/python3 Tests/agent_watch.py
+    /usr/bin/python3 Tests/agent_watch.py [PICTURES]
+
+With PICTURES, the window watching the page is pictured in light and dark
+from its own drawing, never the screen.
 """
 
 import json
@@ -21,6 +25,23 @@ sv.use("agent-watch")
 from agent_control import Client, agents, code, until  # noqa: E402
 
 t = sv.T()
+PICTURES = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+
+
+def picture(name):
+    if PICTURES is None:
+        return
+    PICTURES.mkdir(parents=True, exist_ok=True)
+    for look in ("light", "dark"):
+        sv.cmd({"do": "ui", "look": look})
+        time.sleep(0.8)
+        sv.cmd({"do": "pages", "on": True})
+        try:
+            time.sleep(0.5)
+            sv.cmd({"do": "picture", "path": str(PICTURES / f"{name}-{look}.png")})
+        finally:
+            sv.cmd({"do": "pages", "on": False})
+    sv.cmd({"do": "ui", "look": "light"})
 
 ACCOUNT = b"""<!doctype html><html lang=en><title>Account</title><main>
 <p id=state></p><button id=sign style="width:200px;height:60px">Sign in</button><p id=count>0</p></main><script>
@@ -79,11 +100,18 @@ def main():
         t.ok("list_profiles: it, and who used it", [p["name"] for p in listed.get("profiles", [])] == ["work"]
              and listed["profiles"][0].get("usedBy") == "Claude Code", listed)
 
-        # Shown to watch: nothing the person does reaches the page.
-        shown, err = a.tool("show_tab", page=page)
-        st = agents().get("watch", {})
-        t.ok("show_tab: watched in the Agent Lab", not err and shown.get("shown") is True and shown.get("held") is False
-             and "Claude Code" in st.get("window", ""), (shown, st))
+        # Put to the person: nothing comes up until they pick it; then
+        # watched in their window, and nothing they do reaches the page.
+        shown, err = a.tool("show_tab", page=page, ask="Have a look")
+        st = agents()
+        t.ok("show_tab: put to the person, nothing shown for them",
+             not err and shown.get("shown") is True and shown.get("held") is False and shown.get("inWindow") is False
+             and st.get("hub", {}).get("watching") == "" and st.get("needs", {}).get("badge") == "1", (shown, st))
+        agents("look", page=page)
+        st = agents()
+        t.ok("picked under its card: in their window's stage",
+             st.get("watch", {}).get("inWindow") is True and st.get("hub", {}).get("labOpen") is True, st)
+        picture("agent-watch-stage")
         nodes = a.tool("read_page", page=page)[0].get("nodes", [])
         sign = next((n for n in nodes if n["name"] == "Sign in"), {})
         x, y = sign.get("box", [0, 0, 0, 0])[0] + 20, sign.get("box", [0, 0, 0, 0])[1] + 20
@@ -127,10 +155,13 @@ def main():
              and agents().get("watch", {}).get("shown") is False, hidden)
         t.ok("the page back headless, at its size", a.tool("evaluate", page=page, js="innerWidth")[0].get("value") == 1280)
 
+        agents("leave")
+        t.ok("back to your tab: the page off your stage", agents().get("hub", {}).get("labOpen") is False, agents().get("hub"))
         live, err = a.tool("open_tab", url=f"{BASE}/account", live=True)
         front, err = a.tool("show_tab", page=live.get("page", ""))
-        t.ok("a live tab you aren't looking at: shown in the Agent Lab, never picked for you",
-             not err and front.get("inLab") is True and "inWindow" not in front, front)
+        t.ok("a live tab you aren't looking at: never picked for you, asked about",
+             not err and front.get("inWindow") is False and "inLab" not in front
+             and agents().get("needs", {}).get("badge") == "1", front)
         a.tool("hide_tab", page=live.get("page", ""))
         a.tool("disconnect")
         a.close()
@@ -156,10 +187,8 @@ def main():
         a.tool("disconnect")
         a.close()
         a = None
-        t.ok("the agent gone: the Lab and the hub's tabs stay",
-             until(lambda: agents().get("sessions") == 0, 10) and agents()["hub"]["labOpen"] is True
-             and agents()["hub"]["tabs"] >= 1, agents().get("hub"))
-        t.ok("and no agent working: the page is yours to use", agents()["hub"]["free"] is True, agents().get("hub"))
+        t.ok("the agent gone: the hub's tabs stay",
+             until(lambda: agents().get("sessions") == 0, 10) and agents()["hub"]["tabs"] >= 1, agents().get("hub"))
 
         a = connect()
         listed, err = a.tool("list_tabs")
@@ -173,6 +202,7 @@ def main():
         # You, browsing while the agent is quiet.
         agents("idle", after=1)
         a.tool("show_tab", page=again)
+        agents("look", page=again)
         t.ok("the agent quiet: the cover lifts", until(lambda: agents()["hub"]["free"] is True, 10), agents().get("hub"))
         before = text_of(a, again, "count")
         nodes = a.tool("read_page", page=again)[0].get("nodes", [])

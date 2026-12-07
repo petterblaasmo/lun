@@ -1162,12 +1162,20 @@ final class AgentControl: ObservableObject {
         session.showsAllPages = on
     }
 
-    /// A page of an agent's own, picked on its card, its icon or its pill:
-    /// shown in the Lab, for now.
+    /// A page of an agent's own, picked on its card, its icon or its pill,
+    /// or in its notification: in the stage of the window it works in.
     func look(at tab: Tab, of session: AgentSession) {
-        guard has(session), session.own.contains(tab.id) else { return }
-        AgentLab.shared.bringForward()
-        AgentLab.shared.host(tab, client: session.client, byYou: true)
+        guard has(session), session.own.contains(tab.id), let browser = session.browser,
+              browser.agentPages.contains(where: { $0 === tab }) else { return }
+        AgentLab.shared.watch(tab, client: session.client, in: browser)
+    }
+
+    /// A page picked under its card by its handle, for the bench.
+    func lookForTest(_ handle: String) -> Bool {
+        guard Store.testing, let session = sessions.first(where: { $0.pages[handle] != nil && $0.consent.state == .allowed }),
+              let tab = session.ownPages.first(where: { $0.id == session.pages[handle] }) else { return false }
+        look(at: tab, of: session)
+        return AgentLab.shared.hosted === tab
     }
 
     /// Watching from an agent line: on, the window goes to the tab of yours
@@ -1748,13 +1756,7 @@ final class AgentControl: ObservableObject {
                 session.own.insert(tab.id)
             }
         }
-        // Its pages where you can see them, without taking your focus: the
-        // Lab once it has a headless page to show — the hub's, now, or the
-        // first it opens (work(on:)). An agent working in your dev tabs
-        // works where you already are, and no window comes up for it.
-        if let browser = session.browser, browser.agentPages.contains(where: { session.own.contains($0.id) }) {
-            AgentLab.shared.open()
-        }
+        // Its pages are listed under its card; nothing comes up for it.
         guard watch == nil else { return }
         watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -1800,10 +1802,9 @@ final class AgentControl: ObservableObject {
             if session.beside { AgentBeside.shared.changed() }
         }
         follow(session)
-        // A headless page it works in is the one the Lab shows; a live tab
-        // of yours only when show_tab asks.
+        // Watching it in your window: the stage follows it from page to page
+        // of its own, unless you picked one.
         if let tab, session.browser?.agentPages.contains(where: { $0 === tab }) == true {
-            AgentLab.shared.open()
             AgentLab.shared.working(on: tab, client: session.client)
         }
     }
@@ -3035,11 +3036,13 @@ final class AgentControl: ObservableObject {
         return out
     }
 
-    /// A tab of its own shown to the person (AgentWatch) in the Agent Lab, to
-    /// watch and take over: a headless one, or a live one in their row that
-    /// they aren't looking at, never picked for them. With `wait`, answered
-    /// once they hand it back or close the Lab. "hide": no longer watched,
-    /// unless the person has it.
+    /// A tab of its own put to the person (AgentWatch), to watch and take
+    /// over: marked under its card and said if they are away (AgentNeeds),
+    /// shown in their window once they pick it, never picked for them. A
+    /// live one in their row is shown once they look at it. With `wait`,
+    /// answered once they hand it back, it closes, or the wait is over;
+    /// the ask stays up either way. "hide": no longer watched, unless the
+    /// person has it.
     private func show(_ verb: String, _ request: [String: Any], _ session: AgentSession, _ browser: Browser,
                       _ answer: @escaping ([String: Any]) -> Void) throws {
         let handle = request["page"] as? String ?? ""
@@ -3055,15 +3058,11 @@ final class AgentControl: ObservableObject {
             watch.hide(tab.id)
             return answer(["page": handle, "shown": false])
         }
-        // A tab of yours: shown in the Lab, never picked for you in your
-        // window. Left alone if you are looking at it already.
+        // A tab of yours is in your window already: it is never picked for
+        // you, and once you look at it, it has been shown.
         let yours = browser.tabs.contains(where: { $0 === tab })
-        if yours {
-            if let web = tab.web.window, !PageRoom.holds(web) {
-                return answer(["page": handle, "inWindow": true])
-            }
-            PageRoom.headless.house(tab)
-        }
+        let looking = { yours && browser.visibleTabIDs.contains(tab.id) }
+        if yours, looking() { return answer(["page": handle, "inWindow": true]) }
         guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
         let ask = (request["ask"] as? String).map { words in
             String(String.UnicodeScalarView(words.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" })).prefix(300)
@@ -3071,10 +3070,11 @@ final class AgentControl: ObservableObject {
         let before = watch.handedBack(tab.id)
         watch.show(tab, client: session.client, ask: ask, hold: request["take_over"] as? Bool == true)
         // A need of yours until it is handed back or hidden, however many
-        // times the agent asks (AgentNeeds).
-        if ask != nil || request["take_over"] as? Bool == true {
+        // times the agent asks (AgentNeeds): marked under its card, and said
+        // if you are away.
+        if ask != nil || request["take_over"] as? Bool == true || yours {
             AgentNeeds.shared.raise(session.id, client: session.client, tab: tab.id, .page,
-                                    text: ask ?? "It asks you to take over a page")
+                                    text: ask ?? (yours ? "It asks you to look at a tab" : "It asks you to take over a page"))
         }
         let wait = min(max(request["wait"] as? Double ?? 0, 0), 600)
         let started = Date()
@@ -3082,7 +3082,13 @@ final class AgentControl: ObservableObject {
             guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
             var out: [String: Any] = ["page": handle]
             out.merge(watch.state(tab.id)) { $1 }
-            if yours { out["inLab"] = AgentLab.shared.hosted === tab }
+            out["inWindow"] = yours ? looking() : AgentLab.shared.hosted === tab
+            // A tab of yours, looked at: shown, and nothing more is asked.
+            if yours, looking() {
+                watch.hide(tab.id)
+                out["shown"] = true
+                return answer(out)
+            }
             if wait == 0 { return answer(out) }
             if !watch.shown(tab.id) {
                 out["closed"] = true
@@ -3596,9 +3602,10 @@ final class AgentControl: ObservableObject {
             // are looking at never takes it from you.
             touch("focus", text) { focused in
                 let web = tab.web
-                // Either room off every screen: the agents' headless one or
-                // the bench's.
-                let room = PageRoom.holds(web.window)
+                // Either room off every screen, the agents' headless one or
+                // the bench's, or your stage while you watch it there,
+                // covered (AgentLab).
+                let room = PageRoom.holds(web.window) || AgentLab.shared.stages(web)
                 if room { web.window?.makeFirstResponder(web) }
                 // The keys given back once typed: a password field left
                 // with them in the room kept the Mac's password lock on,

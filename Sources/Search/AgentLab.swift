@@ -1,24 +1,12 @@
 import AppKit
 import Combine
+import SwiftUI
 import WebKit
 
-// The Agent Lab: a window where you see the page a coding agent works in,
-// on a display of its own when there is one to spare. It opens when an
-// agent is let in and goes when the last one is done, and it never takes
-// your focus: a panel that doesn't make Lun active, ordered in without
-// becoming key, the pointer never moved. It becomes key only if you click
-// it, and comes forward on its own only to a display you aren't working on.
-//
-// With one display, or once the display it was on is unplugged, it fills
-// that screen behind your windows and stays there: Window › Agent Lab
-// brings it forward when you ask. Drag it to another display and that is
-// where it goes from then on, remembered for each set of displays, so a
-// desk with three and a laptop alone each keep their own answer.
-//
-// The page is the agent's own view, moved in from the room off every
-// screen (PageRoom.headless) and back again at its size, as the watch
-// window's was. Its watch bar (AgentWatch) is the Lab's: what the agent
-// asks, and Take Over / Hand Back.
+// Watching a coding agent's page (AgentLab, below): in the stage of your
+// own window, in the page's place, until you go back to a tab of yours.
+// What is left of the Agent Lab, the window of its own it once was, is the
+// placement below, which it no longer uses.
 
 /// A display as placement sees it: its UUID, which stays the same across
 /// plugging in and restarts, where it is, and how busy it is.
@@ -283,34 +271,26 @@ final class LabStage: NSView {
     }
 }
 
-/// The Lab's whole content: the bar on top, the stage, the steps beside
-/// it (under it in a narrow Lab), and the status line at the foot. Drawn
-/// dark whatever the Mac's appearance, as the stage is.
+/// What shows in your window's stage while you watch an agent's page:
+/// one bar over the page (the agent, what it is doing or asks, its steps,
+/// Take Over or Hand Back, Stop, and back to your tab), and the stage under
+/// it, drawn dark whatever the Mac's appearance, so the page is never taken
+/// for one of yours.
 final class LabView: NSView {
-    static let barHeight: CGFloat = 48
-    static let footHeight: CGFloat = 30
-    /// Narrower than this, the steps go under the stage.
-    static let narrow: CGFloat = 980
-    /// The steps' height under the stage, at most.
-    static let below: CGFloat = 260
+    static let barHeight: CGFloat = 40
 
     let model = LabModel()
     let stage = LabStage(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
-    let bar: LabHost<LabTopBar>
-    let side: LabHost<LabStepsList>
-    let foot: LabHost<LabStatusLine>
+    let bar: LabHost<AgentWatchBar>
     let marks: LabHost<LabMarksView>
-    private let sideLine = NSView()
 
     override init(frame: NSRect) {
-        bar = LabHost(rootView: LabTopBar(model: model))
-        side = LabHost(rootView: LabStepsList(model: model))
-        foot = LabHost(rootView: LabStatusLine(model: model))
+        bar = LabHost(rootView: AgentWatchBar(model: model))
         marks = LabHost(rootView: LabMarksView(model: model))
         super.init(frame: frame)
-        appearance = NSAppearance(named: .darkAqua)
         wantsLayer = true
-        layer?.backgroundColor = Palette.NS.stageRaised.cgColor
+        stage.appearance = NSAppearance(named: .darkAqua)
+        marks.appearance = NSAppearance(named: .darkAqua)
         marks.passesClicks = true
         stage.marks = marks
         stage.laidOut = { [weak self] viewport, scale, screen in
@@ -323,37 +303,20 @@ final class LabView: NSView {
                 model.set(\.screen, screen)
             }
         }
-        sideLine.wantsLayer = true
-        sideLine.layer?.backgroundColor = Palette.NS.stageLine.cgColor
-        for view in [stage, side, sideLine, foot, bar] as [NSView] { addSubview(view) }
+        for view in [stage, bar] as [NSView] { addSubview(view) }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { nil }
 
-    /// Whether the steps are under the stage rather than beside it.
-    var sideBelow: Bool { bounds.width < Self.narrow }
-
     override func layout() {
         super.layout()
         let width = bounds.width
         bar.frame = NSRect(x: 0, y: bounds.height - Self.barHeight, width: width, height: Self.barHeight)
-        foot.frame = NSRect(x: 0, y: 0, width: width, height: Self.footHeight)
-        let middle = NSRect(x: 0, y: Self.footHeight, width: width, height: max(0, bounds.height - Self.barHeight - Self.footHeight))
-        if sideBelow {
-            let tall = min(Self.below, (middle.height * 0.4).rounded())
-            side.frame = NSRect(x: 0, y: middle.minY, width: width, height: tall)
-            sideLine.frame = NSRect(x: 0, y: side.frame.maxY - 1, width: width, height: 1)
-            stage.frame = NSRect(x: 0, y: side.frame.maxY, width: width, height: max(0, middle.height - tall))
-        } else {
-            let wide = Metrics.side
-            side.frame = NSRect(x: width - wide, y: middle.minY, width: wide, height: middle.height)
-            sideLine.frame = NSRect(x: side.frame.minX, y: middle.minY, width: 1, height: middle.height)
-            stage.frame = NSRect(x: 0, y: middle.minY, width: max(0, width - wide), height: middle.height)
-        }
+        stage.frame = NSRect(x: 0, y: 0, width: width, height: max(0, bounds.height - Self.barHeight))
     }
 
-    /// What the bar, the cover and the stage's foot say for the page shown.
+    /// What the bar and the cover say for the page shown.
     func say(client: String?, ask: String?, held: Bool, hasPage: Bool) {
         stage.cover.isHidden = held || !hasPage
         model.set(\.client, client)
@@ -363,44 +326,34 @@ final class LabView: NSView {
     }
 }
 
-/// Becomes key only when you click it, and never main: Lun's windows stay
-/// as they were.
-final class LabPanel: NSPanel {
-    override var canBecomeKey: Bool { true }
-    override var canBecomeMain: Bool { false }
-
-    /// Where Lun puts it, exactly: a display's visible frame, or a test
-    /// run's far off every screen, never pulled onto one.
-    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
-}
-
-// MARK: - the window
-
+/// Watching an agent's page in your own window (#1171): picked on its card,
+/// its icon or its pill, or from its notification, the page is moved in
+/// from the room off every screen (PageRoom.headless) into the stage of the
+/// window it works in, and back again at its size once you go back to a
+/// tab of yours. Laid out at the agent's size all along, and drawn smaller
+/// to fit: watching never resizes what the agent sees. Covered while it is
+/// only watched (AgentWatch.Cover), so nothing you do reaches it until you
+/// press Take Over; it is never shown for you, and it never takes your focus.
 @MainActor
-final class AgentLab: NSObject, NSWindowDelegate {
+final class AgentLab: NSObject, ObservableObject {
     static let shared = AgentLab()
     static let title = "Agent Lab"
-    /// Where the choice of display is kept, for each set of displays.
-    static let memoryKey = "agentLab.displays"
 
-    private(set) var panel: LabPanel?
     private var view: LabView?
-    /// What the Lab shows, once it has been made.
+    /// What the stage shows, once it has been made.
     var model: LabModel? { view?.model }
+    /// The window whose stage shows an agent's page now, if one does.
+    @Published private(set) var shownIn: ObjectIdentifier?
     /// The tab whose page is on the stage, and whose agent.
-    private(set) weak var hosted: Tab?
+    private(set) weak var hosted: Tab? {
+        didSet { if oldValue !== hosted { objectWillChange.send() } }
+    }
     private var client: String?
     /// Whether the page shown is a headless one, put back at its size, or a
     /// live tab of yours, put back at the room's.
     private var hostedHeadless = true
-    /// Where it is now, and whether behind your windows there.
-    private(set) var place: LabPlace?
-    /// Set while Lun moves it, so only your moves are remembered.
-    private var placing = false
-    private var screens: NSObjectProtocol?
-    private var settling = false
-    /// A tab you picked in the strip: shown until you pick another, even
-    /// while the agent works in another of its tabs.
+    /// A tab you picked: shown until you pick another, even while the agent
+    /// works in another of its tabs.
     private var picked: Tab.ID?
     /// What the bar follows of the tab shown and its agent.
     private var following: [AnyCancellable] = []
@@ -410,42 +363,59 @@ final class AgentLab: NSObject, NSWindowDelegate {
     private var keysOf: Int?
     private var clicks: Any?
 
-    /// Whether a window is the Lab.
-    static func holds(_ window: NSWindow?) -> Bool {
-        guard let window, let panel = shared.panel else { return false }
-        return window === panel
+    /// Watching in a window now.
+    var isOpen: Bool { shownIn != nil }
+
+    /// The view the window's stage puts in the page's place while you watch.
+    func stageView() -> LabView { made() }
+
+    /// Whether a page is on the stage of your window: it is counted as seen
+    /// there, as in the room, so it never slows for being watched in a
+    /// window that is covered (PageView.viewDidMoveToWindow).
+    func stages(_ web: WKWebView) -> Bool {
+        guard let view else { return false }
+        return web.superview === view.stage.holder
     }
 
-    /// Up, whether or not it shows: a hidden Lun's windows are put away,
-    /// and the Lab is still where the agent's page is.
-    private(set) var isOpen = false
+    // MARK: watching and leaving
 
-    // MARK: memory
-
-    static var memory: [String: String] {
-        get { Store.settings.dictionary(forKey: memoryKey) as? [String: String] ?? [:] }
-        set { Store.settings.set(newValue, forKey: memoryKey) }
+    /// An agent's page, picked: in `browser`'s stage, in place of the tab you
+    /// were on, which stays where it is.
+    func watch(_ tab: Tab, client: String, in browser: Browser) {
+        let id = ObjectIdentifier(browser)
+        if shownIn != id {
+            leave()
+            shownIn = id
+        }
+        host(tab, client: client, byYou: true)
+        // Nothing of yours takes the keys meanwhile, and nor does the page
+        // until you take it over.
+        if let window = browser.window, !AgentWatch.shared.held(tab.id) { window.makeFirstResponder(nil) }
     }
 
-    // MARK: opening and closing
-
-    /// Up, where placement says, for an agent let in. Never key, never
-    /// Lun made active.
-    func open() {
-        let panel = made()
-        guard !isOpen else { return }
-        isOpen = true
-        settle(opening: true)
-        refresh()
+    /// Back to your tab: the page back in the room at its size, and the
+    /// window's stage yours again. A page you took over stays yours, and its
+    /// agent waits, until you hand it back.
+    func leave(in browser: Browser? = nil) {
+        guard let shown = shownIn else { return }
+        if let browser, ObjectIdentifier(browser) != shown { return }
+        if let hosted { release(hosted.id) }
+        shownIn = nil
+        picked = nil
+        let owner = Browsers.all.first { ObjectIdentifier($0) == shown }
+        if let owner, let web = owner.active?.web, let window = owner.window, web.window === window {
+            window.makeFirstResponder(web)
+        }
     }
 
-    /// The last agent done: the Lab goes, unless it is kept open, when
-    /// it stays with the hub's tabs.
-    func sessionsEnded() {
-        guard AgentHub.shared.pinned else { return close() }
-        client = nil
-        refresh()
+    /// A stage up in no window, for a unit test.
+    func openForTest() {
+        guard Store.testing else { return }
+        shownIn = ObjectIdentifier(AgentLab.self)
     }
+
+    /// The last agent done: nothing left to watch.
+    func sessionsEnded() { close() }
 
     /// Keep Open, pressed: pinned, or unpinned and the hub's tabs closed.
     func togglePin() {
@@ -454,30 +424,18 @@ final class AgentLab: NSObject, NSWindowDelegate {
         refresh()
     }
 
-    /// Window › Agent Lab: forward, because you asked. The one place the
-    /// Lab makes Lun active.
+    /// Window › Agent Lab: the first agent's page, in the window in front.
     func bringForward() {
-        let panel = made()
-        if !isOpen {
-            isOpen = true
-            settle(opening: true)
-        }
-        if let place { self.place = LabPlace(display: place.display, front: true) }
-        // A hub's tab on the stage again.
-        if hosted == nil, let first = sessionTabs().first { host(first, client: client ?? session()?.client ?? "") }
-        refresh()
-        NSApp.activate(ignoringOtherApps: true)
-        panel.makeKeyAndOrderFront(nil)
+        guard let browser = Browsers.front ?? Browsers.all.first(where: { !$0.isPrivate }),
+              let session = AgentControl.shared.sessions.first(where: { $0.consent.state == .allowed && !$0.ownPages.isEmpty }),
+              let tab = session.ownPages.first else { return }
+        watch(tab, client: session.client, in: session.browser ?? browser)
     }
 
-    /// Gone, its watches ended and its page back in the room at its size.
+    /// Gone: its watches ended and its page back in the room at its size.
     func close() {
         AgentWatch.shared.endAll()
-        if let hosted { release(hosted.id) }
-        panel?.orderOut(nil)
-        isOpen = false
-        place = nil
-        picked = nil
+        leave()
         // The next agent's steps start afresh.
         if let model = view?.model {
             model.steps = LabSteps()
@@ -487,160 +445,35 @@ final class AgentLab: NSObject, NSWindowDelegate {
         }
     }
 
-    private func made() -> LabPanel {
-        if let panel { return panel }
-        let panel = LabPanel(contentRect: NSRect(x: PageRoom.far.x, y: PageRoom.far.y, width: 1280, height: 800),
-                             styleMask: [.titled, .closable, .nonactivatingPanel], backing: .buffered, defer: false)
-        panel.title = Self.title
-        panel.identifier = NSUserInterfaceItemIdentifier("AgentLab")
-        panel.isReleasedWhenClosed = false
-        // A panel hides when its app isn't active; this one is for watching
-        // while you are in another app.
-        panel.hidesOnDeactivate = false
-        panel.isFloatingPanel = false
-        panel.level = .normal
-        panel.becomesKeyOnlyIfNeeded = false
-        // Its own item in the Window menu, not one in the list as well.
-        panel.isExcludedFromWindowsMenu = true
-        panel.collectionBehavior = [.managed, .fullScreenNone]
-        panel.animationBehavior = .none
-        // Not put away with Lun hidden (⌘H, or a test run opened hidden):
-        // a page in a hidden window counts as out of sight and is slowed,
-        // as in the room (PageRoom.headless).
-        panel.canHide = false
-        // The title bar the Lab's own dark, its words left to the bar.
-        panel.titlebarAppearsTransparent = true
-        panel.titleVisibility = .hidden
-        panel.backgroundColor = Palette.NS.stageRaised
-        panel.appearance = NSAppearance(named: .darkAqua)
-        let view = LabView(frame: panel.contentLayoutRect)
+    private func made() -> LabView {
+        if let view { return view }
+        let view = LabView(frame: NSRect(x: 0, y: 0, width: 1280, height: 800))
         view.model.press = { [weak self] in self?.pressed() }
-        view.model.stop = { AgentControl.shared.stopSession() }
+        view.model.stop = { [weak self] in self?.stopShown() }
+        view.model.leave = { [weak self] in self?.leave() }
         view.model.pick = { [weak self] id in self?.pick(id) }
         view.model.pin = { [weak self] in self?.togglePin() }
         view.model.pinnable = true
-        // Your clicks in the Lab, for the You mark and view_state. Agents'
+        // Your clicks on the page, for the You mark and view_state. Agents'
         // clicks are handed to the page's view and never come this way.
         clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
             MainActor.assumeIsolated { self?.clicked(event) }
             return event
         }
-        panel.contentView = view
-        panel.delegate = self
-        self.panel = panel
         self.view = view
-        screens = NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification,
-                                                         object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.settle(opening: false) }
-            // And once the window server has settled the new layout.
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.settle(opening: false) }
-        }
-        return panel
-    }
-
-    // MARK: placing
-
-    /// The display of Lun's key window, or of whatever you are in.
-    static func workingScreen() -> NSScreen? {
-        if NSApp.isActive, let key = NSApp.keyWindow, !holds(key), let screen = key.screen { return screen }
-        return NSScreen.main
-    }
-
-    static func uuid(of screen: NSScreen) -> String? {
-        guard let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
-              let uuid = CGDisplayCreateUUIDFromDisplayID(CGDirectDisplayID(number.uint32Value))?.takeRetainedValue() else { return nil }
-        return CFUUIDCreateString(nil, uuid) as String
-    }
-
-    /// The displays connected now, each with how many normal windows are on
-    /// it: their bounds only, never their names or what's in them.
-    static func displays(leaving lab: Int? = nil) -> [LabDisplay] {
-        let listed = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
-        let boxes: [CGRect] = listed.compactMap { window in
-            guard (window[kCGWindowLayer as String] as? NSNumber)?.intValue == 0,
-                  (window[kCGWindowNumber as String] as? NSNumber)?.intValue != lab,
-                  let bounds = window[kCGWindowBounds as String] as? NSDictionary else { return nil }
-            return CGRect(dictionaryRepresentation: bounds as CFDictionary)
-        }
-        return NSScreen.screens.compactMap { screen in
-            guard let id = uuid(of: screen),
-                  let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
-            // The window list counts from the top left of the first display.
-            let bounds = CGDisplayBounds(CGDirectDisplayID(number.uint32Value))
-            let count = boxes.filter { bounds.contains(CGPoint(x: $0.midX, y: $0.midY)) }.count
-            return LabDisplay(id: id, frame: screen.frame, visibleFrame: screen.visibleFrame, windows: count, name: screen.localizedName)
-        }
-    }
-
-    /// Where it goes, and there. `opening`: just opened, so ordered as
-    /// placement says; otherwise it is only ordered again if its display
-    /// changed, so it never comes forward by itself.
-    private func settle(opening: Bool) {
-        guard let panel, opening || isOpen else { return }
-        let displays = Self.displays(leaving: panel.windowNumber)
-        let working = Self.workingScreen().flatMap(Self.uuid(of:))
-        let before = opening ? nil : place
-        guard let next = LabPlacement.place(displays, working: working, memory: Self.memory,
-                                            previous: before?.display.id, behind: before.map { !$0.front } ?? false) else {
-            put(NSRect(origin: PageRoom.far, size: panel.frame.size))
-            if opening { panel.orderBack(nil) }
-            return
-        }
-        place = next
-        // A test run's Lab is never on a screen of yours.
-        put(Store.testing ? NSRect(origin: PageRoom.far, size: next.display.visibleFrame.size) : next.display.visibleFrame)
-        guard opening || before?.display.id != next.display.id else { return }
-        if next.front { panel.orderFrontRegardless() } else { panel.orderBack(nil) }
-    }
-
-    private func put(_ frame: NSRect) {
-        guard let panel, panel.frame != frame else { return }
-        placing = true
-        panel.setFrame(frame, display: true)
-        placing = false
-    }
-
-    func windowDidMove(_ notification: Notification) {
-        guard !placing, !settling else { return }
-        settling = true
-        landed()
-    }
-
-    /// Your drag over: remembered for this set of displays, and the Lab
-    /// filling the display it landed on.
-    private func landed() {
-        guard NSEvent.pressedMouseButtons & 1 == 0 else {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.landed() }
-            return
-        }
-        settling = false
-        guard let panel, isOpen else { return }
-        let displays = Self.displays(leaving: panel.windowNumber)
-        guard let on = LabPlacement.display(under: panel.frame, in: displays) else { return }
-        Self.memory = LabPlacement.remember(Self.memory, displays: displays, landedOn: on.id, byLun: false)
-        place = LabPlace(display: on, front: true)
-        put(Store.testing ? NSRect(origin: PageRoom.far, size: on.visibleFrame.size) : on.visibleFrame)
-    }
-
-    func windowDidBecomeKey(_ notification: Notification) {
-        // Clicked: in front because you brought it there.
-        if let place, !place.front { self.place = LabPlace(display: place.display, front: true) }
-    }
-
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        close()
-        return false
+        return view
     }
 
     // MARK: the page
 
     /// `tab`'s page on the stage, from the room. A page you have taken
     /// over stays until you hand it back; a tab of yours in your window is
-    /// left there. `byYou`: picked in the strip, and kept there while the
-    /// agent works in its other tabs.
+    /// left there. `byYou`: picked, and kept there while the agent works in
+    /// its other tabs.
     @discardableResult
     func host(_ tab: Tab, client: String, byYou: Bool = false) -> Bool {
-        guard isOpen, let view else { return false }
+        guard isOpen else { return false }
+        let view = made()
         if hosted === tab, view.stage.holds {
             self.client = client
             picked = byYou ? tab.id : nil
@@ -649,11 +482,11 @@ final class AgentLab: NSObject, NSWindowDelegate {
         }
         if let hosted, hosted !== tab, AgentWatch.shared.held(hosted.id) { return false }
         let web = tab.web
-        guard web.window === PageRoom.headless.window || web.window === PageRoom.shared.window || Self.holds(web.window) else { return false }
-        if let hosted, hosted !== tab { release(hosted.id) }
+        guard web.window === PageRoom.headless.window || web.window === PageRoom.shared.window || stages(web) else { return false }
+        if let hosted, hosted !== tab { release(hosted.id, staying: true) }
         // The room lays a headless page out at its own size, fixed, and a
         // live tab at the room's (PageRoom.house).
-        if !Self.holds(web.window) { hostedHeadless = web.autoresizingMask.isEmpty }
+        if !stages(web) { hostedHeadless = web.autoresizingMask.isEmpty }
         hosted = tab
         self.client = client
         picked = byYou ? tab.id : nil
@@ -666,25 +499,29 @@ final class AgentLab: NSObject, NSWindowDelegate {
         return true
     }
 
-    /// The tab an agent works in now: on the stage, unless you picked
-    /// another of its tabs in the strip and it is still open.
+    /// The tab an agent works in now: on the stage, while you watch that
+    /// agent, unless you picked another of its tabs and it is still open.
     func working(on tab: Tab, client: String) {
+        guard isOpen, let hosted, sessionTabs().contains(where: { $0 === hosted }) else { return }
         if let picked, picked != tab.id, sessionTabs().contains(where: { $0.id == picked }) { return }
         host(tab, client: client)
     }
 
-    /// A tab of the strip, picked: on the stage, the agent's own choice of
-    /// tab unchanged.
+    /// One of the agent's tabs, picked: on the stage, the agent's own choice
+    /// of tab unchanged.
     func pick(_ id: Tab.ID) {
         guard let tab = sessionTabs().first(where: { $0.id == id }) else { return }
         host(tab, client: client ?? session()?.client ?? "", byYou: true)
     }
 
     /// The page back in the room at its size, if it is the one shown.
-    func release(_ id: Tab.ID) {
+    /// `staying`: another of its pages takes its place on the stage.
+    func release(_ id: Tab.ID, staying: Bool = false) {
         guard let tab = hosted, tab.id == id, let view else { return }
         let here = view.stage.holds
         let size = tab.web.frame.size
+        // The keys out of the page, and with them any password lock (#693).
+        if tab.web.window?.firstResponder === tab.web { tab.web.window?.makeFirstResponder(nil) }
         hosted = nil
         client = nil
         if picked == id { picked = nil }
@@ -695,6 +532,8 @@ final class AgentLab: NSObject, NSWindowDelegate {
             PageRoom.headless.house(tab, size: hostedHeadless ? size : nil)
         }
         refresh()
+        // Nothing left on the stage: the window's own again.
+        if !staying, shownIn != nil, here { shownIn = nil }
     }
 
     /// A page moved to another window: the one shown here taken by your
@@ -705,15 +544,14 @@ final class AgentLab: NSObject, NSWindowDelegate {
         refresh()
     }
 
-    /// The bar and the cover, and the title, for what is on the stage now.
+    /// The bar and the cover, for what is on the stage now.
     func refresh() {
-        guard let view, let panel else { return }
+        guard let view else { return }
         let tab = view.stage.holds ? hosted : nil
         let state = tab.flatMap { AgentWatch.shared.watch(for: $0.id) }
         let session = session()
         let who = client ?? session?.client
         view.say(client: who, ask: state?.ask, held: state?.held == true, hasPage: tab != nil)
-        panel.title = who.map { "\(Self.title) — \($0)" } ?? Self.title
         let model = view.model
         // Kept open and no agent working: the page is yours to browse, no
         // Take Over needed. While one works, the cover is back.
@@ -725,8 +563,9 @@ final class AgentLab: NSObject, NSWindowDelegate {
         model.set(\.away, hosted != nil && tab == nil)
         model.set(\.shownTab, hosted?.id)
         model.set(\.address, hosted?.address)
+        model.set(\.title, hosted.map { AgentPageRow.name(of: $0) } ?? "")
         model.set(\.loading, hosted?.loading ?? false)
-        model.set(\.display, place.map { $0.display.name.isEmpty ? nil : $0.display.name } ?? nil)
+        if let session { model.set(\.steps, session.steps) }
         model.set(\.tabs, sessionTabs().map { each in
             LabModel.TabItem(id: each.id, title: each.title.isEmpty ? (each.address?.host ?? "") : each.title,
                              icon: each.icon, shown: each === hosted)
@@ -871,7 +710,7 @@ final class AgentLab: NSObject, NSWindowDelegate {
     /// A click of yours: on the page shown, where the cover lets it through,
     /// kept as where you last clicked.
     func clicked(_ event: NSEvent) {
-        guard isOpen, let view, let panel, event.window === panel, let tab = hosted, view.stage.holds,
+        guard isOpen, let view, let window = view.window, event.window === window, let tab = hosted, view.stage.holds,
               view.stage.cover.isHidden else { return }
         let stage = view.stage
         let spot = stage.convert(event.locationInWindow, from: nil)
@@ -884,22 +723,42 @@ final class AgentLab: NSObject, NSWindowDelegate {
         web.evaluateJavaScript(PageScripts.youClicked(x: css.x, y: css.y), in: nil, in: Web.world) { _ in }
     }
 
-    /// Ordered in front again, if it is in front already: a question the
-    /// agent asks, never one that brings it from behind your windows.
-    func nudge() {
-        guard let panel, isOpen, place?.front == true else { return }
-        panel.orderFrontRegardless()
-    }
-
     private func pressed() {
         guard let tab = hosted, let client = client ?? session()?.client else { return }
         AgentWatch.shared.press(tab, client: client)
     }
 
-    /// The page given the keys in the Lab, for you once you have taken it
-    /// over; or taken from it when you hand it back.
+    /// Stop on the bar: the agent whose page is shown.
+    private func stopShown() {
+        guard let session = session() else { return }
+        AgentControl.shared.stop(session)
+    }
+
+    /// The page given the keys, for you once you have taken it over; or
+    /// taken from it when you hand it back.
     func keys(to web: WKWebView?) {
-        guard let panel else { return }
-        if let web, web.window === panel { panel.makeFirstResponder(web) } else if web == nil { panel.makeFirstResponder(nil) }
+        guard let window = view?.window else { return }
+        if let web, web.window === window { window.makeFirstResponder(web) } else if web == nil { window.makeFirstResponder(nil) }
+    }
+}
+
+/// The stage's view in a window, while it watches an agent's page.
+struct AgentStageHost: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView {
+        let box = NSView()
+        let view = AgentLab.shared.stageView()
+        view.removeFromSuperview()
+        view.frame = box.bounds
+        view.autoresizingMask = [.width, .height]
+        box.addSubview(view)
+        return box
+    }
+
+    func updateNSView(_ box: NSView, context: Context) {
+        let view = AgentLab.shared.stageView()
+        guard view.superview !== box else { return }
+        view.removeFromSuperview()
+        view.frame = box.bounds
+        box.addSubview(view)
     }
 }

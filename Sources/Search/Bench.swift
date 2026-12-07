@@ -906,15 +906,30 @@ final class Bench {
                 } else {
                     agents.stopSession()
                 }
-            // An agent's page watched in the Agent Lab (AgentWatch), as the
-            // Lab's button and its close box would: taken over, handed
-            // back, closed; and what it is.
+            // An agent's page picked under its card (AgentControl.look), as
+            // a click on its row would: "page" its handle, or "id" the tab's.
+            case "look":
+                if let handle = request["page"] as? String {
+                    guard agents.lookForTest(handle) else { answer(missing(request)); return }
+                    break
+                }
+                let ref = (request["id"] as? String ?? "").lowercased()
+                guard let session = agents.sessions.first(where: { $0.consent.state == .allowed }),
+                      let tab = session.ownPages.first(where: { ref.isEmpty || $0.id.uuidString.lowercased().hasPrefix(ref) }) else {
+                    answer(missing(request)); return
+                }
+                agents.look(at: tab, of: session)
+            // Back to your tab from the stage's bar.
+            case "leave": AgentLab.shared.leave()
+            // An agent's page watched in your stage (AgentWatch), as the
+            // bar's button and its cross would: taken over, handed back,
+            // left; and what it is.
             case "watch":
                 if let tab = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                     switch request["do2"] as? String ?? "state" {
                     case "take": AgentWatch.shared.press(tab.id, take: true)
                     case "back": AgentWatch.shared.press(tab.id, take: false)
-                    case "close": AgentLab.shared.close()
+                    case "close": AgentLab.shared.leave()
                     // The window as a picture, as `picture` makes one: its own
                     // drawing, with the page put in as WebKit pictures it; in
                     // the appearance asked for.
@@ -1002,11 +1017,11 @@ final class Bench {
             // What Copy for Agent last put on this run's own clipboard.
             out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
-            out["hub"] = ["pinned": AgentHub.shared.pinned, "tabs": AgentHub.shared.tabs.count, "labOpen": AgentLab.shared.isOpen,
+            out["hub"] = ["pinned": AgentHub.shared.pinned, "tabs": AgentHub.shared.tabs.count, "labOpen": AgentLab.shared.isOpen, "watching": AgentLab.shared.hosted.map { Bench.short($0) } ?? "",
                           "free": AgentLab.shared.model?.free ?? false, "you": AgentLab.shared.model?.you != nil]
             if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                 var watched = AgentWatch.shared.state(shown.id)
-                watched["window"] = AgentLab.shared.panel?.title ?? ""
+                watched["inWindow"] = AgentLab.shared.hosted === shown
                 out["watch"] = watched
             } else {
                 out["watch"] = ["shown": false]

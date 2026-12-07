@@ -20,7 +20,6 @@ final class AgentLabTests: XCTestCase {
         for window in windows { window.contentView = nil; window.orderOut(nil) }
         windows.removeAll()
         AgentLab.shared.close()
-        AgentLab.memory = [:]
         try await super.tearDown()
     }
 
@@ -129,73 +128,49 @@ final class AgentLabTests: XCTestCase {
 
     // MARK: - focus
 
-    /// Only Window › Agent Lab makes Lun active: not show_tab, not a
-    /// take-over, not the Lab opening for an agent.
-    func testNoAgentPathMakesLunActiveButTheMenu() throws {
+    /// No agent's path makes Lun active: not show_tab, not a take-over, not
+    /// a page watched. Only a click of yours on its notification does
+    /// (SiteNotifications.clicked).
+    func testNoAgentPathMakesLunActive() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/Search", isDirectory: true)
-        let activate = try NSRegularExpression(pattern: #"(NSApp|NSApplication\.shared|NSRunningApplication\.current)\.activate|makeKeyAndOrderFront"#)
+        let activate = try NSRegularExpression(pattern: #"(NSApp|NSApplication\.shared|NSRunningApplication\.current)\.activate|makeKeyAndOrderFront|requestUserAttention"#)
         var found: [String] = []
         for file in try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
         where file.pathExtension == "swift" && (file.lastPathComponent.hasPrefix("Agent") || file.lastPathComponent == "PageHands.swift") {
-            var inside = ""
             for (number, line) in try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n").enumerated() {
-                if let range = line.range(of: #"func \w+"#, options: .regularExpression) { inside = String(line[range]) }
                 guard !line.trimmingCharacters(in: .whitespaces).hasPrefix("//"),
                       activate.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil else { continue }
-                found.append("\(file.lastPathComponent) \(inside):\(number + 1)")
+                found.append("\(file.lastPathComponent):\(number + 1)")
             }
         }
-        XCTAssertFalse(found.isEmpty, "the menu's own")
-        XCTAssertEqual(Set(found.map { $0.components(separatedBy: ":")[0] }), ["AgentLab.swift func bringForward"], found.joined(separator: "\n"))
+        XCTAssertEqual(found, [], found.joined(separator: "\n"))
     }
 
-    /// The Lab comes up for an agent's headless pages only: an agent that
-    /// works in your dev tabs works where you are, and none comes up.
-    func testItOpensOnlyForAHeadlessPage() throws {
+    /// Nothing comes up for an agent: its page shows in your window only
+    /// once you pick it (AgentControl.look).
+    func testNothingComesUpForAnAgent() throws {
         let path = #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentLabTests.swift", with: "Sources/Search/AgentControl.swift")
-        let lines = try String(contentsOfFile: path, encoding: .utf8).components(separatedBy: "\n")
-        let opens = lines.indices.filter { lines[$0].contains("AgentLab.shared.open()") }
-        XCTAssertEqual(opens.count, 2, "once with the hub's pages at the start, once at its first headless page")
-        for at in opens {
-            let before = lines[max(0, at - 3)..<at].joined(separator: "\n")
-            XCTAssertTrue(before.contains("agentPages.contains"), "line \(at + 1) opens it for a headless page only")
-        }
+        let source = try String(contentsOfFile: path, encoding: .utf8)
+        XCTAssertFalse(source.contains("AgentLab.shared.open()"))
+        XCTAssertEqual(source.components(separatedBy: "AgentLab.shared.watch(").count - 1, 1, "once, in look(at:of:)")
     }
 
-    // MARK: - the window
-
-    func testATestRunsLabIsOffEveryScreenAndRemembersNothing() throws {
-        _ = NSApplication.shared
-        let lab = AgentLab.shared
-        lab.open()
-        let panel = try XCTUnwrap(lab.panel)
-        XCTAssertTrue(panel.isVisible)
-        XCTAssertEqual(panel.frame.origin, PageRoom.far, "never on a screen of yours")
-        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(panel.frame) })
-        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
-        XCTAssertFalse(panel.styleMask.contains(.fullScreen))
-        XCTAssertFalse(panel.isKeyWindow, "opened, never key")
-        XCTAssertFalse(panel.hidesOnDeactivate)
-        if let place = lab.place { XCTAssertEqual(panel.frame.size, place.display.visibleFrame.size, "the size of the display it would fill") }
-        XCTAssertEqual(AgentLab.memory, [:], "where Lun put it is not remembered")
-        lab.sessionsEnded()
-        XCTAssertFalse(panel.isVisible, "the last agent done, it goes")
-    }
+    // MARK: - the stage
 
     func testAHeadlessPageIsShownInTheLabSeenAndPutBackAtItsSize() async throws {
         _ = NSApplication.shared
         let lab = AgentLab.shared
-        lab.open()
+        lab.openForTest()
         let tab = Tab(bench: true)
         tab.agent = true
         let size = NSSize(width: 2560, height: 1440)
         PageRoom.headless.house(tab, size: size)
         XCTAssertTrue(lab.host(tab, client: "Claude Code"))
-        XCTAssertTrue(tab.web.window === lab.panel)
+        XCTAssertTrue(lab.stages(tab.web))
         XCTAssertEqual(tab.web.frame.size, size, "laid out at its own size")
         XCTAssertFalse(Web.occlusionDetection(tab.web), "still seen, as in the room")
-        XCTAssertEqual(lab.panel?.title, "Agent Lab — Claude Code")
+        XCTAssertEqual(lab.model?.client, "Claude Code")
 
         // Taken over: kept on the stage while the agent works elsewhere.
         AgentWatch.shared.press(tab, client: "Claude Code")

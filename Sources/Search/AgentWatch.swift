@@ -1,18 +1,21 @@
 import AppKit
+import SwiftUI
 import WebKit
 
-// Watching an agent's tab, and taking it over: show_tab puts the agent's
-// own page in the Agent Lab (AgentLab.swift), where you watch what it does
-// — nothing you do there reaches the page — until you press Take Over (or
-// the agent asks you to: a sign-in, a two-factor step, a CAPTCHA). Then
-// the page is yours to use, and the agent is refused everything on that
-// tab, reading included, until you press Hand Back. Whatever you did stays
-// in the tab's store: signed in to a profile (AgentProfiles), it stays
-// signed in for the next connection too.
+// Watching an agent's tab, and taking it over: a page of an agent's own
+// you pick under its card shows in your window's stage (AgentLab), where
+// you watch what it does — nothing you do there reaches the page — until
+// you press Take Over (or the agent asks you to: a sign-in, a two-factor
+// step, a CAPTCHA, with show_tab). Then the page is yours to use, and the
+// agent is refused everything on that tab, reading included, until you
+// press Hand Back. Going back to a tab of yours hands nothing back. Whatever
+// you did stays in the tab's store: signed in to a profile
+// (AgentProfiles), it stays signed in for the next connection too.
 //
-// It never takes your focus: no Lun made active, no window made key. The
-// Lab is already where you can see it, or behind your windows until you
-// bring it forward (Window › Agent Lab).
+// It never takes your focus: show_tab puts nothing in your window. What it
+// asks is a need of yours (AgentNeeds), marked on the page's row under the
+// agent's card and said in a notification if you are away; the page shows
+// once you pick it there or in the notification.
 
 @MainActor
 final class AgentWatch {
@@ -56,20 +59,17 @@ final class AgentWatch {
 
     func handedBack(_ id: Tab.ID) -> Int { watches[id]?.handedBack ?? 0 }
 
-    /// The tab in the Lab; `ask`, what the agent asks of you, said in the
-    /// bar; `hold`, the page yours at once.
+    /// The tab watched; `ask`, what the agent asks of you, said in the bar
+    /// once you look; `hold`, the page yours at once. Nothing is shown for
+    /// you: the stage only refreshes if it shows the page already.
     func show(_ tab: Tab, client: String, ask: String?, hold: Bool) {
-        let lab = AgentLab.shared
-        lab.open()
         let watch = watches[tab.id] ?? Watch(tab: tab, client: client)
         watches[tab.id] = watch
         watch.ask = ask.map { String($0.prefix(300)) } ?? watch.ask
-        lab.host(tab, client: client)
-        if hold, !watch.held { take(watch) } else { lab.refresh() }
-        if hold || ask != nil { lab.nudge() }
+        if hold, !watch.held { take(watch) } else { AgentLab.shared.refresh() }
     }
 
-    /// The Lab's button: taken over, or handed back.
+    /// The bar's button: taken over, or handed back.
     func press(_ tab: Tab, client: String) {
         let watch = watches[tab.id] ?? Watch(tab: tab, client: client)
         watches[tab.id] = watch
@@ -97,7 +97,7 @@ final class AgentWatch {
         if wanted, !watch.held { take(watch) } else if !wanted, watch.held { handBack(watch) }
     }
 
-    /// No longer watched: hide_tab. The page stays on the Lab's stage.
+    /// No longer watched: hide_tab. The page stays on the stage if it is shown.
     func hide(_ id: Tab.ID) {
         guard let watch = watches.removeValue(forKey: id) else { return }
         if watch.held { watch.handedBack += 1 }
@@ -105,19 +105,75 @@ final class AgentWatch {
         AgentLab.shared.refresh()
     }
 
-    /// No longer watched, and the page out of the Lab and back in the room
+    /// No longer watched, and the page off your stage and back in the room
     /// at its size: the tab closing, or its agent gone.
     func close(_ id: Tab.ID) {
         hide(id)
         AgentLab.shared.release(id)
     }
 
-    /// Every watch over: the Lab closed.
+    /// Every watch over: the last agent gone.
     func endAll() {
         for watch in watches.values {
             if watch.held { watch.handedBack += 1 }
             AgentNeeds.shared.resolve(page: watch.tab.id)
         }
         watches.removeAll()
+    }
+}
+
+/// The one bar over an agent's page in your stage: the agent, and whether
+/// it works; what it asks of you, or what it is doing; its steps; Take Over
+/// or Hand Back; Stop; and back to your tab.
+struct AgentWatchBar: View {
+    @ObservedObject var model: LabModel
+    @Environment(\.spaceTint) private var tint
+    @State private var steps = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(model.busy && !model.held ? Palette.accent(tint) : Palette.muted)
+                .frame(width: 7, height: 7)
+                .accessibilityLabel(model.busy ? "Working" : "Idle")
+            Text(model.client ?? "Agent")
+                .font(.system(size: 13, weight: .medium))
+                .foregroundStyle(Palette.ink)
+                .lineLimit(1)
+                .fixedSize()
+            line
+                .font(.system(size: 13))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            CardButton(title: "Steps") { steps.toggle() }
+                .popover(isPresented: $steps, arrowEdge: .bottom) {
+                    LabStepsList(model: model)
+                        .frame(width: 320, height: 360)
+                        .environment(\.colorScheme, .dark)
+                }
+            if model.hasPage {
+                CardButton(title: model.held ? "Hand Back" : "Take Over", act: model.press)
+                    .help(model.held ? "Give the page back to the agent" : "Use the page yourself; the agent waits until you hand it back")
+            }
+            CardButton(title: "Stop", act: model.stop)
+                .shortcutHelp("Disconnect it. Its tabs stay where they are.", "file.stopAgent")
+            IconButton("xmark", label: "Back to your tab", glyph: 11, size: 24, hit: 24, tip: "Back to your tab", action: model.leave)
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.ground)
+        .overlay(alignment: .bottom) { Palette.hairline.frame(height: 1) }
+    }
+
+    /// What it asks of you, the page yours, or the page it is on.
+    @ViewBuilder private var line: some View {
+        if model.held {
+            Text("You have the page. It waits until you hand it back.").foregroundStyle(Palette.ink)
+        } else if let ask = model.ask {
+            Text("asks: ").foregroundColor(Palette.muted) + Text(ask).foregroundColor(Palette.ink)
+        } else {
+            Text(model.title).foregroundStyle(Palette.muted)
+        }
     }
 }

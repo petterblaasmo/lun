@@ -30,11 +30,11 @@ final class AgentHubTests: XCTestCase {
         _ = NSApplication.shared
         let lab = AgentLab.shared
         AgentHub.shared.pinned = false
-        lab.open()
+        lab.openForTest()
         lab.sessionsEnded()
         XCTAssertFalse(lab.isOpen, "not kept open: it goes with the last agent")
 
-        lab.open()
+        lab.openForTest()
         let tab = Tab(bench: true)
         tab.agent = true
         PageRoom.headless.house(tab, size: NSSize(width: 800, height: 600))
@@ -42,17 +42,14 @@ final class AgentHubTests: XCTestCase {
         lab.togglePin()
         XCTAssertTrue(AgentHub.shared.pinned)
         XCTAssertTrue(Store.settings.bool(forKey: AgentHub.key), "remembered across launches")
-        lab.sessionsEnded()
-        XCTAssertTrue(lab.isOpen, "kept open")
-        XCTAssertTrue(lab.panel?.isVisible == true)
-        XCTAssertTrue(tab.web.window === lab.panel, "its page still on the stage")
         let model = try XCTUnwrap(lab.model)
         XCTAssertTrue(model.pinned)
         XCTAssertTrue(model.free, "no agent working: the page is yours without Take Over")
+        lab.sessionsEnded()
+        XCTAssertFalse(lab.isOpen, "nothing is watched once the last agent is gone")
 
         lab.togglePin()
         XCTAssertFalse(AgentHub.shared.pinned)
-        XCTAssertFalse(lab.isOpen, "unpinned with no agent left: gone, as at a session's end")
         tab.web.removeFromSuperview()
     }
 

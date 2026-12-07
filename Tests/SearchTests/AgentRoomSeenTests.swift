@@ -75,6 +75,45 @@ final class AgentRoomSeenTests: XCTestCase {
         web.removeFromSuperview()
     }
 
+    /// A headless page watched on your stage (AgentLab) is still the
+    /// agent's and still seen, in a window that may be covered; back in the
+    /// room once you leave, its animation frames still run.
+    func testAHeadlessPageWatchedInYourWindowStaysSeen() async throws {
+        _ = NSApplication.shared
+        let tab = Tab(bench: true)
+        tab.agent = true
+        let size = NSSize(width: 1024, height: 700)
+        PageRoom.headless.house(tab, size: size)
+        let web = tab.web
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 900, height: 600),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.contentView = nil; window.orderOut(nil) }
+        let lab = AgentLab.shared
+        lab.openForTest()
+        defer { lab.close() }
+        window.contentView = lab.stageView()
+        XCTAssertTrue(lab.host(tab, client: "Claude Code"))
+        XCTAssertTrue(web.window === window, "on your stage")
+        XCTAssertTrue(lab.stages(web))
+        XCTAssertFalse(Web.occlusionDetection(web), "watched, still seen")
+        XCTAssertEqual(web.frame.size, size, "at the agent's size, drawn smaller")
+
+        lab.leave()
+        XCTAssertFalse(lab.isOpen)
+        XCTAssertTrue(web.window === PageRoom.headless.window, "back in the room")
+        XCTAssertEqual(web.frame.size, size)
+        XCTAssertFalse(Web.occlusionDetection(web))
+        web.loadHTMLString(Self.fade, baseURL: URL(string: "https://agent-room.invalid/"))
+        for _ in 0..<100 where web.isLoading || web.url == nil {
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        try await Task.sleep(nanoseconds: 1_000_000_000)
+        let shown = try await opacity(web)
+        XCTAssertEqual(shown, "1", "its animation frames run, after watching and leaving")
+        web.removeFromSuperview()
+    }
+
     func testAScriptsTabInTheRoomIsLeftAsItIs() {
         _ = NSApplication.shared
         let tab = Tab(bench: true)

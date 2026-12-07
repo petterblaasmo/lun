@@ -6247,6 +6247,8 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func select(_ tab: Tab, floatPrevious: Bool = true, unfoldGroup: Bool = true) {
+        // Watching an agent's page here: back to your tab (AgentLab).
+        AgentLab.shared.leave(in: self)
         // Paused from the player and gone to: the pause is the page's now,
         // to play from its own button (Player.swift).
         if tab.stilled { tab.handPause() }

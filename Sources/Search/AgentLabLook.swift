@@ -333,6 +333,8 @@ final class LabModel: ObservableObject {
     @Published var tabs: [TabItem] = []
     @Published var shownTab: Tab.ID?
     @Published var address: URL?
+    /// The page's title, or its address's host.
+    @Published var title = ""
     @Published var loading = false
     @Published var progress: Double = 0
     @Published var viewport: CGSize = .zero
@@ -361,6 +363,8 @@ final class LabModel: ObservableObject {
     var press: () -> Void = {}
     var stop: () -> Void = {}
     var pin: () -> Void = {}
+    /// Back to your tab.
+    var leave: () -> Void = {}
 
     /// Set only when it changed: each set redraws what shows it.
     func set<Value: Equatable>(_ path: ReferenceWritableKeyPath<LabModel, Value>, _ value: Value) {
@@ -639,12 +643,9 @@ struct LabMarksView: View {
     }
 
     @ViewBuilder private var foot: some View {
+        // What it asks, or that the page is yours, is the bar's to say
+        // (AgentWatchBar): here, only the keys it types.
         VStack(spacing: 12) {
-            if model.held, let client = model.client {
-                pill(Text("You have the page. \(client) waits until you hand it back."))
-            } else if let ask = model.ask, model.hasPage, let client = model.client {
-                pill(Text("\(client) asks: ").foregroundColor(LabColours.muted) + Text(ask))
-            }
             if on, let keys = model.marks.keys {
                 HStack(spacing: 8) {
                     Text("type").foregroundStyle(LabColours.muted)
@@ -666,19 +667,6 @@ struct LabMarksView: View {
         }
         .padding(.bottom, 16)
         .animation(Motion.dissolve, value: model.marks.keys)
-    }
-
-    private func pill(_ words: Text) -> some View {
-        words
-            .font(.system(size: 13))
-            .foregroundStyle(LabColours.text)
-            .lineLimit(2)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Capsule().fill(Color(nsColor: Palette.NS.stageRaised)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
-            .padding(.horizontal, 24)
     }
 }
 
