@@ -6,7 +6,7 @@ import Foundation
 // each prompt (plugins/lun/hooks), so the agent has them without asking.
 //
 // It never opens Lun, never puts a question in its window and never waits:
-// Lun answers it only if you said to always allow the agent that ran it,
+// Lun answers it only if you allowed the agent that ran it before,
 // with your dev servers (AgentControl.peeked), and otherwise it prints
 // nothing. Whatever goes wrong — Lun not running, the setting off, no
 // answer within two seconds — it prints nothing and exits 0, so a prompt

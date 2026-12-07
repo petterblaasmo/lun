@@ -21,12 +21,15 @@ disconnects, and shown idle, then let go, when it stops asking. Several at
 once: each with its own Stop, never seeing the other's tabs, Stop on one
 leaving the other working.
 
-"Always allow": not offered for a client the harness's Python started, nor
-for one an ad-hoc signed launcher started; a launcher's own requirement
-remembered through the bench (`agents trust`, a probe world's only) lets it
-in without asking, with the pill and Stop; another name, Python, or a
-launcher forgotten is asked again; the setting turned off forgets everyone.
-The world's own keychain item is all that is touched, and is emptied.
+Allow, remembered: not for a client the harness's Python started, nor for
+one an ad-hoc signed launcher started, and the question says it will ask
+again; a launcher's own requirement remembered through the bench (`agents
+trust`, a probe world's only) lets it in without asking, with the pill and
+Stop; Stop only disconnects it, and it is let in again; another name,
+Python, or a launcher forgotten is asked again; the setting turned off
+forgets everyone. Don't Allow: asked again next time, with Turn Off Coding
+Agents…, which opens Settings at the switch. The world's own keychain item
+is all that is touched, and is emptied.
 """
 
 import base64
@@ -568,11 +571,13 @@ def main():
         agents("click", on="tabs")
         t.ok("M4: a fresh click on the box ticks it", agents().get("wantsTabs") is True, agents())
         # Your tab here is on 127.0.0.1, a dev server: unticked, it is only read.
-        t.ok("Use my dev servers is ticked to begin with", agents().get("wantsDevServers") is True, agents())
+        t.ok("Use my dev servers is off to begin with", agents().get("wantsDevServers") is False, agents())
         agents("click", on="dev", stale=True)
-        t.ok("M4: nor untick Use my dev servers", agents().get("wantsDevServers") is True, agents())
+        t.ok("M4: nor tick Use my dev servers", agents().get("wantsDevServers") is False, agents())
         agents("click", on="dev")
-        t.ok("M4: a fresh click unticks it", agents().get("wantsDevServers") is False, agents())
+        t.ok("M4: a fresh click ticks it", agents().get("wantsDevServers") is True, agents())
+        agents("click", on="dev")
+        t.ok("M4: and another unticks it", agents().get("wantsDevServers") is False, agents())
         agents("click", on="allow")
         listed, err = said("list_tabs", {}, b.answer(n))
         urls = [p["url"] for p in listed.get("tabs", [])] if not err else []
@@ -731,26 +736,21 @@ def main():
         e.close()
 
 
-        # ---- Always allow
+        # ---- Allow, remembered
         time.sleep(11)
         folder, launcher, requirement = make_launcher()
         try:
-            # Python, the harness's own, started this client: never offered.
+            # Python, the harness's own, started this client: not remembered.
             f = Client("claude-code"); clients.append(f)
             n = f.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("always: asked", until(lambda: agents().get("state") == "asking"), agents())
+            t.ok("remembered: asked", until(lambda: agents().get("state") == "asking"), agents())
             st = agents("draw")
-            t.ok("always: not offered when Python started it", st.get("offersAlways") is False
-                 and "isn't an agent's own program" in st.get("noAlways", "") and st.get("alwaysDrawn") is False, st)
-            try:
-                agents("click", on="always")
-                t.ok("always: no box to click", False)
-            except RuntimeError as e:
-                t.ok("always: no box to click", "isn't drawn" in str(e), str(e))
-            agents("allow", always=True)
+            t.ok("remembered: not when Python started it, and the question says so", st.get("remembers") is False
+                 and "isn't an agent's own program" in st.get("notRemembered", ""), st)
+            agents("allow")
             said("list_tabs", {}, f.answer(n))
-            t.ok("always: allowed this once, nobody remembered", agents().get("trusted") == [], agents().get("trusted"))
-            t.ok("always: asked, so not automatic", agents().get("auto") is False)
+            t.ok("remembered: allowed this once, nobody remembered", agents().get("trusted") == [], agents().get("trusted"))
+            t.ok("remembered: asked, so not automatic", agents().get("auto") is False)
             # ---- idle, then let go; the client connects again by itself
             agents("idle", after=1, letGo=4)
             t.ok("idle: the line says so, and the dot goes",
@@ -759,103 +759,96 @@ def main():
             n = f.send("tools/call", {"name": "list_tabs", "arguments": {}})
             t.ok("idle: the next call asks again rather than taking it for Stop",
                  until(lambda: agents().get("state") == "asking", 5), agents())
+            st = agents("draw")
+            t.ok("never told no: no Turn Off Coding Agents…", st.get("refusedBefore") is False
+                 and st.get("turnOffDrawn") is False, st)
             agents("deny")
             x, err = said("list_tabs", {}, f.answer(n))
             t.ok("idle: and hears the answer", err and code(x) == "not_allowed", x)
+            # ---- Don't Allow: asked again, at once, with a way to turn agents off
+            n = f.send("tools/call", {"name": "list_tabs", "arguments": {}})
+            t.ok("refused: asked again next time", until(lambda: agents().get("state") == "asking", 5), agents())
+            st = agents("draw")
+            t.ok("refused: the question offers Turn Off Coding Agents…", st.get("refusedBefore") is True
+                 and st.get("turnOffDrawn") is True, st)
+            agents("turnoff")
+            settings = until(lambda: any("settings" in x.get("url", "") for x in sv.cmd({"do": "tabs"}).get("tabs", [])), 5)
+            t.ok("refused: Turn Off Coding Agents… opens Settings", settings, sv.cmd({"do": "tabs"}))
+            t.ok("refused: and the question waits for an answer", agents().get("state") == "asking", agents())
+            agents("deny")
+            said("list_tabs", {}, f.answer(n))
             agents("idle")
             f.close()
 
-            # An ad-hoc signed launcher: not offered either.
+            # An ad-hoc signed launcher: not remembered either.
             time.sleep(11)
             g = Client("claude-code", via=launcher); clients.append(g)
             n = g.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("always: asked through the launcher", until(lambda: agents().get("state") == "asking"), agents())
+            t.ok("remembered: asked through the launcher", until(lambda: agents().get("state") == "asking"), agents())
             st = agents()
-            t.ok("always: the launcher is the program examined", os.path.realpath(st.get("launcher", {}).get("path", "")) == os.path.realpath(launcher)
+            t.ok("remembered: the launcher is the program examined", os.path.realpath(st.get("launcher", {}).get("path", "")) == os.path.realpath(launcher)
                  and st["launcher"].get("adhoc") is True, st.get("launcher"))
-            t.ok("always: not offered for an ad-hoc launcher", st.get("offersAlways") is False
-                 and "named developer" in st.get("noAlways", ""), st.get("noAlways"))
+            t.ok("remembered: not for an ad-hoc launcher", st.get("remembers") is False
+                 and "named developer" in st.get("notRemembered", ""), st.get("notRemembered"))
             g.close()
 
             # Its requirement remembered, as a signed launcher's would be.
             time.sleep(11)
             st = agents("trust", client="Claude Code", requirement=requirement)
-            t.ok("always: kept in this world's keychain item", st.get("usable") is True
+            t.ok("remembered: kept in this world's keychain item", st.get("usable") is True
                  and [e["requirement"] for e in st.get("trusted", [])] == [requirement], st)
             h = Client("claude-code", via=launcher); clients.append(h)
             listed, err = h.tool("list_tabs")
             st = agents()
-            t.ok("always: let in without asking", not err and st.get("state") == "allowed" and st.get("auto") is True, (listed, st))
-            t.ok("always: and said so in the window", st.get("admissions") == 1 and st.get("justAdmitted") is True, st)
-            t.ok("always: without your tabs, which it never keeps", st.get("seesTabs") is False
+            t.ok("remembered: let in without asking", not err and st.get("state") == "allowed" and st.get("auto") is True, (listed, st))
+            t.ok("remembered: and said so in the window", st.get("admissions") == 1 and st.get("justAdmitted") is True, st)
+            t.ok("remembered: without your tabs, which it never keeps", st.get("seesTabs") is False
                  and not any(p["url"].endswith("/yours") for p in listed.get("tabs", [])), listed)
-            t.ok("always: still only its own tabs", not err and all(p["mine"] for p in listed.get("tabs", [])), listed)
+            t.ok("remembered: still only its own tabs", not err and all(p["mine"] for p in listed.get("tabs", [])), listed)
             st = agents("draw")
-            t.ok("always: Stop shows, allowed automatically, not over the page",
+            t.ok("remembered: Stop shows, allowed automatically, not over the page",
                  st.get("pillDrawn") is True and st.get("overPage") is False and st.get("auto") is True, st)
             agents("stop")
-            t.ok("always: Stop still stops it", until(lambda: agents().get("connected") is False), agents())
+            t.ok("remembered: Stop still stops it", until(lambda: agents().get("connected") is False), agents())
             x, err = h.tool("list_tabs")
-            t.ok("always: and the agent hears it", err and code(x) == "stopped", x)
-            t.ok("always: Stop suspends what let it in", [e["suspended"] for e in agents().get("trusted", [])] == [True],
-                 agents().get("trusted"))
-            # It calls again, as the helper does: asked, not let back in.
+            t.ok("remembered: and the agent hears it", err and code(x) == "stopped", x)
+            t.ok("remembered: Stop only disconnects: still allowed",
+                 [e["requirement"] for e in agents().get("trusted", [])] == [requirement], agents().get("trusted"))
+            # It calls again, as the helper does: let in again.
             time.sleep(11)
-            n = h.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("always: after Stop, the next connection is asked",
-                 until(lambda: agents().get("state") == "asking") and agents().get("auto") is False, agents())
-            agents("allow")
-            said("list_tabs", {}, h.answer(n))
-            t.ok("always: a one-off Allow leaves it suspended",
-                 [e["suspended"] for e in agents().get("trusted", [])] == [True], agents().get("trusted"))
-            h.tool("disconnect")
-            n = h.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("always: so the next connection is asked too", until(lambda: agents().get("state") == "asking"), agents())
-            agents("allow", simulate=True)
-            said("list_tabs", {}, h.answer(n))
-            t.ok("always: Always ticked again lifts it",
-                 [e["suspended"] for e in agents().get("trusted", [])] == [False], agents().get("trusted"))
-            h.tool("disconnect")
             listed, err = h.tool("list_tabs")
-            t.ok("always: and is let in without asking again", not err and agents().get("auto") is True
+            t.ok("remembered: after Stop, the next connection is let in", not err and agents().get("auto") is True
                  and agents().get("admissions") == 2, agents())
             h.tool("disconnect")
             h.close()
 
-            # Always ticked and allowed, then Stop in that same session: the
-            # next connection is asked.
+            # Allowed once, as a signed launcher would be: remembered.
             agents("forget")
             p1 = Client("claude-code", via=launcher); clients.append(p1)
             n = p1.send("tools/call", {"name": "list_tabs", "arguments": {}})
             t.ok("first session: asked", until(lambda: agents().get("state") == "asking"), agents())
             agents("allow", simulate=True)
             said("list_tabs", {}, p1.answer(n))
-            t.ok("first session: remembered", [e["suspended"] for e in agents().get("trusted", [])] == [False]
+            t.ok("first session: Allow remembers it", len(agents().get("trusted", [])) == 1
                  and agents().get("auto") is False, agents())
-            agents("stop")
-            t.ok("first session: Stop suspends what was just remembered",
-                 [e["suspended"] for e in agents().get("trusted", [])] == [True], agents().get("trusted"))
-            p1.tool("list_tabs")  # hears it was stopped, and lets go
-            time.sleep(11)
-            n = p1.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("first session: the next connection is asked",
-                 until(lambda: agents().get("state") == "asking") and agents().get("auto") is False, agents())
-            agents("deny")
-            said("list_tabs", {}, p1.answer(n))
+            p1.tool("disconnect")
+            listed, err = p1.tool("list_tabs")
+            t.ok("first session: the next connection is let in", not err and agents().get("auto") is True, agents())
+            p1.tool("disconnect")
             p1.close()
 
             # Another name through the same launcher: asked.
             time.sleep(11)
             i = Client("codex", via=launcher); clients.append(i)
             i.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("always: another name is asked", until(lambda: agents().get("state") == "asking"), agents())
+            t.ok("remembered: another name is asked", until(lambda: agents().get("state") == "asking"), agents())
             i.close()
 
             # The remembered name from Python, not the launcher: asked.
             time.sleep(11)
             j = Client("claude-code"); clients.append(j)
             j.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("always: the same name started by Python is asked", until(lambda: agents().get("state") == "asking"), agents())
+            t.ok("remembered: the same name started by Python is asked", until(lambda: agents().get("state") == "asking"), agents())
             j.close()
 
             # Forgotten: asked.
@@ -863,7 +856,7 @@ def main():
             agents("forget", client="Claude Code")
             k = Client("claude-code", via=launcher); clients.append(k)
             k.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("always: forgotten is asked again", until(lambda: agents().get("state") == "asking"), agents())
+            t.ok("remembered: forgotten is asked again", until(lambda: agents().get("state") == "asking"), agents())
             k.close()
 
             # Run out: granted 31 days ago, asked.
@@ -871,7 +864,7 @@ def main():
             agents("trust", client="Claude Code", requirement=requirement, agedDays=31)
             m = Client("claude-code", via=launcher); clients.append(m)
             m.send("tools/call", {"name": "list_tabs", "arguments": {}})
-            t.ok("always: run out after 30 days, asked again", until(lambda: agents().get("state") == "asking"), agents())
+            t.ok("remembered: run out after 30 days, asked again", until(lambda: agents().get("state") == "asking"), agents())
             m.close()
             time.sleep(11)
             agents("trust", client="Claude Code", requirement=requirement)

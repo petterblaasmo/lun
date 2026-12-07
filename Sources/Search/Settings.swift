@@ -2296,7 +2296,6 @@ private struct ConnectAgents: View {
     }
 }
 
-/// The coding agents you said to always allow (AgentTrust), each with who
 /// Agents' kept profiles (AgentProfiles): each one's name, when it was last
 /// used and by which agent, and Delete, which closes its pages and takes
 /// every sign-in it kept. Under "Let coding agents use Lun".
@@ -2315,8 +2314,8 @@ private struct AgentProfileList: View {
     }
 }
 
-/// signed the program that starts it and when it was last let in, and
-/// Forget. Under "Let coding agents use Search".
+/// The coding agents you allowed, remembered (AgentTrust), each with
+/// when it was last let in, and Forget. Under "Let coding agents use Lun".
 private struct RememberedAgents: View {
     @ObservedObject private var trust = AgentTrust.shared
 
@@ -2324,9 +2323,8 @@ private struct RememberedAgents: View {
         ForEach(trust.remembered) { entry in
             Rule()
             SettingRow(icon: "checkmark.shield", title: entry.client,
-                       detail: (entry.suspended == true ? "Asked again since you stopped it" : "Allowed without asking")
-                           + " · signed by \(entry.signer) · last used \(Self.when(entry.used)) · until \(Self.day(entry.expires))",
-                       more: entry.path.isEmpty ? nil : "Started by \(AgentLauncher.called(entry.path)) (\(entry.identifier), team \(entry.team)), last seen at \(entry.path). Let in only while that program still passes its code signature and it calls itself “\(entry.client)”.") {
+                       detail: "Allowed · used \(Self.when(entry.used)) · asks again after \(Self.day(entry.expires))",
+                       more: entry.path.isEmpty ? nil : "Started by \(AgentLauncher.called(entry.path)), signed by \(entry.signer) (\(entry.identifier), team \(entry.team)), last seen at \(entry.path). Let in without asking only while that program still passes its code signature and it calls itself “\(entry.client)”.") {
                 Pill("Forget") { trust.forget(entry.id) }
             }
         }

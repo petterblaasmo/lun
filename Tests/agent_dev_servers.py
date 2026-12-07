@@ -119,7 +119,7 @@ def main():
         a = ac.Client("claude-code", via=launcher); clients.append(a)
         n = a.send("tools/call", {"name": "list_tabs", "arguments": {}})
         t.ok("asked first", ac.until(lambda: ac.agents().get("state") == "asking"), ac.agents())
-        t.ok("Use my dev servers is ticked to begin with", ac.agents().get("wantsDevServers") is True, ac.agents())
+        t.ok("Use my dev servers is off to begin with", ac.agents().get("wantsDevServers") is False, ac.agents())
         time.sleep(0.7)
         ac.agents("allow", dev=True)
         listed, err = ac.said("list_tabs", {}, a.answer(n))

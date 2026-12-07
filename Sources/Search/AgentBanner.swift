@@ -583,6 +583,15 @@ struct AgentQuestion: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
+                    // Allow is remembered (AgentTrust); when it can't be,
+                    // said before it is pressed, with why behind it.
+                    if let why = session.notRemembered {
+                        Text(Self.askedAgain)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help("Not remembered: \(why).")
+                    }
                 }
             }
             // What it may use besides its own tabs, under More…: a
@@ -597,7 +606,7 @@ struct AgentQuestion: View {
                     set: { _ in AgentControl.shared.toggleTabs(event: NSApp.currentEvent) }))
                     .background(ClickSpot { AgentControl.shared.tabsBox = $0 }.padding(.vertical, -Self.reach))
                     .modifier(Kept())
-                // Ticked to begin with: your tabs on localhost and other sites
+                // Off until ticked: your tabs on localhost and other sites
                 // on this Mac, read and used as its own are (DevServer).
                 Ticked("Use my dev servers", on: Binding(
                     get: { session.wantsDevServers },
@@ -622,22 +631,6 @@ struct AgentQuestion: View {
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.leading, 23)
                 }
-                // Offered only for a program its signature names (AgentTrust);
-                // otherwise, why not.
-                if let why = session.noAlways {
-                    Text("Can't be remembered: \(why).")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.muted)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 23)
-                } else {
-                    Ticked("Always allow \(session.client)", on: Binding(
-                        get: { session.wantsAlways },
-                        set: { _ in AgentControl.shared.toggleAlways(event: NSApp.currentEvent) }))
-                        .background(ClickSpot { AgentControl.shared.alwaysBox = $0 }.padding(.vertical, -Self.reach))
-                        .modifier(Kept())
-                        .help(alwaysHelp)
-                }
             }
             // The two pills every other question has: the refusal was bare
             // words, with nothing under the pointer or the press.
@@ -645,6 +638,13 @@ struct AgentQuestion: View {
                 if !session.showsMore {
                     TextLink("More…") { session.showsMore = true }
                         .help(moreHelp)
+                }
+                // Said Don't Allow to before: the way to stop being asked.
+                // Only opens Settings, so a click needn't be checked.
+                if agents.refused.contains(session.client), let browser = session.browser {
+                    TextLink("Turn Off Coding Agents…") { browser.showSetting("agents") }
+                        .background(ClickSpot { AgentControl.shared.turnOffLink = $0 })
+                        .help("Opens Settings at Let coding agents use Lun. Off, no agent can ask until you turn it on again.")
                 }
                 Spacer(minLength: 8)
                 // This one and every agent waiting its turn, and nobody new
@@ -661,6 +661,7 @@ struct AgentQuestion: View {
                     .background(ClickSpot { AgentControl.shared.refuseButton = $0 })
                 Pill("Allow", filled: true, large: true) { AgentControl.shared.answer(allow: true, event: NSApp.currentEvent) }
                     .background(ClickSpot { AgentControl.shared.allowButton = $0 })
+                    .help(allowHelp)
             }
         }
         .frame(maxWidth: 420, alignment: .leading)
@@ -672,7 +673,7 @@ struct AgentQuestion: View {
     /// What More… holds, and what is chosen there now.
     private var moreHelp: String {
         "Its own tabs only, " + (session.wantsDevServers ? "and your dev servers" : "not your dev servers")
-            + ". More: let it see your open tabs, give it a folder for files, or always allow it."
+            + ". More: let it see your open tabs, use your dev servers, or give it a folder for files."
     }
 
     /// The folder picked, by name, or the offer to pick one.
@@ -694,13 +695,13 @@ struct AgentQuestion: View {
         }
     }
 
-    private var alwaysHelp: String {
-        guard let launcher = session.launcher else { return "" }
-        return "Next time, if it is started by \(launcher.name), signed by \(launcher.who), and calls itself “\(session.client)”, "
-            + (session.wantsDevServers
-                ? "it is let in without asking, with your dev servers, until it goes unused for 7 days. "
-                : "it is let in without asking, for 30 days at most and 7 after it was last used, seeing only its own tabs. ")
-            + "Stop shows as ever, and stopping it asks again next time. Forget it in Settings › About › Developer."
+    /// Under the words when Allow can't be remembered.
+    static let askedAgain = "Lun can't remember this agent, so it will ask again next time."
+
+    private var allowHelp: String {
+        guard session.notRemembered == nil else { return "Allowed this time only." }
+        return "Lun remembers this, and won't ask again while it is the same agent. "
+            + "Forget it in Settings, under Let coding agents use Lun."
     }
 
     /// The name is the program's own word for itself; this is macOS's.
@@ -711,16 +712,18 @@ struct AgentQuestion: View {
         return Self.detail(program: session.program, space: space, profile: profile)
     }
 
-    /// Where it will work, said plainly: an agent names no place, so it
-    /// works in the window that was in front, and that is easy to miss when
-    /// Allow is clicked without reading which window asked (#1105). The
-    /// space with spaces on, and the profile with more than one.
+    /// Where it will work, said plainly: an agent names no place, so its
+    /// tabs are listed in the window that was in front, and that is easy to
+    /// miss when Allow is clicked without reading which window asked
+    /// (#1105). Its tabs are out of sight, under its card, until you click
+    /// one to watch it. The space with spaces on, and the profile with more
+    /// than one.
     static func detail(program: String, space: String?, profile: String?) -> String {
         let from = program.isEmpty ? "" : "From \(program) on this Mac. "
         let named = [space.flatMap { $0.isEmpty ? nil : "the “\($0)” space" },
                      profile.flatMap { $0.isEmpty ? nil : "the “\($0)” profile" }].compactMap { $0 }
         let place = named.isEmpty ? "" : ", in \(named.joined(separator: " of "))"
-        return from + "It works in this window\(place), in tabs of its own while you watch, until you press Stop. "
+        return from + "It uses tabs of its own, listed in this window\(place). "
             + "It never sees passwords, card numbers, private tabs or Settings."
     }
 }

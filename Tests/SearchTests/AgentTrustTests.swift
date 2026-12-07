@@ -3,7 +3,7 @@ import Security
 import XCTest
 @testable import Search
 
-/// "Always allow" for a coding agent (AgentTrust): what is remembered is the
+/// Allow, remembered for a coding agent (AgentTrust): what is remembered is the
 /// code signature of the program that started the client, never the name it
 /// gives; checked again on every connection; kept only where Search alone
 /// can write.
@@ -279,20 +279,26 @@ final class AgentTrustTests: XCTestCase {
 
     // MARK: - Stop, time, your tabs
 
-    func testStopSuspendsUntilAllowedAgain() {
-        let vault = MemoryVault()
-        let trust = AgentTrust(vault: vault)
-        trust.remember(client: "Claude Code", launcher: Self.signed())
-        trust.suspend(client: "Claude Code")
-        XCTAssertNil(AgentTrust.match(client: "Claude Code", launcher: Self.signed(), passed: [Self.claude], among: trust.remembered, testing: false),
-                     "stopped: asked again")
-        XCTAssertEqual(trust.requirements(for: "Claude Code"), [], "not even checked")
-        XCTAssertEqual(AgentTrust(vault: vault).remembered.first?.suspended, true, "and still after a relaunch")
-        trust.resume(client: "Codex")
-        XCTAssertEqual(trust.remembered.first?.suspended, true, "another name's Allow changes nothing")
-        trust.resume(client: "Claude Code")
-        XCTAssertNotNil(AgentTrust.match(client: "Claude Code", launcher: Self.signed(), passed: [Self.claude], among: trust.remembered, testing: false),
-                        "allowed again in the question: let in again")
+    /// What an older Lun's Stop set to be asked again is forgotten at
+    /// launch: asked once more, and remembered again on Allow. Stop now only
+    /// disconnects, so nothing writes it any more.
+    func testAnOlderStopsSuspensionIsForgottenAtLaunch() throws {
+        let now = Date()
+        var stopped = RememberedAgent(client: "Claude Code", requirement: Self.claude, team: "Q6L2SF6YDW",
+                                      identifier: "com.anthropic.claude-code", signer: "Anthropic PBC", path: "",
+                                      added: now, used: now)
+        stopped.suspended = true
+        let kept = RememberedAgent(client: "OpenCode", requirement: Self.opencode, team: "5NZ4Q7NXJ4",
+                                   identifier: "opencode", signer: "Anomaly Innovations, Inc.", path: "",
+                                   added: now, used: now)
+        let vault = MemoryVault(try JSONEncoder().encode([stopped, kept]))
+        let trust = AgentTrust(vault: vault, now: now)
+        XCTAssertEqual(trust.remembered.map(\.client), ["OpenCode"])
+        XCTAssertEqual(AgentTrust(vault: vault, now: now).remembered.map(\.client), ["OpenCode"], "for good")
+        // Left out even when the keychain won't take the change.
+        let refusing = MemoryVault(try JSONEncoder().encode([stopped]))
+        refusing.refuses = true
+        XCTAssertEqual(AgentTrust(vault: refusing, now: now).remembered, [])
     }
 
     func testItRunsOut() {
@@ -414,40 +420,25 @@ final class AgentTrustTests: XCTestCase {
                                       among: trust.remembered, testing: false))
     }
 
-    /// Always ticked, Allow, then Stop in that same session — nothing let it
-    /// in automatically, and still the next connection is asked.
-    func testStopSuspendsByNameInTheFirstSessionToo() {
-        let trust = AgentTrust(vault: MemoryVault())
-        trust.remember(client: "Claude Code", launcher: Self.signed())
-        trust.remember(client: "Codex", launcher: Self.signed())
-        trust.suspend(client: "Claude Code", also: nil)
-        XCTAssertEqual(trust.remembered.filter { $0.suspended == true }.map(\.client), ["Claude Code"])
-        XCTAssertNil(AgentTrust.match(client: "Claude Code", launcher: Self.signed(), passed: [Self.claude], among: trust.remembered, testing: false))
-        XCTAssertNotNil(AgentTrust.match(client: "Codex", launcher: Self.signed(), passed: [Self.claude], among: trust.remembered, testing: false))
-    }
-
-    /// The keychain refusing the write: suspended anyway, until Search quits.
-    func testASuspensionTheKeychainRefusesStillHolds() {
-        let vault = MemoryVault()
-        let trust = AgentTrust(vault: vault)
-        trust.remember(client: "Claude Code", launcher: Self.signed())
-        vault.refuses = true
-        trust.suspend(client: "Claude Code")
-        XCTAssertEqual(trust.remembered.first?.suspended, true)
-        XCTAssertNil(AgentTrust.match(client: "Claude Code", launcher: Self.signed(), passed: [Self.claude], among: trust.remembered, testing: false))
-        XCTAssertEqual(trust.requirements(for: "Claude Code"), [])
-    }
-
-    /// Only "Always allow" ticked again lifts a suspension; a one-off Allow
-    /// doesn't, nor does the stand-in for a test harness outside a test run.
-    func testOnlyAlwaysTickedAgainLiftsIt() throws {
+    /// Allow remembers, with no box to tick, whenever the launcher can be
+    /// remembered; Stop only disconnects; the stand-in for a test harness
+    /// is a test run's only.
+    func testAllowRemembersAndStopOnlyDisconnects() throws {
         let source = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentTrustTests.swift",
                                                                                  with: "Sources/Search/AgentControl.swift"), encoding: .utf8)
-        XCTAssertTrue(source.contains("if allow, session.wantsAlways { AgentTrust.shared.resume(client: session.client) }"))
-        XCTAssertFalse(source.contains("if allow { AgentTrust.shared.resume"))
-        XCTAssertTrue(source.contains("AgentTrust.shared.suspend(client: session.client, also: session.admittedBy)"))
+        XCTAssertTrue(source.contains("if allow, session.notRemembered == nil, let launcher = session.launcher,"))
+        XCTAssertFalse(source.contains("wantsAlways"))
+        XCTAssertFalse(source.contains("AgentTrust.shared.suspend"))
         XCTAssertTrue(source.contains("if allow, session.simulated, Store.testing,"))
         XCTAssertTrue(source.contains("browser.folded || browser.layout.iconColumn ||"), "icons only: said as when folded")
+    }
+
+    /// The line at the window's foot names Stop's key as it is bound now,
+    /// and none when it has none.
+    func testTheAdmittedLineNamesStopsKeyAsBound() {
+        XCTAssertEqual(AgentControl.admittedLine("Claude Code", stop: "⌃⌥⌘."),
+                       "Claude Code is allowed. Stop it in File › Stop Agent (⌃⌥⌘.).")
+        XCTAssertEqual(AgentControl.admittedLine("Claude Code", stop: nil), "Claude Code is allowed. Stop it in File › Stop Agent.")
     }
 
     /// Search's requirement for Claude Code passes the real `claude`, where
