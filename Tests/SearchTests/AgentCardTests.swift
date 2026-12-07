@@ -166,6 +166,67 @@ final class AgentCardTests: XCTestCase {
         }
     }
 
+    /// Five rows, then "Show all": the card is as tall as what it lists.
+    func testHowManyPagesTheCardLists() {
+        XCTAssertTrue(AgentStatus.listed(0, all: false) == (0, false))
+        XCTAssertTrue(AgentStatus.listed(5, all: false) == (5, false))
+        XCTAssertTrue(AgentStatus.listed(7, all: false) == (5, true))
+        XCTAssertTrue(AgentStatus.listed(7, all: true) == (7, true))
+        XCTAssertEqual(AgentStatus.cardHeight(row: 32, auto: false), 32)
+        XCTAssertEqual(AgentStatus.cardHeight(row: 32, auto: false, needs: true, pages: 2), 32 + 12 + 2 * 24 + 4)
+        XCTAssertEqual(AgentStatus.cardHeight(row: 32, auto: false, pages: 7), 32 + 6 * 24 + 4)
+    }
+
+    /// Its pages under its card, one needing you marked and the card saying
+    /// so; past five, "Show all". In the strip, how many, on its pill.
+    func testItsPagesUnderTheCard() async throws {
+        _ = NSApplication.shared
+        let prefs = Shared.prefs
+        let before = (prefs.defaultSidebar, prefs.glass, prefs.sideHides, prefs.sidePosition, prefs.sideWidth)
+        restore = {
+            (prefs.defaultSidebar, prefs.glass, prefs.sideHides, prefs.sidePosition, prefs.sideWidth) = before
+            AgentNeeds.shared.resetForTest()
+        }
+        prefs.sideHides = false
+        prefs.sidePosition = .left
+        prefs.glass = false
+        let agents = AgentControl.shared
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        browser.welcoming = false
+        browser.folded = false
+        for dark in [false, true] {
+            let look = dark ? "dark" : "light"
+            prefs.defaultSidebar = true
+            prefs.sideWidth = Metrics.side
+            let column = try show(Column(browser: browser, prefs: prefs), width: Metrics.side, height: 420, dark: dark)
+            agents.showForTest("Claude Code", in: browser)
+            let bare = try await picture(column, nil)
+            agents.showForTest("Claude Code", in: browser, also: ["Codex"],
+                               pages: ["localhost:3000 — Checkout", "GitHub — Sign in"])
+            let session = try XCTUnwrap(agents.sessions.first)
+            XCTAssertEqual(session.ownPages.count, 2)
+            let listed = try await picture(column, "column-agent-pages-\(look)")
+            XCTAssertGreaterThan(differs(bare, listed, rows: 420 - 36 - 140..<(420 - 36)), 40, "\(look): its pages")
+            AgentNeeds.shared.raise(session.id, client: session.client, tab: session.ownPages[1].id, .page,
+                                    text: "Sign in for me, please")
+            let needs = try await picture(column, "column-agent-needs-\(look)")
+            XCTAssertGreaterThan(differs(listed, needs, rows: 420 - 36 - 140..<(420 - 36)), 40, "\(look): needs you")
+            agents.showForTest("Claude Code", in: browser, pages: (1...7).map { "Page \($0)" })
+            _ = try await picture(column, "column-agent-many-\(look)")
+            close(column)
+
+            prefs.defaultSidebar = false
+            let strip = try show(Strip(browser: browser, prefs: prefs), width: 900, height: Shared.prefs.defaultLayout.strip, dark: dark)
+            agents.showForTest("Claude Code", in: browser)
+            let pill = try await picture(strip, nil)
+            agents.showForTest("Claude Code", in: browser, pages: ["localhost:3000", "GitHub — Sign in"])
+            let counted = try await picture(strip, "strip-agent-pages-\(look)")
+            XCTAssertGreaterThan(differs(pill, counted), 40, "\(look): how many, on its pill")
+            close(strip)
+        }
+    }
+
     // MARK: - drawing
 
     private func release(_ build: Int) -> Updater.Release {

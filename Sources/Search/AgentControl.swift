@@ -643,9 +643,17 @@ final class AgentSession: ObservableObject, Identifiable {
     /// p1 → the tab it names. Its own tabs, and yours once listed.
     fileprivate var pages: [String: Tab.ID] = [:]
     /// The tabs it opened, and the ones those opened.
-    fileprivate(set) var own: Set<Tab.ID> = [] {
-        didSet { AgentControl.shared.relined() }
+    @Published fileprivate(set) var own: Set<Tab.ID> = [] {
+        didSet {
+            AgentControl.shared.relined()
+            // Its card lists its pages, and the column makes room for them.
+            AgentControl.shared.objectWillChange.send()
+        }
     }
+    /// Its pages of its own, as its card lists them: in the order it opened them.
+    var ownPages: [Tab] { browser?.agentPages.filter { own.contains($0.id) } ?? [] }
+    /// Its card lists every page, not only the first five.
+    @Published fileprivate(set) var showsAllPages = false
     /// p1 → the number of its last read.
     fileprivate var snaps: [String: Int] = [:]
     /// Its headless pages' cookies and storage: a store of its own, in
@@ -1147,6 +1155,21 @@ final class AgentControl: ObservableObject {
         end(session, "stopped from the window")
     }
 
+    /// "Show all" on its card, or "Show fewer".
+    func showAllPages(_ session: AgentSession, _ on: Bool) {
+        guard has(session) else { return }
+        objectWillChange.send()
+        session.showsAllPages = on
+    }
+
+    /// A page of an agent's own, picked on its card, its icon or its pill:
+    /// shown in the Lab, for now.
+    func look(at tab: Tab, of session: AgentSession) {
+        guard has(session), session.own.contains(tab.id) else { return }
+        AgentLab.shared.bringForward()
+        AgentLab.shared.host(tab, client: session.client, byYou: true)
+    }
+
     /// Watching from an agent line: on, the window goes to the tab of yours
     /// it works in now, or the next one, once you have left Lun alone.
     func watch(_ session: AgentSession, _ on: Bool) {
@@ -1478,11 +1501,16 @@ final class AgentControl: ObservableObject {
     /// An allowed agent drawn in a window with nothing connected, for the
     /// offscreen pictures (AgentCardTests); nil puts it away. `asking`: its
     /// question still up, unanswered. `also`: more agents allowed after it,
-    /// in the same window. Test runs only.
+    /// in the same window. `pages`: pages of its own, by title, unloaded.
+    /// Test runs only.
     func showForTest(_ client: String?, in browser: Browser? = nil, busy: Bool = true,
                      auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false,
-                     folder: URL? = nil, files: [AgentFile] = [], also: [String] = []) {
+                     folder: URL? = nil, files: [AgentFile] = [], also: [String] = [], pages: [String] = []) {
         guard Store.testing else { return }
+        for each in sessions {
+            AgentNeeds.shared.resolve(each.id)
+            for tab in each.browser?.agentPages ?? [] where each.own.contains(tab.id) { each.browser?.closeAgentPage(tab) }
+        }
         guard let client, let browser else { sessions = []; show(); return }
         let session = AgentSession(fd: -1, program: "test")
         session.client = client
@@ -1495,6 +1523,11 @@ final class AgentControl: ObservableObject {
         session.wantsFolder = folder
         if !asking { session.folder = folder }
         session.files = files
+        for (index, title) in pages.enumerated() {
+            let tab = browser.openAgentPage(URL(string: "https://example.com/\(index)")!, store: .nonPersistent(), load: false)
+            tab.restore(url: URL(string: "https://example.com/\(index)")!, title: title)
+            session.own.insert(tab.id)
+        }
         sessions = [session] + also.map { name in
             let more = AgentSession(fd: -1, program: "test")
             more.client = name

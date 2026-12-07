@@ -81,6 +81,9 @@ final class AgentNeeds: ObservableObject {
 
     func open(for tab: Tab.ID) -> AgentNeed? { all.first { $0.tab == tab } }
 
+    /// Whether an agent is waiting on you for anything.
+    func needs(_ session: UUID) -> Bool { all.contains { $0.session == session } }
+
     /// A need come up, or said again: the same one isn't counted twice, and
     /// its notification is replaced, not stacked.
     func raise(_ session: UUID, client: String, tab: Tab.ID? = nil, _ kind: AgentNeed.Kind, text: String) {
@@ -121,6 +124,8 @@ final class AgentNeeds: ObservableObject {
     static func identifier(_ need: String) -> String { "agent|\(need)" }
 
     private func changed() {
+        // Its card says so, and the column makes room for the line.
+        AgentControl.shared.objectWillChange.send()
         let count = all.count
         let label = count == 0 ? "" : "\(count)"
         guard label != badge else { return }

@@ -51,7 +51,10 @@ private struct AgentSessionBar: View {
 /// "Update ready" is (`.row`), a mark there when the column is icons only
 /// (`.icon`), or a pill at the far end of the strip, as the update's
 /// (`.door`). One for each agent allowed in the window, each with the Stop
-/// for that agent alone.
+/// for that agent alone, and its own pages under it: a row each on the
+/// card, an icon each under the mark (three, then how many more), a menu
+/// from the pill. One that needs you says so, on the card and on the row of
+/// the page it asks about (AgentNeeds).
 struct AgentStatus: View {
     enum Style { case row, icon, door }
     @ObservedObject var browser: Browser
@@ -77,17 +80,35 @@ struct AgentStatus: View {
         }
     }
 
-    /// The card's height in the column: a row's, and a line more for
-    /// "Always allowed" or a file saved, each.
-    static func cardHeight(row: CGFloat, auto: Bool, saved: Bool = false) -> CGFloat {
-        row + (auto ? 12 : 0) + (saved ? 12 : 0)
+    /// A page's row on the card.
+    static let tabRow: CGFloat = 24
+    /// Rows on a card before "Show all".
+    static let most = 5
+    /// Icons under the mark in a column of icons, before "+n".
+    static let mostIcons = 3
+
+    /// How many of `count` pages a card lists, and whether a row says
+    /// "Show all" (or, all shown, "Show fewer").
+    static func listed(_ count: Int, all: Bool) -> (rows: Int, more: Bool) {
+        count <= most ? (count, false) : (all ? count : most, true)
+    }
+
+    /// The card's height in the column: a row's, a line more for "Always
+    /// allowed", a file saved or "Needs you", each, and its pages' rows.
+    static func cardHeight(row: CGFloat, auto: Bool, saved: Bool = false, needs: Bool = false,
+                           pages: Int = 0, all: Bool = false) -> CGFloat {
+        let (rows, more) = listed(pages, all: all)
+        let list = CGFloat(rows + (more ? 1 : 0)) * tabRow + (pages > 0 ? 4 : 0)
+        return row + (auto ? 12 : 0) + (saved ? 12 : 0) + (needs ? 12 : 0) + list
     }
 
     /// Every card's in a window's column, each with the gap above the next.
     @MainActor
     static func cardsHeight(in browser: Browser, row: CGFloat, gap: CGFloat) -> CGFloat {
-        AgentControl.shared.shown(in: browser).reduce(0) {
-            $0 + cardHeight(row: row, auto: $1.auto, saved: !$1.files.isEmpty) + gap
+        let needs = AgentNeeds.shared
+        return AgentControl.shared.shown(in: browser).reduce(0) {
+            $0 + cardHeight(row: row, auto: $1.auto, saved: !$1.files.isEmpty, needs: needs.needs($1.id),
+                            pages: $1.ownPages.count, all: $1.showsAllPages) + gap
         }
     }
 }
@@ -98,6 +119,7 @@ private struct AgentStatusFace: View {
     @ObservedObject var prefs: Preferences
     /// Its window's, for the height of a row in its column.
     let layout: TabLayout
+    @ObservedObject private var needs = AgentNeeds.shared
     @Environment(\.greys) private var greys
     @Environment(\.spaceTint) private var tint
     @State private var hovering = false
@@ -106,22 +128,27 @@ private struct AgentStatusFace: View {
         if session.consent.state == .allowed {
             switch style {
             case .icon:
-                // The column's other small buttons: lit under the pointer,
-                // giving under the press. It was a bare symbol.
-                IconButton("stop.circle", label: "Stop \(session.client)", glyph: 13, weight: .regular, size: 28, hit: 28,
-                           wash: greys.hover, tip: "") { [session] in AgentControl.shared.stop(session) }
-                    .background(ClickSpot { [session] in session.stopButton = $0 })
-                    .shortcutHelp("\(AgentWords.short(session)). Click to stop it.", "file.stopAgent")
+                VStack(spacing: 2) {
+                    // The column's other small buttons: lit under the pointer,
+                    // giving under the press. It was a bare symbol.
+                    IconButton("stop.circle", label: "Stop \(session.client)", glyph: 13, weight: .regular, size: 28, hit: 28,
+                               wash: greys.hover, tip: "") { [session] in AgentControl.shared.stop(session) }
+                        .background(ClickSpot { [session] in session.stopButton = $0 })
+                        .shortcutHelp("\(AgentWords.short(session)). Click to stop it.", "file.stopAgent")
+                    icons
+                }
             case .row: card
             case .door: pill
             }
         }
     }
 
+    private var needsYou: Bool { needs.needs(session.id) }
+
     /// Working: the space's colour; quiet, muted.
     private var mark: some View {
         Image(systemName: "cursorarrow.rays")
-            .foregroundStyle(session.busy ? Palette.accent(tint) : Palette.muted)
+            .foregroundStyle(session.busy || needsYou ? Palette.accent(tint) : Palette.muted)
     }
 
     private var stop: some View {
@@ -139,27 +166,45 @@ private struct AgentStatusFace: View {
             .lineLimit(1)
     }
 
-    /// The column's: its name alone, short enough for the narrowest column.
+    /// The column's: its name, short enough for the narrowest column, then
+    /// a row for each of its pages.
     private var card: some View {
-        HStack(spacing: 8) {
-            // The icon goes first when the column is too narrow for both:
-            // the name is what must be read whole. Narrower still, as the
-            // column goes down to Metrics.sideMin, the icon stands for it
-            // alone rather than a cut name; the name is in the card's help.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    mark.font(.system(size: 12))
+        let pages = session.ownPages
+        let (rows, more) = AgentStatus.listed(pages.count, all: session.showsAllPages)
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                // The icon goes first when the column is too narrow for both:
+                // the name is what must be read whole. Narrower still, as the
+                // column goes down to Metrics.sideMin, the icon stands for it
+                // alone rather than a cut name; the name is in the card's help.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        mark.font(.system(size: 12))
+                        words
+                    }
                     words
+                    mark.font(.system(size: 12))
                 }
-                words
-                mark.font(.system(size: 12))
+                Spacer(minLength: 0)
+                stop
             }
-            Spacer(minLength: 0)
-            stop
+            .frame(height: AgentStatus.cardHeight(row: layout.sideRow, auto: session.auto, saved: session.files.last != nil,
+                                                  needs: needsYou))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+            .help(AgentWords.short(session) + ". Stop disconnects it; its tabs stay.")
+            if !pages.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(pages.prefix(rows)) { tab in
+                        AgentPageRow(tab: tab, session: session, need: needs.open(for: tab.id))
+                    }
+                    if more { moreRow(pages.count) }
+                }
+                .padding(.bottom, 4)
+            }
         }
         .padding(.leading, 10)
         .padding(.trailing, 6)
-        .frame(height: AgentStatus.cardHeight(row: layout.sideRow, auto: session.auto, saved: session.files.last != nil))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
@@ -170,9 +215,21 @@ private struct AgentStatusFace: View {
                 .strokeBorder(Palette.hairline, lineWidth: 1)
         )
         .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .onHover { hovering = $0 }
-        .help(AgentWords.short(session) + ". Stop disconnects it; its tabs stay.")
         .animation(Motion.quick, value: hovering)
+    }
+
+    /// Past five pages: the rest, or back to five.
+    private func moreRow(_ count: Int) -> some View {
+        Button { [session] in AgentControl.shared.showAllPages(session, !session.showsAllPages) } label: {
+            Text(session.showsAllPages ? "Show fewer" : "Show all \(count)")
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.muted)
+                .frame(maxWidth: .infinity, minHeight: AgentStatus.tabRow, alignment: .leading)
+                .padding(.leading, 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(Gives(to: 0.97))
+        .focusable(false)
     }
 
     private var words: some View {
@@ -182,8 +239,42 @@ private struct AgentStatusFace: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .foregroundStyle(hovering ? Palette.ink : Palette.muted)
+            if needsYou { needsLine }
             if session.auto { always }
             if let file = session.files.last { saved(file) }
+        }
+    }
+
+    /// Something it asked, waiting for you (AgentNeeds).
+    private var needsLine: some View {
+        Text("Needs you")
+            .font(.system(size: 12, weight: .medium))
+            .foregroundStyle(Palette.accent(tint))
+            .lineLimit(1)
+    }
+
+    /// Its pages under the mark, in a column of icons: three, then how
+    /// many more. A click shows one.
+    @ViewBuilder
+    private var icons: some View {
+        let pages = session.ownPages
+        ForEach(pages.prefix(AgentStatus.mostIcons)) { tab in
+            AgentPageIcon(tab: tab, session: session, needs: needs.open(for: tab.id) != nil)
+        }
+        if pages.count > AgentStatus.mostIcons {
+            Menu {
+                ForEach(pages.dropFirst(AgentStatus.mostIcons)) { tab in
+                    Button(AgentPageRow.name(of: tab)) { [session] in AgentControl.shared.look(at: tab, of: session) }
+                }
+            } label: {
+                Text("+\(pages.count - AgentStatus.mostIcons)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.muted)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .frame(width: 28, height: 22)
         }
     }
 
@@ -200,7 +291,8 @@ private struct AgentStatusFace: View {
             .help(file.name)
     }
 
-    /// The strip's: the update's pill, with Stop at its end.
+    /// The strip's: the update's pill, with how many pages it has (a menu
+    /// of them) and Stop at its end.
     private var pill: some View {
         HStack(spacing: 4) {
             mark.font(.system(size: 10, weight: .medium))
@@ -208,10 +300,14 @@ private struct AgentStatusFace: View {
                 .font(.system(size: 12, weight: .medium))
                 .lineLimit(1)
                 .foregroundStyle(hovering ? Palette.ink : Palette.soft)
-            if session.auto {
+            if needsYou {
+                Text("·").font(.system(size: 12)).foregroundStyle(Palette.muted)
+                needsLine
+            } else if session.auto {
                 Text("·").font(.system(size: 12)).foregroundStyle(Palette.muted)
                 always
             }
+            if !session.ownPages.isEmpty { pagesMenu }
             stop.padding(.leading, 2)
         }
         .padding(.leading, 8)
@@ -224,6 +320,111 @@ private struct AgentStatusFace: View {
         .onHover { hovering = $0 }
         .help(AgentWords.short(session) + ". Stop disconnects it; its tabs stay.")
         .animation(Motion.quick, value: hovering)
+    }
+
+    /// "· 2 tabs": a menu of them, each shown when picked.
+    private var pagesMenu: some View {
+        let pages = session.ownPages
+        return Menu {
+            ForEach(pages) { tab in
+                Button((needs.open(for: tab.id) != nil ? "● " : "") + AgentPageRow.name(of: tab)) { [session] in
+                    AgentControl.shared.look(at: tab, of: session)
+                }
+            }
+        } label: {
+            Text("· \(pages.count == 1 ? "1 tab" : "\(pages.count) tabs")")
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.muted)
+        }
+        .menuStyle(.borderlessButton)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
+/// One of an agent's own pages, on its card: its icon, ringed as an
+/// agent's, and its title; asked about, the ask's first line instead, with
+/// a mark in the space's colour. A click shows it.
+struct AgentPageRow: View {
+    @ObservedObject var tab: Tab
+    let session: AgentSession
+    let need: AgentNeed?
+    @Environment(\.greys) private var greys
+    @Environment(\.spaceTint) private var tint
+    @State private var hovering = false
+
+    /// What a page is called: its title, or failing that its address.
+    @MainActor
+    static func name(of tab: Tab) -> String {
+        let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty { return title }
+        return tab.address?.host() ?? tab.address?.absoluteString ?? "New page"
+    }
+
+    private var line: String {
+        guard let need else { return Self.name(of: tab) }
+        return String(need.text.split(separator: "\n", omittingEmptySubsequences: true).first ?? Substring(need.text))
+    }
+
+    var body: some View {
+        Button { [session] in AgentControl.shared.look(at: tab, of: session) } label: {
+            HStack(spacing: 8) {
+                Mark(icon: tab.icon, letter: tab.monogram, size: 14, globe: true)
+                    .overlay(alignment: .bottomTrailing) { AgentMark(tab: tab) }
+                Text(line)
+                    .font(.system(size: 12, weight: need == nil ? .regular : .medium))
+                    .foregroundStyle(need != nil || hovering ? Palette.ink : Palette.muted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
+                if need != nil {
+                    Image(systemName: "exclamationmark.circle.fill")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.accent(tint))
+                        .accessibilityLabel("Needs you")
+                }
+            }
+            .padding(.leading, 2)
+            .padding(.trailing, 4)
+            .frame(maxWidth: .infinity, minHeight: AgentStatus.tabRow, maxHeight: AgentStatus.tabRow, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(hovering ? greys.hover : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(Gives(to: 0.98))
+        .focusable(false)
+        .hovers($hovering)
+        .help(need.map { "\(session.client) needs you: \($0.text)" } ?? Self.name(of: tab))
+    }
+}
+
+/// One of an agent's own pages under its mark, in a column of icons.
+private struct AgentPageIcon: View {
+    @ObservedObject var tab: Tab
+    let session: AgentSession
+    let needs: Bool
+    @Environment(\.greys) private var greys
+    @Environment(\.spaceTint) private var tint
+    @State private var hovering = false
+
+    var body: some View {
+        Button { [session] in AgentControl.shared.look(at: tab, of: session) } label: {
+            Mark(icon: tab.icon, letter: tab.monogram, size: 14, globe: true)
+                .overlay(alignment: .bottomTrailing) {
+                    if needs {
+                        Circle().fill(Palette.accent(tint)).frame(width: 6, height: 6)
+                            .padding(1.5).background(Circle().fill(Palette.ground)).offset(x: 3, y: 3)
+                    } else {
+                        AgentMark(tab: tab)
+                    }
+                }
+                .frame(width: 28, height: 22)
+                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(hovering ? greys.hover : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(Gives(to: 0.95))
+        .focusable(false)
+        .hovers($hovering)
+        .help(AgentPageRow.name(of: tab) + (needs ? " — needs you" : ""))
     }
 }
 
