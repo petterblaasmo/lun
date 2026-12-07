@@ -42,6 +42,10 @@ final class AgentPicks {
     private(set) var sent: [UUID: Pick] = [:]
     /// The last pick each connection has been given.
     var given: [UUID: Int] = [:]
+    /// get_selection calls waiting for something now, per connection: sent
+    /// while one waits, the agent has it at once; otherwise only once it
+    /// asks, as nothing in MCP lets Lun tell it first.
+    private var listening: [UUID: Int] = [:]
     private var counter = 0
 
     /// How long a right-click's element is taken as the one meant.
@@ -76,10 +80,12 @@ final class AgentPicks {
         // A private page goes to no agent but one working in it.
         let reachable = shy ? mine : agents
         if reachable.count == 1, let session = reachable.first {
-            out.append(Item(title: "Send to \(session.client)") { [weak self, weak tab, weak session] in
+            let send = Item(title: "Send to \(session.client)") { [weak self, weak tab, weak session] in
                 guard let tab, let session else { return }
                 self?.send(tab, to: session)
-            })
+            }
+            send.toolTip = Self.sendTip(session.client)
+            out.append(send)
             out.append(Item(title: "Pick for \(session.client)…") { [weak self, weak tab, weak session] in
                 guard let tab, let session else { return }
                 self?.startPicking(tab, for: session)
@@ -89,20 +95,43 @@ final class AgentPicks {
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
                 let menu = NSMenu(title: title)
                 for session in reachable {
-                    menu.addItem(Item(title: session.client + (picking ? "…" : "")) { [weak self, weak tab, weak session] in
+                    let one = Item(title: session.client + (picking ? "…" : "")) { [weak self, weak tab, weak session] in
                         guard let tab, let session else { return }
                         if picking { self?.startPicking(tab, for: session) } else { self?.send(tab, to: session) }
-                    })
+                    }
+                    if !picking { one.toolTip = Self.sendTip(session.client) }
+                    menu.addItem(one)
                 }
                 item.submenu = menu
                 out.append(item)
             }
         }
-        out.append(Item(title: "Copy for Agent") { [weak self, weak tab] in
+        let copy = Item(title: "Copy for Agent") { [weak self, weak tab] in
             guard let tab else { return }
             self?.copy(tab)
-        })
+        }
+        copy.toolTip = "Copies this element as text, to paste into any agent's chat"
+        out.append(copy)
         return out
+    }
+
+    static func sendTip(_ client: String) -> String {
+        "Kept for \(client) until it asks for it, or sent at once if it is waiting"
+    }
+
+    // MARK: - who is waiting
+
+    func listen(_ session: UUID) { listening[session, default: 0] += 1 }
+
+    func stopListening(_ session: UUID) {
+        guard let count = listening[session] else { return }
+        listening[session] = count > 1 ? count - 1 : nil
+    }
+
+    /// What the outline says once something is sent: received now, or kept
+    /// until the agent asks.
+    func sentLabel(_ session: AgentSession) -> String {
+        (listening[session.id] ?? 0) > 0 ? "Sent to \(session.client)" : "\(session.client) gets it next time it asks"
     }
 
     private final class Item: NSMenuItem {
@@ -125,7 +154,7 @@ final class AgentPicks {
         Task { @MainActor in
             guard let pick = await take(tab) else { return NSSound.beep() }
             sent[session.id] = pick
-            await flash(tab, pick, label: "Sent to \(session.client)")
+            await flash(tab, pick, label: sentLabel(session))
         }
     }
 
@@ -134,7 +163,7 @@ final class AgentPicks {
             guard let pick = await take(tab) else { return NSSound.beep() }
             Self.board.clearContents()
             Self.board.setString(Self.markdown(pick.details), forType: .string)
-            await flash(tab, pick, label: "Copied for an agent")
+            await flash(tab, pick, label: "Copied, paste it into your agent's chat")
         }
     }
 
@@ -147,6 +176,7 @@ final class AgentPicks {
     func forget(_ session: UUID) {
         sent[session] = nil
         given[session] = nil
+        listening[session] = nil
     }
 
     /// The element under the last right-click, read, sourced and pictured.
@@ -428,8 +458,8 @@ final class AgentPicks {
       frame.appendChild(tag);
       root.appendChild(frame);
       document.documentElement.appendChild(host);
-      setTimeout(function () { frame.style.opacity = '0'; }, 1100);
-      setTimeout(function () { host.remove(); }, 1600);
+      setTimeout(function () { frame.style.opacity = '0'; }, 2000);
+      setTimeout(function () { host.remove(); }, 2500);
       return JSON.stringify({ ok: true });
     })
     """#
@@ -471,7 +501,7 @@ extension AgentPicks {
             case "picked":
                 guard let pick = await take(tab) else { return .failed }
                 sent[session.id] = pick
-                await flash(tab, pick, label: "Sent to \(session.client)")
+                await flash(tab, pick, label: sentLabel(session))
                 return .picked(pick)
             case "cancelled":
                 return .cancelled
