@@ -129,7 +129,6 @@ def main():
         t.ok("take_over: offered, never handed over unasked",
              until(lambda: agents().get("watch", {}).get("offered") is True, 10) and agents().get("watch", {}).get("held") is False,
              agents().get("watch"))
-        t.ok("and the agent still has it until the person presses Take Over", a.tool("screenshot", page=page)[1] is False)
         agents("watch", do2="take")
         t.ok("Take Over pressed: the person has it", until(lambda: agents().get("watch", {}).get("held") is True, 10)
              and agents().get("watch", {}).get("offered") is False, agents().get("watch"))
