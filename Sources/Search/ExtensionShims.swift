@@ -3056,6 +3056,22 @@ enum ExtensionShims {
         // reaches it — every check came back empty, and the extension was
         // restarted over and over.
         checkWorker = page && !background ? check : () => {};
+        // While one of the extension's own pages is open (a settings tab, a
+        // side panel, a popup), its worker is kept from going idle (#1161).
+        // WebKit unloads an idle worker after about half a minute and starts
+        // the next one in this page's process, and each start there leaves
+        // the last one's document and global scope behind for as long as
+        // the process lives: about 50 MB a start for a worker that holds
+        // 20. So the page asks the worker Lun's own question, which only
+        // the worker answers and the extension's listeners never see, a
+        // little more often than that. One worker, kept, instead of a pile.
+        if (page && !background && !inContent && hasWorker && /-extension:$/.test(location.protocol)) {
+          const keep = () => {
+            try { Promise.resolve(Object.getPrototypeOf(runtime).sendMessage.call(runtime, { __searchPing: true })).catch(() => {}); }
+            catch (e) {}
+          };
+          setInterval(keep, 20000);
+        }
         put(runtime, "sendMessage", (...args) => {
           const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
           // Never heard back by the one that sends it, so said for it.
