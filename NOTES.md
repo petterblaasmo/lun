@@ -1,1 +1,1 @@
-Lun 0.3.11: tabs across the top switch on the press, tab drags in the sidebar are smoother, auto-play gets Safari's three choices, dev sites get a quieter mark, and the Agent Lab stays behind your windows.
+Lun 0.4.0: watch a coding agent in your own window, allow it once, see in plain words what it does and a short summary when it's done, with quieter agent chrome throughout.

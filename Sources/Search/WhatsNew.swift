@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.0",
+            date: "7 December",
+            headline: "Your agent, in your window.",
+            lead: "Watch a coding agent's pages in your own window, allow it once, and read in plain words what it did.",
+            painting: "collett-mesna-900.jpg",
+            hero: Picture(light: "watch-stage-light.jpg", dark: "watch-stage-dark.jpg"),
+            features: [
+                Feature(symbol: "macwindow", title: "Watched in your window", line: "Pick its page under its card"),
+                Feature(symbol: "checkmark.shield", title: "Allowed once", line: "Remembered, and asked again if you say no"),
+                Feature(symbol: "text.bubble", title: "Plain words", line: "What it does, and a short summary when done"),
+            ],
+            more: ["Quieter agent card, pill and Developer Mode line", "A count on the Dock icon when an agent needs you", "Coding agent settings on the General page", "The Agent Lab window is gone"]
+        ),
+        Release(
             version: "0.3.11",
             date: "7 December",
             headline: "Quicker clicks, smoother drags.",
             lead: "Tabs across the top switch as you press, dragging tabs is smoother, and auto-play gets Safari's three choices.",
             painting: "eckersberg-valley-900.jpg",
-            hero: Picture(light: "valley-tabs-light.jpg", dark: "valley-tabs-dark.jpg"),
             features: [
                 Feature(symbol: "hand.tap", title: "Tabs switch on press", line: "Across the top, the moment you click"),
                 Feature(symbol: "arrow.up.arrow.down", title: "Smoother tab drags", line: "The column moves once, when you let go"),

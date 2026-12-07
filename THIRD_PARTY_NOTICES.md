@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `collett-mesna-900.jpg`: Spring at Mesna, by Frederik Collett, 1912.
+  https://commons.wikimedia.org/wiki/File:Frederik_Collett_-_Spring_at_Mesna_-_NG.M.01443_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `eckersberg-valley-900.jpg`: Norwegian Valley, by Johan Fredrik Eckersberg, 1850.
   https://commons.wikimedia.org/wiki/File:Johan_Fredrik_Eckersberg_-_Norwegian_Valley_-_NG.M.01536_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `backer-einabu-900.jpg`: Interior from Einabu in Foldal, by Harriet Backer, 1920.
