@@ -177,6 +177,24 @@ final class AgentAsk: ObservableObject {
     }
 }
 
+/// Settings › Privacy › Show Sites…: the sites where a coding agent asks
+/// before it submits, each with a way to stop it, as the sites allowed
+/// pop-ups are listed there. Turned on from a site's card, where there was
+/// no list of them to look over. Nothing shows while there are none.
+struct AgentAskSiteList: View {
+    @ObservedObject private var ask = AgentAsk.shared
+
+    var body: some View {
+        ForEach(ask.sites.sorted(), id: \.self) { site in
+            Rule()
+            Line(site, "Agents ask before submitting") {
+                Pill("Remove") { ask.set(false, for: site) }
+                    .accessibilityLabel("Remove: agents ask before submitting on \(site)")
+            }
+        }
+    }
+}
+
 /// A step held in a tab of yours, in front in this window: asked at the foot
 /// of the window, as the agent's first question is (AgentQuestion), since a
 /// tab of yours has no bar of the agent's over it. A page of the agent's own
