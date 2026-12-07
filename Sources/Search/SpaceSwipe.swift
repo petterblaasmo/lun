@@ -545,6 +545,9 @@ final class SpaceSwipe {
         trail = []
         // A stroke that never heard its end leaves no disc behind.
         if let browser { pull(browser, 0) }
+        // The spaces either side, drawn as the fingers move: one with
+        // nothing in front drawn with its empty tab (Browser.blankAhead).
+        if let browser { browser.blankBeside() }
         // Just after a space came, the hand's next stroke is let go by if
         // it goes back the way it came (moved): that is the hand coming back.
         // On the same way it is the next space, quickly — every stroke let
