@@ -538,6 +538,17 @@ struct SettingsPanel: View {
         ask(.choices) { browser.forgetCaptureChoices() }
     }
 
+    /// Let coding agents use Lun, switched: turned off, what goes with it is
+    /// asked about first, each by name (AgentsOff). At once in a test run.
+    private func turnAgents(_ on: Bool) {
+        guard !on, !Store.testing,
+              let detail = AgentsOff.detail(remembered: AgentTrust.shared.remembered.map(\.client),
+                                            profiles: AgentProfiles.shared.profiles.map(\.name),
+                                            connected: AgentControl.shared.sessions.filter { !$0.peek }.count)
+        else { prefs.agents = on; return }
+        if Question(AgentsOff.question, detail: detail, confirm: "Turn Off", destructive: true).run() { prefs.agents = false }
+    }
+
     /// What the row's pill says: the board's "Show Sites…" until the list
     /// is down, then what puts it away.
     static func sitesPill(shown: Bool) -> String { shown ? "Hide Sites" : "Show Sites…" }
@@ -1237,7 +1248,7 @@ struct SettingsPanel: View {
         case "developer.local": Switch(on: $prefs.developerLocal)
         case "bench": Switch(on: $prefs.bench)
         case "sites.scripts": Switch(on: $prefs.userScripts)
-        case "agents": Switch(on: $prefs.agents)
+        case "agents": Switch(on: Binding(get: { prefs.agents }, set: { turnAgents($0) }))
         case "news.updates": OptInSettingsField(betaOnly: false) { _ = browser.open($0, foreground: true) }
         case "news.iphone": OptInSettingsField(betaOnly: true) { _ = browser.open($0, foreground: true) }
         default: EmptyView()
@@ -2257,6 +2268,38 @@ private struct PermissionSiteRow: View {
             return status + " · Notifications are off"
         }
         return status
+    }
+}
+
+/// What turning off Let coding agents use Lun takes away, said before it
+/// does: every agent allowed, every agent's profile with its sign-ins, and
+/// the agents connected now. Nil when nothing goes.
+enum AgentsOff {
+    static let question = "Turn off coding agents?"
+
+    static func detail(remembered: [String], profiles: [String], connected: Int) -> String? {
+        var lines: [String] = []
+        // One name each, as an agent may be kept under two programs.
+        var seen = Set<String>()
+        let agents = remembered.filter { seen.insert($0).inserted }
+        if !agents.isEmpty {
+            lines.append("Lun forgets that you allowed \(list(agents)), so \(agents.count == 1 ? "it asks" : "they ask") again next time.")
+        }
+        if !profiles.isEmpty {
+            let named = list(profiles.map { "“\($0)”" })
+            lines.append(profiles.count == 1 ? "The agent profile \(named) is deleted, with its sign-ins."
+                : "The agent profiles \(named) are deleted, with their sign-ins.")
+        }
+        if connected > 0 {
+            lines.append(connected == 1 ? "The agent connected now is stopped." : "The \(connected) agents connected now are stopped.")
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
+    }
+
+    /// "A", "A and B", "A, B and C".
+    private static func list(_ names: [String]) -> String {
+        guard names.count > 1 else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
     }
 }
 

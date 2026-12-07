@@ -216,16 +216,30 @@ final class AgentTrustTests: XCTestCase {
         XCTAssertTrue(AgentTrust(vault: vault).remembered.isEmpty)
     }
 
-    func testTheSwitchForgetsWhenTurnedOffOrOn() throws {
-        // Preferences' switch calls AgentTrust.shared.forgetAll(), and turned
-        // off deletes every agent's profile (AgentProfiles): checked in its
-        // source, as a unit test has no keychain of Search's own.
+    func testTheSwitchForgetsWhenTurnedOffOnly() throws {
+        // Turned off, Preferences' switch forgets everyone and deletes every
+        // agent's profile; turned on, nothing: checked in its source, as a
+        // unit test has no keychain of Search's own.
         let source = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentTrustTests.swift",
                                                                                  with: "Sources/Search/Prefs.swift"), encoding: .utf8)
-        let switched = try XCTUnwrap(source.range(of: "if agents != oldValue {"))
-        let after = source[switched.upperBound...].prefix(400)
+        let switched = try XCTUnwrap(source.range(of: "if oldValue, !agents {"))
+        let after = source[switched.upperBound...].prefix(200)
         XCTAssertTrue(after.contains("AgentTrust.shared.forgetAll()"))
-        XCTAssertTrue(after.contains("if !agents { Task { @MainActor in await AgentProfiles.shared.deleteAll() } }"))
+        XCTAssertTrue(after.contains("Task { @MainActor in await AgentProfiles.shared.deleteAll() }"))
+        XCTAssertEqual(source.components(separatedBy: "AgentTrust.shared.forgetAll()").count, 2, "and nowhere else")
+    }
+
+    /// Settings says what turning it off takes, each by name, before it does.
+    func testTurningAgentsOffSaysWhatGoes() {
+        XCTAssertNil(AgentsOff.detail(remembered: [], profiles: [], connected: 0), "nothing goes: not asked")
+        XCTAssertEqual(AgentsOff.detail(remembered: ["Claude Code", "Claude Code"], profiles: [], connected: 0),
+                       "Lun forgets that you allowed Claude Code, so it asks again next time.")
+        XCTAssertEqual(AgentsOff.detail(remembered: ["Claude Code", "OpenCode"], profiles: ["Lab", "Shop", "Bank"], connected: 2),
+                       "Lun forgets that you allowed Claude Code and OpenCode, so they ask again next time. "
+                           + "The agent profiles “Lab”, “Shop” and “Bank” are deleted, with their sign-ins. "
+                           + "The 2 agents connected now are stopped.")
+        XCTAssertEqual(AgentsOff.detail(remembered: [], profiles: ["Lab"], connected: 1),
+                       "The agent profile “Lab” is deleted, with its sign-ins. The agent connected now is stopped.")
     }
 
     /// Written by some other program, where it can write: the defaults, a
