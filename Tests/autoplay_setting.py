@@ -220,7 +220,10 @@ def relaunch(t):
 def behind(t):
     """A link opened behind with ⌘-click, its tab never chosen: out of the
     window, its page plays nothing, even with Allow All letting every
-    video play; chosen, it does."""
+    video play; chosen, it does. Allow All lets the script's play() through
+    (its video sends "play"), but WebKit holds it until the view is in the
+    window: its promise waits and its clock stays at nought, so what counts
+    here is a clock that moved or a promise kept."""
     sv.setup(**{WAITS: False, SOUND: True}); sv.launch()
     front = open_page("front")
     sv.cmd({"do": "select", "id": front})
@@ -233,7 +236,7 @@ def behind(t):
     if len(new) == 1:
         back = new[0]
         s = state(back)
-        started = [k for k, e in s.get("ev", {}).items() if "play" in e]
+        started = [k for k, (_, at) in s.get("t", {}).items() if at > 0]
         started += [k for k, p in s.get("promise", {}).items() if p != "pending"]
         t.ok("[behind] unseen, it plays nothing", bool(s) and s.get("vis") == "hidden" and not started, s)
         sv.cmd({"do": "select", "id": back})
