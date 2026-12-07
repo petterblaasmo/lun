@@ -2269,9 +2269,9 @@ struct SideBar: View {
     /// "Update ready" is showing at the foot (UpdateNotice); not in the
     /// column of icons, where there is no room for its words.
     private var updateHere: Bool { !icons && UpdateNotice.shown(updater, prefs) != nil }
-    /// An agent's card is showing in this window (AgentControl), and not
-    /// folded away while they rest.
-    private var agentHere: Bool { !agents.shown(in: browser).isEmpty && !agents.resting }
+    /// An agent's card is showing in this window (AgentControl): for as
+    /// long as it is connected, quiet while it is idle.
+    private var agentHere: Bool { !agents.shown(in: browser).isEmpty }
     /// An agent done here (AgentDoneStatus).
     private var agentDoneHere: Bool { !icons && AgentDoneStatus.shown(in: browser) }
 

@@ -698,10 +698,6 @@ final class AgentControl: ObservableObject {
     /// …and for this long, let go: a client still running asks again (or is
     /// let in again, if remembered) on its next request.
     static let letGo: TimeInterval = 300
-    /// Asked nothing for this long, its card folds away until it works
-    /// again: a connection kept open between tasks no longer holds a row
-    /// at the column's foot. File › Stop Agent stays.
-    static let rest: TimeInterval = 60
     /// Where the element lists live in each page, apart from the bench's.
     static let key = "__searchAgent"
 
@@ -782,7 +778,7 @@ final class AgentControl: ObservableObject {
                 }
             }
             // Marked where it acts, in a tab of yours.
-            if yours { AgentMarks.shared.mark(tab, verb: LabSteps.tool(verb), box: box) }
+            if yours { AgentMarks.shared.mark(tab, verb: AgentPhrases.mark(verb), box: box) }
             // What the field held, and where, are for the line only, never a test's.
             var bare = at
             bare["before"] = nil
@@ -816,10 +812,10 @@ final class AgentControl: ObservableObject {
     private var watch: Timer?
     /// The window showing the first allowed agent's Stop.
     @Published private(set) var shownIn: ObjectIdentifier?
-    /// Every agent allowed has asked nothing for a while (`rest`): its card,
-    /// pill and mark are folded away. Any request brings them straight back,
-    /// so nothing it does goes unseen.
-    @Published private(set) var resting = false
+    /// The tabs of yours an allowed agent worked in (a dev server's): each
+    /// has the agent's line under its page (AgentYourLine), and the stage
+    /// makes room for it.
+    @Published private(set) var lined: Set<Tab.ID> = []
 
     // MARK: starting and stopping
 
@@ -1076,7 +1072,6 @@ final class AgentControl: ObservableObject {
         if verb != "hello" {
             session.stirred = Date()
             if !session.busy { session.busy = true }
-            if resting { resting = false }
         }
         let delay = verb == "hello" ? 0 : session.pace.delay(at: ProcessInfo.processInfo.systemUptime)
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak session] in
@@ -1189,11 +1184,25 @@ final class AgentControl: ObservableObject {
     /// Whether a connection is still one of them.
     private func has(_ session: AgentSession) -> Bool { sessions.contains { $0 === session } }
 
+    /// The allowed agent that worked in a tab of yours, for its line.
+    func lineSession(for tab: Tab) -> AgentSession? {
+        guard lined.contains(tab.id) else { return nil }
+        return sessions.first { $0.consent.state == .allowed && $0.yours.contains(tab.id) }
+    }
+
+    /// Which of your tabs have the line, after an agent came to one, was
+    /// let in, or went.
+    private func reline() {
+        let now = Set(sessions.filter { $0.consent.state == .allowed }.flatMap(\.yours))
+        if now != lined { lined = now }
+    }
+
     /// What the window shows, after anything changed: the first question
     /// waiting, and the first agent allowed. A question come up after
     /// another was answered starts its half second afresh, so the click
     /// that answered the one before can't answer it too.
     private func show() {
+        reline()
         // Each question waiting is a need of yours (AgentNeeds), said if you
         // are away; answered or gone, taken back.
         let needs = AgentNeeds.shared
@@ -1220,18 +1229,6 @@ final class AgentControl: ObservableObject {
         // Another agent here: the last one's Done goes, unless it left
         // pages of yours to close (AgentDone).
         if let browser = allowed?.browser { AgentDone.shared.arrived(in: browser) }
-        refold()
-    }
-
-    /// Folds the card away once every agent allowed has been quiet for
-    /// `rest`, working on nothing; one just let in without asking stays
-    /// until it has said so.
-    func refold(now: Date = Date()) {
-        let allowed = sessions.filter { $0.consent.state == .allowed }
-        let rests = !allowed.isEmpty && allowed.allSatisfy {
-            !$0.working && !$0.justAdmitted && now.timeIntervalSince($0.stirred) >= (restForTest ?? Self.rest)
-        }
-        if rests != resting { resting = rests }
     }
 
     private func end(_ session: AgentSession, _ why: String) {
@@ -1265,7 +1262,13 @@ final class AgentControl: ObservableObject {
         let headless = session.browser?.agentPages.filter { session.own.contains($0.id) } ?? []
         let asYou = headless.filter(\.asYou)
         if was == .allowed, let browser = session.browser {
-            AgentDone.shared.finished(client: session.client, pages: asYou, in: browser, summary: AgentSummary(session.steps))
+            // Where each tab it worked in is, for a step with no address.
+            let host: (Tab.ID) -> String? = { id in
+                (browser.tabs + browser.agentPages).first { $0.id == id }?.pageAddress
+                    .map { LabSteps.host(LabSteps.address($0.absoluteString)) }
+            }
+            AgentDone.shared.finished(client: session.client, pages: asYou, in: browser,
+                                      summary: AgentSummary(session.steps, host: host), stopped: why.hasPrefix("stopped"))
         }
         // A download still coming stops, and what came of it goes; what
         // finished stays in its folder.
@@ -1468,7 +1471,8 @@ final class AgentControl: ObservableObject {
     func showForTest(_ client: String?, in browser: Browser? = nil, busy: Bool = true,
                      auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false,
                      folder: URL? = nil, files: [AgentFile] = [], also: [String] = [], pages: [String] = [],
-                     waitingToo: [String] = [], refusedBefore: Bool = false) {
+                     waitingToo: [String] = [], refusedBefore: Bool = false,
+                     yours: [Tab] = [], steps: LabSteps? = nil) {
         guard Store.testing else { return }
         refused = refusedBefore ? [client ?? ""] : []
         for each in sessions {
@@ -1487,6 +1491,8 @@ final class AgentControl: ObservableObject {
         session.wantsFolder = folder
         if !asking { session.folder = folder }
         session.files = files
+        session.yours = yours.map(\.id)
+        if let steps { session.steps = steps }
         for (index, title) in pages.enumerated() {
             let tab = browser.openAgentPage(URL(string: "https://example.com/\(index)")!, store: .nonPersistent(), load: false)
             tab.restore(url: URL(string: "https://example.com/\(index)")!, title: title)
@@ -1724,7 +1730,6 @@ final class AgentControl: ObservableObject {
             MainActor.assumeIsolated {
                 guard let self else { return }
                 for each in self.sessions where each.consent.state == .allowed { self.look(at: each, now: Date()) }
-                self.refold()
             }
         }
     }
@@ -1762,6 +1767,7 @@ final class AgentControl: ObservableObject {
         // A tab of yours (a dev server's): listed under its card from now on.
         if let tab, !session.yours.contains(tab.id), session.browser?.tabs.contains(where: { $0 === tab }) == true {
             session.yours.append(tab.id)
+            reline()
         }
         // Watching it in your window: the stage follows it from page to page
         // of its own, unless you picked one.
@@ -1773,7 +1779,6 @@ final class AgentControl: ObservableObject {
     /// The bench's, in a test run: shorter waits for idle and letting go.
     var idleForTest: TimeInterval?
     var letGoForTest: TimeInterval?
-    var restForTest: TimeInterval?
 
     /// Whether an agent's drawn Stop sits over the page you are looking at:
     /// never.
@@ -1837,6 +1842,7 @@ final class AgentControl: ObservableObject {
                 // Its own steps; its pages under its card, signed in as you
                 // or not; and the tabs of yours it worked in, listed there too.
                 "steps": session.steps.all.count, "stepsText": session.steps.text,
+                "lined": (session.browser?.tabs ?? []).filter { lined.contains($0.id) }.map { Bench.short($0) },
                 "listed": session.ownPages.map { ["id": Bench.short($0), "asYou": $0.asYou] },
                 "yours": session.yourTabs.map { Bench.short($0) },
                 "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,
