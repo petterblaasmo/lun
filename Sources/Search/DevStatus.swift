@@ -186,7 +186,7 @@ struct DevStatusLine: View {
             tool("hammer", "Web Inspector", keys: "view.inspector") { browser.toggleWebInspector() }
             tool("arrow.clockwise", "Reload Ignoring Cache", keys: "view.reloadOrigin") { tab.reload(fromOrigin: true) }
             tool(noCache ? "externaldrive.fill.badge.xmark" : "externaldrive.badge.xmark",
-                 noCache ? "Cache Off for This Site's Reloads — Turn On" : "Turn Cache Off for This Site's Reloads", on: noCache) {
+                 noCache ? "Turn Cache Back On for This Site's Reloads" : "Turn Cache Off for This Site's Reloads", on: noCache) {
                 mode.setSkipsCache(!noCache, for: url)
             }
             tool("xmark", "Turn Off Developer Mode for This Site", keys: "view.developerMode") {
