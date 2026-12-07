@@ -3294,8 +3294,13 @@ final class MiddleRelay: NSObject, WKScriptMessageHandler {
       // only a link to the web that leaves this page: a link to "#" is a
       // button in disguise, and keeps doing what the page makes it do.
       // ⇧ as well brings the new tab to the front, as in every browser.
+      // A ⌘-click a script makes counts too, but only straight after a key
+      // or a click of yours on the page, as Chrome's do: Vimium's F has you
+      // type a link's hint and then ⌘-clicks the link, which went where
+      // you were (#1220). A page can't open tabs this way on its own.
       window.addEventListener('click', function (e) {
-        if (e.button !== 0 || !e.isTrusted || !e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.button !== 0 || !e.metaKey || e.ctrlKey || e.altKey) return;
+        if (!e.isTrusted && !(navigator.userActivation && navigator.userActivation.isActive)) return;
         var a = anchor(e);
         if (!a || a.hasAttribute('download')) return;
         var href = link(e);
