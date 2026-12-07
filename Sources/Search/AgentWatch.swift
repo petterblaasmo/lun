@@ -184,7 +184,11 @@ struct AgentWatchBar: View {
     /// What it asks of you, the page yours, or the page it is on.
     @ViewBuilder private var line: some View {
         if let (_, question) = question {
-            Text("Submit? ").foregroundColor(Palette.muted) + Text(question.what).foregroundColor(Palette.ink)
+            // Told to call again: said, so the question left up reads as one
+            // still to answer, not one it is stuck on.
+            (Text("Submit? ").foregroundColor(Palette.muted) + Text(question.what).foregroundColor(Palette.ink)
+                + Text(question.waiting ? "" : " · stopped waiting").foregroundColor(Palette.muted))
+                .help(question.said)
         } else if model.held {
             Text("You have the page. It waits until you hand it back.").foregroundStyle(Palette.ink)
         } else if let ask = model.ask {

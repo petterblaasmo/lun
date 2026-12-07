@@ -365,6 +365,8 @@ struct AgentPageRow: View {
     let act: () -> Void
     /// Which page your window's stage shows, if any (AgentLab).
     @ObservedObject private var lab = AgentLab.shared
+    /// A step held here, and whether the agent still waits on it.
+    @ObservedObject private var asks = AgentAsk.shared
     @Environment(\.greys) private var greys
     @Environment(\.spaceTint) private var tint
     @State private var hovering = false
@@ -428,6 +430,9 @@ struct AgentPageRow: View {
             // over a page you watch (AgentAsk).
             if let need, need.kind == .submit {
                 Menu {
+                    if let question = asks.question(for: tab), !question.waiting {
+                        Text(AgentAsk.Question.stopped)
+                    }
                     Button("Submit") { AgentAsk.shared.allow(tab) }
                     Button("Don’t") { AgentAsk.shared.deny(tab) }
                 } label: { badge }
@@ -435,7 +440,7 @@ struct AgentPageRow: View {
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .padding(.trailing, 4)
-                    .help("Submit? \(need.text)")
+                    .help("Submit? " + (asks.question(for: tab)?.said ?? need.text))
             }
         }
         .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
