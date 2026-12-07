@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.4.1
+
+- An extension with a page open, such as Tampermonkey with its offscreen page or any extension's settings tab, no longer makes its process grow by gigabytes over a few hours.
+- VisitMark, and other extensions that save when their popup closes, now keep the colour or setting you picked.
+- Vimium C's link hints and keys work on pages again, and Vimium's F opens the link in a new tab.
+- Proton VPN's popup gets past "allow VPN permissions" to its sign-in.
+- In Google Docs, Edit › Paste without formatting works, and with it Paste from Markdown.
+- Gmail pinned in several profiles shows each profile's own unread count.
+- A renamed tab comes back from ⇧⌘T with its name.
+- Tabs › Add Page to Split View can have a shortcut of its own in Settings › Shortcuts.
+- An empty space shows its New Tab row while it slides in, not a second after.
+- Picking a tab is quicker when there are thousands of them.
+- A coding agent's bar sits right under the title bar.
+
 ## 0.4.0
 
 - A coding agent's pages open in your own window when you pick them under its card, with Take Over and Hand Back on one bar. The separate Agent Lab window and Keep Open are gone; what Keep Open kept is now the "Lab" profile.
