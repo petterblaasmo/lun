@@ -50,6 +50,9 @@ struct SettingsPanel: View {
     @FocusState private var finding: Bool
     /// A row gone to from a result, lit for a moment.
     @State private var lit: String?
+    /// Each time a row is gone to: its page's scroll view is made again,
+    /// so it scrolls there.
+    @State private var jumps = 0
     /// What Set Up Like Arc changed, for Undo.
     @ObservedObject private var likeArc = LikeArc.shared
     /// Privacy › Show Sites…: the list of what each site was answered, let
@@ -148,12 +151,15 @@ struct SettingsPanel: View {
             if asTab { tabbed } else { card }
         }
         .onChange(of: browser.settingsFind) { _, _ in finding = true }
+        // A row asked for from elsewhere (Browser.showSetting).
+        .onChange(of: browser.settingsRow) { _, row in take(row) }
         // Find a setting takes the keys as Settings opens, as System
         // Settings' search does: type a setting's name at once (#1611).
         // A turn later, once the tab has taken the window's keys.
         .onAppear {
             if let found { query = found } else if let tabID, let kept = browser.settingsQueries[tabID] { query = kept }
             DispatchQueue.main.async { finding = true }
+            take(browser.settingsRow)
         }
         .onChange(of: query) { _, words in
             guard let tabID else { return }
@@ -447,7 +453,7 @@ struct SettingsPanel: View {
             }
             // A page of its own opens at its top. One scroll view kept for
             // them all opened Tabs as far down as General had been read.
-            .id(searching ? "found" : page.rawValue)
+            .id(searching ? "found" : "\(page.rawValue)-\(jumps)")
             // One page fades into the next: they changed in a frame, the
             // only screen that moved nowhere between its parts.
             .transition(.opacity)
@@ -631,12 +637,7 @@ struct SettingsPanel: View {
                 // Where the rows under it live: a link, ink and underlined
                 // under the pointer, where it read as a caption.
                 TextLink("\(group.page.title) › \(group.title)", symbol: "arrow.right") {
-                    let first = byGroup[group.id]?.first
-                    if let tabID { browser.settingsScrolls[tabID]?[group.page.rawValue] = nil }
-                    query = ""
-                    page = group.page
-                    lit = first?.findOnly == false ? first?.id : nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { withAnimation(Motion.quick) { lit = nil } }
+                    go(to: group.page, row: byGroup[group.id]?.first)
                 }
                 .padding(.leading, 16)
                 .help("Open \(group.page.title) at \(group.title)")
@@ -652,6 +653,25 @@ struct SettingsPanel: View {
                 Card { rows(always, searched: true) }
             }
         }
+    }
+
+    /// A row's page, opened at that row, lit for a moment: from a found
+    /// row's group, or a row asked for from elsewhere.
+    private func go(to page: Page, row: SettingsItem?) {
+        if let tabID { browser.settingsScrolls[tabID]?[page.rawValue] = nil }
+        query = ""
+        self.page = page
+        lit = row?.findOnly == false ? row?.id : nil
+        // Already on that page, its scroll view is made again to go there.
+        jumps += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { withAnimation(Motion.quick) { lit = nil } }
+    }
+
+    private func take(_ row: String?) {
+        guard let row else { return }
+        DispatchQueue.main.async { browser.settingsRow = nil }
+        guard let item = SettingsIndex.item(row) else { return }
+        go(to: item.page, row: item)
     }
 
     // MARK: - words that change
