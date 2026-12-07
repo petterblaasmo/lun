@@ -9,10 +9,6 @@ import SwiftUI
 // over the page by Lun, never put in the page: nothing the page can see,
 // and nothing it can catch (hit testing off). An element out of sight is
 // not marked: the step scrolls it into view itself.
-//
-// And a notification when it needs you, or is done, while you aren't
-// looking at the tab: a question before it submits (AgentAsk), a page it
-// asks you to take over (show_tab), and the end of its work.
 
 @MainActor
 final class AgentMarks: ObservableObject {
@@ -144,51 +140,5 @@ struct AgentMarkLayer: View {
         .allowsHitTesting(false)
         .animation(Motion.quick, value: marks.marks[tab.id])
         .accessibilityHidden(true)
-    }
-}
-
-/// A notification from an agent, while you aren't looking at its tab.
-@MainActor
-enum AgentNotice {
-    static let kind = "agent"
-
-    static func post(_ title: String, _ body: String, tab: Tab?) {
-        let browser = tab.flatMap { tab in Browsers.all.first { $0.tabs.contains { $0 === tab } } }
-        if NSApp.isActive, let tab, let browser, browser.window?.isKeyWindow == true,
-           browser.visibleTabIDs.contains(tab.id) { return }
-        SiteNotifications.shared.authorize()
-        let origin = tab?.address.flatMap { url -> String? in
-            guard let scheme = url.scheme, let host = url.host() else { return nil }
-            return Browser.origin(scheme, host, url.port ?? 0)
-        } ?? ""
-        var info: [String: Any] = ["search.kind": kind]
-        if let tab { info[SiteNotifications.senderKey] = tab.id.uuidString }
-        SiteNotifications.shared.post(id: UUID().uuidString, title: title, body: body, origin: origin, tag: "", info: info)
-    }
-
-    /// "Went to 2 pages, changed 1 field, pressed 3 things. 2 tabs left open."
-    static func done(_ summary: AgentSummary, left: Int) -> String {
-        func count(_ n: Int, _ one: String, _ many: String) -> String { n == 1 ? "1 \(one)" : "\(n) \(many)" }
-        var parts: [String] = []
-        if !summary.pages.isEmpty { parts.append("went to \(count(summary.pages.count, "page", "pages"))") }
-        if !summary.fields.isEmpty { parts.append("changed \(count(summary.fields.count, "field", "fields"))") }
-        if !summary.pressed.isEmpty { parts.append("pressed \(count(summary.pressed.count, "thing", "things"))") }
-        var text = parts.isEmpty ? "It changed nothing." : parts.joined(separator: ", ").prefix(1).uppercased() + parts.joined(separator: ", ").dropFirst() + "."
-        if left > 0 { text += " \(count(left, "tab", "tabs")) left open." }
-        return text
-    }
-
-    /// Clicked: the tab of yours in front; a headless page's, the Lab.
-    /// Lun is made active by the click itself (SiteNotifications.clicked):
-    /// never by an agent's own code.
-    static func clicked(_ info: [AnyHashable: Any]) {
-        let id = (info[SiteNotifications.senderKey] as? String).flatMap(UUID.init(uuidString:))
-        if let id, let browser = Browsers.all.first(where: { $0.tabs.contains { $0.id == id } }),
-           let tab = browser.tabs.first(where: { $0.id == id }) {
-            browser.select(tab)
-            Browsers.show(browser)
-        } else {
-            AgentLab.shared.open()
-        }
     }
 }

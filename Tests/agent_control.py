@@ -411,14 +411,9 @@ def main():
         a.tool("close_tab", page=perm)
 
         # ---- L6: the bench never reaches an agent's tab
-        agent_tab = next(x["id"] for x in sv.cmd({"do": "tabs"})["tabs"] if x["url"].startswith(BASE + "/done"))
-        sv.cmd({"do": "close", "id": "all"})
-        try:
-            sv.cmd({"do": "place", "id": agent_tab, "to": 0})
-            t.ok("L6: the bench can't move it", False)
-        except RuntimeError as e:
-            t.ok("L6: the bench can't move it", "place needs" in str(e), str(e))
-        t.ok("L6: the bench's close all leaves it", any(x["id"] == agent_tab for x in sv.cmd({"do": "tabs"})["tabs"]))
+        agent_tab = next((p["id"] for p in agents().get("listed", []) if p["asYou"]), "")
+        t.ok("L6: its live tab is under its card, in none of your rows", agent_tab
+             and not any(x["url"].startswith(BASE + "/done") for x in sv.cmd({"do": "tabs"})["tabs"]), agents().get("listed"))
         try:
             sv.cmd({"do": "eval", "id": agent_tab, "js": "1"})
             t.ok("L6: the bench can't run a script in it", False)
@@ -429,8 +424,7 @@ def main():
         listed, err = a.tool("list_tabs")
         pages = listed.get("tabs", []) if not err else []
         t.ok("list_tabs: only its own", pages and all(p["mine"] for p in pages) and len(pages) == 1, listed)
-        mine = [x for x in sv.cmd({"do": "tabs"})["tabs"] if x["url"].startswith(BASE + "/done")]
-        t.ok("its tab is a bench tab, never selected", mine and mine[0]["bench"] and not mine[0]["active"], mine)
+        t.ok("its live tab is signed in as you, and not headless", pages and not pages[0].get("headless"), pages)
 
         # ---- headless: in no row, a store of its own, never slowed
         sv.ev(yours, "document.cookie = 'who=you; path=/'; document.cookie")
@@ -545,9 +539,11 @@ def main():
         x, err = a.tool("list_tabs")
         t.ok("and isn't asked about again straight away", err and code(x) == "not_now", x)
         a.close()
-        t.ok("its tab stays for you to look at",
-             any(x["url"].startswith(BASE + "/done") for x in sv.cmd({"do": "tabs"})["tabs"]))
-        t.ok("its headless pages close with it", agents().get("pages") == 0, agents())
+        done = agents().get("done", [])
+        t.ok("its live tab stays for you to look at, under Done", len(done) == 1 and done[0]["left"] == [agent_tab], done)
+        t.ok("its headless pages close with it", agents().get("pages") == 1, agents())
+        agents("done", press="close")
+        t.ok("Done's × closes it and puts Done away", agents().get("pages") == 0 and agents().get("done") == [], agents())
 
         # ---- a second agent, allowed to see your tabs
         time.sleep(11)
@@ -555,6 +551,11 @@ def main():
         n = b.send("tools/call", {"name": "list_tabs", "arguments": {}})
         t.ok("asked again", until(lambda: agents().get("state") == "asking"), agents())
         t.ok("the question is drawn", until(lambda: agents("draw").get("drawn") is True), agents())
+        st = agents()
+        t.ok("slim: the ticks under More…, no Don't Allow All for one",
+             st.get("moreShown") is False and st.get("tabsDrawn") is False and st.get("denyAllDrawn") is False, st)
+        agents("more")
+        t.ok("More…: the ticks drawn", until(lambda: agents("draw").get("tabsDrawn") is True), agents())
         time.sleep(0.7)
         agents("press")
         t.ok("M4: Allow pressed with no click behind it is ignored", agents().get("state") == "asking", agents())
@@ -618,7 +619,7 @@ def main():
              until(lambda: agents().get("state") == "asking"), agents())
         waiting = raw_hold("waiting")
         t.ok("Don't Allow All: another waits its turn", until(lambda: agents().get("sessions") == 2, 3), agents())
-        until(lambda: agents("draw").get("drawn") is True)
+        t.ok("two waiting: Don't Allow All drawn", until(lambda: agents("draw").get("denyAllDrawn") is True), agents())
         time.sleep(0.7)
         agents("click", on="denyAll")
         x, err = said("list_tabs", {}, c.answer(n))
@@ -661,10 +662,11 @@ def main():
             for _ in range(3):
                 json.loads(reader.readline())
             agents("stop")
-            burst = lambda: sum(1 for x in sv.cmd({"do": "tabs"})["tabs"] if "/burst" in x["url"])
+            burst = lambda: agents().get("pages")
             at_stop = burst()
             time.sleep(5)
             t.ok("L1: what was queued didn't run after Stop", burst() == at_stop and at_stop < 20, (at_stop, burst()))
+            agents("done", press="close")
 
         # ---- several at once, each in headless pages of its own
         time.sleep(11)
@@ -686,9 +688,9 @@ def main():
         read, _ = p2.tool("read_page", page=x2.get("page"))
         t.ok("several: neither sees the other's cookies", "cookie=[]" in read.get("text", ""), read.get("text"))
         y, err = p1.tool("open_tab", url=f"{BASE}/form?live=1", live=True)
-        t.ok("several: one may work in your window", not err, y)
+        t.ok("several: one may open a tab signed in as you", not err, y)
         y, err = p2.tool("open_tab", url=f"{BASE}/form?live=2", live=True)
-        t.ok("several: but only one at a time", err and code(y) == "busy_window", y)
+        t.ok("several: and so may the other, at the same time", not err, y)
         listed, err = p2.tool("list_tabs")
         urls = [p["url"] for p in listed.get("tabs", [])] if not err else []
         t.ok("several: with your tabs, yours but never the other agent's",
@@ -706,7 +708,10 @@ def main():
         t.ok("several: File › Stop stops the rest", until(lambda: agents().get("connected") is False), agents())
         x, err = p2.tool("list_tabs")
         t.ok("several: and it hears it", err and code(x) == "stopped", x)
-        t.ok("several: their headless pages gone", agents().get("pages") == 0, agents())
+        done = agents().get("done", [])
+        t.ok("several: their headless pages gone, both live tabs left under one Done",
+             agents().get("pages") == 2 and len(done) == 1 and len(done[0]["left"]) == 2, (agents().get("pages"), done))
+        agents("done", press="close")
         p1.close()
         p2.close()
 

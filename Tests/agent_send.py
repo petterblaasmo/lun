@@ -71,7 +71,7 @@ def main():
                          daemon=True).start()
         opened, err = a.tool("open_tab", url=f"{BASE}/cards", live=True)
         page = opened.get("page", "")
-        t.ok("a tab of its own in your window", not err and page, opened)
+        t.ok("a tab of its own, signed in as you", not err and page, opened)
         nothing, err = a.tool("get_selection")
         t.ok("get_selection: nothing sent yet", err and code(nothing) == "nothing_sent", nothing)
         # A real right-click, in a tab of yours: the page's own menu.

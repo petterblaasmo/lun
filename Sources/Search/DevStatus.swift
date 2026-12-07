@@ -20,22 +20,16 @@ import SwiftUI
 /// on it rather than on the window.
 struct DevFoot: View {
     /// What the stage takes from a page for it: the line, and the panel
-    /// over it while that is open (DevPanel); and a coding agent's line
-    /// and its steps, while one works in the tab (AgentLine), or the line
-    /// offering its tabs closed once it is done (AgentDone).
+    /// over it while that is open (DevPanel).
     @MainActor
     static func room(_ tab: Tab) -> CGFloat {
         let mode = DevMode.shared
-        let dev = mode.isOn(tab) ? DevStatusLine.height + (mode.panel(for: tab) != nil ? DevPanel.height : 0) : 0
-        return dev + AgentLines.room(tab) + AgentDone.room(tab)
+        return mode.isOn(tab) ? DevStatusLine.height + (mode.panel(for: tab) != nil ? DevPanel.height : 0) : 0
     }
 
-    /// Whether a tab's page has a foot at all: its site in Developer Mode,
-    /// an agent working in it, or one done with it.
+    /// Whether a tab's page has a foot at all: its site in Developer Mode.
     @MainActor
-    static func footed(_ tab: Tab) -> Bool {
-        DevMode.shared.isOn(tab) || AgentControl.shared.lined.contains(tab.id) || AgentDone.shared.offer(for: tab) != nil
-    }
+    static func footed(_ tab: Tab) -> Bool { DevMode.shared.isOn(tab) }
 
     let browser: Browser
     @ObservedObject var tab: Tab
@@ -46,17 +40,11 @@ struct DevFoot: View {
     @ObservedObject private var mode = DevMode.shared
     /// For Settings' switch for local sites.
     @ObservedObject private var prefs = Shared.prefs
-    @ObservedObject private var agents = AgentControl.shared
-    @ObservedObject private var lines = AgentLines.shared
-    @ObservedObject private var done = AgentDone.shared
 
     var body: some View {
-        let dev = mode.isOn(tab)
-        let agent = agents.lineSession(for: tab)
-        let offer = agent == nil ? done.offer(for: tab) : nil
         // As the stage decides it: a page of the web on screen here, tall
         // enough to spare the line.
-        if dev || agent != nil || offer != nil, tab.isWeb, !tab.asleep, !tab.floating, page.height > DevStatusLine.height * 3 {
+        if mode.isOn(tab), tab.isWeb, !tab.asleep, !tab.floating, page.height > DevStatusLine.height * 3 {
             VStack(spacing: 0) {
                 PageFoot(corner: corner)
                     .fill(LabColours.raised, style: FillStyle(eoFill: true))
@@ -64,30 +52,12 @@ struct DevFoot: View {
                     .clipped()
                     .allowsHitTesting(false)
                 VStack(spacing: 0) {
-                    if let agent {
-                        if lines.panel(for: tab) {
-                            AgentStepsPanel(tab: tab, session: agent)
-                                .frame(height: DevPanel.height)
-                        }
-                        AgentLine(tab: tab, session: agent)
-                            .frame(height: AgentLine.height)
+                    if let kind = mode.panel(for: tab) {
+                        DevPanelView(tab: tab, kind: kind)
+                            .frame(height: DevPanel.height)
                     }
-                    if let offer {
-                        if offer.summaryOpen {
-                            AgentSummaryPanel(offer: offer)
-                                .frame(height: DevPanel.height)
-                        }
-                        AgentDoneLine(offer: offer)
-                            .frame(height: AgentLine.height)
-                    }
-                    if dev {
-                        if let kind = mode.panel(for: tab) {
-                            DevPanelView(tab: tab, kind: kind)
-                                .frame(height: DevPanel.height)
-                        }
-                        DevStatusLine(browser: browser, tab: tab, viewport: page.size, corner: corner)
-                            .frame(height: DevStatusLine.height)
-                    }
+                    DevStatusLine(browser: browser, tab: tab, viewport: page.size, corner: corner)
+                        .frame(height: DevStatusLine.height)
                 }
                 .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: corner, bottomTrailingRadius: corner,
                                                   style: .continuous))

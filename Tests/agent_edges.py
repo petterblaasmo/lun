@@ -164,23 +164,30 @@ def main():
         wide, err = a.tool("open_tab", url=f"{BASE}/edges", width=3000, height=900)
         wide_page = wide.get("page", "")
         a.tool("show_tab", page=wide_page)
+        agents("look", page=wide_page)
+        agents("leave")
         a.tool("hide_tab", page=wide_page)
         t.ok("watched smaller than the screen, then back at 3000 wide",
              a.tool("evaluate", page=wide_page, js="innerWidth")[0].get("value") == 3000)
 
-        # ---- closing the window while the person has it
+        # ---- back to your tab while the person has it: still theirs
         thread, box = in_thread(lambda: a.tool("show_tab", page=wide_page, take_over=True, wait=20))
         until(lambda: agents().get("watch", {}).get("held") is True, 10)
+        agents("look", page=wide_page)
         agents("watch", do2="close")
+        time.sleep(0.5)
+        t.ok("back to your tab while the person has it: still theirs, the agent waiting",
+             agents().get("watch", {}).get("held") is True and thread.is_alive(), agents().get("watch"))
+        agents("watch", do2="back")
         done, took = timed(thread, 10)
         said = box.get("said", ({}, True))
-        t.ok("the window closed while the person has it: the wait ends, closed", done and said[0].get("closed") is True, said)
+        t.ok("handed back: the wait ends", done and said[0].get("handedBack") is True, said)
         t.ok("and the agent has the tab again", a.tool("read_page", page=wide_page)[1] is False)
 
         # ---- close_tab while its window is shown
         a.tool("show_tab", page=wide_page)
         a.tool("close_tab", page=wide_page)
-        t.ok("close_tab takes its watch window with it", until(lambda: agents().get("watch", {}).get("shown") is False, 5),
+        t.ok("close_tab takes its watch with it", until(lambda: agents().get("watch", {}).get("shown") is False, 5),
              agents().get("watch"))
         gone, err = a.tool("show_tab", page=wide_page)
         t.ok("and that page is gone", err and code(gone) == "stale_page", gone)
@@ -189,10 +196,10 @@ def main():
         b = Client("codex")
         clients.append(b)
         live_a, err = a.tool("open_tab", url=f"{BASE}/edges", live=True)
-        busy, err = b.tool("open_tab", url=f"{BASE}/edges", live=True)
-        t.ok("a second agent can't work in your window while one does", err and code(busy) == "busy_window", busy)
+        live_b, err = b.tool("open_tab", url=f"{BASE}/edges", live=True)
+        t.ok("a second agent may open a tab signed in as you while one has", not err and live_b.get("page"), live_b)
         theirs, err = b.tool("open_tab", url=f"{BASE}/edges", profile="Jobb Åse")
-        t.ok("but it works headless beside it, in a profile too", not err and theirs.get("profile") == "Jobb Åse", theirs)
+        t.ok("and works headless beside it, in a profile too", not err and theirs.get("profile") == "Jobb Åse", theirs)
         yours = sv.cmd({"do": "open", "url": f"{BASE}/edges"})
         time.sleep(1.5)
         box_ = json.loads(sv.cmd({"do": "eval", "id": yours["id"], "js":

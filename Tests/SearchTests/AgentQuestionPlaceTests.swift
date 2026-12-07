@@ -5,6 +5,11 @@ import XCTest
 /// its profile by name where there is a choice of them (#1105).
 @MainActor
 final class AgentQuestionPlaceTests: XCTestCase {
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
     func testSpaceAndProfileNamed() {
         let text = AgentQuestion.detail(program: "Terminal", space: "Work", profile: "Client")
         XCTAssertTrue(text.hasPrefix("From Terminal on this Mac. It works in this window, in the “Work” space of the “Client” profile, in tabs of its own while you watch"), text)

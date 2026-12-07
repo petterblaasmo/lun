@@ -7,8 +7,9 @@ through `lun mcp` as one is. No window is shown; with PICTURES, the window
 is pictured in light and dark from its own drawing, never the screen.
 
 Checked: off for a site, as every site is until you choose it, a submit
-button is pressed without asking; on, the agent's line asks first, naming
-it, and the form is sent only once you say Submit; Don't tells the agent
+button is pressed without asking; on, Lun asks first, naming it, in the
+bar over its page as you watch it, and the form is sent only once you say
+Submit; Don't tells the agent
 no, and nothing is sent; a call not answered in time is told to call again,
 and your answer since is kept for that call; typing with submit and Enter
 are asked about too, and a link that sends nothing is not; and the site's
@@ -79,23 +80,24 @@ def main():
         ac.until(lambda: ac.agents().get("state") == "asking")
         ac.agents("allow")
         opened, err = ac.said("open_tab", {}, a.answer(n))
-        t.ok("its live tab opens", not err and opened.get("page") == "p1", opened)
+        t.ok("its live tab opens, under its card", not err and opened.get("page") == "p1"
+             and [p["asYou"] for p in ac.agents().get("listed", [])] == [True], [opened, ac.agents().get("listed")])
         tab = ac.agents().get("workingOn")
-        ac.agents("lineselect", id=tab)
+        ac.agents("look", page="p1")
 
         # Off: as every site is until you choose it.
         read, _ = a.tool("read_page", page="p1")
         out, err = a.tool("click", element=ac.node(read, "button", "Send")["element"])
         t.ok("off: Send is pressed without asking", not err and "/done" in out.get("url", ""), out)
 
-        # On, from the hand on its line.
+        # On, as the site's card turns it on.
         ac.agents("asksite", site=SITE, on=True, patience=30)
         t.ok("on for the site", ac.agents().get("ask", {}).get("sites") == [SITE], ac.agents().get("ask"))
         read = back(a)
         n = call(a, "click", element=ac.node(read, "button", "Send")["element"])
         q = ac.until(lambda: asked())
         qs = asked()
-        t.ok("on: its line asks first, naming the button",
+        t.ok("on: it asks first, naming the button",
              q and len(qs) == 1 and qs[0]["what"] == "button “Send”" and qs[0]["waiting"], qs)
         picture("agent-ask")
         ac.agents("lineask", id=tab, allow=True)

@@ -805,64 +805,47 @@ final class Bench {
                 } else {
                     AgentTrust.shared.forgetAll()
                 }
-            // The steps over a tab's agent line (AgentLine), as its Steps
-            // opens them: "id" the agent's tab, "open" true or false; and
-            // "lineselect", that tab picked, as you would to watch it. An
-            // agent's tab is never find's: named here by its id alone.
-            // "linewatch", its Watch pressed: "on" true or false; "lineask",
-            // its question answered: "allow" true or false.
-            // "linebeside", its Watch Beside pressed: "on" true or false.
-            case "linepanel", "lineselect", "linewatch", "lineask", "linebeside":
+            // "lineselect": a tab picked, as you would to look at it; an
+            // agent's tab is never find's, so named here by its id alone.
+            // "lineask": its held step answered (AgentAsk), "allow" true or
+            // false, in a tab of yours or a page of an agent's own.
+            case "lineselect", "lineask":
                 let ref = (request["id"] as? String ?? "").lowercased()
-                guard !ref.isEmpty, let tab = browser.tabs.first(where: { $0.id.uuidString.lowercased().hasPrefix(ref) }) else {
+                guard !ref.isEmpty, let tab = (browser.tabs + browser.agentPages).first(where: { $0.id.uuidString.lowercased().hasPrefix(ref) }) else {
                     answer(missing(request)); return
                 }
                 if request["action"] as? String == "lineselect" {
+                    guard browser.tabs.contains(where: { $0 === tab }) else { answer(missing(request)); return }
                     browser.select(tab)
-                } else if request["action"] as? String == "lineask" {
-                    if request["allow"] as? Bool ?? true { AgentAsk.shared.allow(tab) } else { AgentAsk.shared.deny(tab) }
-                } else if request["action"] as? String == "linewatch" {
-                    guard let session = agents.lineSession(for: tab) else { answer(missing(request)); return }
-                    agents.watch(session, request["on"] as? Bool ?? true)
-                } else if request["action"] as? String == "linebeside" {
-                    guard let session = agents.lineSession(for: tab) else { answer(missing(request)); return }
-                    agents.showBeside(session, request["on"] as? Bool ?? true)
+                } else if request["allow"] as? Bool ?? true {
+                    AgentAsk.shared.allow(tab)
                 } else {
-                    AgentLines.shared.show(request["open"] as? Bool ?? true, for: tab)
+                    AgentAsk.shared.deny(tab)
                 }
-            // Watching's quiet, in seconds; and "touch", a click of yours in
-            // Lun, as its monitor would take one: with "id", in that agent
-            // tab's page, which makes it yours; "scrolled", a wheel or key
-            // there.
-            case "quiet": AgentFollow.shared.quietForTest = request["after"] as? Double
             // How long the mark where an agent acts stays (AgentMarks).
             case "marklasting": AgentMarks.shared.lastingForTest = request["seconds"] as? Double
-            // Ask before submitting on a site (AgentAsk), as the line's hand
+            // Ask before submitting on a site (AgentAsk), as the site's card
             // turns it on or off: "site", "on"; and how long a call waits.
             case "asksite":
                 AgentAsk.shared.set(request["on"] as? Bool ?? true, for: (request["site"] as? String ?? "").lowercased())
                 if let after = request["patience"] as? Double { AgentAsk.shared.patienceForTest = after }
+            // "touch": a scroll or key of yours in a tab, by "id", with
+            // "scrolled", as a mark held over it would be left behind.
             case "touch":
-                AgentFollow.shared.touch()
                 let ref = (request["id"] as? String ?? "").lowercased()
                 if !ref.isEmpty, let tab = browser.tabs.first(where: { $0.id.uuidString.lowercased().hasPrefix(ref) }) {
                     agents.touched(tab, scrolled: request["scrolled"] as? Bool == true)
                 }
-            // The offer to close an agent's tabs once it is done (AgentDone),
-            // its buttons pressed: "close", "keep", or "summary" (its
-            // summary opened, or closed with "open": false).
-            // "away" true: the Done where its card was, of an agent that
-            // left nothing in the window (AgentDoneStatus).
+            // Done where the agent's card was (AgentDone): "close", its ×
+            // (its pages closed, and put away), or "summary" (opened, or
+            // closed with "open": false).
             case "done":
-                let away = request["away"] as? Bool == true
-                guard let done = away ? AgentDone.shared.away(in: browser) : AgentDone.shared.all.first else {
-                    answer(["error": "nothing offered"]); return
+                guard let done = AgentDone.shared.done(in: browser) else {
+                    answer(["error": "nothing done"]); return
                 }
-                if away, request["press"] as? String != "summary" { AgentDone.shared.dismissAway(in: browser); break }
                 switch request["press"] as? String {
-                case "close": AgentDone.shared.close(done)
                 case "summary": AgentDone.shared.showSummary(request["open"] as? Bool ?? true, for: done)
-                default: AgentDone.shared.keep(done)
+                default: AgentDone.shared.close(done)
                 }
             // Idle and letting go sooner, in seconds.
             case "idle":
@@ -884,6 +867,8 @@ final class Bench {
             // A hidden probe's window is laid out on demand: the question
             // drawn, so its controls are there to be clicked.
             case "draw": browser.window?.contentView?.layoutSubtreeIfNeeded()
+            // The question's More…, opened: its ticks shown.
+            case "more": agents.asking?.showsMore = true
             case "click":
                 let which = request["on"] as? String ?? "allow"
                 let made = agents.madeClick(on: which, inside: request["outside"] as? Bool != true,
@@ -906,15 +891,37 @@ final class Bench {
                 } else {
                     agents.stopSession()
                 }
-            // An agent's page watched in the Agent Lab (AgentWatch), as the
-            // Lab's button and its close box would: taken over, handed
-            // back, closed; and what it is.
+            // An agent's page picked under its card (AgentControl.look), as
+            // a click on its row would: "page" its handle, or "id" the tab's.
+            case "look":
+                if let handle = request["page"] as? String {
+                    guard agents.lookForTest(handle) else { answer(missing(request)); return }
+                    break
+                }
+                let ref = (request["id"] as? String ?? "").lowercased()
+                // A page no agent has any more (AgentDone), picked under Done.
+                if !ref.isEmpty, !agents.sessions.contains(where: { $0.consent.state == .allowed }),
+                   let tab = browser.agentPages.first(where: { $0.id.uuidString.lowercased().hasPrefix(ref) }) {
+                    AgentLab.shared.watch(tab, client: AgentDone.shared.done(in: browser)?.client ?? "", in: browser)
+                    break
+                }
+                guard let session = agents.sessions.first(where: { $0.consent.state == .allowed }),
+                      let tab = session.ownPages.first(where: { ref.isEmpty || $0.id.uuidString.lowercased().hasPrefix(ref) }) else {
+                    answer(missing(request)); return
+                }
+                agents.look(at: tab, of: session)
+            // Back to your tab from the stage's bar.
+            case "leave": AgentLab.shared.leave()
+            // An agent's page watched in your stage (AgentWatch), as the
+            // bar's button and its cross would: taken over, handed back,
+            // left; and what it is.
             case "watch":
-                if let tab = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
+                if let tab = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) })
+                    ?? AgentLab.shared.hosted {
                     switch request["do2"] as? String ?? "state" {
                     case "take": AgentWatch.shared.press(tab.id, take: true)
                     case "back": AgentWatch.shared.press(tab.id, take: false)
-                    case "close": AgentLab.shared.close()
+                    case "close": AgentLab.shared.leave()
                     // The window as a picture, as `picture` makes one: its own
                     // drawing, with the page put in as WebKit pictures it; in
                     // the appearance asked for.
@@ -983,16 +990,13 @@ final class Bench {
             case "pick":
                 let url = request["url"] as? String ?? ""
                 if !url.isEmpty, let selector = request["selector"] as? String,
-                   let tab = Browsers.all.flatMap({ $0.tabs + $0.agentPages }).first(where: { $0.address?.absoluteString.hasPrefix(url) == true }),
+                   let tab = Browsers.all.flatMap({ $0.agentPages + $0.tabs }).first(where: { $0.address?.absoluteString.hasPrefix(url) == true }),
                    let session = agents.sessions.first(where: { $0.consent.state == .allowed }) {
                     let found = "window.__lunPicked = document.querySelector(\(AgentRecorder.string(selector))); window.__lunPickedAt = Date.now(); true"
                     tab.web.evaluateJavaScript(found, in: nil, in: Web.world) { _ in
                         MainActor.assumeIsolated { AgentPicks.shared.send(tab, to: session) }
                     }
                 }
-            // Keep Open in the Agent Lab, as its button would.
-            case "pin":
-                if (request["on"] as? Bool ?? true) != AgentHub.shared.pinned { AgentLab.shared.togglePin() }
             // The switch in Settings turned off, as its click would.
             case "off": browser.prefs.agents = false
             default: break
@@ -1002,11 +1006,12 @@ final class Bench {
             // What Copy for Agent last put on this run's own clipboard.
             out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
-            out["hub"] = ["pinned": AgentHub.shared.pinned, "tabs": AgentHub.shared.tabs.count, "labOpen": AgentLab.shared.isOpen,
-                          "free": AgentLab.shared.model?.free ?? false, "you": AgentLab.shared.model?.you != nil]
+            // The stage watching an agent's page in your window (AgentLab).
+            out["stage"] = ["open": AgentLab.shared.isOpen, "watching": AgentLab.shared.hosted.map { Bench.short($0) } ?? "",
+                            "free": AgentLab.shared.model?.free ?? false, "you": AgentLab.shared.model?.you != nil]
             if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                 var watched = AgentWatch.shared.state(shown.id)
-                watched["window"] = AgentLab.shared.panel?.title ?? ""
+                watched["inWindow"] = AgentLab.shared.hosted === shown
                 out["watch"] = watched
             } else {
                 out["watch"] = ["shown": false]
@@ -4149,7 +4154,8 @@ final class Bench {
         case "notifications":
             // What a test run would have posted, and every site's answer.
             guard Store.testing else { answer(["error": "notifications only works on a --test run"]); return }
-            answer(["recorded": SiteNotifications.shared.recorded, "choices": SiteNotifications.choices,
+            answer(["recorded": SiteNotifications.shared.recorded, "withdrawn": SiteNotifications.shared.withdrawn,
+                    "choices": SiteNotifications.choices,
                     "asking": browser.asking.map { "\($0.host) \($0.wants)" } ?? ""])
 
         case "answer":

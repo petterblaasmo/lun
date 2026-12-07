@@ -9,13 +9,12 @@ the Mac: a test run keeps what it would have posted. With PICTURES, the
 window is pictured in light and dark from its own drawing, never the
 screen.
 
-Checked: the element it types in is marked over the page with what it
-does, for a moment, and not in its headless pages; the button it asks
-before pressing stays marked while its line asks, and goes once you answer,
-or scroll the page; it is said in a
-notification when it asks before submitting, when it asks you to take over
-a page, and when it is done by itself, with what it did; and not when you
-stop it.
+Checked, in your tab on a dev server it was let use: the element it types
+in is marked over the page with what it does, for a moment, and not in its
+headless pages; the button it asks before pressing stays marked while it
+asks, and goes once you answer, or scroll the page; it is said in a
+notification when it asks before submitting and when it asks you to take
+over a page; and not when it is done, by itself or stopped by you.
 """
 
 import sys
@@ -55,14 +54,17 @@ def marks():
 
 
 def notices():
-    return [n for n in sv.cmd({"do": "notifications"})["recorded"] if n["kind"] == "agent"]
+    # Its question is said too (agent_needs.py): only what it asks once in.
+    return [n for n in sv.cmd({"do": "notifications"})["recorded"]
+            if n["kind"] == "agent" and not n["title"].endswith("wants to use Lun")]
 
 
 def connect(path):
+    """Let use your dev servers: it opens the page in your tab on one."""
     a = ac.Client("claude-code")
-    n = a.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{ac.BASE}{path}", "live": True}})
+    n = a.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{ac.BASE}{path}"}})
     ac.until(lambda: ac.agents().get("state") == "asking")
-    ac.agents("allow")
+    ac.agents("allow", dev=True)
     out, err = ac.said("open_tab", {}, a.answer(n))
     return a, out, err
 
@@ -77,8 +79,9 @@ def main():
 
         a, opened, err = connect("/form")
         clients.append(a)
-        t.ok("its live tab opens", not err and opened.get("page") == "p1", opened)
+        t.ok("it opens the page in your dev tab", not err and opened.get("page") == "p1" and opened.get("dev"), opened)
         tab = ac.agents().get("workingOn")
+        t.ok("listed under its card, as a tab of yours", ac.agents().get("yours") == [tab], ac.agents().get("yours"))
         ac.agents("lineselect", id=tab)
 
         ac.agents("marklasting", seconds=20)
@@ -92,7 +95,7 @@ def main():
         a.tool("click", element=ac.node(read, "textbox", "Name")["element"])
         t.ok("for a moment", ac.until(lambda: marks() == [], within=4), marks())
 
-        head, _ = a.tool("open_tab", url=f"{ac.BASE}/form?headless=1")
+        head, _ = a.tool("open_tab", url=f"{ac.BASE}/form?headless=1", new=True)
         hread, _ = a.tool("read_page", page=head["page"])
         a.tool("type", element=ac.node(hread, "textbox", "Name")["element"], text="Bo")
         t.ok("not in its headless pages", marks() == [], marks())
@@ -131,14 +134,12 @@ def main():
              and said[2]["body"] == "Sign in for me, please", said)
         a.answer(n)
 
-        # Done by itself.
+        # Done by itself: nothing said, its chat does.
         a.close()
         clients.remove(a)
-        ac.until(lambda: len(notices()) == 4)
-        said = notices()
-        t.ok("done by itself, it is said, with what it did",
-             len(said) == 4 and said[3]["title"] == "Claude Code is done"
-             and "changed" in said[3]["body"] and "1 tab left open" in said[3]["body"], said)
+        ac.until(lambda: ac.agents().get("connected") is False)
+        time.sleep(0.5)
+        t.ok("done by itself, nothing is said", len(notices()) == 3, notices())
 
         # Stopped by you: nothing said. After a stop or a disconnect, Lun
         # asks no one for ten seconds (AgentControl.quiet).
@@ -148,7 +149,7 @@ def main():
         ac.agents("stop")
         ac.until(lambda: ac.agents().get("connected") is False)
         time.sleep(0.5)
-        t.ok("stopped by you, nothing is said", len(notices()) == 4, notices())
+        t.ok("stopped by you, nothing is said", len(notices()) == 3, notices())
     finally:
         for c in clients:
             c.close()

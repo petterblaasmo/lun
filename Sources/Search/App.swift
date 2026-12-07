@@ -587,7 +587,7 @@ struct SearchApp: App {
 }
 
 /// Quit Search, which can ask first (Settings › General), Help, and
-/// Window › Keep Window on Top and Agent Lab. One value, because a scene's
+/// Window › Keep Window on Top. One value, because a scene's
 /// commands take at most ten.
 private struct QuitAndHelp: Commands {
     /// The window in front's browser. Not observed, as the other menu
@@ -603,8 +603,6 @@ private struct QuitAndHelp: Commands {
             }
             .keyboardShortcut("q", modifiers: .command)
         }
-        // The Lab forward, because you asked: it never comes forward from
-        // behind your windows by itself (AgentLab.swift).
         CommandGroup(after: .windowArrangement) {
             Toggle("Keep Window on Top", isOn: Binding(
                 get: { browser.alwaysOnTop },
@@ -612,7 +610,6 @@ private struct QuitAndHelp: Commands {
             ))
             .shortcut("view.alwaysOnTop")
             .disabled(browser.fullScreen)
-            Button(AgentLab.title) { AgentLab.shared.bringForward() }
         }
         CommandGroup(replacing: .help) {
             Button("Send Feedback…") { Links.writeFeedback() }
@@ -708,6 +705,8 @@ private final class WeakWindow {
 
 struct ContentView: View {
     @ObservedObject var browser: Browser
+    /// An agent's page watched in this window's stage (AgentLab).
+    @ObservedObject private var lab = AgentLab.shared
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
 
@@ -946,7 +945,13 @@ struct ContentView: View {
     // Page that is never rebuilt from one tab to the next (see Stage.swift).
     @ViewBuilder
     private var stage: some View {
-        if browser.prefs.splitView {
+        if lab.shownIn == ObjectIdentifier(browser) {
+            // An agent's page, picked under its card: in the page's place
+            // until you go back to a tab of yours.
+            AgentStageHost()
+                .clipShape(RoundedRectangle(cornerRadius: cardCorner, style: .continuous))
+                .environment(\.spaceTint, browser.washSpace.tint)
+        } else if browser.prefs.splitView {
             SplitStage(browser: browser, ahead: browser.ahead, corner: cardCorner, squareTop: topCard || rowsInCard,
                        immersed: fullscreenTab?.id)
         } else if let tab = browser.active {
