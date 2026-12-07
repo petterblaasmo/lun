@@ -2977,6 +2977,7 @@ private struct ExtensionButtons: View {
     var vertical = false
     /// In an address's row: whether it is awake (Wakes). Nil elsewhere.
     @Environment(\.addressAwake) private var awake
+    @Environment(\.devMarkSlot) private var devMark
     @FocusState private var focused: Bool
 
     var body: some View {
@@ -3008,6 +3009,8 @@ private struct ExtensionButtons: View {
             }
             .focused($focused)
             .opacity(shown ? 1 : 0)
+            // The dev mark in its room while it is away (DevMarkSlot).
+            .background { if devMark == .puzzle, puzzle { DevMark().opacity(shown ? 0 : 1) } }
             .animation(Motion.quick, value: shown)
             .preference(key: PuzzleListed.self, value: listed)
             .background(Anchor(id: Extensions.menuAnchor, browser: browser))
