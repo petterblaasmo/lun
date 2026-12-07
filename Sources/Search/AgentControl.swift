@@ -1265,18 +1265,13 @@ final class AgentControl: ObservableObject {
         session.downloads = []
         session.attaching = nil
         // Its other pages go with it, and their store: nobody else can
-        // see them, and nothing of them is kept. Unless the Lab is kept
-        // open: then they stay in the hub for you and the next agent.
-        let kept = AgentHub.staying(headless.filter { !$0.asYou }.map(\.id), pinned: AgentHub.shared.pinned)
-        let staying = kept.union(asYou.map(\.id))
+        // see them, and nothing of them is kept.
+        let staying = Set(asYou.map(\.id))
         for tab in session.own {
             dismissDialog(tab)
             trails[tab] = nil
-            // A tab the hub keeps keeps its device too.
-            if !kept.contains(tab) {
-                devices[tab] = nil
-                AgentWatch.shared.close(tab)
-            }
+            devices[tab] = nil
+            AgentWatch.shared.close(tab)
         }
         AgentPicks.shared.forget(session.id)
         if let browser = session.browser {
@@ -1285,7 +1280,6 @@ final class AgentControl: ObservableObject {
                 browser.closeAgentPage(tab)
             }
         }
-        AgentHub.shared.keep(headless.filter { kept.contains($0.id) })
         session.store = nil
         sessions.removeAll { $0 === session }
         if !sessions.contains(where: { $0.consent.state == .allowed }) {
@@ -1670,15 +1664,6 @@ final class AgentControl: ObservableObject {
         session.stirred = Date()
         session.busy = true
         show()
-        // The hub's tabs its own, if no other agent has them: asked as ever,
-        // it carries on where the last one, or you, left off.
-        if AgentHub.shared.pinned, let browser = session.browser {
-            let others = sessions.filter { $0 !== session && $0.consent.state == .allowed }
-            for tab in AgentHub.shared.tabs where browser.agentPages.contains(where: { $0 === tab })
-                && !others.contains(where: { $0.own.contains(tab.id) }) {
-                session.own.insert(tab.id)
-            }
-        }
         // Its pages are listed under its card; nothing comes up for it.
         guard watch == nil else { return }
         watch = Timer.scheduledTimer(withTimeInterval: Store.testing ? 0.5 : 2, repeats: true) { [weak self] _ in
@@ -2336,8 +2321,6 @@ final class AgentControl: ObservableObject {
     /// Its connection's store for headless pages, made at the first: in
     /// memory, through your proxy if you have one, and nobody else's.
     private func headlessStore(_ session: AgentSession) -> WKWebsiteDataStore {
-        // Kept open: the hub's lasting store, so its sign-ins stay.
-        if AgentHub.shared.pinned { return AgentHub.shared.store }
         if let store = session.store { return store }
         let store = WKWebsiteDataStore.nonPersistent()
         BrowserProxy.shared.attach(store)
@@ -2363,7 +2346,7 @@ final class AgentControl: ObservableObject {
         case nil where use == .drive && !session.own.contains(found!.id) && found!.asleep:
             throw AgentRefusal(code: "asleep", message: "That tab is asleep, and isn't woken for an agent")
         case nil:
-            // Taken over in its watch window: the person's until handed back.
+            // Taken over as they watch it: the person's until handed back.
             if AgentWatch.shared.held(found!.id) {
                 throw AgentRefusal(code: "person_has_it", message: "The person has taken this tab over",
                                    hint: "Wait for them to hand it back: show_tab with wait.")
@@ -3012,23 +2995,10 @@ final class AgentControl: ObservableObject {
         look()
     }
 
-    /// Every agent page `which` names closed, as close_tab closes one: a
-    /// profile's, before the profile is deleted.
-    /// Keep Open turned off: the hub's tabs no agent has close, as at the
-    /// end of an agent's connection; the ones an agent has close when it
-    /// ends. The Lab goes if no agent is left.
-    func unpinned() {
-        let hub = Set(AgentHub.shared.tabs.map(\.id))
-        let owned = Set(sessions.filter { $0.consent.state == .allowed }.flatMap(\.own))
-        closePages { hub.contains($0.id) && !owned.contains($0.id) }
-        AgentHub.shared.forget()
-        if !sessions.contains(where: { $0.consent.state == .allowed }) { AgentLab.shared.close() }
-    }
-
     /// Where a tab is and where you are in it: its address and title, its
     /// size and device, how far it is scrolled, your last click, what you
-    /// have selected and what has the keys; whether the Lab is kept open,
-    /// and the profile its cookies are in.
+    /// have selected and what has the keys; and the profile its cookies
+    /// are in.
     private func viewState(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
         let tab = try self.tab(request, session, browser, .read)
         page(tab, session, PageScripts.viewState()) { result in
@@ -3037,29 +3007,29 @@ final class AgentControl: ObservableObject {
                 answer(refusal.said)
             case .success(let seen):
                 answer(Self.viewState(seen, handle: session.handle(for: tab), url: tab.address, title: tab.title,
-                                      pinned: AgentHub.shared.pinned, profile: Self.profile(of: tab)))
+                                      profile: Self.profile(of: tab)))
             }
         }
     }
 
-    /// view_state's answer, from what the page said.
-    static func viewState(_ seen: [String: Any], handle: String, url: URL?, title: String, pinned: Bool, profile: String?) -> [String: Any] {
+    /// view_state's answer, from what the page said. `pinned` stays, always
+    /// false, for clients that read it: Keep Open is gone (#1171).
+    static func viewState(_ seen: [String: Any], handle: String, url: URL?, title: String, profile: String?) -> [String: Any] {
         var viewport = seen["viewport"] as? [String: Any] ?? [:]
         let size = CGSize(width: viewport["width"] as? Double ?? 0, height: viewport["height"] as? Double ?? 0)
         viewport["device"] = LabDevices.name(for: size) ?? NSNull()
         return ["tab": handle, "url": AgentRules.url(url?.absoluteString ?? ""), "title": title, "viewport": viewport,
                 "scroll": seen["scroll"] ?? [String: Any](), "you": seen["you"] ?? [String: Any](),
-                "pinned": pinned, "profile": profile ?? NSNull()]
+                "pinned": false, "profile": profile ?? NSNull()]
     }
 
-    /// The profile a tab's cookies are kept in: the hub's, one of the named
-    /// ones, or none.
+    /// The profile a tab's cookies are kept in: one of the named ones, or none.
     static func profile(of tab: Tab) -> String? {
-        let store = tab.web.configuration.websiteDataStore
-        if AgentHub.isHub(store) { return AgentHub.profileName }
-        return AgentProfiles.shared.profile(of: store)?.name
+        AgentProfiles.shared.profile(of: tab.web.configuration.websiteDataStore)?.name
     }
 
+    /// Every agent page `which` names closed, as close_tab closes one: a
+    /// profile's, before the profile is deleted.
     func closePages(_ which: (Tab) -> Bool) {
         for browser in Browsers.all {
             for tab in browser.agentPages where which(tab) {

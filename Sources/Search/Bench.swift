@@ -897,6 +897,12 @@ final class Bench {
                     break
                 }
                 let ref = (request["id"] as? String ?? "").lowercased()
+                // A page no agent has any more (AgentDone), picked under Done.
+                if !ref.isEmpty, !agents.sessions.contains(where: { $0.consent.state == .allowed }),
+                   let tab = browser.agentPages.first(where: { $0.id.uuidString.lowercased().hasPrefix(ref) }) {
+                    AgentLab.shared.watch(tab, client: AgentDone.shared.done(in: browser)?.client ?? "", in: browser)
+                    break
+                }
                 guard let session = agents.sessions.first(where: { $0.consent.state == .allowed }),
                       let tab = session.ownPages.first(where: { ref.isEmpty || $0.id.uuidString.lowercased().hasPrefix(ref) }) else {
                     answer(missing(request)); return
@@ -908,7 +914,8 @@ final class Bench {
             // bar's button and its cross would: taken over, handed back,
             // left; and what it is.
             case "watch":
-                if let tab = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
+                if let tab = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) })
+                    ?? AgentLab.shared.hosted {
                     switch request["do2"] as? String ?? "state" {
                     case "take": AgentWatch.shared.press(tab.id, take: true)
                     case "back": AgentWatch.shared.press(tab.id, take: false)
@@ -988,9 +995,6 @@ final class Bench {
                         MainActor.assumeIsolated { AgentPicks.shared.send(tab, to: session) }
                     }
                 }
-            // Keep Open in the Agent Lab, as its button would.
-            case "pin":
-                if (request["on"] as? Bool ?? true) != AgentHub.shared.pinned { AgentLab.shared.togglePin() }
             // The switch in Settings turned off, as its click would.
             case "off": browser.prefs.agents = false
             default: break
@@ -1000,8 +1004,9 @@ final class Bench {
             // What Copy for Agent last put on this run's own clipboard.
             out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
-            out["hub"] = ["pinned": AgentHub.shared.pinned, "tabs": AgentHub.shared.tabs.count, "labOpen": AgentLab.shared.isOpen, "watching": AgentLab.shared.hosted.map { Bench.short($0) } ?? "",
-                          "free": AgentLab.shared.model?.free ?? false, "you": AgentLab.shared.model?.you != nil]
+            // The stage watching an agent's page in your window (AgentLab).
+            out["stage"] = ["open": AgentLab.shared.isOpen, "watching": AgentLab.shared.hosted.map { Bench.short($0) } ?? "",
+                            "free": AgentLab.shared.model?.free ?? false, "you": AgentLab.shared.model?.you != nil]
             if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                 var watched = AgentWatch.shared.state(shown.id)
                 watched["inWindow"] = AgentLab.shared.hosted === shown

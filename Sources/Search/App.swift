@@ -587,7 +587,7 @@ struct SearchApp: App {
 }
 
 /// Quit Search, which can ask first (Settings › General), Help, and
-/// Window › Keep Window on Top and Agent Lab. One value, because a scene's
+/// Window › Keep Window on Top. One value, because a scene's
 /// commands take at most ten.
 private struct QuitAndHelp: Commands {
     /// The window in front's browser. Not observed, as the other menu
@@ -603,8 +603,6 @@ private struct QuitAndHelp: Commands {
             }
             .keyboardShortcut("q", modifiers: .command)
         }
-        // The Lab forward, because you asked: it never comes forward from
-        // behind your windows by itself (AgentLab.swift).
         CommandGroup(after: .windowArrangement) {
             Toggle("Keep Window on Top", isOn: Binding(
                 get: { browser.alwaysOnTop },
@@ -612,7 +610,6 @@ private struct QuitAndHelp: Commands {
             ))
             .shortcut("view.alwaysOnTop")
             .disabled(browser.fullScreen)
-            Button(AgentLab.title) { AgentLab.shared.bringForward() }
         }
         CommandGroup(replacing: .help) {
             Button("Send Feedback…") { Links.writeFeedback() }

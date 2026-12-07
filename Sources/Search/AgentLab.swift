@@ -5,80 +5,6 @@ import WebKit
 
 // Watching a coding agent's page (AgentLab, below): in the stage of your
 // own window, in the page's place, until you go back to a tab of yours.
-// What is left of the Agent Lab, the window of its own it once was, is the
-// placement below, which it no longer uses.
-
-/// A display as placement sees it: its UUID, which stays the same across
-/// plugging in and restarts, where it is, and how busy it is.
-struct LabDisplay: Equatable {
-    let id: String
-    let frame: CGRect
-    let visibleFrame: CGRect
-    /// Normal windows on it now, any app's, the Lab's own left out.
-    var windows: Int = 0
-    /// What macOS calls it, for the status line.
-    var name = ""
-}
-
-/// Where the Lab goes, and whether in front of your windows or behind them.
-struct LabPlace: Equatable {
-    let display: LabDisplay
-    let front: Bool
-}
-
-/// The Lab's display, worked out from the displays alone, so it can be
-/// tried with displays that aren't there.
-enum LabPlacement {
-    /// The set of displays, in any order: what the choice is kept under.
-    static func setKey(_ displays: [LabDisplay]) -> String {
-        displays.map(\.id).sorted().joined(separator: "+")
-    }
-
-    /// `working`: the display of Lun's key window, or of whatever you are
-    /// in. `memory`: the display chosen for each set. `previous`: the one
-    /// the Lab is on now, when it is up; `behind`, whether it is behind
-    /// your windows there.
-    static func place(_ displays: [LabDisplay], working: String?, memory: [String: String],
-                      previous: String? = nil, behind: Bool = false) -> LabPlace? {
-        guard let first = displays.first else { return nil }
-        let yours = displays.first { $0.id == working } ?? first
-        func shown(_ id: String?) -> LabDisplay? { displays.first { $0.id == id } }
-        // One screen is yours: the Lab waits behind what you're doing.
-        guard displays.count > 1 else { return LabPlace(display: first, front: false) }
-        if let chosen = memory[setKey(displays)] {
-            return shown(chosen).map { LabPlace(display: $0, front: true) } ?? LabPlace(display: yours, front: false)
-        }
-        if let previous {
-            // Its display unplugged: onto yours, but behind, never over
-            // what you're doing.
-            guard let still = shown(previous) else { return LabPlace(display: yours, front: false) }
-            return LabPlace(display: still, front: !behind)
-        }
-        // The quietest display you aren't on; the first of them if even.
-        let spare = displays.filter { $0.id != yours.id }
-        let quietest = spare.min { $0.windows < $1.windows } ?? yours
-        return LabPlace(display: quietest, front: true)
-    }
-
-    /// The display most of `frame` is on.
-    static func display(under frame: CGRect, in displays: [LabDisplay]) -> LabDisplay? {
-        let area = { (display: LabDisplay) -> CGFloat in
-            let common = display.frame.intersection(frame)
-            return common.isNull ? 0 : common.width * common.height
-        }
-        return displays.filter { area($0) > 0 }.max { area($0) < area($1) }
-    }
-
-    /// The memory once the Lab has landed on a display. Only a move of
-    /// yours is remembered; Lun's own placing never is, and with one
-    /// display there is nothing to choose.
-    static func remember(_ memory: [String: String], displays: [LabDisplay], landedOn: String?, byLun: Bool) -> [String: String] {
-        guard !byLun, displays.count > 1, let landedOn, displays.contains(where: { $0.id == landedOn }) else { return memory }
-        var memory = memory
-        memory[setKey(displays)] = landedOn
-        return memory
-    }
-}
 
 /// The page's size on the stage: as it is if it fits, smaller if not.
 enum LabFit {
@@ -337,7 +263,6 @@ final class LabView: NSView {
 @MainActor
 final class AgentLab: NSObject, ObservableObject {
     static let shared = AgentLab()
-    static let title = "Agent Lab"
 
     private var view: LabView?
     /// What the stage shows, once it has been made.
@@ -417,21 +342,6 @@ final class AgentLab: NSObject, ObservableObject {
     /// The last agent done: nothing left to watch.
     func sessionsEnded() { close() }
 
-    /// Keep Open, pressed: pinned, or unpinned and the hub's tabs closed.
-    func togglePin() {
-        AgentHub.shared.pinned.toggle()
-        if !AgentHub.shared.pinned { AgentControl.shared.unpinned() }
-        refresh()
-    }
-
-    /// Window › Agent Lab: the first agent's page, in the window in front.
-    func bringForward() {
-        guard let browser = Browsers.front ?? Browsers.all.first(where: { !$0.isPrivate }),
-              let session = AgentControl.shared.sessions.first(where: { $0.consent.state == .allowed && !$0.ownPages.isEmpty }),
-              let tab = session.ownPages.first else { return }
-        watch(tab, client: session.client, in: session.browser ?? browser)
-    }
-
     /// Gone: its watches ended and its page back in the room at its size.
     func close() {
         AgentWatch.shared.endAll()
@@ -452,8 +362,6 @@ final class AgentLab: NSObject, ObservableObject {
         view.model.stop = { [weak self] in self?.stopShown() }
         view.model.leave = { [weak self] in self?.leave() }
         view.model.pick = { [weak self] id in self?.pick(id) }
-        view.model.pin = { [weak self] in self?.togglePin() }
-        view.model.pinnable = true
         // Your clicks on the page, for the You mark and view_state. Agents'
         // clicks are handed to the page's view and never come this way.
         clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
@@ -554,12 +462,10 @@ final class AgentLab: NSObject, ObservableObject {
         let who = client ?? session?.client
         view.say(client: who, ask: state?.ask, held: state?.held == true, hasPage: tab != nil)
         let model = view.model
-        // No agent's any more (AgentDone), or kept open and no agent
-        // working: the page is yours to browse, no Take Over needed. While
-        // one works, the cover is back.
-        let free = tab != nil && (session == nil || AgentHub.shared.pinned && !(session?.busy ?? false))
+        // No agent's any more (AgentDone): the page is yours to browse, no
+        // Take Over needed.
+        let free = tab != nil && session == nil
         model.set(\.free, free)
-        model.set(\.pinned, AgentHub.shared.pinned)
         if free { view.stage.cover.isHidden = true }
         model.set(\.busy, session?.busy ?? false)
         model.set(\.away, hosted != nil && tab == nil)
@@ -610,13 +516,10 @@ final class AgentLab: NSObject, ObservableObject {
         return all.first { $0.client == client } ?? all.first
     }
 
-    /// The tabs of that agent: its headless pages, then its live tabs.
+    /// The pages of that agent, or the one shown if it has none.
     private func sessionTabs() -> [Tab] {
-        guard let session = session(), let browser = session.browser else {
-            let hub = AgentHub.shared.tabs
-            return hub.isEmpty ? (hosted.map { [$0] } ?? []) : hub
-        }
-        return (browser.agentPages + browser.tabs).filter { session.own.contains($0.id) }
+        guard let session = session() else { return hosted.map { [$0] } ?? [] }
+        return session.ownPages
     }
 
     // MARK: steps and marks

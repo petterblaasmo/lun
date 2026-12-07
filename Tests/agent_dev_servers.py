@@ -164,7 +164,7 @@ def main():
         x, err = a.tool("click", element=go["element"]) if go else ({}, True)
         again, err2 = a.tool("read_page", page=page)
         t.ok("click: works in your own tab", not err and not err2 and "clicked" in json.dumps(again), (x, again))
-        t.ok("and no Agent Lab came up for it", ac.agents()["hub"]["labOpen"] is False, ac.agents()["hub"])
+        t.ok("and nothing came up on your stage for it", ac.agents()["stage"]["open"] is False, ac.agents()["stage"])
 
         # open_tab on your dev server: your tab, not a copy of its own.
         x, err = a.tool("open_tab", url=f"{BASE}/app")
@@ -207,7 +207,7 @@ def main():
         t.ok(f"context: quick ({took:.2f} s)", took < 2.5, took)
         t.ok("context: no question", never_asked(1.0))
         t.ok("context: nothing left connected", ac.until(lambda: ac.agents().get("sessions") == 0, 5), ac.agents())
-        t.ok("context: no Agent Lab", ac.agents()["hub"]["labOpen"] is False)
+        t.ok("context: nothing on your stage", ac.agents()["stage"]["open"] is False)
         code, out = context()
         t.ok("context: from Python, not the launcher, nothing", code == 0 and out == "", out)
 

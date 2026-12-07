@@ -106,11 +106,11 @@ def main():
         st = agents()
         t.ok("show_tab: put to the person, nothing shown for them",
              not err and shown.get("shown") is True and shown.get("held") is False and shown.get("inWindow") is False
-             and st.get("hub", {}).get("watching") == "" and st.get("needs", {}).get("badge") == "1", (shown, st))
+             and st.get("stage", {}).get("watching") == "" and st.get("needs", {}).get("badge") == "1", (shown, st))
         agents("look", page=page)
         st = agents()
         t.ok("picked under its card: in their window's stage",
-             st.get("watch", {}).get("inWindow") is True and st.get("hub", {}).get("labOpen") is True, st)
+             st.get("watch", {}).get("inWindow") is True and st.get("stage", {}).get("open") is True, st)
         picture("agent-watch-stage")
         nodes = a.tool("read_page", page=page)[0].get("nodes", [])
         sign = next((n for n in nodes if n["name"] == "Sign in"), {})
@@ -156,7 +156,7 @@ def main():
         t.ok("the page back headless, at its size", a.tool("evaluate", page=page, js="innerWidth")[0].get("value") == 1280)
 
         agents("leave")
-        t.ok("back to your tab: the page off your stage", agents().get("hub", {}).get("labOpen") is False, agents().get("hub"))
+        t.ok("back to your tab: the page off your stage", agents().get("stage", {}).get("open") is False, agents().get("stage"))
         live, err = a.tool("open_tab", url=f"{BASE}/account", live=True)
         front, err = a.tool("show_tab", page=live.get("page", ""), ask="Sign in for me")
         t.ok("a live tab, signed in as you, is asked about as any other: never picked for you",
@@ -182,73 +182,45 @@ def main():
              and a.tool("evaluate", page=again.get("page", ""), js="1")[1] is True, agents().get("profiles"))
         anew, err = a.tool("open_tab", url=f"{BASE}/account", profile="work")
         t.ok("and made again from nothing", text_of(a, anew.get("page", ""), "state") == "signed out")
-        # Kept open as a hub: its tabs and sign-ins outlast the connection.
-        agents("pin", on=True)
-        hub, err = a.tool("open_tab", url=f"{BASE}/account")
-        hub_page = hub.get("page", "")
-        a.tool("evaluate", page=hub_page, js="document.getElementById('sign').click(); 1")
-        t.ok("kept open: a headless tab, signed in", text_of(a, hub_page, "state") == "signed in")
-        a.tool("disconnect")
-        a.close()
-        a = None
-        t.ok("the agent gone: the hub's tabs stay",
-             until(lambda: agents().get("sessions") == 0, 10) and agents()["hub"]["tabs"] >= 1, agents().get("hub"))
-
-        a = connect()
-        listed, err = a.tool("list_tabs")
-        given = [p for p in listed.get("tabs", []) if p.get("mine") and "/account" in p.get("url", "")]
-        t.ok("the next agent, asked as ever, is given the hub's tabs", not err and len(given) >= 1, listed)
-        lasting, err = a.tool("open_tab", url=f"{BASE}/account")
-        again = lasting.get("page", "")
-        t.ok("a new tab in the hub: still signed in (its lasting store)",
-             not err and text_of(a, again, "state") == "signed in", lasting)
-
-        # You, browsing while the agent is quiet.
-        agents("idle", after=1)
-        a.tool("show_tab", page=again)
-        agents("look", page=again)
-        t.ok("the agent quiet: the cover lifts", until(lambda: agents()["hub"]["free"] is True, 10), agents().get("hub"))
-        before = text_of(a, again, "count")
-        nodes = a.tool("read_page", page=again)[0].get("nodes", [])
+        # Where you are, in a page you took over: view_state.
+        work = anew.get("page", "")
+        a.tool("evaluate", page=work, js="document.getElementById('sign').click(); 1")
+        a.tool("show_tab", page=work)
+        agents("look", page=work)
+        nodes = a.tool("read_page", page=work)[0].get("nodes", [])
         sign = next((n for n in nodes if n["name"] == "Sign in"), {})
         box = sign.get("box", [0, 0, 0, 0])
-        t.ok("the agent acting: the cover is back", agents()["hub"]["free"] is False, agents().get("hub"))
-        # Quiet again before you click.
-        until(lambda: agents()["hub"]["free"] is True, 10)
+        agents("watch", do2="take")
         agents("watch", do2="click", x=box[0] + 20, y=box[1] + 20)
         time.sleep(0.5)
-        t.ok("your click reaches the page, no Take Over needed", text_of(a, again, "count") != before, (before, text_of(a, again, "count")))
-        a.tool("evaluate", page=again, js="var i=document.createElement('input');i.type='password';i.value='hunter22-secret';"
+        agents("watch", do2="back")
+        a.tool("evaluate", page=work, js="var i=document.createElement('input');i.type='password';i.value='hunter22-secret';"
                "document.body.append(i);i.focus();i.select();1")
-        state, err = a.tool("view_state", page=again)
+        state, err = a.tool("view_state", page=work)
         you = state.get("you", {}) if not err else {}
         t.ok("view_state: where you last clicked", (you.get("last_click") or {}).get("name") == "Sign in"
              and (you.get("last_click") or {}).get("role") == "button", state)
-        t.ok("view_state: the hub, its profile, the viewport and device",
-             state.get("pinned") is True and state.get("profile") == "hub"
+        t.ok("view_state: its profile, the viewport and device; pinned always false",
+             state.get("pinned") is False and state.get("profile") == "work"
              and state.get("viewport", {}).get("width") == 1280 and state.get("viewport", {}).get("device") == "Laptop", state)
         t.ok("view_state: never a password field's text", "hunter22" not in json.dumps(state)
              and you.get("selection") is None and (you.get("focused") or {}).get("secret") is True, state)
-        agents("idle")
+        agents("leave")
 
-        # Unpinned: the hub's tabs close as an agent's do.
-        agents("pin", on=False)
-        a.tool("disconnect")
-        a.close()
-        a = None
-        t.ok("unpinned: the agent gone, its tabs and the Lab go too",
-             until(lambda: agents().get("sessions") == 0 and agents()["hub"]["labOpen"] is False, 10)
-             and agents()["hub"]["tabs"] == 0, agents().get("hub"))
-        agents("pin", on=True)
-        a = connect()
-        a.tool("open_tab", url=f"{BASE}/account")
+        # Its live tab left under Done: yours to use, no Take Over.
+        left, err = a.tool("open_tab", url=f"{BASE}/account", live=True)
         a.tool("disconnect")
         a.close()
         a = None
         until(lambda: agents().get("sessions") == 0, 10)
-        agents("pin", on=False)
-        t.ok("unpinned with no agent: the hub's tabs close at once", agents()["hub"]["tabs"] == 0
-             and agents()["hub"]["labOpen"] is False, agents().get("hub"))
+        done = agents().get("done", [])
+        page = (done[0]["left"] or [""])[0] if done else ""
+        agents("look", id=page)
+        t.ok("a page under Done, picked: on your stage, uncovered", until(lambda: agents()["stage"]["free"] is True, 5),
+             agents().get("stage"))
+        agents("done", press="close")
+        t.ok("Done's ×: the page closed and off your stage", agents()["stage"]["open"] is False and agents().get("pages") == 0,
+             (agents().get("stage"), agents().get("pages")))
 
         a = connect()
         agents("off")

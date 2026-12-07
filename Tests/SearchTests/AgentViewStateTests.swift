@@ -3,11 +3,9 @@ import WebKit
 import XCTest
 @testable import Search
 
-/// Keep Open: the Lab and its tabs outlasting the last agent, the hub's
-/// one lasting store, view_state and what it never says, and the dev
-/// badge's hosts.
+/// view_state and what it never says, and the dev badge's hosts.
 @MainActor
-final class AgentHubTests: XCTestCase {
+final class AgentViewStateTests: XCTestCase {
     override class func setUp() {
         TestWorld.enter()
         super.setUp()
@@ -18,63 +16,8 @@ final class AgentHubTests: XCTestCase {
     override func tearDown() async throws {
         for window in windows { window.contentView = nil; window.orderOut(nil) }
         windows.removeAll()
-        AgentHub.shared.pinned = false
-        AgentHub.shared.forget()
         AgentLab.shared.close()
         try await super.tearDown()
-    }
-
-    // MARK: - lifetime
-
-    func testPinnedTheLabOutlivesTheLastAgent() throws {
-        _ = NSApplication.shared
-        let lab = AgentLab.shared
-        AgentHub.shared.pinned = false
-        lab.openForTest()
-        lab.sessionsEnded()
-        XCTAssertFalse(lab.isOpen, "not kept open: it goes with the last agent")
-
-        lab.openForTest()
-        let tab = Tab(bench: true)
-        tab.agent = true
-        PageRoom.headless.house(tab, size: NSSize(width: 800, height: 600))
-        XCTAssertTrue(lab.host(tab, client: "Claude Code"))
-        lab.togglePin()
-        XCTAssertTrue(AgentHub.shared.pinned)
-        XCTAssertTrue(Store.settings.bool(forKey: AgentHub.key), "remembered across launches")
-        let model = try XCTUnwrap(lab.model)
-        XCTAssertTrue(model.pinned)
-        XCTAssertTrue(model.free, "no agent working: the page is yours without Take Over")
-        lab.sessionsEnded()
-        XCTAssertFalse(lab.isOpen, "nothing is watched once the last agent is gone")
-
-        lab.togglePin()
-        XCTAssertFalse(AgentHub.shared.pinned)
-        tab.web.removeFromSuperview()
-    }
-
-    func testOnlyAPinnedHubKeepsAnAgentsTabs() {
-        let a = UUID(), b = UUID()
-        XCTAssertEqual(AgentHub.staying([a, b], pinned: true), [a, b])
-        XCTAssertEqual(AgentHub.staying([a, b], pinned: false), [])
-    }
-
-    // MARK: - the lasting store
-
-    func testTheHubHasOneLastingStore() {
-        let hub = AgentHub.shared
-        let store = hub.store
-        XCTAssertTrue(store.isPersistent, "cookies and storage survive")
-        XCTAssertEqual(store.identifier, AgentHub.storeID)
-        XCTAssertTrue(store === hub.store, "the same store each time")
-        XCTAssertTrue(AgentHub.isHub(store))
-        XCTAssertFalse(AgentHub.isHub(WKWebsiteDataStore.nonPersistent()))
-        XCTAssertFalse(AgentHub.isHub(WKWebsiteDataStore.default()))
-        // A test world's is its own, never the one on this Mac's real Lun.
-        XCTAssertEqual(AgentHub.storeID, Store.probeStore(3))
-        XCTAssertNotEqual(AgentHub.storeID, AgentHub.lasting)
-        XCTAssertNotEqual(AgentHub.storeID, Store.probeStore(1))
-        XCTAssertNotEqual(AgentHub.storeID, Store.probeStore(2))
     }
 
     // MARK: - view_state
@@ -130,7 +73,7 @@ final class AgentHubTests: XCTestCase {
         // The password field focused, all of it selected: nothing of it said.
         _ = try await web.evaluateJavaScript("var p=document.getElementById('pw');p.focus();p.select();1")
         seen = try await run(web, PageScripts.viewState())
-        let answer = AgentControl.viewState(seen, handle: "p1", url: web.url, title: "Your trips", pinned: true, profile: AgentHub.profileName)
+        let answer = AgentControl.viewState(seen, handle: "p1", url: web.url, title: "Your trips", profile: "work")
         let said = String(decoding: try JSONSerialization.data(withJSONObject: answer), as: UTF8.self)
         XCTAssertFalse(said.contains("hunter22"), said)
         let secret = try XCTUnwrap(answer["you"] as? [String: Any])
@@ -138,8 +81,8 @@ final class AgentHubTests: XCTestCase {
         let focused = try XCTUnwrap(secret["focused"] as? [String: Any])
         XCTAssertEqual(focused["secret"] as? Bool, true)
         XCTAssertEqual(focused["name"] as? String, "Password", "its label, never its text")
-        XCTAssertEqual(answer["pinned"] as? Bool, true)
-        XCTAssertEqual(answer["profile"] as? String, "hub")
+        XCTAssertEqual(answer["pinned"] as? Bool, false, "Keep Open is gone: always false")
+        XCTAssertEqual(answer["profile"] as? String, "work")
         XCTAssertEqual(answer["tab"] as? String, "p1")
         XCTAssertEqual((answer["viewport"] as? [String: Any])?["device"] as? String, "iPhone")
 
@@ -151,7 +94,7 @@ final class AgentHubTests: XCTestCase {
 
     func testViewStateNamesTheDevice() {
         let answer = AgentControl.viewState(["viewport": ["width": 393.0, "height": 852.0]], handle: "p2", url: nil, title: "",
-                                            pinned: false, profile: nil)
+                                            profile: nil)
         XCTAssertEqual((answer["viewport"] as? [String: Any])?["device"] as? String, "iPhone")
         XCTAssertTrue(answer["profile"] is NSNull)
         XCTAssertEqual(answer["pinned"] as? Bool, false)

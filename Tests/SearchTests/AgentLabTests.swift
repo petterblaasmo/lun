@@ -3,10 +3,10 @@ import WebKit
 import XCTest
 @testable import Search
 
-/// The Agent Lab: which display it goes on and whether in front, what it
-/// remembers, the page drawn smaller when it doesn't fit and still laid
-/// out, pictured and clicked at its own size, and never Lun made active
-/// by an agent. LUN_PICTURES keeps pictures of it, light and dark.
+/// Watching an agent's page in your stage (AgentLab): the page drawn
+/// smaller when it doesn't fit and still laid out, pictured and clicked at
+/// its own size, and never Lun made active by an agent. LUN_PICTURES keeps
+/// pictures of it, light and dark.
 @MainActor
 final class AgentLabTests: XCTestCase {
     override class func setUp() {
@@ -21,80 +21,6 @@ final class AgentLabTests: XCTestCase {
         windows.removeAll()
         AgentLab.shared.close()
         try await super.tearDown()
-    }
-
-    // MARK: - placement
-
-    private func display(_ id: String, x: CGFloat, windows: Int = 0) -> LabDisplay {
-        let frame = CGRect(x: x, y: 0, width: 1000, height: 800)
-        return LabDisplay(id: id, frame: frame, visibleFrame: CGRect(x: x, y: 0, width: 1000, height: 775), windows: windows)
-    }
-
-    func testOneDisplayFillsItBehindYourWindows() throws {
-        let only = display("A", x: 0)
-        let place = try XCTUnwrap(LabPlacement.place([only], working: "A", memory: [:]))
-        XCTAssertEqual(place, LabPlace(display: only, front: false), "one screen is yours: behind, never over it")
-        // Even remembered: with one display there is nothing to choose.
-        XCTAssertEqual(LabPlacement.place([only], working: "A", memory: ["A": "A"])?.front, false)
-        XCTAssertNil(LabPlacement.place([], working: nil, memory: [:]))
-    }
-
-    func testTwoDisplaysTheOneYouArentOnInFront() throws {
-        let a = display("A", x: 0), b = display("B", x: 1000)
-        XCTAssertEqual(LabPlacement.place([a, b], working: "A", memory: [:]), LabPlace(display: b, front: true))
-        XCTAssertEqual(LabPlacement.place([a, b], working: "B", memory: [:]), LabPlace(display: a, front: true))
-        // Nothing known of where you are: the first is taken as yours.
-        XCTAssertEqual(LabPlacement.place([a, b], working: nil, memory: [:]), LabPlace(display: b, front: true))
-    }
-
-    func testThreeDisplaysTheQuietestSpare() throws {
-        let a = display("A", x: 0, windows: 0), b = display("B", x: 1000, windows: 5), c = display("C", x: 2000, windows: 1)
-        XCTAssertEqual(LabPlacement.place([a, b, c], working: "A", memory: [:])?.display.id, "C",
-                       "the spare one with the fewest windows, never yours even if yours is emptier")
-        let even = [a, display("B", x: 1000, windows: 2), display("C", x: 2000, windows: 2)]
-        XCTAssertEqual(LabPlacement.place(even, working: "A", memory: [:])?.display.id, "B", "even: the first")
-    }
-
-    func testTheChoiceIsKeptForEachSetOfDisplays() throws {
-        let a = display("A", x: 0), b = display("B", x: 1000), c = display("C", x: 2000)
-        XCTAssertEqual(LabPlacement.setKey([c, a, b]), LabPlacement.setKey([a, b, c]), "in any order")
-        var memory: [String: String] = [:]
-        memory = LabPlacement.remember(memory, displays: [a, b, c], landedOn: "A", byLun: false)
-        XCTAssertEqual(LabPlacement.place([a, b, c], working: "A", memory: memory), LabPlace(display: a, front: true),
-                       "where you put it, in front, even on the display you're on")
-        // Home: another set, its own answer.
-        XCTAssertEqual(LabPlacement.place([a, b], working: "A", memory: memory), LabPlace(display: b, front: true))
-        memory = LabPlacement.remember(memory, displays: [a, b], landedOn: "A", byLun: false)
-        XCTAssertEqual(memory.count, 2)
-        XCTAssertEqual(LabPlacement.place([b, a], working: "B", memory: memory)?.display.id, "A")
-        XCTAssertEqual(LabPlacement.place([a, b, c], working: "B", memory: memory)?.display.id, "A")
-    }
-
-    func testItsDisplayUnpluggedItGoesBehind() throws {
-        let a = display("A", x: 0), b = display("B", x: 1000), c = display("C", x: 2000)
-        // On B, B unplugged: onto yours, behind.
-        XCTAssertEqual(LabPlacement.place([a, c], working: "A", memory: [:], previous: "B"), LabPlace(display: a, front: false))
-        // And it stays behind while the displays change, until you bring it forward.
-        XCTAssertEqual(LabPlacement.place([a, c], working: "C", memory: [:], previous: "A", behind: true), LabPlace(display: a, front: false))
-        XCTAssertEqual(LabPlacement.place([a, c], working: "C", memory: [:], previous: "A", behind: false), LabPlace(display: a, front: true))
-        // A remembered display that isn't there is the same.
-        let set = LabPlacement.setKey([a, c])
-        XCTAssertEqual(LabPlacement.place([a, c], working: "C", memory: [set: "B"]), LabPlace(display: c, front: false))
-        // Plugged back in: where you put it for that set, in front again.
-        let memory = LabPlacement.remember([:], displays: [a, b, c], landedOn: "B", byLun: false)
-        XCTAssertEqual(LabPlacement.place([a, b, c], working: "A", memory: memory, previous: "A", behind: true), LabPlace(display: b, front: true))
-    }
-
-    func testOnlyYourMovesAreRemembered() throws {
-        let a = display("A", x: 0), b = display("B", x: 1000)
-        XCTAssertEqual(LabPlacement.remember([:], displays: [a, b], landedOn: "B", byLun: true), [:], "Lun's own placing is not a choice")
-        XCTAssertEqual(LabPlacement.remember([:], displays: [a], landedOn: "A", byLun: false), [:], "one display: nothing to choose")
-        XCTAssertEqual(LabPlacement.remember([:], displays: [a, b], landedOn: "Z", byLun: false), [:], "not a display there is")
-        XCTAssertEqual(LabPlacement.remember([:], displays: [a, b], landedOn: "B", byLun: false), [LabPlacement.setKey([a, b]): "B"])
-        // Landed: the display most of it is on.
-        XCTAssertEqual(LabPlacement.display(under: CGRect(x: 600, y: 0, width: 1000, height: 800), in: [a, b])?.id, "B")
-        XCTAssertEqual(LabPlacement.display(under: CGRect(x: 300, y: 0, width: 1000, height: 800), in: [a, b])?.id, "A")
-        XCTAssertNil(LabPlacement.display(under: CGRect(x: -9000, y: 0, width: 10, height: 10), in: [a, b]))
     }
 
     // MARK: - the stage's sums

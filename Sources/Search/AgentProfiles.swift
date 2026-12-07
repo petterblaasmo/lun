@@ -3,8 +3,8 @@ import WebKit
 
 // Named profiles for agents' headless tabs: open_tab with profile "work"
 // opens a headless page whose cookies and storage are kept under that name
-// on this Mac, between connections, so you sign in once (in the watch
-// window, AgentWatch) and an agent works signed in after that. Never your
+// on this Mac, between connections, so you sign in once (watching it in
+// your window, AgentWatch) and an agent works signed in after that. Never your
 // own browsing data: each profile is a store of its own
 // (WKWebsiteDataStore(forIdentifier:)), made the first time its name is
 // used.
@@ -13,6 +13,10 @@ import WebKit
 // last used and by which agent, and deleted there — every page open in it
 // closed first. Turning the setting off deletes them all, as it forgets
 // every agent remembered.
+//
+// Keep Open, gone with the Agent Lab (#1171), kept one lasting store for
+// its tabs: if it was ever turned on, that store is kept once, as it is,
+// as the profile "Lab", so whatever was signed in there still is.
 
 @MainActor
 final class AgentProfiles: ObservableObject {
@@ -39,6 +43,30 @@ final class AgentProfiles: ObservableObject {
            let kept = try? JSONDecoder().decode([Profile].self, from: data) {
             profiles = kept
         }
+        adoptKeepOpen()
+    }
+
+    /// Where Keep Open was remembered, and its store on this Mac (a test
+    /// world's own in a test run).
+    static let keepOpenKey = "agentLab.keepOpen"
+    static let keepOpenStore = UUID(uuidString: "4C554E48-5542-4000-8000-000000000001")!
+    static var keepOpenStoreID: UUID { Store.testing ? Store.probeStore(3) : keepOpenStore }
+
+    /// Keep Open's store as the profile "Lab" (or "Lab 2", if that name is
+    /// taken), once: the switch, on or off, is forgotten as it is adopted.
+    func adoptKeepOpen() {
+        guard Store.settings.object(forKey: Self.keepOpenKey) != nil else { return }
+        Store.settings.removeObject(forKey: Self.keepOpenKey)
+        let id = Self.keepOpenStoreID
+        guard !profiles.contains(where: { $0.id == id }) else { return }
+        var name = "Lab"
+        var next = 2
+        while named(name) != nil {
+            name = "Lab \(next)"
+            next += 1
+        }
+        profiles.append(Profile(id: id, name: name, created: Date(), used: Date(), usedBy: ""))
+        save()
     }
 
     /// A name as given, trimmed, or nil when it can't be one: 1 to 40
