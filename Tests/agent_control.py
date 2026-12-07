@@ -709,8 +709,10 @@ def main():
         x, err = p2.tool("list_tabs")
         t.ok("several: and it hears it", err and code(x) == "stopped", x)
         done = agents().get("done", [])
-        t.ok("several: their headless pages gone, both live tabs left under one Done",
-             agents().get("pages") == 2 and len(done) == 1 and len(done[0]["left"]) == 2, (agents().get("pages"), done))
+        t.ok("several: their headless pages gone, a Done for each, its live tab under it",
+             agents().get("pages") == 2 and [d["client"] for d in done] == ["Claude Code", "Codex"]
+             and [len(d["left"]) for d in done] == [1, 1], (agents().get("pages"), done))
+        agents("done", press="close")
         agents("done", press="close")
         p1.close()
         p2.close()
