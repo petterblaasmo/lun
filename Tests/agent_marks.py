@@ -13,9 +13,8 @@ Checked: the element it types in is marked over the page with what it
 does, for a moment, and not in its headless pages; the button it asks
 before pressing stays marked while its line asks, and goes once you answer,
 or scroll the page; it is said in a
-notification when it asks before submitting, when it asks you to take over
-a page, and when it is done by itself, with what it did; and not when you
-stop it.
+notification when it asks before submitting and when it asks you to take
+over a page; and not when it is done, by itself or stopped by you.
 """
 
 import sys
@@ -55,7 +54,9 @@ def marks():
 
 
 def notices():
-    return [n for n in sv.cmd({"do": "notifications"})["recorded"] if n["kind"] == "agent"]
+    # Its question is said too (agent_needs.py): only what it asks once in.
+    return [n for n in sv.cmd({"do": "notifications"})["recorded"]
+            if n["kind"] == "agent" and not n["title"].endswith("wants to use Lun")]
 
 
 def connect(path):
@@ -131,14 +132,12 @@ def main():
              and said[2]["body"] == "Sign in for me, please", said)
         a.answer(n)
 
-        # Done by itself.
+        # Done by itself: nothing said, its chat does.
         a.close()
         clients.remove(a)
-        ac.until(lambda: len(notices()) == 4)
-        said = notices()
-        t.ok("done by itself, it is said, with what it did",
-             len(said) == 4 and said[3]["title"] == "Claude Code is done"
-             and "changed" in said[3]["body"] and "1 tab left open" in said[3]["body"], said)
+        ac.until(lambda: ac.agents().get("connected") is False)
+        time.sleep(0.5)
+        t.ok("done by itself, nothing is said", len(notices()) == 3, notices())
 
         # Stopped by you: nothing said. After a stop or a disconnect, Lun
         # asks no one for ten seconds (AgentControl.quiet).
@@ -148,7 +147,7 @@ def main():
         ac.agents("stop")
         ac.until(lambda: ac.agents().get("connected") is False)
         time.sleep(0.5)
-        t.ok("stopped by you, nothing is said", len(notices()) == 4, notices())
+        t.ok("stopped by you, nothing is said", len(notices()) == 3, notices())
     finally:
         for c in clients:
             c.close()
