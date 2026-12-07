@@ -981,6 +981,8 @@ private struct TabPill: View, Equatable {
     /// Its letter being changed, pinned.
     private let lettering: Bool
     private let selected: Bool
+    /// One of several picked: its press is the hand's, for a drag (TabPress).
+    private let pickedAmongOthers: Bool
     /// Bumped when what was typed in a tab can't be gone to (see Shake).
     private let refusals: Int
 
@@ -997,6 +999,7 @@ private struct TabPill: View, Equatable {
         editing = browser.editingTab == tab.id
         lettering = browser.editingPin == tab.id
         selected = browser.selectedTabIDs.contains(tab.id)
+        pickedAmongOthers = browser.isPickedAmongOthers(tab)
         refusals = browser.refusals
     }
 
@@ -1004,12 +1007,16 @@ private struct TabPill: View, Equatable {
     static func == (a: TabPill, b: TabPill) -> Bool {
         a.browser === b.browser && a.prefs === b.prefs && a.tab === b.tab && a.live == b.live
             && a.width == b.width && a.room == b.room && a.pill == b.pill && a.editing == b.editing
-            && a.lettering == b.lettering && a.selected == b.selected && a.refusals == b.refusals
+            && a.lettering == b.lettering && a.selected == b.selected
+            && a.pickedAmongOthers == b.pickedAmongOthers && a.refusals == b.refusals
     }
 
     @State private var hovering = false
     @State private var shake: CGFloat = 0
     @State private var pressed = false
+    /// The press just made picked this tab (TabPress): the release has then
+    /// nothing left to do but let the press go.
+    @State private var selectedOnPress = false
     private var pinned: Bool { tab.pin != nil && !editing }
     /// Standing on the page's card (TabBar.stands): greys of the frame's own
     /// say so, as the bar is told them.
@@ -1122,29 +1129,36 @@ private struct TabPill: View, Equatable {
         .modifier(Shake(travel: shake))
         .modifier(Give(pressed: pressed && prefs.tabsGive))
         .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .modifier(Pressing(down: $pressed, enabled: prefs.tabsGive))
-        // Never both at once.
+        // The press brings the tab forward, as a row down the column's does:
+        // on the release it was half a click late, which read as a pause on
+        // every click, and the give under the hand came before the tab did.
+        // A tab picked with ⌘ is the hand's for a drag, not a tab to choose.
         //
-        // A view carrying a single tap *and* a double tap has to wait out the
-        // system's double-click delay before it can conclude that a click was
-        // single — and that delay is a preference, adjustable up to a second.
-        // Which is exactly how long a tab took to come forward.
+        // What is left to the release is the tab already on screen: its
+        // address, and nothing at all on a pinned square.
         //
-        // So each tab carries one gesture. The pinned square you are already
-        // on has nothing to do on a single click, so it takes the double one
-        // and goes back to the page it was pinned at — or, there already,
-        // edits its letter; everything else answers the first click at
-        // once. Change Letter in the menu covers the rest.
-        .modifier(OneClick(double: live && pinned) {
-            guard TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
+        // The second press of a double-click is the press's own to hear, not
+        // a tap counting to two: a view carrying a single tap *and* a double
+        // tap has to wait out the system's double-click delay before it can
+        // conclude that a click was single — a preference, adjustable up to a
+        // second. So each tab carries one click (see PinDouble).
+        .modifier(TabPress(enabled: !editing && !lettering && !pickedAmongOthers, active: live,
+                           selected: $selectedOnPress, pressing: $pressed, again: { opened in
+            // A pin's square only: another tab has no page to go home to.
+            guard pinned,
+                  PinDouble.goesHome(clicks: 2, live: live, opened: opened, wandered: PinDouble.wandered(tab)) else { return }
             browser.clearTabSelection()
-            if live && pinned {
-                browser.goHome(tab)
-            } else if live && !pinned {
-                browser.beginTabEdit(tab)
-            } else {
-                browser.select(tab)
-            }
+            browser.goHome(tab)
+        }) {
+            browser.clearTabSelection()
+            browser.select(tab)
+        })
+        .modifier(OneClick(double: false) {
+            guard !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
+            // A pinned square is already its page: a click on it does no more.
+            guard !(live && pinned) else { return }
+            browser.clearTabSelection()
+            if live { browser.beginTabEdit(tab) } else { browser.select(tab) }
         })
         .modifier(ModifiedTabClick { if !editing { browser.extendTabSelection(to: tab, modifiers: $0) } })
         .modifier(OptionClick { if !editing { browser.optionClick(tab) } })
@@ -2494,9 +2508,8 @@ struct TabPress: ViewModifier {
 }
 
 /// Only whether the button is down on the view, by TabPress's means, for a
-/// tab whose click answers on release: the strip's pills.
-/// Only while tabs give (Settings › Tabs): otherwise the pill carries no
-/// gesture more than it did.
+/// row whose click answers on release (View.pressed). Only while `enabled`:
+/// otherwise the view carries no gesture more than it did.
 struct Pressing: ViewModifier {
     @Binding var down: Bool
     var enabled = true
