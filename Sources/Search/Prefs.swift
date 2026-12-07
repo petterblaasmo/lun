@@ -1212,6 +1212,13 @@ final class Preferences: ObservableObject {
         didSet { store.set(waitsForPlay, forKey: Preferences.waitsKey) }
     }
     nonisolated static let waitsKey = "media.click"
+    /// Every site plays its videos with sound, as Safari's Allow All
+    /// Auto-Play has it; waitsForPlay wins. Off unless asked for. The two
+    /// are Settings › Auto-play (see Preferences.autoplay).
+    @Published var playsSound: Bool {
+        didSet { store.set(playsSound, forKey: Preferences.soundKey) }
+    }
+    nonisolated static let soundKey = "media.sound"
     /// Empty follows the Mac's preferred language.
     @Published var translateTarget: String {
         didSet { store.set(translateTarget, forKey: "translate.target") }
@@ -1758,6 +1765,7 @@ final class Preferences: ObservableObject {
         self.fullScreenInPlace = fullScreenInPlace
         FullScreenInPlace.on = fullScreenInPlace
         waitsForPlay = store.bool(forKey: Preferences.waitsKey)
+        playsSound = store.bool(forKey: Preferences.soundKey)
         translateTarget = store.string(forKey: "translate.target") ?? ""
         translateAlways = Set(store.stringArray(forKey: PageTranslator.alwaysKey) ?? [])
         installsUpdates = store.object(forKey: Updater.installKey) as? Bool ?? true

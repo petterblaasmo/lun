@@ -41,6 +41,7 @@ final class SettingsFileTests: XCTestCase {
             "Preferences.freshKey": Preferences.freshKey, "Preferences.littleKey": Preferences.littleKey,
             "littleKey": Preferences.littleKey, "Preferences.spaceButtonsKey": Preferences.spaceButtonsKey,
             "Preferences.spacesOnCommandKey": Preferences.spacesOnCommandKey, "Preferences.waitsKey": Preferences.waitsKey,
+            "Preferences.soundKey": Preferences.soundKey,
             "Screenshots.key": Screenshots.key, "SleepPace.key": SleepPace.key, "SpaceRoutes.key": SpaceRoutes.key,
             "TabKeyPins.key": TabKeyPins.key,
             "SpaceRoutes.declinedKey": SpaceRoutes.declinedKey,

@@ -106,6 +106,7 @@ enum SettingsFile {
         bool(Preferences.tabLinksKey, \.tabHighlightsLinks),
         bool("sites.scripts", \.userScripts),
         bool(Preferences.waitsKey, \.waitsForPlay),
+        bool(Preferences.soundKey, \.playsSound),
         // Privacy and passwords.
         bool("shield", \.shielded),
         bool("privacy.cookieBanners", \.refusesCookieBanners),
