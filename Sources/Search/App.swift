@@ -2856,6 +2856,16 @@ struct SceneRoot: View {
             return view
         }
 
+        /// The room it's offered, whatever that is, as a colour takes it.
+        /// Left to AppKit, SwiftUI asked for the view's fitting size at
+        /// each pass of the window's layout, and AppKit worked it out by
+        /// gathering the constraints of every view in the window: with a
+        /// few thousand tabs in the column, most of a tab pick's time, and
+        /// seconds a click (#1190).
+        func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+            proposal.replacingUnspecifiedDimensions(by: slot.frame.size)
+        }
+
         func updateNSView(_ view: NSView, context: Context) {}
     }
 }
