@@ -70,6 +70,33 @@ final class AgentCardTests: XCTestCase {
         XCTAssertFalse(agents.resting, "let in without asking: said first")
     }
 
+    /// File › Stop Agent says what it stops: the one agent let in by name,
+    /// or all of them. A question still up is left for Don't Allow, and
+    /// with nobody let in its key does nothing.
+    func testStopAgentSaysWhatItStops() {
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        let agents = AgentControl.shared
+        agents.showForTest(nil)
+        XCTAssertEqual(AgentWords.stop, "Stop Agent", "nobody: as Settings › Shortcuts lists it")
+
+        agents.showForTest("Claude Code", in: browser)
+        XCTAssertEqual(AgentWords.stop, "Stop Claude Code")
+        agents.showForTest("Claude Code", in: browser, also: ["Codex"])
+        XCTAssertEqual(AgentWords.stop, "Stop All Agents")
+        agents.showForTest("Claude Code", in: browser, waitingToo: ["Codex"])
+        XCTAssertEqual(AgentWords.stop, "Stop Claude Code", "one asking isn't counted")
+
+        agents.stopSession()
+        XCTAssertEqual(agents.sessions.map(\.client), ["Codex"], "stopped the one let in, left the question")
+        XCTAssertEqual(agents.asking?.client, "Codex")
+        XCTAssertNil(agents.shownIn, "greyed out now")
+
+        agents.showForTest("Codex", in: browser, asking: true)
+        agents.stopSession()
+        XCTAssertEqual(agents.sessions.map(\.client), ["Codex"], "a question alone: the key does nothing")
+    }
+
     func testDrawn() async throws {
         _ = NSApplication.shared
         let prefs = Shared.prefs

@@ -516,13 +516,14 @@ struct AgentMark: View {
     }
 }
 
-/// File › Stop Agent: there while one is connected, and stopping every one
-/// when there are several; each card's or pill's Stop is for its own.
+/// File › Stop Agent: there while one is let in, and stopping every one
+/// let in when there are several; each card's or pill's Stop is for its
+/// own. A question still up is answered in the question, not here.
 struct StopAgentMenuItem: View {
     @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
-        Button(agents.shownIn == nil ? "Stop Agent" : AgentWords.stop) {
+        Button(AgentWords.stop) {
             AgentControl.shared.stopSession()
         }
         .shortcut("file.stopAgent")
@@ -537,17 +538,16 @@ enum AgentWords {
         session.busy ? "\(session.client) is using Lun" : "\(session.client), idle"
     }
 
-    /// Agents allowed besides the one named: File › Stop Agent stops them all.
-    @MainActor
-    static var others: Int {
-        max(0, AgentControl.shared.sessions.filter { $0.consent.state == .allowed }.count - 1)
-    }
-
-    /// File › Stop Agent's title: the agent by name, or how many.
+    /// File › Stop Agent's title: the one let in by name, or all of them;
+    /// with none, as Settings › Shortcuts lists it.
     @MainActor
     static var stop: String {
-        let named = AgentControl.shared.session?.client ?? "Agent"
-        return others > 0 ? "Stop \(others + 1) Agents" : "Stop \(named)"
+        let allowed = AgentControl.shared.sessions.filter { $0.consent.state == .allowed }
+        switch allowed.count {
+        case 0: return "Stop Agent"
+        case 1: return "Stop \(allowed[0].client)"
+        default: return "Stop All Agents"
+        }
     }
 
     /// Said for a few seconds once let in without asking.

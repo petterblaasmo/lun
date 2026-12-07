@@ -698,7 +698,7 @@ def main():
         st = agents("draw")
         t.ok("several: a Stop drawn for each", [(e["client"], e["pillDrawn"]) for e in st.get("each", [])]
              == [("Claude Code", True), ("Codex", True)], st)
-        t.ok("several: File › Stop says how many", st.get("stopTitle") == "Stop 2 Agents", st)
+        t.ok("several: File › Stop says it stops them all", st.get("stopTitle") == "Stop All Agents", st)
         agents("stop", client="Claude Code")
         x, err = p1.tool("list_tabs")
         t.ok("several: one's Stop stops it", err and code(x) == "stopped", x)

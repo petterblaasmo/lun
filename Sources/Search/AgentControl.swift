@@ -27,7 +27,7 @@ import WebKit
 // and it gives the same name (AgentTrust) — still with Stop, "allowed
 // automatically". Several agents at once (eight at most), each asked in
 // turn: one question up at a time, the next once it is answered. Each has
-// its own Stop in the chrome; File › Stop Agent stops them all. Don't Allow refuses that one alone, and the next one waiting is
+// its own Stop in the chrome; File › Stop Agent stops every one let in. Don't Allow refuses that one alone, and the next one waiting is
 // asked; Don't Allow All, offered with two or more waiting, refuses every
 // one waiting too. After Don't Allow
 // All, Stop, or a question left unanswered, nobody new connects for a few
@@ -1133,9 +1133,11 @@ final class AgentControl: ObservableObject {
 
     // MARK: ending
 
-    /// File › Stop Agent: every agent there is, and any question still up.
+    /// File › Stop Agent: every agent let in. A question still up stays,
+    /// for Don't Allow or Don't Allow All; with nobody let in, its key does
+    /// nothing, as the item it stands for is greyed out.
     func stopSession() {
-        for each in sessions { end(each, "stopped from the window") }
+        for each in sessions where each.consent.state == .allowed { end(each, "stopped from the window") }
     }
 
     /// Stop on an agent's card, pill, icon or line: that agent alone.

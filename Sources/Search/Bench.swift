@@ -880,7 +880,7 @@ final class Bench {
                 case "always": agents.toggleAlways(event: made)
                 default: agents.answer(allow: which == "allow", all: which == "denyAll", event: made)
                 }
-            // Every agent's Stop, as File › Stop Agent; with "client", that
+            // Every allowed agent's Stop, as File › Stop Agent; with "client", that
             // one's alone, as its card's.
             case "stop":
                 if let client = request["client"] as? String {
