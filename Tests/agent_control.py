@@ -152,6 +152,10 @@ threading.Thread(target=srv.serve_forever, daemon=True).start()
 BASE = f"http://127.0.0.1:{srv.server_port}"
 
 
+class Unkept(Exception):
+    """This build has nowhere safe to keep an agent (AgentTrust.usable)."""
+
+
 class Client:
     """`lun mcp`, as an agent runs it."""
 
@@ -745,8 +749,10 @@ def main():
             n = f.send("tools/call", {"name": "list_tabs", "arguments": {}})
             t.ok("remembered: asked", until(lambda: agents().get("state") == "asking"), agents())
             st = agents("draw")
+            # A build with nowhere safe to keep anyone says that first.
+            why = "isn't an agent's own program" if st.get("usable") else "nowhere safe to keep it"
             t.ok("remembered: not when Python started it, and the question says so", st.get("remembers") is False
-                 and "isn't an agent's own program" in st.get("notRemembered", ""), st)
+                 and why in st.get("notRemembered", ""), st)
             agents("allow")
             said("list_tabs", {}, f.answer(n))
             t.ok("remembered: allowed this once, nobody remembered", agents().get("trusted") == [], agents().get("trusted"))
@@ -772,7 +778,8 @@ def main():
             t.ok("refused: the question offers Turn Off Coding Agents…", st.get("refusedBefore") is True
                  and st.get("turnOffDrawn") is True, st)
             agents("turnoff")
-            settings = until(lambda: any("settings" in x.get("url", "") for x in sv.cmd({"do": "tabs"}).get("tabs", [])), 5)
+            settings = until(lambda: any(x.get("internal", "").startswith("search://settings")
+                                         for x in sv.cmd({"do": "tabs"}).get("tabs", [])), 5)
             t.ok("refused: Turn Off Coding Agents… opens Settings", settings, sv.cmd({"do": "tabs"}))
             t.ok("refused: and the question waits for an answer", agents().get("state") == "asking", agents())
             agents("deny")
@@ -788,9 +795,15 @@ def main():
             st = agents()
             t.ok("remembered: the launcher is the program examined", os.path.realpath(st.get("launcher", {}).get("path", "")) == os.path.realpath(launcher)
                  and st["launcher"].get("adhoc") is True, st.get("launcher"))
+            why = "named developer" if st.get("usable") else "nowhere safe to keep it"
             t.ok("remembered: not for an ad-hoc launcher", st.get("remembers") is False
-                 and "named developer" in st.get("notRemembered", ""), st.get("notRemembered"))
+                 and why in st.get("notRemembered", ""), st.get("notRemembered"))
             g.close()
+            if not st.get("usable"):
+                # Everything below keeps an agent in this world's keychain
+                # item, which a build without Lun's profile can't have.
+                print("  SKIP remembered: this build has nowhere safe to keep an agent")
+                raise Unkept()
 
             # Its requirement remembered, as a signed launcher's would be.
             time.sleep(11)
@@ -868,6 +881,8 @@ def main():
             m.close()
             time.sleep(11)
             agents("trust", client="Claude Code", requirement=requirement)
+        except Unkept:
+            pass
         finally:
             subprocess.run(["rm", "-rf", folder])
 
