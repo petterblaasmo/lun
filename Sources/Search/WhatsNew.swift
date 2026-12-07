@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.10",
+            date: "7 December",
+            headline: "Type at once, stay in Lun.",
+            lead: "Type right after ⌘T, links stay in Lun instead of a Safari web app, and Arc spaces import in Arc's order.",
+            painting: "backer-einabu-900.jpg",
+            hero: Picture(light: "room-tabs-light.jpg", dark: "room-tabs-dark.jpg"),
+            features: [
+                Feature(symbol: "keyboard", title: "Type after ⌘T", line: "No click first with the field in the middle"),
+                Feature(symbol: "link", title: "Links stay in Lun", line: "Not handed to a Safari web app"),
+                Feature(symbol: "square.and.arrow.down", title: "Arc spaces import right", line: "Pages and folders in Arc's order"),
+            ],
+            more: ["Arc pages land in their own folder"]
+        ),
+        Release(
             version: "0.3.9",
             date: "6 December",
             headline: "Empty spaces stay tidy.",
             lead: "Switching through spaces with no tabs no longer leaves an empty new tab behind in each one.",
             painting: "ulfsten-harbour-900.jpg",
-            hero: Picture(light: "harbour-tabs-light.jpg", dark: "harbour-tabs-dark.jpg"),
             features: [
                 Feature(symbol: "square.stack.3d.up.slash", title: "No pile of new tabs", line: "Empty spaces you pass keep none behind"),
                 Feature(symbol: "plus.square", title: "Fresh when you come back", line: "An empty space opens on a new tab"),
