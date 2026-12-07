@@ -1740,18 +1740,23 @@ struct SideBar: View {
         // Above the loose tabs, where a new one goes with New tab position
         // on Top (Browser.placeForNew): under the groups and the line.
         if newTabOnTop { add("new-tab", .newTab, rowHeight) }
-        let ghost: Int? = if case .loose(let at)? = crossing?.target { at } else { nil }
+        let ghost = ghostPlace
         plan.steps = steps(loose)
         plan.loose = loose
         plan.looseTop = plan.units.isEmpty ? 0 : y + SideBar.gap
         for (index, tab) in loose.enumerated() {
-            if ghost == index, let carried = crossingTab { add("ghost", .ghost(carried), rowHeight) }
+            if ghost == index, let carried = crossingTab { add("ghost", .ghost(carried), ghostHeight(carried)) }
             // Under each tab's row key, not its id: another space's tabs
             // come into these same rows (see Browser.rowKey).
             let key = browser.rowKey(tab)
-            add(key, .row(LooseRow(id: key, index: index, tab: tab)), plan.steps[index] - SideBar.gap)
+            // A row carried among these rows gives its own place up to the
+            // one it opened: drawn at the hand, it takes no room where it
+            // was, and no tab has to move for it until it is let go.
+            let carrying = ghost != nil && crossing?.tab == tab.id
+            add(key, .row(LooseRow(id: key, index: index, tab: tab)),
+                carrying ? 0 : plan.steps[index] - SideBar.gap)
         }
-        if let ghost, ghost >= loose.count, let carried = crossingTab { add("ghost", .ghost(carried), rowHeight) }
+        if let ghost, ghost >= loose.count, let carried = crossingTab { add("ghost", .ghost(carried), ghostHeight(carried)) }
         plan.total = y
         return plan
     }
@@ -1970,6 +1975,9 @@ struct SideBar: View {
 
     private func looseRow(_ row: LooseRow, steps looseSteps: [CGFloat], loose: [Tab], place: CGFloat) -> some View {
         let index = row.index, tab = row.tab
+        // Over its own rows, this row's place is shown by a ghost (see
+        // columnPlan): it is not faded as a tab crossing the pins is.
+        let ghosted = ghostPlace != nil && crossing?.tab == tab.id
         return rowItem(tab, tabs: browser.tabs, splits: browser.splits,
                        activeID: browser.activeID, interactive: true, pill: pill,
                        close: { browser.closeTab(tab) })
@@ -1983,7 +1991,8 @@ struct SideBar: View {
                               groupDestination: { source, point in destination(source, at: point) },
                               outside: { lifted in browser.dragOut(tab, at: TabDrag.shared.pointer(in: browser), tearing: lifted) }, browser: browser, tab: tab,
                               cross: { cross(tab, $0, from: .rows) },
-                              land: { land(tab, $0) }, faded: crossing?.tab == tab.id,
+                              land: { land(tab, $0) }, faded: !ghosted && crossing?.tab == tab.id,
+                              showPlace: { showPlace(tab, $0, among: index) },
                               row: prefs.splitView ? loose : nil, place: place) {
                 if prefs.usesTabGroups {
                     browser.move(tab, within: nil, to: $0)
@@ -1991,6 +2000,16 @@ struct SideBar: View {
                     browser.moveDisplayedTab(tab, to: $0 + browser.pinnedCount)
                 }
             })
+    }
+
+    /// The place a carried row would take among the rows, shown by a ghost
+    /// where it would land (columnPlan): the tabs themselves are not moved
+    /// until the hand lets go (Carried), so a drag costs the window nothing
+    /// a step.
+    private func showPlace(_ tab: Tab, _ at: Int, among index: Int) {
+        let now: PinDrop.Crossing? = at == index ? nil : PinDrop.Crossing(tab: tab.id, target: .loose(at))
+        guard now != crossing else { return }
+        withAnimation(Motion.settle) { crossing = now }
     }
 
     private func destination(_ tab: Tab, at point: CGPoint) -> GroupDropTarget? {
@@ -2081,6 +2100,18 @@ struct SideBar: View {
     private var ghostSquare: Int? {
         if case .squares(let at)? = crossing?.target { return at }
         return nil
+    }
+
+    /// The place opened in the loose rows, while one of them is carried over
+    /// them: where that row would land, its place taken by a ghost.
+    private var ghostPlace: Int? {
+        if case .loose(let at)? = crossing?.target { return at }
+        return nil
+    }
+
+    /// How tall a ghost stands: a pair is two lines, as its row is.
+    private func ghostHeight(_ tab: Tab) -> CGFloat {
+        browser.split(for: tab) != nil ? rowHeight * 2 : rowHeight
     }
 
     /// The tab being carried across, while it is.
@@ -2205,6 +2236,10 @@ struct SideBar: View {
                 showFolderDrop(nil)
             }
         }
+        // Over its own rows a row shows the place it would take by a ghost
+        // of its own (showPlace): not a crossing into another block, and
+        // not one to clear here.
+        if now == nil, crossing?.tab == tab.id, case .loose? = crossing?.target, tab.pin == nil { return false }
         if now != crossing {
             if crossing == nil, now != nil {
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -2218,6 +2253,13 @@ struct SideBar: View {
     /// it lands; true when that was across the line.
     private func land(_ tab: Tab, _ point: CGPoint?) -> Bool {
         let shown = crossing?.tab == tab.id ? crossing?.target : nil
+        // A row's place among its own rows, shown by a ghost: Carried moves
+        // it there, as it did at each row passed, before anything else the
+        // release does (a split, a group, another window).
+        if case .loose? = shown, tab.pin == nil {
+            withAnimation(Motion.settle) { crossing = nil }
+            return false
+        }
         guard point != nil, let shown else {
             if crossing != nil { withAnimation(Motion.settle) { crossing = nil } }
             if folderDrop != nil, crossing == nil { showFolderDrop(nil) }
