@@ -171,7 +171,12 @@ struct AgentWatchBar: View {
                         .help(model.held ? "Give the page back to the agent" : "Use the page yourself; the agent waits until you hand it back")
                 }
                 CardButton(title: "Stop", act: model.stop)
-                    .shortcutHelp("Disconnect it. Its tabs stay where they are.", "file.stopAgent")
+                    // File › Stop Agent's key stops every agent: said here only
+                    // while this is the one there is.
+                    .shortcutHelp { keys in
+                        let words = "Disconnect it. Its tabs stay where they are."
+                        return AgentWords.others == 0 ? keys.tip(words, "file.stopAgent") : words
+                    }
             }
             IconButton("xmark", label: "Back to your tab", glyph: 11, size: 24, hit: 24, tip: "Back to your tab", action: model.leave)
         }
