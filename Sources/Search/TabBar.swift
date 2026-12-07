@@ -1436,6 +1436,10 @@ struct Carried: ViewModifier {
     var land: ((CGPoint?) -> Bool)? = nil
     /// Over that block: faint, so the place it opened shows through.
     var faded = false
+    /// Called with the place it would take among its own rows, instead of
+    /// `move`: the rows are not moved for it, the place shown where it
+    /// would land (SideBar.showPlace), and they move once when it is let go.
+    var showPlace: ((Int) -> Void)? = nil
     /// Told when the tab is picked up and when it is put down, called off
     /// or cancelled: the row it is carried along can show its tabs' shapes.
     var holding: ((Bool) -> Void)? = nil
@@ -1462,6 +1466,8 @@ struct Carried: ViewModifier {
     @State private var start: CGFloat = 0
     @State private var travel: CGFloat = 0
     @State private var reordered = false
+    /// The place last shown by showPlace, taken when it is let go.
+    @State private var shown: Int?
     /// Off the row, with the hand: faint here, and carried by TabLift.
     @State private var lifted = false
     /// Where it was drawn in `space` when it was picked up, read once by the
@@ -1505,6 +1511,9 @@ struct Carried: ViewModifier {
                         // Asked every move, so the block it left lets go
                         // of it as soon as it is elsewhere.
                         let crossed = cross?(value.location) == true
+                        // Over another block, the place it opened there is
+                        // the one shown: none among its own rows.
+                        if crossed { shown = nil }
                         var splitting = false
                         if let browser, let tab, browser.prefs.splitView {
                             splitting = TabDrag.shared.update(browser: browser, tab: tab,
@@ -1529,7 +1538,10 @@ struct Carried: ViewModifier {
                         if let browser, let tab, browser.prefs.usesTabGroups, tab.pin == nil,
                            browser.group(of: tab) != nil || groupDestination?(tab, value.location) != nil { return }
                         let target = Carried.slot(at: start + travel, carrying: index, in: steps)
-                        if target != index {
+                        if let showPlace {
+                            shown = target == index ? nil : target
+                            showPlace(target)
+                        } else if target != index {
                             reordered = true
                             withAnimation(Motion.settle) { move(target) }
                         }
@@ -1550,6 +1562,7 @@ struct Carried: ViewModifier {
                             // before anything else here.
                             let cancelled: Bool
                             if case .cancelled = finished.drop { cancelled = true } else { cancelled = false }
+                            if !cancelled { takeShown() }
                             if land?(cancelled ? nil : value.location) != true {
                                 switch finished.drop {
                                 case .stage(let target, let onLeft):
@@ -1575,7 +1588,7 @@ struct Carried: ViewModifier {
                                     if reordered { move(from) }
                                 }
                             }
-                        } else if land?(value.location) != true, outside?(lifted) != true {
+                        } else if takeShown(), land?(value.location) != true, outside?(lifted) != true {
                             if let onDropTab, let tab { onDropTab(tab, value.location) }
                             else { onDrop?(value.location) }
                         }
@@ -1584,6 +1597,7 @@ struct Carried: ViewModifier {
                             travel = 0
                             reordered = false
                         }
+                        shown = nil
                     }
             )
             .onChange(of: carrying) { _, now in if !now { callOff() } }
@@ -1614,6 +1628,7 @@ struct Carried: ViewModifier {
                 held = false
                 travel = 0
                 reordered = false
+                shown = nil
             }
     }
 
@@ -1788,11 +1803,25 @@ struct Carried: ViewModifier {
         TabLift.shared.put()
         if let browser, let tab, browser.prefs.splitView { TabDrag.shared.callOff(tab) }
         _ = land?(nil)
+        shown = nil
         withAnimation(Motion.settle) {
             held = false
             travel = 0
             reordered = false
         }
+    }
+
+    /// The place shown while it was carried (showPlace), taken now: the
+    /// one move the rows make for the whole carry. Always true, to stand in
+    /// a chain of conditions.
+    @discardableResult
+    private func takeShown() -> Bool {
+        if let place = shown {
+            shown = nil
+            reordered = true
+            withAnimation(Motion.settle) { move(place) }
+        }
+        return true
     }
 }
 
