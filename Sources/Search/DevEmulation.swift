@@ -103,7 +103,7 @@ struct DevEmulationMenus: View {
         } label: {
             Text(title)
                 .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(on ? LabColours.text : LabColours.muted)
+                .foregroundStyle(on ? Palette.ink : Palette.muted)
         }
         .menuStyle(.button)
         .buttonStyle(DevChipButton(on: on))
@@ -113,7 +113,7 @@ struct DevEmulationMenus: View {
     }
 }
 
-/// A picker's chip, in the Lab's look: the accent's wash when it is set.
+/// A picker's chip, in the window's colours: the accent's wash when it is set.
 private struct DevChipButton: ButtonStyle {
     let on: Bool
 
@@ -121,7 +121,7 @@ private struct DevChipButton: ButtonStyle {
         configuration.label
             .padding(.horizontal, 8)
             .padding(.vertical, 3)
-            .background(Capsule().fill(on ? LabColours.agent.opacity(0.4) : LabColours.fill.opacity(configuration.isPressed ? 1.6 : 1)))
+            .background(Capsule().fill(on ? LabColours.agent.opacity(0.25) : Palette.fill.opacity(configuration.isPressed ? 1.6 : 1)))
             .contentShape(Capsule())
     }
 }

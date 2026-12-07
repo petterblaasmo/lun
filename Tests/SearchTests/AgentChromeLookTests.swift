@@ -126,6 +126,13 @@ final class AgentChromeLookTests: XCTestCase {
             try await picture(DevStatusLine(browser: browser, tab: tab, viewport: CGSize(width: 1280, height: 760), corner: 10)
                 .frame(width: 900, height: DevStatusLine.height), "dev-line-\(look)", width: 900, height: DevStatusLine.height)
 
+            try await picture(DevStatusLine(browser: browser, tab: tab, viewport: CGSize(width: 1280, height: 760), corner: 10,
+                                            shown: LabTally(errors: 0, failed: 0, total: 37))
+                .frame(width: 900, height: DevStatusLine.height), "dev-line-clean-\(look)", width: 900, height: DevStatusLine.height)
+            try await picture(DevStatusLine(browser: browser, tab: tab, viewport: CGSize(width: 1280, height: 760), corner: 10,
+                                            shown: LabTally(errors: 2, failed: 1, total: 37))
+                .frame(width: 900, height: DevStatusLine.height), "dev-line-problems-\(look)", width: 900, height: DevStatusLine.height)
+
             // An agent clicking in that tab of yours: its line over the
             // Developer Mode line.
             var steps = LabSteps()
@@ -135,7 +142,8 @@ final class AgentChromeLookTests: XCTestCase {
             let worker = try XCTUnwrap(agents.lineSession(for: tab), "your tab has the line")
             try await picture(VStack(spacing: 0) {
                 AgentYourLine(tab: tab, session: worker).frame(height: AgentYourLine.height)
-                DevStatusLine(browser: browser, tab: tab, viewport: CGSize(width: 1280, height: 760), corner: 10)
+                DevStatusLine(browser: browser, tab: tab, viewport: CGSize(width: 1280, height: 760), corner: 10,
+                              shown: LabTally(errors: 2, failed: 1, total: 37))
                     .frame(height: DevStatusLine.height)
             }.frame(width: 900), "lines-\(look)", width: 900, height: AgentYourLine.height + DevStatusLine.height)
             steps.end(click, error: nil, at: 0.3)

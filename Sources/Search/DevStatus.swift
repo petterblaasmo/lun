@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 
 // Developer Mode's status line (DevMode.swift), under a page whose site is
-// in it, in the Agent Lab's look: drawn dark in either appearance, as the
-// Lab's own line is. The site, the page's size and scale, the console's
-// errors and the failed requests since the page last loaded — as its dev
-// tab's recorder has them (DevTabRecorder), for a site on this Mac — and
-// the tools the floating bar had: Web Inspector, a reload that skips the
-// cache, the cache kept off for the site's reloads, and × to turn
-// Developer Mode off for the site.
+// in it: quiet, in the window's own colours, so it reads as the window's
+// foot rather than a bar over the page. The site, the page's size and
+// zoom, the console's errors and the failed requests since the page last
+// loaded (as its dev tab's recorder has them, DevTabRecorder, for a site on
+// this Mac), in red only while there are any; and the tools the floating
+// bar had: Web Inspector, a reload that skips the cache, the cache kept off
+// for the site's reloads, and × to turn Developer Mode off for the site.
 //
 // It takes a line of the window rather than floating over the page, as the
 // Lab's does: the stage makes the page that much shorter (PaneStage), so
@@ -57,7 +57,8 @@ struct DevFoot: View {
                 // The page's corners stand on what is right under it.
                 ZStack {
                     PageFoot(corner: corner)
-                        .fill(agent != nil ? Palette.ground : LabColours.raised, style: FillStyle(eoFill: true))
+                        .fill(agent == nil && mode.panel(for: tab) != nil ? LabColours.raised : Palette.ground,
+                              style: FillStyle(eoFill: true))
                     if agent != nil {
                         PageFoot(corner: corner)
                             .fill(AgentYourLine.wash(tint, asking: asks.question(for: tab) != nil), style: FillStyle(eoFill: true))
@@ -103,27 +104,31 @@ private struct PageFoot: Shape {
     }
 }
 
-/// What the line counts, for a page with a recorder.
+/// What the line counts, for a page with a recorder: quiet, in the
+/// window's own colours, the numbers that matter in ink and a problem in
+/// red only while there is one.
 struct DevStatusLine: View {
-    static let height: CGFloat = 28
+    static let height: CGFloat = 26
 
     let browser: Browser
     @ObservedObject var tab: Tab
     let viewport: CGSize
     let corner: CGFloat
+    /// The counts to draw at once, for a picture of the line.
+    var shown: LabTally?
     @ObservedObject private var mode = DevMode.shared
     @State private var tally: LabTally?
     @State private var width: CGFloat = 0
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             HStack(spacing: 8) {
-                DevChip(dark: true)
+                DevChip()
                 if width >= 860, let url = tab.pageAddress {
                     // The whole address, selectable to copy a part of it.
                     Text(url.absoluteString)
                         .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(LabColours.text)
+                        .foregroundStyle(Palette.muted)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
@@ -134,42 +139,40 @@ struct DevStatusLine: View {
             if width >= 640, viewport.width > 0 {
                 // A device's size where one is picked, as the stage lays it
                 // out (DevEmulation), no larger than the room.
-                let shown = mode.emulation(for: tab).size.map {
+                let size = mode.emulation(for: tab).size.map {
                     CGSize(width: min($0.width, viewport.width), height: min($0.height, viewport.height))
                 } ?? viewport
-                item("Viewport", Text(verbatim: "\(Int(shown.width))×\(Int(shown.height))"))
-                item("Scale", Text(verbatim: "\(Int((tab.zoom * 100).rounded()))%"))
+                Text(verbatim: "\(Int(size.width))×\(Int(size.height)) · \(Int((tab.zoom * 100).rounded()))%")
+                    .fixedSize()
+                    .help("The page's size, and its zoom")
             }
-            if let tally {
+            if let tally = shown ?? tally {
                 // Each opens the panel at its own (DevPanel).
                 opens(.console) {
-                    item("Console", Text(verbatim: tally.errors == 1 ? "1 error" : "\(tally.errors) errors")
-                        .foregroundColor(Color(nsColor: tally.errors == 0 ? Palette.NS.safe : Palette.NS.unsafe)))
+                    Text(verbatim: tally.errors == 0 ? "No errors" : tally.errors == 1 ? "1 error" : "\(tally.errors) errors")
+                        .foregroundStyle(tally.errors == 0 ? Palette.muted : Color(nsColor: Palette.NS.unsafe))
+                        .fontWeight(tally.errors == 0 ? .regular : .medium)
                 }
                 opens(.network) {
-                    HStack(spacing: 4) {
-                        Text("Network")
-                        Text(verbatim: "\(tally.failed) failed")
-                            .foregroundColor(tally.failed == 0 ? LabColours.text : Color(nsColor: Palette.NS.unsafe))
-                            .fontWeight(.medium)
-                        Text(verbatim: "of \(tally.total)")
-                    }
-                    .fixedSize()
+                    Text(verbatim: tally.failed == 0
+                         ? (tally.total == 1 ? "1 request" : "\(tally.total) requests")
+                         : "\(tally.failed) of \(tally.total) failed")
+                        .foregroundStyle(tally.failed == 0 ? Palette.muted : Color(nsColor: Palette.NS.unsafe))
+                        .fontWeight(tally.failed == 0 ? .regular : .medium)
                 }
             }
             Spacer(minLength: 0)
             if width >= 480 { DevEmulationMenus(tab: tab) }
             tools
         }
-        .font(.system(size: 12).monospacedDigit())
-        .foregroundStyle(LabColours.muted)
+        .font(.system(size: 11.5).monospacedDigit())
+        .foregroundStyle(Palette.muted)
         .lineLimit(1)
-        .padding(.leading, 10 + corner / 3)
-        .padding(.trailing, 6 + corner / 3)
+        .padding(.leading, 8 + corner / 3)
+        .padding(.trailing, 4 + corner / 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LabColours.raised)
-        .overlay(alignment: .top) { LabColours.line.frame(height: 1) }
-        .environment(\.colorScheme, .dark)
+        .background(Palette.ground)
+        .overlay(alignment: .top) { Palette.hairline.frame(height: 1) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: tab.id) { await count() }
         .accessibilityElement(children: .contain)
@@ -179,21 +182,25 @@ struct DevStatusLine: View {
     private var tools: some View {
         let url = tab.pageAddress
         let noCache = mode.skipsCache(url)
-        return HStack(spacing: 2) {
-            DevIconButton(symbol: "hammer", help: "Web Inspector", keys: "view.inspector") { browser.toggleWebInspector() }
-            DevIconButton(symbol: "arrow.clockwise", help: "Reload Ignoring Cache", keys: "view.reloadOrigin") {
-                tab.reload(fromOrigin: true)
-            }
-            DevIconButton(symbol: noCache ? "externaldrive.fill.badge.xmark" : "externaldrive.badge.xmark",
-                    help: noCache ? "Cache Off for This Site's Reloads — Turn On" : "Turn Cache Off for This Site's Reloads",
-                    on: noCache) {
+        return HStack(spacing: 0) {
+            tool("hammer", "Web Inspector", keys: "view.inspector") { browser.toggleWebInspector() }
+            tool("arrow.clockwise", "Reload Ignoring Cache", keys: "view.reloadOrigin") { tab.reload(fromOrigin: true) }
+            tool(noCache ? "externaldrive.fill.badge.xmark" : "externaldrive.badge.xmark",
+                 noCache ? "Cache Off for This Site's Reloads — Turn On" : "Turn Cache Off for This Site's Reloads", on: noCache) {
                 mode.setSkipsCache(!noCache, for: url)
             }
-            DevIconButton(symbol: "xmark", help: "Turn Off Developer Mode for This Site", keys: "view.developerMode") {
+            tool("xmark", "Turn Off Developer Mode for This Site", keys: "view.developerMode") {
                 mode.set(false, for: url, shy: tab.shy)
             }
         }
         .fixedSize()
+    }
+
+    /// One of the line's tools, as the window's other small buttons are.
+    private func tool(_ symbol: String, _ help: String, keys: String? = nil, on: Bool = false,
+                      _ act: @escaping () -> Void) -> some View {
+        IconButton(symbol, label: help, glyph: 10.5, size: 22, hit: 24, on: on, tip: "", action: act)
+            .shortcutHelp(help, keys)
     }
 
     /// A count that opens the panel at `kind`, or closes it there.
@@ -204,20 +211,12 @@ struct DevStatusLine: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .fill(open ? LabColours.fill : .clear))
+                    .fill(open ? Palette.fill : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(Gives())
         .padding(.horizontal, -6)
         .help(open ? "Close the panel" : "Show \(kind.title)")
-    }
-
-    private func item(_ name: String, _ value: Text) -> some View {
-        HStack(spacing: 4) {
-            Text(name)
-            value.foregroundColor(LabColours.text).fontWeight(.medium)
-        }
-        .fixedSize()
     }
 
     /// The recorder's counts, each second the line is up: nothing for a page
