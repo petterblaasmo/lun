@@ -2622,6 +2622,19 @@ enum ExtensionShims {
         });
       }
       if (typeof document !== "undefined" && runtime && typeof runtime.connect === "function") {
+        // In Chrome a page's ports close with the page, and the other end
+        // hears onDisconnect. WebKit's don't when a page navigates away or
+        // its view is let go, so a worker that saves what a popup handed it
+        // on disconnect (VisitMark's colour) never does. On pagehide, this
+        // page closes its own (ExtensionPopup unloads a popup that closes).
+        const mine = background ? null : new Set();
+        if (mine && root.addEventListener) {
+          try {
+            root.addEventListener("pagehide", () => {
+              for (const port of [...mine]) try { port.disconnect(); } catch (e) {}
+            });
+          } catch (e) {}
+        }
         const track = (port, watch) => {
           if (workerDisconnect.has(port)) return port;
           watch = watch === undefined ? watchWorker() : watch;
@@ -2633,7 +2646,9 @@ enum ExtensionShims {
           try { port.onMessage.addListener(() => { heard = Date.now(); }); } catch (e) {}
           const disconnected = event(), post = port.postMessage, disconnect = port.disconnect;
           let closed = false;
+          mine?.add(port);
           const release = () => {
+            mine?.delete(port);
             if (!watch) return;
             workerPorts.delete(watch);
             collectedWorkerPort?.unregister(watch);
