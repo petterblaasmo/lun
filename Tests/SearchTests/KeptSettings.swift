@@ -206,6 +206,7 @@ enum KeptSettings {
         keep("floatMinimizes", \.floatMinimizes)
         keep("floatsAway", \.floatsAway)
         keep("waitsForPlay", \.waitsForPlay)
+        keep("playsSound", \.playsSound)
         keep("fullScreenInPlace", \.fullScreenInPlace)
         keep("translateTarget", \.translateTarget)
         keep("translateAlways", \.translateAlways)

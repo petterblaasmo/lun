@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.11
+
+- Settings › Browsing › Auto-play offers Safari's three choices: Allow All Auto-Play, Stop Media with Sound or Never Auto-Play.
+- Tabs across the top now switch the moment you press, not when you let go.
+- Dragging a tab down the sidebar is smoother: the other tabs make room for it without being rearranged until you let go.
+- A site in Developer Mode is marked with a small code symbol in the address field instead of a "dev" pill, so the address keeps its room.
+- The Agent Lab no longer comes in front of your windows on its own, on a second display or when an agent asks you something; Window › Agent Lab brings it forward.
+
 ## 0.3.10
 
 - With The field in the middle of the window on, you can type into a new tab's field right after ⌘T without clicking it first.

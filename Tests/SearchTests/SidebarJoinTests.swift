@@ -123,7 +123,9 @@ final class SidebarJoinTests: XCTestCase {
     func testJustAfterTheOtherMadeWayItIsStillThatOne() async throws {
         let (browser, t, window) = try await setUp()
         try await carry(row: 2, up: reach * 1.2, in: window)
-        XCTAssertEqual(browser.tabs.map(\.id), [t[0], t[2], t[1], t[3]].map(\.id), "made way at half, as always")
+        // Its place is shown past "two" at half, as always, by a ghost: the
+        // tabs themselves move only when it is let go (ColumnDragPaceTests).
+        XCTAssertEqual(browser.tabs.map(\.id), t.map(\.id), "nothing moved while it is held")
         try await rest()
         XCTAssertEqual(TabJoin.shared.shown?.targetID, t[1].id)
         try await letGo(in: window)

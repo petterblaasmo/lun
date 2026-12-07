@@ -7,12 +7,13 @@ import WebKit
 // agent is let in and goes when the last one is done, and it never takes
 // your focus: a panel that doesn't make Lun active, ordered in without
 // becoming key, the pointer never moved. It becomes key only if you click
-// it, and comes forward on its own only to a display you aren't working on.
+// it, and it never comes in front of your windows by itself, on any
+// display: it opens behind them, showing only where nothing covers it.
 //
-// With one display, or once the display it was on is unplugged, it fills
-// that screen behind your windows and stays there: Window › Agent Lab
-// brings it forward when you ask. Drag it to another display and that is
-// where it goes from then on, remembered for each set of displays, so a
+// With more than one display it goes on one you aren't working on, the
+// quietest; with one, on that one. Either way behind, and Window › Agent
+// Lab brings it forward when you ask. Drag it to another display and that
+// is where it goes from then on, remembered for each set of displays, so a
 // desk with three and a laptop alone each keep their own answer.
 //
 // The page is the agent's own view, moved in from the room off every
@@ -57,8 +58,10 @@ enum LabPlacement {
         func shown(_ id: String?) -> LabDisplay? { displays.first { $0.id == id } }
         // One screen is yours: the Lab waits behind what you're doing.
         guard displays.count > 1 else { return LabPlace(display: first, front: false) }
+        // Never in front by itself: an agent's page over what you're doing,
+        // on whichever display, is what the Lab is meant not to be.
         if let chosen = memory[setKey(displays)] {
-            return shown(chosen).map { LabPlace(display: $0, front: true) } ?? LabPlace(display: yours, front: false)
+            return LabPlace(display: shown(chosen) ?? yours, front: false)
         }
         if let previous {
             // Its display unplugged: onto yours, but behind, never over
@@ -69,7 +72,7 @@ enum LabPlacement {
         // The quietest display you aren't on; the first of them if even.
         let spare = displays.filter { $0.id != yours.id }
         let quietest = spare.min { $0.windows < $1.windows } ?? yours
-        return LabPlace(display: quietest, front: true)
+        return LabPlace(display: quietest, front: false)
     }
 
     /// The display most of `frame` is on.
@@ -882,13 +885,6 @@ final class AgentLab: NSObject, NSWindowDelegate {
         let css = CGPoint(x: inPage.x / zoom, y: (web.isFlipped ? inPage.y : web.bounds.height - inPage.y) / zoom)
         view.model.you = LabYou(tab: tab.id, point: css, zoom: zoom)
         web.evaluateJavaScript(PageScripts.youClicked(x: css.x, y: css.y), in: nil, in: Web.world) { _ in }
-    }
-
-    /// Ordered in front again, if it is in front already: a question the
-    /// agent asks, never one that brings it from behind your windows.
-    func nudge() {
-        guard let panel, isOpen, place?.front == true else { return }
-        panel.orderFrontRegardless()
     }
 
     private func pressed() {

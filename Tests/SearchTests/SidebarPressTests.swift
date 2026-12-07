@@ -277,6 +277,9 @@ final class SidebarPressTests: XCTestCase {
     /// The press that selects (TabPress) held the drag back until the
     /// release: nothing moved under the hand, the row jumped on letting go,
     /// and a pin held still a moment before letting go wasn't moved at all.
+    /// A pin still moves while the button is down; a row carried down the
+    /// column only makes room (Carried), and the tabs move once, when it is
+    /// let go (#1128).
     func testRowsAndPinsMoveWhileTheButtonIsDown() async throws {
         for kind in ["row", "pin"] {
             let browser = makeBrowser()
@@ -293,7 +296,11 @@ final class SidebarPressTests: XCTestCase {
                 try await send(.leftMouseDragged, at: last, in: window)
             }
             try await Task.sleep(for: .milliseconds(100))
-            XCTAssertNotEqual(browser.tabs.map(\.id), before, "\(kind): moved while the button is still down")
+            if kind == "pin" {
+                XCTAssertNotEqual(browser.tabs.map(\.id), before, "pin: moved while the button is still down")
+            } else {
+                XCTAssertEqual(browser.tabs.map(\.id), before, "row: room made under the hand, the tabs not moved yet")
+            }
             // Held still a little, then let go (not long: a window off the
             // screen gets no real button, and a pin's tooltip ends the drag).
             try await Task.sleep(for: .milliseconds(150))
@@ -306,15 +313,22 @@ final class SidebarPressTests: XCTestCase {
         }
     }
 
-    func testStripPillStillSelectsOnClick() async throws {
+    func testStripPillSelectsOnPressWithoutEditingOnRelease() async throws {
         let browser = makeBrowser()
         browser.prefs.defaultSidebar = false
         let second = browser.tabs[1]
         let window = makeStripWindow(browser)
         try await settle()
+        XCTAssertNotEqual(browser.activeID, second.id)
+        try await send(.leftMouseDown, at: pillPoint(1), in: window)
+        XCTAssertEqual(browser.activeID, second.id, "The tab must come forward while the button is held, not on the release")
+        XCTAssertNil(browser.editingTab)
+        try await send(.leftMouseUp, at: pillPoint(1), in: window)
+        XCTAssertNil(browser.editingTab, "Releasing the press that picked the tab must not open its address")
+        // A fresh click on the tab you are on still opens its address.
         try await send(.leftMouseDown, at: pillPoint(1), in: window)
         try await send(.leftMouseUp, at: pillPoint(1), in: window)
-        XCTAssertEqual(browser.activeID, second.id, "Watching the press for the pill to give must leave its click alone")
+        XCTAssertEqual(browser.editingTab, second.id)
     }
 
     func testStripPillPressThenDragStillReorders() async throws {

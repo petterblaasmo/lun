@@ -14,7 +14,8 @@ final class SettingsIndexTests: XCTestCase {
     private let touched = ["sidebar", "sidebar.position", "tabs.sleep", SleepPace.key, "float.leave", "float.away",
                            "pins.home", "pins.peek", "links.peek", "links.peekClick", "pages.120", "pages.120.mode",
                            "swipe.history", "tabs.address", "links.show", "float.flicks", "spaces", "pins.list", "pins.favorites",
-                           "newtab.floating", "search.shift", "search.shiftCustom", "tabs.swipeBackCloses", SpaceRoutes.key]
+                           "newtab.floating", "search.shift", "search.shiftCustom", "tabs.swipeBackCloses", SpaceRoutes.key,
+                           Preferences.waitsKey, Preferences.soundKey]
 
     private func fresh(_ body: () -> Void) {
         let saved = touched.map { ($0, Store.settings.object(forKey: $0)) }
@@ -141,6 +142,32 @@ final class SettingsIndexTests: XCTestCase {
             XCTAssertEqual(prefs.tabLife, .never)
             XCTAssertFalse(prefs.swipeBackCloses)
             XCTAssertFalse(prefs.sendsLinksToSpaces)
+        }
+    }
+
+    /// Auto-play (#1147): Safari's three, Stop Media with Sound at first;
+    /// the old Videos wait for a click switch turned on reads as Never, and
+    /// what WebKit holds back follows the choice.
+    func testAutoplayChoice() {
+        fresh {
+            let prefs = Preferences()
+            XCTAssertEqual(prefs.autoplay, .muted)
+            XCTAssertEqual(Web.playback, .audio)
+            Store.settings.set(true, forKey: Preferences.waitsKey)
+            XCTAssertEqual(Preferences().autoplay, .never, "the old switch carries over")
+            XCTAssertEqual(Web.playback, .all)
+            prefs.autoplay = .all
+            XCTAssertFalse(Store.settings.bool(forKey: Preferences.waitsKey))
+            XCTAssertTrue(Store.settings.bool(forKey: Preferences.soundKey))
+            XCTAssertEqual(Preferences().autoplay, .all)
+            XCTAssertEqual(Web.playback, [])
+            XCTAssertTrue(SettingsIndex.apply("media.click", "never", to: prefs))
+            XCTAssertEqual(SettingsIndex.values(prefs)["media.click"] as? String, "never")
+            XCTAssertFalse(Store.settings.bool(forKey: Preferences.soundKey))
+            XCTAssertFalse(SettingsIndex.apply("media.click", true, to: prefs), "a switch's value is no choice now")
+            for words in ["videos wait for a click", "allow all", "never auto-play"] {
+                XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "media.click" }, words)
+            }
         }
     }
 
