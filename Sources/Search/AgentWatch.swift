@@ -197,6 +197,10 @@ struct AgentWatchBar: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.ground)
         .overlay(alignment: .bottom) { Palette.hairline.frame(height: 1) }
+        // At the top of the window, as with the sidebar on, its host was
+        // given the title bar's inset, and the bar's words and buttons sat
+        // squeezed against its foot with empty room above them.
+        .ignoresSafeArea()
     }
 
     /// What it asks of you, the page yours, or the page it is on.
