@@ -192,6 +192,27 @@ final class AgentQuestionTests: XCTestCase {
         XCTAssertEqual(AgentQuestion.askedAgain, "Lun can't remember this agent, so it will ask again next time.")
     }
 
+    /// The folder's box answers its click at once: ticked from the click
+    /// on, the sheet begun a turn later, from a panel made when More…
+    /// opened. A first NSOpenPanel took most of a second to make inside the
+    /// click, and its sheet a third more (a test run shows no panel, so
+    /// this reads the source).
+    func testTheFolderPanelIsMadeBeforeItsClick() throws {
+        let source = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentQuestionTests.swift",
+                                                                                 with: "Sources/Search/AgentControl.swift"), encoding: .utf8)
+        let toggle = try XCTUnwrap(source.range(of: "func toggleFolder(event: NSEvent?) {"))
+        let body = String(source[toggle.upperBound...].prefix(1600))
+        let ticked = try XCTUnwrap(body.range(of: "session.choosingFolder = true"))
+        let later = try XCTUnwrap(body.range(of: "DispatchQueue.main.async"))
+        XCTAssertLessThan(ticked.lowerBound, later.lowerBound, "ticked before the sheet's turn")
+        XCTAssertTrue(body.contains("let panel = self.folderPanel ?? Self.makeFolderPanel()"))
+        XCTAssertFalse(body.contains("NSOpenPanel()"), "never made inside the click when it was made ahead")
+        XCTAssertTrue(source.contains("didSet { if showsMore { AgentControl.shared.readyFolderPanel() } }"))
+        let banner = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentQuestionTests.swift",
+                                                                                 with: "Sources/Search/AgentBanner.swift"), encoding: .utf8)
+        XCTAssertTrue(banner.contains("get: { session.wantsFolder != nil || session.choosingFolder },"))
+    }
+
     /// Don't Allow answers, by a click on it and by nothing else; Don't
     /// Allow All is there with a second agent waiting.
     func testTheAnswersTakeOnlyAClickOnThem() async throws {

@@ -618,7 +618,8 @@ struct AgentQuestion: View {
                 // Off unless picked: a click on it opens the folder panel
                 // (AgentFiles), another takes the folder back.
                 Ticked(folderTitle, on: Binding(
-                    get: { session.wantsFolder != nil },
+                    // Ticked from the click on, while its panel comes up.
+                    get: { session.wantsFolder != nil || session.choosingFolder },
                     set: { _ in AgentControl.shared.toggleFolder(event: NSApp.currentEvent) }))
                     .background(ClickSpot { AgentControl.shared.folderBox = $0 }.padding(.vertical, -Self.reach))
                     .modifier(Kept())

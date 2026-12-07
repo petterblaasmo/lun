@@ -546,8 +546,11 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate(set) var askedUptime: TimeInterval = 0
     /// "Let it see my open tabs", as ticked in the question so far.
     @Published fileprivate(set) var wantsTabs = false
-    /// The question's ticks shown, under its More… (AgentQuestion).
-    @Published var showsMore = false
+    /// The question's ticks shown, under its More… (AgentQuestion): the
+    /// folder's panel is made then, before its box can be clicked.
+    @Published var showsMore = false {
+        didSet { if showsMore { AgentControl.shared.readyFolderPanel() } }
+    }
     /// Only looking (`lun context`): answered with your dev tabs, if it is
     /// remembered with them, and gone; never a question, a card or a tab.
     fileprivate(set) var peek = false
@@ -557,6 +560,9 @@ final class AgentSession: ObservableObject, Identifiable {
     /// The folder picked in the question so far for its files, and why the
     /// one picked last couldn't be.
     @Published fileprivate(set) var wantsFolder: URL?
+    /// The folder's panel is up, or about to be: its box shows ticked
+    /// from the click on.
+    @Published fileprivate(set) var choosingFolder = false
     @Published fileprivate(set) var folderRefused: String?
     /// The folder it was given when allowed: downloads go there, and a file
     /// chooser is answered only from there (AgentFiles). Nil, none of either.
@@ -1350,27 +1356,63 @@ final class AgentControl: ObservableObject {
     /// one, in a sheet over the window, or takes the one picked back. A
     /// folder that holds what Lun or the Mac keeps for you is refused
     /// (AgentFiles.refusal).
+    ///
+    /// The box ticks at once, and the sheet begins a turn later, so the
+    /// click is seen before the panel's own work. That work was the delay:
+    /// a first NSOpenPanel takes most of a second to make, and its sheet a
+    /// third more to begin, all on the main thread inside the click. The
+    /// panel is made when More… shows the box (readyFolderPanel), so only
+    /// the sheet is left for the click.
     func toggleFolder(event: NSEvent?) {
-        guard let session = asking, session.consent.state == .asking, clicked(event, on: folderBox, session) else { return }
+        guard let session = asking, session.consent.state == .asking, !session.choosingFolder,
+              clicked(event, on: folderBox, session) else { return }
         if session.wantsFolder != nil {
             session.wantsFolder = nil
             return
         }
         // A test run never shows a panel; the bench gives the folder.
         guard !Store.testing, let window = session.browser?.window else { return }
+        session.choosingFolder = true
+        DispatchQueue.main.async { [weak self, weak session] in
+            guard let self, let session, session === self.asking, session.consent.state == .asking else {
+                session?.choosingFolder = false
+                return
+            }
+            let panel = self.folderPanel ?? Self.makeFolderPanel()
+            self.folderPanel = nil
+            panel.message = "The folder \(session.client) may save downloads in and attach files from"
+            panel.beginSheetModal(for: window) { [weak self, weak session] response in
+                session?.choosingFolder = false
+                guard response == .OK, let url = panel.url, let self, let session, session === self.asking,
+                      session.consent.state == .asking else { return }
+                self.give(url, to: session)
+            }
+        }
+    }
+
+    /// The folder's panel, made before it is asked for: kept until a click
+    /// on the box takes it, for whichever question that is.
+    private var folderPanel: NSOpenPanel?
+
+    /// Made a moment after More… opens, once its ticks have come down, so
+    /// the making doesn't hold them up. Never in a test run.
+    func readyFolderPanel() {
+        guard !Store.testing, folderPanel == nil else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+            guard let self, self.folderPanel == nil, self.asking?.showsMore == true else { return }
+            self.folderPanel = Self.makeFolderPanel()
+        }
+    }
+
+    private static func makeFolderPanel() -> NSOpenPanel {
         let panel = NSOpenPanel()
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.canCreateDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Choose"
-        panel.message = "The folder \(session.client) may save downloads in and attach files from"
         panel.directoryURL = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask).first
-        panel.beginSheetModal(for: window) { [weak self, weak session] response in
-            guard response == .OK, let url = panel.url, let self, let session, session === self.asking,
-                  session.consent.state == .asking else { return }
-            self.give(url, to: session)
-        }
+        return panel
     }
 
     private func give(_ folder: URL, to session: AgentSession) {
@@ -1785,6 +1827,7 @@ final class AgentControl: ObservableObject {
                 "refusedBefore": refused.contains(session.client), "turnOffDrawn": turnOffLink?.window != nil, "busy": session.busy, "resting": resting,
                 "folder": session.folder?.path ?? "", "wantsFolder": session.wantsFolder?.path ?? "",
                 "folderRefused": session.folderRefused ?? "", "folderDrawn": folderBox?.window != nil,
+                "choosingFolder": session.choosingFolder,
                 "files": session.files.map { ["name": $0.name, "bytes": $0.bytes, "done": $0.done, "failed": $0.failed] },
                 "pillDrawn": session.stopButton?.window != nil, "overPage": stopOverPage(session),
                 // Each connection, in the order they came, with its own Stop.
