@@ -196,10 +196,10 @@ def main():
         b = Client("codex")
         clients.append(b)
         live_a, err = a.tool("open_tab", url=f"{BASE}/edges", live=True)
-        busy, err = b.tool("open_tab", url=f"{BASE}/edges", live=True)
-        t.ok("a second agent can't work in your window while one does", err and code(busy) == "busy_window", busy)
+        live_b, err = b.tool("open_tab", url=f"{BASE}/edges", live=True)
+        t.ok("a second agent may open a tab signed in as you while one has", not err and live_b.get("page"), live_b)
         theirs, err = b.tool("open_tab", url=f"{BASE}/edges", profile="Jobb Åse")
-        t.ok("but it works headless beside it, in a profile too", not err and theirs.get("profile") == "Jobb Åse", theirs)
+        t.ok("and works headless beside it, in a profile too", not err and theirs.get("profile") == "Jobb Åse", theirs)
         yours = sv.cmd({"do": "open", "url": f"{BASE}/edges"})
         time.sleep(1.5)
         box_ = json.loads(sv.cmd({"do": "eval", "id": yours["id"], "js":

@@ -123,12 +123,22 @@ final class AgentWatch {
 }
 
 /// The one bar over an agent's page in your stage: the agent, and whether
-/// it works; what it asks of you, or what it is doing; its steps; Take Over
-/// or Hand Back; Stop; and back to your tab.
+/// it works; what it asks of you, or what it is doing; its steps; Submit
+/// and Don't for a step it holds (AgentAsk), Take Over or Hand Back; Stop;
+/// and back to your tab. A page no agent has any more (AgentDone) is yours
+/// to use: only the way back.
 struct AgentWatchBar: View {
     @ObservedObject var model: LabModel
+    @ObservedObject private var asks = AgentAsk.shared
     @Environment(\.spaceTint) private var tint
     @State private var steps = false
+
+    /// A step held on the page shown, before it submits.
+    private var question: (Tab, AgentAsk.Question)? {
+        guard let id = model.shownTab, let tab = AgentLab.shared.hosted, tab.id == id,
+              let question = asks.question(for: tab) else { return nil }
+        return (tab, question)
+    }
 
     var body: some View {
         HStack(spacing: 10) {
@@ -146,18 +156,23 @@ struct AgentWatchBar: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            CardButton(title: "Steps") { steps.toggle() }
-                .popover(isPresented: $steps, arrowEdge: .bottom) {
-                    LabStepsList(model: model)
-                        .frame(width: 320, height: 360)
-                        .environment(\.colorScheme, .dark)
+            if !model.free {
+                CardButton(title: "Steps") { steps.toggle() }
+                    .popover(isPresented: $steps, arrowEdge: .bottom) {
+                        LabStepsList(model: model)
+                            .frame(width: 320, height: 360)
+                            .environment(\.colorScheme, .dark)
+                    }
+                if let (tab, _) = question {
+                    CardButton(title: "Submit") { AgentAsk.shared.allow(tab) }
+                    CardButton(title: "Don’t") { AgentAsk.shared.deny(tab) }
+                } else if model.hasPage {
+                    CardButton(title: model.held ? "Hand Back" : "Take Over", act: model.press)
+                        .help(model.held ? "Give the page back to the agent" : "Use the page yourself; the agent waits until you hand it back")
                 }
-            if model.hasPage {
-                CardButton(title: model.held ? "Hand Back" : "Take Over", act: model.press)
-                    .help(model.held ? "Give the page back to the agent" : "Use the page yourself; the agent waits until you hand it back")
+                CardButton(title: "Stop", act: model.stop)
+                    .shortcutHelp("Disconnect it. Its tabs stay where they are.", "file.stopAgent")
             }
-            CardButton(title: "Stop", act: model.stop)
-                .shortcutHelp("Disconnect it. Its tabs stay where they are.", "file.stopAgent")
             IconButton("xmark", label: "Back to your tab", glyph: 11, size: 24, hit: 24, tip: "Back to your tab", action: model.leave)
         }
         .padding(.horizontal, 12)
@@ -168,7 +183,9 @@ struct AgentWatchBar: View {
 
     /// What it asks of you, the page yours, or the page it is on.
     @ViewBuilder private var line: some View {
-        if model.held {
+        if let (_, question) = question {
+            Text("Submit? ").foregroundColor(Palette.muted) + Text(question.what).foregroundColor(Palette.ink)
+        } else if model.held {
             Text("You have the page. It waits until you hand it back.").foregroundStyle(Palette.ink)
         } else if let ask = model.ask {
             Text("asks: ").foregroundColor(Palette.muted) + Text(ask).foregroundColor(Palette.ink)

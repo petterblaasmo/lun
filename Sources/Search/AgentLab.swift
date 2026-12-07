@@ -502,7 +502,8 @@ final class AgentLab: NSObject, ObservableObject {
     /// The tab an agent works in now: on the stage, while you watch that
     /// agent, unless you picked another of its tabs and it is still open.
     func working(on tab: Tab, client: String) {
-        guard isOpen, let hosted, sessionTabs().contains(where: { $0 === hosted }) else { return }
+        let tabs = sessionTabs()
+        guard isOpen, let hosted, tabs.contains(where: { $0 === hosted }), tabs.contains(where: { $0 === tab }) else { return }
         if let picked, picked != tab.id, sessionTabs().contains(where: { $0.id == picked }) { return }
         host(tab, client: client)
     }
@@ -553,9 +554,10 @@ final class AgentLab: NSObject, ObservableObject {
         let who = client ?? session?.client
         view.say(client: who, ask: state?.ask, held: state?.held == true, hasPage: tab != nil)
         let model = view.model
-        // Kept open and no agent working: the page is yours to browse, no
-        // Take Over needed. While one works, the cover is back.
-        let free = tab != nil && AgentHub.shared.pinned && !(session?.busy ?? false)
+        // No agent's any more (AgentDone), or kept open and no agent
+        // working: the page is yours to browse, no Take Over needed. While
+        // one works, the cover is back.
+        let free = tab != nil && (session == nil || AgentHub.shared.pinned && !(session?.busy ?? false))
         model.set(\.free, free)
         model.set(\.pinned, AgentHub.shared.pinned)
         if free { view.stage.cover.isHidden = true }
@@ -602,7 +604,9 @@ final class AgentLab: NSObject, ObservableObject {
     /// The agent whose page is shown, or else the first let in.
     private func session() -> AgentSession? {
         let all = AgentControl.shared.sessions.filter { $0.consent.state == .allowed }
-        if let hosted, let owner = all.first(where: { $0.own.contains(hosted.id) }) { return owner }
+        // A page shown is its own agent's, or nobody's (AgentDone): never
+        // another's, whose Stop the bar would be.
+        if let hosted { return all.first { $0.own.contains(hosted.id) } }
         return all.first { $0.client == client } ?? all.first
     }
 

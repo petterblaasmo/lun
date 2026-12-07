@@ -732,8 +732,8 @@ struct SiteCard: View {
         }
     }
 
-    /// Ask before submitting for the site (AgentAsk.swift): the same as
-    /// the hand on an agent's line, before any agent is here.
+    /// Ask before submitting for the site (AgentAsk.swift), before any
+    /// agent is here.
     private struct AgentsAsk: View {
         let site: String
         @ObservedObject private var ask = AgentAsk.shared

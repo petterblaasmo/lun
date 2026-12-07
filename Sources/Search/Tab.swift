@@ -1112,6 +1112,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// A bench tab a coding agent opened (AgentControl): marked as its own
     /// in the row, and kept to the web.
     var agent = false
+    /// An agent's page signed in as you (open_tab with live): in your
+    /// space's store rather than one of its own, so none of the tools that
+    /// read or write a page's storage, or run its own script, reach it.
+    var asYou = false
 
     /// The tab whose page opened this one, when a script did. Sign-in flows
     /// hand you back to it when they are done.

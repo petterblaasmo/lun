@@ -158,13 +158,17 @@ def main():
         agents("leave")
         t.ok("back to your tab: the page off your stage", agents().get("hub", {}).get("labOpen") is False, agents().get("hub"))
         live, err = a.tool("open_tab", url=f"{BASE}/account", live=True)
-        front, err = a.tool("show_tab", page=live.get("page", ""))
-        t.ok("a live tab you aren't looking at: never picked for you, asked about",
+        front, err = a.tool("show_tab", page=live.get("page", ""), ask="Sign in for me")
+        t.ok("a live tab, signed in as you, is asked about as any other: never picked for you",
              not err and front.get("inWindow") is False and "inLab" not in front
              and agents().get("needs", {}).get("badge") == "1", front)
         a.tool("hide_tab", page=live.get("page", ""))
         a.tool("disconnect")
         a.close()
+        until(lambda: agents().get("sessions") == 0, 10)
+        done = agents().get("done", [])
+        t.ok("the agent gone: its live tab left under Done", len(done) == 1 and len(done[0]["left"]) == 1, done)
+        agents("done", press="close")
 
         # Kept between connections.
         a = connect()

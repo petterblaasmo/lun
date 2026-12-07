@@ -3,9 +3,9 @@ import SwiftUI
 
 // What an agent did, once it is done, from its steps (LabSteps): the pages
 // it went to, the fields it changed (what each held before → after, a
-// secret field only as bullets), and what it pressed. Over the line that
-// offers its tabs closed (AgentDone), with Copy, so what it did can be
-// checked, or pasted to someone, without reading every step.
+// secret field only as bullets), and what it pressed. From its Done card
+// (AgentDone), with Copy, so what it did can be checked, or pasted to
+// someone, without reading every step.
 
 struct AgentSummary: Equatable {
     struct Field: Equatable {
@@ -64,19 +64,22 @@ struct AgentSummary: Equatable {
     }
 }
 
-/// The summary over the done line: Copy, ×, and its three lists.
+/// The summary from Done: Copy, ×, and its three lists.
 struct AgentSummaryPanel: View {
-    let offer: AgentDone.Offer
+    let done: AgentDone.Done
 
     var body: some View {
-        let summary = offer.summary
+        let summary = done.summary
         VStack(spacing: 0) {
             HStack(spacing: 14) {
-                Text("What \(offer.client) did")
+                Text("What \(done.client) did")
                     .foregroundStyle(LabColours.text)
                 Spacer(minLength: 0)
-                DevTextButton(title: "Copy") { AgentStepsPanel.copy(summary.text(client: offer.client)) }
-                DevIconButton(symbol: "xmark", help: "Close") { AgentDone.shared.showSummary(false, for: offer) }
+                DevTextButton(title: "Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(summary.text(client: done.client), forType: .string)
+                }
+                DevIconButton(symbol: "xmark", help: "Close") { AgentDone.shared.showSummary(false, for: done) }
             }
             .font(.system(size: 12, weight: .medium))
             .padding(.horizontal, 12)

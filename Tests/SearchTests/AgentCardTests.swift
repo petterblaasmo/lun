@@ -177,6 +177,28 @@ final class AgentCardTests: XCTestCase {
         XCTAssertEqual(AgentStatus.cardHeight(row: 32, auto: false, pages: 7), 32 + 6 * 24 + 4)
     }
 
+    /// Done keeps the pages it left signed in as you, under it; the next
+    /// agent leaves it while one is open; × closes them and puts it away;
+    /// an agent that did nothing and left nothing leaves no Done.
+    func testDoneKeepsItsPagesUntilClosed() throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        let done = AgentDone.shared
+        let page = browser.openAgentPage(try XCTUnwrap(URL(string: "about:blank")), store: .nonPersistent(), load: false)
+        page.asYou = true
+        done.finished(client: "Claude Code", pages: [page], in: browser, summary: AgentSummary(LabSteps()))
+        XCTAssertEqual(done.done(in: browser)?.left.map(\.id), [page.id])
+        XCTAssertEqual(AgentDoneStatus.height(in: browser, row: 32), AgentDoneStatus.cardHeight(row: 32) + 24 + 4)
+        done.arrived(in: browser)
+        let kept = try XCTUnwrap(done.done(in: browser), "a page left: it stays")
+        done.close(kept)
+        XCTAssertNil(done.done(in: browser))
+        XCTAssertTrue(browser.agentPages.isEmpty, "× closes its pages")
+        done.finished(client: "Codex", pages: [], in: browser, summary: AgentSummary(LabSteps()))
+        XCTAssertNil(done.done(in: browser), "nothing done, nothing left: no Done")
+    }
+
     /// Its pages under its card, one needing you marked and the card saying
     /// so; past five, "Show all". In the strip, how many, on its pill.
     func testItsPagesUnderTheCard() async throws {

@@ -207,11 +207,7 @@ final class Browser: NSObject, ObservableObject {
 
     var visibleTabIDs: Set<Tab.ID> {
         guard let activeID else { return [] }
-        guard let pair = activeSplit else {
-            // An agent's tab watched beside the page (AgentBeside).
-            if let beside = AgentBeside.tab(in: self) { return [activeID, beside.id] }
-            return [activeID]
-        }
+        guard let pair = activeSplit else { return [activeID] }
         return Set(pair.tabs)
     }
 
@@ -7671,9 +7667,7 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func move(_ tab: Tab, toGroup id: UUID?) {
-        // A coding agent's tab in your window may be grouped (groupAgentTab):
-        // never kept in the session, so neither is a group of only those.
-        guard tabs.contains(where: { $0.id == tab.id }), tab.pin == nil, !tab.shy, !tab.bench || tab.agent,
+        guard tabs.contains(where: { $0.id == tab.id }), tab.pin == nil, !tab.shy, !tab.bench,
               id == nil || tabGroups.contains(where: { $0.id == id }) else { return }
         let previousGroup = tab.groupID
         guard previousGroup != id else { return }
@@ -8557,22 +8551,6 @@ final class Browser: NSObject, ObservableObject {
         activeID = tab.id
         typed = ""
         editing = false
-    }
-
-    /// A coding agent's tab in your window, in the group of its others
-    /// (`into`), or in a new one named after it. Never named for typing, as
-    /// one made from a tab's menu is. The group, or nil with groups off.
-    func groupAgentTab(_ tab: Tab, named name: String, into id: UUID?) -> UUID? {
-        guard prefs.usesTabGroups, tab.agent, tabs.contains(where: { $0 === tab }) else { return nil }
-        if let id, tabGroups.contains(where: { $0.id == id }) {
-            move(tab, toGroup: id)
-            return tab.groupID == id ? id : nil
-        }
-        let id = UUID()
-        tabGroups.append(TabGroup(id: id, name: name, collapsed: false))
-        move(tab, toGroup: id)
-        removeEmptyGroup(id)
-        return tab.groupID == id ? id : nil
     }
 
     /// Pages in a tab group of their own, under `name`. A group made from a

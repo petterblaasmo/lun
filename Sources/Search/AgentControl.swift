@@ -26,23 +26,21 @@ import WebKit
 // the program that started it still passes the code signature remembered,
 // and it gives the same name (AgentTrust) — still with Stop, "allowed
 // automatically". Several agents at once (eight at most), each asked in
-// turn: one question up at a time, the next once it is answered. In your
-// windows' rows only one at a time; beside it, the others work in headless
-// pages. Each has its own Stop in the chrome; File › Stop Agent stops them
-// all. Don't Allow refuses that one alone, and the next one waiting is
+// turn: one question up at a time, the next once it is answered. Each has
+// its own Stop in the chrome; File › Stop Agent stops them all. Don't Allow refuses that one alone, and the next one waiting is
 // asked; Don't Allow All refuses every one waiting too. After Don't Allow
 // All, Stop, or a question left unanswered, nobody new connects for a few
 // seconds, so a client can't bury you in questions. One agent never sees
 // or touches another's tabs, not even with "Let it see my open tabs".
 //
-// It works in tabs of its own, headless unless it asks for one in your
-// window. A headless page is in no row: laid out off every screen at the
-// size it asked for, never slowed for being out of sight, with cookies and
-// storage of its connection's own, in memory, that none of yours are in,
-// and none of your extensions; it closes when the agent goes, and its store
-// goes with it. Asked for (live), a tab opens at the end of your row,
-// signed in as you are there, never selected for you, never in your
-// session, never a script's (the bench's).
+// It works in pages of its own, listed under its card and in none of your
+// rows: laid out off every screen at the size it asked for, never slowed
+// for being out of sight, with cookies and storage of its connection's
+// own, in memory, that none of yours are in, and none of your extensions;
+// each closes when the agent goes, and its store goes with it. Asked for
+// (live), one is signed in as you are, in your space's store: its own
+// script, its storage and its inspector never reach it, and it stays when
+// the agent goes, under Done, until you close it (AgentDone).
 // Your own tabs it can list and read only if you ticked "Let it see my open
 // tabs", and it never clicks, types or goes anywhere in them, and waits on
 // nothing in them but their address and title. Private tabs it never sees.
@@ -596,29 +594,19 @@ final class AgentSession: ObservableObject, Identifiable {
     weak var stopButton: NSView?
     /// The Agent Lab's row for the request in hand.
     fileprivate var step: Int?
-    /// What it did, kept whether or not the Lab is open: the agent line
-    /// under a tab of yours it works in lists it (AgentLine).
+    /// What it did: the bar over a page of its own you watch lists it
+    /// (AgentWatchBar), and its summary once it is done (AgentDone).
     @Published fileprivate(set) var steps = LabSteps()
     /// Its own row for the request in hand.
     fileprivate var trail: Int?
-    /// Watching, from its line: your window goes to the tab of yours it
-    /// works in, once you have left Lun alone (AgentFollow).
-    @Published fileprivate(set) var watching = false
-    /// Watch Beside, from its line: the tab of yours it works in, beside the
-    /// page you are on (AgentBeside).
-    @Published fileprivate(set) var beside = false
-    /// The last tab of yours it worked in, for Watch Beside.
-    fileprivate weak var lastLive: Tab?
-    /// What Watch Beside shows: that tab, while it is open.
-    var besideTab: Tab? {
-        guard let tab = lastLive, browser?.tabs.contains(where: { $0 === tab }) == true else { return nil }
-        return tab
+    /// The tabs of yours it worked in (a dev server's), in the order it
+    /// came to them: listed under its card, a click away.
+    @Published fileprivate(set) var yours: [Tab.ID] = []
+    /// Those still open, as its card lists them.
+    var yourTabs: [Tab] {
+        guard let browser else { return [] }
+        return yours.compactMap { id in browser.tabs.first { $0.id == id } }
     }
-    /// Its tabs in your window, together in a group named after it.
-    fileprivate var group: UUID?
-    /// The tabs of its own you clicked or typed in: yours from then on,
-    /// never closed for you when it is done (AgentDone).
-    fileprivate(set) var touched: Set<Tab.ID> = []
 
     /// Why "Always allow" isn't offered, or nil when it is.
     var noAlways: String? {
@@ -645,7 +633,6 @@ final class AgentSession: ObservableObject, Identifiable {
     /// The tabs it opened, and the ones those opened.
     @Published fileprivate(set) var own: Set<Tab.ID> = [] {
         didSet {
-            AgentControl.shared.relined()
             // Its card lists its pages, and the column makes room for them.
             AgentControl.shared.objectWillChange.send()
         }
@@ -710,8 +697,7 @@ final class AgentControl: ObservableObject {
     static let key = "__searchAgent"
 
     /// Every connection there is: saying hello, asking, or allowed. Several
-    /// agents at once, each in its own headless pages; in your windows'
-    /// rows only one at a time (`busy_window`).
+    /// agents at once, each in pages of its own, listed under its card.
     @Published private(set) var sessions: [AgentSession] = []
     /// The one the column, the strip and File › Stop Agent name: the first
     /// allowed, or the first there is.
@@ -719,9 +705,6 @@ final class AgentControl: ObservableObject {
     /// The one whose question is up. One at a time: the next comes up once
     /// it is answered, and waits until then.
     @Published private(set) var asking: AgentSession?
-    /// The tabs of your windows an allowed agent works in: each has its
-    /// agent line under the page (AgentLine), and the stage makes room.
-    @Published private(set) var lined: Set<Tab.ID> = []
     /// Whether an agent holds a handle to this tab: its page stays in the
     /// window the agent found it in (PageHandover.swift), so the handle still
     /// answers there.
@@ -1170,6 +1153,13 @@ final class AgentControl: ObservableObject {
         AgentLab.shared.watch(tab, client: session.client, in: browser)
     }
 
+    /// A tab of yours it worked in, picked under its card: your window on
+    /// that tab, as a click on its row would have it.
+    func go(to tab: Tab, of session: AgentSession) {
+        guard let browser = session.browser, browser.tabs.contains(where: { $0 === tab }) else { return }
+        browser.select(tab)
+    }
+
     /// A page picked under its card by its handle, for the bench.
     func lookForTest(_ handle: String) -> Bool {
         guard Store.testing, let session = sessions.first(where: { $0.pages[handle] != nil && $0.consent.state == .allowed }),
@@ -1178,72 +1168,10 @@ final class AgentControl: ObservableObject {
         return AgentLab.shared.hosted === tab
     }
 
-    /// Watching from an agent line: on, the window goes to the tab of yours
-    /// it works in now, or the next one, once you have left Lun alone.
-    func watch(_ session: AgentSession, _ on: Bool) {
-        guard has(session), session.watching != on else { return }
-        session.watching = on
-        if on, session.beside { showBeside(session, false) }
-        if on { follow(session) } else { AgentFollow.shared.drop() }
-    }
-
-    /// Watch Beside from an agent line: its tab beside yours, or not. Turned
-    /// on from its own tab, you go back to yours, with it beside.
-    func showBeside(_ session: AgentSession, _ on: Bool) {
-        guard has(session), session.beside != on else { return }
-        session.beside = on
-        if on, session.watching { watch(session, false) }
-        if on, let browser = session.browser, let tab = session.besideTab { AgentBeside.back(in: browser, from: tab) }
-        AgentBeside.shared.changed()
-    }
-
-    /// The agents watched beside your page.
-    var beside: [AgentSession] { sessions.filter { $0.beside && $0.consent.state == .allowed } }
-
-    private func follow(_ session: AgentSession) {
-        guard session.watching, let tab = session.workingOn, let browser = session.browser,
-              session.own.contains(tab.id), browser.tabs.contains(where: { $0 === tab }) else { return }
-        AgentFollow.shared.follow(tab, in: browser) { [weak self, weak session] in
-            guard let self, let session, has(session) else { return false }
-            return session.busy && session.workingOn === tab
-        }
-    }
-
-    /// A click, key or scroll of yours (AgentFollow's monitor) in the page
-    /// of an agent's tab: that tab is yours from now on. Not one on its
-    /// line, or anywhere else in the window.
-    func touched(by event: NSEvent) {
-        guard let window = event.window, let browser = Browsers.all.first(where: { $0.window === window }) else { return }
-        let view = event.type == .keyDown
-            ? window.firstResponder as? NSView
-            : window.contentView?.hitTest(event.locationInWindow)
-        guard let view, let tab = browser.tabs.first(where: { view.isDescendant(of: $0.web) }) else { return }
-        touched(tab, scrolled: event.type == .scrollWheel || event.type == .keyDown)
-    }
-
+    /// A scroll or key of yours in a tab: a mark held over the page would
+    /// be left where the element was (AgentMarks.hold).
     func touched(_ tab: Tab, scrolled: Bool = false) {
-        for session in sessions where session.own.contains(tab.id) { session.touched.insert(tab.id) }
-        AgentDone.shared.touched(tab)
-        // Scrolled, by wheel or key: a mark held over the page would be
-        // left where the element was (AgentMarks.hold).
         if scrolled { AgentMarks.shared.release(tab.id) }
-    }
-
-    /// The allowed agent working in a tab of your window, for its line.
-    func lineSession(for tab: Tab) -> AgentSession? {
-        guard lined.contains(tab.id) else { return nil }
-        return sessions.first { $0.consent.state == .allowed && $0.own.contains(tab.id) }
-    }
-
-    /// Which of your tabs have a line, after an agent took a tab, let one
-    /// go, was let in, or went.
-    func relined() {
-        var now: Set<Tab.ID> = []
-        for session in sessions where session.consent.state == .allowed {
-            let live = Set(session.browser?.tabs.map(\.id) ?? [])
-            now.formUnion(session.own.intersection(live))
-        }
-        if now != lined { lined = now }
     }
 
     /// Whether a connection is still one of them.
@@ -1254,7 +1182,6 @@ final class AgentControl: ObservableObject {
     /// another was answered starts its half second afresh, so the click
     /// that answered the one before can't answer it too.
     private func show() {
-        relined()
         // Each question waiting is a need of yours (AgentNeeds), said if you
         // are away; answered or gone, taken back.
         let needs = AgentNeeds.shared
@@ -1278,8 +1205,9 @@ final class AgentControl: ObservableObject {
         if shown !== session { session = shown }
         let room = allowed?.browser.map(ObjectIdentifier.init)
         if room != shownIn { shownIn = room }
-        // Another agent here: the last one's Done goes (AgentDoneStatus).
-        if let browser = allowed?.browser { AgentDone.shared.dismissAway(in: browser) }
+        // Another agent here: the last one's Done goes, unless it left
+        // pages of yours to close (AgentDone).
+        if let browser = allowed?.browser { AgentDone.shared.arrived(in: browser) }
         refold()
     }
 
@@ -1318,39 +1246,34 @@ final class AgentControl: ObservableObject {
         session.source?.cancel()
         session.source = nil
         work(on: nil, session)
-        if session.watching { AgentFollow.shared.drop() }
-        if session.beside { AgentBeside.shared.changed() }
         AgentAsk.shared.forget(session.own)
         AgentMarks.shared.forget(session.own)
         // Nothing it asked is waiting any more. Done says nothing: its chat
         // does (AgentNeeds).
         AgentNeeds.shared.resolve(session.id)
-        // Its tabs left in your window: offered to close, in one go. None
-        // left, its summary where its card was.
+        // Its pages signed in as you stay, as a page you might still want:
+        // listed under Done where its card was, with its summary, closed
+        // in one go from there (AgentDone).
+        let headless = session.browser?.agentPages.filter { session.own.contains($0.id) } ?? []
+        let asYou = headless.filter(\.asYou)
         if was == .allowed, let browser = session.browser {
-            let left = browser.tabs.filter { session.own.contains($0.id) }
-            if left.isEmpty {
-                AgentDone.shared.finishedAway(client: session.client, in: browser, summary: AgentSummary(session.steps))
-            } else {
-                AgentDone.shared.finished(client: session.client, tabs: left, touched: session.touched, in: browser,
-                                          summary: AgentSummary(session.steps))
-            }
+            AgentDone.shared.finished(client: session.client, pages: asYou, in: browser, summary: AgentSummary(session.steps))
         }
         // A download still coming stops, and what came of it goes; what
         // finished stays in its folder.
         for each in session.downloads where !each.file.done && !each.file.failed { each.cancel() }
         session.downloads = []
         session.attaching = nil
-        // Its headless pages go with it, and their store: nobody else can
+        // Its other pages go with it, and their store: nobody else can
         // see them, and nothing of them is kept. Unless the Lab is kept
         // open: then they stay in the hub for you and the next agent.
-        let headless = session.browser?.agentPages.filter { session.own.contains($0.id) } ?? []
-        let staying = AgentHub.staying(headless.map(\.id), pinned: AgentHub.shared.pinned)
+        let kept = AgentHub.staying(headless.filter { !$0.asYou }.map(\.id), pinned: AgentHub.shared.pinned)
+        let staying = kept.union(asYou.map(\.id))
         for tab in session.own {
             dismissDialog(tab)
             trails[tab] = nil
             // A tab the hub keeps keeps its device too.
-            if !staying.contains(tab) {
+            if !kept.contains(tab) {
                 devices[tab] = nil
                 AgentWatch.shared.close(tab)
             }
@@ -1362,7 +1285,7 @@ final class AgentControl: ObservableObject {
                 browser.closeAgentPage(tab)
             }
         }
-        AgentHub.shared.keep(headless.filter { staying.contains($0.id) })
+        AgentHub.shared.keep(headless.filter { kept.contains($0.id) })
         session.store = nil
         sessions.removeAll { $0 === session }
         if !sessions.contains(where: { $0.consent.state == .allowed }) {
@@ -1797,11 +1720,10 @@ final class AgentControl: ObservableObject {
         if let before = session.workingOn, before !== tab { before.agentWorking = false }
         session.workingOn = tab
         if let tab, !tab.agentWorking { tab.agentWorking = true }
-        if let tab, session.browser?.tabs.contains(where: { $0 === tab }) == true, session.lastLive !== tab {
-            session.lastLive = tab
-            if session.beside { AgentBeside.shared.changed() }
+        // A tab of yours (a dev server's): listed under its card from now on.
+        if let tab, !session.yours.contains(tab.id), session.browser?.tabs.contains(where: { $0 === tab }) == true {
+            session.yours.append(tab.id)
         }
-        follow(session)
         // Watching it in your window: the stage follows it from page to page
         // of its own, unless you picked one.
         if let tab, session.browser?.agentPages.contains(where: { $0 === tab }) == true {
@@ -1836,22 +1758,21 @@ final class AgentControl: ObservableObject {
 
     /// For the bench's `agents`.
     var state: [String: Any] {
-        // Every tab wearing the dot, in every window.
-        let marked = Browsers.all.flatMap(\.tabs).filter(\.agentWorking).map { Bench.short($0) }
+        // Every tab wearing the dot, in every window, and every page of an
+        // agent's own (its row under the card wears it).
+        let marked = Browsers.all.flatMap { $0.tabs + $0.agentPages }.filter(\.agentWorking).map { Bench.short($0) }
         // Every headless page there is, whoever's.
         let pages = Browsers.all.reduce(0) { $0 + $1.agentPages.count }
-        // How tall each tab's page in your windows is laid out, in points:
-        // an agent's line takes its height from it (AgentLine).
+        // How tall each tab's page in your windows is laid out, in points.
         let heights = Dictionary(Browsers.all.flatMap(\.tabs).map { (Bench.short($0), Int($0.web.frame.height)) },
                                  uniquingKeysWith: { first, _ in first })
         guard let session else {
             return ["running": running, "connected": false, "pillDrawn": false, "marked": marked, "pages": pages,
-                    "sessions": 0, "heights": heights, "following": AgentFollow.shared.pending,
-                    "done": AgentDone.shared.state, "doneAway": AgentDone.shared.awayState, "ask": AgentAsk.shared.state,
+                    "sessions": 0, "heights": heights,
+                    "done": AgentDone.shared.state, "ask": AgentAsk.shared.state,
                     "needs": AgentNeeds.shared.state,
                     "active": Browsers.all.first?.active.map { Bench.short($0) } ?? "",
-                    "visible": Browsers.all.first.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? [],
-                    "besideShown": Browsers.all.first.flatMap { AgentBeside.tab(in: $0) }.map { Bench.short($0) } ?? ""]
+                    "visible": Browsers.all.first.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? []]
         }
         return ["running": running, "connected": true, "state": Self.word(session.consent.state), "client": session.client,
                 "program": session.program, "seesTabs": session.consent.seesTabs, "wantsTabs": session.wantsTabs,
@@ -1860,7 +1781,7 @@ final class AgentControl: ObservableObject {
                 "own": session.own.count, "pages": pages, "sessions": sessions.count,
                 "allowedCount": sessions.filter { $0.consent.state == .allowed }.count,
                 "window": session.browser.flatMap { browser in Browsers.all.firstIndex { $0 === browser }.map { $0 + 1 } } ?? 0,
-                "asking": asking?.client ?? "", "stopTitle": AgentWords.stop, "headless": session.browser?.agentPages.filter { session.own.contains($0.id) }.count ?? 0,
+                "asking": asking?.client ?? "", "stopTitle": AgentWords.stop, "headless": session.ownPages.filter { !$0.asYou }.count,
                 "auto": session.auto, "justAdmitted": session.justAdmitted, "admissions": admissions, "wantsAlways": session.wantsAlways,
                 "offersAlways": session.noAlways == nil, "noAlways": session.noAlways ?? "",
                 "alwaysDrawn": alwaysBox?.window != nil, "busy": session.busy, "resting": resting,
@@ -1872,16 +1793,15 @@ final class AgentControl: ObservableObject {
                 "each": sessions.map { ["client": $0.client, "state": Self.word($0.consent.state), "own": $0.own.count,
                                         "pillDrawn": $0.stopButton?.window != nil] },
                 "workingOn": session.workingOn.map { Bench.short($0) } ?? "", "marked": marked,
-                // Its line under your tabs (AgentLine), and its own steps.
-                "lined": (session.browser?.tabs ?? []).filter { lined.contains($0.id) }.map { Bench.short($0) },
+                // Its own steps; its pages under its card, signed in as you
+                // or not; and the tabs of yours it worked in, listed there too.
                 "steps": session.steps.all.count, "stepsText": session.steps.text,
-                "watching": session.watching, "following": AgentFollow.shared.pending, "beside": session.beside,
-                "touched": (session.browser?.tabs ?? []).filter { session.touched.contains($0.id) }.map { Bench.short($0) },
-                "done": AgentDone.shared.state, "doneAway": AgentDone.shared.awayState, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,
+                "listed": session.ownPages.map { ["id": Bench.short($0), "asYou": $0.asYou] },
+                "yours": session.yourTabs.map { Bench.short($0) },
+                "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,
                 "needs": AgentNeeds.shared.state,
                 "active": session.browser?.active.map { Bench.short($0) } ?? "",
                 "visible": session.browser.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? [],
-                "besideShown": session.browser.flatMap { AgentBeside.tab(in: $0) }.map { Bench.short($0) } ?? "",
                 "heights": heights,
                 "launcher": session.launcher.map { ["path": $0.path, "identifier": $0.identifier, "team": $0.team,
                                                      "adhoc": $0.adhoc, "signed": $0.signed] } ?? [:]]
@@ -1965,7 +1885,7 @@ final class AgentControl: ObservableObject {
             guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
             return (tab, inspector)
         }
-        guard browser.agentPages.contains(where: { $0 === tab }) else {
+        guard browser.agentPages.contains(where: { $0 === tab }), !tab.asYou else {
             throw AgentRefusal(code: "not_headless", message: "\(tool) works only in a headless tab of your own",
                                hint: "Open the address with open_tab, without live.")
         }
@@ -2122,20 +2042,17 @@ final class AgentControl: ObservableObject {
                         throw AgentRefusal(code: "bad_request", message: "device is for a headless tab of your own",
                                            hint: "Leave out live, or leave out device.")
                     }
-                    // Your rows have one agent at a time in them.
-                    let rows = Set(Browsers.all.flatMap(\.tabs).map(\.id))
-                    if let other = sessions.first(where: { $0 !== session && !$0.own.isDisjoint(with: rows) }) {
-                        throw AgentRefusal(code: "busy_window", message: "\(other.client) is working in the person's window",
-                                           hint: "Leave out live: a headless tab of your own works beside it.")
-                    }
-                    let tab = browser.benchOpen(url, agent: true)
+                    // A page of its own like the rest, under its card, but
+                    // in your space's store: signed in as you are.
+                    let size = AgentRules.viewport(width: nil, height: nil)
+                    let tab = browser.openAgentPage(url, store: Spaces.store(for: browser.spaceID), load: false)
+                    tab.asYou = true
                     session.own.insert(tab.id)
-                    session.group = browser.groupAgentTab(tab, named: session.client.isEmpty ? "Agent" : session.client,
-                                                          into: session.group)
-                    AgentFollow.shared.listen()
+                    note(tab, ["do": "viewport", "width": Int(size.width), "height": Int(size.height)])
                     note(tab, ["do": "goto", "url": url.absoluteString])
+                    PageRoom.headless.house(tab, size: size)
                     work(on: tab, session)
-                    PageRoom.headless.house(tab)
+                    tab.go(to: Browser.page(url))
                     settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
                 } else {
                     var store = headlessStore(session)
@@ -2533,7 +2450,7 @@ final class AgentControl: ObservableObject {
     private func describe(_ tab: Tab, _ session: AgentSession) -> [String: Any] {
         var out: [String: Any] = ["page": session.handle(for: tab), "url": AgentRules.url(tab.address?.absoluteString ?? ""),
                                   "title": tab.title, "loading": tab.loading]
-        if session.browser?.agentPages.contains(where: { $0 === tab }) == true { out["headless"] = true }
+        if session.browser?.agentPages.contains(where: { $0 === tab }) == true, !tab.asYou { out["headless"] = true }
         if !session.own.contains(tab.id), session.consent.usesDevServers, AgentRules.isDevTab(tab) {
             out["dev"] = true
             if tab === session.browser?.active { out["looking"] = true }
@@ -2673,7 +2590,7 @@ final class AgentControl: ObservableObject {
     /// nor a live tab of its own, which is signed in as you are.
     private func evaluate(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
         let tab = try self.tab(request, session, browser, .drive)
-        guard browser.agentPages.contains(where: { $0 === tab }) else {
+        guard browser.agentPages.contains(where: { $0 === tab }), !tab.asYou else {
             throw AgentRefusal(code: "not_headless", message: "evaluate runs only in a headless tab of your own",
                                hint: "Open the address with open_tab, without live.")
         }
@@ -3038,8 +2955,7 @@ final class AgentControl: ObservableObject {
 
     /// A tab of its own put to the person (AgentWatch), to watch and take
     /// over: marked under its card and said if they are away (AgentNeeds),
-    /// shown in their window once they pick it, never picked for them. A
-    /// live one in their row is shown once they look at it. With `wait`,
+    /// shown in their window once they pick it, never picked for them. With `wait`,
     /// answered once they hand it back, it closes, or the wait is over;
     /// the ask stays up either way. "hide": no longer watched, unless the
     /// person has it.
@@ -3047,7 +2963,7 @@ final class AgentControl: ObservableObject {
                       _ answer: @escaping ([String: Any]) -> Void) throws {
         let handle = request["page"] as? String ?? ""
         guard let id = session.pages[handle], session.own.contains(id),
-              let tab = browser.tabs.first(where: { $0.id == id }) ?? browser.agentPages.first(where: { $0.id == id }) else {
+              let tab = browser.agentPages.first(where: { $0.id == id }) else {
             throw AgentRefusal(code: "stale_page", message: "No page “\(handle)” of yours", hint: "show_tab shows a tab you opened.")
         }
         let watch = AgentWatch.shared
@@ -3058,11 +2974,6 @@ final class AgentControl: ObservableObject {
             watch.hide(tab.id)
             return answer(["page": handle, "shown": false])
         }
-        // A tab of yours is in your window already: it is never picked for
-        // you, and once you look at it, it has been shown.
-        let yours = browser.tabs.contains(where: { $0 === tab })
-        let looking = { yours && browser.visibleTabIDs.contains(tab.id) }
-        if yours, looking() { return answer(["page": handle, "inWindow": true]) }
         guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
         let ask = (request["ask"] as? String).map { words in
             String(String.UnicodeScalarView(words.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" })).prefix(300)
@@ -3072,9 +2983,9 @@ final class AgentControl: ObservableObject {
         // A need of yours until it is handed back or hidden, however many
         // times the agent asks (AgentNeeds): marked under its card, and said
         // if you are away.
-        if ask != nil || request["take_over"] as? Bool == true || yours {
+        if ask != nil || request["take_over"] as? Bool == true {
             AgentNeeds.shared.raise(session.id, client: session.client, tab: tab.id, .page,
-                                    text: ask ?? (yours ? "It asks you to look at a tab" : "It asks you to take over a page"))
+                                    text: ask ?? "It asks you to take over a page")
         }
         let wait = min(max(request["wait"] as? Double ?? 0, 0), 600)
         let started = Date()
@@ -3082,13 +2993,7 @@ final class AgentControl: ObservableObject {
             guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
             var out: [String: Any] = ["page": handle]
             out.merge(watch.state(tab.id)) { $1 }
-            out["inWindow"] = yours ? looking() : AgentLab.shared.hosted === tab
-            // A tab of yours, looked at: shown, and nothing more is asked.
-            if yours, looking() {
-                watch.hide(tab.id)
-                out["shown"] = true
-                return answer(out)
-            }
+            out["inWindow"] = AgentLab.shared.hosted === tab
             if wait == 0 { return answer(out) }
             if !watch.shown(tab.id) {
                 out["closed"] = true
@@ -3282,12 +3187,11 @@ final class AgentControl: ObservableObject {
         }
         guard !browser.agentPages.contains(where: { $0 === tab }) else {
             throw AgentRefusal(code: "not_shown", message: "Nobody can see a headless tab to pick in it",
-                               hint: "Open the page with live: true, or ask the person to pick in a tab of theirs.")
+                               hint: "Ask the person to pick in a tab of theirs.")
         }
         guard tab.web.configuration.websiteDataStore.isPersistent || session.own.contains(tab.id) else {
             throw AgentRefusal(code: "private", message: "That is a private tab")
         }
-        if session.own.contains(tab.id), browser.tabs.contains(where: { $0 === tab }) { browser.select(tab) }
         let wait = min(max(request["wait"] as? Double ?? 60, 1), 120)
         Task { @MainActor [weak self] in
             let picked = await AgentPicks.shared.pick(tab, for: session, timeout: wait)
@@ -3345,7 +3249,8 @@ final class AgentControl: ObservableObject {
     private func storage(_ request: [String: Any], _ session: AgentSession, _ browser: Browser, _ answer: @escaping ([String: Any]) -> Void) throws {
         let tab = try self.tab(request, session, browser, .drive)
         let store = tab.web.configuration.websiteDataStore
-        guard browser.agentPages.contains(where: { $0 === tab }), !store.isPersistent || AgentProfiles.shared.holds(store) else {
+        guard browser.agentPages.contains(where: { $0 === tab }), !tab.asYou,
+              !store.isPersistent || AgentProfiles.shared.holds(store) else {
             throw AgentRefusal(code: "not_headless", message: "storage works only in a headless tab of your own",
                                hint: "Open the address with open_tab, without live.")
         }
@@ -3708,7 +3613,7 @@ final class AgentControl: ObservableObject {
         guard request["full"] as? Bool == true else { return picture(tab, session, width, answer) }
         // The whole page: a headless page laid out as tall as its document
         // for the picture, then put back. Nobody sees it in between.
-        guard browser.agentPages.contains(where: { $0 === tab }) else {
+        guard browser.agentPages.contains(where: { $0 === tab }), !tab.asYou else {
             throw AgentRefusal(code: "not_headless", message: "A whole-page picture is of a headless tab of your own",
                                hint: "Leave out full for this tab.")
         }

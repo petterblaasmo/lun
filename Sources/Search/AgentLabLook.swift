@@ -723,8 +723,8 @@ struct LabStepsList: View {
     }
 }
 
-/// The steps themselves, the newest kept in view: the Lab's list, and the
-/// agent line's panel under a tab of yours (AgentLine).
+/// The steps themselves, the newest kept in view: the watch bar's Steps
+/// (AgentWatchBar).
 struct LabStepsColumn: View {
     let steps: LabSteps
 

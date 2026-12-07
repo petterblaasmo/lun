@@ -108,7 +108,7 @@ struct AgentStatus: View {
         let needs = AgentNeeds.shared
         return AgentControl.shared.shown(in: browser).reduce(0) {
             $0 + cardHeight(row: row, auto: $1.auto, saved: !$1.files.isEmpty, needs: needs.needs($1.id),
-                            pages: $1.ownPages.count, all: $1.showsAllPages) + gap
+                            pages: $1.ownPages.count + $1.yourTabs.count, all: $1.showsAllPages) + gap
         }
     }
 }
@@ -167,9 +167,9 @@ private struct AgentStatusFace: View {
     }
 
     /// The column's: its name, short enough for the narrowest column, then
-    /// a row for each of its pages.
+    /// a row for each of its pages, and for each tab of yours it worked in.
     private var card: some View {
-        let pages = session.ownPages
+        let pages = session.ownPages + session.yourTabs
         let (rows, more) = AgentStatus.listed(pages.count, all: session.showsAllPages)
         return VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -196,7 +196,15 @@ private struct AgentStatusFace: View {
             if !pages.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(pages.prefix(rows)) { tab in
-                        AgentPageRow(tab: tab, session: session, need: needs.open(for: tab.id))
+                        if session.own.contains(tab.id) {
+                            AgentPageRow(tab: tab, client: session.client, need: needs.open(for: tab.id)) { [session] in
+                                AgentControl.shared.look(at: tab, of: session)
+                            }
+                        } else {
+                            AgentPageRow(tab: tab, client: session.client, need: needs.open(for: tab.id), yours: true) { [session] in
+                                AgentControl.shared.go(to: tab, of: session)
+                            }
+                        }
                     }
                     if more { moreRow(pages.count) }
                 }
@@ -348,8 +356,13 @@ private struct AgentStatusFace: View {
 /// and its row is lit while it is there.
 struct AgentPageRow: View {
     @ObservedObject var tab: Tab
-    let session: AgentSession
+    /// Whose page it is, as it calls itself.
+    let client: String
     let need: AgentNeed?
+    /// A tab of yours it worked in (a dev server's), rather than a page of
+    /// its own: the row takes you to it.
+    var yours = false
+    let act: () -> Void
     /// Which page your window's stage shows, if any (AgentLab).
     @ObservedObject private var lab = AgentLab.shared
     @Environment(\.greys) private var greys
@@ -369,35 +382,73 @@ struct AgentPageRow: View {
         return String(need.text.split(separator: "\n", omittingEmptySubsequences: true).first ?? Substring(need.text))
     }
 
+    private var tip: String {
+        if let need { return "\(client) needs you: \(need.text)" }
+        if yours { return "\(Self.name(of: tab)) — your tab, which \(client) is using" }
+        if tab.asYou { return "\(Self.name(of: tab)) — signed in as you" }
+        return Self.name(of: tab)
+    }
+
     var body: some View {
-        Button { [session] in AgentControl.shared.look(at: tab, of: session) } label: {
-            HStack(spacing: 8) {
-                Mark(icon: tab.icon, letter: tab.monogram, size: 14, globe: true)
-                    .overlay(alignment: .bottomTrailing) { AgentMark(tab: tab) }
-                Text(line)
-                    .font(.system(size: 12, weight: need == nil ? .regular : .medium))
-                    .foregroundStyle(need != nil || hovering ? Palette.ink : Palette.muted)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
-                if need != nil {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Palette.accent(tint))
-                        .accessibilityLabel("Needs you")
+        HStack(spacing: 0) {
+            Button(action: act) {
+                HStack(spacing: 8) {
+                    Mark(icon: tab.icon, letter: tab.monogram, size: 14, globe: true)
+                        .overlay(alignment: .bottomTrailing) { if !yours { AgentMark(tab: tab) } }
+                    if yours {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Palette.muted)
+                            .accessibilityLabel("Your tab")
+                    }
+                    Text(line)
+                        .font(.system(size: 12, weight: need == nil ? .regular : .medium))
+                        .foregroundStyle(need != nil || hovering ? Palette.ink : Palette.muted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    if tab.asYou, need == nil {
+                        Image(systemName: "person.crop.circle")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.muted)
+                            .accessibilityLabel("Signed in as you")
+                    }
+                    if need != nil, need?.kind != .submit {
+                        badge
+                    }
                 }
+                .padding(.leading, 2)
+                .padding(.trailing, 4)
+                .frame(maxWidth: .infinity, minHeight: AgentStatus.tabRow, maxHeight: AgentStatus.tabRow, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .padding(.leading, 2)
-            .padding(.trailing, 4)
-            .frame(maxWidth: .infinity, minHeight: AgentStatus.tabRow, maxHeight: AgentStatus.tabRow, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                .fill(lab.hosted === tab ? greys.wash : hovering ? greys.hover : .clear))
-            .contentShape(Rectangle())
+            .buttonStyle(Gives(to: 0.98))
+            .focusable(false)
+            // A step held before it submits: answered here, as in the bar
+            // over a page you watch (AgentAsk).
+            if let need, need.kind == .submit {
+                Menu {
+                    Button("Submit") { AgentAsk.shared.allow(tab) }
+                    Button("Don’t") { AgentAsk.shared.deny(tab) }
+                } label: { badge }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .padding(.trailing, 4)
+                    .help("Submit? \(need.text)")
+            }
         }
-        .buttonStyle(Gives(to: 0.98))
-        .focusable(false)
+        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+            .fill(lab.hosted === tab ? greys.wash : hovering ? greys.hover : .clear))
         .hovers($hovering)
-        .help(need.map { "\(session.client) needs you: \($0.text)" } ?? Self.name(of: tab))
+        .help(tip)
+    }
+
+    private var badge: some View {
+        Image(systemName: "exclamationmark.circle.fill")
+            .font(.system(size: 12))
+            .foregroundStyle(Palette.accent(tint))
+            .accessibilityLabel("Needs you")
     }
 }
 

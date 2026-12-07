@@ -478,7 +478,7 @@ struct SideBar: View {
             }
             .padding(.bottom, CGFloat(browser.players.count) * (rowHeight + SideBar.playerGap)
                      + (agentHere && !icons ? agentCards : 0)
-                     + (agentDoneHere ? AgentDoneStatus.cardHeight(row: rowHeight) + SideBar.playerGap : 0)
+                     + (agentDoneHere ? AgentDoneStatus.height(in: browser, row: rowHeight) + SideBar.playerGap : 0)
                      + (updateHere ? rowHeight + SideBar.playerGap : 0))
 
             VStack(spacing: 0) {
@@ -492,7 +492,7 @@ struct SideBar: View {
                         .padding(.bottom, SideBar.playerGap)
                         .transition(.opacity)
                 }
-                // Its card once it's done, having worked out of sight.
+                // Its card once it's done, with the pages it left.
                 if agentDoneHere {
                     AgentDoneStatus(browser: browser, style: .row)
                         .padding(.horizontal, Metrics.sideInset)
@@ -2272,7 +2272,7 @@ struct SideBar: View {
     /// An agent's card is showing in this window (AgentControl), and not
     /// folded away while they rest.
     private var agentHere: Bool { !agents.shown(in: browser).isEmpty && !agents.resting }
-    /// An agent done here, having left nothing in the window (AgentDoneStatus).
+    /// An agent done here (AgentDoneStatus).
     private var agentDoneHere: Bool { !icons && AgentDoneStatus.shown(in: browser) }
 
     /// The row that makes another: under the last tab, or above the loose

@@ -2,11 +2,11 @@ import Foundation
 
 // Ask before submitting, for the sites you choose: on such a site, before a
 // coding agent sends a form (a submit button, a Save, Send or Pay, a field
-// typed with submit, or Enter pressed), its line asks you, naming what it
-// is about to press, and it goes on only once you say Submit. Turned on or
-// off for a site from the hand on the agent's line there, or from the site's
-// card; kept between launches, in Lun's own settings, never as a row of its
-// own in Settings.
+// typed with submit, or Enter pressed), Lun asks you, naming what it is
+// about to press, and it goes on only once you say Submit: in the bar over
+// its page as you watch it (AgentWatchBar), or on the page's row under its
+// card. Turned on or off for a site from the site's card; kept between
+// launches, in Lun's own settings, never as a row of its own in Settings.
 //
 // A call waits for you a while. Not answered by then, the agent is told
 // you're being asked and to call again; the question stays up, a need of
@@ -99,7 +99,7 @@ final class AgentAsk: ObservableObject {
         return false
     }
 
-    /// Submit, on the line.
+    /// Submit, in the bar or on the row.
     func allow(_ tab: Tab) {
         guard let question = questions.removeValue(forKey: tab.id) else { return }
         AgentMarks.shared.release(tab.id)
@@ -111,7 +111,7 @@ final class AgentAsk: ObservableObject {
         resume?()
     }
 
-    /// Don't, on the line.
+    /// Don't, in the bar or on the row.
     func deny(_ tab: Tab) {
         guard let question = questions.removeValue(forKey: tab.id) else { return }
         AgentMarks.shared.release(tab.id)

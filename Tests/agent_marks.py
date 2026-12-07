@@ -9,10 +9,10 @@ the Mac: a test run keeps what it would have posted. With PICTURES, the
 window is pictured in light and dark from its own drawing, never the
 screen.
 
-Checked: the element it types in is marked over the page with what it
-does, for a moment, and not in its headless pages; the button it asks
-before pressing stays marked while its line asks, and goes once you answer,
-or scroll the page; it is said in a
+Checked, in your tab on a dev server it was let use: the element it types
+in is marked over the page with what it does, for a moment, and not in its
+headless pages; the button it asks before pressing stays marked while it
+asks, and goes once you answer, or scroll the page; it is said in a
 notification when it asks before submitting and when it asks you to take
 over a page; and not when it is done, by itself or stopped by you.
 """
@@ -60,10 +60,11 @@ def notices():
 
 
 def connect(path):
+    """Let use your dev servers: it opens the page in your tab on one."""
     a = ac.Client("claude-code")
-    n = a.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{ac.BASE}{path}", "live": True}})
+    n = a.send("tools/call", {"name": "open_tab", "arguments": {"url": f"{ac.BASE}{path}"}})
     ac.until(lambda: ac.agents().get("state") == "asking")
-    ac.agents("allow")
+    ac.agents("allow", dev=True)
     out, err = ac.said("open_tab", {}, a.answer(n))
     return a, out, err
 
@@ -78,8 +79,9 @@ def main():
 
         a, opened, err = connect("/form")
         clients.append(a)
-        t.ok("its live tab opens", not err and opened.get("page") == "p1", opened)
+        t.ok("it opens the page in your dev tab", not err and opened.get("page") == "p1" and opened.get("dev"), opened)
         tab = ac.agents().get("workingOn")
+        t.ok("listed under its card, as a tab of yours", ac.agents().get("yours") == [tab], ac.agents().get("yours"))
         ac.agents("lineselect", id=tab)
 
         ac.agents("marklasting", seconds=20)
@@ -93,7 +95,7 @@ def main():
         a.tool("click", element=ac.node(read, "textbox", "Name")["element"])
         t.ok("for a moment", ac.until(lambda: marks() == [], within=4), marks())
 
-        head, _ = a.tool("open_tab", url=f"{ac.BASE}/form?headless=1")
+        head, _ = a.tool("open_tab", url=f"{ac.BASE}/form?headless=1", new=True)
         hread, _ = a.tool("read_page", page=head["page"])
         a.tool("type", element=ac.node(hread, "textbox", "Name")["element"], text="Bo")
         t.ok("not in its headless pages", marks() == [], marks())
