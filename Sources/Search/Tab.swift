@@ -1722,6 +1722,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if ChromeOnlySites.applies(url ?? pageAddress) {
             add(ChromeOnlySites.page, .atDocumentStart, mainFrameOnly: true, in: .page)
         }
+        // Only in a Google Docs document's editor: Chrome's name, for its
+        // paste without formatting (see DocsPaste.swift).
+        if DocsPaste.applies(url ?? pageAddress) {
+            add(DocsPaste.page, .atDocumentStart, mainFrameOnly: true, in: .page)
+        }
         // Every frame: a page an extension lists reaches it as
         // chrome.runtime, made in the page's own world for the extensions
         // matched in Search's (see ExtensionExternal.swift).
