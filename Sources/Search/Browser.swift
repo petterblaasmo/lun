@@ -3650,7 +3650,9 @@ final class Browser: NSObject, ObservableObject {
     }
     /// The space on its way in while its rows slide into place, before the
     /// column takes it (SpaceSwipe.bring): drawn in the place beside this one.
-    var spaceComing: UUID?
+    var spaceComing: UUID? {
+        didSet { if let spaceComing, spaceComing != oldValue { blankAhead(spaceComing) } }
+    }
     /// The space a click or ⌃1–⌃9 is on its way to (goToSpace), from the
     /// moment it is asked for: the wash and the space buttons follow it at
     /// once, where spaceID comes only once the rows stand still, up to most
@@ -4232,6 +4234,28 @@ final class Browser: NSObject, ObservableObject {
         let tab = isPrivate ? Tab(shy: true) : Tab(configuration: Web.configuration(space: spaceID))
         adopt(tab)
         activeID = tab.id
+    }
+
+    /// The empty tab a space with nothing in front opens on (frontBlank),
+    /// put in its row as the space comes into sight rather than as it is
+    /// taken: until then its rows were drawn on the way in with the pins
+    /// alone, and the New Tab row popped in a second after they stopped
+    /// (#1245). Taken, the space finds it in front and makes no other; a
+    /// swipe brought back short leaves it there for next time.
+    func blankAhead(_ id: UUID) {
+        guard id != spaceID, !isPrivate, var row = parked[id], !row.tabs.isEmpty, row.active == nil else { return }
+        let tab = Tab(configuration: Web.configuration(space: id))
+        prepare(tab)
+        row.tabs.append(tab)
+        row.active = tab.id
+        parked[id] = row
+    }
+
+    /// `blankAhead` for the spaces either side of this one, which a swipe
+    /// draws from its first move, before any is on its way in.
+    func blankBeside() {
+        guard let here = spaces.firstIndex(where: { $0.id == spaceID }) else { return }
+        for at in [here - 1, here + 1] where spaces.indices.contains(at) { blankAhead(spaces[at].id) }
     }
 
     /// The blank tab in front, its page made as soon as something is typed
