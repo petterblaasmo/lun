@@ -586,13 +586,13 @@ final class MCPServer {
                  + "notification tells them if they are away. It is never brought up for them: they pick it, and then watch "
                  + "it in their window, where nothing they do reaches the page until they press Take Over; then you're "
                  + "refused everything on that tab until they press Hand Back. For a sign-in, a two-factor step or a "
-                 + "CAPTCHA: ask says what you need (\"Sign in to GitHub, then hand it back\"), take_over: true gives it to "
-                 + "them at once, and wait is how many seconds to wait until they hand it back or it closes (up to 600). "
+                 + "CAPTCHA: ask says what you need (\"Sign in to GitHub, then hand it back\"), take_over: true offers it "
+                 + "to them (offered: true until they press Take Over, held: true once they have), and wait is how many seconds to wait until they hand it back or it closes (up to 600). "
                  + "inWindow says whether they are looking at it. What they did stays in the tab's cookies, and in a "
                  + "profile, for next time too.",
              schema: pageArguments([
                  "ask": ["type": "string", "description": "What you need them to do, shown above the page"],
-                 "take_over": ["type": "boolean", "description": "Give them the page at once"],
+                 "take_over": ["type": "boolean", "description": "Offer them the page: it is theirs once they press Take Over"],
                  "wait": ["type": "number", "description": "Seconds to wait for them to hand it back, up to 600"],
              ]),
              run: { server, arguments in

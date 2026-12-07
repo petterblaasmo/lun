@@ -5,8 +5,11 @@ import WebKit
 // Watching an agent's tab, and taking it over: a page of an agent's own
 // you pick under its card shows in your window's stage (AgentLab), where
 // you watch what it does — nothing you do there reaches the page — until
-// you press Take Over (or the agent asks you to: a sign-in, a two-factor
-// step, a CAPTCHA, with show_tab). Then the page is yours to use, and the
+// you press Take Over. The agent may ask you to (a sign-in, a two-factor
+// step, a CAPTCHA, with show_tab's take_over), but only offers: the page is
+// never handed to you without your press. Taken over for you, it left the
+// agent refused and you holding a page you never chose to. Pressed, the
+// page is yours to use, and the
 // agent is refused everything on that tab, reading included, until you
 // press Hand Back. Going back to a tab of yours hands nothing back. Whatever
 // you did stays in the tab's store: signed in to a profile
@@ -26,6 +29,8 @@ final class AgentWatch {
         let client: String
         var ask: String?
         var held = false
+        /// The agent asked you to take it over (take_over), not yet pressed.
+        var offered = false
         var handedBack = 0
 
         init(tab: Tab, client: String) {
@@ -54,20 +59,28 @@ final class AgentWatch {
     /// What show_tab says of a tab shown.
     func state(_ id: Tab.ID) -> [String: Any] {
         guard let watch = watches[id] else { return ["shown": false, "held": false] }
-        return ["shown": true, "held": watch.held, "handedBack": watch.handedBack]
+        return ["shown": true, "held": watch.held, "offered": watch.offered, "handedBack": watch.handedBack]
     }
 
     func handedBack(_ id: Tab.ID) -> Int { watches[id]?.handedBack ?? 0 }
 
     /// The tab watched; `ask`, what the agent asks of you, said in the bar
-    /// once you look; `hold`, the page yours at once. Nothing is shown for
+    /// once you look; `offer`, Take Over offered and said in the bar too,
+    /// the page still the agent's until you press it. Nothing is shown for
     /// you: the stage only refreshes if it shows the page already.
-    func show(_ tab: Tab, client: String, ask: String?, hold: Bool) {
+    func show(_ tab: Tab, client: String, ask: String?, offer: Bool) {
         let watch = watches[tab.id] ?? Watch(tab: tab, client: client)
         watches[tab.id] = watch
         watch.ask = ask.map { String($0.prefix(300)) } ?? watch.ask
-        if hold, !watch.held { take(watch) } else { AgentLab.shared.refresh() }
+        if offer, !watch.held {
+            watch.offered = true
+            if watch.ask == nil { watch.ask = Self.offered }
+        }
+        AgentLab.shared.refresh()
     }
+
+    /// What the bar says of an offer that says nothing else.
+    static let offered = "take over this page. It stays the agent's until you press Take Over."
 
     /// The bar's button: taken over, or handed back.
     func press(_ tab: Tab, client: String) {
@@ -78,6 +91,7 @@ final class AgentWatch {
 
     private func take(_ watch: Watch) {
         watch.held = true
+        watch.offered = false
         AgentLab.shared.refresh()
         AgentLab.shared.keys(to: watch.tab.web)
     }

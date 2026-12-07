@@ -126,7 +126,13 @@ def main():
             waited["said"] = a.tool("show_tab", page=page, ask="Sign in, then hand it back", take_over=True, wait=30)
         thread = threading.Thread(target=wait_back, daemon=True)
         thread.start()
-        t.ok("take_over: the person has it", until(lambda: agents().get("watch", {}).get("held") is True, 10), agents().get("watch"))
+        t.ok("take_over: offered, never handed over unasked",
+             until(lambda: agents().get("watch", {}).get("offered") is True, 10) and agents().get("watch", {}).get("held") is False,
+             agents().get("watch"))
+        t.ok("and the agent still has it until the person presses Take Over", a.tool("screenshot", page=page)[1] is False)
+        agents("watch", do2="take")
+        t.ok("Take Over pressed: the person has it", until(lambda: agents().get("watch", {}).get("held") is True, 10)
+             and agents().get("watch", {}).get("offered") is False, agents().get("watch"))
         b = Client("claude-code")  # the same agent's second connection can't reach it either
         b.close()
         agents("watch", do2="click", x=x, y=y)

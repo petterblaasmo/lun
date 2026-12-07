@@ -2976,7 +2976,7 @@ final class AgentControl: ObservableObject {
             String(String.UnicodeScalarView(words.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" })).prefix(300)
         }.map(String.init)
         let before = watch.handedBack(tab.id)
-        watch.show(tab, client: session.client, ask: ask, hold: request["take_over"] as? Bool == true)
+        watch.show(tab, client: session.client, ask: ask, offer: request["take_over"] as? Bool == true)
         // A need of yours until it is handed back or hidden, however many
         // times the agent asks (AgentNeeds): marked under its card, and said
         // if you are away.
