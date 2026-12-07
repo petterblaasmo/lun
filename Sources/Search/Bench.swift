@@ -867,6 +867,8 @@ final class Bench {
             // A hidden probe's window is laid out on demand: the question
             // drawn, so its controls are there to be clicked.
             case "draw": browser.window?.contentView?.layoutSubtreeIfNeeded()
+            // The question's More…, opened: its ticks shown.
+            case "more": agents.asking?.showsMore = true
             case "click":
                 let which = request["on"] as? String ?? "allow"
                 let made = agents.madeClick(on: which, inside: request["outside"] as? Bool != true,

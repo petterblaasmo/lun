@@ -566,6 +566,7 @@ enum AgentWords {
 /// "Claude Code wants to use Search", Allow or Don't Allow.
 struct AgentQuestion: View {
     @ObservedObject var session: AgentSession
+    @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -584,67 +585,78 @@ struct AgentQuestion: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
-            // Ticked only by a fresh click on it, as Allow is pressed. The
-            // spot is as tall as the box is to land on (Ticked), so every
-            // click it gives under is one on the box.
-            Ticked("Let it see my open tabs", on: Binding(
-                get: { session.wantsTabs },
-                set: { _ in AgentControl.shared.toggleTabs(event: NSApp.currentEvent) }))
-                .background(ClickSpot { AgentControl.shared.tabsBox = $0 }.padding(.vertical, -Self.reach))
-                .modifier(Kept())
-            // Ticked to begin with: your tabs on localhost and other sites
-            // on this Mac, read and used as its own are (DevServer).
-            Ticked("Use my dev servers", on: Binding(
-                get: { session.wantsDevServers },
-                set: { _ in AgentControl.shared.toggleDevServers(event: NSApp.currentEvent) }))
-                .background(ClickSpot { AgentControl.shared.devBox = $0 }.padding(.vertical, -Self.reach))
-                .modifier(Kept())
-                .help("Your tabs on localhost, 127.0.0.1 and .test: it may read them, click and type in them, and read "
-                    + "their console and requests, without your sign-ins. Never another site, and never closed.")
-            // Off unless picked: a click on it opens the folder panel
-            // (AgentFiles), another takes the folder back.
-            Ticked(folderTitle, on: Binding(
-                get: { session.wantsFolder != nil },
-                set: { _ in AgentControl.shared.toggleFolder(event: NSApp.currentEvent) }))
-                .background(ClickSpot { AgentControl.shared.folderBox = $0 }.padding(.vertical, -Self.reach))
-                .modifier(Kept())
-                .help("Downloads in its own tabs are saved in that folder, and it may attach files from it to a page. "
-                    + "Nothing outside it, and never in your tabs.")
-            if let why = session.folderRefused {
-                Text("Not that folder: \(why).")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 23)
-            }
-            // Offered only for a program its signature names (AgentTrust);
-            // otherwise, why not.
-            if let why = session.noAlways {
-                Text("Can't be remembered: \(why).")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 23)
-            } else {
-                Ticked("Always allow \(session.client)", on: Binding(
-                    get: { session.wantsAlways },
-                    set: { _ in AgentControl.shared.toggleAlways(event: NSApp.currentEvent) }))
-                    .background(ClickSpot { AgentControl.shared.alwaysBox = $0 }.padding(.vertical, -Self.reach))
+            // What it may use besides its own tabs, under More…: a
+            // question with five controls was too much to answer at a
+            // glance, and each has a default that suits most agents.
+            if session.showsMore {
+                // Ticked only by a fresh click on it, as Allow is pressed. The
+                // spot is as tall as the box is to land on (Ticked), so every
+                // click it gives under is one on the box.
+                Ticked("Let it see my open tabs", on: Binding(
+                    get: { session.wantsTabs },
+                    set: { _ in AgentControl.shared.toggleTabs(event: NSApp.currentEvent) }))
+                    .background(ClickSpot { AgentControl.shared.tabsBox = $0 }.padding(.vertical, -Self.reach))
                     .modifier(Kept())
-                    .help(alwaysHelp)
+                // Ticked to begin with: your tabs on localhost and other sites
+                // on this Mac, read and used as its own are (DevServer).
+                Ticked("Use my dev servers", on: Binding(
+                    get: { session.wantsDevServers },
+                    set: { _ in AgentControl.shared.toggleDevServers(event: NSApp.currentEvent) }))
+                    .background(ClickSpot { AgentControl.shared.devBox = $0 }.padding(.vertical, -Self.reach))
+                    .modifier(Kept())
+                    .help("Your tabs on localhost, 127.0.0.1 and .test: it may read them, click and type in them, and read "
+                        + "their console and requests, without your sign-ins. Never another site, and never closed.")
+                // Off unless picked: a click on it opens the folder panel
+                // (AgentFiles), another takes the folder back.
+                Ticked(folderTitle, on: Binding(
+                    get: { session.wantsFolder != nil },
+                    set: { _ in AgentControl.shared.toggleFolder(event: NSApp.currentEvent) }))
+                    .background(ClickSpot { AgentControl.shared.folderBox = $0 }.padding(.vertical, -Self.reach))
+                    .modifier(Kept())
+                    .help("Downloads in its own tabs are saved in that folder, and it may attach files from it to a page. "
+                        + "Nothing outside it, and never in your tabs.")
+                if let why = session.folderRefused {
+                    Text("Not that folder: \(why).")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 23)
+                }
+                // Offered only for a program its signature names (AgentTrust);
+                // otherwise, why not.
+                if let why = session.noAlways {
+                    Text("Can't be remembered: \(why).")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 23)
+                } else {
+                    Ticked("Always allow \(session.client)", on: Binding(
+                        get: { session.wantsAlways },
+                        set: { _ in AgentControl.shared.toggleAlways(event: NSApp.currentEvent) }))
+                        .background(ClickSpot { AgentControl.shared.alwaysBox = $0 }.padding(.vertical, -Self.reach))
+                        .modifier(Kept())
+                        .help(alwaysHelp)
+                }
             }
             // The two pills every other question has: the refusal was bare
             // words, with nothing under the pointer or the press.
             HStack(spacing: 8) {
+                if !session.showsMore {
+                    TextLink("More…") { session.showsMore = true }
+                        .help(moreHelp)
+                }
                 Spacer(minLength: 8)
                 // This one and every agent waiting its turn, and nobody new
-                // for a few seconds: always there, for a client that asks
-                // again each time it is told no.
-                Pill("Don't Allow All", large: true) {
-                    AgentControl.shared.answer(allow: false, all: true, event: NSApp.currentEvent)
+                // for a few seconds: for a client that asks again each time
+                // it is told no. With one asking, Don't Allow says the same.
+                if agents.waiting >= 2 {
+                    Pill("Don't Allow All", large: true) {
+                        AgentControl.shared.answer(allow: false, all: true, event: NSApp.currentEvent)
+                    }
+                    .background(ClickSpot { AgentControl.shared.refuseAllButton = $0 })
+                    .help("Refuse this agent and every one waiting to ask, and take no new ones for a few seconds.")
                 }
-                .background(ClickSpot { AgentControl.shared.refuseAllButton = $0 })
-                .help("Refuse this agent and every one waiting to ask, and take no new ones for a few seconds.")
                 Pill("Don't Allow", large: true) { AgentControl.shared.answer(allow: false, event: NSApp.currentEvent) }
                     .background(ClickSpot { AgentControl.shared.refuseButton = $0 })
                 Pill("Allow", filled: true, large: true) { AgentControl.shared.answer(allow: true, event: NSApp.currentEvent) }
@@ -655,6 +667,12 @@ struct AgentQuestion: View {
         .padding(16)
         .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .padding(.horizontal, 16)
+    }
+
+    /// What More… holds, and what is chosen there now.
+    private var moreHelp: String {
+        "Its own tabs only, " + (session.wantsDevServers ? "and your dev servers" : "not your dev servers")
+            + ". More: let it see your open tabs, give it a folder for files, or always allow it."
     }
 
     /// The folder picked, by name, or the offer to pick one.

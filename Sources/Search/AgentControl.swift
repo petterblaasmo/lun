@@ -28,7 +28,8 @@ import WebKit
 // automatically". Several agents at once (eight at most), each asked in
 // turn: one question up at a time, the next once it is answered. Each has
 // its own Stop in the chrome; File › Stop Agent stops them all. Don't Allow refuses that one alone, and the next one waiting is
-// asked; Don't Allow All refuses every one waiting too. After Don't Allow
+// asked; Don't Allow All, offered with two or more waiting, refuses every
+// one waiting too. After Don't Allow
 // All, Stop, or a question left unanswered, nobody new connects for a few
 // seconds, so a client can't bury you in questions. One agent never sees
 // or touches another's tabs, not even with "Let it see my open tabs".
@@ -545,6 +546,8 @@ final class AgentSession: ObservableObject, Identifiable {
     @Published fileprivate(set) var wantsTabs = false
     /// "Always allow", as ticked in the question so far.
     @Published fileprivate(set) var wantsAlways = false
+    /// The question's ticks shown, under its More… (AgentQuestion).
+    @Published var showsMore = false
     /// Only looking (`lun context`): answered with your dev tabs, if it is
     /// remembered with them, and gone; never a question, a card or a tab.
     fileprivate(set) var peek = false
@@ -705,6 +708,9 @@ final class AgentControl: ObservableObject {
     /// The one whose question is up. One at a time: the next comes up once
     /// it is answered, and waits until then.
     @Published private(set) var asking: AgentSession?
+    /// The agents waiting to be answered, the one asked now among them:
+    /// with two or more, the question offers Don't Allow All.
+    var waiting: Int { sessions.filter { $0.consent.state == .asking }.count }
     /// Whether an agent holds a handle to this tab: its page stays in the
     /// window the agent found it in (PageHandover.swift), so the handle still
     /// answers there.
@@ -1430,7 +1436,8 @@ final class AgentControl: ObservableObject {
     /// Test runs only.
     func showForTest(_ client: String?, in browser: Browser? = nil, busy: Bool = true,
                      auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false,
-                     folder: URL? = nil, files: [AgentFile] = [], also: [String] = [], pages: [String] = []) {
+                     folder: URL? = nil, files: [AgentFile] = [], also: [String] = [], pages: [String] = [],
+                     waitingToo: [String] = []) {
         guard Store.testing else { return }
         for each in sessions {
             AgentNeeds.shared.resolve(each.id)
@@ -1459,6 +1466,12 @@ final class AgentControl: ObservableObject {
             more.browser = browser
             more.consent.hello()
             more.consent.answer(allow: true, seesTabs: false)
+            return more
+        } + waitingToo.map { name in
+            let more = AgentSession(fd: -1, program: "test")
+            more.client = name
+            more.browser = browser
+            more.consent.hello()
             return more
         }
         show()
@@ -1762,7 +1775,8 @@ final class AgentControl: ObservableObject {
         return ["running": running, "connected": true, "state": Self.word(session.consent.state), "client": session.client,
                 "program": session.program, "seesTabs": session.consent.seesTabs, "wantsTabs": session.wantsTabs,
                 "devServers": session.consent.usesDevServers, "wantsDevServers": session.wantsDevServers,
-                "drawn": allowButton?.window != nil && tabsBox?.window != nil,
+                "drawn": allowButton?.window != nil, "moreShown": session.showsMore,
+                "tabsDrawn": tabsBox?.window != nil, "denyAllDrawn": refuseAllButton?.window != nil, "waiting": waiting,
                 "own": session.own.count, "pages": pages, "sessions": sessions.count,
                 "allowedCount": sessions.filter { $0.consent.state == .allowed }.count,
                 "window": session.browser.flatMap { browser in Browsers.all.firstIndex { $0 === browser }.map { $0 + 1 } } ?? 0,
