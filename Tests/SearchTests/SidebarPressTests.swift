@@ -277,6 +277,9 @@ final class SidebarPressTests: XCTestCase {
     /// The press that selects (TabPress) held the drag back until the
     /// release: nothing moved under the hand, the row jumped on letting go,
     /// and a pin held still a moment before letting go wasn't moved at all.
+    /// A pin still moves while the button is down; a row carried down the
+    /// column only makes room (Carried), and the tabs move once, when it is
+    /// let go (#1128).
     func testRowsAndPinsMoveWhileTheButtonIsDown() async throws {
         for kind in ["row", "pin"] {
             let browser = makeBrowser()
@@ -293,7 +296,11 @@ final class SidebarPressTests: XCTestCase {
                 try await send(.leftMouseDragged, at: last, in: window)
             }
             try await Task.sleep(for: .milliseconds(100))
-            XCTAssertNotEqual(browser.tabs.map(\.id), before, "\(kind): moved while the button is still down")
+            if kind == "pin" {
+                XCTAssertNotEqual(browser.tabs.map(\.id), before, "pin: moved while the button is still down")
+            } else {
+                XCTAssertEqual(browser.tabs.map(\.id), before, "row: room made under the hand, the tabs not moved yet")
+            }
             // Held still a little, then let go (not long: a window off the
             // screen gets no real button, and a pin's tooltip ends the drag).
             try await Task.sleep(for: .milliseconds(150))
