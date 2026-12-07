@@ -772,7 +772,7 @@ final class AgentControl: ObservableObject {
                 }
             }
             // Marked where it acts, in a tab of yours.
-            if yours { AgentMarks.shared.mark(tab, verb: LabSteps.tool(verb), box: box) }
+            if yours { AgentMarks.shared.mark(tab, verb: AgentPhrases.mark(verb), box: box) }
             // What the field held, and where, are for the line only, never a test's.
             var bare = at
             bare["before"] = nil
@@ -806,6 +806,10 @@ final class AgentControl: ObservableObject {
     private var watch: Timer?
     /// The window showing the first allowed agent's Stop.
     @Published private(set) var shownIn: ObjectIdentifier?
+    /// The tabs of yours an allowed agent worked in (a dev server's): each
+    /// has the agent's line under its page (AgentYourLine), and the stage
+    /// makes room for it.
+    @Published private(set) var lined: Set<Tab.ID> = []
 
     // MARK: starting and stopping
 
@@ -1174,11 +1178,25 @@ final class AgentControl: ObservableObject {
     /// Whether a connection is still one of them.
     private func has(_ session: AgentSession) -> Bool { sessions.contains { $0 === session } }
 
+    /// The allowed agent that worked in a tab of yours, for its line.
+    func lineSession(for tab: Tab) -> AgentSession? {
+        guard lined.contains(tab.id) else { return nil }
+        return sessions.first { $0.consent.state == .allowed && $0.yours.contains(tab.id) }
+    }
+
+    /// Which of your tabs have the line, after an agent came to one, was
+    /// let in, or went.
+    private func reline() {
+        let now = Set(sessions.filter { $0.consent.state == .allowed }.flatMap(\.yours))
+        if now != lined { lined = now }
+    }
+
     /// What the window shows, after anything changed: the first question
     /// waiting, and the first agent allowed. A question come up after
     /// another was answered starts its half second afresh, so the click
     /// that answered the one before can't answer it too.
     private func show() {
+        reline()
         // Each question waiting is a need of yours (AgentNeeds), said if you
         // are away; answered or gone, taken back.
         let needs = AgentNeeds.shared
@@ -1416,7 +1434,7 @@ final class AgentControl: ObservableObject {
     func showForTest(_ client: String?, in browser: Browser? = nil, busy: Bool = true,
                      auto: Bool = false, justAdmitted: Bool = false, asking: Bool = false,
                      folder: URL? = nil, files: [AgentFile] = [], also: [String] = [], pages: [String] = [],
-                     waitingToo: [String] = []) {
+                     waitingToo: [String] = [], yours: [Tab] = [], steps: LabSteps? = nil) {
         guard Store.testing else { return }
         for each in sessions {
             AgentNeeds.shared.resolve(each.id)
@@ -1434,6 +1452,8 @@ final class AgentControl: ObservableObject {
         session.wantsFolder = folder
         if !asking { session.folder = folder }
         session.files = files
+        session.yours = yours.map(\.id)
+        if let steps { session.steps = steps }
         for (index, title) in pages.enumerated() {
             let tab = browser.openAgentPage(URL(string: "https://example.com/\(index)")!, store: .nonPersistent(), load: false)
             tab.restore(url: URL(string: "https://example.com/\(index)")!, title: title)
@@ -1699,6 +1719,7 @@ final class AgentControl: ObservableObject {
         // A tab of yours (a dev server's): listed under its card from now on.
         if let tab, !session.yours.contains(tab.id), session.browser?.tabs.contains(where: { $0 === tab }) == true {
             session.yours.append(tab.id)
+            reline()
         }
         // Watching it in your window: the stage follows it from page to page
         // of its own, unless you picked one.
@@ -1772,6 +1793,7 @@ final class AgentControl: ObservableObject {
                 // Its own steps; its pages under its card, signed in as you
                 // or not; and the tabs of yours it worked in, listed there too.
                 "steps": session.steps.all.count, "stepsText": session.steps.text,
+                "lined": (session.browser?.tabs ?? []).filter { lined.contains($0.id) }.map { Bench.short($0) },
                 "listed": session.ownPages.map { ["id": Bench.short($0), "asYou": $0.asYou] },
                 "yours": session.yourTabs.map { Bench.short($0) },
                 "done": AgentDone.shared.state, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,

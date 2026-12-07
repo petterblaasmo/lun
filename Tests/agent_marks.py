@@ -89,7 +89,7 @@ def main():
         a.tool("type", element=ac.node(read, "textbox", "Name")["element"], text="Ada")
         ms = marks()
         t.ok("the field it types in is marked, with what it does",
-             len(ms) == 1 and ms[0]["tab"] == tab and ms[0]["verb"] == "type" and ms[0]["box"][2] > 0, ms)
+             len(ms) == 1 and ms[0]["tab"] == tab and ms[0]["verb"] == "Type" and ms[0]["box"][2] > 0, ms)
         picture("agent-mark", marks=True)
         ac.agents("marklasting", seconds=1)
         a.tool("click", element=ac.node(read, "textbox", "Name")["element"])

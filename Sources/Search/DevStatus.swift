@@ -20,16 +20,19 @@ import SwiftUI
 /// on it rather than on the window.
 struct DevFoot: View {
     /// What the stage takes from a page for it: the line, and the panel
-    /// over it while that is open (DevPanel).
+    /// over it while that is open (DevPanel); and a coding agent's line,
+    /// while one works in this tab of yours (AgentYourLine).
     @MainActor
     static func room(_ tab: Tab) -> CGFloat {
         let mode = DevMode.shared
-        return mode.isOn(tab) ? DevStatusLine.height + (mode.panel(for: tab) != nil ? DevPanel.height : 0) : 0
+        let dev = mode.isOn(tab) ? DevStatusLine.height + (mode.panel(for: tab) != nil ? DevPanel.height : 0) : 0
+        return dev + (AgentControl.shared.lined.contains(tab.id) ? AgentYourLine.height : 0)
     }
 
-    /// Whether a tab's page has a foot at all: its site in Developer Mode.
+    /// Whether a tab's page has a foot at all: its site in Developer Mode,
+    /// or an agent working in it.
     @MainActor
-    static func footed(_ tab: Tab) -> Bool { DevMode.shared.isOn(tab) }
+    static func footed(_ tab: Tab) -> Bool { DevMode.shared.isOn(tab) || AgentControl.shared.lined.contains(tab.id) }
 
     let browser: Browser
     @ObservedObject var tab: Tab
@@ -40,24 +43,42 @@ struct DevFoot: View {
     @ObservedObject private var mode = DevMode.shared
     /// For Settings' switch for local sites.
     @ObservedObject private var prefs = Shared.prefs
+    @ObservedObject private var agents = AgentControl.shared
+    @ObservedObject private var asks = AgentAsk.shared
+    @Environment(\.spaceTint) private var tint
 
     var body: some View {
+        let dev = mode.isOn(tab)
+        let agent = agents.lineSession(for: tab)
         // As the stage decides it: a page of the web on screen here, tall
         // enough to spare the line.
-        if mode.isOn(tab), tab.isWeb, !tab.asleep, !tab.floating, page.height > DevStatusLine.height * 3 {
+        if dev || agent != nil, tab.isWeb, !tab.asleep, !tab.floating, page.height > DevStatusLine.height * 3 {
             VStack(spacing: 0) {
-                PageFoot(corner: corner)
-                    .fill(LabColours.raised, style: FillStyle(eoFill: true))
+                // The page's corners stand on what is right under it.
+                ZStack {
+                    PageFoot(corner: corner)
+                        .fill(agent != nil ? Palette.ground : LabColours.raised, style: FillStyle(eoFill: true))
+                    if agent != nil {
+                        PageFoot(corner: corner)
+                            .fill(AgentYourLine.wash(tint, asking: asks.question(for: tab) != nil), style: FillStyle(eoFill: true))
+                    }
+                }
                     .frame(height: corner)
                     .clipped()
                     .allowsHitTesting(false)
                 VStack(spacing: 0) {
-                    if let kind = mode.panel(for: tab) {
-                        DevPanelView(tab: tab, kind: kind)
-                            .frame(height: DevPanel.height)
+                    if let agent {
+                        AgentYourLine(tab: tab, session: agent)
+                            .frame(height: AgentYourLine.height)
                     }
-                    DevStatusLine(browser: browser, tab: tab, viewport: page.size, corner: corner)
-                        .frame(height: DevStatusLine.height)
+                    if dev {
+                        if let kind = mode.panel(for: tab) {
+                            DevPanelView(tab: tab, kind: kind)
+                                .frame(height: DevPanel.height)
+                        }
+                        DevStatusLine(browser: browser, tab: tab, viewport: page.size, corner: corner)
+                            .frame(height: DevStatusLine.height)
+                    }
                 }
                 .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: corner, bottomTrailingRadius: corner,
                                                   style: .continuous))

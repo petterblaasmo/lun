@@ -161,7 +161,6 @@ struct AgentWatchBar: View {
                     .popover(isPresented: $steps, arrowEdge: .bottom) {
                         LabStepsList(model: model)
                             .frame(width: 320, height: 360)
-                            .environment(\.colorScheme, .dark)
                     }
                 if let (tab, _) = question {
                     CardButton(title: "Submit") { AgentAsk.shared.allow(tab) }
@@ -189,6 +188,9 @@ struct AgentWatchBar: View {
             Text("You have the page. It waits until you hand it back.").foregroundStyle(Palette.ink)
         } else if let ask = model.ask {
             Text("asks: ").foregroundColor(Palette.muted) + Text(ask).foregroundColor(Palette.ink)
+        } else if model.busy, let now = model.steps.on(model.shownTab).last, !now.done {
+            // What it is doing on the page, said for people (AgentPhrases).
+            Text(AgentPhrases.doing(now)).foregroundStyle(Palette.ink)
         } else {
             Text(model.title).foregroundStyle(Palette.muted)
         }

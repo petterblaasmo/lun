@@ -106,8 +106,7 @@ final class AgentChromeLookTests: XCTestCase {
             // The steps list.
             let model = LabModel()
             model.steps = Self.record()
-            try await picture(LabStepsList(model: model).frame(width: 320, height: 360).environment(\.colorScheme, .dark),
-                              "steps-\(look)", width: 320, height: 360)
+            try await picture(LabStepsList(model: model).frame(width: 320, height: 360), "steps-\(look)", width: 320, height: 360)
 
             // Done, in each style, with a page signed in as you left.
             let page = browser.openAgentPage(try XCTUnwrap(URL(string: "about:blank")), store: .nonPersistent(), load: false)
@@ -126,6 +125,24 @@ final class AgentChromeLookTests: XCTestCase {
             tab.restore(url: URL(string: "http://localhost:3000/checkout")!, title: "Checkout")
             try await picture(DevStatusLine(browser: browser, tab: tab, viewport: CGSize(width: 1280, height: 760), corner: 10)
                 .frame(width: 900, height: DevStatusLine.height), "dev-line-\(look)", width: 900, height: DevStatusLine.height)
+
+            // An agent clicking in that tab of yours: its line over the
+            // Developer Mode line.
+            var steps = LabSteps()
+            let click = steps.begin("click", target: "", tab: tab.id, at: 0)
+            steps.located(click, role: "button", name: "Sign in", secret: false, typed: nil)
+            agents.showForTest("Claude Code", in: browser, yours: [tab], steps: steps)
+            let worker = try XCTUnwrap(agents.lineSession(for: tab), "your tab has the line")
+            try await picture(VStack(spacing: 0) {
+                AgentYourLine(tab: tab, session: worker).frame(height: AgentYourLine.height)
+                DevStatusLine(browser: browser, tab: tab, viewport: CGSize(width: 1280, height: 760), corner: 10)
+                    .frame(height: DevStatusLine.height)
+            }.frame(width: 900), "lines-\(look)", width: 900, height: AgentYourLine.height + DevStatusLine.height)
+            steps.end(click, error: nil, at: 0.3)
+            agents.showForTest("Claude Code", in: browser, busy: false, yours: [tab], steps: steps)
+            try await picture(AgentYourLine(tab: tab, session: try XCTUnwrap(agents.lineSession(for: tab))).frame(width: 900, height: AgentYourLine.height),
+                              "line-idle-\(look)", width: 900, height: AgentYourLine.height)
+            agents.showForTest(nil)
         }
     }
 
