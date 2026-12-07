@@ -26,7 +26,18 @@ enum AgentSetup {
         return (executable ?? bundle).deletingLastPathComponent().appendingPathComponent("lun")
     }
 
-    static var helper: URL { helper(bundle: Bundle.main.bundleURL, executable: Bundle.main.executableURL) }
+    static var helper: URL {
+        if Store.testing, let helperForTest { return helperForTest }
+        return helper(bundle: Bundle.main.bundleURL, executable: Bundle.main.executableURL)
+    }
+    /// A helper the offscreen pictures name, which a test runner has none
+    /// of: taken as there without looking. Test runs only.
+    static var helperForTest: URL?
+
+    /// Whether this copy has its helper to hand out.
+    static var hasHelper: Bool {
+        (Store.testing && helperForTest != nil) || FileManager.default.isExecutableFile(atPath: helper.path)
+    }
 
     static func clients(helper path: String) -> [Client] {
         let shell = quoted(path)

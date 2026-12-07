@@ -1382,10 +1382,14 @@ struct SettingsPanel: View {
                 }
             }
         case "agents":
-            if !searched, prefs.agents {
+            // The lines that connect each agent are found with the switch:
+            // "claude" or "cursor" finds them as well as the switch.
+            if prefs.agents {
                 ConnectAgents(browser: browser)
-                RememberedAgents()
-                AgentProfileList()
+                if !searched {
+                    RememberedAgents()
+                    AgentProfileList()
+                }
             }
         case "sites.scripts":
             if !searched, prefs.userScripts {
@@ -2263,7 +2267,7 @@ private struct ConnectAgents: View {
 
     var body: some View {
         let helper = AgentSetup.helper
-        if FileManager.default.isExecutableFile(atPath: helper.path) {
+        if AgentSetup.hasHelper {
             ForEach(AgentSetup.clients(helper: helper.path)) { client in
                 Rule()
                 SettingRow(icon: "terminal", title: client.name, detail: client.text, more: client.more) {

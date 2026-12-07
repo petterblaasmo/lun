@@ -702,7 +702,7 @@ struct AgentQuestion: View {
     private var allowHelp: String {
         guard session.notRemembered == nil else { return "Allowed this time only." }
         return "Lun remembers this, and won't ask again while it is the same agent. "
-            + "Forget it in Settings, under Let coding agents use Lun."
+            + "Forget it in Settings › General › Coding agents."
     }
 
     /// The name is the program's own word for itself; this is macOS's.
