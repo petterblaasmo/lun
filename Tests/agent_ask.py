@@ -35,7 +35,9 @@ SITE = "127.0.0.1"
 t = sv.T()
 
 
-def picture(name):
+def picture(name, over=False):
+    """`over`: with what Lun draws over the page (the question at its
+    foot), the page's picture put under it rather than over the window."""
     if PICTURES is None:
         return
     PICTURES.mkdir(parents=True, exist_ok=True)
@@ -45,7 +47,7 @@ def picture(name):
         sv.cmd({"do": "pages", "on": True})
         try:
             time.sleep(0.5)
-            sv.cmd({"do": "picture", "path": str(PICTURES / f"{name}-{look}.png")})
+            sv.cmd({"do": "picture", "path": str(PICTURES / f"{name}-{look}.png"), **({"page": False} if over else {})})
         finally:
             sv.cmd({"do": "pages", "on": False})
     sv.cmd({"do": "ui", "look": "light"})
@@ -147,19 +149,25 @@ def main():
 
         # In a tab of yours (a dev server's), in front: asked at the
         # window's foot, there being no bar of the agent's over it.
+        # Another agent, let use your dev servers.
         sv.cmd({"do": "select", "id": yours})
-        listed, _ = a.tool("list_tabs")
+        d = ac.Client("codex")
+        clients.append(d)
+        n = call(d, "list_tabs")
+        ac.until(lambda: ac.agents().get("state") == "asking")
+        ac.agents("allow", dev=True)
+        listed, _ = ac.said("list_tabs", {}, d.answer(n))
         mine = next((p for p in listed.get("tabs", []) if p["url"].endswith("/yours")), None)
         t.ok("your dev tab is the agent's to use", mine is not None, listed)
         if mine:
-            read, _ = a.tool("read_page", page=mine["page"])
-            n = call(a, "click", element=ac.node(read, "button", "Send")["element"])
+            read, _ = d.tool("read_page", page=mine["page"])
+            n = call(d, "click", element=ac.node(read, "button", "Send")["element"])
             ac.until(lambda: asked())
             qs = asked()
             t.ok("in your tab: asked about, in the tab in front", len(qs) == 1 and yours.startswith(qs[0]["tab"]), (qs, yours))
-            picture("agent-ask-yours")
+            picture("agent-ask-yours", over=True)
             ac.agents("lineask", id=yours, allow=False)
-            out, err = ac.said("click", {}, a.answer(n))
+            out, err = ac.said("click", {}, d.answer(n))
             t.ok("and Don't there tells it no", err and ac.code(out) == "declined", out)
 
         # Off again.
