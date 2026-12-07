@@ -83,7 +83,7 @@ final class AgentSummaryTests: XCTestCase {
     func testABookingWithASignIn() {
         let summary = AgentSummary(AgentChromeLookTests.record())
         XCTAssertEqual(summary.sentence(left: 1),
-                       "Signed in on fjord.example, filled in 2 fields and pressed \(q("Book")). Left 1 page open.")
+                       "Signed in on fjord.example, filled in 2 fields and pressed \(q("Book")). It left 1 page open.")
         XCTAssertEqual(summary.sites.first?.filled, ["Guests", "Name"], "not the fields it signed in with")
         XCTAssertEqual(summary.failed, 0, "a click that failed and then worked isn't said")
         let all = summary.sentence(left: 1) + summary.text(client: "Claude Code", left: 1)
@@ -140,9 +140,25 @@ final class AgentSummaryTests: XCTestCase {
             record.step("open", ["url": "https://\(site)/"])
             if index < 3 { record.step("click", tab: tab, role: "button", name: "Go") } else { record.step("read", tab: tab) }
         }
-        XCTAssertEqual(AgentSummary(record.steps).sentence(left: 2),
-                       "Pressed \(q("Go")) on a.example. Pressed \(q("Go")) on b.example. It also worked on 1 more site. "
-                       + "Also looked at d.example. Left 2 pages open.")
+        let summary = AgentSummary(record.steps)
+        XCTAssertEqual(summary.sentence(left: 2),
+                       "Pressed \(q("Go")) on a.example, then pressed \(q("Go")) on b.example, then worked on 1 more site. "
+                       + "It left 2 pages open.")
+        XCTAssertEqual(summary.sentence(left: 2).filter { $0 == "." }.count, 4, "two sentences, the sites' dots aside")
+    }
+
+    /// Worked on one site, failed a step, left pages: still two sentences.
+    func testAtMostTwoSentences() {
+        var record = Record()
+        let docs = UUID(), shop = UUID()
+        record.step("open", ["url": "https://docs.example/guide"])
+        record.step("read", tab: docs)
+        record.step("open", ["url": "https://shop.example/cart"])
+        record.step("click", tab: shop, error: "timeout", role: "button", name: "Pay")
+        record.step("type", tab: shop, role: "textbox", name: "Coupon", typed: "SPRING", before: "")
+        record.step("click", tab: shop, role: "button", name: "Apply")
+        XCTAssertEqual(AgentSummary(record.steps).sentence(left: 1),
+                       "Filled in \(q("Coupon")) on shop.example and pressed \(q("Apply")). 1 step didn't work, and it left 1 page open.")
     }
 
     func testLists() {

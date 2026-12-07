@@ -135,30 +135,35 @@ struct AgentSummary: Equatable {
         return Set(fields).count <= 2
     }
 
-    /// One or two plain sentences: what it did on each site, where else it
-    /// looked, what didn't work, and how many of its pages are still open.
+    /// One or two plain sentences, never more: what it did, on two sites
+    /// at most and how many more, or where it looked when it did nothing
+    /// there; then what didn't work and what it left open. The rest is in
+    /// the detail.
     func sentence(left: Int = 0) -> String {
-        var said: [String] = []
         let worked = sites.filter(\.did)
         let looked = sites.filter { !$0.did }.map(\.host)
-        for site in worked.prefix(2) { said.append(Self.capitalized(Self.clause(site)) + ".") }
-        if worked.count > 2 {
-            let more = worked.count - 2
-            said.append("It also worked on \(more == 1 ? "1 more site" : "\(more) more sites").")
-        }
-        if !looked.isEmpty {
-            said.append((worked.isEmpty ? "Looked at " : "Also looked at ") + Self.list(looked, most: 3) + ".")
-        }
-        if said.isEmpty {
+        let first: String
+        if !worked.isEmpty {
+            var clauses = worked.prefix(2).map(Self.clause)
+            if worked.count > 2 {
+                let more = worked.count - 2
+                clauses.append("worked on \(more == 1 ? "1 more site" : "\(more) more sites")")
+            }
+            first = clauses.joined(separator: ", then ")
+        } else if !looked.isEmpty {
+            first = "looked at " + Self.list(looked, most: 3)
+        } else {
             // Nothing tied to a site: what it changed, if anything.
             var parts: [String] = []
             if !fields.isEmpty { parts.append(fields.count == 1 ? "changed 1 field" : "changed \(fields.count) fields") }
             if !pressed.isEmpty { parts.append("pressed " + Self.list(pressed, most: 2)) }
-            said.append(parts.isEmpty ? "It didn't open or change anything." : Self.capitalized(Self.list(parts, most: 2)) + ".")
+            first = parts.isEmpty ? "it didn't open or change anything" : Self.list(parts, most: 2)
         }
-        if failed > 0 { said.append(failed == 1 ? "1 step didn't work." : "\(failed) steps didn't work.") }
-        if left > 0 { said.append(left == 1 ? "Left 1 page open." : "Left \(left) pages open.") }
-        return said.joined(separator: " ")
+        var then: [String] = []
+        if failed > 0 { then.append(failed == 1 ? "1 step didn't work" : "\(failed) steps didn't work") }
+        if left > 0 { then.append(left == 1 ? "it left 1 page open" : "it left \(left) pages open") }
+        let second = then.isEmpty ? "" : " " + Self.capitalized(then.joined(separator: ", and ")) + "."
+        return Self.capitalized(first) + "." + second
     }
 
     /// "signed in on fjord.example, filled in 3 fields and pressed “Book”"
