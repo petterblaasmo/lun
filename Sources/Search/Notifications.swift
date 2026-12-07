@@ -84,6 +84,31 @@ final class SiteNotifications: NSObject {
 
     private var on: Bool { Shared.prefs.siteNotifications }
 
+    /// Whether an agent's need may be said (AgentNeeds), never a question of
+    /// macOS's while an agent works: said where macOS already lets Lun
+    /// notify, as you set it in System Settings › Notifications; where it
+    /// hasn't asked yet, said quietly, to Notification Center only, with no
+    /// prompt (provisional), until you keep or turn off Lun's notifications
+    /// there. Refused there, never said. A test run is always let.
+    func mayNotify(_ then: @escaping @MainActor (Bool) -> Void) {
+        guard !Store.testing else { return then(true) }
+        let center = UNUserNotificationCenter.current()
+        // Its click comes back here (clicked), with no site asked first.
+        if center.delegate == nil { center.delegate = self }
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                DispatchQueue.main.async { MainActor.assumeIsolated { then(true) } }
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .badge, .provisional]) { granted, _ in
+                    DispatchQueue.main.async { MainActor.assumeIsolated { then(granted) } }
+                }
+            default:
+                DispatchQueue.main.async { MainActor.assumeIsolated { then(false) } }
+            }
+        }
+    }
+
     /// WebKit asks, as a store opens, what each site was told.
     @objc(notificationPermissionsForWebsiteDataStore:)
     nonisolated func permissions(_ store: WKWebsiteDataStore) -> NSDictionary {
