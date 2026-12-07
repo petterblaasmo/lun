@@ -723,8 +723,27 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         //
         // `worn`, not `cached`: with nothing kept for this look, the page's
         // own icon from the other look stays on rather than its letter.
-        let new = page.map(\.glyph) ?? Favicons.shared.worn(for: address, shy: shy)
+        let new = page.map(\.glyph) ?? declared ?? Favicons.shared.worn(for: address, shy: shy)
         if icon !== new { icon = new }
+    }
+
+    /// The icon this tab's own page declared this run, and for which page
+    /// and look. The one kept for a page is the last that any tab on it
+    /// declared, and a mailbox draws its unread count into its icon: with
+    /// Gmail pinned in several profiles, each one's count went to them all
+    /// (#1234). A tab wears its own page's while it is on that page.
+    private var ownIcon: (site: String, page: String, dark: Bool, image: NSImage)?
+
+    func declare(_ image: NSImage, site: String, page: String, dark: Bool) {
+        ownIcon = (site, page, dark, image)
+    }
+
+    /// `ownIcon`, while the tab is still on the page that declared it, in
+    /// the look it was declared in.
+    var declared: NSImage? {
+        guard let own = ownIcon, let address, own.dark == Favicons.dark,
+              Favicons.site(address) == own.site, Favicons.page(address) == own.page else { return nil }
+        return own.image
     }
 
     /// True while the caret is in something on the page that takes typing.
