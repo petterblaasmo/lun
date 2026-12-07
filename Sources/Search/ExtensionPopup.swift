@@ -254,12 +254,30 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
 
     /// Tells WebKit the popup's window and tab are gone.
     private func forget() {
+        if let web { unload(web) }
         if let page { Extensions.shared.controller.didCloseTab(page, windowIsClosing: false) }
         page = nil
         popover = nil
         web = nil
         extensionID = nil
         button = nil
+    }
+
+    /// Closed popups, kept until their page has unloaded.
+    private var unloading: [WKWebView] = []
+
+    /// A closed popup's page goes away as a page does in Chrome, its
+    /// pagehide and all, rather than being let go mid-page: its ports close
+    /// then (see ExtensionShims), and a worker that saves what the popup
+    /// sent it when they do, as VisitMark does its colour, saves it.
+    private func unload(_ web: WKWebView) {
+        web.uiDelegate = nil
+        web.navigationDelegate = nil
+        unloading.append(web)
+        web.loadHTMLString("", baseURL: nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            self?.unloading.removeAll { $0 === web }
+        }
     }
 
     /// A press on the button of an extension whose popup is up closes it,
