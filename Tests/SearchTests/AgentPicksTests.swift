@@ -6,6 +6,11 @@ import XCTest
 /// text for any chat app.
 @MainActor
 final class AgentPicksTests: XCTestCase {
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
     func testOnlyPlainWordsAndNumbersFromThePage() {
         let said: [String: Any] = ["framework": "react", "file": String(repeating: "a", count: 900), "line": 7,
                                    "column": true, "components": ["Card", 3, "Pricing"], "evil": ["x": 1]]
@@ -35,5 +40,29 @@ final class AgentPicksTests: XCTestCase {
         XCTAssertTrue(text.contains("- Styles: display: block; font-size: 24px"))
         XCTAssertTrue(text.contains("- Inside: div#team.card < main"))
         XCTAssertTrue(text.hasSuffix("```html\n<h2>Team</h2>\n```\n"), text)
+    }
+
+    /// Send to <agent> reaches it only when it asks (get_selection): the
+    /// outline says "Sent" only while a call of its is waiting.
+    func testTheOutlineSaysWhenItArrives() throws {
+        let browser = Browser(record: WindowRecord())
+        let agents = AgentControl.shared
+        agents.showForTest("Claude Code", in: browser)
+        defer {
+            agents.showForTest(nil)
+            browser.closeAll()
+        }
+        let session = try XCTUnwrap(agents.session)
+        let picks = AgentPicks.shared
+        XCTAssertEqual(picks.sentLabel(session), "Claude Code gets it next time it asks")
+        picks.listen(session.id)
+        picks.listen(session.id)
+        picks.stopListening(session.id)
+        XCTAssertEqual(picks.sentLabel(session), "Sent to Claude Code", "one call still waiting")
+        picks.stopListening(session.id)
+        XCTAssertEqual(picks.sentLabel(session), "Claude Code gets it next time it asks")
+        picks.listen(session.id)
+        picks.forget(session.id)
+        XCTAssertEqual(picks.sentLabel(session), "Claude Code gets it next time it asks", "gone with the connection")
     }
 }

@@ -28,7 +28,7 @@ import WebKit
 // same name — still with Stop. Anything Lun can't remember is asked every
 // time, and the question says so. Several agents at once (eight at most), each asked in
 // turn: one question up at a time, the next once it is answered. Each has
-// its own Stop in the chrome; File › Stop Agent stops them all. Don't Allow refuses that one alone, and the next one waiting is
+// its own Stop in the chrome; File › Stop Agent stops every one let in. Don't Allow refuses that one alone, and the next one waiting is
 // asked; it is asked again the next time it connects, with a way to turn
 // coding agents off in Settings. Don't Allow All, offered with two or more
 // waiting, refuses every one waiting too. After Don't Allow
@@ -1134,9 +1134,11 @@ final class AgentControl: ObservableObject {
 
     // MARK: ending
 
-    /// File › Stop Agent: every agent there is, and any question still up.
+    /// File › Stop Agent: every agent let in. A question still up stays,
+    /// for Don't Allow or Don't Allow All; with nobody let in, its key does
+    /// nothing, as the item it stands for is greyed out.
     func stopSession() {
-        for each in sessions { end(each, "stopped from the window") }
+        for each in sessions where each.consent.state == .allowed { end(each, "stopped from the window") }
     }
 
     /// Stop on an agent's card, pill, icon or line: that agent alone.
@@ -3188,16 +3190,24 @@ final class AgentControl: ObservableObject {
             return answer(out)
         }
         let started = Date()
+        // Waiting, what you send now reaches it at once, and the outline
+        // says so (AgentPicks.sentLabel).
+        if wait > 0 { picks.listen(session.id) }
+        let id = session.id
+        func done(_ out: [String: Any]) {
+            if wait > 0 { picks.stopListening(id) }
+            answer(out)
+        }
         func look() {
-            guard live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            guard live(session) else { return done(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
             if let pick = picks.sent[session.id], pick.id > after {
                 picks.given[session.id] = max(picks.given[session.id] ?? 0, pick.id)
-                return answer(selected(pick, session))
+                return done(selected(pick, session))
             }
             guard Date().timeIntervalSince(started) < wait else {
                 let said = wait > 0 ? "Nothing was sent to you within \(Int(wait)) s" : "Nothing has been sent to you yet"
-                return answer(AgentRefusal(code: "nothing_sent", message: said,
-                                           hint: "Ask the person to right-click the element in Lun and choose Send to \(session.client).").said)
+                return done(AgentRefusal(code: "nothing_sent", message: said,
+                                         hint: "Ask the person to right-click the element in Lun and choose Send to \(session.client).").said)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { look() }
         }
@@ -3226,7 +3236,10 @@ final class AgentControl: ObservableObject {
         }
         let wait = min(max(request["wait"] as? Double ?? 60, 1), 120)
         Task { @MainActor [weak self] in
+            // It is waiting for this pick: what's picked reaches it at once.
+            AgentPicks.shared.listen(session.id)
             let picked = await AgentPicks.shared.pick(tab, for: session, timeout: wait)
+            AgentPicks.shared.stopListening(session.id)
             guard let self else { return }
             guard self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
             switch picked {
