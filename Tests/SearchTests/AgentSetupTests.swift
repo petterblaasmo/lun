@@ -26,6 +26,20 @@ final class AgentSetupTests: XCTestCase {
         XCTAssertEqual(entry?["lun"]?["args"] as? [String], ["mcp"])
     }
 
+    /// Each app once, in one list: the lines to copy, the apps that add
+    /// Lun themselves where installed, and the line for any other app last,
+    /// which names none of those.
+    func testEachAppIsOfferedOnce() {
+        let path = "/Applications/Lun.app/Contents/Helpers/lun"
+        XCTAssertEqual(AgentSetup.ways(helper: path, installed: { _ in false }).map(\.id), ["claude", "codex", "other"])
+        XCTAssertEqual(AgentSetup.ways(helper: path, installed: { $0.id != "cursor" }).map(\.id),
+                       ["claude", "codex", "claude-desktop", "vscode", "other"])
+        let other = AgentSetup.clients(helper: path).first { $0.id == "other" }?.more ?? ""
+        for named in AgentSetup.installers.map(\.name) + ["Claude Code", "Codex"] {
+            XCTAssertFalse(other.contains(named), named)
+        }
+    }
+
     func testAnAwkwardPathIsQuotedForTheShellAndEscapedForJSON() {
         let path = "/Users/x/My Apps/Lun's \"copy\".app/Contents/Helpers/lun"
         XCTAssertEqual(AgentSetup.quoted(path), #"'/Users/x/My Apps/Lun'\''s "copy".app/Contents/Helpers/lun'"#)

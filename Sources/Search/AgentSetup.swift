@@ -51,7 +51,7 @@ enum AgentSetup {
             Client(id: "other", name: "Other apps",
                    text: "\"lun\": {\"command\": \(json(path)), \"args\": [\"mcp\"]}",
                    paste: "the app's list of MCP servers",
-                   more: "Claude Desktop, Cursor, VS Code and Gemini CLI keep their MCP servers in a JSON file: "
+                   more: "For any other app that keeps its MCP servers in a JSON file, such as Gemini CLI: "
                        + "this goes in that list, beside the others."),
         ]
     }
@@ -178,6 +178,30 @@ extension AgentSetup {
         image.draw(in: NSRect(x: 0, y: 0, width: 512, height: 512))
         NSGraphicsContext.restoreGraphicsState()
         return rep.representation(using: .png, properties: [:])
+    }
+
+    /// One way to connect an app: a line to copy, or an app that adds Lun
+    /// itself. Each app once.
+    enum Way: Equatable, Identifiable {
+        case copy(Client)
+        case add(Installer)
+
+        var id: String {
+            switch self {
+            case .copy(let client): return client.id
+            case .add(let installer): return installer.id
+            }
+        }
+    }
+
+    /// What Settings offers, one row an app: the command-line agents' lines,
+    /// then the apps installed here that add Lun themselves, then the line
+    /// for any other app, last.
+    static func ways(helper path: String, installed: (Installer) -> Bool) -> [Way] {
+        let lines = clients(helper: path)
+        return lines.filter { $0.id != "other" }.map(Way.copy)
+            + installers.filter(installed).map(Way.add)
+            + lines.filter { $0.id == "other" }.map(Way.copy)
     }
 
     /// Where each installed app is.
