@@ -2715,6 +2715,19 @@ enum ExtensionShims {
         }
       }
 
+      // Chrome's InputDeviceCapabilities, which WebKit never had: Vimium C's
+      // Chrome build makes one for every mouse event it sends (as the
+      // event's sourceCapabilities, which WebKit leaves unread), and with
+      // none to make, its link hints threw before the click, silently, and
+      // a hint picked did nothing (#1221).
+      if (typeof root.InputDeviceCapabilities !== "function") {
+        const InputDeviceCapabilities = class InputDeviceCapabilities {
+          constructor(init) { this.firesTouchEvents = !!(init && init.firesTouchEvents); }
+        };
+        try { Object.defineProperty(root, "InputDeviceCapabilities", { value: InputDeviceCapabilities, configurable: true, writable: true }); }
+        catch (e) {}
+      }
+
       if (inContent) {
         // A content script reads an extension page's frame as
         // webkit-masked-url://hidden/, src and attribute alike, even a frame
