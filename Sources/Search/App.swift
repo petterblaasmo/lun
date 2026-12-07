@@ -383,6 +383,7 @@ struct SearchApp: App {
                     // the one with the keys (up to four).
                     if browser.activeSplit != nil {
                         Button("Add Page to Split View") { browser.addPaneToSplit() }
+                            .shortcut("tabs.addPane")
                             .disabled(!browser.canAddPane)
                     }
                     Button("Focus Left Page") { browser.focusPane(onLeft: true) }
