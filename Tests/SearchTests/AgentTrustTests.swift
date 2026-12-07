@@ -229,6 +229,14 @@ final class AgentTrustTests: XCTestCase {
         XCTAssertEqual(source.components(separatedBy: "AgentTrust.shared.forgetAll()").count, 2, "and nowhere else")
     }
 
+    /// Forget and Delete in Settings ask first, in plain words.
+    func testForgetAndDeleteAskFirst() {
+        XCTAssertEqual(AgentAsks.forget("Claude Code"), "Forget Claude Code?")
+        XCTAssertEqual(AgentAsks.forgetDetail("Claude Code"), "Lun asks you again the next time Claude Code wants to use it.")
+        XCTAssertEqual(AgentAsks.delete("Lab"), "Delete the profile “Lab”?")
+        XCTAssertTrue(AgentAsks.deleteDetail.hasSuffix("This can't be undone."))
+    }
+
     /// Settings says what turning it off takes, each by name, before it does.
     func testTurningAgentsOffSaysWhatGoes() {
         XCTAssertNil(AgentsOff.detail(remembered: [], profiles: [], connected: 0), "nothing goes: not asked")

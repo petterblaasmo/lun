@@ -72,5 +72,10 @@ final class AgentSettingsDrawnTests: XCTestCase {
             let found = try await draw("agent-settings-found", dark: dark, found: "claude")
             XCTAssertGreaterThan(found.size.width, 0)
         }
+        // A copy without its helper says so, for whoever has one.
+        AgentSetup.helperForTest = nil
+        for dark in [false, true] {
+            _ = try await draw("agent-settings-no-helper", dark: dark)
+        }
     }
 }

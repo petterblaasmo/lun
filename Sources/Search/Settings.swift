@@ -2303,6 +2303,16 @@ enum AgentsOff {
     }
 }
 
+/// What Settings asks before it forgets an agent or deletes its profile.
+enum AgentAsks {
+    static func forget(_ client: String) -> String { "Forget \(client)?" }
+    static func forgetDetail(_ client: String) -> String {
+        "Lun asks you again the next time \(client) wants to use it."
+    }
+    static func delete(_ profile: String) -> String { "Delete the profile “\(profile)”?" }
+    static let deleteDetail = "Its sign-ins and everything else it kept are deleted, and its pages close. This can't be undone."
+}
+
 /// The line that connects each kind of agent to this copy of Lun
 /// (AgentSetup), with Copy. Under "Let coding agents use Lun", while it is on.
 private struct ConnectAgents: View {
@@ -2311,34 +2321,39 @@ private struct ConnectAgents: View {
     var body: some View {
         let helper = AgentSetup.helper
         if AgentSetup.hasHelper {
-            ForEach(AgentSetup.clients(helper: helper.path)) { client in
+            // Each app once: a line to copy, or Add for an app installed here
+            // that adds Lun itself, after asking you.
+            ForEach(AgentSetup.ways(helper: helper.path, installed: { AgentSetup.installed($0) != nil })) { way in
                 Rule()
-                SettingRow(icon: "terminal", title: client.name, detail: client.text, more: client.more) {
-                    Pill("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(client.text, forType: .string)
-                        browser.announce("Copied: paste it into \(client.paste)")
+                switch way {
+                case .copy(let client):
+                    SettingRow(icon: client.id == "other" ? "curlybraces" : "terminal", title: client.name,
+                               detail: client.text, more: client.more) {
+                        Pill("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(client.text, forType: .string)
+                            browser.announce("Copied: paste it into \(client.paste)")
+                        }
                     }
-                }
-            }
-            // Apps that add Lun themselves, after asking you.
-            ForEach(AgentSetup.installers.filter { AgentSetup.installed($0) != nil }) { installer in
-                Rule()
-                SettingRow(icon: "plus.app", title: installer.name, detail: "Add Lun to \(installer.name)", more: installer.more) {
-                    Pill("Add") {
-                        do {
-                            try AgentSetup.install(installer, helper: helper.path)
-                            browser.announce("\(installer.name) asks you before it adds Lun")
-                        } catch {
-                            browser.announce("Couldn't hand Lun to \(installer.name): \(error.localizedDescription)")
+                case .add(let installer):
+                    SettingRow(icon: "plus.app", title: installer.name,
+                               detail: "Opens \(installer.name), which asks before it adds Lun", more: installer.more) {
+                        Pill("Add…") {
+                            do {
+                                try AgentSetup.install(installer, helper: helper.path)
+                                browser.announce("\(installer.name) asks you before it adds Lun")
+                            } catch {
+                                browser.announce("Couldn't hand Lun to \(installer.name): \(error.localizedDescription)")
+                            }
                         }
                     }
                 }
             }
         } else {
+            // A copy built without its helper: said for whoever has one.
             Rule()
-            SettingRow(icon: "terminal", title: "No helper in this copy of Lun",
-                       detail: "./build.sh puts it in Contents/Helpers/lun") { EmptyView() }
+            SettingRow(icon: "exclamationmark.triangle", title: "This copy of Lun can't connect agents",
+                       detail: "A part of it is missing. Download Lun again from lunbrowser.com") { EmptyView() }
         }
     }
 }
@@ -2355,7 +2370,12 @@ private struct AgentProfileList: View {
             SettingRow(icon: "person.crop.square", title: "Profile “\(profile.name)”",
                        detail: "Last used by \(profile.usedBy) \(RememberedAgents.when(profile.used)) · kept since \(RememberedAgents.day(profile.created))",
                        more: "An agent's own cookies and storage, kept on this Mac between connections so a sign-in lasts. Never your browsing data. Delete closes its pages and takes everything it kept; turning off Let coding agents use Lun deletes every profile.") {
-                Pill("Delete") { Task { @MainActor in await profiles.delete(profile.id) } }
+                Pill("Delete…") {
+                    // Its sign-ins go for good: asked first.
+                    guard Store.testing || Question(AgentAsks.delete(profile.name), detail: AgentAsks.deleteDetail,
+                                                    confirm: "Delete", destructive: true).run() else { return }
+                    Task { @MainActor in await profiles.delete(profile.id) }
+                }
             }
         }
     }
@@ -2370,9 +2390,14 @@ private struct RememberedAgents: View {
         ForEach(trust.remembered) { entry in
             Rule()
             SettingRow(icon: "checkmark.shield", title: entry.client,
-                       detail: "Allowed · used \(Self.when(entry.used)) · asks again after \(Self.day(entry.expires))",
-                       more: entry.path.isEmpty ? nil : "Started by \(AgentLauncher.called(entry.path)), signed by \(entry.signer) (\(entry.identifier), team \(entry.team)), last seen at \(entry.path). Let in without asking only while that program still passes its code signature and it calls itself “\(entry.client)”.") {
-                Pill("Forget") { trust.forget(entry.id) }
+                       detail: "Allowed · last used \(Self.when(entry.used))",
+                       more: "Lun asks again after \(Self.day(entry.expires)), or once it goes unused for a week."
+                           + (entry.path.isEmpty ? "" : " Started by \(AgentLauncher.called(entry.path)), signed by \(entry.signer) (\(entry.identifier), team \(entry.team)), last seen at \(entry.path). Let in without asking only while that program still passes its code signature and it calls itself “\(entry.client)”.")) {
+                Pill("Forget…") {
+                    guard Store.testing || Question(AgentAsks.forget(entry.client), detail: AgentAsks.forgetDetail(entry.client),
+                                                    confirm: "Forget").run() else { return }
+                    trust.forget(entry.id)
+                }
             }
         }
     }
