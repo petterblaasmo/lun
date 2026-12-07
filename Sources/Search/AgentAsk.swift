@@ -9,8 +9,9 @@ import Foundation
 // own in Settings.
 //
 // A call waits for you a while. Not answered by then, the agent is told
-// you're being asked and to call again; the question stays up, and your
-// answer is kept for that call.
+// you're being asked and to call again; the question stays up, a need of
+// yours until it is answered (AgentNeeds), and your answer is kept for that
+// call.
 
 @MainActor
 final class AgentAsk: ObservableObject {
@@ -26,13 +27,16 @@ final class AgentAsk: ObservableObject {
         let what: String
         let host: String
         let client: String
+        /// The agent asking (AgentSession.id), whose need it is.
+        let session: UUID
         fileprivate var resume: (() -> Void)?
         fileprivate var refuse: ((AgentRefusal) -> Void)?
 
-        init(what: String, host: String, client: String) {
+        init(what: String, host: String, client: String, session: UUID) {
             self.what = what
             self.host = host
             self.client = client
+            self.session = session
         }
 
         var waiting: Bool { resume != nil }
@@ -65,7 +69,7 @@ final class AgentAsk: ObservableObject {
     /// Whether a step in a tab may go on now. If not, it is put to you:
     /// `resume` runs once you say Submit while it waits, `refuse` answers it
     /// if you say no, or once it has waited long enough.
-    func clear(_ tab: Tab, client: String, what: String, submits: Bool,
+    func clear(_ tab: Tab, client: String, session: UUID, what: String, submits: Bool,
                resume: @escaping () -> Void, refuse: @escaping (AgentRefusal) -> Void) -> Bool {
         guard submits, let host = Self.site(tab.address), sites.contains(host) else { return true }
         let key = "\(tab.id)|\(what)"
@@ -80,11 +84,11 @@ final class AgentAsk: ObservableObject {
             old.refuse = nil
             waiting(Self.waiting(old.host))
         }
-        let question = Question(what: what, host: host, client: client)
+        let question = Question(what: what, host: host, client: client, session: session)
         question.resume = resume
         question.refuse = refuse
         questions[tab.id] = question
-        AgentNotice.post("\(client.isEmpty ? "The agent" : client) asks before submitting", "\(what) on \(host)", tab: tab)
+        AgentNeeds.shared.raise(session, client: client, tab: tab.id, .submit, text: "\(what) on \(host)")
         DispatchQueue.main.asyncAfter(deadline: .now() + (patienceForTest ?? Self.patience)) { [weak self, weak question] in
             guard let self, let question, questions[tab.id] === question, let refuse = question.refuse else { return }
             question.resume = nil
@@ -99,6 +103,7 @@ final class AgentAsk: ObservableObject {
     func allow(_ tab: Tab) {
         guard let question = questions.removeValue(forKey: tab.id) else { return }
         AgentMarks.shared.release(tab.id)
+        AgentNeeds.shared.resolve(question.session, tab: tab.id, .submit)
         granted.insert("\(tab.id)|\(question.what)")
         let resume = question.resume
         question.resume = nil
@@ -110,6 +115,7 @@ final class AgentAsk: ObservableObject {
     func deny(_ tab: Tab) {
         guard let question = questions.removeValue(forKey: tab.id) else { return }
         AgentMarks.shared.release(tab.id)
+        AgentNeeds.shared.resolve(question.session, tab: tab.id, .submit)
         if let refuse = question.refuse {
             question.resume = nil
             question.refuse = nil
@@ -121,7 +127,9 @@ final class AgentAsk: ObservableObject {
 
     /// Its agent gone: nothing left asked in its tabs.
     func forget(_ tabs: Set<Tab.ID>) {
-        for id in tabs { questions[id] = nil }
+        for id in tabs {
+            if let question = questions.removeValue(forKey: id) { AgentNeeds.shared.resolve(question.session, tab: id, .submit) }
+        }
         granted = granted.filter { key in !tabs.contains { key.hasPrefix("\($0)|") } }
         declined = declined.filter { key in !tabs.contains { key.hasPrefix("\($0)|") } }
     }

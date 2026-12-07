@@ -85,6 +85,7 @@ final class AgentWatch {
     private func handBack(_ watch: Watch) {
         watch.held = false
         watch.handedBack += 1
+        AgentNeeds.shared.resolve(page: watch.tab.id)
         // The keys out of the page, and with them any password lock (#693).
         SecureInput.resign(watch.tab.web)
         AgentLab.shared.refresh()
@@ -100,6 +101,7 @@ final class AgentWatch {
     func hide(_ id: Tab.ID) {
         guard let watch = watches.removeValue(forKey: id) else { return }
         if watch.held { watch.handedBack += 1 }
+        AgentNeeds.shared.resolve(page: id)
         AgentLab.shared.refresh()
     }
 
@@ -112,7 +114,10 @@ final class AgentWatch {
 
     /// Every watch over: the Lab closed.
     func endAll() {
-        for watch in watches.values where watch.held { watch.handedBack += 1 }
+        for watch in watches.values {
+            if watch.held { watch.handedBack += 1 }
+            AgentNeeds.shared.resolve(page: watch.tab.id)
+        }
         watches.removeAll()
     }
 }

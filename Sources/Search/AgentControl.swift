@@ -767,7 +767,7 @@ final class AgentControl: ObservableObject {
             if verb == "click" || verb == "type" {
                 let element = LabSteps.element(role: at["role"] as? String ?? "", name: at["name"] as? String ?? "")
                 let submits = verb == "click" ? at["submits"] as? Bool == true : request["submit"] as? Bool == true
-                let clear = AgentAsk.shared.clear(tab, client: session.client, what: verb == "type" ? "Enter in \(element)" : element,
+                let clear = AgentAsk.shared.clear(tab, client: session.client, session: session.id, what: verb == "type" ? "Enter in \(element)" : element,
                                                   submits: submits,
                                                   resume: { [weak self] in self?.run(verb, request, in: session, answer) },
                                                   refuse: { answer($0.said) })
@@ -1224,6 +1224,16 @@ final class AgentControl: ObservableObject {
     /// that answered the one before can't answer it too.
     private func show() {
         relined()
+        // Each question waiting is a need of yours (AgentNeeds), said if you
+        // are away; answered or gone, taken back.
+        let needs = AgentNeeds.shared
+        for each in sessions where !each.peek {
+            if each.consent.state == .asking {
+                needs.raise(each.id, client: each.client, .consent, text: "Answer it in Lun’s window.")
+            } else {
+                needs.resolve(each.id, .consent)
+            }
+        }
         let next = sessions.first { $0.consent.state == .asking }
         if next !== asking {
             if let next {
@@ -1281,14 +1291,9 @@ final class AgentControl: ObservableObject {
         if session.beside { AgentBeside.shared.changed() }
         AgentAsk.shared.forget(session.own)
         AgentMarks.shared.forget(session.own)
-        // Done by itself, rather than stopped by you: said, if you aren't
-        // looking at its tab.
-        if was == .allowed, !why.hasPrefix("stopped") {
-            let summary = AgentSummary(session.steps)
-            let left = session.browser?.tabs.filter { session.own.contains($0.id) } ?? []
-            AgentNotice.post("\(session.client.isEmpty ? "The agent" : session.client) is done", AgentNotice.done(summary, left: left.count),
-                             tab: left.first)
-        }
+        // Nothing it asked is waiting any more. Done says nothing: its chat
+        // does (AgentNeeds).
+        AgentNeeds.shared.resolve(session.id)
         // Its tabs left in your window: offered to close, in one go. None
         // left, its summary where its card was.
         if was == .allowed, let browser = session.browser {
@@ -1809,6 +1814,7 @@ final class AgentControl: ObservableObject {
             return ["running": running, "connected": false, "pillDrawn": false, "marked": marked, "pages": pages,
                     "sessions": 0, "heights": heights, "following": AgentFollow.shared.pending,
                     "done": AgentDone.shared.state, "doneAway": AgentDone.shared.awayState, "ask": AgentAsk.shared.state,
+                    "needs": AgentNeeds.shared.state,
                     "active": Browsers.all.first?.active.map { Bench.short($0) } ?? "",
                     "visible": Browsers.all.first.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? [],
                     "besideShown": Browsers.all.first.flatMap { AgentBeside.tab(in: $0) }.map { Bench.short($0) } ?? ""]
@@ -1838,6 +1844,7 @@ final class AgentControl: ObservableObject {
                 "watching": session.watching, "following": AgentFollow.shared.pending, "beside": session.beside,
                 "touched": (session.browser?.tabs ?? []).filter { session.touched.contains($0.id) }.map { Bench.short($0) },
                 "done": AgentDone.shared.state, "doneAway": AgentDone.shared.awayState, "ask": AgentAsk.shared.state, "marks": AgentMarks.shared.state,
+                "needs": AgentNeeds.shared.state,
                 "active": session.browser?.active.map { Bench.short($0) } ?? "",
                 "visible": session.browser.map { browser in browser.visibleTabIDs.map { String($0.uuidString.prefix(8)).lowercased() }.sorted() } ?? [],
                 "besideShown": session.browser.flatMap { AgentBeside.tab(in: $0) }.map { Bench.short($0) } ?? "",
@@ -2336,7 +2343,7 @@ final class AgentControl: ObservableObject {
                 guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
                 // Enter sends a form: on a site you chose, asked first.
                 let enter = ["enter", "return"].contains((request["key"] as? String ?? "").lowercased())
-                guard AgentAsk.shared.clear(tab, client: session.client, what: "Enter", submits: enter,
+                guard AgentAsk.shared.clear(tab, client: session.client, session: session.id, what: "Enter", submits: enter,
                                             resume: { [weak self] in self?.run(verb, request, in: session, answer) },
                                             refuse: { answer($0.said) }) else { return }
                 PageRoom.headless.house(tab)
@@ -3030,9 +3037,11 @@ final class AgentControl: ObservableObject {
         }.map(String.init)
         let before = watch.handedBack(tab.id)
         watch.show(tab, client: session.client, ask: ask, hold: request["take_over"] as? Bool == true)
+        // A need of yours until it is handed back or hidden, however many
+        // times the agent asks (AgentNeeds).
         if ask != nil || request["take_over"] as? Bool == true {
-            AgentNotice.post("\(session.client.isEmpty ? "The agent" : session.client) needs you",
-                             ask ?? "It asks you to take over a page", tab: yours ? tab : nil)
+            AgentNeeds.shared.raise(session.id, client: session.client, tab: tab.id, .page,
+                                    text: ask ?? "It asks you to take over a page")
         }
         let wait = min(max(request["wait"] as? Double ?? 0, 0), 600)
         let started = Date()

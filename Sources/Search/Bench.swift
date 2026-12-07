@@ -4149,7 +4149,8 @@ final class Bench {
         case "notifications":
             // What a test run would have posted, and every site's answer.
             guard Store.testing else { answer(["error": "notifications only works on a --test run"]); return }
-            answer(["recorded": SiteNotifications.shared.recorded, "choices": SiteNotifications.choices,
+            answer(["recorded": SiteNotifications.shared.recorded, "withdrawn": SiteNotifications.shared.withdrawn,
+                    "choices": SiteNotifications.choices,
                     "asking": browser.asking.map { "\($0.host) \($0.wants)" } ?? ""])
 
         case "answer":
