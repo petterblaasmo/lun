@@ -117,7 +117,15 @@ final class AgentChromeLookTests: XCTestCase {
             try await picture(done(browser, .door), "done-pill-\(look)", width: 420, height: 40)
             try await picture(done(browser, .icon), "done-icon-\(look)", width: 44, height: 60)
             let each = try XCTUnwrap(AgentDone.shared.done(in: browser))
-            try await picture(AgentSummaryPanel(done: each).frame(width: 380, height: 280), "summary-\(look)", width: 380, height: 280)
+            try await picture(AgentSummaryPanel(done: each, pages: true).frame(width: 340).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top).background(Palette.ground),
+                              "summary-\(look)", width: 340, height: 230)
+            // Two agents done here: one each.
+            AgentDone.shared.finished(client: "Codex", pages: [], in: browser, summary: AgentSummary(Self.record()))
+            XCTAssertEqual(AgentDone.shared.dones(in: browser).count, 2, "one for each agent")
+            try await picture(done(browser, .row), "done-cards-two-\(look)", width: 240, height: 140)
+            try await picture(done(browser, .icon), "done-icons-two-\(look)", width: 44, height: 80)
+            for other in AgentDone.shared.dones(in: browser) where other !== each { AgentDone.shared.close(other) }
             AgentDone.shared.close(each)
 
             // Developer Mode's line, under a page on this Mac.

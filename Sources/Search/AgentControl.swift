@@ -1260,7 +1260,13 @@ final class AgentControl: ObservableObject {
         let headless = session.browser?.agentPages.filter { session.own.contains($0.id) } ?? []
         let asYou = headless.filter(\.asYou)
         if was == .allowed, let browser = session.browser {
-            AgentDone.shared.finished(client: session.client, pages: asYou, in: browser, summary: AgentSummary(session.steps))
+            // Where each tab it worked in is, for a step with no address.
+            let host: (Tab.ID) -> String? = { id in
+                (browser.tabs + browser.agentPages).first { $0.id == id }?.pageAddress
+                    .map { LabSteps.host(LabSteps.address($0.absoluteString)) }
+            }
+            AgentDone.shared.finished(client: session.client, pages: asYou, in: browser,
+                                      summary: AgentSummary(session.steps, host: host), stopped: why.hasPrefix("stopped"))
         }
         // A download still coming stops, and what came of it goes; what
         // finished stays in its folder.
