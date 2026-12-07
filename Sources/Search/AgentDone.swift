@@ -204,9 +204,8 @@ struct AgentDoneStatus: View {
         .accessibilityLabel("\(each.client) is done")
     }
 
-    /// The card's height in the column: two lines, as the agent's with
-    /// "Always allowed".
-    static func cardHeight(row: CGFloat) -> CGFloat { AgentStatus.cardHeight(row: row, auto: true) }
+    /// The card's height in the column: two lines.
+    static func cardHeight(row: CGFloat) -> CGFloat { row + 12 }
 
     /// With its pages' rows under it.
     @MainActor
