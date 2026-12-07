@@ -71,7 +71,7 @@ def main():
     try:
         sv.setup(agents=True)
         sv.launch()
-        sv.sp("open", url=f"{ac.BASE}/yours")
+        yours = sv.sp("open", url=f"{ac.BASE}/yours")["resultID"].lower()
         time.sleep(1)
 
         a = ac.Client("claude-code")
@@ -144,6 +144,23 @@ def main():
         read, _ = a.tool("read_page", page="p1")
         out, err = a.tool("click", element=ac.node(read, "link", "A file")["element"])
         t.ok("a link that sends nothing isn't asked about", asked() == [] and ac.code(out) != "waiting_for_person", out)
+
+        # In a tab of yours (a dev server's), in front: asked at the
+        # window's foot, there being no bar of the agent's over it.
+        sv.cmd({"do": "select", "id": yours})
+        listed, _ = a.tool("list_tabs")
+        mine = next((p for p in listed.get("tabs", []) if p["url"].endswith("/yours")), None)
+        t.ok("your dev tab is the agent's to use", mine is not None, listed)
+        if mine:
+            read, _ = a.tool("read_page", page=mine["page"])
+            n = call(a, "click", element=ac.node(read, "button", "Send")["element"])
+            ac.until(lambda: asked())
+            qs = asked()
+            t.ok("in your tab: asked about, in the tab in front", len(qs) == 1 and yours.startswith(qs[0]["tab"]), (qs, yours))
+            picture("agent-ask-yours")
+            ac.agents("lineask", id=yours, allow=False)
+            out, err = ac.said("click", {}, a.answer(n))
+            t.ok("and Don't there tells it no", err and ac.code(out) == "declined", out)
 
         # Off again.
         ac.agents("asksite", site=SITE, on=False)
