@@ -5272,14 +5272,26 @@ enum ExtensionShims {
         const extensionPages = (origins) => origins.some((o) => /^((chrome|webkit)-extension|file):/i.test(String(o)));
         // <all_urls> is reached as *://*/* once given (see Extensions.fence).
         const websites = (origins) => origins.map((o) => (o === "<all_urls>" ? "*://*/*" : o));
+        // Chrome takes ws, wss and ftp patterns; WebKit throws on them, and
+        // with them the whole request or check. Proton VPN asks for all
+        // three with its sites, so its popup never got past asking for
+        // them, to its sign-in (#1218). A socket's site is reached as the
+        // page's own scheme's; WebKit has no FTP, so those are dropped.
+        const schemes = (origins) => [...new Set(origins.flatMap((o) => {
+          const m = /^(wss?|ftp):\/\/(.*)$/i.exec(String(o));
+          if (!m) return [o];
+          const scheme = m[1].toLowerCase();
+          return scheme === "ftp" ? [] : [(scheme === "wss" ? "https://" : "http://") + m[2]];
+        }))];
         put(p, "contains", withCb(async ({ permissions = [], origins = [] }) => {
-          origins = websites(origins);
+          origins = websites(schemes(origins));
           const { theirs, mine, unknown } = split(permissions);
           if (unknown.length || extensionPages(origins)) return false;
           if (mine.length) { const have = await granted(); if (!mine.every((m) => have.has(m))) return false; }
           return theirs.length || origins.length ? contains({ permissions: theirs, origins }) : true;
         }));
         put(p, "request", withCb(async ({ permissions = [], origins = [] }) => {
+          origins = schemes(origins);
           const { theirs, mine, unknown } = split(permissions);
           if (unknown.length || extensionPages(origins)) return false;
           if (mine.length) {
@@ -5316,6 +5328,7 @@ enum ExtensionShims {
           pr.then((v) => callback(v), (e) => withLastError(e, callback));
         });
         put(p, "remove", withCb(async ({ permissions = [], origins = [] }) => {
+          origins = schemes(origins);
           const { theirs, mine } = split(permissions);
           if (mine.length) await native("permissions.remove", [mine]);
           // <all_urls> given back gives back what it is held as, *://*/*,
