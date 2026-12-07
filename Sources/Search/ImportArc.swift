@@ -121,19 +121,34 @@ enum Arc {
         else { return nil }
 
         var items: [String: [String: Any]] = [:]
+        // Each item's own word on where it is, in the file's order: what
+        // a folder's childrenIds left out of it.
+        var byParent: [String: [String]] = [:]
         for case let item as [String: Any] in (main["items"] as? [Any]) ?? [] {
-            if let id = item["id"] as? String { items[id] = item }
+            guard let id = item["id"] as? String else { continue }
+            items[id] = item
+            if let parent = item["parentID"] as? String { byParent[parent, default: []].append(id) }
         }
         let inProfile = { (name: String) in wanted == nil || wanted == name }
 
         // What a container or folder holds, in order: each item once, no
-        // more than 64 folders down and 5000 things in all.
+        // more than 64 folders down and 5000 things in all. An item is
+        // where its parentID says (#1152): a folder's childrenIds can still
+        // name a page moved out of it, which then came in there and not
+        // where Arc shows it, and can miss one moved in. The order is
+        // childrenIds', with any it missed after; an item with no parentID
+        // goes by childrenIds alone.
         var taken = Set<String>()
         var total = 0
         func nodes(under id: String, depth: Int) -> [ArcSidebar.Node] {
-            guard depth < 64, let children = items[id]?["childrenIds"] as? [Any] else { return [] }
-            return children.compactMap { child -> ArcSidebar.Node? in
-                guard let childID = child as? String, total < 5000,
+            guard depth < 64, items[id] != nil else { return [] }
+            let listed = ((items[id]?["childrenIds"] as? [Any]) ?? []).compactMap { $0 as? String }.filter { child in
+                (items[child]?["parentID"] as? String).map { $0 == id } ?? true
+            }
+            let inList = Set(listed)
+            let missed = (byParent[id] ?? []).filter { !inList.contains($0) }
+            return (listed + missed).compactMap { childID -> ArcSidebar.Node? in
+                guard total < 5000,
                       taken.insert(childID).inserted, let item = items[childID],
                       let data = item["data"] as? [String: Any]
                 else { return nil }
