@@ -40,12 +40,13 @@ final class AgentLabTests: XCTestCase {
         XCTAssertNil(LabPlacement.place([], working: nil, memory: [:]))
     }
 
-    func testTwoDisplaysTheOneYouArentOnInFront() throws {
+    func testTwoDisplaysTheOneYouArentOnBehindItsWindows() throws {
         let a = display("A", x: 0), b = display("B", x: 1000)
-        XCTAssertEqual(LabPlacement.place([a, b], working: "A", memory: [:]), LabPlace(display: b, front: true))
-        XCTAssertEqual(LabPlacement.place([a, b], working: "B", memory: [:]), LabPlace(display: a, front: true))
+        XCTAssertEqual(LabPlacement.place([a, b], working: "A", memory: [:]), LabPlace(display: b, front: false),
+                       "never over anything by itself, even on a spare display")
+        XCTAssertEqual(LabPlacement.place([a, b], working: "B", memory: [:]), LabPlace(display: a, front: false))
         // Nothing known of where you are: the first is taken as yours.
-        XCTAssertEqual(LabPlacement.place([a, b], working: nil, memory: [:]), LabPlace(display: b, front: true))
+        XCTAssertEqual(LabPlacement.place([a, b], working: nil, memory: [:]), LabPlace(display: b, front: false))
     }
 
     func testThreeDisplaysTheQuietestSpare() throws {
@@ -61,10 +62,10 @@ final class AgentLabTests: XCTestCase {
         XCTAssertEqual(LabPlacement.setKey([c, a, b]), LabPlacement.setKey([a, b, c]), "in any order")
         var memory: [String: String] = [:]
         memory = LabPlacement.remember(memory, displays: [a, b, c], landedOn: "A", byLun: false)
-        XCTAssertEqual(LabPlacement.place([a, b, c], working: "A", memory: memory), LabPlace(display: a, front: true),
-                       "where you put it, in front, even on the display you're on")
+        XCTAssertEqual(LabPlacement.place([a, b, c], working: "A", memory: memory), LabPlace(display: a, front: false),
+                       "where you put it, behind, even on the display you're on")
         // Home: another set, its own answer.
-        XCTAssertEqual(LabPlacement.place([a, b], working: "A", memory: memory), LabPlace(display: b, front: true))
+        XCTAssertEqual(LabPlacement.place([a, b], working: "A", memory: memory), LabPlace(display: b, front: false))
         memory = LabPlacement.remember(memory, displays: [a, b], landedOn: "A", byLun: false)
         XCTAssertEqual(memory.count, 2)
         XCTAssertEqual(LabPlacement.place([b, a], working: "B", memory: memory)?.display.id, "A")
@@ -81,9 +82,9 @@ final class AgentLabTests: XCTestCase {
         // A remembered display that isn't there is the same.
         let set = LabPlacement.setKey([a, c])
         XCTAssertEqual(LabPlacement.place([a, c], working: "C", memory: [set: "B"]), LabPlace(display: c, front: false))
-        // Plugged back in: where you put it for that set, in front again.
+        // Plugged back in: where you put it for that set, still behind.
         let memory = LabPlacement.remember([:], displays: [a, b, c], landedOn: "B", byLun: false)
-        XCTAssertEqual(LabPlacement.place([a, b, c], working: "A", memory: memory, previous: "A", behind: true), LabPlace(display: b, front: true))
+        XCTAssertEqual(LabPlacement.place([a, b, c], working: "A", memory: memory, previous: "A", behind: true), LabPlace(display: b, front: false))
     }
 
     func testOnlyYourMovesAreRemembered() throws {

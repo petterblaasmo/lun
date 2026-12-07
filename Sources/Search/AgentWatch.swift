@@ -65,8 +65,9 @@ final class AgentWatch {
         watches[tab.id] = watch
         watch.ask = ask.map { String($0.prefix(300)) } ?? watch.ask
         lab.host(tab, client: client)
+        // A question in the bar, and the page yours, without the Lab put
+        // over what you're doing: it comes forward only when you ask.
         if hold, !watch.held { take(watch) } else { lab.refresh() }
-        if hold || ask != nil { lab.nudge() }
     }
 
     /// The Lab's button: taken over, or handed back.
