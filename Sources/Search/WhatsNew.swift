@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.3.11",
+            date: "7 December",
+            headline: "Quicker clicks, smoother drags.",
+            lead: "Tabs across the top switch as you press, dragging tabs is smoother, and auto-play gets Safari's three choices.",
+            painting: "eckersberg-valley-900.jpg",
+            hero: Picture(light: "valley-tabs-light.jpg", dark: "valley-tabs-dark.jpg"),
+            features: [
+                Feature(symbol: "hand.tap", title: "Tabs switch on press", line: "Across the top, the moment you click"),
+                Feature(symbol: "arrow.up.arrow.down", title: "Smoother tab drags", line: "The column moves once, when you let go"),
+                Feature(symbol: "play.slash", title: "Auto-play, three ways", line: "Allow all, stop sound, or never"),
+            ],
+            more: ["A quieter mark for dev sites", "The Agent Lab stays behind your windows"]
+        ),
+        Release(
             version: "0.3.10",
             date: "7 December",
             headline: "Type at once, stay in Lun.",
             lead: "Type right after ⌘T, links stay in Lun instead of a Safari web app, and Arc spaces import in Arc's order.",
             painting: "backer-einabu-900.jpg",
-            hero: Picture(light: "room-tabs-light.jpg", dark: "room-tabs-dark.jpg"),
             features: [
                 Feature(symbol: "keyboard", title: "Type after ⌘T", line: "No click first with the field in the middle"),
                 Feature(symbol: "link", title: "Links stay in Lun", line: "Not handed to a Safari web app"),

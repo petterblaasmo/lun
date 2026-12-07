@@ -1,1 +1,1 @@
-Lun 0.3.10: type into a new tab's field right after ⌘T, links to a site with a Safari web app stay in Lun, and Arc spaces import in Arc's order.
+Lun 0.3.11: tabs across the top switch on the press, tab drags in the sidebar are smoother, auto-play gets Safari's three choices, dev sites get a quieter mark, and the Agent Lab stays behind your windows.
