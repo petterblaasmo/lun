@@ -266,7 +266,7 @@ final class RetiredSettingsTests: XCTestCase {
             (page, SettingsIndex.groups(of: page).flatMap { SettingsIndex.items(in: $0.id) }.map(\.id))
         })
         XCTAssertEqual(rows[.general], ["general.default", "mail.webmail", "general.import", "general.exportSpaces",
-                                        "icloud", "handoff", "downloads.folder"])
+                                        "icloud", "handoff", "downloads.folder", "agents"])
         // The six of the mockup, and App icon (0.1.11), whose one row opens
         // the picker. Hiding the column at the edge is Lun's call: off.
         XCTAssertEqual(Set(rows[.appearance] ?? []), ["space.colour", "look", "tabs.layout", "address.shown", "bookmarks.bar",
@@ -283,15 +283,28 @@ final class RetiredSettingsTests: XCTestCase {
                                                     "passwords.open", "privacy.forget", "clear.history", "clear.cookies",
                                                     "clear.cache", "contacts.fill"])
         XCTAssertEqual(rows[.about], ["updates.version", "updates.auto", "about.notes", "about.feedback", "about.licences",
-                                      "devtools", "bench", "sites.scripts", "agents"])
+                                      "devtools", "bench", "sites.scripts"])
         XCTAssertNil(SettingsIndex.item("arc.setup"))
     }
 
     func testDeveloperIsItsOwnCardOnAbout() {
         let developer = Set(SettingsIndex.items(in: SettingsIndex.developer).map(\.id))
-        XCTAssertEqual(developer, ["devtools", "bench", "sites.scripts", "agents"])
+        XCTAssertEqual(developer, ["devtools", "bench", "sites.scripts"])
         XCTAssertEqual(SettingsIndex.group(SettingsIndex.developer)?.page, .about)
         XCTAssertEqual(SettingsIndex.groups(of: .about).last?.id, SettingsIndex.developer, "at the bottom")
+    }
+
+    /// Coding agents are a heading of their own on General, moved there
+    /// from About's Developer: the same one row, found by the same words.
+    func testCodingAgentsAreTheirOwnHeadingOnGeneral() throws {
+        let agents = try XCTUnwrap(SettingsIndex.item("agents"))
+        XCTAssertEqual(agents.page, .general)
+        XCTAssertEqual(SettingsIndex.group(agents.group)?.title, "Coding agents")
+        XCTAssertEqual(SettingsIndex.groups(of: .general).last?.id, agents.group, "last on General")
+        XCTAssertEqual(SettingsIndex.items(in: agents.group).map(\.id), ["agents"])
+        for words in ["claude code", "codex", "mcp", "cursor", "claude desktop"] {
+            XCTAssertTrue(SettingsIndex.find(words).contains { $0.id == "agents" }, words)
+        }
     }
 
     func testTheBookmarksBarIsOneChoiceOverTwoKeys() {

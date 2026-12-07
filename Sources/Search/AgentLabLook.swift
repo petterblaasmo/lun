@@ -29,6 +29,8 @@ struct LabStep: Identifiable, Equatable {
     var error: String?
     /// The element it acted on, as read_page names it.
     var element: String?
+    /// That element's name alone, as its phrase says it (AgentPhrases).
+    var name: String?
     /// For a step that changed a field (type, select_option): what it held
     /// before and after, as may be shown: bullets for a secret field.
     var before: String?
@@ -63,6 +65,8 @@ struct LabSteps: Equatable {
         guard let index = all.firstIndex(where: { $0.id == id }) else { return }
         let element = Self.element(role: role, name: name)
         all[index].element = element
+        let named = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        all[index].name = named.isEmpty ? nil : String(named.prefix(48))
         if let typed {
             all[index].before = Self.value(before ?? "", secret: secret)
             all[index].after = Self.value(appended ? (before ?? "") + typed : typed, secret: secret)
@@ -88,17 +92,44 @@ struct LabSteps: Equatable {
 
     func step(_ id: Int?) -> LabStep? { all.first { $0.id == id } }
 
-    /// The steps as text, one a line, for Copy All: what was done, to what,
-    /// how long it took, and why one failed. A secret's text is never in
-    /// it, only its bullets.
+    /// The steps as text, one a line, as the list says them: what was
+    /// done, the detail, how long it took, and why one failed. A secret's
+    /// text is never in it, only its bullets.
     var text: String {
         all.enumerated().map { index, step in
-            var line = "\(index + 1). \(step.verb)"
-            if !step.target.isEmpty { line += " \(step.target)" }
-            if let took = step.took { line += " (\(Self.duration(took)))" }
-            if let error = step.error { line += " failed: \(error.replacingOccurrences(of: "_", with: " "))" }
+            var line = "\(index + 1). \(step.done ? AgentPhrases.did(step) : AgentPhrases.doing(step))"
+            if let detail = Self.detail(step) { line += " (\(detail))" }
+            if let took = step.took { line += ", \(Self.duration(took))" }
+            if let error = step.error { line += ": \(AgentPhrases.failure(error))" }
             return line
         }.joined(separator: "\n")
+    }
+
+    /// The steps on one page, and the ones on none (opening a page, listing
+    /// your tabs); every one with no page given.
+    func on(_ tab: Tab.ID?) -> [LabStep] {
+        guard let tab else { return all }
+        return all.filter { $0.tab == nil || $0.tab == tab }
+    }
+
+    /// What the list says quietly under a step: the whole address where its
+    /// phrase names only the site, and what it typed where that may be
+    /// shown. Nil for the rest.
+    static func detail(_ step: LabStep) -> String? {
+        switch AgentPhrases.name(step.verb) {
+        case "open_tab", "navigate":
+            return step.target.isEmpty || step.target == host(step.target) ? nil : step.target
+        case "type":
+            return step.keys.map { $0 == bullets ? $0 : quoted($0) }
+        default:
+            return nil
+        }
+    }
+
+    /// The site of an address as the steps show it: "fjord.example" of
+    /// "fjord.example/sign-in".
+    static func host(_ address: String) -> String {
+        String(address.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
     }
 
     /// "38 ms", "1.2 s", "14 s".
@@ -333,6 +364,8 @@ final class LabModel: ObservableObject {
     @Published var tabs: [TabItem] = []
     @Published var shownTab: Tab.ID?
     @Published var address: URL?
+    /// The page's title, or its address's host.
+    @Published var title = ""
     @Published var loading = false
     @Published var progress: Double = 0
     @Published var viewport: CGSize = .zero
@@ -348,10 +381,7 @@ final class LabModel: ObservableObject {
     @Published var marks = LabMarks()
     @Published var tally: LabTally?
     @Published var display: String?
-    /// Whether Keep Open can be pressed yet.
-    @Published var pinnable = false
-    @Published var pinned = false
-    /// Kept open and no agent working: the page is yours to use without
+    /// No agent's any more (AgentDone): the page is yours to use without
     /// taking it over.
     @Published var free = false
     /// Where you last clicked, in the page's CSS pixels, and on which tab.
@@ -360,7 +390,8 @@ final class LabModel: ObservableObject {
     var pick: (Tab.ID) -> Void = { _ in }
     var press: () -> Void = {}
     var stop: () -> Void = {}
-    var pin: () -> Void = {}
+    /// Back to your tab.
+    var leave: () -> Void = {}
 
     /// Set only when it changed: each set redraws what shows it.
     func set<Value: Equatable>(_ path: ReferenceWritableKeyPath<LabModel, Value>, _ value: Value) {
@@ -381,204 +412,6 @@ enum LabColours {
     /// would be drawn in the page.
     static let agent = Color(nsColor: .controlAccentColor)
     static let idle = Color(nsColor: Palette.NS.stageInk)
-}
-
-// MARK: - the bar
-
-/// The bar over the stage: the agent and whether it is working, its tabs,
-/// the address of the one shown, its device, and Keep Open, Take Over and
-/// Stop.
-struct LabTopBar: View {
-    @ObservedObject var model: LabModel
-
-    var body: some View {
-        GeometryReader { room in
-            HStack(spacing: 12) {
-                who
-                if room.size.width >= 820, model.tabs.count > 1 { strip }
-                if model.hasPage || model.away { address }
-                if model.hasPage, model.viewport.width > 0, room.size.width >= 700 { device }
-                if !model.hasPage, !model.away { Spacer(minLength: 0) }
-                actions
-            }
-            .padding(.horizontal, 12)
-            .frame(width: room.size.width, height: room.size.height)
-        }
-        .font(.system(size: 13))
-        .foregroundStyle(LabColours.text)
-        .background(LabColours.raised)
-        .overlay(alignment: .bottom) { LabColours.line.frame(height: 1) }
-    }
-
-    private var who: some View {
-        HStack(spacing: 8) {
-            Circle()
-                .fill(model.busy && !model.held ? LabColours.agent : LabColours.idle)
-                .frame(width: 8, height: 8)
-                .background(Circle().fill(LabColours.agent.opacity(model.busy && !model.held ? 0.25 : 0)).frame(width: 16, height: 16))
-                .accessibilityLabel(model.busy ? "Working" : "Idle")
-            Text(model.client ?? (model.pinned ? "No agent connected" : "No agent"))
-                .fontWeight(.medium)
-                .lineLimit(1)
-                .fixedSize()
-        }
-    }
-
-    private var strip: some View {
-        HStack(spacing: 4) {
-            ForEach(model.tabs) { tab in
-                LabTabButton(tab: tab) { model.pick(tab.id) }
-            }
-        }
-        // Each tab its title first, the address what is left.
-        .layoutPriority(1)
-    }
-
-    private var address: some View {
-        let rest = AtRest.of(model.address)
-        let path = model.address.map { url in
-            let tail = url.path == "/" ? "" : url.path
-            return tail + (url.query.map { "?\($0)" } ?? "")
-        } ?? ""
-        return HStack(spacing: 6) {
-            if rest?.kind == .notSecure {
-                Image(systemName: "exclamationmark.triangle.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Color(nsColor: Palette.NS.unsafe))
-                Text("Not secure").foregroundStyle(Color(nsColor: Palette.NS.unsafe))
-            } else if rest?.kind == .secure {
-                Image(systemName: "lock.fill")
-                    .font(.system(size: 11))
-                    .foregroundStyle(LabColours.muted)
-                    .accessibilityLabel("Secure")
-            }
-            Group {
-                if model.away {
-                    Text("In your window").foregroundStyle(LabColours.muted)
-                } else if let rest {
-                    Text(rest.lead).foregroundColor(LabColours.muted) + Text(rest.name).foregroundColor(LabColours.text)
-                        + Text(rest.tail + path).foregroundColor(LabColours.muted)
-                } else {
-                    Text(model.address?.absoluteString ?? "").foregroundStyle(LabColours.muted)
-                }
-            }
-            .lineLimit(1)
-            .truncationMode(.tail)
-            Spacer(minLength: 0)
-            if !model.away, LabDevHost.matches(model.address) {
-                Text("dev")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(LabColours.text)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 1)
-                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(LabColours.agent.opacity(0.3)))
-                    .help("Served from this Mac or the local network")
-            }
-        }
-        .padding(.horizontal, 10)
-        .frame(minWidth: 120, maxWidth: .infinity, minHeight: 28, maxHeight: 28)
-        .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(LabColours.fill))
-        .overlay(alignment: .bottom) {
-            // The page loading, along the foot of the field.
-            GeometryReader { line in
-                LabColours.agent
-                    .frame(width: line.size.width * max(0.08, model.progress), height: 2)
-                    .opacity(model.loading ? 1 : 0)
-                    .animation(Motion.quick, value: model.progress)
-            }
-            .frame(height: 2)
-            .clipShape(RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
-        }
-    }
-
-    private var device: some View {
-        Text(LabDevices.chip(model.viewport))
-            .font(.system(size: 12).monospacedDigit())
-            .foregroundStyle(LabColours.muted)
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 8)
-            .padding(.vertical, 4)
-            .background(Capsule().fill(LabColours.fill))
-    }
-
-    private var actions: some View {
-        HStack(spacing: 6) {
-            LabButton(title: "Keep Open", on: model.pinned, act: model.pin)
-                .disabled(!model.pinnable)
-            if model.hasPage, model.held || !model.free {
-                LabButton(title: model.held ? "Hand Back" : "Take Over", act: model.press)
-            }
-            LabButton(title: "Stop", filled: true, act: model.stop)
-                .disabled(model.client == nil)
-        }
-        .fixedSize()
-    }
-}
-
-/// A pill of the Lab's bar: gives under a press, answers the pointer.
-struct LabButton: View {
-    let title: String
-    var filled = false
-    var on = false
-    let act: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: act) {
-            Text(title)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(filled ? Color(nsColor: Palette.NS.stage) : LabColours.text)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(fill))
-                .contentShape(Capsule())
-        }
-        .buttonStyle(Gives())
-        .hovers($hovering)
-    }
-
-    private var fill: Color {
-        if filled { return LabColours.text.opacity(hovering ? 0.85 : 1) }
-        if on { return LabColours.agent.opacity(0.4) }
-        return LabColours.fill.opacity(hovering ? 1.6 : 1)
-    }
-}
-
-/// One of the agent's tabs in the strip: shows it on the stage.
-private struct LabTabButton: View {
-    let tab: LabModel.TabItem
-    let act: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: act) {
-            HStack(spacing: 6) {
-                Group {
-                    if let icon = tab.icon {
-                        Image(nsImage: icon).resizable().interpolation(.high)
-                    } else {
-                        Image(systemName: "globe").font(.system(size: 11))
-                    }
-                }
-                .frame(width: 14, height: 14)
-                .clipShape(RoundedRectangle(cornerRadius: 3, style: .continuous))
-                Text(tab.title.isEmpty ? "Untitled" : tab.title)
-                    .font(.system(size: 12))
-                    .lineLimit(1)
-            }
-            .frame(maxWidth: 140, alignment: .leading)
-            .foregroundStyle(tab.shown ? LabColours.text : LabColours.muted)
-            .padding(.horizontal, 10)
-            .padding(.vertical, 5)
-            .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
-                .fill(tab.shown ? Color.white.opacity(0.12) : hovering ? LabColours.fill : .clear))
-            .contentShape(RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
-        }
-        .buttonStyle(Gives())
-        .hovers($hovering)
-        .help(tab.title)
-    }
 }
 
 // MARK: - over the page
@@ -639,12 +472,9 @@ struct LabMarksView: View {
     }
 
     @ViewBuilder private var foot: some View {
+        // What it asks, or that the page is yours, is the bar's to say
+        // (AgentWatchBar): here, only the keys it types.
         VStack(spacing: 12) {
-            if model.held, let client = model.client {
-                pill(Text("You have the page. \(client) waits until you hand it back."))
-            } else if let ask = model.ask, model.hasPage, let client = model.client {
-                pill(Text("\(client) asks: ").foregroundColor(LabColours.muted) + Text(ask))
-            }
             if on, let keys = model.marks.keys {
                 HStack(spacing: 8) {
                     Text("type").foregroundStyle(LabColours.muted)
@@ -666,19 +496,6 @@ struct LabMarksView: View {
         }
         .padding(.bottom, 16)
         .animation(Motion.dissolve, value: model.marks.keys)
-    }
-
-    private func pill(_ words: Text) -> some View {
-        words
-            .font(.system(size: 13))
-            .foregroundStyle(LabColours.text)
-            .lineLimit(2)
-            .multilineTextAlignment(.center)
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
-            .background(Capsule().fill(Color(nsColor: Palette.NS.stageRaised)))
-            .overlay(Capsule().strokeBorder(Color.white.opacity(0.1), lineWidth: 1))
-            .padding(.horizontal, 24)
     }
 }
 
@@ -716,36 +533,50 @@ private struct LabRipple: View {
 
 // MARK: - the steps list
 
-/// What the agent did, newest at the foot, with how long each took.
+/// What the agent did on the page shown, newest at the foot, said for
+/// people: what it did, then quietly what to (the address, what it typed
+/// where it may be shown), and plainly why a step didn't work. Steps on its
+/// other pages aren't here; the ones on no page (opening one, listing your
+/// tabs) are.
 struct LabStepsList: View {
     @ObservedObject var model: LabModel
 
     var body: some View {
+        let steps = model.steps.on(model.shownTab)
         VStack(alignment: .leading, spacing: 0) {
-            Text("Steps")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(LabColours.muted)
-                .padding(.horizontal, 14)
-                .padding(.top, 12)
-                .padding(.bottom, 8)
-            LabStepsColumn(steps: model.steps)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Steps")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                if !model.title.isEmpty {
+                    Text("on \(model.title)")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 12)
+            .padding(.bottom, 6)
+            LabStepsColumn(steps: steps)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(LabColours.raised)
+        .background(Palette.ground)
     }
 }
 
-/// The steps themselves, the newest kept in view: the Lab's list, and the
-/// agent line's panel under a tab of yours (AgentLine).
+/// The steps themselves, the newest kept in view.
 struct LabStepsColumn: View {
-    let steps: LabSteps
+    let steps: [LabStep]
 
     var body: some View {
-        if steps.all.isEmpty {
+        if steps.isEmpty {
             VStack(alignment: .leading) {
-                Text("What the agent does shows here, step by step.")
+                Text("What the agent does on this page shows here.")
                     .font(.system(size: 12))
-                    .foregroundStyle(LabColours.muted)
+                    .foregroundStyle(Palette.muted)
                     .padding(.horizontal, 14)
                 Spacer(minLength: 0)
             }
@@ -753,16 +584,16 @@ struct LabStepsColumn: View {
         } else {
             ScrollViewReader { reader in
                 ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 2) {
-                        ForEach(steps.all) { step in
-                            LabStepRow(step: step, now: step.id == steps.all.last?.id).id(step.id)
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(steps) { step in
+                            LabStepRow(step: step, now: step.id == steps.last?.id && !step.done).id(step.id)
                         }
                     }
                     .padding(.horizontal, 8)
                     .padding(.bottom, 8)
                 }
-                .onAppear { if let last = steps.all.last { reader.scrollTo(last.id, anchor: .bottom) } }
-                .onChange(of: steps.all.last?.id) { _, last in
+                .onAppear { if let last = steps.last { reader.scrollTo(last.id, anchor: .bottom) } }
+                .onChange(of: steps.last?.id) { _, last in
                     if let last { reader.scrollTo(last, anchor: .bottom) }
                 }
             }
@@ -772,91 +603,63 @@ struct LabStepsColumn: View {
 
 private struct LabStepRow: View {
     let step: LabStep
+    /// The step in hand.
     let now: Bool
+    @Environment(\.spaceTint) private var tint
 
     var body: some View {
-        HStack(alignment: .top, spacing: 8) {
-            Circle()
-                .fill(dot)
-                .frame(width: 8, height: 8)
-                .padding(.top, 5)
-                .frame(width: 16)
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            mark
             VStack(alignment: .leading, spacing: 1) {
-                Text(step.verb).font(.system(size: 12))
-                if !step.target.isEmpty {
-                    Text(step.target)
-                        .font(.system(size: 12, design: .monospaced))
-                        .foregroundStyle(now ? LabColours.text.opacity(0.8) : LabColours.muted)
-                        .lineLimit(2)
+                Text(now ? AgentPhrases.doing(step) : AgentPhrases.did(step))
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(step.error == nil ? Palette.ink : Palette.muted)
+                    .lineLimit(2)
+                if let detail = LabSteps.detail(step) {
+                    Text(detail)
+                        .font(.system(size: 11.5))
+                        .foregroundStyle(Palette.muted)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
                 }
                 if let error = step.error {
-                    Text(error.replacingOccurrences(of: "_", with: " "))
-                        .font(.system(size: 12))
+                    Text(AgentPhrases.failure(error))
+                        .font(.system(size: 11.5, weight: .medium))
                         .foregroundStyle(Color(nsColor: Palette.NS.unsafe))
                 }
             }
             Spacer(minLength: 0)
-            if let took = step.took {
+            if let took = step.took, took >= 1 {
+                // Only a slow step's time is worth a glance.
                 Text(LabSteps.duration(took))
-                    .font(.system(size: 12).monospacedDigit())
-                    .foregroundStyle(LabColours.muted)
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(Palette.muted)
                     .fixedSize()
             }
         }
-        .foregroundStyle(now ? LabColours.text : LabColours.muted)
         .padding(.horizontal, 6)
-        .padding(.vertical, 7)
-        .background(RoundedRectangle(cornerRadius: Radius.row, style: .continuous).fill(now ? LabColours.fill : .clear))
+        .padding(.vertical, 5)
         .accessibilityElement(children: .combine)
     }
 
-    private var dot: Color {
-        if step.error != nil { return Color(nsColor: Palette.NS.unsafe) }
-        if !step.done { return LabColours.agent }
-        return LabColours.muted.opacity(0.7)
-    }
-}
-
-// MARK: - the status line
-
-/// The page's size and scale, its console errors and failed requests, and
-/// the display the Lab is on.
-struct LabStatusLine: View {
-    @ObservedObject var model: LabModel
-
-    var body: some View {
-        HStack(spacing: 16) {
-            if model.hasPage, model.viewport.width > 0 {
-                item("Viewport", Text(verbatim: "\(Int(model.viewport.width))×\(Int(model.viewport.height))"))
-                item("Scale", Text(verbatim: "\(max(1, Int((model.scale * 100).rounded(.down))))%"))
+    /// Done, failed, or in hand.
+    @ViewBuilder private var mark: some View {
+        Group {
+            if step.error != nil {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .foregroundStyle(Color(nsColor: Palette.NS.unsafe))
+            } else if !step.done {
+                Image(systemName: "circle.fill")
+                    .imageScale(.small)
+                    .foregroundStyle(Palette.accent(tint))
+            } else {
+                Image(systemName: "checkmark")
+                    .foregroundStyle(Palette.muted)
             }
-            if model.hasPage, let tally = model.tally {
-                item("Console", Text(verbatim: tally.errors == 1 ? "1 error" : "\(tally.errors) errors")
-                    .foregroundColor(Color(nsColor: tally.errors == 0 ? Palette.NS.safe : Palette.NS.unsafe)))
-                HStack(spacing: 4) {
-                    Text("Network")
-                    Text(verbatim: "\(tally.failed) failed").foregroundColor(tally.failed == 0 ? LabColours.text : Color(nsColor: Palette.NS.unsafe))
-                        .fontWeight(.medium)
-                    Text(verbatim: "of \(tally.total)")
-                }
-            }
-            if let display = model.display { item("Display", Text(display)) }
-            Spacer(minLength: 0)
         }
-        .font(.system(size: 12).monospacedDigit())
-        .foregroundStyle(LabColours.muted)
-        .lineLimit(1)
-        .padding(.horizontal, 14)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LabColours.raised)
-        .overlay(alignment: .top) { LabColours.line.frame(height: 1) }
-    }
-
-    private func item(_ name: String, _ value: Text) -> some View {
-        HStack(spacing: 4) {
-            Text(name)
-            value.foregroundColor(LabColours.text).fontWeight(.medium)
-        }
+        .font(.system(size: 10, weight: .semibold))
+        .frame(width: 14)
+        .accessibilityHidden(true)
     }
 }
 

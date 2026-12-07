@@ -1114,6 +1114,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// A bench tab a coding agent opened (AgentControl): marked as its own
     /// in the row, and kept to the web.
     var agent = false
+    /// An agent's page signed in as you (open_tab with live): in your
+    /// space's store rather than one of its own, so none of the tools that
+    /// read or write a page's storage, or run its own script, reach it.
+    var asYou = false
 
     /// The tab whose page opened this one, when a script did. Sign-in flows
     /// hand you back to it when they are done.
@@ -4004,15 +4008,15 @@ final class PageView: WKWebView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         gateTrackingAreas()
-        // An agent's page out of the room and the Agent Lab, in your
-        // window: hidden again when that window is covered, as any page,
-        // so a tab you took back doesn't keep running behind others (#713).
-        if seenInRoom, let window, !PageRoom.holds(window) {
+        // An agent's page out of the room, in your window as a tab of
+        // yours: hidden again when that window is covered, as any page, so
+        // a tab you took back doesn't keep running behind others (#713).
+        // Watched on your stage, it is still the agent's, and still seen.
+        if seenInRoom, let window, !PageRoom.holds(window), !AgentLab.shared.stages(self) {
             seenInRoom = false
             Web.occlusionDetection(self, enabled: true)
         }
-        // Picked in your window while the Agent Lab shows it: the Lab's bar
-        // says so at once.
+        // Moved while your stage shows it: the stage's bar says so at once.
         AgentLab.shared.moved(self)
         // In sight now: a load waiting its turn starts (LoadTurns), and so
         // does a try at a site that couldn't be found (DNSRetry).

@@ -50,6 +50,9 @@ struct SettingsPanel: View {
     @FocusState private var finding: Bool
     /// A row gone to from a result, lit for a moment.
     @State private var lit: String?
+    /// Each time a row is gone to: its page's scroll view is made again,
+    /// so it scrolls there.
+    @State private var jumps = 0
     /// What Set Up Like Arc changed, for Undo.
     @ObservedObject private var likeArc = LikeArc.shared
     /// Privacy › Show Sites…: the list of what each site was answered, let
@@ -148,12 +151,15 @@ struct SettingsPanel: View {
             if asTab { tabbed } else { card }
         }
         .onChange(of: browser.settingsFind) { _, _ in finding = true }
+        // A row asked for from elsewhere (Browser.showSetting).
+        .onChange(of: browser.settingsRow) { _, row in take(row) }
         // Find a setting takes the keys as Settings opens, as System
         // Settings' search does: type a setting's name at once (#1611).
         // A turn later, once the tab has taken the window's keys.
         .onAppear {
             if let found { query = found } else if let tabID, let kept = browser.settingsQueries[tabID] { query = kept }
             DispatchQueue.main.async { finding = true }
+            take(browser.settingsRow)
         }
         .onChange(of: query) { _, words in
             guard let tabID else { return }
@@ -447,7 +453,7 @@ struct SettingsPanel: View {
             }
             // A page of its own opens at its top. One scroll view kept for
             // them all opened Tabs as far down as General had been read.
-            .id(searching ? "found" : page.rawValue)
+            .id(searching ? "found" : "\(page.rawValue)-\(jumps)")
             // One page fades into the next: they changed in a frame, the
             // only screen that moved nowhere between its parts.
             .transition(.opacity)
@@ -530,6 +536,17 @@ struct SettingsPanel: View {
     /// one in the list Show Sites… lets down, where this is Forget All….
     private func forgetChoices() {
         ask(.choices) { browser.forgetCaptureChoices() }
+    }
+
+    /// Let coding agents use Lun, switched: turned off, what goes with it is
+    /// asked about first, each by name (AgentsOff). At once in a test run.
+    private func turnAgents(_ on: Bool) {
+        guard !on, !Store.testing,
+              let detail = AgentsOff.detail(remembered: AgentTrust.shared.remembered.map(\.client),
+                                            profiles: AgentProfiles.shared.profiles.map(\.name),
+                                            connected: AgentControl.shared.sessions.filter { !$0.peek }.count)
+        else { prefs.agents = on; return }
+        if Question(AgentsOff.question, detail: detail, confirm: "Turn Off", destructive: true).run() { prefs.agents = false }
     }
 
     /// What the row's pill says: the board's "Show Sites…" until the list
@@ -631,12 +648,7 @@ struct SettingsPanel: View {
                 // Where the rows under it live: a link, ink and underlined
                 // under the pointer, where it read as a caption.
                 TextLink("\(group.page.title) › \(group.title)", symbol: "arrow.right") {
-                    let first = byGroup[group.id]?.first
-                    if let tabID { browser.settingsScrolls[tabID]?[group.page.rawValue] = nil }
-                    query = ""
-                    page = group.page
-                    lit = first?.findOnly == false ? first?.id : nil
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { withAnimation(Motion.quick) { lit = nil } }
+                    go(to: group.page, row: byGroup[group.id]?.first)
                 }
                 .padding(.leading, 16)
                 .help("Open \(group.page.title) at \(group.title)")
@@ -652,6 +664,25 @@ struct SettingsPanel: View {
                 Card { rows(always, searched: true) }
             }
         }
+    }
+
+    /// A row's page, opened at that row, lit for a moment: from a found
+    /// row's group, or a row asked for from elsewhere.
+    private func go(to page: Page, row: SettingsItem?) {
+        if let tabID { browser.settingsScrolls[tabID]?[page.rawValue] = nil }
+        query = ""
+        self.page = page
+        lit = row?.findOnly == false ? row?.id : nil
+        // Already on that page, its scroll view is made again to go there.
+        jumps += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { withAnimation(Motion.quick) { lit = nil } }
+    }
+
+    private func take(_ row: String?) {
+        guard let row else { return }
+        DispatchQueue.main.async { browser.settingsRow = nil }
+        guard let item = SettingsIndex.item(row) else { return }
+        go(to: item.page, row: item)
     }
 
     // MARK: - words that change
@@ -1222,7 +1253,7 @@ struct SettingsPanel: View {
         case "developer.local": Switch(on: $prefs.developerLocal)
         case "bench": Switch(on: $prefs.bench)
         case "sites.scripts": Switch(on: $prefs.userScripts)
-        case "agents": Switch(on: $prefs.agents)
+        case "agents": Switch(on: Binding(get: { prefs.agents }, set: { turnAgents($0) }))
         case "news.updates": OptInSettingsField(betaOnly: false) { _ = browser.open($0, foreground: true) }
         case "news.iphone": OptInSettingsField(betaOnly: true) { _ = browser.open($0, foreground: true) }
         default: EmptyView()
@@ -1334,6 +1365,7 @@ struct SettingsPanel: View {
                     PermissionSites(browser: browser, prefs: prefs, forgetAll: forgetChoices)
                     PopupSiteList(prefs: prefs)
                     AppSiteList(prefs: prefs)
+                    AgentAskSiteList()
                 }
                 .under()
                 .transition(.row(from: .top))
@@ -1367,10 +1399,14 @@ struct SettingsPanel: View {
                 }
             }
         case "agents":
-            if !searched, prefs.agents {
+            // The lines that connect each agent are found with the switch:
+            // "claude" or "cursor" finds them as well as the switch.
+            if prefs.agents {
                 ConnectAgents(browser: browser)
-                RememberedAgents()
-                AgentProfileList()
+                if !searched {
+                    RememberedAgents()
+                    AgentProfileList()
+                }
             }
         case "sites.scripts":
             if !searched, prefs.userScripts {
@@ -2147,7 +2183,7 @@ struct PermissionSites: View {
             // Asked for and empty says so: nothing let down read as a pill
             // that did nothing. The sites allowed pop-ups, and those
             // allowed to open an app, follow, if any.
-            if prefs.popupSites.isEmpty && prefs.appSites.isEmpty {
+            if prefs.popupSites.isEmpty && prefs.appSites.isEmpty && AgentAsk.shared.sites.isEmpty {
                 Rule()
                 Nothing("No site has been allowed or refused anything yet.")
             }
@@ -2241,6 +2277,48 @@ private struct PermissionSiteRow: View {
     }
 }
 
+/// What turning off Let coding agents use Lun takes away, said before it
+/// does: every agent allowed, every agent's profile with its sign-ins, and
+/// the agents connected now. Nil when nothing goes.
+enum AgentsOff {
+    static let question = "Turn off coding agents?"
+
+    static func detail(remembered: [String], profiles: [String], connected: Int) -> String? {
+        var lines: [String] = []
+        // One name each, as an agent may be kept under two programs.
+        var seen = Set<String>()
+        let agents = remembered.filter { seen.insert($0).inserted }
+        if !agents.isEmpty {
+            lines.append("Lun forgets that you allowed \(list(agents)), so \(agents.count == 1 ? "it asks" : "they ask") again next time.")
+        }
+        if !profiles.isEmpty {
+            let named = list(profiles.map { "“\($0)”" })
+            lines.append(profiles.count == 1 ? "The agent profile \(named) is deleted, with its sign-ins."
+                : "The agent profiles \(named) are deleted, with their sign-ins.")
+        }
+        if connected > 0 {
+            lines.append(connected == 1 ? "The agent connected now is stopped." : "The \(connected) agents connected now are stopped.")
+        }
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
+    }
+
+    /// "A", "A and B", "A, B and C".
+    private static func list(_ names: [String]) -> String {
+        guard names.count > 1 else { return names.first ?? "" }
+        return names.dropLast().joined(separator: ", ") + " and " + (names.last ?? "")
+    }
+}
+
+/// What Settings asks before it forgets an agent or deletes its profile.
+enum AgentAsks {
+    static func forget(_ client: String) -> String { "Forget \(client)?" }
+    static func forgetDetail(_ client: String) -> String {
+        "Lun asks you again the next time \(client) wants to use it."
+    }
+    static func delete(_ profile: String) -> String { "Delete the profile “\(profile)”?" }
+    static let deleteDetail = "Its sign-ins and everything else it kept are deleted, and its pages close. This can't be undone."
+}
+
 /// The line that connects each kind of agent to this copy of Lun
 /// (AgentSetup), with Copy. Under "Let coding agents use Lun", while it is on.
 private struct ConnectAgents: View {
@@ -2248,40 +2326,44 @@ private struct ConnectAgents: View {
 
     var body: some View {
         let helper = AgentSetup.helper
-        if FileManager.default.isExecutableFile(atPath: helper.path) {
-            ForEach(AgentSetup.clients(helper: helper.path)) { client in
+        if AgentSetup.hasHelper {
+            // Each app once: a line to copy, or Add for an app installed here
+            // that adds Lun itself, after asking you.
+            ForEach(AgentSetup.ways(helper: helper.path, installed: { AgentSetup.installed($0) != nil })) { way in
                 Rule()
-                SettingRow(icon: "terminal", title: client.name, detail: client.text, more: client.more) {
-                    Pill("Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(client.text, forType: .string)
-                        browser.announce("Copied: paste it into \(client.paste)")
+                switch way {
+                case .copy(let client):
+                    SettingRow(icon: client.id == "other" ? "curlybraces" : "terminal", title: client.name,
+                               detail: client.text, more: client.more) {
+                        Pill("Copy") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(client.text, forType: .string)
+                            browser.announce("Copied: paste it into \(client.paste)")
+                        }
                     }
-                }
-            }
-            // Apps that add Lun themselves, after asking you.
-            ForEach(AgentSetup.installers.filter { AgentSetup.installed($0) != nil }) { installer in
-                Rule()
-                SettingRow(icon: "plus.app", title: installer.name, detail: "Add Lun to \(installer.name)", more: installer.more) {
-                    Pill("Add") {
-                        do {
-                            try AgentSetup.install(installer, helper: helper.path)
-                            browser.announce("\(installer.name) asks you before it adds Lun")
-                        } catch {
-                            browser.announce("Couldn't hand Lun to \(installer.name): \(error.localizedDescription)")
+                case .add(let installer):
+                    SettingRow(icon: "plus.app", title: installer.name,
+                               detail: "Opens \(installer.name), which asks before it adds Lun", more: installer.more) {
+                        Pill("Add…") {
+                            do {
+                                try AgentSetup.install(installer, helper: helper.path)
+                                browser.announce("\(installer.name) asks you before it adds Lun")
+                            } catch {
+                                browser.announce("Couldn't hand Lun to \(installer.name): \(error.localizedDescription)")
+                            }
                         }
                     }
                 }
             }
         } else {
+            // A copy built without its helper: said for whoever has one.
             Rule()
-            SettingRow(icon: "terminal", title: "No helper in this copy of Lun",
-                       detail: "./build.sh puts it in Contents/Helpers/lun") { EmptyView() }
+            SettingRow(icon: "exclamationmark.triangle", title: "This copy of Lun can't connect agents",
+                       detail: "A part of it is missing. Download Lun again from lunbrowser.com") { EmptyView() }
         }
     }
 }
 
-/// The coding agents you said to always allow (AgentTrust), each with who
 /// Agents' kept profiles (AgentProfiles): each one's name, when it was last
 /// used and by which agent, and Delete, which closes its pages and takes
 /// every sign-in it kept. Under "Let coding agents use Lun".
@@ -2294,14 +2376,19 @@ private struct AgentProfileList: View {
             SettingRow(icon: "person.crop.square", title: "Profile “\(profile.name)”",
                        detail: "Last used by \(profile.usedBy) \(RememberedAgents.when(profile.used)) · kept since \(RememberedAgents.day(profile.created))",
                        more: "An agent's own cookies and storage, kept on this Mac between connections so a sign-in lasts. Never your browsing data. Delete closes its pages and takes everything it kept; turning off Let coding agents use Lun deletes every profile.") {
-                Pill("Delete") { Task { @MainActor in await profiles.delete(profile.id) } }
+                Pill("Delete…") {
+                    // Its sign-ins go for good: asked first.
+                    guard Store.testing || Question(AgentAsks.delete(profile.name), detail: AgentAsks.deleteDetail,
+                                                    confirm: "Delete", destructive: true).run() else { return }
+                    Task { @MainActor in await profiles.delete(profile.id) }
+                }
             }
         }
     }
 }
 
-/// signed the program that starts it and when it was last let in, and
-/// Forget. Under "Let coding agents use Search".
+/// The coding agents you allowed, remembered (AgentTrust), each with
+/// when it was last let in, and Forget. Under "Let coding agents use Lun".
 private struct RememberedAgents: View {
     @ObservedObject private var trust = AgentTrust.shared
 
@@ -2309,10 +2396,14 @@ private struct RememberedAgents: View {
         ForEach(trust.remembered) { entry in
             Rule()
             SettingRow(icon: "checkmark.shield", title: entry.client,
-                       detail: (entry.suspended == true ? "Asked again since you stopped it" : "Allowed without asking")
-                           + " · signed by \(entry.signer) · last used \(Self.when(entry.used)) · until \(Self.day(entry.expires))",
-                       more: entry.path.isEmpty ? nil : "Started by \(AgentLauncher.called(entry.path)) (\(entry.identifier), team \(entry.team)), last seen at \(entry.path). Let in only while that program still passes its code signature and it calls itself “\(entry.client)”.") {
-                Pill("Forget") { trust.forget(entry.id) }
+                       detail: "Allowed · last used \(Self.when(entry.used))",
+                       more: "Lun asks again after \(Self.day(entry.expires)), or once it goes unused for a week."
+                           + (entry.path.isEmpty ? "" : " Started by \(AgentLauncher.called(entry.path)), signed by \(entry.signer) (\(entry.identifier), team \(entry.team)), last seen at \(entry.path). Let in without asking only while that program still passes its code signature and it calls itself “\(entry.client)”.")) {
+                Pill("Forget…") {
+                    guard Store.testing || Question(AgentAsks.forget(entry.client), detail: AgentAsks.forgetDetail(entry.client),
+                                                    confirm: "Forget").run() else { return }
+                    trust.forget(entry.id)
+                }
             }
         }
     }

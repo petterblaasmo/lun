@@ -28,8 +28,10 @@ final class SiteNotifications: NSObject {
     /// posted and read when it is clicked.
     static let senderKey = "search.tab"
 
-    /// What a test run would have posted, newest last.
+    /// What a test run would have posted, newest last, and the ones it
+    /// would have taken back.
     private(set) var recorded: [[String: String]] = []
+    private(set) var withdrawn: [String] = []
 
     /// The store each shown notification came from, for its click.
     fileprivate var stores: [String: WKWebsiteDataStore] = [:]
@@ -81,6 +83,31 @@ final class SiteNotifications: NSObject {
     }
 
     private var on: Bool { Shared.prefs.siteNotifications }
+
+    /// Whether an agent's need may be said (AgentNeeds), never a question of
+    /// macOS's while an agent works: said where macOS already lets Lun
+    /// notify, as you set it in System Settings › Notifications; where it
+    /// hasn't asked yet, said quietly, to Notification Center only, with no
+    /// prompt (provisional), until you keep or turn off Lun's notifications
+    /// there. Refused there, never said. A test run is always let.
+    func mayNotify(_ then: @escaping @MainActor (Bool) -> Void) {
+        guard !Store.testing else { return then(true) }
+        let center = UNUserNotificationCenter.current()
+        // Its click comes back here (clicked), with no site asked first.
+        if center.delegate == nil { center.delegate = self }
+        center.getNotificationSettings { settings in
+            switch settings.authorizationStatus {
+            case .authorized, .provisional, .ephemeral:
+                DispatchQueue.main.async { MainActor.assumeIsolated { then(true) } }
+            case .notDetermined:
+                center.requestAuthorization(options: [.alert, .badge, .provisional]) { granted, _ in
+                    DispatchQueue.main.async { MainActor.assumeIsolated { then(granted) } }
+                }
+            default:
+                DispatchQueue.main.async { MainActor.assumeIsolated { then(false) } }
+            }
+        }
+    }
 
     /// WebKit asks, as a store opens, what each site was told.
     @objc(notificationPermissionsForWebsiteDataStore:)
@@ -145,7 +172,7 @@ final class SiteNotifications: NSObject {
     func post(id: String, title: String, body: String, origin: String, tag: String, info: [String: Any]) {
         guard !Store.testing else {
             recorded.append(["title": title, "body": body, "origin": origin, "tag": tag, "kind": info["search.kind"] as? String ?? "",
-                             "tab": info[SiteNotifications.senderKey] as? String ?? ""])
+                             "tab": info[SiteNotifications.senderKey] as? String ?? "", "id": id])
             return
         }
         let content = UNMutableNotificationContent()
@@ -157,7 +184,8 @@ final class SiteNotifications: NSObject {
         content.subtitle = url.map(SiteCard.site) ?? origin
         content.threadIdentifier = origin
         content.categoryIdentifier = "site"
-        content.sound = .default
+        // An agent's need is said without a sound (AgentNeeds).
+        content.sound = info["search.kind"] as? String == AgentNeeds.kind ? nil : .default
         content.userInfo = info
         if let host = url?.host(), let icon = Favicons.shared.cached(for: url),
            let file = SiteNotifications.iconFile(icon, host: host),
@@ -167,6 +195,13 @@ final class SiteNotifications: NSObject {
         // A tag names a notification its site means to replace.
         let identifier = tag.isEmpty ? id : "tag|\(origin)|\(tag)"
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: identifier, content: content, trigger: nil))
+    }
+
+    /// Taken back, shown or still to show: what it said is no longer so.
+    func withdraw(_ ids: [String]) {
+        guard !Store.testing else { return withdrawn.append(contentsOf: ids) }
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids)
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids)
     }
 
     /// The site's icon as a file of its own each time: macOS moves an
@@ -183,9 +218,9 @@ final class SiteNotifications: NSObject {
 
     /// Clicked: the site's tab in front, and the click to its worker.
     func clicked(_ info: [AnyHashable: Any]) {
-        // An agent's: its tab or the Lab, Lun in front for your click.
-        if info["search.kind"] as? String == AgentNotice.kind {
-            AgentNotice.clicked(info)
+        // An agent's: its tab or its window, Lun in front for your click.
+        if info["search.kind"] as? String == AgentNeeds.kind {
+            AgentNeeds.clicked(info)
             NSApp.activate()
             return
         }
@@ -249,10 +284,12 @@ final class SiteNotifications: NSObject {
 }
 
 extension SiteNotifications: UNUserNotificationCenterDelegate {
-    /// Shown even with Search in front, as a browser's are.
+    /// Shown even with Search in front, as a browser's are; an agent's
+    /// without a sound.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .list, .sound])
+        let agent = notification.request.content.userInfo["search.kind"] as? String == "agent"
+        completionHandler(agent ? [.banner, .list] : [.banner, .list, .sound])
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

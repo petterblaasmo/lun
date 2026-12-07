@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 
 // Developer Mode's status line (DevMode.swift), under a page whose site is
-// in it, in the Agent Lab's look: drawn dark in either appearance, as the
-// Lab's own line is. The site, the page's size and scale, the console's
-// errors and the failed requests since the page last loaded — as its dev
-// tab's recorder has them (DevTabRecorder), for a site on this Mac — and
-// the tools the floating bar had: Web Inspector, a reload that skips the
-// cache, the cache kept off for the site's reloads, and × to turn
-// Developer Mode off for the site.
+// in it: quiet, in the window's own colours, so it reads as the window's
+// foot rather than a bar over the page. The site, the page's size and
+// zoom, the console's errors and the failed requests since the page last
+// loaded (as its dev tab's recorder has them, DevTabRecorder, for a site on
+// this Mac), in red only while there are any; and the tools the floating
+// bar had: Web Inspector, a reload that skips the cache, the cache kept off
+// for the site's reloads, and × to turn Developer Mode off for the site.
 //
 // It takes a line of the window rather than floating over the page, as the
 // Lab's does: the stage makes the page that much shorter (PaneStage), so
@@ -20,22 +20,19 @@ import SwiftUI
 /// on it rather than on the window.
 struct DevFoot: View {
     /// What the stage takes from a page for it: the line, and the panel
-    /// over it while that is open (DevPanel); and a coding agent's line
-    /// and its steps, while one works in the tab (AgentLine), or the line
-    /// offering its tabs closed once it is done (AgentDone).
+    /// over it while that is open (DevPanel); and a coding agent's line,
+    /// while one works in this tab of yours (AgentYourLine).
     @MainActor
     static func room(_ tab: Tab) -> CGFloat {
         let mode = DevMode.shared
         let dev = mode.isOn(tab) ? DevStatusLine.height + (mode.panel(for: tab) != nil ? DevPanel.height : 0) : 0
-        return dev + AgentLines.room(tab) + AgentDone.room(tab)
+        return dev + (AgentControl.shared.lined.contains(tab.id) ? AgentYourLine.height : 0)
     }
 
     /// Whether a tab's page has a foot at all: its site in Developer Mode,
-    /// an agent working in it, or one done with it.
+    /// or an agent working in it.
     @MainActor
-    static func footed(_ tab: Tab) -> Bool {
-        DevMode.shared.isOn(tab) || AgentControl.shared.lined.contains(tab.id) || AgentDone.shared.offer(for: tab) != nil
-    }
+    static func footed(_ tab: Tab) -> Bool { DevMode.shared.isOn(tab) || AgentControl.shared.lined.contains(tab.id) }
 
     let browser: Browser
     @ObservedObject var tab: Tab
@@ -47,38 +44,33 @@ struct DevFoot: View {
     /// For Settings' switch for local sites.
     @ObservedObject private var prefs = Shared.prefs
     @ObservedObject private var agents = AgentControl.shared
-    @ObservedObject private var lines = AgentLines.shared
-    @ObservedObject private var done = AgentDone.shared
+    @ObservedObject private var asks = AgentAsk.shared
+    @Environment(\.spaceTint) private var tint
 
     var body: some View {
         let dev = mode.isOn(tab)
         let agent = agents.lineSession(for: tab)
-        let offer = agent == nil ? done.offer(for: tab) : nil
         // As the stage decides it: a page of the web on screen here, tall
         // enough to spare the line.
-        if dev || agent != nil || offer != nil, tab.isWeb, !tab.asleep, !tab.floating, page.height > DevStatusLine.height * 3 {
+        if dev || agent != nil, tab.isWeb, !tab.asleep, !tab.floating, page.height > DevStatusLine.height * 3 {
             VStack(spacing: 0) {
-                PageFoot(corner: corner)
-                    .fill(LabColours.raised, style: FillStyle(eoFill: true))
+                // The page's corners stand on what is right under it.
+                ZStack {
+                    PageFoot(corner: corner)
+                        .fill(agent == nil && mode.panel(for: tab) != nil ? LabColours.raised : Palette.ground,
+                              style: FillStyle(eoFill: true))
+                    if agent != nil {
+                        PageFoot(corner: corner)
+                            .fill(AgentYourLine.wash(tint, asking: asks.question(for: tab) != nil), style: FillStyle(eoFill: true))
+                    }
+                }
                     .frame(height: corner)
                     .clipped()
                     .allowsHitTesting(false)
                 VStack(spacing: 0) {
                     if let agent {
-                        if lines.panel(for: tab) {
-                            AgentStepsPanel(tab: tab, session: agent)
-                                .frame(height: DevPanel.height)
-                        }
-                        AgentLine(tab: tab, session: agent)
-                            .frame(height: AgentLine.height)
-                    }
-                    if let offer {
-                        if offer.summaryOpen {
-                            AgentSummaryPanel(offer: offer)
-                                .frame(height: DevPanel.height)
-                        }
-                        AgentDoneLine(offer: offer)
-                            .frame(height: AgentLine.height)
+                        AgentYourLine(tab: tab, session: agent)
+                            .frame(height: AgentYourLine.height)
                     }
                     if dev {
                         if let kind = mode.panel(for: tab) {
@@ -112,27 +104,31 @@ private struct PageFoot: Shape {
     }
 }
 
-/// What the line counts, for a page with a recorder.
+/// What the line counts, for a page with a recorder: quiet, in the
+/// window's own colours, the numbers that matter in ink and a problem in
+/// red only while there is one.
 struct DevStatusLine: View {
-    static let height: CGFloat = 28
+    static let height: CGFloat = 26
 
     let browser: Browser
     @ObservedObject var tab: Tab
     let viewport: CGSize
     let corner: CGFloat
+    /// The counts to draw at once, for a picture of the line.
+    var shown: LabTally?
     @ObservedObject private var mode = DevMode.shared
     @State private var tally: LabTally?
     @State private var width: CGFloat = 0
 
     var body: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 12) {
             HStack(spacing: 8) {
-                DevChip(dark: true)
+                DevChip()
                 if width >= 860, let url = tab.pageAddress {
                     // The whole address, selectable to copy a part of it.
                     Text(url.absoluteString)
                         .font(.system(size: 11.5, design: .monospaced))
-                        .foregroundStyle(LabColours.text)
+                        .foregroundStyle(Palette.muted)
                         .lineLimit(1)
                         .truncationMode(.middle)
                         .textSelection(.enabled)
@@ -143,42 +139,40 @@ struct DevStatusLine: View {
             if width >= 640, viewport.width > 0 {
                 // A device's size where one is picked, as the stage lays it
                 // out (DevEmulation), no larger than the room.
-                let shown = mode.emulation(for: tab).size.map {
+                let size = mode.emulation(for: tab).size.map {
                     CGSize(width: min($0.width, viewport.width), height: min($0.height, viewport.height))
                 } ?? viewport
-                item("Viewport", Text(verbatim: "\(Int(shown.width))×\(Int(shown.height))"))
-                item("Scale", Text(verbatim: "\(Int((tab.zoom * 100).rounded()))%"))
+                Text(verbatim: "\(Int(size.width))×\(Int(size.height)) · \(Int((tab.zoom * 100).rounded()))%")
+                    .fixedSize()
+                    .help("The page's size, and its zoom")
             }
-            if let tally {
+            if let tally = shown ?? tally {
                 // Each opens the panel at its own (DevPanel).
                 opens(.console) {
-                    item("Console", Text(verbatim: tally.errors == 1 ? "1 error" : "\(tally.errors) errors")
-                        .foregroundColor(Color(nsColor: tally.errors == 0 ? Palette.NS.safe : Palette.NS.unsafe)))
+                    Text(verbatim: tally.errors == 0 ? "No errors" : tally.errors == 1 ? "1 error" : "\(tally.errors) errors")
+                        .foregroundStyle(tally.errors == 0 ? Palette.muted : Color(nsColor: Palette.NS.unsafe))
+                        .fontWeight(tally.errors == 0 ? .regular : .medium)
                 }
                 opens(.network) {
-                    HStack(spacing: 4) {
-                        Text("Network")
-                        Text(verbatim: "\(tally.failed) failed")
-                            .foregroundColor(tally.failed == 0 ? LabColours.text : Color(nsColor: Palette.NS.unsafe))
-                            .fontWeight(.medium)
-                        Text(verbatim: "of \(tally.total)")
-                    }
-                    .fixedSize()
+                    Text(verbatim: tally.failed == 0
+                         ? (tally.total == 1 ? "1 request" : "\(tally.total) requests")
+                         : "\(tally.failed) of \(tally.total) failed")
+                        .foregroundStyle(tally.failed == 0 ? Palette.muted : Color(nsColor: Palette.NS.unsafe))
+                        .fontWeight(tally.failed == 0 ? .regular : .medium)
                 }
             }
             Spacer(minLength: 0)
             if width >= 480 { DevEmulationMenus(tab: tab) }
             tools
         }
-        .font(.system(size: 12).monospacedDigit())
-        .foregroundStyle(LabColours.muted)
+        .font(.system(size: 11.5).monospacedDigit())
+        .foregroundStyle(Palette.muted)
         .lineLimit(1)
-        .padding(.leading, 10 + corner / 3)
-        .padding(.trailing, 6 + corner / 3)
+        .padding(.leading, 8 + corner / 3)
+        .padding(.trailing, 4 + corner / 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LabColours.raised)
-        .overlay(alignment: .top) { LabColours.line.frame(height: 1) }
-        .environment(\.colorScheme, .dark)
+        .background(Palette.ground)
+        .overlay(alignment: .top) { Palette.hairline.frame(height: 1) }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: tab.id) { await count() }
         .accessibilityElement(children: .contain)
@@ -188,21 +182,25 @@ struct DevStatusLine: View {
     private var tools: some View {
         let url = tab.pageAddress
         let noCache = mode.skipsCache(url)
-        return HStack(spacing: 2) {
-            DevIconButton(symbol: "hammer", help: "Web Inspector", keys: "view.inspector") { browser.toggleWebInspector() }
-            DevIconButton(symbol: "arrow.clockwise", help: "Reload Ignoring Cache", keys: "view.reloadOrigin") {
-                tab.reload(fromOrigin: true)
-            }
-            DevIconButton(symbol: noCache ? "externaldrive.fill.badge.xmark" : "externaldrive.badge.xmark",
-                    help: noCache ? "Cache Off for This Site's Reloads — Turn On" : "Turn Cache Off for This Site's Reloads",
-                    on: noCache) {
+        return HStack(spacing: 0) {
+            tool("hammer", "Web Inspector", keys: "view.inspector") { browser.toggleWebInspector() }
+            tool("arrow.clockwise", "Reload Ignoring Cache", keys: "view.reloadOrigin") { tab.reload(fromOrigin: true) }
+            tool(noCache ? "externaldrive.fill.badge.xmark" : "externaldrive.badge.xmark",
+                 noCache ? "Turn Cache Back On for This Site's Reloads" : "Turn Cache Off for This Site's Reloads", on: noCache) {
                 mode.setSkipsCache(!noCache, for: url)
             }
-            DevIconButton(symbol: "xmark", help: "Turn Off Developer Mode for This Site", keys: "view.developerMode") {
+            tool("xmark", "Turn Off Developer Mode for This Site", keys: "view.developerMode") {
                 mode.set(false, for: url, shy: tab.shy)
             }
         }
         .fixedSize()
+    }
+
+    /// One of the line's tools, as the window's other small buttons are.
+    private func tool(_ symbol: String, _ help: String, keys: String? = nil, on: Bool = false,
+                      _ act: @escaping () -> Void) -> some View {
+        IconButton(symbol, label: help, glyph: 10.5, size: 22, hit: 24, on: on, tip: "", action: act)
+            .shortcutHelp(help, keys)
     }
 
     /// A count that opens the panel at `kind`, or closes it there.
@@ -213,20 +211,12 @@ struct DevStatusLine: View {
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .fill(open ? LabColours.fill : .clear))
+                    .fill(open ? Palette.fill : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(Gives())
         .padding(.horizontal, -6)
         .help(open ? "Close the panel" : "Show \(kind.title)")
-    }
-
-    private func item(_ name: String, _ value: Text) -> some View {
-        HStack(spacing: 4) {
-            Text(name)
-            value.foregroundColor(LabColours.text).fontWeight(.medium)
-        }
-        .fixedSize()
     }
 
     /// The recorder's counts, each second the line is up: nothing for a page
@@ -272,6 +262,50 @@ struct DevMark: View {
             .fixedSize()
             .help("Developer Mode: a site on this Mac, or one you turned it on for")
             .accessibilityLabel("Developer Mode")
+    }
+}
+
+/// Which of the address field's empty rooms holds the dev mark at rest:
+/// the last one, so it sits at the field's end, never in its middle. The
+/// room is a button's that waits for the pointer, so under the pointer the
+/// mark gives way to it and the address shows whole.
+enum DevMarkSlot {
+    case none
+    /// Site Settings' (SiteDoor), when nothing comes after it.
+    case door
+    /// The puzzle's (ExtensionButtons), when the extensions are beside the
+    /// address: the room just before the pinned ones, or the very end.
+    case puzzle
+}
+
+extension DevMarkSlot {
+    /// Whether the column's address ends in the puzzle: the extensions
+    /// beside it, the puzzle not hidden, on a macOS with extensions.
+    static func puzzleEnds(atAddress: Bool, hidden: Bool) -> Bool {
+        guard atAddress, !hidden else { return false }
+        if #available(macOS 15.4, *) { return true }
+        return false
+    }
+}
+
+private struct DevMarkSlotKey: EnvironmentKey {
+    static let defaultValue = DevMarkSlot.none
+}
+
+/// Whether the puzzle is the last room in the address's row (Side.swift).
+private struct PuzzleEndsAddressKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var devMarkSlot: DevMarkSlot {
+        get { self[DevMarkSlotKey.self] }
+        set { self[DevMarkSlotKey.self] = newValue }
+    }
+
+    var puzzleEndsAddress: Bool {
+        get { self[PuzzleEndsAddressKey.self] }
+        set { self[PuzzleEndsAddressKey.self] = newValue }
     }
 }
 

@@ -5,13 +5,12 @@ import SwiftUI
 // page's own questions, in the window it asked in only. Never anything over
 // the page after that: while it is allowed, the tab it is working in wears
 // a dot on its icon's corner (AgentMark), moving with it from tab to tab and
-// gone once it is idle; its Stop is on a card at the foot of the column,
-// drawn as "Update ready" is — or on a pill at the far end of the strip when
-// the tabs are across the top — one for each agent allowed in the window,
-// while they work and for a minute after, folded away while they rest
-// (AgentControl.rest) and back with the next request; and File › Stop Agent,
-// for every one, for as long as one is connected. Not on the tab's row,
-// where it covered the title.
+// gone once it is idle; its Stop is on a quiet row at the foot of the
+// column, drawn as "Update ready" is, or behind a small pill at the far end
+// of the strip when the tabs are across the top, or behind its mark in a
+// column of icons: one for each agent allowed in the window, for as long as
+// it is connected, idle or not; and File › Stop Agent, for every one. Not
+// on the tab's row, where it covered the title.
 //
 // Neither the question nor its buttons take the keys: Return never allows,
 // and nothing an agent sends reaches these buttons, which only a click of
@@ -47,11 +46,15 @@ private struct AgentSessionBar: View {
     }
 }
 
-/// Connected, in the chrome: a card at the foot of the column, drawn as
-/// "Update ready" is (`.row`), a mark there when the column is icons only
-/// (`.icon`), or a pill at the far end of the strip, as the update's
-/// (`.door`). One for each agent allowed in the window, each with the Stop
-/// for that agent alone.
+/// Connected, in the chrome: a row at the foot of the column, drawn as
+/// "Update ready" and what plays out of sight are (`.row`), a mark there
+/// when the column is icons only (`.icon`), or a small pill at the far end
+/// of the strip (`.door`). One for each agent allowed in the window, for as
+/// long as it is connected: a dot lit while it works and hollow while it is
+/// idle, its name, and its own pages under it; Stop, for that agent alone,
+/// under the pointer. The pill and the mark open the same row in a popover,
+/// so no single click on them disconnects anything. One that needs you says
+/// so, on its row and on the row of the page it asks about (AgentNeeds).
 struct AgentStatus: View {
     enum Style { case row, icon, door }
     @ObservedObject var browser: Browser
@@ -61,7 +64,7 @@ struct AgentStatus: View {
     @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
-        let shown = agents.resting ? [] : agents.shown(in: browser)
+        let shown = agents.shown(in: browser)
         if !shown.isEmpty {
             let faces = ForEach(shown) {
                 AgentStatusFace(session: $0, style: style, prefs: browser.prefs, layout: browser.layout)
@@ -77,17 +80,30 @@ struct AgentStatus: View {
         }
     }
 
-    /// The card's height in the column: a row's, and a line more for
-    /// "Always allowed" or a file saved, each.
-    static func cardHeight(row: CGFloat, auto: Bool, saved: Bool = false) -> CGFloat {
-        row + (auto ? 12 : 0) + (saved ? 12 : 0)
+    /// A page's row on the card.
+    static let tabRow: CGFloat = 22
+    /// Rows on a card before "Show all".
+    static let most = 5
+    /// Icons under the mark in a column of icons, before "+n".
+    static let mostIcons = 3
+
+    /// How many of `count` pages a card lists, and whether a row says
+    /// "Show all" (or, all shown, "Show fewer").
+    static func listed(_ count: Int, all: Bool) -> (rows: Int, more: Bool) {
+        count <= most ? (count, false) : (all ? count : most, true)
+    }
+
+    /// The card's height in the column: one row, and its pages' rows.
+    static func cardHeight(row: CGFloat, pages: Int = 0, all: Bool = false) -> CGFloat {
+        let (rows, more) = listed(pages, all: all)
+        return row + CGFloat(rows + (more ? 1 : 0)) * tabRow + (pages > 0 ? 4 : 0)
     }
 
     /// Every card's in a window's column, each with the gap above the next.
     @MainActor
     static func cardsHeight(in browser: Browser, row: CGFloat, gap: CGFloat) -> CGFloat {
         AgentControl.shared.shown(in: browser).reduce(0) {
-            $0 + cardHeight(row: row, auto: $1.auto, saved: !$1.files.isEmpty) + gap
+            $0 + cardHeight(row: row, pages: $1.ownPages.count + $1.yourTabs.count, all: $1.showsAllPages) + gap
         }
     }
 }
@@ -98,132 +114,441 @@ private struct AgentStatusFace: View {
     @ObservedObject var prefs: Preferences
     /// Its window's, for the height of a row in its column.
     let layout: TabLayout
+    @ObservedObject private var needs = AgentNeeds.shared
     @Environment(\.greys) private var greys
     @Environment(\.spaceTint) private var tint
     @State private var hovering = false
+    /// The pill's or the mark's popover, with the row and Stop.
+    @State private var open = false
 
     var body: some View {
         if session.consent.state == .allowed {
             switch style {
-            case .icon:
-                // The column's other small buttons: lit under the pointer,
-                // giving under the press. It was a bare symbol.
-                IconButton("stop.circle", label: "Stop \(session.client)", glyph: 13, weight: .regular, size: 28, hit: 28,
-                           wash: greys.hover, tip: "") { [session] in AgentControl.shared.stop(session) }
-                    .background(ClickSpot { [session] in session.stopButton = $0 })
-                    .shortcutHelp("\(AgentWords.short(session)). Click to stop it.", "file.stopAgent")
-            case .row: card
+            case .icon: icon
+            case .row: AgentCard(session: session, row: layout.sideRow, title: prefs.sideTitle)
             case .door: pill
             }
         }
     }
 
-    /// Working: the space's colour; quiet, muted.
-    private var mark: some View {
-        Image(systemName: "cursorarrow.rays")
-            .foregroundStyle(session.busy ? Palette.accent(tint) : Palette.muted)
-    }
+    private var needsYou: Bool { needs.needs(session.id) }
 
-    private var stop: some View {
-        CardButton(title: "Stop", act: { [session] in AgentControl.shared.stop(session) }) {
-            ClickSpot { [session] in session.stopButton = $0 }
-        }
-        .shortcutHelp("Disconnect it. Its tabs stay where they are.", "file.stopAgent")
-    }
-
-    /// Let in without asking: always said, said out loud for a few seconds.
-    private var always: some View {
-        Text("Always allowed")
-            .font(.system(size: 12, weight: session.justAdmitted ? .medium : .regular))
-            .foregroundStyle(session.justAdmitted ? Palette.ink : Palette.muted)
-            .lineLimit(1)
-    }
-
-    /// The column's: its name alone, short enough for the narrowest column.
+    /// The row and its pages, Stop always shown: what the pill and the
+    /// mark open.
     private var card: some View {
-        HStack(spacing: 8) {
-            // The icon goes first when the column is too narrow for both:
-            // the name is what must be read whole. Narrower still, as the
-            // column goes down to Metrics.sideMin, the icon stands for it
-            // alone rather than a cut name; the name is in the card's help.
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) {
-                    mark.font(.system(size: 12))
-                    words
-                }
-                words
-                mark.font(.system(size: 12))
+        AgentCard(session: session, row: 30, title: 13, popover: true) { open = false }
+            .frame(width: 280)
+            .padding(6)
+            .environment(\.spaceTint, tint)
+    }
+
+    /// The strip's: the dot and the name, and the rest a click away.
+    private var pill: some View {
+        Button { open.toggle() } label: {
+            HStack(spacing: 6) {
+                AgentDot(lit: session.busy || needsYou, size: 6)
+                Text(session.client)
+                    .font(.system(size: 12, weight: .medium))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 140, alignment: .leading)
+                    .foregroundStyle(hovering || open ? Palette.ink : Palette.soft)
+                if needsYou { AgentNeedsBadge(size: 10) }
             }
-            Spacer(minLength: 0)
-            stop
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(hovering || open ? greys.hover : .clear))
+            .contentShape(Capsule())
+            .fixedSize()
+        }
+        .buttonStyle(Gives(to: 0.95))
+        .focusable(false)
+        .hovers($hovering)
+        .background(ClickSpot { [session] in session.stopButton = $0 })
+        .help(AgentWords.status(session, needs: needsYou) + ". Click for its pages and Stop.")
+        .accessibilityLabel(AgentWords.status(session, needs: needsYou))
+        .accessibilityHint("Shows its pages and Stop")
+        .popover(isPresented: $open, arrowEdge: .bottom) { card }
+        .animation(Motion.quick, value: hovering)
+    }
+
+    /// In a column of icons: the agent's mark, lit while it works, opening
+    /// its row and Stop; its pages under it.
+    private var icon: some View {
+        VStack(spacing: 2) {
+            Button { open.toggle() } label: {
+                Image(systemName: "cursorarrow.rays")
+                    .font(.system(size: 13))
+                    .foregroundStyle(session.busy || needsYou ? Palette.accent(tint) : hovering || open ? Palette.ink : Palette.muted)
+                    .frame(width: 28, height: 28)
+                    .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+                        .fill(hovering || open ? greys.hover : .clear))
+                    .overlay(alignment: .topTrailing) {
+                        if needsYou { AgentNeedsBadge(size: 9).offset(x: -2, y: 3) }
+                    }
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(Gives(to: 0.92))
+            .focusable(false)
+            .hovers($hovering)
+            .background(ClickSpot { [session] in session.stopButton = $0 })
+            .help(AgentWords.status(session, needs: needsYou) + ". Click for its pages and Stop.")
+            .accessibilityLabel(AgentWords.status(session, needs: needsYou))
+            .accessibilityHint("Shows its pages and Stop")
+            .popover(isPresented: $open, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing) { card }
+            icons
+        }
+    }
+
+    /// Its pages under the mark, in a column of icons: three, then how
+    /// many more. A click shows one.
+    @ViewBuilder
+    private var icons: some View {
+        let pages = session.ownPages
+        ForEach(pages.prefix(AgentStatus.mostIcons)) { tab in
+            AgentPageIcon(tab: tab, session: session, needs: needs.open(for: tab.id) != nil)
+        }
+        if pages.count > AgentStatus.mostIcons {
+            Menu {
+                ForEach(pages.dropFirst(AgentStatus.mostIcons)) { tab in
+                    Button(AgentPageRow.name(of: tab)) { [session] in AgentControl.shared.look(at: tab, of: session) }
+                }
+            } label: {
+                Text("+\(pages.count - AgentStatus.mostIcons)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.muted)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .frame(width: 28, height: 22)
+        }
+    }
+}
+
+/// An agent's row and its pages: at the column's foot, and in the popover
+/// from its pill or its mark. The dot, its name, what you should know (it
+/// needs you; it was let in because you allowed it before), the last file
+/// it saved as a small mark; and Stop under the pointer, or always in the
+/// popover. VoiceOver reads the row as one, with Stop as its action.
+struct AgentCard: View {
+    @ObservedObject var session: AgentSession
+    /// The row's height and its name's size, as the column's own rows.
+    let row: CGFloat
+    let title: CGFloat
+    /// In a popover: Stop always shown, as there is nothing else to point at.
+    var popover = false
+    /// A page picked on it: the popover goes.
+    var picked: () -> Void = {}
+    @ObservedObject private var needs = AgentNeeds.shared
+    @Environment(\.greys) private var greys
+    @Environment(\.spaceTint) private var tint
+    @State private var hovering = false
+
+    private var needsYou: Bool { needs.needs(session.id) }
+
+    var body: some View {
+        let pages = session.ownPages + session.yourTabs
+        let (rows, more) = AgentStatus.listed(pages.count, all: session.showsAllPages)
+        VStack(spacing: 0) {
+            head
+            if !pages.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(pages.prefix(rows)) { tab in
+                        if session.own.contains(tab.id) {
+                            AgentPageRow(tab: tab, client: session.client, need: needs.open(for: tab.id)) { [session] in
+                                AgentControl.shared.look(at: tab, of: session)
+                                picked()
+                            }
+                        } else {
+                            AgentPageRow(tab: tab, client: session.client, need: needs.open(for: tab.id), yours: true) { [session] in
+                                AgentControl.shared.go(to: tab, of: session)
+                                picked()
+                            }
+                        }
+                    }
+                    if more { moreRow(pages.count) }
+                }
+                .padding(.bottom, 4)
+            }
         }
         .padding(.leading, 10)
         .padding(.trailing, 6)
-        .frame(height: AgentStatus.cardHeight(row: layout.sideRow, auto: session.auto, saved: session.files.last != nil))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .fill(hovering ? greys.hover : .clear)
+                .fill(hovering && !popover ? greys.hover : .clear)
         )
-        .overlay(
-            RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                .strokeBorder(Palette.hairline, lineWidth: 1)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .onHover { hovering = $0 }
-        .help(AgentWords.short(session) + ". Stop disconnects it; its tabs stay.")
-        .animation(Motion.quick, value: hovering)
-    }
-
-    private var words: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(session.client)
-                .font(.system(size: prefs.sideTitle))
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .foregroundStyle(hovering ? Palette.ink : Palette.muted)
-            if session.auto { always }
-            if let file = session.files.last { saved(file) }
-        }
-    }
-
-    /// The last file it saved in its folder, with its size once it is
-    /// there: said beside Stop, as a download of yours is in its list.
-    private func saved(_ file: AgentFile) -> some View {
-        let more = session.files.count > 1 ? " +\(session.files.count - 1)" : ""
-        let state = file.failed ? "not saved" : file.done ? AgentFiles.size(file.bytes) : "saving…"
-        return Text("\(file.name) · \(state)\(more)")
-            .font(.system(size: 12))
-            .foregroundStyle(Palette.muted)
-            .lineLimit(1)
-            .truncationMode(.middle)
-            .help(file.name)
-    }
-
-    /// The strip's: the update's pill, with Stop at its end.
-    private var pill: some View {
-        HStack(spacing: 4) {
-            mark.font(.system(size: 10, weight: .medium))
-            Text(session.client)
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-                .foregroundStyle(hovering ? Palette.ink : Palette.soft)
-            if session.auto {
-                Text("·").font(.system(size: 12)).foregroundStyle(Palette.muted)
-                always
+        .overlay {
+            if !popover {
+                RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
+                    .strokeBorder(Palette.hairline, lineWidth: 1)
             }
-            stop.padding(.leading, 2)
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 2)
-        .padding(.vertical, 2)
-        .background(Palette.ground.opacity(hovering ? 1 : 0.6), in: Capsule())
-        .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-        .contentShape(Capsule())
-        .fixedSize()
-        .onHover { hovering = $0 }
-        .help(AgentWords.short(session) + ". Stop disconnects it; its tabs stay.")
+        .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .hovers($hovering)
         .animation(Motion.quick, value: hovering)
+        .accessibilityElement(children: .contain)
+    }
+
+    private var head: some View {
+        HStack(spacing: 8) {
+            AgentDot(lit: session.busy || needsYou)
+                .frame(width: 14)
+            // What is said after the name goes first when the column is too
+            // narrow for both; then the name is cut at its end.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    name
+                    detail
+                }
+                name
+            }
+            Spacer(minLength: 0)
+            if let file = session.files.last, !showsStop { saved(file) }
+            if showsStop { stop.transition(.opacity) }
+        }
+        .frame(height: row)
+        .contentShape(Rectangle())
+        .background(ClickSpot { [session, popover] in if !popover { session.stopButton = $0 } })
+        .help(AgentWords.status(session, needs: needsYou) + (session.auto ? ". " + AgentWords.allowedHelp(session) : ""))
+        .contextMenu {
+            Button("Stop \(session.client)") { [session] in AgentControl.shared.stop(session) }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(AgentWords.status(session, needs: needsYou) + (session.auto ? ", allowed" : ""))
+        .accessibilityAction(named: Text("Stop")) { [session] in AgentControl.shared.stop(session) }
+    }
+
+    private var showsStop: Bool { popover || hovering }
+
+    private var name: some View {
+        Text(session.client)
+            .font(.system(size: title))
+            .lineLimit(1)
+            .truncationMode(.tail)
+            .foregroundStyle(hovering || popover ? Palette.ink : Palette.muted)
+    }
+
+    /// Needs you, in the space's colour; or "Allowed", for one let in
+    /// without asking, said out loud for a few seconds and quietly after.
+    @ViewBuilder private var detail: some View {
+        if needsYou {
+            Text("Needs you")
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(Palette.accent(tint))
+                .lineLimit(1)
+                .fixedSize()
+        } else if session.auto {
+            Text("Allowed")
+                .font(.system(size: 12, weight: session.justAdmitted ? .medium : .regular))
+                .foregroundStyle(session.justAdmitted ? Palette.ink : Palette.muted)
+                .lineLimit(1)
+                .fixedSize()
+        }
+    }
+
+    /// For that agent alone: the key in its help only while it is the one
+    /// File › Stop Agent stops, as that key stops every agent there is.
+    private var stop: some View {
+        CardButton(title: "Stop", act: { [session] in AgentControl.shared.stop(session) })
+            .shortcutHelp { [session] keys in
+                let words = "Disconnect \(session.client)"
+                return AgentWords.others == 0 ? keys.tip(words, "file.stopAgent") : words
+            }
+    }
+
+    /// The last file it saved in its folder: a small mark, the name and
+    /// size in its help, as a download of yours is in its list.
+    private func saved(_ file: AgentFile) -> some View {
+        let more = session.files.count > 1 ? ", and \(session.files.count - 1) more" : ""
+        let state = file.failed ? "not saved" : file.done ? AgentFiles.size(file.bytes) : "saving…"
+        let words = "\(file.name), \(state)\(more)"
+        return Image(systemName: file.failed ? "exclamationmark.triangle" : file.done ? "doc" : "arrow.down.circle")
+            .font(.system(size: 11))
+            .foregroundStyle(Palette.muted)
+            .frame(width: 18, height: 18)
+            .help("Saved in its folder: \(words)")
+            .accessibilityLabel("Saved in its folder: \(words)")
+    }
+
+    /// Past five pages: the rest, or back to five.
+    private func moreRow(_ count: Int) -> some View {
+        Button { [session] in AgentControl.shared.showAllPages(session, !session.showsAllPages) } label: {
+            Text(session.showsAllPages ? "Show fewer" : "Show all \(count)")
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.muted)
+                .frame(maxWidth: .infinity, minHeight: AgentStatus.tabRow, alignment: .leading)
+                .padding(.leading, 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(Gives(to: 0.97))
+        .focusable(false)
+    }
+}
+
+/// An agent's state as a dot: lit in the space's colour while it works or
+/// needs you, a hollow ring while it is idle.
+struct AgentDot: View {
+    let lit: Bool
+    var size: CGFloat = 7
+    @Environment(\.spaceTint) private var tint
+
+    var body: some View {
+        ZStack {
+            if lit {
+                Circle().fill(Palette.accent(tint))
+            } else {
+                Circle().strokeBorder(Palette.muted, lineWidth: 1.25)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
+    }
+}
+
+/// "Needs you", as a mark: in the space's colour.
+struct AgentNeedsBadge: View {
+    var size: CGFloat = 12
+    @Environment(\.spaceTint) private var tint
+
+    var body: some View {
+        Image(systemName: "exclamationmark.circle.fill")
+            .font(.system(size: size))
+            .foregroundStyle(Palette.accent(tint))
+            .accessibilityLabel("Needs you")
+    }
+}
+
+/// One of an agent's own pages, on its card: its icon, ringed as an
+/// agent's, and its title; asked about, the ask's first line instead, with
+/// a mark in the space's colour. A click shows it in your window's stage,
+/// and its row is lit while it is there.
+struct AgentPageRow: View {
+    @ObservedObject var tab: Tab
+    /// Whose page it is, as it calls itself.
+    let client: String
+    let need: AgentNeed?
+    /// A tab of yours it worked in (a dev server's), rather than a page of
+    /// its own: the row takes you to it.
+    var yours = false
+    let act: () -> Void
+    /// Which page your window's stage shows, if any (AgentLab).
+    @ObservedObject private var lab = AgentLab.shared
+    /// A step held here, and whether the agent still waits on it.
+    @ObservedObject private var asks = AgentAsk.shared
+    @Environment(\.greys) private var greys
+    @Environment(\.spaceTint) private var tint
+    @State private var hovering = false
+
+    /// What a page is called: its title, or failing that its address.
+    @MainActor
+    static func name(of tab: Tab) -> String {
+        let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !title.isEmpty { return title }
+        return tab.address?.host() ?? tab.address?.absoluteString ?? "New page"
+    }
+
+    private var line: String {
+        guard let need else { return Self.name(of: tab) }
+        return String(need.text.split(separator: "\n", omittingEmptySubsequences: true).first ?? Substring(need.text))
+    }
+
+    private var tip: String {
+        if let need { return "\(client) needs you: \(need.text)" }
+        if yours { return "\(Self.name(of: tab)) — your tab, which \(client) is using" }
+        if tab.asYou { return "\(Self.name(of: tab)) — signed in as you" }
+        return Self.name(of: tab)
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: act) {
+                HStack(spacing: 8) {
+                    Mark(icon: tab.icon, letter: tab.monogram, size: 14, globe: true)
+                        .overlay(alignment: .bottomTrailing) { if !yours { AgentMark(tab: tab) } }
+                    if yours {
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 9, weight: .semibold))
+                            .foregroundStyle(Palette.muted)
+                            .accessibilityLabel("Your tab")
+                    }
+                    Text(line)
+                        .font(.system(size: 12, weight: need == nil ? .regular : .medium))
+                        .foregroundStyle(need != nil || hovering ? Palette.ink : Palette.muted)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                    if tab.asYou, need == nil {
+                        Image(systemName: "person.crop.circle")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Palette.muted)
+                            .accessibilityLabel("Signed in as you")
+                    }
+                    if need != nil, need?.kind != .submit {
+                        badge
+                    }
+                }
+                .padding(.trailing, 4)
+                .frame(maxWidth: .infinity, minHeight: AgentStatus.tabRow, maxHeight: AgentStatus.tabRow, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(Gives(to: 0.98))
+            .focusable(false)
+            // A step held before it submits: answered here, as in the bar
+            // over a page you watch (AgentAsk).
+            if let need, need.kind == .submit {
+                Menu {
+                    if let question = asks.question(for: tab), !question.waiting {
+                        Text(AgentAsk.Question.stopped)
+                    }
+                    Button("Submit") { AgentAsk.shared.allow(tab) }
+                    Button("Don’t") { AgentAsk.shared.deny(tab) }
+                } label: { badge }
+                    .menuStyle(.borderlessButton)
+                    .menuIndicator(.hidden)
+                    .fixedSize()
+                    .padding(.trailing, 4)
+                    .help("Submit? " + (asks.question(for: tab)?.said ?? need.text))
+            }
+        }
+        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
+            .fill(lab.hosted === tab ? greys.wash : hovering ? greys.hover : .clear))
+        .hovers($hovering)
+        .help(tip)
+    }
+
+    private var badge: some View { AgentNeedsBadge() }
+}
+
+/// One of an agent's own pages under its mark, in a column of icons.
+private struct AgentPageIcon: View {
+    @ObservedObject var tab: Tab
+    let session: AgentSession
+    let needs: Bool
+    @Environment(\.greys) private var greys
+    @Environment(\.spaceTint) private var tint
+    @State private var hovering = false
+
+    var body: some View {
+        Button { [session] in AgentControl.shared.look(at: tab, of: session) } label: {
+            Mark(icon: tab.icon, letter: tab.monogram, size: 14, globe: true)
+                .overlay(alignment: .bottomTrailing) {
+                    if needs {
+                        Circle().fill(Palette.accent(tint)).frame(width: 6, height: 6)
+                            .padding(1.5).background(Circle().fill(Palette.ground)).offset(x: 3, y: 3)
+                    } else {
+                        AgentMark(tab: tab)
+                    }
+                }
+                .frame(width: 28, height: 22)
+                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(hovering ? greys.hover : .clear))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(Gives(to: 0.95))
+        .focusable(false)
+        .hovers($hovering)
+        .help(AgentPageRow.name(of: tab) + (needs ? " — needs you" : ""))
     }
 }
 
@@ -260,13 +585,14 @@ struct AgentMark: View {
     }
 }
 
-/// File › Stop Agent: there while one is connected, and stopping every one
-/// when there are several; each card's or pill's Stop is for its own.
+/// File › Stop Agent: there while one is let in, and stopping every one
+/// let in when there are several; each card's or pill's Stop is for its
+/// own. A question still up is answered in the question, not here.
 struct StopAgentMenuItem: View {
     @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
-        Button(agents.shownIn == nil ? "Stop Agent" : AgentWords.stop) {
+        Button(AgentWords.stop) {
             AgentControl.shared.stopSession()
         }
         .shortcut("file.stopAgent")
@@ -274,42 +600,43 @@ struct StopAgentMenuItem: View {
     }
 }
 
-/// What the line says.
+/// What is said of an agent in the chrome.
 enum AgentWords {
+    /// Its row's, for its help and VoiceOver: "Claude Code is working".
     @MainActor
-    static func line(_ session: AgentSession) -> String {
-        session.busy ? "\(session.client) is using Lun" : "\(session.client), idle"
+    static func status(_ session: AgentSession, needs: Bool = false) -> String {
+        needs ? "\(session.client) needs you" : session.busy ? "\(session.client) is working" : "\(session.client) is idle"
     }
 
-    /// Agents allowed besides the one named: File › Stop Agent stops them all.
+    /// Agents let in besides the one named: File › Stop Agent stops them all.
     @MainActor
     static var others: Int {
         max(0, AgentControl.shared.sessions.filter { $0.consent.state == .allowed }.count - 1)
     }
 
-    /// File › Stop Agent's title: the agent by name, or how many.
+    /// File › Stop Agent's title: the one let in by name, or all of them;
+    /// with none, as Settings › Shortcuts lists it.
     @MainActor
     static var stop: String {
-        let named = AgentControl.shared.session?.client ?? "Agent"
-        return others > 0 ? "Stop \(others + 1) Agents" : "Stop \(named)"
+        let allowed = AgentControl.shared.sessions.filter { $0.consent.state == .allowed }
+        switch allowed.count {
+        case 0: return "Stop Agent"
+        case 1: return "Stop \(allowed[0].client)"
+        default: return "Stop All Agents"
+        }
     }
 
-    /// Said for a few seconds once let in without asking.
+    /// "Allowed": what one let in without asking is called everywhere.
     @MainActor
-    static func admitted(_ session: AgentSession) -> String {
-        "\(session.client) let in automatically"
-    }
-
-    /// In the strip, where there is room for one short line.
-    @MainActor
-    static func short(_ session: AgentSession) -> String {
-        session.auto ? "\(line(session)) · Allowed automatically" : line(session)
+    static func allowedHelp(_ session: AgentSession) -> String {
+        "Allowed: you chose to always allow it, so Lun let it in without asking. Stopping it asks again next time."
     }
 }
 
 /// "Claude Code wants to use Search", Allow or Don't Allow.
 struct AgentQuestion: View {
     @ObservedObject var session: AgentSession
+    @ObservedObject private var agents = AgentControl.shared
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -326,79 +653,98 @@ struct AgentQuestion: View {
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)
                         .fixedSize(horizontal: false, vertical: true)
+                    // Allow is remembered (AgentTrust); when it can't be,
+                    // said before it is pressed, with why behind it.
+                    if let why = session.notRemembered {
+                        Text(Self.askedAgain)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .help("Not remembered: \(why).")
+                    }
                 }
             }
-            // Ticked only by a fresh click on it, as Allow is pressed. The
-            // spot is as tall as the box is to land on (Ticked), so every
-            // click it gives under is one on the box.
-            Ticked("Let it see my open tabs", on: Binding(
-                get: { session.wantsTabs },
-                set: { _ in AgentControl.shared.toggleTabs(event: NSApp.currentEvent) }))
-                .background(ClickSpot { AgentControl.shared.tabsBox = $0 }.padding(.vertical, -Self.reach))
-                .modifier(Kept())
-            // Ticked to begin with: your tabs on localhost and other sites
-            // on this Mac, read and used as its own are (DevServer).
-            Ticked("Use my dev servers", on: Binding(
-                get: { session.wantsDevServers },
-                set: { _ in AgentControl.shared.toggleDevServers(event: NSApp.currentEvent) }))
-                .background(ClickSpot { AgentControl.shared.devBox = $0 }.padding(.vertical, -Self.reach))
-                .modifier(Kept())
-                .help("Your tabs on localhost, 127.0.0.1 and .test: it may read them, click and type in them, and read "
-                    + "their console and requests, without your sign-ins. Never another site, and never closed.")
-            // Off unless picked: a click on it opens the folder panel
-            // (AgentFiles), another takes the folder back.
-            Ticked(folderTitle, on: Binding(
-                get: { session.wantsFolder != nil },
-                set: { _ in AgentControl.shared.toggleFolder(event: NSApp.currentEvent) }))
-                .background(ClickSpot { AgentControl.shared.folderBox = $0 }.padding(.vertical, -Self.reach))
-                .modifier(Kept())
-                .help("Downloads in its own tabs are saved in that folder, and it may attach files from it to a page. "
-                    + "Nothing outside it, and never in your tabs.")
-            if let why = session.folderRefused {
-                Text("Not that folder: \(why).")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 23)
-            }
-            // Offered only for a program its signature names (AgentTrust);
-            // otherwise, why not.
-            if let why = session.noAlways {
-                Text("Can't be remembered: \(why).")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.leading, 23)
-            } else {
-                Ticked("Always allow \(session.client)", on: Binding(
-                    get: { session.wantsAlways },
-                    set: { _ in AgentControl.shared.toggleAlways(event: NSApp.currentEvent) }))
-                    .background(ClickSpot { AgentControl.shared.alwaysBox = $0 }.padding(.vertical, -Self.reach))
+            // What it may use besides its own tabs, under More…: a
+            // question with five controls was too much to answer at a
+            // glance, and each has a default that suits most agents.
+            if session.showsMore {
+                // Ticked only by a fresh click on it, as Allow is pressed. The
+                // spot is as tall as the box is to land on (Ticked), so every
+                // click it gives under is one on the box.
+                Ticked("Let it see my open tabs", on: Binding(
+                    get: { session.wantsTabs },
+                    set: { _ in AgentControl.shared.toggleTabs(event: NSApp.currentEvent) }))
+                    .background(ClickSpot { AgentControl.shared.tabsBox = $0 }.padding(.vertical, -Self.reach))
                     .modifier(Kept())
-                    .help(alwaysHelp)
+                // Off until ticked: your tabs on localhost and other sites
+                // on this Mac, read and used as its own are (DevServer).
+                Ticked("Use my dev servers", on: Binding(
+                    get: { session.wantsDevServers },
+                    set: { _ in AgentControl.shared.toggleDevServers(event: NSApp.currentEvent) }))
+                    .background(ClickSpot { AgentControl.shared.devBox = $0 }.padding(.vertical, -Self.reach))
+                    .modifier(Kept())
+                    .help("Your tabs on localhost, 127.0.0.1 and .test: it may read them, click and type in them, and read "
+                        + "their console and requests, without your sign-ins. Never another site, and never closed.")
+                // Off unless picked: a click on it opens the folder panel
+                // (AgentFiles), another takes the folder back.
+                Ticked(folderTitle, on: Binding(
+                    // Ticked from the click on, while its panel comes up.
+                    get: { session.wantsFolder != nil || session.choosingFolder },
+                    set: { _ in AgentControl.shared.toggleFolder(event: NSApp.currentEvent) }))
+                    .background(ClickSpot { AgentControl.shared.folderBox = $0 }.padding(.vertical, -Self.reach))
+                    .modifier(Kept())
+                    .help("Downloads in its own tabs are saved in that folder, and it may attach files from it to a page. "
+                        + "Nothing outside it, and never in your tabs.")
+                if let why = session.folderRefused {
+                    Text("Not that folder: \(why).")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.leading, 23)
+                }
             }
             // The two pills every other question has: the refusal was bare
             // words, with nothing under the pointer or the press.
             HStack(spacing: 8) {
+                if !session.showsMore {
+                    TextLink("More…") { session.showsMore = true }
+                        .help(moreHelp)
+                }
+                // Said Don't Allow to before: the way to stop being asked.
+                // Only opens Settings, so a click needn't be checked.
+                if agents.refused.contains(session.client), let browser = session.browser {
+                    TextLink("Turn Off Coding Agents…") { browser.showSetting("agents") }
+                        .background(ClickSpot { AgentControl.shared.turnOffLink = $0 })
+                        .help("Opens Settings at Let coding agents use Lun. Off, no agent can ask until you turn it on again.")
+                }
                 Spacer(minLength: 8)
                 // This one and every agent waiting its turn, and nobody new
-                // for a few seconds: always there, for a client that asks
-                // again each time it is told no.
-                Pill("Don't Allow All", large: true) {
-                    AgentControl.shared.answer(allow: false, all: true, event: NSApp.currentEvent)
+                // for a few seconds: for a client that asks again each time
+                // it is told no. With one asking, Don't Allow says the same.
+                if agents.waiting >= 2 {
+                    Pill("Don't Allow All", large: true) {
+                        AgentControl.shared.answer(allow: false, all: true, event: NSApp.currentEvent)
+                    }
+                    .background(ClickSpot { AgentControl.shared.refuseAllButton = $0 })
+                    .help("Refuse this agent and every one waiting to ask, and take no new ones for a few seconds.")
                 }
-                .background(ClickSpot { AgentControl.shared.refuseAllButton = $0 })
-                .help("Refuse this agent and every one waiting to ask, and take no new ones for a few seconds.")
                 Pill("Don't Allow", large: true) { AgentControl.shared.answer(allow: false, event: NSApp.currentEvent) }
                     .background(ClickSpot { AgentControl.shared.refuseButton = $0 })
                 Pill("Allow", filled: true, large: true) { AgentControl.shared.answer(allow: true, event: NSApp.currentEvent) }
                     .background(ClickSpot { AgentControl.shared.allowButton = $0 })
+                    .help(allowHelp)
             }
         }
         .frame(maxWidth: 420, alignment: .leading)
         .padding(16)
         .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
         .padding(.horizontal, 16)
+    }
+
+    /// What More… holds, and what is chosen there now.
+    private var moreHelp: String {
+        "Its own tabs only, " + (session.wantsDevServers ? "and your dev servers" : "not your dev servers")
+            + ". More: let it see your open tabs, use your dev servers, or give it a folder for files."
     }
 
     /// The folder picked, by name, or the offer to pick one.
@@ -420,13 +766,13 @@ struct AgentQuestion: View {
         }
     }
 
-    private var alwaysHelp: String {
-        guard let launcher = session.launcher else { return "" }
-        return "Next time, if it is started by \(launcher.name), signed by \(launcher.who), and calls itself “\(session.client)”, "
-            + (session.wantsDevServers
-                ? "it is let in without asking, with your dev servers, until it goes unused for 7 days. "
-                : "it is let in without asking, for 30 days at most and 7 after it was last used, seeing only its own tabs. ")
-            + "Stop shows as ever, and stopping it asks again next time. Forget it in Settings › About › Developer."
+    /// Under the words when Allow can't be remembered.
+    static let askedAgain = "Lun can't remember this agent, so it will ask again next time."
+
+    private var allowHelp: String {
+        guard session.notRemembered == nil else { return "Allowed this time only." }
+        return "Lun remembers this, and won't ask again while it is the same agent. "
+            + "Forget it in Settings › General › Coding agents."
     }
 
     /// The name is the program's own word for itself; this is macOS's.
@@ -437,16 +783,18 @@ struct AgentQuestion: View {
         return Self.detail(program: session.program, space: space, profile: profile)
     }
 
-    /// Where it will work, said plainly: an agent names no place, so it
-    /// works in the window that was in front, and that is easy to miss when
-    /// Allow is clicked without reading which window asked (#1105). The
-    /// space with spaces on, and the profile with more than one.
+    /// Where it will work, said plainly: an agent names no place, so its
+    /// tabs are listed in the window that was in front, and that is easy to
+    /// miss when Allow is clicked without reading which window asked
+    /// (#1105). Its tabs are out of sight, under its card, until you click
+    /// one to watch it. The space with spaces on, and the profile with more
+    /// than one.
     static func detail(program: String, space: String?, profile: String?) -> String {
         let from = program.isEmpty ? "" : "From \(program) on this Mac. "
         let named = [space.flatMap { $0.isEmpty ? nil : "the “\($0)” space" },
                      profile.flatMap { $0.isEmpty ? nil : "the “\($0)” profile" }].compactMap { $0 }
         let place = named.isEmpty ? "" : ", in \(named.joined(separator: " of "))"
-        return from + "It works in this window\(place), in tabs of its own while you watch, until you press Stop. "
+        return from + "It uses tabs of its own, listed in this window\(place). "
             + "It never sees passwords, card numbers, private tabs or Settings."
     }
 }

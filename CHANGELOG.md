@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+
+- A coding agent's pages open in your own window when you pick them under its card, with Take Over and Hand Back on one bar. The separate Agent Lab window and Keep Open are gone; what Keep Open kept is now the "Lab" profile.
+- Allowing a coding agent is remembered, so it isn't asked again. Don't Allow asks again next time, with a link to turn coding agents off. The question is shorter, with its options under More…, and the folder box responds at once.
+- When an agent needs you while you're elsewhere, a silent notification and a count on Lun's Dock icon say so, without macOS asking whether Lun may notify. Asking you to take over a page is an offer you accept with Take Over.
+- An agent's card, pill and icon are smaller and quieter, list the pages it opened, and stay for as long as it is connected.
+- What an agent does is said in plain words ("Clicking “Sign in”"), and your own dev tab shows a slim line with what it is doing and Stop.
+- When an agent is done, a small check mark says so and opens a short written summary of what it did.
+- An agent's Submit? question can be answered over your own tab, its element picker says the agent asks and has Cancel, and Settings › Privacy › Show Sites… lists the sites where agents ask before submitting.
+- Coding agent settings have their own heading on the General page, list each app once, and ask before turning off, forgetting an agent or deleting its profile.
+- File › Stop Agent says what it stops, and Send to Agent says when the agent gets it.
+- Developer Mode's line under a page is quieter, and the address field's dev mark sits at the field's end, stepping aside under the pointer.
+
 ## 0.3.11
 
 - Settings › Browsing › Auto-play offers Safari's three choices: Allow All Auto-Play, Stop Media with Sound or Never Auto-Play.

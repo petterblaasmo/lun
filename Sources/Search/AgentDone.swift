@@ -1,297 +1,272 @@
 import SwiftUI
 
-// An agent done, with tabs of its own left in your window (live tabs: they
-// stay when it goes, as a page you might still want): under each, where its
-// line was, a line offering to close them in one go, or to keep them. A tab
-// of its own you clicked or typed in is yours: never closed by this, said
-// so, and kept. Closing them is otherwise up to you, as it always was; and
-// agents are asked to close what they are done with themselves (close_tab).
+// An agent done: where its row with Stop was, a quiet "Claude Code is
+// done", a click away from what it did (AgentSummary). One for each agent,
+// not one for the window: two agents done here each say so. Its pages
+// signed in as you (open_tab with live) stay, as a page you might still
+// want, listed under it as they were under its row, a click showing one in
+// your stage; × closes them and puts it away. Its other pages went with it.
+// Done says so in the window only, never in a notification (AgentNeeds):
+// the agent's chat says it too.
 //
-// An agent that worked only in pages of its own, out of sight, and left
-// nothing in your window: where its card with Stop was, "Done", with its
-// Summary, until you put it away or the next agent comes (AgentDoneStatus).
+// Stopped by you, it says nothing unless it left pages to close: you know
+// it is done. The next agent here puts every Done with nothing left away;
+// one with pages stays until you close them. In every style, the column's
+// row, its mark in a column of icons, and the strip's pill, it can be put
+// away.
 
 @MainActor
 final class AgentDone: ObservableObject {
     static let shared = AgentDone()
 
     @MainActor
-    final class Offer: Identifiable {
+    final class Done: Identifiable {
         let id = UUID()
         let client: String
-        let tabs: Set<Tab.ID>
-        fileprivate(set) var touched: Set<Tab.ID>
+        fileprivate(set) var pages: [Tab.ID]
         weak var browser: Browser?
-        /// What it did (AgentSummary), and whether that is open over the line.
-        let summary: AgentSummary
+        /// What it did (AgentSummary), and whether that is open.
+        fileprivate(set) var summary: AgentSummary
         fileprivate(set) var summaryOpen = false
 
-        init(client: String, tabs: Set<Tab.ID>, touched: Set<Tab.ID>, browser: Browser, summary: AgentSummary) {
+        init(client: String, pages: [Tab.ID], browser: Browser, summary: AgentSummary) {
             self.client = client
-            self.tabs = tabs
-            self.touched = touched
+            self.pages = pages
             self.browser = browser
             self.summary = summary
         }
 
-        /// Its tabs still open.
-        var left: [Tab] { browser?.tabs.filter { tabs.contains($0.id) } ?? [] }
-        /// The ones it may close: not yours.
-        var closable: [Tab] { left.filter { !touched.contains($0.id) } }
-    }
-
-    @Published private(set) var all: [Offer] = []
-    /// Agents done with nothing left in your window, one for each window.
-    @Published private(set) var away: [Offer] = []
-
-    /// An agent gone: its tabs still in your window, offered.
-    func finished(client: String, tabs: [Tab], touched: Set<Tab.ID>, in browser: Browser, summary: AgentSummary) {
-        guard !tabs.isEmpty else { return }
-        // One agent at a time works in your rows: a newer offer replaces one there.
-        all.removeAll { $0.browser === browser || $0.browser == nil }
-        let ids = Set(tabs.map(\.id))
-        all.append(Offer(client: client.isEmpty ? "Agent" : client, tabs: ids,
-                         touched: touched.intersection(ids), browser: browser, summary: summary))
-    }
-
-    /// An agent gone, none of its tabs in your window: its summary where
-    /// its card was, if it did anything.
-    func finishedAway(client: String, in browser: Browser, summary: AgentSummary) {
-        away.removeAll { $0.browser === browser || $0.browser == nil }
-        guard !summary.isEmpty else { return }
-        away.append(Offer(client: client.isEmpty ? "Agent" : client, tabs: [], touched: [], browser: browser, summary: summary))
-    }
-
-    /// The one done in this window, with nothing left in it.
-    func away(in browser: Browser) -> Offer? { away.first { $0.browser === browser } }
-
-    /// Put away, or another agent here now.
-    func dismissAway(in browser: Browser) {
-        guard away.contains(where: { $0.browser === browser }) else { return }
-        away.removeAll { $0.browser === browser }
-    }
-
-    /// Summary on the line, open or closed.
-    func showSummary(_ open: Bool, for offer: Offer) {
-        guard offer.summaryOpen != open else { return }
-        offer.summaryOpen = open
-        objectWillChange.send()
-    }
-
-    /// The offer a tab's line is, while the tab is open.
-    func offer(for tab: Tab) -> Offer? {
-        all.first { $0.tabs.contains(tab.id) && $0.browser?.tabs.contains(where: { $0 === tab }) == true }
-    }
-
-    /// A tab of an agent gone, used since: yours too.
-    func touched(_ tab: Tab) {
-        guard let offer = offer(for: tab), !offer.touched.contains(tab.id) else { return }
-        offer.touched.insert(tab.id)
-        objectWillChange.send()
-    }
-
-    /// Close: its tabs that aren't yours, the one on screen last, as Close
-    /// Group does, so no other wakes only to be closed.
-    func close(_ offer: Offer) {
-        if let browser = offer.browser {
-            let going = offer.closable
-            for tab in going where !browser.visibleTabIDs.contains(tab.id) { browser.close(tab) }
-            for tab in going where browser.visibleTabIDs.contains(tab.id) { browser.close(tab) }
+        /// Its pages still open, in the order it opened them.
+        var left: [Tab] {
+            guard let browser else { return [] }
+            return pages.compactMap { id in browser.agentPages.first { $0.id == id } }
         }
-        all.removeAll { $0 === offer }
+
+        /// "Claude Code is done · 2 pages".
+        var line: String {
+            let count = left.count
+            return "\(client) is done" + (count == 0 ? "" : count == 1 ? " · 1 page" : " · \(count) pages")
+        }
     }
 
-    /// Keep: the tabs stay, the line goes.
-    func keep(_ offer: Offer) {
-        all.removeAll { $0 === offer }
+    /// Every agent done, oldest first: as many in a window as are done there.
+    @Published private(set) var all: [Done] = []
+
+    /// At most this many in a window: the oldest with nothing left goes.
+    static let most = 3
+
+    /// An agent gone: Done in its window, if it did anything or left a
+    /// page; stopped by you, only if it left a page.
+    func finished(client: String, pages: [Tab], in browser: Browser, summary: AgentSummary, stopped: Bool = false) {
+        all.removeAll { $0.browser == nil }
+        guard !pages.isEmpty || (!summary.isEmpty && !stopped) else { return }
+        all.append(Done(client: client.isEmpty ? "Agent" : client, pages: pages.map(\.id), browser: browser, summary: summary))
+        var here = dones(in: browser)
+        while here.count > Self.most, let quiet = here.first(where: { $0.left.isEmpty }) ?? here.first {
+            if quiet.left.isEmpty { all.removeAll { $0 === quiet } } else { close(quiet) }
+            here = dones(in: browser)
+        }
     }
 
-    /// What the stage takes from a page for it: the line, where the
-    /// agent's own was.
-    static func room(_ tab: Tab) -> CGFloat {
-        guard !AgentControl.shared.lined.contains(tab.id), let offer = shared.offer(for: tab) else { return 0 }
-        return AgentLine.height + (offer.summaryOpen ? DevPanel.height : 0)
+    /// The agents done in a window, oldest first.
+    func dones(in browser: Browser) -> [Done] { all.filter { $0.browser === browser } }
+
+    /// The newest done there, for the bench.
+    func done(in browser: Browser) -> Done? { dones(in: browser).last }
+
+    /// Another agent here: every Done with nothing left goes.
+    func arrived(in browser: Browser) {
+        all.removeAll { $0.browser === browser && $0.left.isEmpty }
     }
 
-    /// For the bench.
-    var awayState: [[String: Any]] {
-        away.map { ["client": $0.client, "summary": $0.summary.text(client: $0.client), "summaryOpen": $0.summaryOpen] }
+    /// Its ×: its pages closed, and Done put away.
+    func close(_ done: Done) {
+        if let browser = done.browser {
+            for tab in done.left {
+                AgentWatch.shared.close(tab.id)
+                browser.closeAgentPage(tab)
+            }
+        }
+        all.removeAll { $0 === done }
+    }
+
+    /// Summary, open or closed.
+    func showSummary(_ open: Bool, for done: Done) {
+        guard done.summaryOpen != open else { return }
+        done.summaryOpen = open
+        objectWillChange.send()
     }
 
     /// For the bench.
     var state: [[String: Any]] {
-        all.map { offer in
-            ["client": offer.client, "left": offer.left.map { Bench.short($0) },
-             "closable": offer.closable.map { Bench.short($0) }, "summary": offer.summary.text(client: offer.client),
-             "summaryOpen": offer.summaryOpen]
+        all.map { done in
+            ["client": done.client, "left": done.left.map { Bench.short($0) }, "line": done.line,
+             "summary": done.summary.text(client: done.client, left: done.left.count),
+             "sentence": done.summary.sentence(left: done.left.count), "summaryOpen": done.summaryOpen]
         }
     }
 }
 
-/// The line: which agent, done, with how many tabs; Close and Keep.
-struct AgentDoneLine: View {
-    let offer: AgentDone.Offer
-    @ObservedObject private var done = AgentDone.shared
-
-    var body: some View {
-        let left = offer.left.count
-        let closable = offer.closable.count
-        let yours = left - closable
-        HStack(spacing: 12) {
-            AgentLineChip(name: offer.client, busy: false)
-            Text(words(left: left, yours: yours))
-                .font(.system(size: 12))
-                .foregroundStyle(LabColours.text)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .layoutPriority(-1)
-            Spacer(minLength: 0)
-            summaryButton
-            if closable > 0 {
-                DevTextButton(title: closable == 1 ? "Close Tab" : "Close \(closable) Tabs") { done.close(offer) }
-                    .help(yours > 0 ? "Close the agent's tabs you haven't used" : "Close the agent's tabs")
-                    .fixedSize()
-            }
-            DevTextButton(title: "Keep") { done.keep(offer) }
-                .help("Keep the tabs open")
-                .fixedSize()
-        }
-        .font(.system(size: 12).monospacedDigit())
-        .foregroundStyle(LabColours.muted)
-        .padding(.leading, 10)
-        .padding(.trailing, 12)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(LabColours.raised)
-        .overlay(alignment: .top) { LabColours.line.frame(height: 1) }
-        .environment(\.colorScheme, .dark)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Coding agent done")
-    }
-
-    private var summaryButton: some View {
-        let open = offer.summaryOpen
-        return Button { done.showSummary(!open, for: offer) } label: {
-            Text("Summary")
-                .foregroundStyle(open ? LabColours.text : LabColours.muted)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous)
-                    .fill(open ? LabColours.fill : .clear))
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(Gives())
-        .fixedSize()
-        .help(open ? "Close the summary" : "What the agent did: pages, fields changed and what it pressed")
-    }
-
-    private func words(left: Int, yours: Int) -> String {
-        let tabs = left == 1 ? "1 tab" : "\(left) tabs"
-        guard yours > 0 else { return "Done · \(tabs) left open" }
-        return "Done · \(tabs) left open · \(yours == left ? (left == 1 ? "you used it" : "you used them all") : "\(yours) you used stay\(yours == 1 ? "s" : "")")"
-    }
-}
-
-/// An agent done in pages out of sight, where its card with Stop was: the
-/// column's card, its icon, or the strip's pill (AgentStatus's styles), with
-/// Summary over it and a cross to put it away.
+/// Every agent done in the window, where its row with Stop was: the
+/// column's quiet row with its pages under it, a check mark in a column of
+/// icons, or a small pill in the strip. Each opens what it did, and each
+/// can be put away.
 struct AgentDoneStatus: View {
     @ObservedObject var browser: Browser
     let style: AgentStatus.Style
     @ObservedObject private var done = AgentDone.shared
-    @ObservedObject private var agents = AgentControl.shared
+
+    /// Shown in the window: any agent done there.
+    static func shown(in browser: Browser) -> Bool { !AgentDone.shared.dones(in: browser).isEmpty }
+
+    var body: some View {
+        let dones = done.dones(in: browser)
+        if !dones.isEmpty {
+            let faces = ForEach(dones) { AgentDoneFace(done: $0, browser: browser, style: style) }
+            if style == .door {
+                HStack(spacing: 2) { faces }
+            } else {
+                VStack(spacing: style == .row ? 4 : 2) { faces }
+            }
+        }
+    }
+
+    /// One row's height in the column: the column's row.
+    static func cardHeight(row: CGFloat) -> CGFloat { row }
+
+    /// Every Done's in the column, each with its pages' rows and the gap
+    /// above the next.
+    @MainActor
+    static func height(in browser: Browser, row: CGFloat, gap: CGFloat = 4) -> CGFloat {
+        AgentDone.shared.dones(in: browser).reduce(0) { sum, each in
+            let pages = each.left.count
+            return sum + cardHeight(row: row) + (pages > 0 ? CGFloat(pages) * AgentStatus.tabRow + 4 : 0) + gap
+        } - (AgentDone.shared.dones(in: browser).isEmpty ? 0 : gap)
+    }
+}
+
+private struct AgentDoneFace: View {
+    let done: AgentDone.Done
+    @ObservedObject var browser: Browser
+    let style: AgentStatus.Style
+    @ObservedObject private var dones = AgentDone.shared
     @Environment(\.greys) private var greys
     @State private var hovering = false
 
-    /// Shown in the window: nothing of an agent's there now.
-    static func shown(in browser: Browser) -> Bool {
-        AgentControl.shared.shownIn != ObjectIdentifier(browser) && AgentDone.shared.away(in: browser) != nil
-    }
-
     var body: some View {
-        if Self.shown(in: browser), let offer = done.away(in: browser) {
-            Group {
-                switch style {
-                case .icon:
-                    IconButton("checkmark.circle", label: "\(offer.client) is done", glyph: 13, weight: .regular, size: 28, hit: 28,
-                               wash: greys.hover, tip: "\(offer.client) is done. Click for what it did.") {
-                        done.showSummary(true, for: offer)
+        Group {
+            switch style {
+            case .icon: icon
+            case .row: row
+            case .door: pill
+            }
+        }
+        .popover(isPresented: Binding(get: { done.summaryOpen }, set: { dones.showSummary($0, for: done) }),
+                 arrowEdge: style == .door ? .bottom : browser.prefs.sidePosition == .right ? .leading : .trailing) {
+            AgentSummaryPanel(done: done, pages: style != .row)
+                .frame(width: 340)
+        }
+    }
+
+    private var open: () -> Void { { dones.showSummary(!done.summaryOpen, for: done) } }
+
+    /// × with what it does: closes its pages, or puts it away.
+    private var cross: some View {
+        let pages = done.left.count
+        let tip = pages == 0 ? "Put away" : pages == 1 ? "Close its page" : "Close its \(pages) pages"
+        return IconButton("xmark", label: tip, glyph: 8, weight: .semibold, size: 15, hit: 22, round: true,
+                          wash: Palette.fill, tip: tip) { dones.close(done) }
+    }
+
+    private var check: some View {
+        Image(systemName: "checkmark")
+            .font(.system(size: 10, weight: .semibold))
+            .foregroundStyle(Palette.muted)
+            .accessibilityHidden(true)
+    }
+
+    /// The column's: a check, "Claude Code is done", × under the pointer;
+    /// a click on it opens what it did. Its pages under it.
+    private var row: some View {
+        let pages = done.left
+        return VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                Button(action: open) {
+                    HStack(spacing: 8) {
+                        check.frame(width: 14)
+                        Text(done.line)
+                            .font(.system(size: browser.prefs.sideTitle))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                            .foregroundStyle(hovering || done.summaryOpen ? Palette.ink : Palette.muted)
+                        Spacer(minLength: 0)
                     }
-                case .row: card(offer)
-                case .door: pill(offer)
+                    .frame(height: browser.layout.sideRow)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(Gives(to: 0.98))
+                .focusable(false)
+                .help("What \(done.client) did")
+                if hovering { cross.transition(.opacity) }
             }
-            .popover(isPresented: Binding(get: { offer.summaryOpen }, set: { done.showSummary($0, for: offer) }),
-                     arrowEdge: style == .door ? .bottom : .trailing) {
-                AgentSummaryPanel(offer: offer)
-                    .frame(width: 380, height: 280)
+            if !pages.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(pages) { tab in
+                        AgentPageRow(tab: tab, client: done.client, need: nil) { [browser] in
+                            AgentLab.shared.watch(tab, client: done.client, in: browser)
+                        }
+                    }
+                }
+                .padding(.bottom, 4)
             }
-        }
-    }
-
-    private func summary(_ offer: AgentDone.Offer) -> some View {
-        CardButton(title: "Summary", act: { done.showSummary(!offer.summaryOpen, for: offer) })
-            .help("What \(offer.client) did: pages, fields changed and what it pressed")
-    }
-
-    private func cross(_ offer: AgentDone.Offer) -> some View {
-        IconButton("xmark", label: "Put away", glyph: 9, weight: .semibold, size: 18, hit: 22, wash: greys.hover, tip: "Put away") {
-            if let browser = offer.browser { done.dismissAway(in: browser) }
-        }
-    }
-
-    private func card(_ offer: AgentDone.Offer) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "checkmark.circle").font(.system(size: 12)).foregroundStyle(Palette.muted)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(offer.client)
-                    .font(.system(size: browser.prefs.sideTitle))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                    .foregroundStyle(hovering ? Palette.ink : Palette.muted)
-                Text("Done").font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
-            }
-            .layoutPriority(-1)
-            Spacer(minLength: 0)
-            summary(offer)
-            cross(offer)
         }
         .padding(.leading, 10)
-        .padding(.trailing, 4)
-        .frame(height: AgentDoneStatus.cardHeight(row: browser.layout.sideRow))
+        .padding(.trailing, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(hovering ? greys.hover : .clear))
         .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
         .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-        .onHover { hovering = $0 }
+        .hovers($hovering)
         .animation(Motion.quick, value: hovering)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(offer.client) is done")
-    }
-
-    private func pill(_ offer: AgentDone.Offer) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "checkmark.circle").font(.system(size: 10, weight: .medium)).foregroundStyle(Palette.muted)
-            Text("\(offer.client) · Done")
-                .font(.system(size: 12, weight: .medium))
-                .lineLimit(1)
-                .foregroundStyle(hovering ? Palette.ink : Palette.soft)
-            summary(offer).padding(.leading, 2)
-            cross(offer)
+        .contextMenu {
+            Button("What It Did") { dones.showSummary(true, for: done) }
+            Button(done.left.isEmpty ? "Put Away" : "Close Its Pages") { dones.close(done) }
         }
-        .padding(.leading, 8)
-        .padding(.trailing, 2)
-        .padding(.vertical, 2)
-        .background(Palette.ground.opacity(hovering ? 1 : 0.6), in: Capsule())
-        .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-        .contentShape(Capsule())
-        .fixedSize()
-        .onHover { hovering = $0 }
-        .animation(Motion.quick, value: hovering)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(offer.client) is done")
+        .accessibilityLabel(done.line)
     }
 
-    /// The card's height in the column: two lines, as the agent's with
-    /// "Always allowed".
-    static func cardHeight(row: CGFloat) -> CGFloat { AgentStatus.cardHeight(row: row, auto: true) }
+    /// The strip's: a check and the name, opening what it did, with its
+    /// pages and ×.
+    private var pill: some View {
+        Button(action: open) {
+            HStack(spacing: 5) {
+                check
+                Text(done.client)
+                    .font(.system(size: 12))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: 140, alignment: .leading)
+                    .foregroundStyle(hovering || done.summaryOpen ? Palette.ink : Palette.muted)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 3)
+            .background(Capsule().fill(hovering || done.summaryOpen ? greys.hover : .clear))
+            .contentShape(Capsule())
+            .fixedSize()
+        }
+        .buttonStyle(Gives(to: 0.95))
+        .focusable(false)
+        .hovers($hovering)
+        .help("\(done.line). Click for what it did.")
+        .accessibilityLabel(done.line)
+        .accessibilityHint("Shows what it did")
+    }
+
+    /// In a column of icons: a check, opening what it did, with its pages
+    /// and ×.
+    private var icon: some View {
+        IconButton("checkmark.circle", label: done.line, glyph: 13, weight: .regular, size: 28, hit: 28,
+                   wash: greys.hover, on: done.summaryOpen, tip: "\(done.line). Click for what it did.", action: open)
+    }
 }

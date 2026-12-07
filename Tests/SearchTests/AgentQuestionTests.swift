@@ -33,11 +33,12 @@ final class AgentQuestionTests: XCTestCase {
     private static let air: CGFloat = 40
 
     /// The question up in a window of `browser`'s, asked by "Claude Code".
-    private func ask(dark: Bool) async throws -> (browser: Browser, host: NSView) {
+    private func ask(dark: Bool, waitingToo: [String] = [], refusedBefore: Bool = false) async throws -> (browser: Browser, host: NSView) {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
-        AgentControl.shared.showForTest("Claude Code", in: browser, asking: true)
+        AgentControl.shared.showForTest("Claude Code", in: browser, asking: true, waitingToo: waitingToo,
+                                        refusedBefore: refusedBefore)
         let host = NSHostingView(rootView: AgentBar(browser: browser).frame(width: 484).padding(Self.air).background(Palette.ground))
         let window = NSWindow(contentRect: NSRect(origin: NSPoint(x: -20_000, y: -20_000), size: host.fittingSize),
                               styleMask: .borderless, backing: .buffered, defer: false)
@@ -89,7 +90,22 @@ final class AgentQuestionTests: XCTestCase {
             let (_, host) = try await ask(dark: dark)
             let session = try XCTUnwrap(agents.session)
             let look = dark ? "dark" : "light"
-            _ = try await picture(host, dark: dark, name: "agent-question")
+            let slim = try await picture(host, dark: dark, name: "agent-question")
+
+            // At first only the words and the answers: the ticks wait
+            // under More…, and Don't Allow All for a second agent waiting.
+            XCTAssertNil(agents.tabsBox?.window, "\(look): the ticks are under More…")
+            XCTAssertNil(agents.folderBox?.window, look)
+            XCTAssertNil(agents.refuseAllButton?.window, "\(look): one agent asking: no Don't Allow All")
+            XCTAssertNil(agents.turnOffLink?.window, "\(look): never told no: no Turn Off Coding Agents…")
+            // Nothing to tick to be remembered: Allow is. Your dev servers
+            // only when ticked.
+            XCTAssertFalse(session.wantsDevServers, look)
+            session.showsMore = true
+            try await Task.sleep(for: .milliseconds(300))
+            host.window?.setContentSize(host.fittingSize)
+            let more = try await picture(host, dark: dark, name: "agent-question-more")
+            XCTAssertGreaterThan(more.size.height, slim.size.height + 60, "\(look): More… shows the three ticks")
 
             // Each control has its spot in the window.
             let tabs = try XCTUnwrap(agents.tabsBox), allow = try XCTUnwrap(agents.allowButton),
@@ -156,10 +172,53 @@ final class AgentQuestionTests: XCTestCase {
         }
     }
 
-    /// Don't Allow answers, by a click on it and by nothing else.
+    /// Allow can't be remembered here (a test build has nowhere safe to keep
+    /// it): the question says so in one plain line. Told Don't Allow before,
+    /// it offers to turn coding agents off.
+    func testAskedAgainSaysSoAndOffersToTurnAgentsOff() async throws {
+        let agents = AgentControl.shared
+        for dark in [false, true] {
+            let (browser, host) = try await ask(dark: dark, refusedBefore: true)
+            _ = try await picture(host, dark: dark, name: "agent-question-again")
+            let session = try XCTUnwrap(agents.session)
+            XCTAssertNotNil(session.notRemembered)
+            XCTAssertNotNil(agents.turnOffLink?.window, "told no before: Turn Off Coding Agents… is drawn")
+            browser.showSetting("agents")
+            XCTAssertEqual(browser.settingsRow, "agents")
+            XCTAssertEqual(browser.pageTab(.settings)?.page?.kind, .settings, "Settings opened")
+            agents.showForTest(nil)
+            windows.last?.contentView = nil
+        }
+        XCTAssertEqual(AgentQuestion.askedAgain, "Lun can't remember this agent, so it will ask again next time.")
+    }
+
+    /// The folder's box answers its click at once: ticked from the click
+    /// on, the sheet begun a turn later, from a panel made when More…
+    /// opened. A first NSOpenPanel took most of a second to make inside the
+    /// click, and its sheet a third more (a test run shows no panel, so
+    /// this reads the source).
+    func testTheFolderPanelIsMadeBeforeItsClick() throws {
+        let source = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentQuestionTests.swift",
+                                                                                 with: "Sources/Search/AgentControl.swift"), encoding: .utf8)
+        let toggle = try XCTUnwrap(source.range(of: "func toggleFolder(event: NSEvent?) {"))
+        let body = String(source[toggle.upperBound...].prefix(1600))
+        let ticked = try XCTUnwrap(body.range(of: "session.choosingFolder = true"))
+        let later = try XCTUnwrap(body.range(of: "DispatchQueue.main.async"))
+        XCTAssertLessThan(ticked.lowerBound, later.lowerBound, "ticked before the sheet's turn")
+        XCTAssertTrue(body.contains("let panel = self.folderPanel ?? Self.makeFolderPanel()"))
+        XCTAssertFalse(body.contains("NSOpenPanel()"), "never made inside the click when it was made ahead")
+        XCTAssertTrue(source.contains("didSet { if showsMore { AgentControl.shared.readyFolderPanel() } }"))
+        let banner = try String(contentsOfFile: #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentQuestionTests.swift",
+                                                                                 with: "Sources/Search/AgentBanner.swift"), encoding: .utf8)
+        XCTAssertTrue(banner.contains("get: { session.wantsFolder != nil || session.choosingFolder },"))
+    }
+
+    /// Don't Allow answers, by a click on it and by nothing else; Don't
+    /// Allow All is there with a second agent waiting.
     func testTheAnswersTakeOnlyAClickOnThem() async throws {
         let agents = AgentControl.shared
-        let (_, _) = try await ask(dark: false)
+        let (_, host) = try await ask(dark: false, waitingToo: ["Codex"])
+        _ = try await picture(host, dark: false, name: "agent-question-two")
         let session = try XCTUnwrap(agents.session)
         agents.answer(allow: true, event: agents.madeClick(on: "allow", inside: false, stale: false))
         XCTAssertEqual(session.consent.state, .asking, "A click beside Allow allows nothing")
@@ -167,7 +226,8 @@ final class AgentQuestionTests: XCTestCase {
         XCTAssertEqual(session.consent.state, .asking, "A click on Don't Allow is not one on Allow")
         agents.answer(allow: true, event: nil)
         XCTAssertEqual(session.consent.state, .asking, "A press with no click behind it")
-        XCTAssertNotNil(agents.refuseAllButton?.window, "Don't Allow All is drawn")
+        XCTAssertEqual(agents.waiting, 2)
+        XCTAssertNotNil(agents.refuseAllButton?.window, "Two waiting: Don't Allow All is drawn")
         agents.answer(allow: false, all: true, event: agents.madeClick(on: "refuse", inside: true, stale: false))
         XCTAssertEqual(session.consent.state, .asking, "A click on Don't Allow is not one on Don't Allow All")
         agents.answer(allow: false, all: true, event: agents.madeClick(on: "denyAll", inside: false, stale: false))

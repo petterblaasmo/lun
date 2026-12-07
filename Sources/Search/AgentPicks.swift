@@ -42,6 +42,10 @@ final class AgentPicks {
     private(set) var sent: [UUID: Pick] = [:]
     /// The last pick each connection has been given.
     var given: [UUID: Int] = [:]
+    /// get_selection calls waiting for something now, per connection: sent
+    /// while one waits, the agent has it at once; otherwise only once it
+    /// asks, as nothing in MCP lets Lun tell it first.
+    private var listening: [UUID: Int] = [:]
     private var counter = 0
 
     /// How long a right-click's element is taken as the one meant.
@@ -76,10 +80,12 @@ final class AgentPicks {
         // A private page goes to no agent but one working in it.
         let reachable = shy ? mine : agents
         if reachable.count == 1, let session = reachable.first {
-            out.append(Item(title: "Send to \(session.client)") { [weak self, weak tab, weak session] in
+            let send = Item(title: "Send to \(session.client)") { [weak self, weak tab, weak session] in
                 guard let tab, let session else { return }
                 self?.send(tab, to: session)
-            })
+            }
+            send.toolTip = Self.sendTip(session.client)
+            out.append(send)
             out.append(Item(title: "Pick for \(session.client)…") { [weak self, weak tab, weak session] in
                 guard let tab, let session else { return }
                 self?.startPicking(tab, for: session)
@@ -89,20 +95,43 @@ final class AgentPicks {
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
                 let menu = NSMenu(title: title)
                 for session in reachable {
-                    menu.addItem(Item(title: session.client + (picking ? "…" : "")) { [weak self, weak tab, weak session] in
+                    let one = Item(title: session.client + (picking ? "…" : "")) { [weak self, weak tab, weak session] in
                         guard let tab, let session else { return }
                         if picking { self?.startPicking(tab, for: session) } else { self?.send(tab, to: session) }
-                    })
+                    }
+                    if !picking { one.toolTip = Self.sendTip(session.client) }
+                    menu.addItem(one)
                 }
                 item.submenu = menu
                 out.append(item)
             }
         }
-        out.append(Item(title: "Copy for Agent") { [weak self, weak tab] in
+        let copy = Item(title: "Copy for Agent") { [weak self, weak tab] in
             guard let tab else { return }
             self?.copy(tab)
-        })
+        }
+        copy.toolTip = "Copies this element as text, to paste into any agent's chat"
+        out.append(copy)
         return out
+    }
+
+    static func sendTip(_ client: String) -> String {
+        "Kept for \(client) until it asks for it, or sent at once if it is waiting"
+    }
+
+    // MARK: - who is waiting
+
+    func listen(_ session: UUID) { listening[session, default: 0] += 1 }
+
+    func stopListening(_ session: UUID) {
+        guard let count = listening[session] else { return }
+        listening[session] = count > 1 ? count - 1 : nil
+    }
+
+    /// What the outline says once something is sent: received now, or kept
+    /// until the agent asks.
+    func sentLabel(_ session: AgentSession) -> String {
+        (listening[session.id] ?? 0) > 0 ? "Sent to \(session.client)" : "\(session.client) gets it next time it asks"
     }
 
     private final class Item: NSMenuItem {
@@ -125,7 +154,7 @@ final class AgentPicks {
         Task { @MainActor in
             guard let pick = await take(tab) else { return NSSound.beep() }
             sent[session.id] = pick
-            await flash(tab, pick, label: "Sent to \(session.client)")
+            await flash(tab, pick, label: sentLabel(session))
         }
     }
 
@@ -134,7 +163,7 @@ final class AgentPicks {
             guard let pick = await take(tab) else { return NSSound.beep() }
             Self.board.clearContents()
             Self.board.setString(Self.markdown(pick.details), forType: .string)
-            await flash(tab, pick, label: "Copied for an agent")
+            await flash(tab, pick, label: "Copied, paste it into your agent's chat")
         }
     }
 
@@ -147,6 +176,7 @@ final class AgentPicks {
     func forget(_ session: UUID) {
         sent[session] = nil
         given[session] = nil
+        listening[session] = nil
     }
 
     /// The element under the last right-click, read, sourced and pictured.
@@ -428,8 +458,8 @@ final class AgentPicks {
       frame.appendChild(tag);
       root.appendChild(frame);
       document.documentElement.appendChild(host);
-      setTimeout(function () { frame.style.opacity = '0'; }, 1100);
-      setTimeout(function () { host.remove(); }, 1600);
+      setTimeout(function () { frame.style.opacity = '0'; }, 2000);
+      setTimeout(function () { host.remove(); }, 2500);
       return JSON.stringify({ ok: true });
     })
     """#
@@ -441,9 +471,14 @@ final class AgentPicks {
 // (get_selection with pick) or from the menu (Pick for <agent>…, which
 // starts on the element right-clicked, ↑ for what holds it). Moving
 // the pointer outlines the element under it with its size; ↑ goes to its
-// parent and ↓ back; a click or Enter picks it, and Esc stops. While
-// picking, the page gets none of the clicks and keys the picker takes, and
-// only yours count: a page's own made-up events are ignored.
+// parent and ↓ back; a click or Enter picks it, and Esc or Cancel stops.
+// While picking, the page gets none of the clicks and keys the picker
+// takes, and only yours count: a page's own made-up events are ignored.
+//
+// Started by an agent, it says so ("Claude Code asks you to pick an
+// element"), and never cuts into your typing: it waits for a pause in it,
+// and keys meant for a field you are typing in (Enter, the arrows) stay
+// the field's; only Esc is the picker's there.
 
 extension AgentPicks {
     enum Picked {
@@ -457,7 +492,8 @@ extension AgentPicks {
     /// `timeout` runs out; picked, it is sent to `session`.
     func pick(_ tab: Tab, for session: AgentSession, timeout: TimeInterval, fromRightClick: Bool = false) async -> Picked {
         let web = tab.web
-        let words = "Click what to send to \(session.client)"
+        let words = fromRightClick ? "Click what to send to \(session.client)" : "\(session.client) asks you to pick an element"
+        if !fromRightClick { await Self.pause(in: tab) }
         guard await Self.run(web, PageScripts.call(Self.picker, [words, fromRightClick ? Self.fresh * 1000 : 0])) as? String == "picking" else {
             return .failed
         }
@@ -471,7 +507,7 @@ extension AgentPicks {
             case "picked":
                 guard let pick = await take(tab) else { return .failed }
                 sent[session.id] = pick
-                await flash(tab, pick, label: "Sent to \(session.client)")
+                await flash(tab, pick, label: sentLabel(session))
                 return .picked(pick)
             case "cancelled":
                 return .cancelled
@@ -482,6 +518,16 @@ extension AgentPicks {
         }
         _ = await Self.run(web, "window.__lunPicker && window.__lunPicker.stop('timeout'); true")
         return .timedOut
+    }
+
+    /// Until you stop typing in the tab's window, for a few seconds at
+    /// most: an agent's picker put up mid-word was in the way of it.
+    private static func pause(in tab: Tab) async {
+        let ends = Date().addingTimeInterval(5)
+        while Date() < ends, NSApp.isActive, tab.web.window?.isKeyWindow == true,
+              CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown) < 1.5 {
+            try? await Task.sleep(nanoseconds: 250_000_000)
+        }
     }
 
     /// From the menu: picking on this tab, for `session`.
@@ -503,13 +549,17 @@ extension AgentPicks {
         '.tag{position:absolute;left:-2px;top:-22px;background:#2563eb;color:#fff;font:600 11px -apple-system,system-ui,sans-serif;' +
         'padding:2px 6px;border-radius:3px;white-space:nowrap}' +
         '.bar{position:fixed;left:50%;top:12px;transform:translateX(-50%);background:rgba(20,20,22,.92);color:#fff;' +
-        'font:500 13px -apple-system,system-ui,sans-serif;padding:8px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);white-space:nowrap}' +
-        '.bar b{font-weight:600}.bar span{opacity:.7;margin-left:10px}';
+        'font:500 13px -apple-system,system-ui,sans-serif;padding:8px 8px 8px 14px;border-radius:10px;box-shadow:0 4px 16px rgba(0,0,0,.25);white-space:nowrap;' +
+        'pointer-events:auto;display:flex;align-items:center}' +
+        '.bar b{font-weight:600}.bar span{opacity:.7;margin-left:10px}' +
+        '.bar button{all:unset;margin-left:12px;padding:3px 10px;border-radius:6px;background:rgba(255,255,255,.16);' +
+        'font:500 12px -apple-system,system-ui,sans-serif;color:#fff;cursor:default}';
       var box = document.createElement('div'); box.className = 'box';
       var tag = document.createElement('div'); tag.className = 'tag'; box.appendChild(tag);
       var bar = document.createElement('div'); bar.className = 'bar';
       var said = document.createElement('b'); said.textContent = words; bar.appendChild(said);
-      var keys = document.createElement('span'); keys.textContent = '↑ ↓ parent and back · Esc to stop'; bar.appendChild(keys);
+      var keys = document.createElement('span'); keys.textContent = '↑ ↓ parent and back · Esc to cancel'; bar.appendChild(keys);
+      var cancel = document.createElement('button'); cancel.textContent = 'Cancel'; bar.appendChild(cancel);
       root.appendChild(style); root.appendChild(box); root.appendChild(bar);
       document.documentElement.appendChild(host);
       var current = null, trail = [];
@@ -520,7 +570,8 @@ extension AgentPicks {
           if (!deeper || deeper === el) break;
           el = deeper;
         }
-        return el === document.documentElement ? null : el;
+        // The bar takes the pointer for its Cancel: never itself picked.
+        return el === document.documentElement || el === host ? null : el;
       }
       function show(el) {
         current = el;
@@ -538,9 +589,16 @@ extension AgentPicks {
         var el = hit(e.clientX, e.clientY);
         if (el && el !== current && trail.indexOf(el) < 0) { trail = []; show(el); }
       }
+      // A field being typed in keeps its keys: only Esc is the picker's.
+      function typing(el) {
+        while (el && el.shadowRoot && el.shadowRoot.activeElement) el = el.shadowRoot.activeElement;
+        return !!el && (el.isContentEditable || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' ||
+          (el.tagName === 'INPUT' && !/^(button|submit|reset|checkbox|radio|range|color|file|image)$/i.test(el.type)));
+      }
       function keyed(e) {
         if (!e.isTrusted) return;
         if (e.key === 'Escape') finish('cancelled');
+        else if (typing(document.activeElement)) return;
         else if (e.key === 'ArrowUp' && current && current.parentElement && current.parentElement !== document.documentElement) {
           trail.push(current); show(current.parentElement);
         } else if (e.key === 'ArrowDown' && trail.length) show(trail.pop());
@@ -552,6 +610,15 @@ extension AgentPicks {
       function clicked(e) {
         if (!e.isTrusted) return;
         e.preventDefault(); e.stopImmediatePropagation();
+        // On the bar: Cancel, or nothing; the bar is never what is picked.
+        var r = bar.getBoundingClientRect();
+        if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+          var c = cancel.getBoundingClientRect();
+          if (e.type === 'click' && e.clientX >= c.left && e.clientX <= c.right && e.clientY >= c.top && e.clientY <= c.bottom) {
+            finish('cancelled');
+          }
+          return;
+        }
         if (e.type !== 'click') return;
         if (!trail.length) { var el = hit(e.clientX, e.clientY); if (el) current = el; }
         if (current) finish('picked');
@@ -580,7 +647,7 @@ extension AgentPicks {
       var right = window.__lunPicked;
       if (fresh && right && right.isConnected && Date.now() - (window.__lunPickedAt || 0) < fresh) show(right);
       window.__lunPickerState = 'picking';
-      window.__lunPicker = { stop: stop };
+      window.__lunPicker = { stop: stop, says: words };
       return 'picking';
     })
     """#

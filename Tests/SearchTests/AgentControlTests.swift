@@ -304,8 +304,8 @@ final class AgentControlTests: XCTestCase {
     func testClientNames() {
         XCTAssertEqual(AgentRules.clientName("Claude Code"), "Claude Code")
         XCTAssertEqual(AgentRules.clientName("“Search” wants\nto"), "Search wantsto")
-        XCTAssertEqual(AgentRules.clientName(""), "A program")
-        XCTAssertEqual(AgentRules.clientName(nil), "A program")
+        XCTAssertEqual(AgentRules.clientName(""), "A coding agent", "as the helper names one")
+        XCTAssertEqual(AgentRules.clientName(nil), "A coding agent")
         XCTAssertEqual(AgentRules.clientName(String(repeating: "x", count: 200)).count, 40)
     }
 

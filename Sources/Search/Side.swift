@@ -445,6 +445,7 @@ struct SideBar: View {
                         AddressLine(browser: browser, height: layout.sideRow, inColumn: true,
                                     trailing: atAddress ? AnyView(ExtensionsAtAddress(browser: browser, width: field, beside: true,
                                                                                      puzzle: !prefs.hidesExtensionsDoor)) : nil)
+                            .environment(\.puzzleEndsAddress, DevMarkSlot.puzzleEnds(atAddress: atAddress, hidden: prefs.hidesExtensionsDoor))
                             .padding(.bottom, 12)
                             // Its suggestions hang over the rows below.
                             .zIndex(1)
@@ -478,7 +479,7 @@ struct SideBar: View {
             }
             .padding(.bottom, CGFloat(browser.players.count) * (rowHeight + SideBar.playerGap)
                      + (agentHere && !icons ? agentCards : 0)
-                     + (agentDoneHere ? AgentDoneStatus.cardHeight(row: rowHeight) + SideBar.playerGap : 0)
+                     + (agentDoneHere ? AgentDoneStatus.height(in: browser, row: rowHeight) + SideBar.playerGap : 0)
                      + (updateHere ? rowHeight + SideBar.playerGap : 0))
 
             VStack(spacing: 0) {
@@ -492,7 +493,7 @@ struct SideBar: View {
                         .padding(.bottom, SideBar.playerGap)
                         .transition(.opacity)
                 }
-                // Its card once it's done, having worked out of sight.
+                // Its card once it's done, with the pages it left.
                 if agentDoneHere {
                     AgentDoneStatus(browser: browser, style: .row)
                         .padding(.horizontal, Metrics.sideInset)
@@ -2311,10 +2312,10 @@ struct SideBar: View {
     /// "Update ready" is showing at the foot (UpdateNotice); not in the
     /// column of icons, where there is no room for its words.
     private var updateHere: Bool { !icons && UpdateNotice.shown(updater, prefs) != nil }
-    /// An agent's card is showing in this window (AgentControl), and not
-    /// folded away while they rest.
-    private var agentHere: Bool { !agents.shown(in: browser).isEmpty && !agents.resting }
-    /// An agent done here, having left nothing in the window (AgentDoneStatus).
+    /// An agent's card is showing in this window (AgentControl): for as
+    /// long as it is connected, quiet while it is idle.
+    private var agentHere: Bool { !agents.shown(in: browser).isEmpty }
+    /// An agent done here (AgentDoneStatus).
     private var agentDoneHere: Bool { !icons && AgentDoneStatus.shown(in: browser) }
 
     /// The row that makes another: under the last tab, or above the loose

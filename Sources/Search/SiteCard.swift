@@ -734,8 +734,8 @@ struct SiteCard: View {
         }
     }
 
-    /// Ask before submitting for the site (AgentAsk.swift): the same as
-    /// the hand on an agent's line, before any agent is here.
+    /// Ask before submitting for the site (AgentAsk.swift), before any
+    /// agent is here.
     private struct AgentsAsk: View {
         let site: String
         @ObservedObject private var ask = AgentAsk.shared
@@ -744,7 +744,8 @@ struct SiteCard: View {
             Line("Agents Ask Before Submitting") {
                 Switch(on: Binding(get: { ask.sites.contains(site) }, set: { ask.set($0, for: site) }))
             }
-            .help("A coding agent asks you before it sends a form on \(site): its line names the button, and it goes on only once you say Submit")
+            .help("A coding agent asks you before it sends a form on \(site), naming the button, and goes on only once you say Submit. "
+                + "Every such site is listed in Settings › Privacy › Show Sites…")
         }
     }
 

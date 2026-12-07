@@ -3,10 +3,10 @@ import WebKit
 import XCTest
 @testable import Search
 
-/// The Agent Lab: which display it goes on and whether in front, what it
-/// remembers, the page drawn smaller when it doesn't fit and still laid
-/// out, pictured and clicked at its own size, and never Lun made active
-/// by an agent. LUN_PICTURES keeps pictures of it, light and dark.
+/// Watching an agent's page in your stage (AgentLab): the page drawn
+/// smaller when it doesn't fit and still laid out, pictured and clicked at
+/// its own size, and never Lun made active by an agent. LUN_PICTURES keeps
+/// pictures of it, light and dark.
 @MainActor
 final class AgentLabTests: XCTestCase {
     override class func setUp() {
@@ -20,83 +20,7 @@ final class AgentLabTests: XCTestCase {
         for window in windows { window.contentView = nil; window.orderOut(nil) }
         windows.removeAll()
         AgentLab.shared.close()
-        AgentLab.memory = [:]
         try await super.tearDown()
-    }
-
-    // MARK: - placement
-
-    private func display(_ id: String, x: CGFloat, windows: Int = 0) -> LabDisplay {
-        let frame = CGRect(x: x, y: 0, width: 1000, height: 800)
-        return LabDisplay(id: id, frame: frame, visibleFrame: CGRect(x: x, y: 0, width: 1000, height: 775), windows: windows)
-    }
-
-    func testOneDisplayFillsItBehindYourWindows() throws {
-        let only = display("A", x: 0)
-        let place = try XCTUnwrap(LabPlacement.place([only], working: "A", memory: [:]))
-        XCTAssertEqual(place, LabPlace(display: only, front: false), "one screen is yours: behind, never over it")
-        // Even remembered: with one display there is nothing to choose.
-        XCTAssertEqual(LabPlacement.place([only], working: "A", memory: ["A": "A"])?.front, false)
-        XCTAssertNil(LabPlacement.place([], working: nil, memory: [:]))
-    }
-
-    func testTwoDisplaysTheOneYouArentOnBehindItsWindows() throws {
-        let a = display("A", x: 0), b = display("B", x: 1000)
-        XCTAssertEqual(LabPlacement.place([a, b], working: "A", memory: [:]), LabPlace(display: b, front: false),
-                       "never over anything by itself, even on a spare display")
-        XCTAssertEqual(LabPlacement.place([a, b], working: "B", memory: [:]), LabPlace(display: a, front: false))
-        // Nothing known of where you are: the first is taken as yours.
-        XCTAssertEqual(LabPlacement.place([a, b], working: nil, memory: [:]), LabPlace(display: b, front: false))
-    }
-
-    func testThreeDisplaysTheQuietestSpare() throws {
-        let a = display("A", x: 0, windows: 0), b = display("B", x: 1000, windows: 5), c = display("C", x: 2000, windows: 1)
-        XCTAssertEqual(LabPlacement.place([a, b, c], working: "A", memory: [:])?.display.id, "C",
-                       "the spare one with the fewest windows, never yours even if yours is emptier")
-        let even = [a, display("B", x: 1000, windows: 2), display("C", x: 2000, windows: 2)]
-        XCTAssertEqual(LabPlacement.place(even, working: "A", memory: [:])?.display.id, "B", "even: the first")
-    }
-
-    func testTheChoiceIsKeptForEachSetOfDisplays() throws {
-        let a = display("A", x: 0), b = display("B", x: 1000), c = display("C", x: 2000)
-        XCTAssertEqual(LabPlacement.setKey([c, a, b]), LabPlacement.setKey([a, b, c]), "in any order")
-        var memory: [String: String] = [:]
-        memory = LabPlacement.remember(memory, displays: [a, b, c], landedOn: "A", byLun: false)
-        XCTAssertEqual(LabPlacement.place([a, b, c], working: "A", memory: memory), LabPlace(display: a, front: false),
-                       "where you put it, behind, even on the display you're on")
-        // Home: another set, its own answer.
-        XCTAssertEqual(LabPlacement.place([a, b], working: "A", memory: memory), LabPlace(display: b, front: false))
-        memory = LabPlacement.remember(memory, displays: [a, b], landedOn: "A", byLun: false)
-        XCTAssertEqual(memory.count, 2)
-        XCTAssertEqual(LabPlacement.place([b, a], working: "B", memory: memory)?.display.id, "A")
-        XCTAssertEqual(LabPlacement.place([a, b, c], working: "B", memory: memory)?.display.id, "A")
-    }
-
-    func testItsDisplayUnpluggedItGoesBehind() throws {
-        let a = display("A", x: 0), b = display("B", x: 1000), c = display("C", x: 2000)
-        // On B, B unplugged: onto yours, behind.
-        XCTAssertEqual(LabPlacement.place([a, c], working: "A", memory: [:], previous: "B"), LabPlace(display: a, front: false))
-        // And it stays behind while the displays change, until you bring it forward.
-        XCTAssertEqual(LabPlacement.place([a, c], working: "C", memory: [:], previous: "A", behind: true), LabPlace(display: a, front: false))
-        XCTAssertEqual(LabPlacement.place([a, c], working: "C", memory: [:], previous: "A", behind: false), LabPlace(display: a, front: true))
-        // A remembered display that isn't there is the same.
-        let set = LabPlacement.setKey([a, c])
-        XCTAssertEqual(LabPlacement.place([a, c], working: "C", memory: [set: "B"]), LabPlace(display: c, front: false))
-        // Plugged back in: where you put it for that set, still behind.
-        let memory = LabPlacement.remember([:], displays: [a, b, c], landedOn: "B", byLun: false)
-        XCTAssertEqual(LabPlacement.place([a, b, c], working: "A", memory: memory, previous: "A", behind: true), LabPlace(display: b, front: false))
-    }
-
-    func testOnlyYourMovesAreRemembered() throws {
-        let a = display("A", x: 0), b = display("B", x: 1000)
-        XCTAssertEqual(LabPlacement.remember([:], displays: [a, b], landedOn: "B", byLun: true), [:], "Lun's own placing is not a choice")
-        XCTAssertEqual(LabPlacement.remember([:], displays: [a], landedOn: "A", byLun: false), [:], "one display: nothing to choose")
-        XCTAssertEqual(LabPlacement.remember([:], displays: [a, b], landedOn: "Z", byLun: false), [:], "not a display there is")
-        XCTAssertEqual(LabPlacement.remember([:], displays: [a, b], landedOn: "B", byLun: false), [LabPlacement.setKey([a, b]): "B"])
-        // Landed: the display most of it is on.
-        XCTAssertEqual(LabPlacement.display(under: CGRect(x: 600, y: 0, width: 1000, height: 800), in: [a, b])?.id, "B")
-        XCTAssertEqual(LabPlacement.display(under: CGRect(x: 300, y: 0, width: 1000, height: 800), in: [a, b])?.id, "A")
-        XCTAssertNil(LabPlacement.display(under: CGRect(x: -9000, y: 0, width: 10, height: 10), in: [a, b]))
     }
 
     // MARK: - the stage's sums
@@ -130,73 +54,49 @@ final class AgentLabTests: XCTestCase {
 
     // MARK: - focus
 
-    /// Only Window › Agent Lab makes Lun active: not show_tab, not a
-    /// take-over, not the Lab opening for an agent.
-    func testNoAgentPathMakesLunActiveButTheMenu() throws {
+    /// No agent's path makes Lun active: not show_tab, not a take-over, not
+    /// a page watched. Only a click of yours on its notification does
+    /// (SiteNotifications.clicked).
+    func testNoAgentPathMakesLunActive() throws {
         let sources = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
             .appendingPathComponent("Sources/Search", isDirectory: true)
-        let activate = try NSRegularExpression(pattern: #"(NSApp|NSApplication\.shared|NSRunningApplication\.current)\.activate|makeKeyAndOrderFront"#)
+        let activate = try NSRegularExpression(pattern: #"(NSApp|NSApplication\.shared|NSRunningApplication\.current)\.activate|makeKeyAndOrderFront|requestUserAttention"#)
         var found: [String] = []
         for file in try FileManager.default.contentsOfDirectory(at: sources, includingPropertiesForKeys: nil)
         where file.pathExtension == "swift" && (file.lastPathComponent.hasPrefix("Agent") || file.lastPathComponent == "PageHands.swift") {
-            var inside = ""
             for (number, line) in try String(contentsOf: file, encoding: .utf8).components(separatedBy: "\n").enumerated() {
-                if let range = line.range(of: #"func \w+"#, options: .regularExpression) { inside = String(line[range]) }
                 guard !line.trimmingCharacters(in: .whitespaces).hasPrefix("//"),
                       activate.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil else { continue }
-                found.append("\(file.lastPathComponent) \(inside):\(number + 1)")
+                found.append("\(file.lastPathComponent):\(number + 1)")
             }
         }
-        XCTAssertFalse(found.isEmpty, "the menu's own")
-        XCTAssertEqual(Set(found.map { $0.components(separatedBy: ":")[0] }), ["AgentLab.swift func bringForward"], found.joined(separator: "\n"))
+        XCTAssertEqual(found, [], found.joined(separator: "\n"))
     }
 
-    /// The Lab comes up for an agent's headless pages only: an agent that
-    /// works in your dev tabs works where you are, and none comes up.
-    func testItOpensOnlyForAHeadlessPage() throws {
+    /// Nothing comes up for an agent: its page shows in your window only
+    /// once you pick it (AgentControl.look).
+    func testNothingComesUpForAnAgent() throws {
         let path = #filePath.replacingOccurrences(of: "Tests/SearchTests/AgentLabTests.swift", with: "Sources/Search/AgentControl.swift")
-        let lines = try String(contentsOfFile: path, encoding: .utf8).components(separatedBy: "\n")
-        let opens = lines.indices.filter { lines[$0].contains("AgentLab.shared.open()") }
-        XCTAssertEqual(opens.count, 2, "once with the hub's pages at the start, once at its first headless page")
-        for at in opens {
-            let before = lines[max(0, at - 3)..<at].joined(separator: "\n")
-            XCTAssertTrue(before.contains("agentPages.contains"), "line \(at + 1) opens it for a headless page only")
-        }
+        let source = try String(contentsOfFile: path, encoding: .utf8)
+        XCTAssertFalse(source.contains("AgentLab.shared.open()"))
+        XCTAssertEqual(source.components(separatedBy: "AgentLab.shared.watch(").count - 1, 1, "once, in look(at:of:)")
     }
 
-    // MARK: - the window
-
-    func testATestRunsLabIsOffEveryScreenAndRemembersNothing() throws {
-        _ = NSApplication.shared
-        let lab = AgentLab.shared
-        lab.open()
-        let panel = try XCTUnwrap(lab.panel)
-        XCTAssertTrue(panel.isVisible)
-        XCTAssertEqual(panel.frame.origin, PageRoom.far, "never on a screen of yours")
-        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(panel.frame) })
-        XCTAssertTrue(panel.styleMask.contains(.nonactivatingPanel))
-        XCTAssertFalse(panel.styleMask.contains(.fullScreen))
-        XCTAssertFalse(panel.isKeyWindow, "opened, never key")
-        XCTAssertFalse(panel.hidesOnDeactivate)
-        if let place = lab.place { XCTAssertEqual(panel.frame.size, place.display.visibleFrame.size, "the size of the display it would fill") }
-        XCTAssertEqual(AgentLab.memory, [:], "where Lun put it is not remembered")
-        lab.sessionsEnded()
-        XCTAssertFalse(panel.isVisible, "the last agent done, it goes")
-    }
+    // MARK: - the stage
 
     func testAHeadlessPageIsShownInTheLabSeenAndPutBackAtItsSize() async throws {
         _ = NSApplication.shared
         let lab = AgentLab.shared
-        lab.open()
+        lab.openForTest()
         let tab = Tab(bench: true)
         tab.agent = true
         let size = NSSize(width: 2560, height: 1440)
         PageRoom.headless.house(tab, size: size)
         XCTAssertTrue(lab.host(tab, client: "Claude Code"))
-        XCTAssertTrue(tab.web.window === lab.panel)
+        XCTAssertTrue(lab.stages(tab.web))
         XCTAssertEqual(tab.web.frame.size, size, "laid out at its own size")
         XCTAssertFalse(Web.occlusionDetection(tab.web), "still seen, as in the room")
-        XCTAssertEqual(lab.panel?.title, "Agent Lab — Claude Code")
+        XCTAssertEqual(lab.model?.client, "Claude Code")
 
         // Taken over: kept on the stage while the agent works elsewhere.
         AgentWatch.shared.press(tab, client: "Claude Code")
