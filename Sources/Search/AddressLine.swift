@@ -205,9 +205,11 @@ struct AddressLine: View {
                 }
                 Spacer(minLength: 0)
                 if tab.page == nil, mode.isOn(tab) {
-                    // As the Agent Lab marks one: the status line under the
-                    // page has the rest (DevStatus.swift).
-                    DevChip()
+                    // A quiet mark, not the status line's "dev" chip: a
+                    // filled pill crowded the address in a narrow column
+                    // (127.0.0.1 cut to "12….0.1"). The status line under
+                    // the page has the rest (DevStatus.swift).
+                    DevMark()
                 }
                 if tab.isWeb, !row {
                     // The site card (#1240), for a page on the web: its

@@ -242,8 +242,8 @@ struct DevStatusLine: View {
     }
 }
 
-/// "dev": a site in Developer Mode, in the status line and the address
-/// field, as the Agent Lab marks one.
+/// "dev": a site in Developer Mode, in the status line, as the Agent Lab
+/// marks one.
 struct DevChip: View {
     /// On the Lab's dark line, rather than the window's own field.
     var dark = false
@@ -256,6 +256,19 @@ struct DevChip: View {
             .padding(.vertical, 1)
             .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(LabColours.agent.opacity(dark ? 0.3 : 0.18)))
+            .fixedSize()
+            .help("Developer Mode: a site on this Mac, or one you turned it on for")
+            .accessibilityLabel("Developer Mode")
+    }
+}
+
+/// A site in Developer Mode, in the address field: the code symbol in the
+/// field's muted ink, as small as the not-secure mark on its other side.
+struct DevMark: View {
+    var body: some View {
+        Image(systemName: "chevron.left.forwardslash.chevron.right")
+            .font(.system(size: 11, weight: .medium))
+            .foregroundStyle(Palette.muted)
             .fixedSize()
             .help("Developer Mode: a site on this Mac, or one you turned it on for")
             .accessibilityLabel("Developer Mode")
