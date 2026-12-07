@@ -1048,7 +1048,12 @@ struct SettingsPanel: View {
             Segmented(options: FloatOwn.allCases.map { ($0, $0.title) }, selection: $prefs.floatOwn, wide: true)
                 .frame(maxWidth: 340)
         case "float.minimize": Switch(on: $prefs.floatMinimizes)
-        case "media.click": Switch(on: $prefs.waitsForPlay)
+        case "media.click":
+            PopUp("Auto-play", shows: prefs.autoplay.title, selection: $prefs.autoplay) {
+                ForEach(AutoplayChoice.allCases) { choice in
+                    Text(choice.title).tag(choice)
+                }
+            }
         case "video.keys": Switch(on: $prefs.videoKeys)
         case "meet.pip": Switch(on: $prefs.meetPiP)
         case "fullscreen.escapeTwice": Switch(on: $prefs.escapeTwice)
