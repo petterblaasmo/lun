@@ -22,6 +22,25 @@ sv.use("agent-send")
 from agent_control import Client, agents, code, until  # noqa: E402
 
 t = sv.T()
+# With a folder, the agent's picker is pictured in light and dark from the
+# window's own drawing, never the screen.
+PICTURES = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
+
+
+def picture(name):
+    if PICTURES is None:
+        return
+    PICTURES.mkdir(parents=True, exist_ok=True)
+    for look in ("light", "dark"):
+        sv.cmd({"do": "ui", "look": look})
+        time.sleep(0.8)
+        sv.cmd({"do": "pages", "on": True})
+        try:
+            time.sleep(0.5)
+            sv.cmd({"do": "picture", "path": str(PICTURES / f"{name}-{look}.png")})
+        finally:
+            sv.cmd({"do": "pages", "on": False})
+    sv.cmd({"do": "ui", "look": "light"})
 
 # Two cards, each with its source as a framework would keep it in a
 # development build: React's fiber with _debugSource, Svelte's meta.
@@ -134,6 +153,10 @@ def main():
         thread.start()
         state = lambda: sv.cmd({"do": "eval", "id": yours["id"], "world": "search", "js": "window.__lunPickerState || ''"}).get("value")
         t.ok("pick: the picker on your page", until(lambda: state() == "picking", 10), state())
+        # Its words are the agent's ask, said in Lun's own world on the page.
+        says = sv.cmd({"do": "eval", "id": yours["id"], "world": "search", "js": "window.__lunPicker && window.__lunPicker.says"}).get("value")
+        t.ok("and it says the agent asks", says == "Claude Code asks you to pick an element", says)
+        picture("agent-pick")
         sv.cmd({"do": "tap", "id": yours["id"], "selector": "#buy"})
         thread.join(15)
         said = picked.get("said", ({}, True))

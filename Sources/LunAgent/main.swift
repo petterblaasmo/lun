@@ -5,7 +5,7 @@ import Foundation
 //     claude mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp
 //     codex mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp
 //
-// Turn on Settings › About › Developer › "Let coding agents use Lun" first.
+// Turn on Settings › General › Coding agents › "Let coding agents use Lun" first.
 // Lun then listens on Agent/agent.sock in its own folder, for this user
 // only, and `lun mcp` is an MCP server over stdio that speaks to it: one
 // JSON-RPC message per line in and out, and one connection to Lun, opened
@@ -50,7 +50,7 @@ let usage = """
       --user-data-dir PATH  the Lun opened with that folder (Lun's --user-data-dir)
       --version           Lun's version
 
-    Turn on Settings › About › Developer › “Let coding agents use Lun” first.
+    Turn on Settings › General › Coding agents › “Let coding agents use Lun” first.
 
     """
 

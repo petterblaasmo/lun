@@ -786,7 +786,6 @@ final class Bench {
             switch request["action"] as? String ?? "state" {
             case "allow": agents.answerForTest(allow: true, seesTabs: request["tabs"] as? Bool ?? false,
                                                devServers: request["dev"] as? Bool ?? false,
-                                               always: request["always"] as? Bool ?? false,
                                                simulate: request["simulate"] as? Bool ?? false)
             // Remembered agents (AgentTrust), in this world's own keychain
             // item: listed; one remembered by a requirement given here, for
@@ -869,6 +868,13 @@ final class Bench {
             case "draw": browser.window?.contentView?.layoutSubtreeIfNeeded()
             // The question's More…, opened: its ticks shown.
             case "more": agents.asking?.showsMore = true
+            // The question's Turn Off Coding Agents…, after a Don't Allow:
+            // Settings opened at the switch, as the link does.
+            case "turnoff":
+                guard let asking = agents.asking, agents.refused.contains(asking.client) else {
+                    answer(["error": "no Turn Off Coding Agents… on the question"]); return
+                }
+                asking.browser?.showSetting("agents")
             case "click":
                 let which = request["on"] as? String ?? "allow"
                 let made = agents.madeClick(on: which, inside: request["outside"] as? Bool != true,
@@ -877,10 +883,9 @@ final class Bench {
                 switch which {
                 case "tabs": agents.toggleTabs(event: made)
                 case "dev": agents.toggleDevServers(event: made)
-                case "always": agents.toggleAlways(event: made)
                 default: agents.answer(allow: which == "allow", all: which == "denyAll", event: made)
                 }
-            // Every agent's Stop, as File › Stop Agent; with "client", that
+            // Every allowed agent's Stop, as File › Stop Agent; with "client", that
             // one's alone, as its card's.
             case "stop":
                 if let client = request["client"] as? String {
@@ -1017,7 +1022,7 @@ final class Bench {
                 out["watch"] = ["shown": false]
             }
             out["trusted"] = AgentTrust.shared.remembered.map { ["client": $0.client, "requirement": $0.requirement,
-                                                                 "team": $0.team, "suspended": $0.suspended ?? false,
+                                                                 "team": $0.team,
                                                                  "expires": $0.expires.timeIntervalSince1970,
                                                                  "used": $0.used.timeIntervalSince1970] }
             answer(out)

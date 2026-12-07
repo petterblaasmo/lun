@@ -1,0 +1,92 @@
+import AppKit
+import XCTest
+@testable import Search
+
+/// A step an agent holds before it submits, in a tab of yours (AgentAsk):
+/// asked at the foot of the window while that tab is in front, as nowhere
+/// else over a tab of yours asks it; not asked there while the tab is
+/// behind; and once the agent has been told to call again, said to be no
+/// longer waited on, the answer kept for its next try.
+@MainActor
+final class AgentSubmitTests: XCTestCase {
+    private var browsers: [Browser] = []
+    private let site = "fjord.example"
+
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    override func setUp() async throws {
+        try await super.setUp()
+        _ = NSApplication.shared
+        AgentNeeds.shared.resetForTest()
+        AgentAsk.shared.set(true, for: site)
+    }
+
+    override func tearDown() async throws {
+        AgentAsk.shared.set(false, for: site)
+        AgentAsk.shared.patienceForTest = nil
+        for browser in browsers {
+            AgentAsk.shared.forget(Set(browser.tabs.map(\.id)))
+            browser.closeAll()
+        }
+        browsers.removeAll()
+        AgentNeeds.shared.resetForTest()
+        try await super.tearDown()
+    }
+
+    private func window(_ addresses: [String]) -> Browser {
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        for (index, address) in addresses.enumerated() {
+            if index > 0 || browser.tabs.isEmpty { browser.newTab() }
+            browser.tabs.last?.hold(URL(string: address)!)
+        }
+        return browser
+    }
+
+    private func hold(_ tab: Tab, refused: @escaping (AgentRefusal) -> Void = { _ in }) -> Bool {
+        AgentAsk.shared.clear(tab, client: "Claude Code", session: UUID(), what: "button “Send”", submits: true,
+                              resume: {}, refuse: refused)
+    }
+
+    func testAskedAtTheFootWhileTheTabIsInFront() throws {
+        let browser = window(["https://\(site)/form", "https://other.example/"])
+        let form = try XCTUnwrap(browser.tabs.first { $0.address?.host() == site })
+        let other = try XCTUnwrap(browser.tabs.first { $0 !== form })
+        browser.select(other)
+        XCTAssertFalse(hold(form), "held until you answer")
+        XCTAssertNil(AgentAsk.shared.pending(in: browser), "behind: asked on its row and in its notification")
+
+        browser.select(form)
+        let (tab, question) = try XCTUnwrap(AgentAsk.shared.pending(in: browser))
+        XCTAssertTrue(tab === form)
+        XCTAssertEqual(question.said, "It would press button “Send” on \(site).")
+
+        AgentAsk.shared.allow(form)
+        XCTAssertNil(AgentAsk.shared.pending(in: browser), "answered: gone")
+        XCTAssertTrue(AgentNeeds.shared.all.isEmpty, "and no longer a need")
+    }
+
+    func testToldToWaitSaysSo() async throws {
+        let browser = window(["https://\(site)/form"])
+        let form = try XCTUnwrap(browser.tabs.first)
+        browser.select(form)
+        AgentAsk.shared.patienceForTest = 0.1
+        var told: String?
+        XCTAssertFalse(hold(form) { told = $0.code })
+        XCTAssertEqual(AgentAsk.shared.pending(in: browser)?.1.waiting, true)
+
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(told, "waiting_for_person")
+        let question = try XCTUnwrap(AgentAsk.shared.pending(in: browser)?.1, "the question stays up")
+        XCTAssertFalse(question.waiting)
+        XCTAssertTrue(question.said.hasSuffix(AgentAsk.Question.stopped), question.said)
+        XCTAssertEqual(AgentNeeds.shared.all.map(\.kind), [.submit], "still yours to answer")
+
+        // Submit now: its next try goes through without asking again.
+        AgentAsk.shared.allow(form)
+        XCTAssertTrue(hold(form), "the answer kept for its next try")
+    }
+}

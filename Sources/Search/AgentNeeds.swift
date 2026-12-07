@@ -11,8 +11,12 @@ import AppKit
 // looking at the window it waits in, a Mac notification says it: one per
 // need, replaced rather than stacked when the same need is said again, and
 // taken back the moment it is resolved. Silent, always: no sound, no
-// bounce, no window ordered in, Lun never made active. Clicking it is your
-// act, and brings that window forward on that tab (SiteNotifications).
+// bounce, no window ordered in, Lun never made active, and never macOS's
+// question whether Lun may notify: where it hasn't asked, quietly to
+// Notification Center (SiteNotifications.mayNotify), and as you set Lun's
+// notifications in System Settings after that. Clicking it is your act,
+// and brings that window forward on what needs you: the tab, the page in
+// its stage, or the question at its foot (SiteNotifications).
 //
 // Done says nothing: the agent's chat already does.
 //
@@ -151,7 +155,15 @@ final class AgentNeeds: ObservableObject {
         if NSApp.isActive, let (browser, tab) = place, browser.window?.isKeyWindow == true,
            tab.map({ browser.visibleTabIDs.contains($0.id) }) ?? true { return }
         posted.insert(need.id)
-        SiteNotifications.shared.authorize()
+        SiteNotifications.shared.mayNotify { [weak self] may in
+            // Resolved meanwhile, or said again: nothing stale said.
+            guard may, let self, self.posted.contains(need.id),
+                  let now = self.all.first(where: { $0.id == need.id }) else { return }
+            self.post(now, in: self.window(of: now))
+        }
+    }
+
+    private func post(_ need: AgentNeed, in place: (Browser, Tab?)?) {
         let origin = place?.1?.address.flatMap { url -> String? in
             guard let scheme = url.scheme, let host = url.host() else { return nil }
             return Browser.origin(scheme, host, url.port ?? 0)
@@ -175,16 +187,23 @@ final class AgentNeeds: ObservableObject {
         if let id, let browser = Browsers.all.first(where: { $0.tabs.contains { $0.id == id } }),
            let tab = browser.tabs.first(where: { $0.id == id }) {
             browser.select(tab)
-            Browsers.show(browser)
+            front(browser)
         } else if let id, let session = AgentControl.shared.sessions.first(where: { $0.own.contains(id) }),
                   let tab = session.ownPages.first(where: { $0.id == id }), let browser = session.browser {
             AgentControl.shared.look(at: tab, of: session)
-            Browsers.show(browser)
+            front(browser)
         } else if let key = info[needKey] as? String,
                   let need = shared.all.first(where: { $0.id == key }),
                   let browser = shared.window(of: need)?.0 {
-            Browsers.show(browser)
+            front(browser)
         }
+    }
+
+    /// The window in front, even out of the Dock: a click that landed on a
+    /// minimised window showed nothing.
+    private static func front(_ browser: Browser) {
+        if let window = browser.window, window.isMiniaturized { window.deminiaturize(nil) }
+        Browsers.show(browser)
     }
 
     /// For the bench.

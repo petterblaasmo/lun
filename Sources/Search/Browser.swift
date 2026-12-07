@@ -266,6 +266,14 @@ final class Browser: NSObject, ObservableObject {
             settingsFind += 1
         }
     }
+    /// Settings opened at one of its rows, lit for a moment, as a row
+    /// found by Find a setting is gone to (SettingsPanel.go).
+    func showSetting(_ id: String) {
+        settingsRow = id
+        tuning = true
+    }
+    /// The row showSetting asked for, until Settings has gone to it.
+    @Published var settingsRow: String?
     /// Extensions, in a tab of their own as History and Downloads are
     /// (search://extensions): the menu's Extensions…, and the puzzle's
     /// Manage Extensions…. They were a page inside Settings, which nobody

@@ -2,7 +2,8 @@ import Foundation
 import OSLog
 import Security
 
-// "Always allow": an agent remembered, so its question isn't asked again.
+// Allowed: an agent remembered, so its question isn't asked again. Allow
+// remembers it whenever it can be; there is no box to tick for it.
 //
 // What is remembered is never the name a client gives itself, which is its
 // own word. It is the program that started the client — Claude Code's
@@ -21,29 +22,30 @@ import Security
 // leaves its children to launchd, so a pid given to someone else no longer
 // reads as the parent.
 //
-// Offered only for a parent on a short list of agents' own programs, each
-// signed by its maker's team (AgentLauncher.allowed: Claude Code's
+// Remembered only for a parent on a short list of agents' own programs,
+// each signed by its maker's team (AgentLauncher.allowed: Claude Code's
 // `claude`, OpenCode's `opencode`) — never a terminal, an editor, an
-// interpreter or a shell, which run whatever they are given. Checked again
-// on every connection: the parent must pass the requirement remembered, and the client give the same
-// name; anything else and the question is asked. Stop suspends it (asked
-// again until you tick "Always allow" again), and it runs out by itself 30
-// days after it was granted or 7 days after it was last used — or, given
-// your dev servers, only 7 days after it was last used, so an agent you
-// work with every week is never asked again. It never carries "Let it see
-// my open tabs": let in without asking, an agent sees its own tabs, and
-// your dev servers' if you ticked that with "Always allow".
+// interpreter or a shell, which run whatever they are given. Anything else
+// is asked every time, and the question says so. Checked again on every
+// connection: the parent must pass the requirement remembered, and the
+// client give the same name; anything else and the question is asked. Stop
+// only disconnects it: it stays allowed, and Settings forgets it. It runs
+// out by itself 30 days after it was granted or 7 days after it was last
+// used — or, given your dev servers, only 7 days after it was last used,
+// so an agent you work with every week is never asked again. It never
+// carries "Let it see my open tabs": let in without asking, an agent sees
+// its own tabs, and your dev servers' if you ticked that when you allowed it.
 //
 // Kept in the keychain's data protection half, under Search's own access
 // group, as the switch's mark is (SwitchMark): only an app signed as Search
 // with its profile reads or writes it, so another program writing the
 // defaults, or a file, adds nobody. A copy of Search built without the
-// profile has nowhere safe to keep it, and doesn't offer it. Turning the
+// profile has nowhere safe to keep it, and asks every time. Turning the
 // setting off — or on — forgets everyone.
 //
-// Even remembered, it is the same connection: Stop shows for
-// as long as it is there ("allowed automatically"), it works in tabs of its
-// own, and every limit in AgentControl holds.
+// Even remembered, it is the same connection: Stop shows for as long as it
+// is there, it works in tabs of its own, and every limit in AgentControl
+// holds.
 
 /// The program that started an agent's client, as its code signature says.
 struct AgentLauncher: Equatable {
@@ -256,7 +258,7 @@ enum AgentIdentity {
 
 // MARK: - what is remembered
 
-/// One agent you said to always allow.
+/// One agent you allowed, remembered.
 struct RememberedAgent: Codable, Equatable, Identifiable {
     /// The name it gave itself, as shown ("Claude Code").
     var client: String
@@ -271,14 +273,14 @@ struct RememberedAgent: Codable, Equatable, Identifiable {
     var path: String
     var added: Date
     var used: Date
-    /// Stopped: asked again, until you tick "Always allow" for it
-    /// again in the question.
+    /// Stopped, in a Lun from before Stop only disconnected: read so
+    /// that entry is forgotten (AgentTrust.init), never written.
     var suspended: Bool?
     /// Put there by the bench in a probe's world (`agents trust`), for a
     /// program that couldn't otherwise be remembered. Never honoured outside
     /// a test run.
     var simulated: Bool?
-    /// "Use my dev servers", ticked with "Always allow": carried when it is
+    /// "Use my dev servers", ticked when it was allowed: carried when it is
     /// let in without asking, and it lasts for as long as it is used.
     var devServers: Bool?
 
@@ -397,9 +399,13 @@ final class AgentTrust: ObservableObject {
         usable = vault.usable
         if usable, let data = vault.read(),
            let found = try? JSONDecoder().decode([RememberedAgent].self, from: data) {
-            remembered = found
-            // What has run out is forgotten for good.
-            if found.contains(where: { $0.expired(at: now) }) { _ = save(found.filter { !$0.expired(at: now) }) }
+            // What has run out is forgotten for good, and so is what an
+            // older Lun's Stop set to be asked again: asked once more, and
+            // remembered again on Allow. Left out here even if the keychain
+            // won't take the change.
+            let kept = found.filter { !$0.expired(at: now) && $0.suspended != true }
+            remembered = kept
+            if kept != found { _ = save(kept) }
         }
     }
 
@@ -412,34 +418,6 @@ final class AgentTrust: ObservableObject {
                                     identifier: launcher.identifier, signer: launcher.who, path: launcher.path,
                                     added: now, used: now, devServers: devServers ? true : nil)
         return keep(entry)
-    }
-
-    /// Stopped: asked again from now on, until you tick "Always allow" for
-    /// it again in the question. Every entry under the name it gave, and the
-    /// one that let it in if another. Fails closed: if the keychain won't
-    /// take it, it holds here until Search quits.
-    func suspend(client: String, also id: RememberedAgent.ID? = nil) {
-        let next = remembered.map { entry in
-            var entry = entry
-            if entry.client == client || entry.id == id { entry.suspended = true }
-            return entry
-        }
-        guard next != remembered else { return }
-        if !save(next) {
-            remembered = next
-            AgentIdentity.log.error("a stopped agent's suspension couldn't be kept in the keychain; it holds until Lun quits")
-        }
-    }
-
-    /// "Always allow" ticked again in the question: what was suspended
-    /// under that name is let in again next time.
-    func resume(client: String) {
-        guard remembered.contains(where: { $0.client == client && $0.suspended == true }) else { return }
-        _ = save(remembered.map { entry in
-            var entry = entry
-            if entry.client == client { entry.suspended = nil }
-            return entry
-        })
     }
 
     /// The bench's, in a probe's world only: a requirement remembered for a
@@ -491,7 +469,7 @@ final class AgentTrust: ObservableObject {
     /// The requirements to check a client by, before it is let in: those
     /// remembered under the name it gave.
     func requirements(for client: String, now: Date = Date()) -> [String] {
-        remembered.filter { $0.client == client && $0.suspended != true && !$0.expired(at: now) }.map(\.requirement)
+        remembered.filter { $0.client == client && !$0.expired(at: now) }.map(\.requirement)
     }
 
     /// The entry that lets a connection in without asking, if one does: the
@@ -503,7 +481,7 @@ final class AgentTrust: ObservableObject {
         guard let launcher else { return nil }
         return remembered.first { entry in
             guard entry.client == client, passed.contains(entry.requirement),
-                  entry.suspended != true, !entry.expired(at: now) else { return false }
+                  !entry.expired(at: now) else { return false }
             if entry.simulated == true { return testing }
             return launcher.unrememberable == nil
         }

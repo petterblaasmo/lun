@@ -1,17 +1,20 @@
-import Foundation
+import SwiftUI
 
 // Ask before submitting, for the sites you choose: on such a site, before a
 // coding agent sends a form (a submit button, a Save, Send or Pay, a field
 // typed with submit, or Enter pressed), Lun asks you, naming what it is
 // about to press, and it goes on only once you say Submit: in the bar over
-// its page as you watch it (AgentWatchBar), or on the page's row under its
-// card. Turned on or off for a site from the site's card; kept between
-// launches, in Lun's own settings, never as a row of its own in Settings.
+// its page as you watch it (AgentWatchBar), at the foot of your window
+// while a tab of yours it asks about is in front (AgentSubmitQuestion), or
+// on the page's row under its card. Wherever its notification takes you,
+// the question is there to answer. Turned on or off for a site from the
+// site's card; kept between launches, in Lun's own settings, never as a row
+// of its own in Settings.
 //
 // A call waits for you a while. Not answered by then, the agent is told
 // you're being asked and to call again; the question stays up, a need of
-// yours until it is answered (AgentNeeds), and your answer is kept for that
-// call.
+// yours until it is answered (AgentNeeds), says that the agent stopped
+// waiting, and your answer is kept for its next try.
 
 @MainActor
 final class AgentAsk: ObservableObject {
@@ -40,6 +43,16 @@ final class AgentAsk: ObservableObject {
         }
 
         var waiting: Bool { resume != nil }
+
+        /// What it asks, said in full: what it would press, where, and
+        /// whether it still waits for the answer.
+        var said: String {
+            let press = "It would press \(what) on \(host)."
+            return waiting ? press : press + " " + Self.stopped
+        }
+
+        /// Told to call again: the answer counts once it does.
+        static let stopped = "It stopped waiting; your answer is kept for when it tries again."
     }
 
     @Published private(set) var sites: Set<String>
@@ -65,6 +78,17 @@ final class AgentAsk: ObservableObject {
     }
 
     func question(for tab: Tab) -> Question? { questions[tab.id] }
+
+    /// A step held in a tab of yours in front in `browser`, to ask about at
+    /// its foot: none while its stage shows an agent's page, whose bar asks.
+    func pending(in browser: Browser) -> (Tab, Question)? {
+        guard AgentLab.shared.shownIn != ObjectIdentifier(browser) else { return nil }
+        let shown = browser.visibleTabIDs
+        for tab in browser.tabs where shown.contains(tab.id) {
+            if let question = questions[tab.id] { return (tab, question) }
+        }
+        return nil
+    }
 
     /// Whether a step in a tab may go on now. If not, it is put to you:
     /// `resume` runs once you say Submit while it waits, `refuse` answers it
@@ -150,5 +174,72 @@ final class AgentAsk: ObservableObject {
         ["sites": sites.sorted(),
          "questions": questions.map { ["tab": String($0.key.uuidString.prefix(8)).lowercased(), "what": $0.value.what,
                                         "waiting": $0.value.waiting] }]
+    }
+}
+
+/// Settings › Privacy › Show Sites…: the sites where a coding agent asks
+/// before it submits, each with a way to stop it, as the sites allowed
+/// pop-ups are listed there. Turned on from a site's card, where there was
+/// no list of them to look over. Nothing shows while there are none.
+struct AgentAskSiteList: View {
+    @ObservedObject private var ask = AgentAsk.shared
+
+    var body: some View {
+        ForEach(ask.sites.sorted(), id: \.self) { site in
+            Rule()
+            Line(site, "Agents ask before submitting") {
+                Pill("Remove") { ask.set(false, for: site) }
+                    .accessibilityLabel("Remove: agents ask before submitting on \(site)")
+            }
+        }
+    }
+}
+
+/// A step held in a tab of yours, in front in this window: asked at the foot
+/// of the window, as the agent's first question is (AgentQuestion), since a
+/// tab of yours has no bar of the agent's over it. A page of the agent's own
+/// asks in the bar over it as you watch it (AgentWatchBar).
+struct AgentSubmitQuestion: View {
+    @ObservedObject var browser: Browser
+    @ObservedObject private var asks = AgentAsk.shared
+    @ObservedObject private var lab = AgentLab.shared
+
+    var body: some View {
+        Group {
+            if let (tab, question) = asks.pending(in: browser) {
+                card(tab, question)
+                    .transition(.bar(.bottom))
+            }
+        }
+        .animation(Motion.settle, value: asks.pending(in: browser)?.0.id)
+    }
+
+    private func card(_ tab: Tab, _ question: AgentAsk.Question) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "cursorarrow.rays")
+                    .font(.system(size: 13))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.top, 2)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("\(question.client.isEmpty ? "An agent" : question.client) asks before submitting")
+                        .font(.system(size: 12.5, weight: .medium))
+                        .foregroundStyle(Palette.ink)
+                    Text(question.said)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 8)
+                Pill("Don’t", large: true) { AgentAsk.shared.deny(tab) }
+                Pill("Submit", filled: true, large: true) { AgentAsk.shared.allow(tab) }
+            }
+        }
+        .frame(maxWidth: 420, alignment: .leading)
+        .padding(16)
+        .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.panel, style: .continuous))
+        .padding(.horizontal, 16)
     }
 }

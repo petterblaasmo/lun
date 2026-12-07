@@ -1204,6 +1204,9 @@ struct ContentView: View {
             // A coding agent's question; never anything over the page once
             // it is answered (AgentBanner).
             AgentBar(browser: browser)
+            // A step it holds in a tab of yours in front, before it
+            // submits (AgentAsk).
+            AgentSubmitQuestion(browser: browser)
             if let ask = browser.asking, ask.screen {
                 ScreenQuestion(browser: browser, ask: ask)
                     .transition(.bar(.bottom))

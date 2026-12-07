@@ -205,11 +205,13 @@ final class Preferences: ObservableObject {
         didSet {
             store.set(agents, forKey: "agents")
             agents ? Preferences.agentsMark.grant() : Preferences.agentsMark.revoke()
-            // Turned off, or on afresh: nobody is remembered (AgentTrust).
-            if agents != oldValue {
+            // Turned off: nobody is remembered (AgentTrust), and no profile
+            // keeps an agent's sign-ins (AgentProfiles). Settings asks first,
+            // naming each (AgentsOff). Turned on, nothing goes: off left
+            // nothing behind, and nothing else can write either.
+            if oldValue, !agents {
                 AgentTrust.shared.forgetAll()
-                // Profiles keep sign-ins for agents: off is none kept.
-                if !agents { Task { @MainActor in await AgentProfiles.shared.deleteAll() } }
+                Task { @MainActor in await AgentProfiles.shared.deleteAll() }
             }
         }
     }

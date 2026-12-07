@@ -123,12 +123,12 @@ final class LunConnection {
                           "Don't use it. Turning the setting off and on again in Lun makes it afresh.")
         }
         let notListening = Refusal("not_listening", "Lun isn't open for coding agents",
-                                   "Ask the person to turn on Settings › About › Developer › “Let coding agents use Lun”.")
+                                   "Ask the person to turn on Settings › General › Coding agents › “Let coding agents use Lun”.")
         if stat(path, &info) != 0, let dataFolder {
             // Which Lun has that folder isn't something to guess at: the
             // person opens it themselves.
             throw Refusal("not_listening", "No Lun with \(dataFolder) is open for coding agents",
-                          "Ask the person to open Lun with --user-data-dir \(dataFolder) and turn on Settings › About › Developer › “Let coding agents use Lun”.")
+                          "Ask the person to open Lun with --user-data-dir \(dataFolder) and turn on Settings › General › Coding agents › “Let coding agents use Lun”.")
         }
         if stat(path, &info) != 0 {
             // No Lun running at all: this one opened in the background.
@@ -136,7 +136,7 @@ final class LunConnection {
                   !LunLauncher.running(world: world, bundleID: id) else { throw notListening }
             guard LunLauncher.open(app, world: world, socket: path) else {
                 throw Refusal("not_listening", "Lun opened, but isn't open for coding agents",
-                              "Ask the person to turn on Settings › About › Developer › “Let coding agents use Lun”.")
+                              "Ask the person to turn on Settings › General › Coding agents › “Let coding agents use Lun”.")
             }
         }
         let s = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
