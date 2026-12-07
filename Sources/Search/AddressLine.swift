@@ -150,8 +150,9 @@ struct AddressLine: View {
         let trailing: AnyView?
         let movesWindow: Bool
         @Environment(\.greys) private var greys
-        /// For the dev chip, a site in Developer Mode.
+        /// For the dev mark, a site in Developer Mode.
         @ObservedObject private var mode = DevMode.shared
+        @Environment(\.puzzleEndsAddress) private var puzzleEnds
         /// The line and its site button, for the site card to hang under.
         @State private var line = ViewAnchor.Box()
         @State private var options = ViewAnchor.Box()
@@ -167,6 +168,8 @@ struct AddressLine: View {
             return path.isEmpty || path == "/" ? nil : path.removingPercentEncoding ?? path
         }
         private var lit: Bool { hovering || AddressLine.benchHovering }
+        /// A site in Developer Mode, marked in the field (DevMark).
+        private var dev: Bool { tab.page == nil && mode.isOn(tab) }
         private var editing: Bool { browser.editingInline }
 
         var body: some View {
@@ -204,12 +207,10 @@ struct AddressLine: View {
                     Ask()
                 }
                 Spacer(minLength: 0)
-                if tab.page == nil, mode.isOn(tab) {
-                    // A quiet mark, not the status line's "dev" chip: a
-                    // filled pill crowded the address in a narrow column
-                    // (127.0.0.1 cut to "12….0.1"). The status line under
-                    // the page has the rest (DevStatus.swift).
-                    DevMark()
+                if row, dev {
+                    // No room of its own in a row: at its end, and gone
+                    // under the pointer for the rest of the address.
+                    DevMark().opacity(lit ? 0 : 1)
                 }
                 if tab.isWeb, !row {
                     // The site card (#1240), for a page on the web: its
@@ -220,6 +221,11 @@ struct AddressLine: View {
                 }
                 if let trailing { trailing }
             }
+            // A quiet mark, not the status line's "dev" chip: a filled pill
+            // crowded the address in a narrow column (127.0.0.1 cut to
+            // "12….0.1"). The status line under the page has the rest
+            // (DevStatus.swift).
+            .environment(\.devMarkSlot, !dev || row ? .none : puzzleEnds ? .puzzle : .door)
             .font(.system(size: 13))
             .padding(.leading, row ? 8 : 12)
             .padding(.trailing, trailing != nil || tab.isWeb && !row ? 4 : 12)
@@ -330,6 +336,7 @@ struct SiteDoor: View {
     let act: () -> Void
     @ObservedObject private var card = SiteCardPanel.up
     @Environment(\.addressAwake) private var awake
+    @Environment(\.devMarkSlot) private var devMark
     @FocusState private var focused: Bool
 
     init(browser: Browser, tab: Tab, act: @escaping () -> Void) {
@@ -367,6 +374,8 @@ struct SiteDoor: View {
             }
             .accessibilityValue(boosted ? "Boosted" : "")
             .opacity(shown ? 1 : 0)
+            // The dev mark in its room while it is away (DevMarkSlot).
+            .background { if devMark == .door { DevMark().opacity(shown ? 0 : 1) } }
             .animation(Motion.quick, value: shown)
     }
 }

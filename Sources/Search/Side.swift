@@ -445,6 +445,7 @@ struct SideBar: View {
                         AddressLine(browser: browser, height: layout.sideRow, inColumn: true,
                                     trailing: atAddress ? AnyView(ExtensionsAtAddress(browser: browser, width: field, beside: true,
                                                                                      puzzle: !prefs.hidesExtensionsDoor)) : nil)
+                            .environment(\.puzzleEndsAddress, DevMarkSlot.puzzleEnds(atAddress: atAddress, hidden: prefs.hidesExtensionsDoor))
                             .padding(.bottom, 12)
                             // Its suggestions hang over the rows below.
                             .zIndex(1)

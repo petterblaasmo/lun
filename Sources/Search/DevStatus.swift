@@ -275,6 +275,50 @@ struct DevMark: View {
     }
 }
 
+/// Which of the address field's empty rooms holds the dev mark at rest:
+/// the last one, so it sits at the field's end, never in its middle. The
+/// room is a button's that waits for the pointer, so under the pointer the
+/// mark gives way to it and the address shows whole.
+enum DevMarkSlot {
+    case none
+    /// Site Settings' (SiteDoor), when nothing comes after it.
+    case door
+    /// The puzzle's (ExtensionButtons), when the extensions are beside the
+    /// address: the room just before the pinned ones, or the very end.
+    case puzzle
+}
+
+extension DevMarkSlot {
+    /// Whether the column's address ends in the puzzle: the extensions
+    /// beside it, the puzzle not hidden, on a macOS with extensions.
+    static func puzzleEnds(atAddress: Bool, hidden: Bool) -> Bool {
+        guard atAddress, !hidden else { return false }
+        if #available(macOS 15.4, *) { return true }
+        return false
+    }
+}
+
+private struct DevMarkSlotKey: EnvironmentKey {
+    static let defaultValue = DevMarkSlot.none
+}
+
+/// Whether the puzzle is the last room in the address's row (Side.swift).
+private struct PuzzleEndsAddressKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var devMarkSlot: DevMarkSlot {
+        get { self[DevMarkSlotKey.self] }
+        set { self[DevMarkSlotKey.self] = newValue }
+    }
+
+    var puzzleEndsAddress: Bool {
+        get { self[PuzzleEndsAddressKey.self] }
+        set { self[PuzzleEndsAddressKey.self] = newValue }
+    }
+}
+
 /// One of the line's tools.
 struct DevIconButton: View {
     let symbol: String
