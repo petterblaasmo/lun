@@ -3065,7 +3065,8 @@ enum ExtensionShims {
         // 20. So the page asks the worker Lun's own question, which only
         // the worker answers and the extension's listeners never see, a
         // little more often than that. One worker, kept, instead of a pile.
-        if (page && !background && !inContent && hasWorker && /-extension:$/.test(location.protocol)) {
+        if (page && !background && !inContent && hasWorker && typeof setInterval === "function" &&
+            /-extension:$/.test(location.protocol)) {
           const keep = () => {
             try { Promise.resolve(Object.getPrototypeOf(runtime).sendMessage.call(runtime, { __searchPing: true })).catch(() => {}); }
             catch (e) {}

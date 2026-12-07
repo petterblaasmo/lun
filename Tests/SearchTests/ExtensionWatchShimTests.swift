@@ -24,7 +24,9 @@ final class ExtensionWatchShimTests: XCTestCase {
         globalThis.groupList = [{ id: 1, title: "Reading", collapsed: false, color: "grey" }];
         globalThis.ports = [];
         globalThis.intervals = [];
-        globalThis.setInterval = (f, ms) => { intervals.push({ f, ms }); return intervals.length; };
+        // The page's 20 s ping that keeps its worker up (#1161) is not one
+        // of the timers these tests look for.
+        globalThis.setInterval = (f, ms) => { if (ms !== 20000) intervals.push({ f, ms }); return intervals.length + 1; };
         globalThis.clearInterval = () => {};
         chrome.runtime.connectNative = (name) => { const port = fixture.makePort(); port.name = name; ports.push(port); return port; };
         chrome.runtime.sendNativeMessage = (app, message) => {
