@@ -1831,7 +1831,7 @@ final class AgentControl: ObservableObject {
                 "asking": asking?.client ?? "", "stopTitle": AgentWords.stop, "headless": session.ownPages.filter { !$0.asYou }.count,
                 "auto": session.auto, "justAdmitted": session.justAdmitted, "admissions": admissions,
                 "remembers": session.notRemembered == nil, "notRemembered": session.notRemembered ?? "",
-                "refusedBefore": refused.contains(session.client), "turnOffDrawn": turnOffLink?.window != nil, "busy": session.busy, "resting": resting,
+                "refusedBefore": refused.contains(session.client), "turnOffDrawn": turnOffLink?.window != nil, "busy": session.busy,
                 "folder": session.folder?.path ?? "", "wantsFolder": session.wantsFolder?.path ?? "",
                 "folderRefused": session.folderRefused ?? "", "folderDrawn": folderBox?.window != nil,
                 "choosingFolder": session.choosingFolder,

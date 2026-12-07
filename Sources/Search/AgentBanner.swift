@@ -608,6 +608,12 @@ enum AgentWords {
         needs ? "\(session.client) needs you" : session.busy ? "\(session.client) is working" : "\(session.client) is idle"
     }
 
+    /// Agents let in besides the one named: File › Stop Agent stops them all.
+    @MainActor
+    static var others: Int {
+        max(0, AgentControl.shared.sessions.filter { $0.consent.state == .allowed }.count - 1)
+    }
+
     /// File › Stop Agent's title: the one let in by name, or all of them;
     /// with none, as Settings › Shortcuts lists it.
     @MainActor
