@@ -298,4 +298,7 @@ struct PinFolderMark: View {
 /// among them goes. Kept outside SwiftUI's state: measuring redraws nothing.
 final class PinLineFrames {
     var rects: [UUID: CGRect] = [:]
+    /// The lines' frames as they were when a row was picked up to carry
+    /// among them, until it is let go (SideBar.measuredPinLines).
+    var rest: [UUID: CGRect]?
 }

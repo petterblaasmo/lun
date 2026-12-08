@@ -250,6 +250,79 @@ final class PinFolderColumnTests: XCTestCase {
         XCTAssertEqual(described(browser), ["pin 0 one", "pin 0 four", "folder 0 Work", "pin 1 two"])
     }
 
+    /// A pinned row carried among the folders' lines: a ghost opens where
+    /// it would go and the lines make way while it is held, and when it is
+    /// let go it lands there and no other line moves. With a mark only,
+    /// nothing moved until it was let go, then every line under it at once.
+    func testAPinnedRowCarriedAmongFoldersOpensItsPlace() async throws {
+        let browser = makeBrowser()
+        let (one, two, three, four) = try pinned(browser)
+        let work = try XCTUnwrap(browser.newPinFolder(named: "Work", holding: three, rename: false))
+        browser.movePin(four, to: PinTree.Place(folder: nil))
+        XCTAssertEqual(described(browser), ["folder 0 Work", "pin 1 three", "pin 0 one", "pin 0 two", "pin 0 four"])
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: browser.prefs.sideWidth, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs))
+        window.orderFrontRegardless()
+        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
+        windows.append(window)
+        SideBar.drawnPinFrames = [:]
+        try await Task.sleep(for: .milliseconds(300))
+        let origin = try XCTUnwrap(SideBar.drawnPinTop)
+        func at(_ y: CGFloat) -> NSPoint { NSPoint(x: 80, y: window.frame.height - (origin + y)) }
+        func tops() -> [UUID: CGFloat] { SideBar.drawnPinFrames.mapValues(\.minY) }
+        let before = tops()
+        // "one", down over the lower half of "two": after it.
+        let start = try XCTUnwrap(before[one.id]) + 8
+        let target = try XCTUnwrap(before[two.id]) + browser.layout.sideRow * 0.75
+        try await send(.leftMouseDown, at: at(start), in: window)
+        var y = start
+        while y < target {
+            y = min(target, y + 3)
+            try await send(.leftMouseDragged, at: at(y), in: window)
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        let held = tops()
+        XCTAssertEqual(held[two.id], before[one.id], "the line passed has made way")
+        XCTAssertEqual(held[work], before[work], "the lines under the ghost stay")
+        XCTAssertEqual(held[three.id], before[three.id])
+        XCTAssertEqual(SideBar.drawnPinFrames[one.id]?.height, 0, "held, it keeps no room of its own")
+        try await send(.leftMouseUp, at: at(y), in: window)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(described(browser), ["folder 0 Work", "pin 1 three", "pin 0 two", "pin 0 one", "pin 0 four"])
+        let after = tops()
+        XCTAssertEqual(after[one.id] ?? 0, before[two.id] ?? 0, accuracy: 0.5, "where the ghost was")
+        for id in [two.id, work, three.id, four.id] {
+            XCTAssertEqual(after[id], held[id], "no other line moves when it is let go")
+        }
+
+        // "four" up into Work, over the middle of its heading: in at the
+        // end of it, where its ghost opens, under "three", the lines
+        // between making way.
+        try await Task.sleep(for: .milliseconds(200))
+        let now = tops()
+        let from = try XCTUnwrap(now[four.id]) + 8
+        let heading = try XCTUnwrap(now[work]) + browser.layout.sideRow / 2
+        try await send(.leftMouseDown, at: at(from), in: window)
+        y = from
+        while y > heading {
+            y = max(heading, y - 3)
+            try await send(.leftMouseDragged, at: at(y), in: window)
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        let into = tops()
+        XCTAssertEqual(into[three.id], now[three.id], "the folder's lines stay")
+        XCTAssertEqual(into[two.id] ?? 0, (now[two.id] ?? 0) + browser.layout.sideRow + 2, accuracy: 0.5, "the lines under its ghost make way")
+        try await send(.leftMouseUp, at: at(y), in: window)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(described(browser), ["folder 0 Work", "pin 1 three", "pin 1 four", "pin 0 two", "pin 0 one"])
+        let end = tops()
+        for id in [work, three.id, two.id, one.id] {
+            XCTAssertEqual(end[id] ?? 0, into[id] ?? 0, accuracy: 0.5, "no other line moves when it is let go")
+        }
+    }
+
     private func three(_ browser: Browser) -> UUID {
         browser.listedPins.first { $0.title == "three" }!.id
     }
