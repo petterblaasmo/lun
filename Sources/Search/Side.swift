@@ -2174,9 +2174,10 @@ struct SideBar: View {
 
     private func looseRow(_ row: LooseRow, steps looseSteps: [CGFloat], loose: [Tab], place: CGFloat) -> some View {
         let index = row.index, tab = row.tab
-        // Over its own rows, this row's place is shown by a ghost (see
-        // columnPlan): it is not faded as a tab crossing the pins is.
-        let ghosted = ghostPlace != nil && crossing?.tab == tab.id
+        // Over its own rows, or a group's, this row's place is shown by a
+        // ghost (see columnPlan): it is not faded as a tab crossing the
+        // pins is.
+        let ghosted = crossing?.tab == tab.id && amongRows
         return rowItem(tab, tabs: browser.tabs, splits: browser.splits,
                        activeID: browser.activeID, interactive: true, pill: pill,
                        close: { browser.closeTab(tab) })
@@ -2295,7 +2296,7 @@ struct SideBar: View {
                                       groupDestination: { source, point in destination(source, at: point) },
                                       outside: { lifted in browser.dragOut(tab, at: TabDrag.shared.pointer(in: browser), tearing: lifted) }, browser: browser, tab: tab,
                                       cross: { cross(tab, $0, from: .rows) },
-                                      land: { land(tab, $0) }, faded: crossing?.tab == tab.id && !ownPlace(tab),
+                                      land: { land(tab, $0) }, faded: crossing?.tab == tab.id && !amongRows,
                                       showPlace: { showPlace(tab, $0, among: index, in: group.id) },
                                       reportsGroup: false, staysIn: { along(group.id, $0) }) {
                         browser.move(tab, within: group.id, to: $0)
@@ -2348,6 +2349,16 @@ struct SideBar: View {
     private var ghostSquare: Int? {
         if case .squares(let at)? = crossing?.target { return at }
         return nil
+    }
+
+    /// The place shown is among the tabs' rows, a group's or the loose:
+    /// a tab carried there is not faded as one over the pins is, its ghost
+    /// showing where it would land wherever that is.
+    private var amongRows: Bool {
+        switch crossing?.target {
+        case .loose?, .member?: return true
+        default: return false
+        }
     }
 
     /// The place shown is among `tab`'s own rows, by a ghost of its own
