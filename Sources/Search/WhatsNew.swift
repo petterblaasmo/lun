@@ -109,7 +109,7 @@ enum WhatsNew {
                 Feature(symbol: "eye.slash", title: "Agents out of sight", line: "Their pages never cover your work"),
                 Feature(symbol: "checklist", title: "Clear keeps your picks", line: "Tabs picked with ⌘-click stay"),
             ],
-            more: ["An open tab is picked only when its name or address starts with what you type"]
+            more: ["Open tabs picked only on a clear match"]
         ),
         Release(
             version: "0.4.1",
