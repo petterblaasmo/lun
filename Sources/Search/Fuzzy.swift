@@ -23,7 +23,8 @@ enum Fuzzy {
     }
 
     /// Whether a word in `text` starts with `typed`, allowing one typo, or
-    /// two in long words. None under four letters, where a guess is noise.
+    /// two from ten letters. None under four letters, where a guess is noise.
+    /// Two from eight let "smootify" find Spotify, a different site.
     static func nearly(_ typed: [UInt8], in text: String) -> Bool {
         var text = text
         return text.withUTF8 { nearly(typed, in: $0) }
@@ -62,7 +63,7 @@ enum Fuzzy {
     }
 
     private static func nearly(_ typed: [UInt8], in text: UnsafeBufferPointer<UInt8>) -> Bool {
-        let allowed = typed.count < 4 ? 0 : typed.count < 8 ? 1 : 2
+        let allowed = typed.count < 4 ? 0 : typed.count < 10 ? 1 : 2
         guard allowed > 0 else { return false }
         // Edit distance to the start of each word, where swapping two
         // letters counts as one. Rows are reused across words.

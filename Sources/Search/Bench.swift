@@ -3622,7 +3622,8 @@ final class Bench {
 
         case "history":
             // History on a --test run: "take" puts an address in as an import
-            // would, since a bench tab's visits never enter it; "forget" drops
+            // would, since a bench tab's visits never enter it, under "title"
+            // if given, else its address; "forget" drops
             // one as the panel's cross does; "clear" is Clear… with "all" or a
             // space's id chosen, and "scopes" what it offers to choose from.
             // Answers with every address kept.
@@ -3636,7 +3637,7 @@ final class Bench {
                 return
             }
             if let text = request["take"] as? String, let url = Address.url(from: text) {
-                browser.history.take(url, title: text, count: request["count"] as? Int ?? 1, last: Date())
+                browser.history.take(url, title: request["title"] as? String ?? text, count: request["count"] as? Int ?? 1, last: Date())
                 browser.history.settle()
             }
             if let text = request["forget"] as? String, let url = Address.url(from: text) {
