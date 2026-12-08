@@ -21,6 +21,10 @@ struct PinFolderHeading: View {
     /// A pin carried over it would go in.
     var target = false
 
+    /// A test run's solid colour in place of a folder's glyph, so a picture
+    /// tells the headings apart (Bench layershot's "paintFolders").
+    @MainActor static var painted: [UUID: NSColor] = [:]
+
     @State private var draft = ""
     @State private var hovering = false
     @State private var spot = FolderPeek.Spot()
@@ -92,9 +96,13 @@ struct PinFolderHeading: View {
                 .frame(width: 10)
             HStack(spacing: 8) {
                 // The folder where a tab's icon is, as large; its name as a tab's title.
-                Image(systemName: glyph)
-                    .font(.system(size: mark * 0.8))
-                    .frame(width: mark, height: mark)
+                if Store.testing, let paint = Self.painted[folder.id] {
+                    Rectangle().fill(Color(nsColor: paint)).frame(width: mark, height: mark)
+                } else {
+                    Image(systemName: glyph)
+                        .font(.system(size: mark * 0.8))
+                        .frame(width: mark, height: mark)
+                }
                 if editing {
                     field
                 } else {
