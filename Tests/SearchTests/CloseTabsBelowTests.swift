@@ -237,6 +237,26 @@ final class CloseTabsBelowTests: XCTestCase {
         }
     }
 
+    func testClearKeepsPickedTabsOnFirstClickAndClearsThemOnSecond() {
+        withBrowser(count: 5) { browser, tabs in
+            browser.prefs.clearKeepsFront = true
+            browser.select(tabs[1])
+            browser.extendTabSelection(to: tabs[3], modifiers: .command)
+            XCTAssertEqual(browser.pickedTabs.map(\.id), [tabs[1].id, tabs[3].id])
+
+            // First click: every picked tab stays, the rest go (#1246).
+            browser.clearTabs()
+            XCTAssertEqual(browser.tabs.map(\.id), [tabs[1].id, tabs[3].id])
+            XCTAssertEqual(browser.activeID, tabs[1].id)
+            XCTAssertEqual(browser.reopenTitle, "Reopen 3 Cleared Tabs")
+
+            // Second click: those go too.
+            browser.clearTabs()
+            XCTAssertEqual(browser.tabs.count, 1)
+            XCTAssertTrue(browser.tabs[0].isBlank)
+        }
+    }
+
     func testClearKeepsFrontIsFoundInSettings() throws {
         let item = try XCTUnwrap(SettingsIndex.item("tabs.clearKeepsFront"))
         XCTAssertTrue(item.findOnly, "found, with no row of its own")

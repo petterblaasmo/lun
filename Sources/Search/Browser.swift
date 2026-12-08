@@ -6833,12 +6833,13 @@ final class Browser: NSObject, ObservableObject {
     /// last, once an empty tab has taken its place: closed first, a
     /// neighbour would wake only to be closed. With Clear keeps the tab
     /// you're on (off unless turned on), a first click leaves the loose tab
-    /// on screen, both halves of a split, and a second click takes it (#1976).
+    /// on screen, both halves of a split, and any tabs picked in the column
+    /// (⌘- or ⇧-click), and a second click takes them (#1976, #1246).
     func clearTabs() {
         let loose = tabs.filter { $0.pin == nil && !$0.bench && group(of: $0) == nil }
         guard !loose.isEmpty else { return }
-        let onScreen = visibleTabIDs
-        let behind = loose.filter { !onScreen.contains($0.id) }
+        let kept = visibleTabIDs.union(selectedTabIDs)
+        let behind = loose.filter { !kept.contains($0.id) }
         let going = prefs.clearKeepsFront && !behind.isEmpty ? behind : loose
         closingTogether { batch in clear(going, batch: batch) }
     }
