@@ -1044,6 +1044,10 @@ struct SideBar: View {
     @MainActor static var newTabRow: CGRect?
     /// What the scrolled rows last drew of their plan (loose). Test runs only.
     @MainActor static var window: [String: CGFloat] = [:]
+    /// The plan the rows were last drawn from: each unit's id (a loose
+    /// row's row key, "ghost" for the place a carried row would land), top
+    /// and height. Test runs only.
+    @MainActor static var planned: [(id: AnyHashable, y: CGFloat, height: CGFloat)] = []
     /// The pinned rows' lines as last drawn with folders, for the bench
     /// (`pinfolder`): kind, depth, title, folded. Test runs only.
     @MainActor static var drawnPinLines: [[Any]] = []
@@ -1714,8 +1718,12 @@ struct SideBar: View {
         let loose = looseTabs
         var plan = ColumnPlan()
         var y: CGFloat = 0
+        // A gap after each unit that takes room: not after a carried row's,
+        // which takes none (below).
+        var laid = false
         func add(_ id: AnyHashable, _ kind: ColumnPlan.Unit.Kind, _ height: CGFloat) {
-            if !plan.units.isEmpty { y += SideBar.gap }
+            if laid { y += SideBar.gap }
+            laid = true
             plan.units.append(ColumnPlan.Unit(id: id, kind: kind, y: y, height: height))
             y += height
         }
@@ -1741,21 +1749,38 @@ struct SideBar: View {
         // Above the loose tabs, where a new one goes with New tab position
         // on Top (Browser.placeForNew): under the groups and the line.
         if newTabOnTop { add("new-tab", .newTab, rowHeight) }
-        let ghost = ghostPlace
         plan.steps = steps(loose)
         plan.loose = loose
-        plan.looseTop = plan.units.isEmpty ? 0 : y + SideBar.gap
+        plan.looseTop = laid ? y + SideBar.gap : 0
+        // The place opened is counted among the other rows (Carried.slot):
+        // for a row of these carried down past its own, that is one row
+        // further on in `loose`, which still holds it. Put before the row
+        // at that place, the ghost stood a row short of where the tab
+        // landed, and the row it passed made way only at the next.
+        let carriedAt = crossing.flatMap { crossing in loose.firstIndex { $0.id == crossing.tab } }
+        let ghost = ghostPlace.map { at in carriedAt.map { at >= $0 ? at + 1 : at } ?? at }
         for (index, tab) in loose.enumerated() {
             if ghost == index, let carried = crossingTab { add("ghost", .ghost(carried), ghostHeight(carried)) }
             // Under each tab's row key, not its id: another space's tabs
             // come into these same rows (see Browser.rowKey).
             let key = browser.rowKey(tab)
+            let row = ColumnPlan.Unit.Kind.row(LooseRow(id: key, index: index, tab: tab))
             // A row carried among these rows gives its own place up to the
             // one it opened: drawn at the hand, it takes no room where it
-            // was, and no tab has to move for it until it is let go.
-            let carrying = ghost != nil && crossing?.tab == tab.id
-            add(key, .row(LooseRow(id: key, index: index, tab: tab)),
-                carrying ? 0 : plan.steps[index] - SideBar.gap)
+            // was, nor the gap under it, and no tab has to move for it until
+            // it is let go. With the gap kept, every row under it stood two
+            // points lower while it was held, and stepped back when let go.
+            // It keeps the place it was picked up from, which Carried draws
+            // it off by the hand's travel: given the place it would have
+            // among the others, that place moved with a ghost opened above
+            // it, and the row, held, jumped a row from the hand and drifted
+            // back on the column's spring.
+            if ghost != nil && carriedAt == index {
+                let picked = plan.looseTop + Carried.leading(of: index, in: plan.steps)
+                plan.units.append(ColumnPlan.Unit(id: key, kind: row, y: picked, height: 0))
+            } else {
+                add(key, row, plan.steps[index] - SideBar.gap)
+            }
         }
         if let ghost, ghost >= loose.count, let carried = crossingTab { add("ghost", .ghost(carried), ghostHeight(carried)) }
         plan.total = y
@@ -1884,6 +1909,7 @@ struct SideBar: View {
             if Store.testing {
                 SideBar.window = ["band": CGFloat(band?.at ?? -1), "shown": CGFloat(drawn.count), "units": CGFloat(plan.units.count),
                                   "total": plan.total, "active": active?.minY ?? -1]
+                SideBar.planned = plan.units.map { ($0.id, $0.y, $0.height) }
             }
             return ZStack(alignment: .top) {
                 Color.clear.frame(height: plan.total)
@@ -1949,7 +1975,9 @@ struct SideBar: View {
         case .newTab:
             newTabButton
         case .ghost(let carried):
-            RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)
+            // A pair's ghost as tall as the pair: drawn a row tall, it left
+            // a row's empty room under it.
+            RowGhost(tab: carried, height: unit.height, size: prefs.sideTitle)
         case .row(let row):
             looseRow(row, steps: plan.steps, loose: plan.loose, place: unit.y)
         }

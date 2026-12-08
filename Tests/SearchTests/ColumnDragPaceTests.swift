@@ -95,6 +95,149 @@ final class ColumnDragPaceTests: XCTestCase {
         XCTAssertNotNil(browser.split(for: t[2]), "the pair stays a pair")
     }
 
+    /// Carried down a place, the gap opens under the row it passed, which
+    /// makes way at once, and the tab lands in that gap. The gap was a row
+    /// short of it: shown where the tab had been, with the row passed not
+    /// moving, and the tab let go there landed under that row. Nor do the
+    /// rows under it step down two points while it is held and back up when
+    /// it is let go.
+    func testCarriedDownTheGapIsWhereItLands() async throws {
+        let browser = makeBrowser(tabs: 6)
+        let t = browser.tabs
+        browser.select(t[0])
+        let window = makeWindow(browser, height: 400)
+        try await settle()
+        let before = tops(browser)
+        let step = browser.layout.sideRow + 2  // and the gap under it (SideBar.gap)
+        var y = step + step / 2
+        try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
+        for _ in 0..<12 {
+            y += step * 1.2 / 12
+            try await send(.leftMouseDragged, at: point(y: y, in: window), in: window, pause: 5)
+        }
+        try await settle()
+        let held = tops(browser)
+        let ghost = try XCTUnwrap(SideBar.planned.first { $0.id == AnyHashable("ghost") }, "a gap is shown")
+        XCTAssertEqual(held[t[2].id], before[t[1].id], "the row passed has made way")
+        XCTAssertEqual(ghost.y, before[t[2].id], "the gap is under it, where the tab was carried")
+        XCTAssertEqual(held[t[1].id], before[t[1].id], "held, it keeps the place it was picked up from")
+        for tab in t[3...] { XCTAssertEqual(held[tab.id], before[tab.id], "the rows under it stay where they were") }
+
+        try await send(.leftMouseUp, at: point(y: y, in: window), in: window)
+        try await settle()
+        XCTAssertEqual(browser.tabs.map(\.id), [t[0], t[2], t[1], t[3], t[4], t[5]].map(\.id), "it lands in the gap")
+        let after = tops(browser)
+        XCTAssertEqual(after[t[1].id], ghost.y, "where the gap was")
+        for tab in [t[0], t[2], t[3], t[4], t[5]] {
+            XCTAssertEqual(after[tab.id], held[tab.id], "no other row moves when it is let go")
+        }
+    }
+
+    /// Carried up a place, the same: it always was, but checked beside the
+    /// way down.
+    func testCarriedUpTheGapIsWhereItLands() async throws {
+        let browser = makeBrowser(tabs: 6)
+        let t = browser.tabs
+        browser.select(t[0])
+        let window = makeWindow(browser, height: 400)
+        try await settle()
+        let before = tops(browser)
+        let step = browser.layout.sideRow + 2
+        var y = step * 4 + step / 2
+        try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
+        for _ in 0..<12 {
+            y -= step * 1.2 / 12
+            try await send(.leftMouseDragged, at: point(y: y, in: window), in: window, pause: 5)
+        }
+        try await settle()
+        let held = tops(browser)
+        let ghost = try XCTUnwrap(SideBar.planned.first { $0.id == AnyHashable("ghost") }, "a gap is shown")
+        XCTAssertEqual(ghost.y, before[t[3].id], "the gap is where the row passed was")
+        // Moved to where it would stand among the others, the place under
+        // the hand sprang there and the row jumped a row off the hand.
+        XCTAssertEqual(held[t[4].id], before[t[4].id], "held, it keeps the place it was picked up from")
+        XCTAssertEqual(held[t[3].id], before[t[4].id], "and that row has made way")
+        XCTAssertEqual(held[t[5].id], before[t[5].id], "the row under where it was stays")
+
+        try await send(.leftMouseUp, at: point(y: y, in: window), in: window)
+        try await settle()
+        XCTAssertEqual(browser.tabs.map(\.id), [t[0], t[1], t[2], t[4], t[3], t[5]].map(\.id), "it lands in the gap")
+        let after = tops(browser)
+        XCTAssertEqual(after[t[4].id], ghost.y, "where the gap was")
+        for tab in [t[0], t[1], t[2], t[3], t[5]] {
+            XCTAssertEqual(after[tab.id], held[tab.id], "no other row moves when it is let go")
+        }
+    }
+
+    /// The first row carried down: the rows it leaves stand where they did,
+    /// not a gap's two points lower.
+    func testCarryingTheFirstRowMovesNoOtherButTheOnePassed() async throws {
+        let browser = makeBrowser(tabs: 4)
+        let t = browser.tabs
+        browser.select(t[0])
+        let window = makeWindow(browser, height: 300)
+        try await settle()
+        let before = tops(browser)
+        let step = browser.layout.sideRow + 2
+        var y = step / 2
+        try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
+        for _ in 0..<12 {
+            y += step * 0.6 / 12
+            try await send(.leftMouseDragged, at: point(y: y, in: window), in: window, pause: 5)
+        }
+        try await settle()
+        let held = tops(browser)
+        XCTAssertEqual(held[t[1].id], before[t[0].id], "the row passed has made way")
+        XCTAssertEqual(held[t[2].id], before[t[2].id], "the others stay")
+        XCTAssertEqual(held[t[3].id], before[t[3].id], "the others stay")
+        try await send(.leftMouseUp, at: point(y: y, in: window), in: window)
+        try await settle()
+        XCTAssertEqual(browser.tabs.map(\.id), [t[1], t[0], t[2], t[3]].map(\.id))
+        XCTAssertEqual(tops(browser)[t[2].id], before[t[2].id], "and stay when it is let go")
+    }
+
+    /// A pair's gap is two rows tall, its ghost drawn as tall as that, and
+    /// the pair lands there whole.
+    func testAPairsGapIsWhereItLands() async throws {
+        let browser = makeBrowser(tabs: 6)
+        let t = browser.tabs
+        browser.pair(t[2], with: t[1], onLeft: false)
+        browser.select(t[0])
+        let window = makeWindow(browser, height: 400)
+        try await settle()
+        let before = tops(browser)
+        let step = browser.layout.sideRow + 2
+        var y = step + step / 2
+        // Down past the row under it, to the place after it, quickly: not
+        // resting across it, where letting go would make a split.
+        try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
+        for _ in 0..<6 {
+            y += step * 1.4 / 6
+            try await send(.leftMouseDragged, at: point(y: y, in: window), in: window, pause: 5)
+        }
+        // Drawn, and not long enough for a pair's half to come apart.
+        try await Task.sleep(for: .milliseconds(100))
+        let held = tops(browser)
+        let ghost = try XCTUnwrap(SideBar.planned.first { $0.id == AnyHashable("ghost") }, "a gap is shown")
+        XCTAssertEqual(ghost.height, browser.layout.sideRow * 2, "two rows tall")
+        XCTAssertEqual(held[t[3].id], before[t[1].id], "the row passed has made way")
+        XCTAssertEqual(held[t[4].id], before[t[4].id], "the rows under the gap stay")
+        try await send(.leftMouseUp, at: point(y: y, in: window), in: window)
+        try await settle()
+        XCTAssertEqual(Array(browser.tabs.map(\.id).prefix(4)), [t[0], t[3], t[1], t[2]].map(\.id), "it lands in the gap")
+        XCTAssertEqual(tops(browser)[t[1].id], ghost.y, "where the gap was")
+    }
+
+    /// Each loose tab's row top in the plan last drawn (SideBar.planned).
+    private func tops(_ browser: Browser) -> [UUID: CGFloat] {
+        var found: [UUID: CGFloat] = [:]
+        for tab in browser.tabs {
+            let key = AnyHashable(browser.rowKey(tab))
+            if let unit = SideBar.planned.first(where: { $0.id == key }) { found[tab.id] = unit.y }
+        }
+        return found
+    }
+
     private func makeBrowser(tabs: Int) -> Browser {
         _ = NSApplication.shared
         activationPolicy = NSApp.activationPolicy()
