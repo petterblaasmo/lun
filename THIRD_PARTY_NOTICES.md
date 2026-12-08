@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `wentzel-thaw-900.jpg`: Thaw, by Gustav Wentzel, 1894.
+  https://commons.wikimedia.org/wiki/File:Gustav_Wentzel_-_Thaw_-_NG.M.00444_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `sinding-reine-900.jpg`: View from Reine in Lofoten, by Otto Sinding, 1883.
   https://commons.wikimedia.org/wiki/File:Otto_Sinding_-_View_from_Reine_in_Lofoten_-_NG.M.00318_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `collett-mesna-900.jpg`: Spring at Mesna, by Frederik Collett, 1912.

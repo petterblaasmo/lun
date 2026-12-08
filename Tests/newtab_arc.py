@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """With Arc-style tab popup on, ⌘T's floating field lists the open tabs that
 match what is typed, then the pins, then the places a new tab would go, and
-picks the best of them as you type: an open tab, else a pin, else nothing
-of its own, leaving history's completion as it was. Return switches to the
+picks the first of them as you type when its name or address starts with
+what was typed: an open tab, else a pin, else nothing of its own, leaving
+history's completion as it was. A tab with the words further in is listed
+under the places and not picked (newtab_default.py). Return switches to the
 picked tab, and the field keeps what was typed, with the rest of the tab's
 address after it only when what was typed starts it. One letter counts only
 at the start of a word. ↑ lets go of the tab. With the switch off, as it
@@ -98,7 +100,8 @@ def main():
         sv.sp("select", id=b); time.sleep(0.5)
         cmd_t()
         s = type_in("ttle")
-        t.ok("words inside a name: listed and picked", s["picked"] == 0 and s["offers"][0][1] == "open", (s["picked"], s["offers"][:2]))
+        t.ok("words inside a name: listed, not picked",
+             s["picked"] == -1 and any(o[1] == "open" for o in s["offers"]), (s["picked"], s["offers"][:2]))
         esc()
 
         cmd_t()
@@ -113,7 +116,7 @@ def main():
         esc()
 
         cmd_t()
-        s = type_in("pin")
+        s = type_in("kettle-p")
         t.ok("no open tab answers: the pin is picked",
              s["picked"] == 0 and s["offers"][0][2].endswith("/kettle-pin"), (s["picked"], s["offers"][:2]))
         s = go()

@@ -52,7 +52,42 @@ struct Suggestion: Identifiable, Equatable {
     }
 
     func canBePickedWhileTyping(_ typed: String, ending: String?) -> Bool {
-        ending == nil && kind.isPlace && Address.url(from: typed) == nil
+        ending == nil && kind.isPlace && Address.url(from: typed) == nil && answers(typed)
+    }
+
+    /// Whether what was typed names this row well enough for Return to take
+    /// it unasked. Firefox's address bar only ever takes the address the
+    /// words are the start of; Lun goes as far as a row whose every word
+    /// starts one of its own ("web player"), and an open tab only when its
+    /// name or address starts with the words. Never a row found inside a
+    /// word ("potify") or by forgiving a typo ("smootify" for Spotify).
+    func answers(_ typed: String) -> Bool {
+        let whole = typed.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !whole.isEmpty else { return false }
+        if kind == .open { return key.lowercased().hasPrefix(whole) || Suggestion.address(of: url, startsWith: whole) }
+        let words = whole.split(whereSeparator: \.isWhitespace).map { Array($0.utf8) }
+        var text = readable
+        return text.withUTF8 { text in words.allSatisfy { Fuzzy.startsWord($0, in: text) } }
+    }
+
+    /// Whether every word typed is in the row as typed: false for one found
+    /// only by forgiving a typo.
+    func holds(_ typed: String) -> Bool {
+        let words = typed.lowercased().split(whereSeparator: \.isWhitespace).map { Array($0.utf8) }
+        var text = readable + " " + url.absoluteString.lowercased()
+        return text.withUTF8 { text in words.allSatisfy { Fuzzy.contains(text, $0) } }
+    }
+
+    /// Whether the address starts with `whole` (lowercased), with or without
+    /// its www: what Firefox autofills towards.
+    static func address(of url: URL, startsWith whole: String) -> Bool {
+        let address = Address.editable(url).lowercased()
+        return address.hasPrefix(whole) || Address.withoutWWW(address).hasPrefix(whole)
+    }
+
+    /// Its name and address as words are matched against, lowercased.
+    private var readable: String {
+        (key + " " + title + " " + Address.pretty(url)).lowercased()
     }
 
     /// A command's row can read the same as the search for the same word

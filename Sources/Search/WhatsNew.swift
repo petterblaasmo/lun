@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.2",
+            date: "8 December",
+            headline: "Return goes where you meant.",
+            lead: "The new tab field searches what you typed instead of guessing at a typo, and an agent's pages stay out of your way.",
+            painting: "wentzel-thaw-900.jpg",
+            hero: Picture(light: "field-light.jpg", dark: "field-dark.jpg"),
+            features: [
+                Feature(symbol: "magnifyingglass", title: "Your words first", line: "Smootify is Smootify, not Spotify"),
+                Feature(symbol: "eye.slash", title: "Agents out of sight", line: "Their pages never cover your work"),
+                Feature(symbol: "checklist", title: "Clear keeps your picks", line: "Tabs picked with ⌘-click stay"),
+            ],
+            more: ["An open tab is picked only when its name or address starts with what you type"]
+        ),
+        Release(
             version: "0.4.1",
             date: "7 December",
             headline: "Extensions that behave.",
             lead: "Extensions stop piling up memory and keep what you set, Vimium C works again, and Google Docs pastes without formatting.",
             painting: "sinding-reine-900.jpg",
-            hero: Picture(light: "agent-bar-light.jpg", dark: "agent-bar-dark.jpg"),
             features: [
                 Feature(symbol: "puzzlepiece.extension", title: "Lighter extensions", line: "No more gigabytes from an open extension page"),
                 Feature(symbol: "keyboard", title: "Vimium C works again", line: "Link hints and keys on every page"),

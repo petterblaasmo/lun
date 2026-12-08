@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2
+
+- Typing in the new tab field no longer picks a site you misspelled: "smootify" searches for Smootify instead of going to Spotify.
+- An open tab is picked as you type only when its name or address starts with what you typed; one with the words further in is listed, not picked.
+- An agent's page no longer shows up in a window over your work.
+- With Clear keeps the tab you're on, Clear also keeps the tabs you picked with ⌘- or ⇧-click.
+
 ## 0.4.1
 
 - An extension with a page open, such as Tampermonkey with its offscreen page or any extension's settings tab, no longer makes its process grow by gigabytes over a few hours.

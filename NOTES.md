@@ -1,1 +1,1 @@
-Lun 0.4.1: extensions such as Tampermonkey stop growing by gigabytes, VisitMark saves its colour, Vimium and Vimium C work again, Google Docs can paste without formatting, and the agent's bar sits right under the title bar.
+Lun 0.4.2: the new tab field searches what you typed instead of a site you misspelled, an open tab is picked only when its name or address starts with the words, an agent's pages never cover your work, and Clear keeps the tabs you picked.

@@ -331,12 +331,12 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
         let open = openTabs(matching: typed, for: target)
         // A page offered as open isn't offered again as a place to load.
         let shown = Set(open.map(\.url))
-        var rest = places.offers.filter { $0.tab != nil || !shown.contains($0.url) }
+        let rest = places.offers.filter { $0.tab != nil || !shown.contains($0.url) }
         // A command typed whole stays on top, over the open pages: there it
         // is what Return does, as in ⌘L's field. Under a tab about settings,
-        // "settings" searched the web for the word.
-        let command = rest.first?.kind.isCommand == true ? [rest.removeFirst()] : []
-        offers = command + open + rest
+        // "settings" searched the web for the word. Only a page whose name
+        // or address starts with the words goes above the places.
+        offers = Browser.arrange(open: open, among: rest, typed: typed, ending: places.ending)
         ending = places.ending
         if target.prefs.returnTakesTop, offers.first?.canBePickedWhileTyping(typed, ending: ending) == true {
             picked = 0
