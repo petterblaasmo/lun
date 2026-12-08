@@ -2622,6 +2622,19 @@ enum ExtensionShims {
         });
       }
       if (typeof document !== "undefined" && runtime && typeof runtime.connect === "function") {
+        // In Chrome a page's ports close with the page, and the other end
+        // hears onDisconnect. WebKit's don't when a page navigates away or
+        // its view is let go, so a worker that saves what a popup handed it
+        // on disconnect (VisitMark's colour) never does. On pagehide, this
+        // page closes its own (ExtensionPopup unloads a popup that closes).
+        const mine = background ? null : new Set();
+        if (mine && root.addEventListener) {
+          try {
+            root.addEventListener("pagehide", () => {
+              for (const port of [...mine]) try { port.disconnect(); } catch (e) {}
+            });
+          } catch (e) {}
+        }
         const track = (port, watch) => {
           if (workerDisconnect.has(port)) return port;
           watch = watch === undefined ? watchWorker() : watch;
@@ -2633,7 +2646,9 @@ enum ExtensionShims {
           try { port.onMessage.addListener(() => { heard = Date.now(); }); } catch (e) {}
           const disconnected = event(), post = port.postMessage, disconnect = port.disconnect;
           let closed = false;
+          mine?.add(port);
           const release = () => {
+            mine?.delete(port);
             if (!watch) return;
             workerPorts.delete(watch);
             collectedWorkerPort?.unregister(watch);
@@ -2687,6 +2702,45 @@ enum ExtensionShims {
           put(incoming, "removeListener", (listener) => remove(wrapped.get(listener) || listener));
           put(incoming, "hasListener", (listener) => has(wrapped.get(listener) || listener));
         }
+      }
+
+      // WebKit's i18n functions answer null (getMessage) when called loose, off
+      // their object: `const t = chrome.i18n.getMessage; t("key")` — how Monarch
+      // Money's bundle reads every string, so its options page had no text.
+      // Chrome's are plain functions. Bound to their object, as Chrome's act.
+      // And getMessage("") is "" in Chrome, where WebKit throws: uBlock
+      // Origin's i18n module asks it for every bare aria-label as it loads,
+      // so the module failed and with it the popup's whole script — its
+      // dashboard button and switches did nothing (idea 975). Before the
+      // content scripts' part ends: Vimium C reads its strings loose there
+      // too, and with every one null, the pattern it rewrites its own style
+      // sheet with was empty, its link hints had no style and keys did
+      // nothing (#1221).
+      for (const ns of new Set([chrome.i18n, root.browser && root.browser.i18n])) {
+        if (!ns) continue;
+        for (const key of ["getMessage", "getUILanguage", "detectLanguage", "getAcceptLanguages"]) {
+          const fn = ns[key];
+          if (typeof fn === "function" && !fn.__searchBound) {
+            const bound = key === "getMessage"
+              ? function (name) { return name === "" ? "" : fn.apply(ns, arguments); }
+              : function () { return fn.apply(ns, arguments); };
+            try { Object.defineProperty(bound, "__searchBound", { value: true }); } catch (e) {}
+            put(ns, key, bound);
+          }
+        }
+      }
+
+      // Chrome's InputDeviceCapabilities, which WebKit never had: Vimium C's
+      // Chrome build makes one for every mouse event it sends (as the
+      // event's sourceCapabilities, which WebKit leaves unread), and with
+      // none to make, its link hints threw before the click, silently, and
+      // a hint picked did nothing (#1221).
+      if (typeof root.InputDeviceCapabilities !== "function") {
+        const InputDeviceCapabilities = class InputDeviceCapabilities {
+          constructor(init) { this.firesTouchEvents = !!(init && init.firesTouchEvents); }
+        };
+        try { Object.defineProperty(root, "InputDeviceCapabilities", { value: InputDeviceCapabilities, configurable: true, writable: true }); }
+        catch (e) {}
       }
 
       if (inContent) {
@@ -3002,6 +3056,23 @@ enum ExtensionShims {
         // reaches it — every check came back empty, and the extension was
         // restarted over and over.
         checkWorker = page && !background ? check : () => {};
+        // While one of the extension's own pages is open (a settings tab, a
+        // side panel, a popup), its worker is kept from going idle (#1161).
+        // WebKit unloads an idle worker after about half a minute and starts
+        // the next one in this page's process, and each start there leaves
+        // the last one's document and global scope behind for as long as
+        // the process lives: about 50 MB a start for a worker that holds
+        // 20. So the page asks the worker Lun's own question, which only
+        // the worker answers and the extension's listeners never see, a
+        // little more often than that. One worker, kept, instead of a pile.
+        if (page && !background && !inContent && hasWorker && typeof setInterval === "function" &&
+            /-extension:$/.test(location.protocol)) {
+          const keep = () => {
+            try { Promise.resolve(Object.getPrototypeOf(runtime).sendMessage.call(runtime, { __searchPing: true })).catch(() => {}); }
+            catch (e) {}
+          };
+          setInterval(keep, 20000);
+        }
         put(runtime, "sendMessage", (...args) => {
           const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
           // Never heard back by the one that sends it, so said for it.
@@ -5272,14 +5343,26 @@ enum ExtensionShims {
         const extensionPages = (origins) => origins.some((o) => /^((chrome|webkit)-extension|file):/i.test(String(o)));
         // <all_urls> is reached as *://*/* once given (see Extensions.fence).
         const websites = (origins) => origins.map((o) => (o === "<all_urls>" ? "*://*/*" : o));
+        // Chrome takes ws, wss and ftp patterns; WebKit throws on them, and
+        // with them the whole request or check. Proton VPN asks for all
+        // three with its sites, so its popup never got past asking for
+        // them, to its sign-in (#1218). A socket's site is reached as the
+        // page's own scheme's; WebKit has no FTP, so those are dropped.
+        const schemes = (origins) => [...new Set(origins.flatMap((o) => {
+          const m = /^(wss?|ftp):\/\/(.*)$/i.exec(String(o));
+          if (!m) return [o];
+          const scheme = m[1].toLowerCase();
+          return scheme === "ftp" ? [] : [(scheme === "wss" ? "https://" : "http://") + m[2]];
+        }))];
         put(p, "contains", withCb(async ({ permissions = [], origins = [] }) => {
-          origins = websites(origins);
+          origins = websites(schemes(origins));
           const { theirs, mine, unknown } = split(permissions);
           if (unknown.length || extensionPages(origins)) return false;
           if (mine.length) { const have = await granted(); if (!mine.every((m) => have.has(m))) return false; }
           return theirs.length || origins.length ? contains({ permissions: theirs, origins }) : true;
         }));
         put(p, "request", withCb(async ({ permissions = [], origins = [] }) => {
+          origins = schemes(origins);
           const { theirs, mine, unknown } = split(permissions);
           if (unknown.length || extensionPages(origins)) return false;
           if (mine.length) {
@@ -5316,6 +5399,7 @@ enum ExtensionShims {
           pr.then((v) => callback(v), (e) => withLastError(e, callback));
         });
         put(p, "remove", withCb(async ({ permissions = [], origins = [] }) => {
+          origins = schemes(origins);
           const { theirs, mine } = split(permissions);
           if (mine.length) await native("permissions.remove", [mine]);
           // <all_urls> given back gives back what it is held as, *://*/*,
@@ -5705,27 +5789,6 @@ enum ExtensionShims {
 
       // Members of namespaces WebKit has.
       if (chrome.i18n && !chrome.i18n.detectLanguage) put(chrome.i18n, "detectLanguage", call("i18n.detectLanguage"));
-      // WebKit's i18n functions answer null (getMessage) when called loose, off
-      // their object: `const t = chrome.i18n.getMessage; t("key")` — how Monarch
-      // Money's bundle reads every string, so its options page had no text.
-      // Chrome's are plain functions. Bound to their object, as Chrome's act.
-      // And getMessage("") is "" in Chrome, where WebKit throws: uBlock
-      // Origin's i18n module asks it for every bare aria-label as it loads,
-      // so the module failed and with it the popup's whole script — its
-      // dashboard button and switches did nothing (idea 975).
-      for (const ns of new Set([chrome.i18n, root.browser && root.browser.i18n])) {
-        if (!ns) continue;
-        for (const key of ["getMessage", "getUILanguage", "detectLanguage", "getAcceptLanguages"]) {
-          const fn = ns[key];
-          if (typeof fn === "function" && !fn.__searchBound) {
-            const bound = key === "getMessage"
-              ? function (name) { return name === "" ? "" : fn.apply(ns, arguments); }
-              : function () { return fn.apply(ns, arguments); };
-            try { Object.defineProperty(bound, "__searchBound", { value: true }); } catch (e) {}
-            put(ns, key, bound);
-          }
-        }
-      }
       if (runtime && !runtime.getContexts) put(runtime, "getContexts", call("runtime.getContexts"));
 
       // Chrome's old FileSystem API — requestFileSystem, entries, FileWriter and

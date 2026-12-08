@@ -723,8 +723,27 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         //
         // `worn`, not `cached`: with nothing kept for this look, the page's
         // own icon from the other look stays on rather than its letter.
-        let new = page.map(\.glyph) ?? Favicons.shared.worn(for: address, shy: shy)
+        let new = page.map(\.glyph) ?? declared ?? Favicons.shared.worn(for: address, shy: shy)
         if icon !== new { icon = new }
+    }
+
+    /// The icon this tab's own page declared this run, and for which page
+    /// and look. The one kept for a page is the last that any tab on it
+    /// declared, and a mailbox draws its unread count into its icon: with
+    /// Gmail pinned in several profiles, each one's count went to them all
+    /// (#1234). A tab wears its own page's while it is on that page.
+    private var ownIcon: (site: String, page: String, dark: Bool, image: NSImage)?
+
+    func declare(_ image: NSImage, site: String, page: String, dark: Bool) {
+        ownIcon = (site, page, dark, image)
+    }
+
+    /// `ownIcon`, while the tab is still on the page that declared it, in
+    /// the look it was declared in.
+    var declared: NSImage? {
+        guard let own = ownIcon, let address, own.dark == Favicons.dark,
+              Favicons.site(address) == own.site, Favicons.page(address) == own.page else { return nil }
+        return own.image
     }
 
     /// True while the caret is in something on the page that takes typing.
@@ -1721,6 +1740,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // Superhuman Mail: Chrome's name there (see ChromeOnlySites.swift).
         if ChromeOnlySites.applies(url ?? pageAddress) {
             add(ChromeOnlySites.page, .atDocumentStart, mainFrameOnly: true, in: .page)
+        }
+        // Only in a Google Docs document's editor: Chrome's name, for its
+        // paste without formatting (see DocsPaste.swift).
+        if DocsPaste.applies(url ?? pageAddress) {
+            add(DocsPaste.page, .atDocumentStart, mainFrameOnly: true, in: .page)
         }
         // Every frame: a page an extension lists reaches it as
         // chrome.runtime, made in the page's own world for the extensions
@@ -3294,8 +3318,13 @@ final class MiddleRelay: NSObject, WKScriptMessageHandler {
       // only a link to the web that leaves this page: a link to "#" is a
       // button in disguise, and keeps doing what the page makes it do.
       // ⇧ as well brings the new tab to the front, as in every browser.
+      // A ⌘-click a script makes counts too, but only straight after a key
+      // or a click of yours on the page, as Chrome's do: Vimium's F has you
+      // type a link's hint and then ⌘-clicks the link, which went where
+      // you were (#1220). A page can't open tabs this way on its own.
       window.addEventListener('click', function (e) {
-        if (e.button !== 0 || !e.isTrusted || !e.metaKey || e.ctrlKey || e.altKey) return;
+        if (e.button !== 0 || !e.metaKey || e.ctrlKey || e.altKey) return;
+        if (!e.isTrusted && !(navigator.userActivation && navigator.userActivation.isActive)) return;
         var a = anchor(e);
         if (!a || a.hasAttribute('download')) return;
         var href = link(e);

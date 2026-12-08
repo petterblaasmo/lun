@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Copies everything opened on upstream Search since Lun began, issues and
-pull requests, into Lun's issues once each, and keeps upstream's state on
+"""Copies the issues opened on upstream Search since Lun began that are still
+open upstream into Lun's issues once each, and keeps upstream's state on
 every copy as a label.
 
     python3 scripts/upstream_issues.py            copy and update
@@ -9,27 +9,23 @@ every copy as a label.
 Run by hand with `gh` signed in, and by .github/workflows/upstream-issues.yml
 every 20 minutes and on every push to main.
 
-Nothing depends on a run being on time. GitHub starts scheduled workflows
-late, or skips them when it is busy, and upstream closes many issues within
-the hour: copying only what was open at the time lost those. So every
-upstream number from FIRST on is copied, whatever state it is in now, and a
-late run catches up on all it missed.
+Only an issue still open upstream when a run first sees it is copied.
+Upstream's pull requests, and issues it has already closed or labelled
+duplicate, invalid or won't fix, are left out: Lun ports from upstream by
+hand, and copying them all filled the list faster than it could be
+triaged. A late run still copies every open issue it missed.
 
-A pull request upstream is a fork's branch, which can't be opened here as
-one, so it comes in as an issue that names it, to be ported by hand or not.
-Issues and pull requests share upstream's numbers, so one marker each is
-enough, and nothing is copied twice, whatever state the copy is in now or
-which labels it has. Numbers in scripts/upstream-issues-skip.txt are never
-copied: what Lun already has, or chose not to take.
+One marker per copy is enough, and nothing is copied twice, whatever state
+the copy is in now or which labels it has. Numbers in
+scripts/upstream-issues-skip.txt are never copied: what Lun already has, or
+chose not to take. Pull requests copied before stay, and their labels are
+kept in step like any other copy's.
 
 Upstream's state is a label, and Lun's own open or closed is left to Lun:
     upstream: open      still open upstream
     upstream: fixed     closed as done upstream: Lun may still need it
     upstream: merged    merged upstream: Lun may still need the code
     upstream: declined  closed upstream without a fix or a merge
-A copy of something already declined upstream comes in closed as not
-planned, on record without filling the open list.
-
 Writes are paced and capped per run, to stay under GitHub's limits on
 creating content; whatever is left is done by the next run.
 
@@ -51,8 +47,9 @@ REPO = "petterblaasmo/lun"
 NAME = "Search"
 # Upstream's first number opened on 25 Nov 2026, the day Lun began.
 FIRST = 1556
+# Upstream's labels for an issue it won't act on, even while it's still open.
+DECLINED = {"duplicate", "invalid", "wontfix"}
 LABEL = "upstream"
-PR_LABEL = "upstream-pr"
 STATES = {
     "open": ("upstream: open", "0E8A16", "Still open upstream"),
     "fixed": ("upstream: fixed", "1D76DB", "Closed as done upstream: Lun may still need it"),
@@ -98,7 +95,9 @@ def skipped():
 
 
 def upstream_items():
-    """Upstream's issues and pull requests from FIRST on, newest first."""
+    """Upstream's issues and pull requests from FIRST on, newest first.
+    Pull requests are listed too, to keep the labels of the ones copied
+    before in step."""
     items = []
     for item in pages(f"repos/{UPSTREAM}/issues?state=all&sort=created&direction=desc"):
         if item["number"] < FIRST:
@@ -114,6 +113,13 @@ def copies():
         for m in MARKER.findall(issue.get("body") or ""):
             found.setdefault(int(m), (issue["number"], {label["name"] for label in issue["labels"]}))
     return found
+
+
+def wanted(item):
+    """An issue, not a pull request, still open upstream and not labelled
+    as one it won't act on."""
+    return ("pull_request" not in item and item["state"] == "open"
+            and not DECLINED & {label["name"] for label in item.get("labels", [])})
 
 
 def state(item):
@@ -146,13 +152,6 @@ def copy_body(item):
     text = quiet(item.get("body") or "").strip() or "_No description upstream._"
     if len(text) > MAX_BODY:
         text = text[:MAX_BODY] + f"\n\n_Cut short: the rest is on `{UPSTREAM}#{number}`._"
-    if "pull_request" in item:
-        pr = json.loads(gh("api", f"repos/{UPSTREAM}/pulls/{number}"))
-        return (f"<!-- upstream-pr: {UPSTREAM}#{number} -->\n"
-                f"> Pull request `{UPSTREAM}#{number}`, opened by **{who}** on {when}: "
-                f"+{pr['additions']} −{pr['deletions']} in {pr['changed_files']} files, "
-                f"from `{pr['head']['label']}`.\n\n"
-                f"{text}\n")
     return (f"<!-- upstream-issue: {UPSTREAM}#{number} -->\n"
             f"> Copied from `{UPSTREAM}#{number}`, opened by **{who}** on {when}.\n\n"
             f"{text}\n")
@@ -172,8 +171,7 @@ class Writer:
     def write(self, *args, stdin=None):
         if not self.labelled:
             self.labelled = True
-            labels = [(LABEL, "C5DEF5", f"Copied from {UPSTREAM}"),
-                      (PR_LABEL, "D4C5F9", f"A pull request on {UPSTREAM}")] + list(STATES.values())
+            labels = [(LABEL, "C5DEF5", f"Copied from {UPSTREAM}")] + list(STATES.values())
             for name, color, about in labels:
                 gh("label", "create", name, "-R", REPO, "--color", color,
                    "--description", about, "--force")
@@ -196,23 +194,19 @@ def main():
 
     for item in sorted(items, key=lambda i: i["number"]):
         number = item["number"]
-        if number in have or number in skip:
+        if number in have or number in skip or not wanted(item):
             continue
         if not writer.room():
             break
-        pr = "pull_request" in item
-        now = state(item)
-        title = f"PR: {item['title']}" if pr else item["title"]
-        what = f"{'pull request' if pr else 'issue'} {UPSTREAM}#{number} ({STATES[now][0]})"
+        title = item["title"]
+        what = f"issue {UPSTREAM}#{number} ({STATES['open'][0]})"
         if args.dry_run:
             print(f"would copy {what}: {title}")
             made += 1
             continue
-        labels = ["--label", LABEL, "--label", STATES[now][0]] + (["--label", PR_LABEL] if pr else [])
+        labels = ["--label", LABEL, "--label", STATES["open"][0]]
         url = writer.write("issue", "create", "-R", REPO, "--title", title, *labels,
                            "--body-file", "-", stdin=copy_body(item)).strip()
-        if now == "declined":
-            writer.write("issue", "close", url, "-R", REPO, "--reason", "not planned")
         made += 1
         print(f"copied {what} → {url}")
 

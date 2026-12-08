@@ -3587,8 +3587,11 @@ final class Browser: NSObject, ObservableObject {
         /// it back with Back, Forward and where it was scrolled to, as Safari
         /// and Chrome do. Held only here, gone with the ghost.
         var keepsake: Keepsake? = nil
+        /// The name you gave the tab: ⇧⌘T brings it back named, and the
+        /// closed list calls it what its tab did.
+        var name: String? = nil
 
-        var label: String { title.isEmpty ? Address.pretty(url) : title }
+        var label: String { name ?? (title.isEmpty ? Address.pretty(url) : title) }
     }
 
     /// WebKit's interactionState is opaque; boxed so a Ghost still compares.
@@ -3650,7 +3653,9 @@ final class Browser: NSObject, ObservableObject {
     }
     /// The space on its way in while its rows slide into place, before the
     /// column takes it (SpaceSwipe.bring): drawn in the place beside this one.
-    var spaceComing: UUID?
+    var spaceComing: UUID? {
+        didSet { if let spaceComing, spaceComing != oldValue { blankAhead(spaceComing) } }
+    }
     /// The space a click or ⌃1–⌃9 is on its way to (goToSpace), from the
     /// moment it is asked for: the wash and the space buttons follow it at
     /// once, where spaceID comes only once the rows stand still, up to most
@@ -4232,6 +4237,28 @@ final class Browser: NSObject, ObservableObject {
         let tab = isPrivate ? Tab(shy: true) : Tab(configuration: Web.configuration(space: spaceID))
         adopt(tab)
         activeID = tab.id
+    }
+
+    /// The empty tab a space with nothing in front opens on (frontBlank),
+    /// put in its row as the space comes into sight rather than as it is
+    /// taken: until then its rows were drawn on the way in with the pins
+    /// alone, and the New Tab row popped in a second after they stopped
+    /// (#1245). Taken, the space finds it in front and makes no other; a
+    /// swipe brought back short leaves it there for next time.
+    func blankAhead(_ id: UUID) {
+        guard id != spaceID, !isPrivate, var row = parked[id], !row.tabs.isEmpty, row.active == nil else { return }
+        let tab = Tab(configuration: Web.configuration(space: id))
+        prepare(tab)
+        row.tabs.append(tab)
+        row.active = tab.id
+        parked[id] = row
+    }
+
+    /// `blankAhead` for the spaces either side of this one, which a swipe
+    /// draws from its first move, before any is on its way in.
+    func blankBeside() {
+        guard let here = spaces.firstIndex(where: { $0.id == spaceID }) else { return }
+        for at in [here - 1, here + 1] where spaces.indices.contains(at) { blankAhead(spaces[at].id) }
     }
 
     /// The blank tab in front, its page made as soon as something is typed
@@ -5585,6 +5612,15 @@ final class Browser: NSObject, ObservableObject {
         rememberSession()
     }
 
+    /// Add Page to Split View's key, when given one (#1188): on a split
+    /// with room, a page more; on a page alone, or tabs picked, a split as
+    /// ⌥⌘N starts one. A full split, or a split of the picked tabs' own,
+    /// is left as it is: never taken apart.
+    func addPaneKey() {
+        if pickedSplit == nil, activeSplit != nil { return addPaneToSplit() }
+        startSplit()
+    }
+
     /// Whether Add Page to Split View has somewhere to add one.
     var canAddPane: Bool {
         guard let pair = activeSplit, let shown = active else { return false }
@@ -6930,7 +6966,7 @@ final class Browser: NSObject, ObservableObject {
             tab.groupID = group.id
             regrouped = regrouped || group.back
             tab.muted = ghost.muted
-            tab.restore(url: ghost.url, title: ghost.title, state: ghost.keepsake?.state)
+            tab.restore(url: ghost.url, title: ghost.title, name: ghost.name, state: ghost.keepsake?.state)
             tabs.insert(tab, at: safeInsertionIndex(ghost.index))
             if let was = ghost.was { back[was] = tab }
             if ghost.front { front = tab }
@@ -6980,6 +7016,8 @@ final class Browser: NSObject, ObservableObject {
         let group = regroup(ghost)
         tab.groupID = group.id
         tab.muted = ghost.muted
+        // Named, with or without its history (restore names it as well).
+        tab.name = ghost.name
         leaving()
         tabs.insert(tab, at: safeInsertionIndex(ghost.index))
         if group.back { arrangeGroupedTabs() }
@@ -6990,7 +7028,7 @@ final class Browser: NSObject, ObservableObject {
         // was on, Back and Forward, its place on the page. Without (a page
         // still arriving when it closed), from its address.
         if let keepsake = ghost.keepsake {
-            tab.restore(url: ghost.url, title: ghost.title, state: keepsake.state)
+            tab.restore(url: ghost.url, title: ghost.title, name: ghost.name, state: keepsake.state)
         } else {
             tab.go(to: ghost.url)
         }
@@ -7042,7 +7080,7 @@ final class Browser: NSObject, ObservableObject {
         ghosts.append(Ghost(url: url, title: tab.title, index: index, groupID: tab.groupID,
                             partner: partner, onLeft: onLeft, was: tab.id, batch: batching?.id,
                             kind: batching?.kind ?? .clear, muted: tab.muted,
-                            keepsake: tab.keepsake.map(Keepsake.init)))
+                            keepsake: tab.keepsake.map(Keepsake.init), name: tab.name))
         // ⌘Z's to undo, while it stays the last thing done. The row is read
         // once the close is through: a tab in front still to be chosen, a
         // bulk close's other tabs still to go.

@@ -326,6 +326,14 @@ struct Command: Identifiable {
             guard browser.prefs.splitView else { return }
             browser.splitKey()
         },
+        // No key until you give one (#1188): one more empty page beside the
+        // one with the keys, up to four, and on a page alone a split as
+        // ⌥⌘N makes one. Given ⌥⌘N, a split grows to four rather than
+        // coming apart.
+        Command("tabs.addPane", "Add Page to Split View", .tabs, nil) { browser in
+            guard browser.prefs.splitView else { return }
+            browser.addPaneKey()
+        },
         Command("tabs.focusLeftPane", "Focus Left Page", .tabs, KeyCombo("left", control: true)) { browser in
             guard browser.prefs.splitView else { return }
             browser.focusPane(onLeft: true)
@@ -722,7 +730,7 @@ extension Command {
 
     /// Split View's commands: with it off, not listed, and their keys go on
     /// to the page.
-    static let split: Set<String> = ["tabs.split", "tabs.focusLeftPane", "tabs.focusRightPane", "tabs.focusOtherPane",
+    static let split: Set<String> = ["tabs.split", "tabs.addPane", "tabs.focusLeftPane", "tabs.focusRightPane", "tabs.focusOtherPane",
                                      "tabs.swapSplit", "tabs.separateSplit"]
     /// Dark pages': with them off, not listed, and their keys go on to the page.
     static let dusk: Set<String> = ["view.dusk", "view.duskPause"]

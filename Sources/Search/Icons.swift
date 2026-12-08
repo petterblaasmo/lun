@@ -463,13 +463,18 @@ final class Favicons {
 
         let page = Favicons.page(url)
         let dark = Favicons.dark
+        // Its own page's, declared this run: nothing to do.
+        if !changed, let own = tab.declared {
+            if tab.icon !== own { tab.icon = own }
+            return
+        }
         // Fresh and right for this look: nothing to do.
         if !changed, let kept = (tab.shy ? shyPages[site]?[page] : nil) ?? pages[site]?[page], kept.seen > 0,
            let ident = dark ? kept.dark : kept.light, Favicons.fresh(ident), let known = known(ident) {
             tab.icon = known
             return
         }
-        let busyKey = site + page
+        let busyKey = Favicons.busyKey(site, page, for: tab)
         guard !busy.contains(busyKey), changed || !missing.contains(busyKey) else { return }
         busy.insert(busyKey)
 
@@ -487,7 +492,7 @@ final class Favicons {
                 // A failed probe can still fall back to the requested site's favicon.ico.
                 let declared = (result?["icons"] as? [[String: String]]) ?? []
                 let candidates = Favicons.rank(declared, page: url, dark: dark)
-                Task { await self.download(candidates, site: site, page: page, dark: dark, shy: shy) }
+                Task { await self.download(candidates, site: site, page: page, dark: dark, shy: shy, for: tab) }
             }
         }
     }
@@ -524,8 +529,20 @@ final class Favicons {
         return .any
     }
 
-    func download(_ candidates: [URL], site: String, page: String, dark: Bool, shy: Bool, again: Bool = true) async {
-        let busyKey = site + page
+    /// What a fetch under way is known by: the page, and for a tab the
+    /// store its page is in. Pages of one site in two profiles each declare
+    /// an icon of their own (a mailbox's unread count), and one asked while
+    /// the other's was on its way went without (#1234).
+    private static func busyKey(_ site: String, _ page: String, for tab: Tab?) -> String {
+        guard let tab else { return site + page }
+        return site + page + " \(ObjectIdentifier(tab.store))"
+    }
+
+    /// `tab`: the tab whose page declared these, which wears what comes
+    /// (Tab.declare) whatever other tabs on the page declare.
+    func download(_ candidates: [URL], site: String, page: String, dark: Bool, shy: Bool, for tab: Tab? = nil,
+                  again: Bool = true) async {
+        let busyKey = Favicons.busyKey(site, page, for: tab)
         defer { busy.remove(busyKey) }
         let session = URLSession(configuration: {
             let config = URLSessionConfiguration.ephemeral
@@ -547,6 +564,7 @@ final class Favicons {
             let other = Favicons.ident(candidate.absoluteString + (dark ? " light" : " dark"))
             // Another page of the site wears the same file, and it is fresh.
             if !shy, let ident = [drawn, plain].first(where: Favicons.fresh), let image = known(ident) {
+                tab?.declare(image, site: site, page: page, dark: dark)
                 wear(ident, image, site: site, page: page, dark: dark, shy: shy)
                 return
             }
@@ -588,6 +606,7 @@ final class Favicons {
                 if let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
                    let png = rep.representation(using: .png, properties: [:]) { shyImages[ident] = png }
             } else { keep(image, for: ident, svg: sent ? data : nil) }
+            tab?.declare(image, site: site, page: page, dark: dark)
             wear(ident, image, site: site, page: page, dark: dark, shy: shy)
             return
         }
@@ -598,7 +617,7 @@ final class Favicons {
         if !unanswered.isEmpty {
             if again {
                 try? await Task.sleep(for: .seconds(3))
-                await download(candidates, site: site, page: page, dark: dark, shy: shy, again: false)
+                await download(candidates, site: site, page: page, dark: dark, shy: shy, for: tab, again: false)
             } else {
                 for candidate in unanswered { unreachable[candidate] = Date() + Favicons.backoff }
             }

@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.1",
+            date: "7 December",
+            headline: "Extensions that behave.",
+            lead: "Extensions stop piling up memory and keep what you set, Vimium C works again, and Google Docs pastes without formatting.",
+            painting: "sinding-reine-900.jpg",
+            hero: Picture(light: "agent-bar-light.jpg", dark: "agent-bar-dark.jpg"),
+            features: [
+                Feature(symbol: "puzzlepiece.extension", title: "Lighter extensions", line: "No more gigabytes from an open extension page"),
+                Feature(symbol: "keyboard", title: "Vimium C works again", line: "Link hints and keys on every page"),
+                Feature(symbol: "doc.text", title: "Paste without formatting", line: "In Google Docs, and Paste from Markdown"),
+            ],
+            more: ["VisitMark keeps its colour", "Proton VPN gets to its sign-in", "Each profile's own Gmail count", "Renamed tabs come back with ⇧⌘T", "A shortcut for Add Page to Split View", "The agent's bar under the title bar"]
+        ),
+        Release(
             version: "0.4.0",
             date: "7 December",
             headline: "Your agent, in your window.",
             lead: "Watch a coding agent's pages in your own window, allow it once, and read in plain words what it did.",
             painting: "collett-mesna-900.jpg",
-            hero: Picture(light: "watch-stage-light.jpg", dark: "watch-stage-dark.jpg"),
             features: [
                 Feature(symbol: "macwindow", title: "Watched in your window", line: "Pick its page under its card"),
                 Feature(symbol: "checkmark.shield", title: "Allowed once", line: "Remembered, and asked again if you say no"),

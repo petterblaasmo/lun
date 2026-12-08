@@ -1,11 +1,11 @@
-# Everything opened on upstream Search since Lun began, issues and pull
-# requests, copied into Lun's issues once each, with upstream's state kept
-# on every copy as a label (scripts/upstream_issues.py). Opened by
+# Issues opened on upstream Search since Lun began and still open there,
+# copied into Lun's issues once each, with upstream's state kept on every
+# copy as a label (scripts/upstream_issues.py). Opened by
 # github-actions[bot]: the workflow's own token, no secret to keep.
 #
 # Every 20 minutes and on every push to main: GitHub starts scheduled runs
 # late or skips them when it is busy, so a push is a second way in. A run
-# that comes late loses nothing; it copies all it missed.
+# that comes late copies every open issue it missed.
 name: Upstream issues
 
 on:
@@ -16,7 +16,8 @@ on:
   workflow_dispatch:
 
 # Pull requests to read: without it, the token's issue listings leave
-# upstream's pull requests out.
+# upstream's pull requests out, and the ones copied before lose their
+# label updates.
 permissions:
   contents: read
   issues: write
@@ -32,7 +33,7 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Copy and update upstream issues and pull requests
+      - name: Copy and update upstream issues
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/upstream_issues.py
