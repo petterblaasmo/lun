@@ -706,6 +706,13 @@ private final class WeakWindow {
 
 struct ContentView: View {
     @ObservedObject var browser: Browser
+    /// ⌘S holding the page still (Browser.holdPage).
+    @ObservedObject private var hold: FoldHold
+
+    init(browser: Browser) {
+        self.browser = browser
+        hold = browser.foldHold
+    }
     /// An agent's page watched in this window's stage (AgentLab).
     @ObservedObject private var lab = AgentLab.shared
     /// Where this window has its tabs (#502).
@@ -782,6 +789,10 @@ struct ContentView: View {
             // come back. Folded
             // away, the card is the whole window, edge to edge, its corners
             // square; it grows into that and back with the column's slide.
+            //
+            // Where the page is laid out now, for ⌘S to keep it there
+            // (FoldHold): written down, not published.
+            let _ = (hold.laid = (roomed, laidFar))
             stage
                 .modifier(DevToolsStage(browser: browser))
                 // A line along the page's top says the page is coming, as
@@ -925,24 +936,6 @@ struct ContentView: View {
         .animation(Motion.glide, value: browser.sidebar)
         .animation(Motion.glide, value: browser.prefs.sidePosition)
         .onChange(of: chrome) { old, new in make(room: new, after: old) }
-        .onChange(of: farGap) { old, new in
-            // Held, the page leaves the smaller of the two far gaps: edge
-            // to edge folded away, so it is as large as it will be.
-            guard foldHeld else { return }
-            var still = Transaction()
-            still.disablesAnimations = true
-            withTransaction(still) { farRoom = min(farRoom ?? old, old, new) }
-        }
-        // The slide over: the page laid out at its own size, once.
-        .onChange(of: browser.foldHold) { _, held in
-            guard !held, edges.side == nil, !browser.foldingAway, room != nil || farRoom != nil else { return }
-            var still = Transaction()
-            still.disablesAnimations = true
-            withTransaction(still) {
-                room = nil
-                farRoom = nil
-            }
-        }
         // The column's edge let go where it was: the page its room at last.
         .onChange(of: edges.side == nil) { _, free in
             guard free, room != nil || farRoom != nil else { return }
@@ -1099,7 +1092,7 @@ struct ContentView: View {
     }
 
     /// The far gap the page is laid out to leave (see `farRoom`).
-    private var laidFar: CGFloat { farRoom ?? farGap }
+    private var laidFar: CGFloat { farRoom ?? (foldHeld ? hold.far : nil) ?? farGap }
 
     /// What the card leaves at each side right now, animated with the
     /// column, and what the page was laid out to leave there: the page is
@@ -1107,7 +1100,7 @@ struct ContentView: View {
     /// The column's edge is being dragged: the page keeps to that edge.
     private var edgeHeld: Bool { edges.side != nil }
     /// ⌘S sliding the column, the page held still (Browser.holdPage).
-    private var foldHeld: Bool { browser.foldHold && !edgeHeld }
+    private var foldHeld: Bool { hold.on && !edgeHeld }
     /// Where the page is laid out in the window, not animated: what the
     /// card is cut from while the page is held.
     private var laidInsets: EdgeInsets {
@@ -1198,7 +1191,7 @@ struct ContentView: View {
     private var rowsTop: CGFloat { rowsInCard ? Metrics.cardGap : 0 }
 
     /// The room the page is laid out to leave them, which is not animated.
-    private var roomed: CGSize { room ?? chrome }
+    private var roomed: CGSize { room ?? (foldHeld ? hold.room : nil) ?? chrome }
 
     /// The room the page is laid out to leave while the column's edge is
     /// held, given the one it is laid out to now: the narrowest column's,
@@ -1224,15 +1217,8 @@ struct ContentView: View {
         // points as the edge went narrower, the page caught up a frame late
         // each time and its far side jumped. Let go, it is resized once, to
         // its room (above).
-        // ⌘S sliding the column: the page laid out once, as large as
-        // either end of the slide leaves it, and held there until the
-        // slide is over (Browser.holdPage).
-        if foldHeld {
-            let held = CGSize(width: min(room?.width ?? old.width, old.width, new.width),
-                              height: min(room?.height ?? old.height, old.height, new.height))
-            if room != held { withTransaction(still) { room = held } }
-            return
-        }
+        // ⌘S sliding the column: the page's room is FoldHold's.
+        if foldHeld { return }
         if edges.side != nil, new.height == (room ?? old).height, new.width > Metrics.cardGap {
             if room == nil { withTransaction(still) { room = old } }
             guard let held = ContentView.heldRoom(laid: roomed) else { return }

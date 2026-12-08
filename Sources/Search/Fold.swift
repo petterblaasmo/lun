@@ -167,10 +167,10 @@ extension Browser {
         let ticket = holdTicket
         var still = Transaction()
         still.disablesAnimations = true
-        if !foldHold { withTransaction(still) { foldHold = true } }
+        withTransaction(still) { foldHold.start(keeping: out) }
         DispatchQueue.main.asyncAfter(deadline: .now() + Motion.foldRested(out: out)) { [weak self] in
             guard let self, ticket == self.holdTicket else { return }
-            withTransaction(still) { self.foldHold = false }
+            withTransaction(still) { self.foldHold.end() }
         }
     }
 
@@ -1507,5 +1507,37 @@ struct TabLoadingLine: View {
         LoadingLine(web: tab.isWeb ? tab.built : nil, tint: tint)
             .frame(height: Metrics.loadingLine)
             .allowsHitTesting(false)
+    }
+}
+
+/// The page held still while ⌘S slides the column (Browser.holdPage).
+///
+/// Coming back, the page keeps the room it was laid out at before the
+/// column started, which the stage writes down each time it is laid out
+/// (`laid`): taken here, before the column moves, the page is never laid
+/// out at the column's room on the way, and nothing is worked out twice.
+/// Set from the stage once the column had moved, the window was laid out a
+/// second time in the press's first frame, 12 ms before the slide could
+/// start. Going away, the page takes its room at once, the column's gone.
+@MainActor
+final class FoldHold: ObservableObject {
+    @Published private(set) var on = false
+    /// The room and far gap the page keeps while held, or nil for its own.
+    private(set) var room: CGSize?
+    private(set) var far: CGFloat?
+    /// Where the stage last laid the page out: the room it left the chrome,
+    /// and the far gap. Written as it is laid out, never published.
+    var laid: (room: CGSize, far: CGFloat) = (.zero, 0)
+
+    func start(keeping: Bool) {
+        room = keeping ? laid.room : nil
+        far = keeping ? laid.far : nil
+        if !on { on = true }
+    }
+
+    func end() {
+        room = nil
+        far = nil
+        if on { on = false }
     }
 }

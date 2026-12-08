@@ -916,16 +916,17 @@ enum Motion {
         return slide(out: false) ?? 0.2
     }
 
-    /// When the column's slide looks done: the slide's length, or where the
-    /// spring (Motion.fold) has come within a point of its end, about its
-    /// response (a 240-point slide decays by e^(-ζ·2π/response·t)). The
-    /// page held through it (Browser.holdPage) is laid out at its own size
-    /// then, not at `glideRested`, which waits out the spring's last half
-    /// point: twice as long, the page stayed wide under the column after
-    /// it had landed.
+    /// When the column's slide looks done: the slide's length, or once the
+    /// spring (Motion.fold) has its last frames behind it. The page held
+    /// through it (Browser.holdPage) is laid out at its own size then. At
+    /// `glideRested`, which waits out the spring's last half point, the
+    /// page stayed wide under the column for a beat after it had landed; at
+    /// the spring's response alone, laying it out took a frame or three
+    /// from the slide's last points (fold_real.py: 35 to 42 ms once a
+    /// press on heavy pages).
     static func foldRested(out: Bool) -> TimeInterval {
-        if let slide = slide(out: out) { return slide + 0.02 }
-        return fold(out: out).response * 1.1
+        if let slide = slide(out: out) { return slide + 0.03 }
+        return fold(out: out).response * 1.5
     }
 
     static func folding(out: Bool) -> Animation? {
