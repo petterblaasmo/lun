@@ -1729,10 +1729,15 @@ struct SideBar: View {
     private func folderMoveLand(_ folder: PinFolder, _ point: CGPoint?) -> Bool {
         let place = folderMove
         pinLineFrames.rest = nil
-        folderMoving = nil
-        if folderMove != nil { withAnimation(Motion.settle) { folderMove = nil } }
-        guard point != nil, let place else { return true }
-        withAnimation(Motion.settle) { browser.movePinFolder(folder.id, to: place) }
+        // Its lines given their room back, the ghost gone and the folder
+        // moved in one change, which leaves every line where it was drawn.
+        // With the room given back first, the lines under them jumped a
+        // place when it was let go and drifted back.
+        withAnimation(Motion.settle) {
+            folderMoving = nil
+            folderMove = nil
+            if point != nil, let place { browser.movePinFolder(folder.id, to: place) }
+        }
         return true
     }
 
@@ -1768,12 +1773,18 @@ struct SideBar: View {
     private func folderLand(_ tab: Tab, _ point: CGPoint?) -> Bool {
         let place = folderDrop
         pinLineFrames.rest = nil
-        folderCarry = nil
-        showFolderDrop(nil)
-        if land(tab, point) { return true }
-        guard point != nil, let place else { return false }
-        withAnimation(Motion.settle) { browser.movePin(tab, to: place) }
-        return true
+        if land(tab, point) {
+            folderCarry = nil
+            showFolderDrop(nil)
+            return true
+        }
+        // As a folder is let go (folderMoveLand), in one change.
+        withAnimation(Motion.settle) {
+            folderCarry = nil
+            folderDrop = nil
+            if point != nil, let place { browser.movePin(tab, to: place) }
+        }
+        return point != nil && place != nil
     }
 
     /// The pinned rows as they always were, with no folder to draw.
