@@ -323,6 +323,52 @@ final class PinFolderColumnTests: XCTestCase {
         }
     }
 
+    /// A folder carried by its heading: what it holds folds away under it,
+    /// a ghost as tall as it all opens where it would go and the lines
+    /// make way, and when it is let go nothing else moves. With a mark
+    /// only, every line under it moved at once when it was let go.
+    func testAFolderCarriedByItsHeadingOpensItsPlace() async throws {
+        let browser = makeBrowser()
+        let (one, two, three, four) = try pinned(browser)
+        let work = try XCTUnwrap(browser.newPinFolder(named: "Work", holding: two, rename: false))
+        XCTAssertEqual(described(browser), ["folder 0 Work", "pin 1 two", "pin 0 one", "pin 0 three", "pin 0 four"])
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: browser.prefs.sideWidth, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs))
+        window.orderFrontRegardless()
+        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
+        windows.append(window)
+        SideBar.drawnPinFrames = [:]
+        try await Task.sleep(for: .milliseconds(300))
+        let origin = try XCTUnwrap(SideBar.drawnPinTop)
+        func at(_ y: CGFloat) -> NSPoint { NSPoint(x: 80, y: window.frame.height - (origin + y)) }
+        func tops() -> [UUID: CGFloat] { SideBar.drawnPinFrames.mapValues(\.minY) }
+        let before = tops()
+        // Down over the lower half of "three": after it.
+        var y = try XCTUnwrap(before[work]) + 8
+        let target = try XCTUnwrap(before[three.id]) + browser.layout.sideRow * 0.75
+        try await send(.leftMouseDown, at: at(y), in: window)
+        while y < target {
+            y = min(target, y + 3)
+            try await send(.leftMouseDragged, at: at(y), in: window)
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        let held = tops()
+        XCTAssertEqual(held[one.id], before[work], "the lines passed have made way")
+        XCTAssertEqual(held[three.id], before[two.id], "what it holds folded away under it")
+        XCTAssertEqual(held[four.id], before[four.id], "the line under the ghost stays")
+        try await send(.leftMouseUp, at: at(y), in: window)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(described(browser), ["pin 0 one", "pin 0 three", "folder 0 Work", "pin 1 two", "pin 0 four"])
+        let after = tops()
+        XCTAssertEqual(after[work] ?? 0, before[one.id] ?? 0, accuracy: 0.5, "where the ghost was")
+        XCTAssertEqual(after[two.id] ?? 0, before[three.id] ?? 0, accuracy: 0.5)
+        for tab in [one, three, four] {
+            XCTAssertEqual(after[tab.id] ?? 0, held[tab.id] ?? 0, accuracy: 0.5, "no other line moves when it is let go")
+        }
+    }
+
     /// With the switch off, the rows flat: a pinned row carried along
     /// them opens its place as a loose row does, the rows are not moved
     /// (nor the window laid out) until it is let go, and none moves then.

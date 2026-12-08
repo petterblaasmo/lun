@@ -302,3 +302,38 @@ final class PinLineFrames {
     /// among them, until it is let go (SideBar.measuredPinLines).
     var rest: [UUID: CGRect]?
 }
+
+/// Where a pin folder carried by its heading would go (SideBar.foldered):
+/// as tall as it and all it holds, its name at the top, faint, as a
+/// carried row's ghost is (RowGhost).
+struct FolderGhost: View {
+    @Environment(\.greys) private var greys
+    let folder: PinFolder
+    let height: CGFloat
+    /// Its heading's height, where the name stands.
+    let heading: CGFloat
+    let size: CGFloat
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        HStack(spacing: 8) {
+            Image(systemName: "folder")
+                .font(.system(size: 12))
+                .frame(width: 15, height: 15)
+            Text(folder.name)
+                .font(.system(size: size))
+                .lineLimit(1)
+                .foregroundStyle(Palette.muted)
+            Spacer(minLength: 0)
+        }
+        .opacity(0.6)
+        .padding(.leading, 10)
+        .frame(height: heading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .frame(height: height)
+        .background(shape.fill(greys.hover))
+        .overlay { shape.strokeBorder(Palette.drop, lineWidth: 1) }
+        .allowsHitTesting(false)
+        .transition(.opacity)
+    }
+}

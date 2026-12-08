@@ -70,6 +70,9 @@ struct SideBar: View {
     /// place it would go is shown by a ghost there, as a loose row's is,
     /// and it keeps no room of its own (foldered).
     @State private var folderCarry: UUID?
+    /// A folder carried by its heading, while it is: it and all it holds
+    /// give their room up to a ghost where it would go (foldered).
+    @State private var folderMoving: UUID?
     /// Where a folder carried by its heading would go (PinTree.folderPlace).
     @State private var folderMove: PinTree.FolderPlace?
     /// Whether this space's rows fit under the pins without scrolling: set
@@ -1513,7 +1516,14 @@ struct SideBar: View {
             }
         }
         let move = folderMove
-        let moveMark = Self.folderMoveMark(move, lines: lines)
+        // A folder carried by its heading: its lines folded away under it,
+        // a ghost as tall as them where it would go, the other lines
+        // making way, as for a row.
+        let moving = folderMoving.flatMap { id in lines.firstIndex { $0.id == id } }
+        let movingEnd = moving.map { Self.pastLine($0, in: lines) } ?? 0
+        let moveGhost = moving.flatMap { _ in Self.folderMoveGhost(move, lines: lines) }
+        let moveHeight = moving.map { lineSteps[$0..<movingEnd].reduce(0, +) - SideBar.gap } ?? 0
+        let movingFolder = moving.flatMap { at -> PinFolder? in if case .folder(let folder, _) = lines[at] { folder } else { nil } }
         // One of these rows carried: its ghost, not the mark.
         let carrying = folderCarry.flatMap { id in lines.firstIndex { $0.id == id } }
         let ghost = carrying == nil ? nil : Self.folderGhost(folderDrop, lines: lines)
@@ -1523,16 +1533,18 @@ struct SideBar: View {
         return RowStack(spacing: SideBar.gap) {
             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
                 if let ghost, ghost.at == index, let carried { folderGhostRow(carried, depth: ghost.depth) }
-                switch line {
+                if let moveGhost, moveGhost.at == index, let movingFolder {
+                    folderMoveGhostRow(movingFolder, depth: moveGhost.depth, height: moveHeight, heading: heading)
+                }
+                // What the carried folder holds, folded away under it.
+                let held = moveGhost != nil && moving.map { index > $0 && index < movingEnd } == true
+                Group { switch line {
                 case .folder(let folder, let depth):
                     PinFolderHeading(browser: browser, prefs: prefs, folder: folder, depth: depth, compact: icons,
                                      target: lit == folder.id
-                                        || (move != nil && move?.parent == folder.id && move?.anchor == nil))
-                        .overlay(alignment: moveMark?.after == true ? .bottom : .top) {
-                            if let moveMark, moveMark.id == folder.id {
-                                PinFolderMark().offset(y: (moveMark.after ? 1 : -1) * (SideBar.gap / 2 + 1))
-                            }
-                        }
+                                        || (move != nil && move?.parent == folder.id && move?.anchor == nil
+                                            && !folder.collapsed))
+                        .frame(height: moveGhost != nil && moving == index ? 0 : nil, alignment: .top)
                         // A pin carried there goes before it, or after a
                         // folded one, among its level (#539).
                         .overlay(alignment: drop?.after == true ? .bottom : .top) {
@@ -1570,11 +1582,6 @@ struct SideBar: View {
                             PinFolderMark().offset(y: (drop.after ? 1 : -1) * (SideBar.gap / 2 + 1))
                         }
                     }
-                    .overlay(alignment: moveMark?.after == true ? .bottom : .top) {
-                        if let moveMark, moveMark.id == tab.id {
-                            PinFolderMark().offset(y: (moveMark.after ? 1 : -1) * (SideBar.gap / 2 + 1))
-                        }
-                    }
                     .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("listed")) }) { [pinLineFrames] in
                         pinLineFrames.rects[tab.id] = $0
                         if Store.testing { SideBar.drawnPinFrames[tab.id] = $0 }
@@ -1585,9 +1592,14 @@ struct SideBar: View {
                                       space: "listed",
                                       cross: { folderCross(tab, $0) },
                                       land: { folderLand(tab, $0) }, faded: crossing?.tab == tab.id) { _ in })
-                }
+                } }
+                .frame(height: held ? 0 : nil, alignment: .top)
+                .opacity(held ? 0 : 1)
             }
             if let ghost, ghost.at >= lines.count, let carried { folderGhostRow(carried, depth: ghost.depth) }
+            if let moveGhost, moveGhost.at >= lines.count, let movingFolder {
+                folderMoveGhostRow(movingFolder, depth: moveGhost.depth, height: moveHeight, heading: heading)
+            }
         }
         .coordinateSpace(name: "listed")
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("column")) }) { [frames] in frames.listed = $0 }
@@ -1607,17 +1619,8 @@ struct SideBar: View {
     /// folder, none: its heading is lit.
     static func folderGhost(_ place: PinTree.Place?, lines: [PinRowLine]) -> (at: Int, depth: Int)? {
         guard let place else { return nil }
-        func depth(_ line: PinRowLine) -> Int {
-            switch line {
-            case .folder(_, let depth), .pin(_, let depth), .item(_, _, let depth): depth
-            }
-        }
-        /// Past the line at `index` and every line inside it.
-        func past(_ index: Int) -> Int {
-            var at = index + 1
-            while at < lines.count, depth(lines[at]) > depth(lines[index]) { at += 1 }
-            return at
-        }
+        let depth = lineDepth
+        func past(_ index: Int) -> Int { pastLine(index, in: lines) }
         if let anchor = place.anchor {
             guard let index = lines.firstIndex(where: { $0.id == anchor }) else { return nil }
             return (place.after ? past(index) : index, depth(lines[index]))
@@ -1626,6 +1629,50 @@ struct SideBar: View {
         guard let index = lines.firstIndex(where: { $0.id == folder }),
               case .folder(let found, let at) = lines[index], !found.collapsed else { return nil }
         return (past(index), at + 1)
+    }
+
+    static func lineDepth(_ line: PinRowLine) -> Int {
+        switch line {
+        case .folder(_, let depth), .pin(_, let depth), .item(_, _, let depth): depth
+        }
+    }
+
+    /// Past the line at `index` and every line inside it.
+    static func pastLine(_ index: Int, in lines: [PinRowLine]) -> Int {
+        var at = index + 1
+        while at < lines.count, lineDepth(lines[at]) > lineDepth(lines[index]) { at += 1 }
+        return at
+    }
+
+    /// Where the ghost of a folder carried by its heading stands for
+    /// `place`, and how far in: before the line it would go beside, or
+    /// after it and all it holds; into a folder, after the folders it
+    /// holds (PinTree.moving). Into a folded folder, none: its heading is
+    /// lit.
+    static func folderMoveGhost(_ place: PinTree.FolderPlace?, lines: [PinRowLine]) -> (at: Int, depth: Int)? {
+        guard let place else { return nil }
+        if let anchor = place.anchor {
+            guard let index = lines.firstIndex(where: { $0.id == anchor }) else { return nil }
+            return (place.after ? pastLine(index, in: lines) : index, lineDepth(lines[index]))
+        }
+        // The lines of the level it goes into: all, or the folder's.
+        var at = 0, end = lines.count, depth = 0
+        if let parent = place.parent {
+            guard let index = lines.firstIndex(where: { $0.id == parent }),
+                  case .folder(let folder, let level) = lines[index], !folder.collapsed else { return nil }
+            (at, end, depth) = (index + 1, pastLine(index, in: lines), level + 1)
+        }
+        var line = at
+        while line < end {
+            if case .folder = lines[line], lineDepth(lines[line]) == depth { at = pastLine(line, in: lines) }
+            line = pastLine(line, in: lines)
+        }
+        return (at, depth)
+    }
+
+    private func folderMoveGhostRow(_ folder: PinFolder, depth: Int, height: CGFloat, heading: CGFloat) -> some View {
+        FolderGhost(folder: folder, height: height, heading: heading, size: prefs.sideTitle)
+            .padding(.leading, icons ? 0 : Metrics.nestInset(depth))
     }
 
     /// Where a pin let go at `y` in the rows' own space would go.
@@ -1655,30 +1702,34 @@ struct SideBar: View {
         return (measured, folders)
     }
 
-    /// Where the mark for a carried folder goes: over or under the line it
-    /// would go beside; going after the top's folders, over the first pin
-    /// there, or under the last line. Into a folder, that folder's heading
-    /// is lit instead.
-    static func folderMoveMark(_ place: PinTree.FolderPlace?, lines: [PinRowLine]) -> (id: UUID, after: Bool)? {
-        guard let place else { return nil }
-        if let anchor = place.anchor { return (anchor, place.after) }
-        guard place.parent == nil else { return nil }
-        if let top = lines.first(where: { if case .pin(_, 0) = $0 { return true }; return false }) { return (top.id, false) }
-        return lines.last.map { ($0.id, true) }
-    }
-
     /// A folder carried by its heading: the place it would go. It stays
     /// among the pinned rows, so no other block takes it.
     private func folderMoveCross(_ folder: PinFolder, _ point: CGPoint) -> Bool {
+        if pinLineFrames.rest == nil { pinLineFrames.rest = pinLineFrames.rects }
         let measured = measuredPinLines()
-        let place = PinTree.folderPlace(y: point.y, lines: measured.lines, folders: browser.pinFolders,
+        var place = PinTree.folderPlace(y: point.y, lines: measured.lines, folders: browser.pinFolders,
                                         pinFolder: measured.folders, carrying: folder.id)
+        // In the gap between two lines: what was shown stays (folderCross).
+        // Over itself or what it holds, nothing.
+        if place == nil {
+            let lines = browser.pinRowLines()
+            let own = lines.firstIndex { $0.id == folder.id }.map { at in
+                lines[at..<Self.pastLine(at, in: lines)].compactMap { pinLineFrames.rest?[$0.id] }
+                    .reduce(CGRect.null) { $0.union($1) }
+            }
+            if own.map({ $0.isNull || !($0.minY - SideBar.gap...$0.maxY + SideBar.gap).contains(point.y) }) ?? true {
+                place = folderMove
+            }
+        }
+        if folderMoving != folder.id { folderMoving = folder.id }
         if folderMove != place { withAnimation(Motion.settle) { folderMove = place } }
         return true
     }
 
     private func folderMoveLand(_ folder: PinFolder, _ point: CGPoint?) -> Bool {
         let place = folderMove
+        pinLineFrames.rest = nil
+        folderMoving = nil
         if folderMove != nil { withAnimation(Motion.settle) { folderMove = nil } }
         guard point != nil, let place else { return true }
         withAnimation(Motion.settle) { browser.movePinFolder(folder.id, to: place) }
