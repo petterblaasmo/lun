@@ -119,6 +119,12 @@ class Kind:
         """Only rows carry here: the headings painted are read, not lifted."""
         return True
 
+    def opens(self, to):
+        """Whether line `to` is an open folder's heading with lines in it:
+        a row let go over its middle goes in last (PinTree.place), so to
+        land just under it, a row is carried onto the line after it."""
+        return False
+
 
 class Pinned(Kind):
     name = "pinned"
@@ -154,6 +160,11 @@ class Folders(Kind):
 
     def carried(self, n):
         return n != 8
+
+    def opens(self, to):
+        lines = pf(action="state")["lines"]
+        return (to + 1 < len(lines) and lines[to][0] == "folder" and not lines[to][3]
+                and lines[to + 1][1] > lines[to][1])
 
 
 class Heads(Folders):
@@ -253,15 +264,20 @@ def at_rest(kind, name):
     return scale, [n for _, n, _ in seen], {n: (y, full) for y, n, full in seen}
 
 
-def carry(kind, scale, rows, at, to, name, hold=12, after=36):
+def carry(kind, scale, rows, at, to, name, hold=36, after=36):
     """Line `at` carried to where line `to` stands, a little past its
     middle the way it goes, held, and let go: the frames, read. `rows`:
-    each line's colour and leading edge, in order."""
+    each line's colour and leading edge, in order. Held long enough for
+    the others' glide (Motion.settle, a 0.3 s spring) to come to rest:
+    let go sooner, the end of it was counted as moving when let go."""
     lead = [y for _, y in rows]
     a0 = lead[at] + (30 if kind.across else 8)
     # Past the middle of the line it goes to, the way it goes: up, in the
     # top third of it, where a folder's heading puts it before the folder.
     a1 = lead[to] + (30 if kind.across else 8) + (6 if to > at else -9)
+    if to > at and kind.opens(to):
+        # In the upper half of the line under the heading: before it.
+        a1 = lead[to + 1] + 2
     other = 14 if kind.across else 70
     steps = max(1, int(abs(a1 - a0) / (ACROSS if kind.across else STEP)))
     track = [a0] + [a0 + (a1 - a0) * (i / steps) for i in range(1, steps + 1)] + [a1] * hold
