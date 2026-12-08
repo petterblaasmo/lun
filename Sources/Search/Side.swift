@@ -1874,6 +1874,9 @@ struct SideBar: View {
         }
         var plan = ColumnPlan()
         var y: CGFloat = 0
+        // The room a ghost opened in a group above the loose rows takes,
+        // which a loose row carried into it isn't moved by (below).
+        var opened: CGFloat = 0
         // A gap after each unit that takes room: not after a carried row's,
         // which takes none (below).
         var laid = false
@@ -1897,6 +1900,7 @@ struct SideBar: View {
                 let staying = members.filter { $0.id != leaving || isOwnMember(crossing, of: group.id) }
                 let lines = steps(staying) + (ghost != nil ? [rowHeight + SideBar.gap] : [])
                     + (coming.map { [ghostHeight($0) + SideBar.gap] } ?? [])
+                opened += coming.map { ghostHeight($0) + (staying.isEmpty && ghost == nil ? 0 : SideBar.gap) } ?? 0
                 // Its heading, the gap under it and its rows, each a gap
                 // apart: an empty stack of rows still has the gap before it.
                 add(group.id, .group(group, members: members, ghost: ghost),
@@ -1937,10 +1941,13 @@ struct SideBar: View {
             // among the others, that place moved with a ghost opened above
             // it, and the row, held, jumped a row from the hand and drifted
             // back on the column's spring.
-            // Into a group, its ghost there, the same.
+            // Into a group, its ghost there, the same, at the place it was
+            // picked up from, not moved down by the ghost's room: moved,
+            // it jumped a row up from the hand as it came into the group,
+            // and drifted back on the column's spring.
             let entering = if case .member? = crossing?.target { true } else { false }
             if carriedAt == index && (ghost != nil || entering) {
-                let picked = plan.looseTop + Carried.leading(of: index, in: plan.steps)
+                let picked = plan.looseTop - opened + Carried.leading(of: index, in: plan.steps)
                 plan.units.append(ColumnPlan.Unit(id: key, kind: row, y: picked, height: 0))
             } else {
                 add(key, row, plan.steps[index] - SideBar.gap)

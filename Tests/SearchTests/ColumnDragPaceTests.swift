@@ -352,6 +352,9 @@ final class ColumnDragPaceTests: XCTestCase {
         let held = SideBar.drawnMembers
         XCTAssertEqual(held[t[1].id]?.minY, members[t[1].id]?.minY, "the rows above the ghost stay")
         XCTAssertGreaterThan(held[t[2].id]?.minY ?? 0, members[t[2].id]?.minY ?? 0, "the row under it makes way")
+        // Its place is where it was picked up, not moved down by the room
+        // the ghost opened above it: moved, it jumped a row off the hand.
+        XCTAssertEqual(tops(browser)[t[4].id], rows[t[4].id], "it is held where it was picked up")
         try await send(.leftMouseUp, at: point(y: y, in: window), in: window)
         try await settle()
         XCTAssertEqual(browser.tabs(in: group).map(\.id), [t[0], t[1], t[4], t[2], t[3]].map(\.id), "where the ghost was")
