@@ -500,7 +500,7 @@ enum SettingsIndex {
         // own would be one past the rows Settings has room for.
         .init(id: "tabs.clearKeepsFront", group: "tabbar", icon: "trash.slash",
               title: "Clear keeps the tab you're on", detail: "A first click on Clear closes the tabs behind it, a second click that one too",
-              more: "Clear, on the line over your tabs, leaves the tab on screen, or both halves of a split, and closes the other tabs that come and go. Click Clear again to close it too. ⇧⌘T brings back what a click closed.",
+              more: "Clear, on the line over your tabs, leaves the tab on screen, or both halves of a split, and any tabs you picked with ⌘- or ⇧-click, and closes the other tabs that come and go. Click Clear again to close those too. ⇧⌘T brings back what a click closed.",
               keys: ["tabs.clearKeepsFront"], words: ["clear", "close tabs", "keep active tab", "arc", "zen", "loose tabs"],
               findOnly: true),
         .init(id: "tabs.mirror", group: "tabwindows", icon: "rectangle.on.rectangle",
