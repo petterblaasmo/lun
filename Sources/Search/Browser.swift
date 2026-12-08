@@ -10026,6 +10026,11 @@ final class Browser: NSObject, ObservableObject {
                 )
             }
         }
+        // A place found only by forgiving a typo goes under the search: the
+        // words as typed are likelier what was meant ("smootify" is a site
+        // of its own, not Spotify), and Firefox doesn't offer it at all.
+        let slips = list.filter { $0.kind.isPlace && !$0.holds(typed) }
+        if !slips.isEmpty { list = list.filter { !slips.contains($0) } + slips }
         // First, not last: typing "settings" to reach Settings is the whole
         // point, and it would otherwise sit under a search for the word.
         let command = prefs.commandBar ? AddressCommand.matching(typed, in: self) : nil
