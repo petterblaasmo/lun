@@ -140,7 +140,17 @@ final class DesignTokensTests: XCTestCase {
         XCTAssertLessThan(Radius.card, Radius.float)
         XCTAssertLessThan(Radius.float, Radius.panel)
         XCTAssertLessThan(Radius.panel, Radius.middle)
-        XCTAssertEqual(Radius.card, Metrics.cardRadius, "A card of rows and the page's card are one corner")
+        XCTAssertLessThanOrEqual(Metrics.cardRadius, Radius.card, "The page's card no rounder than a card of rows")
+    }
+
+    /// The page's card nests in the window's corner: as far in as it is
+    /// from the edge (#1272).
+    func testThePageCardNestsInTheWindow() {
+        if Metrics.windowRadius > 0 {
+            XCTAssertEqual(Metrics.cardRadius + Metrics.cardGap, CGFloat(Metrics.windowRadius))
+        } else {
+            XCTAssertEqual(Metrics.cardRadius, 10)
+        }
     }
 
     // MARK: drawn
