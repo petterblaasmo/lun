@@ -78,6 +78,9 @@ APPEARANCE = "light"
 # column, and along the top, where a tab is three or four rows long.
 STEP = 2.5
 ACROSS = 7.5
+# How far a mark reaches along the run, in points: a sixteen-point icon,
+# and its soft edge.
+MARK = 20
 
 
 def pf(**f):
@@ -346,9 +349,16 @@ def read(frames, at, full, lead, order):
         else:
             rest = max(rest, off)
     step = 0.0
+
+    def clear(n, f):
+        # Seen whole and not under the carried row: where the two lie
+        # across each other their colours blend, and a third row's colour
+        # was read there for a frame, hundreds of points from its own.
+        own = f["rows"].get(carried)
+        return whole(n, full)(f) and (own is None or abs(f["rows"][n][0] - own[0]) >= MARK)
     for p, q in zip(held, held[1:]):
         for n in order:
-            if n != carried and whole(n, full)(p) and whole(n, full)(q):
+            if n != carried and clear(n, p) and clear(n, q):
                 step = max(step, abs(q["rows"][n][0] - p["rows"][n][0]))
     # Each row where it was last seen whole while the carry lasted, and
     # where it is once all is still.
@@ -444,7 +454,7 @@ def main():
         if args.pairs:
             pairs = pairs[: args.pairs]
         worst = {"rest": 0.0, "moving": 0.0, "step": 0.0, "settle": 0.0}
-        carries = gap_missed = land_missed = restarts = 0
+        carries = gap_missed = land_missed = restarts = untaken = 0
         original = list(order)
         # Most of a place in one frame is a jump: twelve points of a row's
         # thirty-two, and as much of a tab across the top.
@@ -461,6 +471,20 @@ def main():
                 lead = [pos[n] for n in now]
                 frames = carry(KIND, scale, [(n, pos[n]) for n in now], frm, to, f"carry-{a}-{b}-{leg}")
                 seen = read(frames, frm, full, lead, now)
+                if seen["landed"] == frm and seen["rest"] > places[len(places) // 2] / 2:
+                    # The press never took it: it stayed where it was, a
+                    # place or more from the hand. Seen along the top, on
+                    # every build: once one press doesn't take, none does
+                    # until the probe is started again. Started again and
+                    # carried once more, counted apart.
+                    untaken += 1
+                    sv.quit()
+                    scale, order, rest = start(KIND)
+                    pos = {n: rest[n][0] for n in order}
+                    if order != now:
+                        break
+                    frames = carry(KIND, scale, [(n, pos[n]) for n in now], frm, to, f"carry-{a}-{b}-{leg}")
+                    seen = read(frames, frm, full, lead, now)
                 carries += 1
                 for k in worst:
                     worst[k] = max(worst[k], seen[k])
@@ -494,7 +518,7 @@ def main():
                 pos = {n: rest[n][0] for n in order}
                 original = list(order)
         print(json.dumps({"kind": KIND.name, "carries": carries, "gapMissed": gap_missed,
-                          "landMissed": land_missed, "restarts": restarts, **worst}))
+                          "landMissed": land_missed, "restarts": restarts, "untaken": untaken, **worst}))
     finally:
         t.done()
         sv.finish()
