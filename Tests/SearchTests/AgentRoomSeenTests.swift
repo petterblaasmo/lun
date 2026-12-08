@@ -41,6 +41,24 @@ final class AgentRoomSeenTests: XCTestCase {
         try await web.evaluateJavaScript("getComputedStyle(document.getElementById('app')).opacity") as? String ?? "?"
     }
 
+    /// The room never shows on a screen: macOS pulled it onto one at times,
+    /// and an agent's page sat over your work. Drawn at no opacity, and put
+    /// back far off the moment anything moves it.
+    func testTheRoomIsNeverOnAScreen() async throws {
+        _ = NSApplication.shared
+        for room in [PageRoom.headless, PageRoom.shared] {
+            let window = room.made()
+            XCTAssertEqual(window.alphaValue, 0, "nothing of it is drawn")
+            XCTAssertTrue(window.ignoresMouseEvents)
+            XCTAssertFalse(window.canBecomeKey, "never takes the keys")
+            window.setFrameOrigin(NSScreen.main?.visibleFrame.origin ?? NSPoint(x: 100, y: 100))
+            for _ in 0..<20 where window.frame.origin != PageRoom.far {
+                try await Task.sleep(nanoseconds: 10_000_000)
+            }
+            XCTAssertEqual(window.frame.origin, PageRoom.far, "moved onto a screen, it goes back off every one")
+        }
+    }
+
     func testALiveAgentTabWaitingInTheRoomIsSeenAndInAWindowIsNot() async throws {
         _ = NSApplication.shared
         // A live tab: in your row, out of sight, as `open` with live makes.

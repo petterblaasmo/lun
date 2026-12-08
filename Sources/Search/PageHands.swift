@@ -604,16 +604,25 @@ final class PageRoom {
         // the window itself never takes one, even if it is ever seen.
         window.ignoresMouseEvents = true
         window.canHide = hides
+        // Never drawn on a screen, wherever macOS puts it: it pulled the
+        // room onto one at times other than a change of screens, and an
+        // agent's page sat over people's work. Its pages still draw at no
+        // opacity, since they don't watch for being covered (seen).
+        window.alphaValue = 0
         window.orderBack(nil)
         self.window = window
         // A screen plugged in or out moves windows that are off every
         // screen, and pulls them onto the one left: the room showed as a
         // grey rectangle on the desktop until Search quit (#1421). Put back
-        // far off each time the screens change.
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+        // far off each time the screens change, and whenever it moves at all.
+        let center = NotificationCenter.default
+        center.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.putBack() }
             // And once the window server has settled the new layout.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) { self?.putBack() }
+        }
+        center.addObserver(forName: NSWindow.didMoveNotification, object: window, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.putBack() }
         }
         return window
     }
