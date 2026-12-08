@@ -5723,13 +5723,70 @@ final class Bench {
             guard Store.testing, NSApp.isHidden else { answer(["error": "layershot is for hidden test runs"]); return }
             guard let window = browser.window, let root = window.contentView?.superview, let top = root.layer,
                   let path = request["path"] as? String else { answer(["error": "layershot needs the window and a path"]); return }
+            // "appearance": "light" or "dark" rather than the Mac's.
+            switch request["appearance"] as? String {
+            case "dark": window.appearance = NSAppearance(named: .darkAqua)
+            case "light": window.appearance = NSAppearance(named: .aqua)
+            default: break
+            }
+            // "paint": each loose tab's mark a solid colour of its own, [r, g, b]
+            // from 0 to 1 in the column's order, so that a picture tells the
+            // rows apart (column_carry.py).
+            if let paint = request["paint"] as? [[Double]] {
+                for (tab, rgb) in zip(browser.looseRow, paint) where rgb.count == 3 {
+                    tab.icon = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+                        NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1).setFill()
+                        rect.fill()
+                        return true
+                    }
+                }
+            }
             if request["stage"] as? Bool == true, !FoldFrames.stage(window) { answer(["error": "the window would have shown"]); return }
-            let count = min(60, max(1, request["frames"] as? Int ?? 10))
+            // "column": the column alone, in a borderless window of its own
+            // laid where the staged window is, hosted as ColumnDragPaceTests
+            // hosts it, pictured and handed the "carry" there: a hidden
+            // app's titled window takes a press only as the one that would
+            // make it key, and SwiftUI's drags hear nothing handed to a view.
+            var drawn = top
+            var held = window
+            var column: NSWindow?
+            if request["column"] as? Bool == true {
+                let width = Double(browser.layout.columnWidth)
+                let frame = NSRect(x: window.frame.minX, y: window.frame.minY, width: width, height: window.frame.height)
+                guard request["stage"] as? Bool == true, !NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) else {
+                    answer(["error": "the column would have shown"]); return
+                }
+                let made = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+                made.isReleasedWhenClosed = false
+                made.canHide = false
+                made.appearance = window.appearance
+                made.backgroundColor = .windowBackgroundColor
+                let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: frame.height))
+                host.wantsLayer = true
+                made.contentView = host
+                made.orderBack(nil)
+                guard let layer = host.layer, !NSScreen.screens.contains(where: { $0.frame.intersects(made.frame) }) else {
+                    made.contentView = nil
+                    made.orderOut(nil)
+                    answer(["error": "the column would have shown"]); return
+                }
+                drawn = layer
+                held = made
+                column = made
+            }
+            // A carry is pictured for as long as it lasts, each frame on its
+            // own beat rather than an interval after the last was drawn.
+            let carry = request["action"] as? String == "carry"
+            let count = min(carry ? 300 : 60, max(1, request["frames"] as? Int ?? 10))
             let every = min(1, max(0.005, request["every"] as? Double ?? 1.0 / 60))
-            let scale = window.backingScaleFactor
+            // "scale": pictured at 1 rather than the screen's 2, at a quarter
+            // of the cost, so a carry's frames are drawn on their beat.
+            let scale = (request["scale"] as? Double).map { CGFloat($0) } ?? window.backingScaleFactor
             let started = CACurrentMediaTime()
             var shots: [[String: Any]] = []
             var pictures: [(Int, CGImage)] = []
+            // Where the hand was sent for "carry", and when: [ms, x, y].
+            var hands: [[Double]] = []
             func take(_ index: Int) {
                 guard index < count else {
                     for (at, image) in pictures {
@@ -5737,19 +5794,26 @@ final class Bench {
                         if let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
                            (try? data.write(to: URL(fileURLWithPath: file))) != nil { shots[at]["file"] = file }
                     }
-                    answer(["frames": shots, "scale": Double(scale)])
+                    if let column {
+                        column.contentView = nil
+                        column.orderOut(nil)
+                    }
+                    answer(["frames": shots, "scale": Double(scale), "hands": hands])
                     return
                 }
-                let size = top.bounds.size
+                let size = drawn.bounds.size
                 // The column's side: the window's first 420 points across,
                 // or with "wide" all of it.
                 let across = request["wide"] as? Bool == true ? size.width : min(size.width, 420)
                 let w = Int(across * scale), h = Int(size.height * scale)
-                let shot: [String: Any] = ["t": Int((CACurrentMediaTime() - started) * 1000), "space": browser.space.name]
+                var shot: [String: Any] = ["t": Int((CACurrentMediaTime() - started) * 1000), "space": browser.space.name]
                 if let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
                     ctx.scaleBy(x: scale, y: scale)
-                    top.render(in: ctx)
+                    let drawing = CACurrentMediaTime()
+                    drawn.render(in: ctx)
+                    // What the picture itself took, apart from the window's own work.
+                    shot["ms"] = (CACurrentMediaTime() - drawing) * 1000
                     // Written once the filming is over.
                     if let image = ctx.makeImage() { pictures.append((index, image)) }
                 }
@@ -5764,6 +5828,13 @@ final class Bench {
                         SpaceSwipe.glidesHidden = true
                         browser.switchSpace(index: (request["index"] as? Int ?? 1) - 1)
                         SpaceSwipe.glidesHidden = false
+                    case "carry":
+                        // A hand at the display's pace: "hand" lists window
+                        // points from its top left, one a sixtieth of a
+                        // second apart, pressed at the first and let go at
+                        // the last, as a hand's events are delivered.
+                        let points = (request["hand"] as? [[Double]] ?? []).filter { $0.count == 2 }
+                        self.handCarry(points, in: held) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
                     case "swipe":
                         let dx = request["dx"] as? Double ?? -160
                         SpaceSwipe.shared.start(for: browser)
@@ -5775,7 +5846,8 @@ final class Bench {
                     default: break
                     }
                 }
-                DispatchQueue.main.asyncAfter(deadline: .now() + every) { take(index + 1) }
+                let wait = carry ? max(0, started + every * Double(index + 1) - CACurrentMediaTime()) : every
+                DispatchQueue.main.asyncAfter(deadline: .now() + wait) { take(index + 1) }
             }
             take(0)
 
@@ -7246,6 +7318,31 @@ final class Bench {
 
     /// The view a `split mouse … to: view` press landed on, for the rest of it.
     private weak var pressed: NSView?
+
+    /// A hand for layershot's "carry": `points` in window points from its
+    /// top left, a sixtieth of a second apart, pressed at the first and let
+    /// go at the last, through the window as a hand's are: SwiftUI's drags
+    /// hear nothing handed to a view. Meant for a borderless window (layershot's
+    /// "column"), which never becomes key, so the press is not taken as
+    /// the one that would make it so. Told each point as it is sent.
+    private func handCarry(_ points: [[Double]], in window: NSWindow,
+                           told: @escaping ([Double]) -> Void) {
+        for (step, at) in points.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) / 60) {
+                let kind: NSEvent.EventType = step == 0 ? .leftMouseDown
+                    : step == points.count - 1 ? .leftMouseUp : .leftMouseDragged
+                let point = NSPoint(x: at[0], y: Double(window.frame.height) - at[1])
+                TabDrag.testPointer = window.convertPoint(toScreen: point)
+                guard let event = NSEvent.mouseEvent(
+                    with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: step, clickCount: 1,
+                    pressure: kind == .leftMouseUp ? 0 : 1) else { return }
+                told(at)
+                window.sendEvent(event)
+                if kind == .leftMouseUp { TabDrag.testPointer = nil }
+            }
+        }
+    }
 
     private func splitCommand(
         _ request: [String: Any],
