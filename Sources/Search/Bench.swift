@@ -4566,6 +4566,13 @@ final class Bench {
                 cg.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64(x))
                 if let event = NSEvent(cgEvent: cg) { web.scrollWheel(with: event) }
             }
+            // Whether the swipe's disc came out during the gesture, and armed.
+            final class Seen { var disc = false; var armed = false }
+            let seen = Seen(), told = web.onPull
+            web.onPull = { pull in
+                if let pull { seen.disc = true; seen.armed = seen.armed || pull.armed }
+                told?(pull)
+            }
             send(128, 0, 0, 0)
             send(1, 0, 0, 0)
             let each = ms / 1000 / Double(steps)
@@ -4587,7 +4594,8 @@ final class Bench {
                 }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000 + 0.016 * Double(glide) + 0.5) {
-                answer(["ok": true])
+                web.onPull = told
+                answer(["ok": true, "disc": seen.disc, "armed": seen.armed])
             }
 
         case "columnscroll":

@@ -20,6 +20,9 @@ to go back to, and gets a swipe back (two fingers to the right) over it:
   be with a large sheet, swiped slowly and flicked: never back. Search
   waited 0.18 s for the page's word, then took silence for a yes; now the
   fingers lifting wait for the page to have answered every event;
+- a board panned by a passive wheel handler, as React's onWheel is, which
+  can't call preventDefault (Claude Design's canvas): never back, and no
+  disc, since what is under the fingers moves with them;
 - a page with nothing to scroll sideways: back, swiped and flicked.
 """
 import json
@@ -56,6 +59,17 @@ document.getElementById('g').addEventListener('wheel', function (e) {
   var until = performance.now() + busy; while (performance.now() < until) {}
   x = Math.min(0, x - e.deltaX); c.style.transform='translateX('+x+'px)';
 }, { passive: false });
+</script>""",
+    # A board panned by a passive wheel handler: no preventDefault, nothing
+    # with overflow to scroll, only the board moving under the fingers.
+    "/pan": HEAD + """<title>pan</title><style>html,body{overflow:hidden}</style>
+<div id=g style="position:fixed;inset:0;overflow:hidden"><div id=c style="width:6000px;height:100%;
+background:repeating-linear-gradient(90deg,#eee 0 100px,#ccc 100px 200px)"></div></div>
+<script>
+var x=-2000, c=document.getElementById('c'); c.style.transform='translateX('+x+'px)';
+document.getElementById('g').addEventListener('wheel', function (e) {
+  x = Math.min(0, x - e.deltaX); c.style.transform='translateX('+x+'px)';
+}, { passive: true });
 </script>""",
 }
 
@@ -97,6 +111,8 @@ CASES = [
     ("a grid the page moves itself, flicked", "/grid", FLICK, False),
     ("a busy page's grid", "/grid?busy=300", SLOW, False),
     ("a busy page's grid, flicked", "/grid?busy=300", FLICK, False),
+    ("a board panned by a passive handler", "/pan", SLOW, False),
+    ("a board panned by a passive handler, flicked", "/pan", FLICK, False),
     ("nothing sideways", "/plain", SLOW, True),
     ("nothing sideways, flicked", "/plain", FLICK, True),
 ]
@@ -108,11 +124,11 @@ def run(page, swipe):
     sv.cmd({"do": "go", "id": tab, "url": f"{BASE}{page}"})
     sv.cmd({"do": "wait", "id": tab, "seconds": 5}); time.sleep(0.8)
     before = path(tab)
-    sv.cmd({"do": "wheel", "id": tab, **swipe})
+    disc = sv.cmd({"do": "wheel", "id": tab, **swipe}).get("disc")
     time.sleep(2.5)
     after = path(tab)
     sv.cmd({"do": "close", "id": tab}); time.sleep(0.3)
-    return before, after
+    return before, after, disc
 
 
 def main():
@@ -122,10 +138,12 @@ def main():
         sv.cmd({"do": "ui", "swipepages": True}); time.sleep(0.3)
         for name, page, swipe, goes in CASES:
             if only and not any(o in name for o in only): continue
-            before, after = run(page, swipe)
+            before, after, disc = run(page, swipe)
             went = after == "/start"
-            print(f"    {name}: {before} -> {after}")
+            print(f"    {name}: {before} -> {after}, disc {disc}")
             t.ok(f"{name}: {'back' if goes else 'stays'}", before == page.split("?")[0] and went == goes, (before, after))
+            if page == "/pan":
+                t.ok(f"{name}: no disc", disc is False, disc)
     finally:
         t.done(); sv.finish()
     sys.exit(1 if t.failed else 0)
