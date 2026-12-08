@@ -1730,28 +1730,44 @@ struct SideBar: View {
         // A split pinned whole is one row, drawn at its first page.
         let pins = browser.listedPins.filter { browser.standsInRow($0) }
         let squares = browser.squarePins.count
-        let ghost: Int? = if case .listed(let at)? = crossing?.target { at } else { nil }
+        // One of these carried along them: its place shown as a loose
+        // row's is (columnPlan), counted among the others, so one further
+        // on past its own, which it gives up. Moved at every row it passed,
+        // each crossing laid the whole window out again, and the rows under
+        // the hand jumped.
+        let carriedAt = crossing.flatMap { crossing in pins.firstIndex { $0.id == crossing.tab } }
+        let ghost: Int? = if case .listed(let at)? = crossing?.target {
+            carriedAt.map { at >= $0 ? at + 1 : at } ?? at
+        } else {
+            nil
+        }
         let pinSteps = steps(pins)
-        return VStack(spacing: SideBar.gap) {
+        return RowStack(spacing: SideBar.gap) {
             ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in
                 if ghost == index, let carried = crossingTab {
-                    RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)
+                    RowGhost(tab: carried, height: ghostHeight(carried), size: prefs.sideTitle)
                 }
                 rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
                         interactive: true, pill: pill, close: { browser.close(tab) })
+                    .frame(height: ghost != nil && carriedAt == index ? 0 : nil, alignment: .top)
+                    .onGeometryChange(for: CGRect?.self, of: { Store.testing ? $0.frame(in: .named("listed")) : nil }) {
+                        if let rect = $0 { SideBar.drawnPinFrames[tab.id] = rect }
+                    }
                     .modifier(Carried(index: index, steps: pinSteps, vertical: true,
                                       space: "listed",
                                       cross: { cross(tab, $0, from: .listed) },
-                                      land: { land(tab, $0) }, faded: crossing?.tab == tab.id) {
+                                      land: { land(tab, $0) }, faded: crossing?.tab == tab.id && !ownPlace(tab),
+                                      showPlace: { showPlace(tab, $0, among: index, listed: true) }) {
                         browser.moveDisplayedTab(tab, to: $0 + squares)
                     })
             }
             if let ghost, ghost >= pins.count, let carried = crossingTab {
-                RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)
+                RowGhost(tab: carried, height: ghostHeight(carried), size: prefs.sideTitle)
             }
         }
         .coordinateSpace(name: "listed")
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("column")) }) { [frames] in frames.listed = $0 }
+        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { if Store.testing { SideBar.drawnPinTop = $0 } }
         .padding(.bottom, pins.isEmpty && ghost == nil ? 0 : SideBar.gap)
     }
 
@@ -2138,8 +2154,8 @@ struct SideBar: View {
     /// where it would land (columnPlan): the tabs themselves are not moved
     /// until the hand lets go (Carried), so a drag costs the window nothing
     /// a step.
-    private func showPlace(_ tab: Tab, _ at: Int, among index: Int, in group: UUID? = nil) {
-        let place: PinDrop.Target = group.map { .member($0, at) } ?? .loose(at)
+    private func showPlace(_ tab: Tab, _ at: Int, among index: Int, in group: UUID? = nil, listed: Bool = false) {
+        let place: PinDrop.Target = listed ? .listed(at) : group.map { .member($0, at) } ?? .loose(at)
         let now: PinDrop.Crossing? = at == index ? nil : PinDrop.Crossing(tab: tab.id, target: place)
         guard now != crossing else { return }
         withAnimation(Motion.settle) { crossing = now }
@@ -2288,8 +2304,10 @@ struct SideBar: View {
     /// its group's. Carried moves it there when it is let go.
     private func ownPlace(_ tab: Tab) -> Bool {
         switch crossing?.target {
-        case .loose?: return !prefs.usesTabGroups || browser.group(of: tab) == nil
-        case .member(let group, _)?: return browser.group(of: tab) == group
+        case .loose?: return tab.pin == nil && (!prefs.usesTabGroups || browser.group(of: tab) == nil)
+        case .member(let group, _)?: return tab.pin == nil && browser.group(of: tab) == group
+        // A pinned row along the rows drawn flat (flatListed).
+        case .listed?: return tab.pin != nil && tab.listed && !browser.showsPinFolderRows
         default: return false
         }
     }
@@ -2448,7 +2466,7 @@ struct SideBar: View {
         // Over its own rows a row shows the place it would take by a ghost
         // of its own (showPlace): not a crossing into another block, and
         // not one to clear here. A group's tab among its group's, the same.
-        if now == nil, crossing?.tab == tab.id, tab.pin == nil, ownPlace(tab) { return false }
+        if now == nil, crossing?.tab == tab.id, ownPlace(tab) { return false }
         if now != crossing {
             if crossing == nil, now != nil {
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -2465,7 +2483,7 @@ struct SideBar: View {
         // A row's place among its own rows, shown by a ghost: Carried moves
         // it there, as it did at each row passed, before anything else the
         // release does (a split, a group, another window).
-        if shown != nil, tab.pin == nil, ownPlace(tab) {
+        if shown != nil, ownPlace(tab) {
             withAnimation(Motion.settle) { crossing = nil }
             return false
         }

@@ -323,6 +323,51 @@ final class PinFolderColumnTests: XCTestCase {
         }
     }
 
+    /// With the switch off, the rows flat: a pinned row carried along
+    /// them opens its place as a loose row does, the rows are not moved
+    /// (nor the window laid out) until it is let go, and none moves then.
+    /// Moved at every row it passed, the rows under the hand jumped.
+    func testAFlatPinnedRowOpensItsPlace() async throws {
+        let browser = makeBrowser()
+        browser.prefs.pinFolders = false
+        let (one, two, three, four) = try pinned(browser)
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: browser.prefs.sideWidth, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs))
+        window.orderFrontRegardless()
+        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
+        windows.append(window)
+        SideBar.drawnPinFrames = [:]
+        try await Task.sleep(for: .milliseconds(300))
+        let origin = try XCTUnwrap(SideBar.drawnPinTop)
+        func at(_ y: CGFloat) -> NSPoint { NSPoint(x: 80, y: window.frame.height - (origin + y)) }
+        func tops() -> [UUID: CGFloat] { SideBar.drawnPinFrames.mapValues(\.minY) }
+        let before = tops()
+        var y = try XCTUnwrap(before[one.id]) + 8
+        let target = try XCTUnwrap(before[three.id]) + 14
+        try await send(.leftMouseDown, at: at(y), in: window)
+        while y < target {
+            y = min(target, y + 3)
+            try await send(.leftMouseDragged, at: at(y), in: window)
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(browser.listedPins.map(\.title), ["one", "two", "three", "four"], "nothing moved while it is carried")
+        let held = tops()
+        XCTAssertEqual(held[two.id], before[one.id], "the rows passed have made way")
+        XCTAssertEqual(held[three.id], before[two.id])
+        XCTAssertEqual(held[four.id], before[four.id], "the row under the ghost stays")
+        XCTAssertEqual(SideBar.drawnPinFrames[one.id]?.height, 0, "held, it keeps no room of its own")
+        try await send(.leftMouseUp, at: at(y), in: window)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertEqual(browser.listedPins.map(\.title), ["two", "three", "one", "four"])
+        let after = tops()
+        XCTAssertEqual(after[one.id] ?? 0, before[three.id] ?? 0, accuracy: 0.5, "where the ghost was")
+        for tab in [two, three, four] {
+            XCTAssertEqual(after[tab.id] ?? 0, held[tab.id] ?? 0, accuracy: 0.5, "no other row moves when it is let go")
+        }
+    }
+
     private func three(_ browser: Browser) -> UUID {
         browser.listedPins.first { $0.title == "three" }!.id
     }
