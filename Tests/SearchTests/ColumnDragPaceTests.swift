@@ -228,6 +228,46 @@ final class ColumnDragPaceTests: XCTestCase {
         XCTAssertEqual(tops(browser)[t[1].id], ghost.y, "where the gap was")
     }
 
+    /// With tab groups on, a row carried on up over a group goes into it,
+    /// where it is let go: the gap it had opened among its own rows closes.
+    /// It stayed open, showing a place it would not land.
+    func testOverAGroupTheGapAmongTheRowsCloses() async throws {
+        let browser = makeBrowser(tabs: 5)
+        browser.prefs.usesTabGroups = true
+        let t = browser.tabs
+        let group = browser.addTabGroup(containing: t[0])
+        // Not named as it is made: that field would take the press.
+        browser.editingGroupID = nil
+        browser.select(t[1])
+        let window = makeWindow(browser, height: 400)
+        try await settle()
+        let rows = tops(browser)
+        let heading = try XCTUnwrap(SideBar.planned.first { $0.id == AnyHashable(group) }, "the group is drawn")
+        let step = browser.layout.sideRow + 2
+        var y = try XCTUnwrap(rows[t[3].id]) + step / 2
+        try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
+        // Up a place among the rows: a gap opens there.
+        for _ in 0..<12 {
+            y -= step * 1.2 / 12
+            try await send(.leftMouseDragged, at: point(y: y, in: window), in: window, pause: 5)
+        }
+        try await settle()
+        XCTAssertNotNil(SideBar.planned.first { $0.id == AnyHashable("ghost") }, "a gap among the rows")
+        // On up, over the group's heading.
+        let target = heading.y + 6
+        for _ in 0..<12 {
+            y -= (y - target) / 3
+            try await send(.leftMouseDragged, at: point(y: y, in: window), in: window, pause: 5)
+        }
+        try await send(.leftMouseDragged, at: point(y: target, in: window), in: window, pause: 5)
+        try await settle()
+        XCTAssertNil(SideBar.planned.first { $0.id == AnyHashable("ghost") }, "over the group, no gap among the rows")
+        XCTAssertEqual(tops(browser)[t[2].id], rows[t[2].id], "the row it had passed is back in its place")
+        try await send(.leftMouseUp, at: point(y: target, in: window), in: window)
+        try await settle()
+        XCTAssertEqual(t[3].groupID, group, "it goes into the group")
+    }
+
     /// Each loose tab's row top in the plan last drawn (SideBar.planned).
     private func tops(_ browser: Browser) -> [UUID: CGFloat] {
         var found: [UUID: CGFloat] = [:]

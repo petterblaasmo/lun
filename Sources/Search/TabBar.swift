@@ -1536,7 +1536,16 @@ struct Carried: ViewModifier {
                         // it is let go (see GroupDropFrames.resolve) rather
                         // than moving along the row as it goes.
                         if let browser, let tab, browser.prefs.usesTabGroups, tab.pin == nil,
-                           browser.group(of: tab) != nil || groupDestination?(tab, value.location) != nil { return }
+                           browser.group(of: tab) != nil || groupDestination?(tab, value.location) != nil {
+                            // The place it had opened among its rows closes:
+                            // kept, the gap went on showing a place it would
+                            // not land, and letting go moved it there first.
+                            if let showPlace, shown != nil {
+                                shown = nil
+                                showPlace(index)
+                            }
+                            return
+                        }
                         let target = Carried.slot(at: start + travel, carrying: index, in: steps)
                         if let showPlace {
                             shown = target == index ? nil : target
