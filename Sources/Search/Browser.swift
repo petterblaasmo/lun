@@ -9795,21 +9795,21 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘T's field with Arc-style tab popup on: the open tabs, then the pins,
-    /// that answer to what is typed go above the places a new tab would go,
-    /// and the first of them is picked as you type, so Return goes to the
-    /// page you have rather than opening it again: an open tab, else a pin,
-    /// else, with none, the place from history the field completes to. The
-    /// field keeps what was typed; the rest of the tab's address follows
-    /// it in grey when what was typed starts it. A command on top keeps
-    /// Return, as it does everywhere else.
+    /// that answer to what is typed join the places a new tab would go
+    /// (Browser.arrange), and one whose name or address starts with what
+    /// was typed goes on top, picked as you type, so Return goes to the page
+    /// you have rather than opening it again. Any other tab is only listed:
+    /// one with the words somewhere in its name took Return from nearly
+    /// every search. The field keeps what was typed; the rest of the tab's
+    /// address follows it in grey when what was typed starts it. A command
+    /// on top keeps Return, as it does everywhere else.
     private func offerTabs() {
         let found = tabOffers(for: typed)
         guard !found.isEmpty else { return }
         let shown = Set(found.map { History.identity(for: $0.url) })
         let rest = offers.filter { $0.kind.isCommand || !shown.contains(History.identity(for: $0.url)) }
-        let command = rest.first.map(\.kind.isCommand) ?? false
-        offers = command ? [rest[0]] + found + rest.dropFirst() : found + rest
-        guard !command, let first = found.first else { return }
+        offers = Browser.arrange(open: found, among: rest, typed: typed, ending: ending)
+        guard let first = offers.first, first.tab != nil, Browser.strong(first, typed: typed, ending: ending) else { return }
         picked = 0
         typing.pickedByTyping = true
         // Grey after the caret only what Return now goes to: the rest of the
@@ -9818,6 +9818,35 @@ final class Browser: NSObject, ObservableObject {
         let address = Address.pretty(first.url)
         ending = !words.isEmpty && words == typed && address.lowercased().hasPrefix(words.lowercased()) && address.count > words.count
             ? String(address.dropFirst(words.count)) : nil
+    }
+
+    /// Open tabs among the places for what is typed, as Firefox and Zen rank
+    /// them: never in Return's place unless their name or address starts
+    /// with the words (`strong`), when they go on top, as Arc's ⌘T has them;
+    /// otherwise under the places and above the search, where they are a
+    /// look away but take nothing. A command on top stays on top.
+    static func arrange(open: [Suggestion], among places: [Suggestion], typed: String, ending: String?) -> [Suggestion] {
+        let top = open.filter { strong($0, typed: typed, ending: ending) }
+        let under = open.filter { offer in !top.contains(offer) }
+        var rest = places
+        let command = rest.first?.kind.isCommand == true ? [rest.removeFirst()] : []
+        let words = rest.firstIndex { !$0.kind.isPlace || !$0.holds(typed) } ?? rest.endIndex
+        return command + top + rest[..<words] + under + rest[words...]
+    }
+
+    /// Whether an open tab is what Return should go to: its address starts
+    /// with what was typed, or is it, pasted whole; or its name starts with
+    /// it, unless the field is finishing the words towards another address,
+    /// which in Firefox would win.
+    static func strong(_ offer: Suggestion, typed: String, ending: String?) -> Bool {
+        let whole = typed.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !whole.isEmpty else { return false }
+        if Suggestion.address(of: offer.url, startsWith: whole) { return true }
+        if let page = Address.url(from: typed),
+           History.identity(for: CleanLink.clean(page)) == History.identity(for: CleanLink.clean(offer.url)) {
+            return true
+        }
+        return ending == nil && offer.key.lowercased().hasPrefix(whole)
     }
 
     /// The open tabs, then the pins, that answer to what is typed, the best
