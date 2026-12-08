@@ -73,8 +73,10 @@ NAMES = ["one", "two", "three", "four", "five", "six", "seven", "eight"]
 OUT = Path(sv.SUPPORT) / "frames"
 SCALE = 1
 APPEARANCE = "light"
-# How far the hand goes each sixtieth of a second, in points.
+# How far the hand goes each sixtieth of a second, in points: down the
+# column, and along the top, where a tab is three or four rows long.
 STEP = 2.5
+ACROSS = 7.5
 
 
 def pf(**f):
@@ -256,9 +258,11 @@ def carry(kind, scale, rows, at, to, name, hold=12, after=36):
     each line's colour and leading edge, in order."""
     lead = [y for _, y in rows]
     a0 = lead[at] + (30 if kind.across else 8)
-    a1 = lead[to] + (30 if kind.across else 8) + (6 if to > at else -6)
+    # Past the middle of the line it goes to, the way it goes: up, in the
+    # top third of it, where a folder's heading puts it before the folder.
+    a1 = lead[to] + (30 if kind.across else 8) + (6 if to > at else -9)
     other = 14 if kind.across else 70
-    steps = max(1, int(abs(a1 - a0) / STEP))
+    steps = max(1, int(abs(a1 - a0) / (ACROSS if kind.across else STEP)))
     track = [a0] + [a0 + (a1 - a0) * (i / steps) for i in range(1, steps + 1)] + [a1] * hold
     hand = [[a, other] if kind.across else [other, a] for a in track]
     shot = shoot(kind, OUT / name, len(hand) + after, action="carry", hand=hand)
@@ -281,13 +285,20 @@ def whole(n, full):
     return lambda f: n in f["rows"] and f["rows"][n][1] >= full[n] * 0.8
 
 
-def gap_of(frame, at, lead, order):
+def gap_of(frame, at, lead, order, held=()):
     """Where the gap stands among the other lines: the first of them a
     place further on than its place among them would be. The ghost lies
     under the carried row once the hand rests on it, so it is read from the
-    lines around it; when one of them is hidden, from the ghost."""
+    lines around it, one hidden under the carried row where it was last
+    seen; with none seen, from the ghost."""
     carried = order[at]
-    others = sorted(y for n, (y, _) in frame["rows"].items() if n != carried and n in order)
+    seen = dict(frame["rows"])
+    for n in order:
+        if n != carried and n not in seen:
+            last = [f["rows"][n] for f in held if n in f["rows"]]
+            if last:
+                seen[n] = last[-1]
+    others = sorted(y for n, (y, _) in seen.items() if n != carried and n in order)
     if len(others) == len(lead) - 1:
         for i, y in enumerate(others):
             if abs(y - lead[i + 1]) < abs(y - lead[i]):
@@ -305,7 +316,7 @@ def read(frames, at, full, lead, order):
     carried = order[at]
     held = [f for f in frames if f["down"] >= 2 and not f["released"]]
     last = held[-1]
-    gap = gap_of(last, at, lead, order)
+    gap = gap_of(last, at, lead, order, held)
     # Pressed a few points past its mark's leading edge (carry): kept there.
     base = -(30 if KIND.across else 8)
     rest, moving = 0.0, 0.0
@@ -438,7 +449,8 @@ def main():
                 t.ok(f"{name}: lands where the gap was shown", seen["gap"] == seen["landed"],
                      f"gap shown at {seen['gap']}, landed at {seen['landed']}")
                 t.ok(f"{name}: lands where it was carried", seen["landed"] == to, f"landed at {seen['landed']}")
-                t.ok(f"{name}: under the hand", seen["rest"] <= 0.5 and seen["moving"] <= 3 * STEP + 0.5,
+                pace = ACROSS if KIND.across else STEP
+                t.ok(f"{name}: under the hand", seen["rest"] <= 0.5 and seen["moving"] <= 3 * pace + 0.5,
                      f"{seen['rest']:.1f} pt at rest, {seen['moving']:.1f} pt moving")
                 t.ok(f"{name}: the others glide", seen["step"] <= glide, f"{seen['step']:.1f} pt in a frame")
                 t.ok(f"{name}: nothing else moves when let go", seen["settle"] <= 0.5, f"{seen['settle']:.1f} pt")
