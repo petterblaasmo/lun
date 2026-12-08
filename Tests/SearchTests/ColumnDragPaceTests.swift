@@ -230,7 +230,9 @@ final class ColumnDragPaceTests: XCTestCase {
 
     /// With tab groups on, a row carried on up over a group goes into it,
     /// where it is let go: the gap it had opened among its own rows closes.
-    /// It stayed open, showing a place it would not land.
+    /// It stayed open, showing a place it would not land. The group opens
+    /// a ghost where it would go in instead, and nothing moves when it is
+    /// let go there.
     func testOverAGroupTheGapAmongTheRowsCloses() async throws {
         let browser = makeBrowser(tabs: 5)
         browser.prefs.usesTabGroups = true
@@ -262,10 +264,116 @@ final class ColumnDragPaceTests: XCTestCase {
         try await send(.leftMouseDragged, at: point(y: target, in: window), in: window, pause: 5)
         try await settle()
         XCTAssertNil(SideBar.planned.first { $0.id == AnyHashable("ghost") }, "over the group, no gap among the rows")
-        XCTAssertEqual(tops(browser)[t[2].id], rows[t[2].id], "the row it had passed is back in its place")
+        let held = tops(browser)
+        XCTAssertEqual(held[t[2].id], rows[t[2].id].map { $0 + step }, "the row it had passed is back in its place, under the group's ghost")
+        XCTAssertEqual(held[t[4].id], rows[t[4].id], "the row under its own place stays: it gave that up")
         try await send(.leftMouseUp, at: point(y: target, in: window), in: window)
         try await settle()
         XCTAssertEqual(t[3].groupID, group, "it goes into the group")
+        let after = tops(browser)
+        for tab in [t[1], t[2], t[4]] { XCTAssertEqual(after[tab.id], held[tab.id], "no row moves when it is let go") }
+    }
+
+    /// A tab of a group carried along it: the rows of the group make way
+    /// and the gap is where it lands, as for the loose rows. It showed
+    /// nothing until it was let go, and then every row moved at once.
+    func testAGroupsTabMakesWayAlongItsGroup() async throws {
+        let (browser, t, group, window) = try await grouped()
+        let before = SideBar.drawnMembers
+        let step = browser.layout.sideRow + 2
+        var y = try XCTUnwrap(before[t[1].id]).minY + 8
+        try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
+        published = 0
+        for _ in 0..<12 {
+            y += step * 1.2 / 12
+            try await send(.leftMouseDragged, at: point(y: y, in: window), in: window, pause: 5)
+        }
+        try await settle()
+        XCTAssertEqual(published, 0, "nothing is published while it is carried")
+        let held = SideBar.drawnMembers
+        XCTAssertEqual(held[t[2].id]?.minY, before[t[1].id]?.minY, "the row passed has made way")
+        XCTAssertEqual(held[t[3].id]?.minY, before[t[3].id]?.minY, "the rows under the gap stay")
+        XCTAssertEqual(held[t[1].id]?.height, 0, "held, it keeps no room of its own")
+        try await send(.leftMouseUp, at: point(y: y, in: window), in: window)
+        try await settle()
+        XCTAssertEqual(browser.tabs(in: group).map(\.id), [t[0], t[2], t[1], t[3]].map(\.id), "it lands in the gap")
+        let after = SideBar.drawnMembers
+        XCTAssertEqual(after[t[1].id]?.minY ?? 0, before[t[2].id]?.minY ?? 0, accuracy: 0.5, "where the gap was")
+        for tab in [t[0], t[2], t[3]] {
+            XCTAssertEqual(after[tab.id]?.minY, held[tab.id]?.minY, "no other row moves when it is let go")
+        }
+    }
+
+    /// Carried out of its group over the loose rows: a ghost opens among
+    /// them where it would land, its group keeps its room, and it lands
+    /// in the ghost.
+    func testAGroupsTabCarriedOutOpensItsPlaceAmongTheLoose() async throws {
+        let (browser, t, group, window) = try await grouped()
+        let rows = tops(browser)
+        var y = try XCTUnwrap(SideBar.drawnMembers[t[3].id]).minY + 8
+        let target = try XCTUnwrap(rows[t[5].id]) + 4
+        try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
+        while y < target {
+            y = min(target, y + 3)
+            try await send(.leftMouseDragged, at: point(y: y, in: window), in: window, pause: 5)
+        }
+        try await settle()
+        let ghost = try XCTUnwrap(SideBar.planned.first { $0.id == AnyHashable("ghost") }, "a ghost among the loose")
+        let held = tops(browser)
+        let members = SideBar.drawnMembers
+        XCTAssertEqual(members[t[3].id]?.height, 0, "it gives its room in the group up")
+        XCTAssertEqual(ghost.y, held[t[4].id].map { $0 + browser.layout.sideRow + 2 }, "under the row above where it is")
+        try await send(.leftMouseUp, at: point(y: y, in: window), in: window)
+        try await settle()
+        XCTAssertNil(browser.group(of: t[3]), "out of its group")
+        XCTAssertEqual(browser.looseRow.map(\.id), [t[4], t[3], t[5]].map(\.id), "where the ghost was")
+        XCTAssertEqual(browser.tabs(in: group).count, 3)
+        let after = tops(browser)
+        XCTAssertEqual(after[t[3].id], ghost.y, "in the ghost's place")
+        for tab in [t[4], t[5]] { XCTAssertEqual(after[tab.id], held[tab.id], "no row moves when it is let go") }
+        for tab in t[0...2] { XCTAssertEqual(SideBar.drawnMembers[tab.id]?.minY, members[tab.id]?.minY, "nor any in the group") }
+    }
+
+    /// A loose row carried up over a group's tabs: a ghost opens among
+    /// them where it would go in, and it lands there.
+    func testALooseRowCarriedIntoAGroupOpensItsPlaceThere() async throws {
+        let (browser, t, group, window) = try await grouped()
+        let rows = tops(browser)
+        let members = SideBar.drawnMembers
+        var y = try XCTUnwrap(rows[t[4].id]) + 8
+        // The top of the third tab of the group: before it.
+        let target = try XCTUnwrap(members[t[2].id]).minY + 4
+        try await send(.leftMouseDown, at: point(y: y, in: window), in: window)
+        while y > target {
+            y = max(target, y - 3)
+            try await send(.leftMouseDragged, at: point(y: y, in: window), in: window, pause: 5)
+        }
+        try await settle()
+        let held = SideBar.drawnMembers
+        XCTAssertEqual(held[t[1].id]?.minY, members[t[1].id]?.minY, "the rows above the ghost stay")
+        XCTAssertGreaterThan(held[t[2].id]?.minY ?? 0, members[t[2].id]?.minY ?? 0, "the row under it makes way")
+        try await send(.leftMouseUp, at: point(y: y, in: window), in: window)
+        try await settle()
+        XCTAssertEqual(browser.tabs(in: group).map(\.id), [t[0], t[1], t[4], t[2], t[3]].map(\.id), "where the ghost was")
+        XCTAssertEqual(SideBar.drawnMembers[t[2].id]?.minY, held[t[2].id]?.minY, "no other row moves when it is let go")
+    }
+
+    /// Six tabs with groups on: the first four in a group, the last two
+    /// loose under it, the column drawn.
+    private func grouped() async throws -> (Browser, [Search.Tab], UUID, NSWindow) {
+        let browser = makeBrowser(tabs: 6)
+        browser.prefs.usesTabGroups = true
+        let t = browser.tabs
+        let group = browser.addTabGroup(containing: t[0])
+        // Not named as it is made: that field would take the press.
+        browser.editingGroupID = nil
+        for tab in t[1...3] { browser.move(tab, toGroup: group) }
+        browser.select(t[5])
+        SideBar.drawnMembers = [:]
+        let window = makeWindow(browser, height: 500)
+        try await settle()
+        XCTAssertEqual(browser.tabs(in: group).map(\.id), t[0...3].map(\.id))
+        return (browser, t, group, window)
     }
 
     /// Each loose tab's row top in the plan last drawn (SideBar.planned).

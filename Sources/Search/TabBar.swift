@@ -1458,6 +1458,13 @@ struct Carried: ViewModifier {
     /// Tells where it is drawn for a tab let go over its group
     /// (GroupDropFrames). Not in the column, which works that out.
     var reportsGroup = true
+    /// A tab of a group, with the hand (in `space`) level with its own
+    /// group: true while it is carried along it as a loose row is, its
+    /// place shown (showPlace) and taken when it is let go, rather than
+    /// let go into a group or out of one where the hand is. Without it, a
+    /// tab of a group showed nothing until it was let go, and the rows all
+    /// moved at once.
+    var staysIn: ((CGPoint) -> Bool)? = nil
     let move: (Int) -> Void
 
     @State private var held = false
@@ -1536,7 +1543,8 @@ struct Carried: ViewModifier {
                         // it is let go (see GroupDropFrames.resolve) rather
                         // than moving along the row as it goes.
                         if let browser, let tab, browser.prefs.usesTabGroups, tab.pin == nil,
-                           browser.group(of: tab) != nil || groupDestination?(tab, value.location) != nil {
+                           browser.group(of: tab) != nil || groupDestination?(tab, value.location) != nil,
+                           staysIn?(value.location) != true {
                             // The place it had opened among its rows closes:
                             // kept, the gap went on showing a place it would
                             // not land, and letting go moved it there first.
@@ -1564,6 +1572,9 @@ struct Carried: ViewModifier {
                         // Already put down (see callOff): a press that
                         // came after can't be where it was let go.
                         guard CarryGuard.close(ticket) else { return }
+                        // A place shown among its rows (showPlace), where it
+                        // is put down: nothing more of where the hand is.
+                        let shownPlace = shown != nil
                         if let browser, let tab, browser.prefs.splitView {
                             let finished = TabDrag.shared.finish(browser: browser, tab: tab)
                             let source = finished.source
@@ -1571,6 +1582,7 @@ struct Carried: ViewModifier {
                             // before anything else here.
                             let cancelled: Bool
                             if case .cancelled = finished.drop { cancelled = true } else { cancelled = false }
+                            let placed = !cancelled && shownPlace
                             if !cancelled { takeShown() }
                             if land?(cancelled ? nil : value.location) != true {
                                 switch finished.drop {
@@ -1589,7 +1601,7 @@ struct Carried: ViewModifier {
                                         browser.dropTabIntoStrip(source, before: target)
                                     }
                                 case .outside:
-                                    if !browser.dragOut(source, at: finished.point, tearing: lifted) {
+                                    if !browser.dragOut(source, at: finished.point, tearing: lifted), !placed {
                                         if let onDropTab { onDropTab(source, value.location) }
                                         else if source.id == tab.id { onDrop?(value.location) }
                                     }
@@ -1597,7 +1609,7 @@ struct Carried: ViewModifier {
                                     if reordered { move(from) }
                                 }
                             }
-                        } else if takeShown(), land?(value.location) != true, outside?(lifted) != true {
+                        } else if takeShown(), land?(value.location) != true, outside?(lifted) != true, !shownPlace {
                             if let onDropTab, let tab { onDropTab(tab, value.location) }
                             else { onDrop?(value.location) }
                         }

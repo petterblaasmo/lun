@@ -20,6 +20,9 @@ enum PinDrop {
         case loose(Int)
         /// Into a group, over its heading.
         case group(UUID)
+        /// Among a group's own tabs, at this place: one of them carried
+        /// along them, the place it would land shown as a loose row's is.
+        case member(UUID, Int)
         /// Onto another space's button at the column's foot: there, as
         /// Move to Space takes it (#684).
         case space(UUID)
