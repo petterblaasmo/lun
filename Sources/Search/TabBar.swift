@@ -28,6 +28,11 @@ struct TabBar: View {
     @State private var looseFrames = LooseFrames()
     /// A tab of the run is being carried along it (see Carried).
     @State private var carrying = false
+    /// A tab carried along its run, and the place it would land there: the
+    /// others make way by sliding over (stripShift), and the run is moved
+    /// once, when it is let go. Moved at every tab it passed, each crossing
+    /// published the window and laid it all out again.
+    @State private var stripPlace: StripPlace?
     @State private var plussed = false
     /// What stands before the tabs besides the space's dot: the helm when
     /// it leads, the profile's badge once there are several profiles, and
@@ -503,6 +508,10 @@ struct TabBar: View {
                         band: TabGroup? = nil, last: Bool = false) -> some View {
         let pair = browser.prefs.splitView ? browser.split(for: tab) : nil
         let isPairRepresentative = pair?.left == tab.id
+        let run = runKey(tab, group: group)
+        // A tab of a group shows nothing as it goes: it lands where it is
+        // let go (Carried, GroupDropFrames).
+        let places = !(browser.prefs.usesTabGroups && group != nil)
         return rowItem(tab, in: browser.tabs, splits: browser.splits, activeID: browser.activeID,
                        width: each, room: strip - lights - leading - 12,
                        height: stands ? TabBar.band : layout.strip, interactive: true, pill: pill)
@@ -511,13 +520,23 @@ struct TabBar: View {
                     SplitDropZone(browser: browser, tab: tab, kind: .strip)
                 }
             }
+            .offset(x: stripShift(index, run: run))
             .modifier(Carried(index: index, steps: steps, vertical: false,
                               space: "strip", onDropTab: { source, point in drop(source, at: point) },
                               groupDestination: { source, point in destination(source, at: point) },
                               loose: group == nil && browser.prefs.usesTabGroups && tab.pin == nil ? looseFrames : nil,
                               outside: { lifted in browser.dragOut(tab, at: TabDrag.shared.pointer(in: browser), tearing: lifted) },
                               browser: browser, tab: tab,
-                              holding: { carrying = $0 }) {
+                              showPlace: places ? { showStripPlace(tab, run: run, from: index, to: $0, steps: steps) } : nil,
+                              holding: { now in
+                                  carrying = now
+                                  // Called off: the others back where they were.
+                                  if !now, stripPlace != nil { withAnimation(Motion.settle) { stripPlace = nil } }
+                              }) {
+                // In the same move as the run, on the same spring: each tab
+                // given its new place as it gives up the shift that showed
+                // it, and none moves.
+                stripPlace = nil
                 if browser.prefs.usesTabGroups && tab.pin == nil {
                     browser.move(tab, within: group, to: $0)
                 } else {
@@ -531,6 +550,32 @@ struct TabBar: View {
             }
             .modifier(RecordsItem(id: tab.id))
             .id(tab.id)
+    }
+
+    /// The run a tab is carried along (Carried's steps): across the top
+    /// with groups on, the pins, each group's tabs and the rest apart; with
+    /// them off, all one.
+    private func runKey(_ tab: Tab, group: UUID?) -> String {
+        guard browser.prefs.usesTabGroups else { return "all" }
+        if tab.pin != nil { return "pins" }
+        return group?.uuidString ?? "loose"
+    }
+
+    private func showStripPlace(_ tab: Tab, run: String, from: Int, to: Int, steps: [CGFloat]) {
+        let now = from == to || !steps.indices.contains(from)
+            ? nil : StripPlace(tab: tab.id, run: run, from: from, to: to, width: steps[from])
+        guard now != stripPlace else { return }
+        withAnimation(Motion.settle) { stripPlace = now }
+    }
+
+    /// How far the tab at `index` of `run` slides over to make way for the
+    /// one carried (stripPlace): a place back towards where it was picked
+    /// up from, for each tab between there and where it would land.
+    private func stripShift(_ index: Int, run: String) -> CGFloat {
+        guard let place = stripPlace, place.run == run, index != place.from else { return 0 }
+        if place.to > place.from, index > place.from, index <= place.to { return -place.width }
+        if place.to < place.from, index >= place.to, index < place.from { return place.width }
+        return 0
     }
 
     /// Each place in a run: a pin's width, a pair's or a tab's, and the gap.
@@ -1844,6 +1889,17 @@ struct Carried: ViewModifier {
         }
         return true
     }
+}
+
+/// A tab carried along a run across the top, and where it would land
+/// there (TabBar.stripPlace).
+struct StripPlace: Equatable {
+    let tab: Tab.ID
+    let run: String
+    let from: Int
+    let to: Int
+    /// The carried tab's place: its width and the gap after it.
+    let width: CGFloat
 }
 
 /// A tab is being carried along the run of tabs across the top: every tab of

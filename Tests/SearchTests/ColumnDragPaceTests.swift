@@ -358,6 +358,44 @@ final class ColumnDragPaceTests: XCTestCase {
         XCTAssertEqual(SideBar.drawnMembers[t[2].id]?.minY, held[t[2].id]?.minY, "no other row moves when it is let go")
     }
 
+    /// A tab carried along the top: the others slide over to show where it
+    /// would land, the tabs are not moved (nor the window told) until it is
+    /// let go, and it lands there. Moved at every tab it passed, each
+    /// crossing published the whole window.
+    func testATabCarriedAlongTheTopPublishesNothingUntilItIsLetGo() async throws {
+        let browser = makeBrowser(tabs: 5)
+        browser.prefs.defaultSidebar = false
+        let t = browser.tabs
+        browser.select(t[0])
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1100, height: Shared.prefs.defaultLayout.strip),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: TabBar(browser: browser))
+        window.orderFrontRegardless()
+        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
+        windows.append(window)
+        try await settle()
+        TabDrag.testPointer = NSPoint(x: window.frame.midX, y: window.frame.midY)
+        defer { TabDrag.testPointer = nil }
+        let y = Shared.prefs.defaultLayout.strip / 2
+        // The second of five, each about 150 wide after the lights, carried
+        // on past the middle of the fourth.
+        var x: CGFloat = 330
+        try await send(.leftMouseDown, at: NSPoint(x: x, y: y), in: window)
+        try await settle()
+        published = 0
+        for _ in 0..<60 {
+            x += 4
+            try await send(.leftMouseDragged, at: NSPoint(x: x, y: y), in: window, pause: 5)
+        }
+        try await settle()
+        XCTAssertEqual(published, 0, "nothing is published while it is carried")
+        XCTAssertEqual(browser.tabs.map(\.id), t.map(\.id), "nor moved")
+        try await send(.leftMouseUp, at: NSPoint(x: x, y: y), in: window)
+        try await settle()
+        XCTAssertEqual(browser.tabs.map(\.id), [t[0], t[2], t[3], t[1], t[4]].map(\.id), "it lands where it was shown")
+    }
+
     /// Six tabs with groups on: the first four in a group, the last two
     /// loose under it, the column drawn.
     private func grouped() async throws -> (Browser, [Search.Tab], UUID, NSWindow) {
