@@ -1272,7 +1272,7 @@ struct ContentView: View {
             // Settings › The field in the middle of the window: over the
             // whole window, as Arc's, in place of the page's (idea 753).
             Omnibox(browser: browser, over: true, high: true,
-                    column: (sidebar ? sideWidth : 0, sideOnRight))
+                    column: (sidebar ? sideWidth : 0, sidebar ? farGap : 0, sideOnRight))
         } else if browser.prefs.splitView, browser.blankFieldOnWindow {
             // An empty tab's tiles stay with its field: the page's height,
             // the whole window's width (#919).

@@ -6,8 +6,8 @@ import XCTest
 /// covering it (#1286).
 final class FieldOffColumnTests: XCTestCase {
     /// The field's left and right edges on a window this wide.
-    private func edges(_ window: CGFloat, clear: CGFloat, onRight: Bool = false) -> (CGFloat, CGFloat) {
-        let place = Omnibox.place(across: window, clear: clear, onRight: onRight)
+    private func edges(_ window: CGFloat, clear: CGFloat, far: CGFloat = 8, onRight: Bool = false) -> (CGFloat, CGFloat) {
+        let place = Omnibox.place(across: window, clear: clear, far: far, onRight: onRight)
         let left = (window - place.width) / 2 + place.shift
         return (left, left + place.width)
     }
@@ -29,12 +29,18 @@ final class FieldOffColumnTests: XCTestCase {
             for clear in [CGFloat(60), 240, 320] where window - clear > 100 {
                 let (left, right) = edges(window, clear: clear)
                 XCTAssertGreaterThanOrEqual(left, clear + 14 - 0.001, "left column, window \(window), column \(clear)")
-                XCTAssertLessThanOrEqual(right, window - 14 + 0.001, "left column, window \(window), column \(clear)")
+                XCTAssertLessThanOrEqual(right, window - 8 - 14 + 0.001, "left column, window \(window), column \(clear)")
                 let (l, r) = edges(window, clear: clear, onRight: true)
                 XCTAssertLessThanOrEqual(r, window - clear - 14 + 0.001, "right column, window \(window), column \(clear)")
-                XCTAssertGreaterThanOrEqual(l, 14 - 0.001, "right column, window \(window), column \(clear)")
+                XCTAssertGreaterThanOrEqual(l, 8 + 14 - 0.001, "right column, window \(window), column \(clear)")
             }
         }
+    }
+
+    /// Narrowed all the way, it is as far in from the page's two edges.
+    func testNarrowedItSitsInTheMiddleOfThePage() {
+        let (left, right) = edges(700, clear: 240)
+        XCTAssertEqual(left - 240, 700 - 8 - right, accuracy: 0.001)
     }
 
     /// Narrowing the window moves the field by a little at a time, never in

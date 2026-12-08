@@ -41,13 +41,14 @@ struct Omnibox: View {
     /// How wide it is on a page this size.
     static func width(in page: CGSize) -> CGFloat { min(width, max(0, page.width - 28)) }
     /// How wide it is, and how far from the middle, centred on a window
-    /// this wide with the column `clear` wide down one side: in the middle
-    /// while it misses the column, then kept 14 pt off it and narrowed to
-    /// the room beside it (#1286). Positive moves it away from the left.
-    static func place(across window: CGFloat, clear: CGFloat, onRight: Bool = false) -> (width: CGFloat, shift: CGFloat) {
+    /// this wide with the column `clear` wide down one side and the page's
+    /// card `far` from the other edge: in the middle while it misses the
+    /// column, then kept 14 pt off it and narrowed to the page beside it,
+    /// as far in from both its edges (#1286). Positive moves it right.
+    static func place(across window: CGFloat, clear: CGFloat, far: CGFloat = 0, onRight: Bool = false) -> (width: CGFloat, shift: CGFloat) {
         let whole = width(in: CGSize(width: window, height: 0))
         guard clear > 0, (window - whole) / 2 < clear + 14 else { return (whole, 0) }
-        let narrowed = min(whole, max(0, window - clear - 28))
+        let narrowed = min(whole, max(0, window - clear - far - 28))
         let shift = max(0, clear + 14 - (window - narrowed) / 2)
         return (narrowed, onRight ? -shift : shift)
     }
@@ -77,8 +78,9 @@ struct Omnibox: View {
     /// in the middle of the window (idea 753).
     var high = false
     /// The column beside it, for a field drawn on the whole window: how
-    /// wide, and on which side, so the field stays off it.
-    var column: (width: CGFloat, onRight: Bool) = (0, false)
+    /// wide, on which side, and how far the page's card is from the other
+    /// edge, so the field stays off the column and on the page.
+    var column: (width: CGFloat, far: CGFloat, onRight: Bool) = (0, 0, false)
 
     /// The page's card corners, for the cover over a pane (see CardClip):
     /// cut to them, as the page under it is, not square over them. Nought
@@ -90,7 +92,7 @@ struct Omnibox: View {
     var tilesEditorForTest: HomeTiles.Editing?
 
     init(browser: Browser, over: Bool, fitted: Bool = false, tab: Tab.ID? = nil, listOnly: CGFloat? = nil, high: Bool = false,
-         column: (width: CGFloat, onRight: Bool) = (0, false),
+         column: (width: CGFloat, far: CGFloat, onRight: Bool) = (0, 0, false),
          corner: CGFloat = 0, squareTop: Bool = false, tilesEditorForTest: HomeTiles.Editing? = nil) {
         self.tilesEditorForTest = tilesEditorForTest
         self.high = high
@@ -116,7 +118,8 @@ struct Omnibox: View {
                 }
             } else {
                 GeometryReader { geometry in
-                    let place = Omnibox.place(across: geometry.size.width, clear: column.width, onRight: column.onRight)
+                    let place = Omnibox.place(across: geometry.size.width, clear: column.width,
+                                              far: column.far, onRight: column.onRight)
                     content(width: place.width, shift: place.shift, top: Omnibox.top(in: geometry.size))
                 }
             }
