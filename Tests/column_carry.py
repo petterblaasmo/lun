@@ -45,7 +45,8 @@ another row moved in a frame while held, and the most any moved once let
 go (`settle`).
 
 `--groups` with tab groups on (loose); `--app PATH` runs another build.
-`--table FROM TO` prints the frames of one carry instead; `--out DIR` keeps
+`--table FROM TO` prints the frames of one carry instead, after the carries
+of any `--first FROM TO`; `--out DIR` keeps
 the pictures; `--scale 2` pictures them at the screen's scale;
 `--appearance dark`; `--pairs N` carries only the first N pairs.
 """
@@ -390,6 +391,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--kind", default="loose", choices=sorted(KINDS))
     ap.add_argument("--table", nargs=2, type=int, metavar=("FROM", "TO"))
+    ap.add_argument("--first", nargs=2, type=int, metavar=("FROM", "TO"), action="append", default=[])
     ap.add_argument("--out")
     ap.add_argument("--scale", type=float, default=1)
     ap.add_argument("--appearance", default="light")
@@ -410,6 +412,11 @@ def main():
         # Each line's leading edge as it stands now, by its colour.
         pos = {n: rest[n][0] for n in order}
         if args.table:
+            for a, b in args.first:
+                seen = read(carry(KIND, scale, [(n, pos[n]) for n in order], a, b, f"first-{a}-{b}"),
+                            a, full, [pos[n] for n in order], order)
+                order, pos = seen["order"], seen["drawn"]
+                print("first", a, b, "→", order)
             a, b = args.table
             frames = carry(KIND, scale, [(n, pos[n]) for n in order], a, b, f"carry-{a}-{b}")
             table(frames, a, order)
