@@ -40,6 +40,17 @@ struct Omnibox: View {
 
     /// How wide it is on a page this size.
     static func width(in page: CGSize) -> CGFloat { min(width, max(0, page.width - 28)) }
+    /// How wide it is, and how far from the middle, centred on a window
+    /// this wide with the column `clear` wide down one side: in the middle
+    /// while it misses the column, then kept 14 pt off it and narrowed to
+    /// the room beside it (#1286). Positive moves it away from the left.
+    static func place(across window: CGFloat, clear: CGFloat, onRight: Bool = false) -> (width: CGFloat, shift: CGFloat) {
+        let whole = width(in: CGSize(width: window, height: 0))
+        guard clear > 0, (window - whole) / 2 < clear + 14 else { return (whole, 0) }
+        let narrowed = min(whole, max(0, window - clear - 28))
+        let shift = max(0, clear + 14 - (window - narrowed) / 2)
+        return (narrowed, onRight ? -shift : shift)
+    }
     /// How far down a page this size its top edge is: in the upper part, as
     /// Spotlight's, with room under it for the list.
     static func top(in page: CGSize) -> CGFloat { max(20, page.height * 0.24) }
@@ -65,6 +76,9 @@ struct Omnibox: View {
     /// Drawn by the window, centred on all of it, for Settings › The field
     /// in the middle of the window (idea 753).
     var high = false
+    /// The column beside it, for a field drawn on the whole window: how
+    /// wide, and on which side, so the field stays off it.
+    var column: (width: CGFloat, onRight: Bool) = (0, false)
 
     /// The page's card corners, for the cover over a pane (see CardClip):
     /// cut to them, as the page under it is, not square over them. Nought
@@ -76,9 +90,11 @@ struct Omnibox: View {
     var tilesEditorForTest: HomeTiles.Editing?
 
     init(browser: Browser, over: Bool, fitted: Bool = false, tab: Tab.ID? = nil, listOnly: CGFloat? = nil, high: Bool = false,
+         column: (width: CGFloat, onRight: Bool) = (0, false),
          corner: CGFloat = 0, squareTop: Bool = false, tilesEditorForTest: HomeTiles.Editing? = nil) {
         self.tilesEditorForTest = tilesEditorForTest
         self.high = high
+        self.column = column
         self.corner = corner
         self.squareTop = squareTop
         self.browser = browser
@@ -100,7 +116,8 @@ struct Omnibox: View {
                 }
             } else {
                 GeometryReader { geometry in
-                    content(width: Omnibox.width(in: geometry.size), top: Omnibox.top(in: geometry.size))
+                    let place = Omnibox.place(across: geometry.size.width, clear: column.width, onRight: column.onRight)
+                    content(width: place.width, shift: place.shift, top: Omnibox.top(in: geometry.size))
                 }
             }
         }
@@ -109,8 +126,9 @@ struct Omnibox: View {
 
     private var listed: Bool { !browser.offers.isEmpty || browser.siteOffer != nil || browser.switcherNote != nil }
 
-    /// `top`: the card that far down from the top.
-    private func content(width: CGFloat, top: CGFloat) -> some View {
+    /// `top`: the card that far down from the top; `shift`: that far right
+    /// of the middle.
+    private func content(width: CGFloat, shift: CGFloat, top: CGFloat) -> some View {
         ZStack(alignment: .top) {
             // Keep the container mounted: only the field scales, while the
             // page's cover fades without pulling its edges into view. Not
@@ -148,6 +166,7 @@ struct Omnibox: View {
 
                 card
                     .frame(width: width)
+                    .offset(x: shift)
                     .padding(.top, top)
                     .transition(.card(from: .top))
                     // The list's arrival and its leaving are animated from here,
