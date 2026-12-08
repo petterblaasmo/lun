@@ -92,6 +92,7 @@ extension Browser {
         // had been, the window's buttons over it — and slid out again.
         if folded, peeking {
             foldTicket += 1
+            holdPage(out: true)
             moveColumn(out: true) {
                 self.peeking = false
                 self.folded = false
@@ -145,8 +146,32 @@ extension Browser {
             return
         }
         let away = !folded
+        holdPage(out: folded)
         moveColumn(out: folded) { self.folded.toggle() }
         if away, leavingOnGlass { leaveOnGlass(false, after: Motion.columnAway + 0.1) }
+    }
+
+    /// The page held at one size while the column slides (ContentView's
+    /// stage): the larger of the two, the column's room gone, so it is laid
+    /// out once as the slide starts going away, and once more as it ends
+    /// coming back. Laid out again at every frame of the slide, a heavy page
+    /// (YouTube, GitHub, Apple's documentation) kept WebKit 10 to 20 frames
+    /// behind: the column skipped frames, up to 65 ms apart, and the page
+    /// was cut by the card on one side and snapped into place after it
+    /// (fold_real.py). Held, the slide moves nothing WebKit draws. Not
+    /// where the column doesn't slide: Reduce Motion gives the page its room
+    /// first (`foldingAway`), and the fade gives it at once.
+    func holdPage(out: Bool) {
+        guard !Motion.reduced, !(layout.sidebar && Motion.fadesColumn) else { return }
+        holdTicket += 1
+        let ticket = holdTicket
+        var still = Transaction()
+        still.disablesAnimations = true
+        if !foldHold { withTransaction(still) { foldHold = true } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.foldRested(out: out)) { [weak self] in
+            guard let self, ticket == self.holdTicket else { return }
+            withTransaction(still) { self.foldHold = false }
+        }
     }
 
     /// `change`, which brings the column out (`out`) or puts it away, on

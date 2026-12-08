@@ -916,6 +916,18 @@ enum Motion {
         return slide(out: false) ?? 0.2
     }
 
+    /// When the column's slide looks done: the slide's length, or where the
+    /// spring (Motion.fold) has come within a point of its end, about its
+    /// response (a 240-point slide decays by e^(-ζ·2π/response·t)). The
+    /// page held through it (Browser.holdPage) is laid out at its own size
+    /// then, not at `glideRested`, which waits out the spring's last half
+    /// point: twice as long, the page stayed wide under the column after
+    /// it had landed.
+    static func foldRested(out: Bool) -> TimeInterval {
+        if let slide = slide(out: out) { return slide + 0.02 }
+        return fold(out: out).response * 1.1
+    }
+
     static func folding(out: Bool) -> Animation? {
         if reduced { return nil }
         if let slide = slide(out: out) {
@@ -1565,6 +1577,10 @@ struct CardClip: ViewModifier, Animatable {
     /// The page's top the bars cover, brought down over it in full screen:
     /// cut, card or not, so the page stays where it is (FullScreenReveal).
     var cut: CGFloat = 0
+    /// Where the page is laid out in the window while ⌘S holds it
+    /// (Browser.holdPage), not animated: the card is cut where it is, not
+    /// in the page's middle or from its leading edge.
+    var laid: EdgeInsets? = nil
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>,
                                        AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>> {
@@ -1580,8 +1596,9 @@ struct CardClip: ViewModifier, Animatable {
     func body(content: Content) -> some View {
         func pixel(_ x: CGFloat) -> CGFloat { scale > 0 ? (x * scale).rounded() / scale : x }
         let across = CGSize(width: pixel(card.leading + card.trailing), height: pixel(card.top + card.bottom))
+        let at = laid.map { CGPoint(x: pixel(card.leading - $0.leading), y: pixel(card.top - $0.top)) }
         return content.background(Rider(across: on ? across : nil, corner: on ? max(0, corner) : 0, squareTop: squareTop,
-                                        centred: centred, cut: pixel(max(0, cut))))
+                                        centred: centred, cut: pixel(max(0, cut)), at: on ? at : nil))
     }
 
     /// The card, measured in the window: the room it leaves across and
@@ -1594,6 +1611,7 @@ struct CardClip: ViewModifier, Animatable {
         let squareTop: Bool
         let centred: Bool
         let cut: CGFloat
+        let at: CGPoint?
 
         func makeNSView(context: Context) -> NSView { Unseen() }
 
@@ -1610,8 +1628,8 @@ struct CardClip: ViewModifier, Animatable {
                 }
             }
             switch unseen.stage {
-            case let panes as PaneStage: panes.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, cut: cut)
-            case let one as StageView: one.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, cut: cut)
+            case let panes as PaneStage: panes.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, cut: cut, at: at)
+            case let one as StageView: one.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, cut: cut, at: at)
             default: break
             }
         }
