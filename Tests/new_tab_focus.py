@@ -123,6 +123,17 @@ def main():
         t.ok("⌘T held: one blank tab, the field with the keys", landed(f) and len(blanks) == 1, (f, len(blanks)))
         back_to(a)
 
+        # An empty tab already open, gone to rather than opened (#1285). A
+        # click on its row and ⌃Tab's pick both go through select.
+        blank = next(x["id"] for x in sv.sp("state")["tabs"] if not x["url"])
+
+        def to_blank():
+            sv.sp("select", id=blank); time.sleep(0.3)
+            press(LETTERS["b"], "b"); time.sleep(0.2)
+            f = field(); f["want"] = f["typed"] if f["typed"].endswith("b") else "b"
+            back_to(a); return f
+        every(t, "an empty tab already open, gone to from a page", 6, to_blank)
+
         sv.sp("enabled", on=False); time.sleep(0.3)
         every(t, "Split View off: ⌘T from a page, then a letter", 4, from_page)
         every(t, "Split View off: ⌘L over the page, then ⌘T", 4, from_raised_field)

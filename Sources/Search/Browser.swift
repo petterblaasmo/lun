@@ -6349,6 +6349,9 @@ final class Browser: NSObject, ObservableObject {
         rememberSession()
         editing = false
         typed = tab.isBlank ? tab.draft : ""
+        // An empty tab gone to is a field to type in, as ⌘T's is (#1285):
+        // by ⌃Tab, a click on its row, or the tab closed in front of it.
+        if tab.isBlank { focusRequest += 1 }
     }
 
     /// ⌘W closes what is in front: a peek, then a card over the page (What's
