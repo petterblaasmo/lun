@@ -65,6 +65,47 @@ final class BookmarkFolderMemoryTests: XCTestCase {
         XCTAssertNil(bookmarks.parent(of: fourth))
     }
 
+    /// ⇧⌘B with ⌘T's field up over a page and an address typed into it:
+    /// the typed address is kept, not the page under the field (upstream
+    /// Search #2210).
+    func testAddressTypedInTheNewTabFieldIsTheOneKept() throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        let bookmarks = browser.bookmarks
+        let prefs = browser.prefs
+        let saved = (bookmarks.lastFolder, prefs.floatingNewTab)
+        var made: [Bookmark.ID] = []
+        defer {
+            for id in made { bookmarks.remove(id) }
+            bookmarks.lastFolder = saved.0
+            prefs.floatingNewTab = saved.1
+            browser.closeAll()
+        }
+        bookmarks.lastFolder = nil
+        prefs.floatingNewTab = true
+        browser.folded = false
+        let below = try XCTUnwrap(browser.active)
+        below.restore(url: URL(string: "https://example.com/below-\(UUID().uuidString)")!, title: "below")
+        let tag = UUID().uuidString.prefix(8).lowercased()
+        browser.launch()
+        XCTAssertTrue(browser.launching)
+        browser.typed = "typed-\(tag).example.org"
+        browser.bookmarkCurrent()
+        let kept = try XCTUnwrap(bookmarks.bookmark(for: URL(string: "https://typed-\(tag).example.org")!))
+        made.append(kept.id)
+        XCTAssertFalse(bookmarks.contains(below.address!), "the page under the field is left alone")
+        XCTAssertEqual(browser.bookmarkCard, kept.id)
+        XCTAssertFalse(browser.launching)
+        // Words that are no address: the page in front, as before.
+        browser.bookmarkCard = nil
+        browser.launch()
+        browser.typed = "hotel deals"
+        browser.bookmarkCurrent()
+        let page = try XCTUnwrap(bookmarks.bookmark(for: below.address!))
+        made.append(page.id)
+        XCTAssertEqual(browser.bookmarkCard, page.id)
+    }
+
     /// Each profile's bookmarks remember their own folder.
     func testEachProfileRemembersItsOwn() {
         let tag = UUID().uuidString
