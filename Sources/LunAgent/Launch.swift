@@ -15,9 +15,23 @@ enum LunLauncher {
     /// every call, each a second Lun.
     nonisolated(unsafe) private(set) static var opened: Date?
 
+    /// Left by whichever helper opens Lun, for every other one to see:
+    /// agents started together each opened a copy of a test world's Lun,
+    /// which `open -n` starts however many are running. (Yours is opened
+    /// without -n, and macOS starts it once.)
+    static func marker(world: String?) -> String {
+        NSTemporaryDirectory() + "lun-opening-" + (world ?? "lun")
+    }
+
+    /// When some helper last opened this Lun, from the marker.
+    static func lastOpened(world: String?) -> Date? {
+        let seen = (try? FileManager.default.attributesOfItem(atPath: marker(world: world)))?[.modificationDate] as? Date
+        return [opened, seen].compactMap { $0 }.max()
+    }
+
     /// Whether this Lun, or a test world's, is running already.
     static func running(world: String?, bundleID: String) -> Bool {
-        if world != nil, opened != nil { return true }
+        if world != nil, let last = lastOpened(world: world), Date().timeIntervalSince(last) < patience { return true }
         guard let world else { return !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty }
         // A test world is told apart by its folder: one running there holds
         // the bench's socket, which the tests always turn on.
@@ -28,7 +42,7 @@ enum LunLauncher {
     /// will be once it is up. One that has been running longer and isn't
     /// listening has the setting off, and is not waited for.
     static func starting(world: String?, bundleID: String) -> Bool {
-        if let opened, Date().timeIntervalSince(opened) < patience { return true }
+        if let last = lastOpened(world: world), Date().timeIntervalSince(last) < patience { return true }
         guard world == nil else { return false }
         let now = Date()
         return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).contains { app in
@@ -48,17 +62,18 @@ enum LunLauncher {
         open.arguments = arguments
         open.standardOutput = FileHandle.nullDevice
         open.standardError = FileHandle.nullDevice
+        opened = Date()
+        FileManager.default.createFile(atPath: marker(world: world), contents: nil)
         do { try open.run() } catch { return false }
         open.waitUntilExit()
         guard open.terminationStatus == 0 else { return false }
-        opened = Date()
-        return wait(for: socket)
+        return wait(for: socket, world: world)
     }
 
     /// Its socket waited for, until `patience` after it was opened (or from
     /// now): false if it never came.
-    static func wait(for socket: String) -> Bool {
-        let deadline = (opened ?? Date()).addingTimeInterval(patience)
+    static func wait(for socket: String, world: String? = nil) -> Bool {
+        let deadline = (lastOpened(world: world) ?? Date()).addingTimeInterval(patience)
         var info = stat()
         while Date() < deadline {
             if stat(socket, &info) == 0 { return true }

@@ -135,7 +135,7 @@ final class LunConnection {
             if LunLauncher.running(world: world, bundleID: id) {
                 // Opened a moment ago, by this call's predecessor or by you:
                 // waited for, not opened again.
-                guard LunLauncher.starting(world: world, bundleID: id), LunLauncher.wait(for: path) else { throw notListening }
+                guard LunLauncher.starting(world: world, bundleID: id), LunLauncher.wait(for: path, world: world) else { throw notListening }
             } else if !LunLauncher.open(app, world: world, socket: path) {
                 // No Lun running at all: this one opened in the background.
                 throw Refusal("not_listening", "Lun opened, but isn't open for coding agents",
