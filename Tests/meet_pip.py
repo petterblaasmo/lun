@@ -94,6 +94,9 @@ srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
 threading.Thread(target=srv.serve_forever, daemon=True).start()
 sv.BASE = f"http://127.0.0.1:{srv.server_port}"
 OTHER = f"http://localhost:{srv.server_port}"
+# Pictures of the whole window: kept in MEET_PIP_PICTURES when it is set.
+PICTURES = os.environ.get("MEET_PIP_PICTURES") or "/private/tmp/claude-501"
+os.makedirs(PICTURES, exist_ok=True)
 
 
 def mp(action="state", **f): return sv.cmd({"do": "meetpip", "action": action, **f})
@@ -233,6 +236,26 @@ try:
     sv.sp("select", id=call)
     t.ok("back to the call: it closes by itself", until(lambda: mp()["windows"] == []), mp())
     t.ok("and the page heard pagehide", until(lambda: sv.ev(call, "closedPiP") == closed1 + 1), sv.ev(call, "JSON.stringify(log)"))
+
+    # Back to tab, in its title bar, as Chrome's: the call's tab in front,
+    # and the window closed, as Meet closes it when you come back.
+    sv.sp("select", id=other)
+    t.ok("away from the call: the window opens", until(lambda: len(mp()["windows"]) == 1), mp())
+    w = mp()["windows"][0] if mp()["windows"] else {}
+    t.ok("it has Back to tab", w.get("backShown") is True, w)
+    for look in ("light", "dark"):
+        pic = mp("picture", appearance=look, path=f"{PICTURES}/meet-pip-{look}.png")
+        drawn = os.path.exists(pic.get("path", "")) and os.path.getsize(pic["path"]) > 0
+        t.ok(f"a picture of the whole window, {look}, Back to tab at the right of its title bar, nothing shown",
+             drawn and pic.get("button", [0])[0] > pic["size"][0] / 2 and nothing_on_screen(), pic)
+        if drawn and "MEET_PIP_PICTURES" not in os.environ: os.remove(pic["path"])
+    closed2 = sv.ev(call, "closedPiP")
+    back = mp("back")
+    t.ok("pressing Back to tab closes the window", back.get("open") == 0 and mp()["windows"] == [], back)
+    t.ok("and selects the call's tab", back.get("active") == call, (back, call))
+    t.ok("the page heard pagehide and took its tile back",
+         until(lambda: sv.ev(call, "closedPiP") == closed2 + 1 and sv.ev(call, "!!document.querySelector('#home #tile')")),
+         sv.ev(call, "JSON.stringify([closedPiP, log])"))
 
     # A window opened by hand stays when you come back, as in Chrome.
     sv.cmd({"do": "tap", "id": call, "selector": "#pip"})
