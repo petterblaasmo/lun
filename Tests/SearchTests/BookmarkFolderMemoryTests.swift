@@ -66,9 +66,9 @@ final class BookmarkFolderMemoryTests: XCTestCase {
     }
 
     /// ⇧⌘B with ⌘T's field up over a page and an address typed into it:
-    /// the typed address is kept, not the page under the field (#1355,
-    /// upstream Search #2210).
-    func testAddressTypedInTheNewTabFieldIsTheOneKept() {
+    /// the typed address is kept, not the page under the field (upstream
+    /// Search #2210).
+    func testAddressTypedInTheNewTabFieldIsTheOneKept() throws {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         let bookmarks = browser.bookmarks
@@ -84,14 +84,14 @@ final class BookmarkFolderMemoryTests: XCTestCase {
         bookmarks.lastFolder = nil
         prefs.floatingNewTab = true
         browser.folded = false
-        let below = try! XCTUnwrap(browser.active)
+        let below = try XCTUnwrap(browser.active)
         below.restore(url: URL(string: "https://example.com/below-\(UUID().uuidString)")!, title: "below")
         let tag = UUID().uuidString.prefix(8).lowercased()
         browser.launch()
         XCTAssertTrue(browser.launching)
         browser.typed = "typed-\(tag).example.org"
         browser.bookmarkCurrent()
-        let kept = try! XCTUnwrap(bookmarks.bookmark(for: URL(string: "https://typed-\(tag).example.org")!))
+        let kept = try XCTUnwrap(bookmarks.bookmark(for: URL(string: "https://typed-\(tag).example.org")!))
         made.append(kept.id)
         XCTAssertFalse(bookmarks.contains(below.address!), "the page under the field is left alone")
         XCTAssertEqual(browser.bookmarkCard, kept.id)
@@ -101,7 +101,7 @@ final class BookmarkFolderMemoryTests: XCTestCase {
         browser.launch()
         browser.typed = "hotel deals"
         browser.bookmarkCurrent()
-        let page = try! XCTUnwrap(bookmarks.bookmark(for: below.address!))
+        let page = try XCTUnwrap(bookmarks.bookmark(for: below.address!))
         made.append(page.id)
         XCTAssertEqual(browser.bookmarkCard, page.id)
     }

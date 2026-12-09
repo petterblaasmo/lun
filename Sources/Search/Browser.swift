@@ -370,11 +370,11 @@ final class Browser: NSObject, ObservableObject {
     /// there is nothing to hang the card from, and a word says what
     /// happened instead (#1496).
     ///
-    /// With ⌘T's field up over a page and an address typed into it, that
-    /// address is the one kept, not the page under the field (#1355,
-    /// upstream Search #2210).
+    /// With ⌘T's field up over a page and an address in it, typed or
+    /// finished with Tab, that address is the one kept, not the page under
+    /// the field (upstream Search #2210).
     func bookmarkCurrent() {
-        if launching, let url = Address.url(from: typed),
+        if launching, let url = walkedRow.map({ $0.kind.isPlace ? $0.url : nil }) ?? Address.url(from: typed),
            ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host()?.isEmpty == false {
             dismiss()
             launchDraft = ""
@@ -10476,31 +10476,10 @@ final class Browser: NSObject, ObservableObject {
     ///
     /// `aside`: ⌘Return, as in Safari. The place opens in a new tab and the
     /// tab you were on is left as it was, behind it unless `front` (⇧⌘Return)
-    /// asks to go there.
+    /// asks to go there. In ⌘T's floating field, whose Return opens a new tab
+    /// already, it takes the field as it is instead (see submitAsShown).
     func submit(aside: Bool = false, front: Bool = false) {
-        // ⌘Return in ⌘T's floating field: exactly what is in the field, in a
-        // tab of its own as Return would, no row of the list and no grey
-        // ending taken (#1355, upstream Search #2308). An ending accepted
-        // with Tab is in the field. With nothing typed, the New Tab row on
-        // top is still what it opens (#1353).
-        if aside, launching, !summoning, siteChip == nil {
-            let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty {
-                guard let url = destination(for: text) else {
-                    refusals += 1
-                    return
-                }
-                picked = nil
-                if let page = InternalPage(url: url) {
-                    show(page)
-                    return
-                }
-                let address = Address.url(from: text) != nil
-                goFromField(to: url, fromSwitcher: false, aside: false, front: true, typedAddress: address,
-                            guessed: address && !text.contains("://"))
-                return
-            }
-        }
+        if aside, launching, !summoning, siteChip == nil, submitAsShown() { return }
         // Words given to ⌘K over a page go to a new tab (see switcherFallback).
         let fromSwitcher = summoning && active?.isBlank == false
         // A page already open is switched to, not opened again.
@@ -10583,6 +10562,49 @@ final class Browser: NSObject, ObservableObject {
             && !typed.contains("://") && Address.url(from: typed) != nil
         goFromField(to: url, fromSwitcher: fromSwitcher, aside: aside, front: front,
                     typedAddress: typedAddress, guessed: guessed)
+    }
+
+    /// The row Tab or the arrows walked to, whose address or words the field
+    /// shows in place of what was typed. Never one picked by the typing
+    /// itself, which the field says nothing of.
+    private var walkedRow: Suggestion? {
+        guard !typing.pickedByTyping, let picked, offers.indices.contains(picked) else { return nil }
+        return offers[picked]
+    }
+
+    /// ⌘Return in ⌘T's floating field (#1355, upstream Search #2308): exactly
+    /// what the field shows, in a new tab in front, as Return opens one. An
+    /// address as typed or as Tab finished it, never the open tab it belongs
+    /// to; anything else searched for with the default engine. The row picked
+    /// by the typing, the grey ending and a site shortcut are passed over.
+    /// False leaves the key to Return: nothing typed, where the New Tab row is
+    /// what there is to take (#1353), a command walked to, or another app's
+    /// link.
+    private func submitAsShown() -> Bool {
+        let row = walkedRow
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let row {
+            if row.kind.isCommand { return false }
+        } else if text.isEmpty {
+            return false
+        } else if Address.otherApp(from: text) != nil {
+            picked = nil
+            ending = nil
+            return false
+        }
+        let address = row == nil ? Address.url(from: text) : nil
+        guard let url = row?.url ?? Address.file(from: text) ?? address ?? searchURL(for: text) else {
+            refusals += 1
+            return true
+        }
+        if let page = InternalPage(url: url) {
+            show(page)
+            picked = nil
+            return true
+        }
+        goFromField(to: url, fromSwitcher: false, aside: false, front: true, typedAddress: address != nil,
+                    guessed: address != nil && !text.contains("://"))
+        return true
     }
 
     /// An explicit address skips draft completion, commands and site searches,
