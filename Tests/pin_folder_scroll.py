@@ -7,9 +7,10 @@ shown, moved or resized, everything removed afterwards. A folder holding
 more pins than the window has room for, put down and folded, with the tab
 you are on below it: opened, the column must start scrolling where the
 stack was, at its top, not jump to the tab you are on (it went to the
-bottom, and the folder's heading had to be scrolled back to). Opened again while the
-column already scrolls, the offset stays where it was. A tab gone to is
-still scrolled into sight. Read through the bench's `columnscroll`.
+bottom, and the folder's heading had to be scrolled back to). Opened
+again while the column already scrolls, the offset stays where it was. A
+tab gone to is still scrolled into sight. Read through the bench's
+`columnscroll`.
 """
 import sys
 import time
