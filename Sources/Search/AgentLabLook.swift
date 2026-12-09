@@ -132,6 +132,10 @@ struct LabSteps: Equatable {
         String(address.split(separator: "/", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
     }
 
+    /// A number an agent gave, without its fraction. One past Int, where
+    /// converting it would trap, as Swift writes it: "1e+20".
+    static func whole(_ value: Double) -> String { Int(exactly: value.rounded(.towardZero)).map { String($0) } ?? String(value) }
+
     /// "38 ms", "1.2 s", "14 s".
     static func duration(_ seconds: TimeInterval) -> String {
         if seconds < 1 { return "\(max(0, Int((seconds * 1000).rounded()))) ms" }
@@ -184,7 +188,7 @@ struct LabSteps: Equatable {
         case "scroll":
             if let end = request["to"] as? String { return "to \(end)" }
             let dy = request["dy"] as? Double ?? 0, dx = request["dx"] as? Double ?? 0
-            return dx == 0 ? "\(Int(dy)) down" : "\(Int(dx)) across, \(Int(dy)) down"
+            return dx == 0 ? "\(whole(dy)) down" : "\(whole(dx)) across, \(whole(dy)) down"
         case "wait_for":
             for key in ["text", "role", "name", "url", "title", "selector"] {
                 if let value = request[key] as? String { return "\(key) \(quoted(String(value.prefix(48))))" }
