@@ -123,8 +123,10 @@ def main():
 
         status, out, err = lun("open", f"{BASE}/tidy")
         t.ok("open: left in Lun's window", status == 0 and out.startswith("opened"), (status, out, err))
-        tabs = sv.cmd({"do": "tabs"})
-        t.ok("where it is still open", f"{BASE}/tidy" in json.dumps(tabs), tabs)
+        # Its page signed in as you stays under its Done, not in your row (e8c664b7).
+        done = [d for d in agents().get("done", []) if d.get("client") == "lun open (command line)"]
+        t.ok("where it is still open", len(done) == 1 and len(done[0].get("left", [])) == 1
+             and f"127.0.0.1:{srv.server_port}/tidy" in done[0].get("summary", ""), done)
 
         status, out, err = lun("compare", f"{BASE}/tidy")
         t.ok("a wrong command is exit 64, before Lun is asked", status == 64 and "needs an address and a .png" in err,
