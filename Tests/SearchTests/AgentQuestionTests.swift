@@ -33,8 +33,14 @@ final class AgentQuestionTests: XCTestCase {
     private static let air: CGFloat = 40
 
     /// The question up in a window of `browser`'s, asked by "Claude Code".
-    private func ask(dark: Bool, waitingToo: [String] = [], refusedBefore: Bool = false) async throws -> (browser: Browser, host: NSView) {
+    private func ask(dark: Bool, waitingToo: [String] = [], refusedBefore: Bool = false,
+                     on: Bool = true) async throws -> (browser: Browser, host: NSView) {
         _ = NSApplication.shared
+        // With the setting on, unless asked about while it is off: then the
+        // question says Allow turns it on (AgentControl.dormant).
+        let was = Shared.prefs.agents
+        Shared.prefs.agents = on
+        addTeardownBlock { @MainActor in Shared.prefs.agents = was }
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         AgentControl.shared.showForTest("Claude Code", in: browser, asking: true, waitingToo: waitingToo,
@@ -190,6 +196,32 @@ final class AgentQuestionTests: XCTestCase {
             windows.last?.contentView = nil
         }
         XCTAssertEqual(AgentQuestion.askedAgain, "Lun can't remember this agent, so it will ask again next time.")
+    }
+
+    /// Asked while the setting is off: the question says that Allow turns
+    /// it on, and after a Don't Allow offers Stop Asking where Turn Off
+    /// Coding Agents… would be, since the setting is off already.
+    func testAskedWhileOffSaysAllowTurnsItOn() async throws {
+        let agents = AgentControl.shared
+        for dark in [false, true] {
+            let (_, onHost) = try await ask(dark: dark)
+            let on = try await picture(onHost, dark: dark)
+            agents.showForTest(nil)
+            windows.last?.contentView = nil
+            let (_, host) = try await ask(dark: dark, on: false)
+            XCTAssertTrue(agents.dormant)
+            let off = try await picture(host, dark: dark, name: "agent-question-off")
+            XCTAssertGreaterThan(off.pixelsHigh, on.pixelsHigh, "off: a line more, saying Allow turns it on")
+            XCTAssertNil(agents.turnOffLink?.window, "never told no: no Stop Asking")
+            agents.showForTest(nil)
+            windows.last?.contentView = nil
+            let (_, again) = try await ask(dark: dark, refusedBefore: true, on: false)
+            _ = try await picture(again, dark: dark, name: "agent-question-off-again")
+            XCTAssertNotNil(agents.turnOffLink?.window, "told no before, while off: Stop Asking is drawn")
+            agents.showForTest(nil)
+            windows.last?.contentView = nil
+        }
+        XCTAssertEqual(AgentQuestion.turnsOn, "Allowing it turns on Let coding agents use Lun, in Settings › General.")
     }
 
     /// The folder's box answers its click at once: ticked from the click
