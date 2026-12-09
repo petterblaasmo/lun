@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.5",
+            date: "9 December",
+            headline: "Downloads, a rest away.",
+            lead: "Rest the pointer on the downloads button to see them, take your history with you, and make a space from the + beside the others.",
+            painting: "jorde-christmas-900.jpg",
+            hero: Picture(light: "downloads-light.jpg", dark: "downloads-dark.jpg"),
+            features: [
+                Feature(symbol: "arrow.down.circle", title: "Downloads on hover", line: "Rest on the button, as Arc's shelf"),
+                Feature(symbol: "clock.arrow.circlepath", title: "Export History", line: "Saved as Safari's history file"),
+                Feature(symbol: "plus.circle", title: "A + for spaces", line: "Right after the last space"),
+            ],
+            more: ["New Tab first in ⌘T", "Reopen on a right-click", "Clear Site Data and Reload", "Order spaces in Settings", "Folders fold smoothly", "LastPass stays signed in"]
+        ),
+        Release(
             version: "0.4.4",
             date: "9 December",
             headline: "Thousands of pins, no waiting.",
             lead: "A big Arc import no longer holds Lun up, Reload reloads the tabs you picked, and a darkened Google Sheet takes edits again.",
             painting: "hansteen-snow-900.jpg",
-            hero: Picture(light: "pins-light.jpg", dark: "pins-dark.jpg"),
             features: [
                 Feature(symbol: "pin", title: "Thousands of pins", line: "A space of them switches in under a second"),
                 Feature(symbol: "arrow.clockwise", title: "Reload what you picked", line: "Tabs picked with ⌘-click, in place"),

@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `jorde-christmas-900.jpg`: Christmas Party, by Lars Jorde, 1895–1896.
+  https://commons.wikimedia.org/wiki/File:Lars_Jorde_-_Christmas_Party_-_NG.M.00475_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `hansteen-snow-900.jpg`: Drifting Snow, by Nils Hansteen, 1890.
   https://commons.wikimedia.org/wiki/File:Nils_Hansteen_-_Drifting_Snow_-_NG.M.00367_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `munthe-snow-900.jpg`: Wooded Landscape in Snow, by Ludvig Munthe, 1870.
