@@ -47,6 +47,9 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
         /// given as a string: a page that can load a sheet from another
         /// origin (test-other://), whose rules it then can't read.
         var served = false
+        /// Whether what is typed into keeps its site's colours, as on
+        /// Google's editors (Dusk.keepsEditors).
+        var editors = false
     }
 
     private static let world = WKContentWorld.world(name: "Search")
@@ -63,6 +66,35 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
     <h2>A light page</h2>
     <div style="background:#f3f6fb;border:1px solid #d8dee9;padding:12px;border-radius:8px">Text with a <a href=#>link</a></div>
     <p><img width=80 height=40 src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='40'%3E%3Crect width='40' height='40' fill='%23e53935'/%3E%3Crect x='40' width='40' height='40' fill='%23fdd835'/%3E%3C/svg%3E"> a picture, which keeps its colours</p>
+    """
+
+    /// A sheet as Google Sheets makes one: the grid on a canvas, and over
+    /// the cell being typed into its editor, whose writing comes from the
+    /// body and its ground from .cell-input, through Google's colour
+    /// variables, and what is typed in a span coloured in its style. The
+    /// formula bar of a sheet you can't edit says it isn't an editor.
+    private static let sheet = """
+    <style>body{color:var(--gm3-sys-color-on-surface,#1f1f1f);background:var(--gm3-sys-color-surface,#fff);margin:0;font:13px Arial}
+    .bar{background:#f9fbfd;padding:6px}canvas{display:block}
+    .input-box{position:absolute;left:100px;top:76px;width:120px;height:21px;box-shadow:0 0 0 2px #1a73e8}
+    .cell-input{width:100%;height:100%;margin:0;outline:none;white-space:pre-wrap;background-color:var(--gm3-sys-color-surface,#fff)}</style>
+    <div class=bar>File  Edit  View</div><div class=bar><div id=off class=cell-input contenteditable=false>=SUM(A1:A9)</div></div>
+    <canvas id=grid width=520 height=200 style="width:520px;height:200px"></canvas>
+    <div class=input-box><div id=ed class=cell-input contenteditable=true role=textbox></div></div>
+    <p id=outside style="color:#000000">Outside an editor</p>
+    <script>
+    setTimeout(function () {
+      var g = document.getElementById('grid').getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, 520, 200);
+      g.strokeStyle = '#e2e3e3'; for (var x = 0; x < 520; x += 100) { g.beginPath(); g.moveTo(x + .5, 0); g.lineTo(x + .5, 200); g.stroke(); }
+      for (var y = 0; y < 200; y += 21) { g.beginPath(); g.moveTo(0, y + .5); g.lineTo(520, y + .5); g.stroke(); }
+      g.fillStyle = '#000'; g.font = '13px Arial';
+      for (var r = 0; r < 9; r++) for (var k = 0; k < 5; k++) if (r !== 1 || k !== 1) g.fillText('Cell ' + r + k, k * 100 + 6, r * 21 + 15);
+      var typed = document.createElement('span');
+      typed.id = 'typed'; typed.setAttribute('style', 'color:#000000'); typed.textContent = 'Typed in a cell';
+      document.getElementById('ed').appendChild(typed);
+    }, 200);
+    </script>
     """
 
     private let fixtures: [Fixture] = [
@@ -393,6 +425,25 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
             </script>
             """, dark: false, shown: true,
                 looks: ["!document.querySelector('[data-office-dusk-paper]')"], settle: 1),
+        // Google's editors: what is typed into a sheet's cell computes to the
+        // colours Google wrote, since Sheets reads it back and can't read a
+        // darkened one (#1219), and the box is turned over by the filter as
+        // the canvas under it is. The page around it, and an editor on any
+        // other site, are darkened as before.
+        Fixture(name: "colours-google-editor", html: DuskHarness.sheet, dark: false, shown: true,
+                looks: ["getComputedStyle(find('#typed')).color === 'rgb(0, 0, 0)'",
+                        "getComputedStyle(find('#ed')).color === 'rgb(31, 31, 31)'",
+                        "getComputedStyle(find('#ed')).backgroundColor === 'rgb(255, 255, 255)'",
+                        "getComputedStyle(find('#ed')).filter.indexOf('invert') >= 0",
+                        "getComputedStyle(find('#off')).filter === 'none'", "lum('#off','color') > 0.4",
+                        "lum('#outside','color') > 0.4", "lum('body','backgroundColor') < 0.05",
+                        "find('#grid').hasAttribute('data-office-dusk-paper')"],
+                settle: 1.2, editors: true),
+        Fixture(name: "colours-other-editor", html: DuskHarness.sheet, dark: false, shown: true,
+                looks: ["getComputedStyle(find('#typed')).color.indexOf('oklch(') === 0",
+                        "lum('#typed','color') > 0.4", "lum('#ed','backgroundColor') < 0.05",
+                        "getComputedStyle(find('#ed')).filter === 'none'"],
+                settle: 1.2),
         // Frames follow their page: a light one darkens with it, a dark one
         // (a video player) is left alone, and one from another origin too.
         Fixture(name: "frames-on-a-light-page", html: """
@@ -578,7 +629,7 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
         configuration.setURLSchemeHandler(schemes, forURLScheme: "test-page")
         // Only this one site's answers, as Dusk.config hands them over.
         let host = "\(fixture.name).test"
-        let config: [String: Any] = ["on": true, "host": host, "mode": fixture.mode,
+        let config: [String: Any] = ["on": true, "host": host, "mode": fixture.mode, "editors": fixture.editors,
                                      "choice": fixture.sites[host].map { $0 as Any } ?? NSNull(),
                                      "known": fixture.seen[host].map { $0 as Any } ?? NSNull()]
         let json = String(data: (try? JSONSerialization.data(withJSONObject: config)) ?? Data(), encoding: .utf8) ?? "{}"
@@ -597,6 +648,9 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
         }
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 520, height: 320),
                               styleMask: .borderless, backing: .buffered, defer: false)
+        // Never seen, wherever macOS puts it.
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
         window.isReleasedWhenClosed = false
         window.appearance = NSAppearance(named: .darkAqua)
         window.contentView = web
