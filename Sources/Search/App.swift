@@ -246,6 +246,9 @@ struct SearchApp: App {
                     .shortcut("view.reload")
                 Button("Reload Page From Origin") { browser.reload(fromOrigin: true) }
                     .shortcut("view.reloadOrigin")
+                Button("Clear Site Data and Reload") { browser.clearSiteData() }
+                    .shortcut("view.clearSiteData")
+                    .disabled(!browser.canClearSiteData)
                 Button("Reading Mode") { browser.toggleReader() }
                     .shortcut("view.reader")
                 Button("Float Video") { browser.toggleFloat() }

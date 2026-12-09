@@ -273,6 +273,9 @@ struct Command: Identifiable {
         // Reading Mode, Safari's key for it, and a page reloaded from the
         // network was on ⌥⌘R, which nobody's hand knows. The two swapped.
         Command("view.reloadOrigin", "Reload Page From Origin", .view, KeyCombo("r", shift: true)) { $0.reload(fromOrigin: true) },
+        // One site's fresh start without the site card (#1302). No key
+        // until you give one: it signs you out of the site.
+        Command("view.clearSiteData", "Clear Site Data and Reload", .view, nil) { $0.clearSiteData() },
         Command("view.reader", "Reading Mode", .view, KeyCombo("r", option: true)) { $0.toggleReader() },
         Command("view.float", "Float Video", .view, KeyCombo("p", shift: true)) { $0.toggleFloat() },
         // No key of its own: every one near it is taken (⇧⌘T reopens a
