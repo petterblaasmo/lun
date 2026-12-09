@@ -146,9 +146,11 @@ struct KeyCombo: Codable, Hashable {
     static var tabNumberModifier: NSEvent.ModifierFlags { spacesOnCommand ? .control : .command }
 
     /// Whether the tabs' numbers should show: their modifier held, alone
-    /// or with others, as ⌘ always was.
+    /// or with others, as ⌘ always was. Not with ⇧⌘, which is on its way
+    /// to a macOS screenshot (⇧⌘3/4/5, ⌃⇧⌘ to copy it): the numbers go
+    /// before it's taken.
     static func holdsTabNumbers(_ flags: NSEvent.ModifierFlags) -> Bool {
-        flags.contains(tabNumberModifier)
+        flags.contains(tabNumberModifier) && !flags.contains([.command, .shift])
     }
 
     /// The tab numbers as menus write them: "⌘1–⌘9", or "⌃1–⌃9".
