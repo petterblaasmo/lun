@@ -1626,10 +1626,10 @@ struct SideBar: View {
                 } }
                 .frame(height: held ? 0 : nil, alignment: .top)
                 .opacity(held ? 0 : 1)
-                .modifier(Folded(shown: closing.contains(index) ? 0 : 1))
+                .modifier(Folded(shown: closing.contains(index) ? 0 : 1, height: lineSteps[index] - SideBar.gap))
                 // Inside a folder: comes in as the folder opens, the lines
                 // under it sliding down with it.
-                .transition(Self.lineDepth(line) > 0 ? .folded : .opacity)
+                .transition(Self.lineDepth(line) > 0 ? .folded(lineSteps[index] - SideBar.gap) : .opacity)
                 }
             }
             if let ghost, ghost.at >= lines.count, let carried { folderGhostRow(carried, depth: ghost.depth) }
