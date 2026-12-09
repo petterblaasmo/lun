@@ -134,6 +134,7 @@ struct HistoryPanel: View {
             } else {
                 Hunt(text: $browser.recallHunt, prompt: "Search titles and addresses", focus: $hunting)
                     .frame(width: 300)
+                Pill("Export…") { browser.exportHistory() }
                 Pill("Clear…") { withAnimation(Motion.settle) { browser.recallMode = .clearing } }
             }
         }

@@ -376,8 +376,8 @@ final class History: ObservableObject {
 
     // MARK: - writing
 
-    func record(_ url: URL, title: String) {
-        if loading != nil { duringLoad.append { $0.record(url, title: title) } }
+    func record(_ url: URL, title: String, at now: Date = Date()) {
+        if loading != nil { duringLoad.append { $0.record(url, title: title, at: now) } }
         guard History.isWeb(url), let url = History.kept(url) else { return }
         let key = History.identity(for: url)
         guard !key.isEmpty else { return }
@@ -390,17 +390,17 @@ final class History: ObservableObject {
         if !text.homepage, let homeURL = History.homepage(of: url) {
             let root = History.identity(for: homeURL)
             var home = visits[root] ?? Visit(
-                url: homeURL.absoluteString, key: root, title: "", count: 0, last: Date()
+                url: homeURL.absoluteString, key: root, title: "", count: 0, last: now
             )
             home.count = min(History.mostVisits, home.count + 1)
-            home.last = Date()
+            home.last = now
             visits[root] = home
             remember(home, url: homeURL)
         }
 
         if var seen = visits[key] {
             seen.count = min(History.mostVisits, seen.count + 1)
-            seen.last = Date()
+            seen.last = now
             seen.url = url.absoluteString
             if !title.isEmpty { seen.title = title }
             visits[key] = seen
@@ -410,7 +410,7 @@ final class History: ObservableObject {
                 key: key,
                 title: title,
                 count: 1,
-                last: Date()
+                last: now
             )
         }
         if let seen = visits[key] { remember(seen, url: url) }
@@ -924,6 +924,13 @@ final class History: ObservableObject {
     func flush() {
         if let loading { loaded(loading) }
         write(now: true)
+    }
+
+    /// Whatever the file holds, read in now if it is still being read: for
+    /// an export, which must not save a space's history half-loaded (or
+    /// empty, the first time it is asked for).
+    func settleLoad() {
+        if let loading { loaded(loading) }
     }
 
     private func write(now: Bool) {
