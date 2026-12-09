@@ -4,7 +4,9 @@
 Build first (`./build.sh`), then `python3 Tests/space_landing.py`. A hidden
 probe (spaces and tab groups on, Start with a fresh window off) gets a
 second space holding a folded group of three pages and an empty tab in
-front (Varun, 1.0.5):
+front (Varun, 1.0.5). Words are typed in that tab: an idle empty tab now
+goes when its space is left, and the space comes back on the tab before it
+(9ed3313f), so only one with words in it is still there to come back to:
 
 - mid-swipe, the space coming in is drawn with its group folded, as it will
   be once it lands, not with every page of the group out (Parked.drawn);
@@ -60,12 +62,17 @@ def main():
         sv.sp("newTab"); time.sleep(0.5)
         blank, st = front()
         t.ok("an empty tab in front", blank and blank["blank"], blank)
+        # Words in it keep it through a switch (9ed3313f).
+        typed = sv.cmd({"do": "field", "text": "fjords"})
+        t.ok("words typed in it", typed.get("typed") == "fjords", typed)
         group(name="Folder", fold=True)
         t.ok("the group is folded", group()["groups"][0]["collapsed"] is True)
 
-        # Point 3: the space coming in, drawn folded.
+        # Point 3: the space coming in, drawn folded. 20 points: short of
+        # what takes the swipe on with the tabs across the top, 0.6 of the
+        # 44-point strip since 58282660 (52 before it).
         space(action="go", index=1); time.sleep(0.8)
-        r = space(action="hold", dx=-30)
+        r = space(action="hold", dx=-20)
         d = r.get("drawn", {}).get("Two", {})
         t.ok("mid-swipe, the space coming in draws its group folded",
              r.get("swipe", 0) != 0 and [(x["name"], x["collapsed"], x["tabs"]) for x in d.get("groups", [])]
