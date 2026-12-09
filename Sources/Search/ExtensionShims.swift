@@ -919,15 +919,27 @@ enum ExtensionShims {
         // in the document with it and before the file can have run, to the
         // browser's own listener in the page's world, the first on the way
         // and the last (ExtensionPageScript.addresses), which gives it to
-        // that element's src while it is the script running.
+        // that element's src while it is the script running. That listener
+        // may not be there yet as the document starts: it asks as it comes,
+        // in the same turn, and hears then what it missed.
         const told = new WeakSet();
+        const say = (node, address) => {
+          const name = "search-script-address";
+          if (!node.dispatchEvent(new CustomEvent(name, { detail: address, cancelable: true }))) return;
+          const again = () => {
+            root.dispatchEvent(new CustomEvent(name, { detail: address }));
+            root.dispatchEvent(new FocusEvent(name, { relatedTarget: node }));
+          };
+          root.addEventListener(name + "-ask", again, { once: true });
+          setTimeout(() => root.removeEventListener(name + "-ask", again), 0);
+        };
         const tell = (node) => {
           try {
             if (told.has(node) || !node.isConnected) return;
             const address = ownAddress(node);
             if (!address) return;
             told.add(node);
-            node.dispatchEvent(new CustomEvent("search-script-address", { detail: address }));
+            say(node, address);
           } catch (e) {}
         };
         const watch = (proto, name, all) => {
