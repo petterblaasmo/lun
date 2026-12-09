@@ -190,6 +190,8 @@ final class ExtensionPageScriptTests: XCTestCase {
         // Refused by the page's policy: it never runs, so nothing is left.
         // (In the app WebKit says neither load nor error for a loaded
         // extension's script refused; Tests/extension_script_address.py.)
+        // An https address: once Extensions has registered chrome-extension,
+        // as another test may have, WebKit no longer says that one's refused.
         config.userContentController.addUserScript(
             WKUserScript(source: ExtensionPageScript.addresses, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
         web.loadHTMLString("""
@@ -200,7 +202,7 @@ final class ExtensionPageScriptTests: XCTestCase {
         let lent = try await web.evaluateJavaScript("""
             for (const out of [false, true]) {
               const s = document.createElement("script");
-              s.src = "chrome-extension://abc/a.js?" + out;
+              s.src = "https://refused.example/a.js?" + out;
               document.head.appendChild(s);
               s.dispatchEvent(new CustomEvent("search-script-address", { detail: s.src }));
               if (out) s.remove();
