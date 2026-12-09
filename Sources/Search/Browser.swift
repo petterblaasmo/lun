@@ -2360,7 +2360,13 @@ final class Browser: NSObject, ObservableObject {
         set { if newValue { show(InternalPage(.downloads)) } else { putAway(.downloads) } }
     }
     /// Downloads as a card floating by its button (see DownloadsFloat).
-    @Published var downloadsHanging = false
+    @Published var downloadsHanging = false {
+        // Put away by anything: one the pointer brought in is forgotten,
+        // so a card opened later by a click or ⇧⌘J isn't taken for it.
+        didSet { if !downloadsHanging { downloadsHover.closed() } }
+    }
+    /// The card brought in by resting the pointer on its button.
+    lazy var downloadsHover = DownloadsHover(self)
 
     /// Downloads, wherever Settings › Downloads › Open Downloads says.
     /// `toggles`: the button, which closes the list or the panel it opened,

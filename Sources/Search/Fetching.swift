@@ -769,7 +769,11 @@ struct FetchDoor: View {
         // Always there with Settings › Downloads › Always show the downloads
         // button: an arrow at rest, the circle while a file comes in.
         if Self.shows(fetches, prefs, hanging: browser.downloadsHanging) {
-            Button { browser.showDownloads(toggles: true) } label: {
+            Button {
+                // The card the pointer brought in stays for the click.
+                if live, browser.downloadsHover.clicked() { return }
+                browser.showDownloads(toggles: true)
+            } label: {
                 FetchGlyph(fetches: fetches, rest: hovering ? Palette.ink : Palette.muted, check: checking)
                 // A quick file's ring is gone before anyone looks, and people
                 // click again. A timeline rather than a state set and set back:
@@ -797,7 +801,12 @@ struct FetchDoor: View {
             .buttonStyle(.plain)
             .hovers($hovering)
             .shortcutHelp("Downloads", "history.downloads")
-            .background(ButtonSpot { view in
+            // Resting on it brings the card in, as Arc's shelf comes
+            // (DownloadsHover); the copy nobody sees hears nothing.
+            .background(ButtonSpot(hovered: { on in
+                guard live else { return }
+                on ? browser.downloadsHover.buttonEntered() : browser.downloadsHover.buttonExited()
+            }) { view in
                 spot.view = view
                 if live { browser.doorSpot.view = view }
                 if browser.downloadsHanging { float(true) }
@@ -821,6 +830,7 @@ struct FetchDoor: View {
                 if live { browser.doorSpot.view = spot.view }
             }
             .onDisappear {
+                if live { browser.downloadsHover.buttonExited() }
                 DownloadsFloat.hide(for: browser)
                 if browser.doorSpot.view === spot.view { browser.doorSpot.view = nil }
             }

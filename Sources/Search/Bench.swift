@@ -1079,6 +1079,100 @@ final class Bench {
                 "started": browser.fetches.started,
             ])
 
+        case "downloads-hover":
+            // The pointer resting on the downloads button and going onto its
+            // card (DownloadsHover), as AppKit tells their views: a hidden
+            // probe's window is never key, and nothing synthesized reaches
+            // a tracking area there (Tests/downloads_hover.py). "keep": a
+            // file of that name put in the Downloads folder and listed;
+            // "clear": the list emptied and the card put away; "stage": the
+            // window staged off every screen first (FoldFrames.stage);
+            // "enter"/"exit": "button" or "card"; "picture": a path, the
+            // window and its card drawn together around the button;
+            // "appearance": "light" or "dark". Hidden test runs only.
+            guard Store.testing, NSApp.isHidden, let window = browser.window else {
+                answer(["error": "downloads-hover is for hidden test runs"]); return
+            }
+            if request["stage"] as? Bool == true, !FoldFrames.stage(window) { answer(["error": "the window would have shown"]); return }
+            // As Settings › Appearance sets it, for the card and the window alike.
+            if let look = (request["appearance"] as? String).flatMap(Look.init(rawValue:)) { browser.prefs.look = look }
+            if request["clear"] as? Bool == true {
+                browser.downloadsHanging = false
+                browser.loot.forgetAll()
+            }
+            if let name = request["keep"] as? String, !name.isEmpty {
+                let file = browser.downloadsFolder.appendingPathComponent(name)
+                try? FileManager.default.createDirectory(at: browser.downloadsFolder, withIntermediateDirectories: true)
+                try? Data("probe".utf8).write(to: file)
+                browser.loot.add(Keep(name: name, from: "127.0.0.1", path: file.path, date: Date()))
+            }
+            func event(_ type: NSEvent.EventType, in window: NSWindow?) -> NSEvent? {
+                NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+                                       trackingNumber: 0, userData: nil)
+            }
+            for (key, type) in [("exit", NSEvent.EventType.mouseExited), ("enter", .mouseEntered)] {
+                switch request[key] as? String {
+                case "button":
+                    guard let spot = browser.doorSpot.view, let sent = event(type, in: spot.window) else {
+                        answer(["error": "no downloads button"]); return
+                    }
+                    type == .mouseEntered ? spot.mouseEntered(with: sent) : spot.mouseExited(with: sent)
+                case "card":
+                    guard let card = DownloadsFloat.shown?.contentView, let sent = event(type, in: card.window) else {
+                        answer(["error": "no card"]); return
+                    }
+                    type == .mouseEntered ? card.mouseEntered(with: sent) : card.mouseExited(with: sent)
+                default: break
+                }
+            }
+            let hover = browser.downloadsHover
+            var reply: [String: Any] = ["hanging": browser.downloadsHanging, "passing": hover.passing,
+                                        "onButton": hover.onButton, "onCard": hover.onCard,
+                                        "kept": browser.loot.kept.count]
+            let card = DownloadsFloat.shown
+            reply["card"] = card.map { panel in window.childWindows?.contains(panel) == true } ?? false
+            if let card {
+                reply["cardFrame"] = [card.frame.minX, card.frame.minY, card.frame.width, card.frame.height]
+                reply["cardAlpha"] = card.alphaValue
+            }
+            if let spot = browser.doorSpot.view, spot.window != nil {
+                let frame = window.convertToScreen(spot.convert(spot.bounds, to: nil))
+                reply["button"] = [frame.minX, frame.minY, frame.width, frame.height]
+            }
+            if let path = request["picture"] as? String {
+                // The window's layers and the card's, as Core Animation
+                // holds them (layershot), the card laid where it stands,
+                // cut to the card and its button with a margin round them.
+                guard let top = window.contentView?.superview?.layer, let spot = browser.doorSpot.view else {
+                    answer(["error": "nothing to picture"]); return
+                }
+                let scale = window.backingScaleFactor
+                let button = window.convertToScreen(spot.convert(spot.bounds, to: nil))
+                var cut = (card?.frame ?? button).union(button).insetBy(dx: -40, dy: -40)
+                cut = cut.intersection(window.frame)
+                let w = Int(cut.width * scale), h = Int(cut.height * scale)
+                guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                                        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                else { answer(["error": "nothing to picture"]); return }
+                ctx.scaleBy(x: scale, y: scale)
+                ctx.saveGState()
+                ctx.translateBy(x: window.frame.minX - cut.minX, y: window.frame.minY - cut.minY)
+                top.render(in: ctx)
+                ctx.restoreGState()
+                if let card, let layer = card.contentView?.superview?.layer ?? card.contentView?.layer {
+                    ctx.translateBy(x: card.frame.minX - cut.minX, y: card.frame.minY - cut.minY)
+                    layer.render(in: ctx)
+                }
+                guard let image = ctx.makeImage(),
+                      let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
+                      (try? data.write(to: URL(fileURLWithPath: path))) != nil
+                else { answer(["error": "the picture wasn't written"]); return }
+                reply["picture"] = path
+            }
+            answer(reply)
+
         case "devmode":
             // Developer Mode (DevMode.swift) for a tab's site, as its site
             // card's switch and ⇧⌥⌘I set it: "set" true/false, "cache"
