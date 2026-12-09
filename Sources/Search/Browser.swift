@@ -10608,8 +10608,22 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    // A peek has the page in front; the tab underneath stays where it was.
-    func reload(fromOrigin: Bool = false) { ((peekInFront ? peekTab : nil) ?? active)?.reload(fromOrigin: fromOrigin) }
+    func reload(fromOrigin: Bool = false) { reloadTargets(fromOrigin: fromOrigin).forEach { $0.reload(fromOrigin: fromOrigin) } }
+
+    /// What Reload Page reloads. A peek has the page in front; the tab
+    /// underneath stays where it was. With tabs picked in the column (⌘- or
+    /// ⇧-click), each of them once, in place: nothing comes forward and the
+    /// pick stays, and the tab you're on only if it is one of them (#1313).
+    /// A picked tab asleep stays asleep: it loads when it's shown, as it
+    /// would have, rather than every one waking at once. From Origin keeps
+    /// to the page in front.
+    func reloadTargets(fromOrigin: Bool = false) -> [Tab] {
+        if peekInFront, let peekTab { return [peekTab] }
+        guard let active else { return [] }
+        let picked = pickedTabs
+        guard !fromOrigin, !picked.isEmpty, picked.map(\.id) != [active.id] else { return [active] }
+        return picked.filter { !$0.asleep }
+    }
     func back() { active?.back() }
     func forward() { active?.forward() }
 
