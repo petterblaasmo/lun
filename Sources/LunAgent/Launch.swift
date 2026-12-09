@@ -29,6 +29,21 @@ enum LunLauncher {
         return [opened, seen].compactMap { $0 }.max()
     }
 
+    /// The right to open Lun, which one helper at a time gets: the marker,
+    /// made only where there is none, or only a stale one. Two agents
+    /// started in the same moment both found no marker, and both opened.
+    static func claim(world: String?) -> Bool {
+        let path = marker(world: world)
+        if let seen = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date,
+           Date().timeIntervalSince(seen) >= patience {
+            unlink(path)
+        }
+        let fd = Darwin.open(path, O_CREAT | O_EXCL | O_WRONLY, 0o600)
+        guard fd >= 0 else { return false }
+        close(fd)
+        return true
+    }
+
     /// Whether this Lun, or a test world's, is running already.
     static func running(world: String?, bundleID: String) -> Bool {
         if world != nil, let last = lastOpened(world: world), Date().timeIntervalSince(last) < patience { return true }
@@ -50,7 +65,8 @@ enum LunLauncher {
         }
     }
 
-    /// Opened, and its socket waited for: false if it never came.
+    /// Opened, and its socket waited for: false if it never came. Only by
+    /// the helper that won the claim.
     static func open(_ app: URL, world: String?, socket: String) -> Bool {
         // In the background, nothing brought forward. A test world as the
         // tests open one: a new instance of its own, hidden.
@@ -63,10 +79,18 @@ enum LunLauncher {
         open.standardOutput = FileHandle.nullDevice
         open.standardError = FileHandle.nullDevice
         opened = Date()
-        FileManager.default.createFile(atPath: marker(world: world), contents: nil)
-        do { try open.run() } catch { return false }
+        do { try open.run() } catch {
+            unlink(marker(world: world))
+            return false
+        }
         open.waitUntilExit()
-        guard open.terminationStatus == 0 else { return false }
+        guard open.terminationStatus == 0 else {
+            unlink(marker(world: world))
+            return false
+        }
+        // Only while it starts: left behind, a Lun since quit was waited
+        // for, not opened again.
+        defer { unlink(marker(world: world)) }
         return wait(for: socket, world: world)
     }
 
