@@ -3533,6 +3533,45 @@ final class Bench {
             out["spaces"] = (try? JSONSerialization.jsonObject(with: SpacesExport.json(SpacesExport.gather()))) ?? [:]
             answer(out)
 
+        case "export-history":
+            // File › Export History… (HistoryExport.swift, Tests/history_export.py)
+            // with its save panel answered by "path". "menu": true presses
+            // the File menu's own item; otherwise the window's export runs as
+            // the panel's OK runs it. Answers with the File menu's item, the
+            // command, the name the panel would offer and what was said.
+            // Only on a SEARCH_PROBE run.
+            guard Store.testing else { answer(["error": "export-history only works on a --test run"]); return }
+            guard let path = request["path"] as? String else { answer(["error": "export-history needs a path"]); return }
+            let file = URL(fileURLWithPath: path)
+            let profiles = Profiles.shared
+            var out: [String: Any] = [
+                "name": Browser.historyFileName(profiles.profile(browser.profileID), several: profiles.several),
+                "command": Command.all.first { $0.id == "file.exportHistory" }?.title ?? "",
+            ]
+            let fileMenu = NSApp.mainMenu?.items.first { $0.title == "File" }?.submenu
+            fileMenu?.update()
+            let index = fileMenu?.items.firstIndex { $0.title == "Export History…" }
+            if let fileMenu, let index {
+                out["item"] = fileMenu.items[index].title
+                out["enabled"] = fileMenu.items[index].isEnabled
+            }
+            if request["menu"] as? Bool == true {
+                guard let fileMenu, let index else { answer(out.merging(["error": "no Export History… in the File menu"]) { $1 }); return }
+                // Left set until the press has run, whenever SwiftUI runs it:
+                // without it the press would put a save panel up.
+                HistoryExport.benchAnswer = file
+                fileMenu.performActionForItem(at: index)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    out["pressed"] = HistoryExport.benchAnswer == nil
+                    HistoryExport.benchAnswer = nil
+                    out["said"] = Browsers.all.compactMap(\.announcement).first ?? ""
+                    answer(out)
+                }
+                return
+            }
+            out["said"] = browser.exportHistory(browser.profileID, to: file)
+            answer(out)
+
         case "appicon":
             // The icon in the Dock (AppIcons.swift, Tests/app_icon.py): what
             // was chosen and handed to AppKit, Romfarge's colours, how many
