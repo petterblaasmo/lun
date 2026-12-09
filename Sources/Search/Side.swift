@@ -903,8 +903,10 @@ struct SideBar: View {
                     // did, every row of it each time the pointer crossed a
                     // row (Bench "hoversweep": 22 rows a crossing, not 2).
                     let needed = rowsHeight
+                    // Known now, for fitsNow: onChange tells it a pass late.
+                    let _ = room.needed = needed
                     Group {
-                        if fits {
+                        if fitsNow {
                             rows.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                                 room.drawn = $0
                                 refit()
@@ -1034,6 +1036,17 @@ struct SideBar: View {
         }
         .padding(.horizontal, inset)
         .frame(width: width, alignment: .topLeading)
+    }
+
+    /// Whether the rows are drawn whole, unscrolled: as last measured,
+    /// unless what they add up to is already past the room. `fits` follows
+    /// a pass late, and a space of a thousand rows coming in (brought in
+    /// from Arc, or gone to from a short one) was drawn whole for that
+    /// pass, every row made: 4 s held (#1190). Not measured yet, at
+    /// launch, the room is no taller than the screen.
+    private var fitsNow: Bool {
+        let height = room.height.isFinite ? room.height : NSScreen.screens.map(\.frame.height).max() ?? .infinity
+        return fits && room.needed <= height
     }
 
     private func refit() {
@@ -1536,7 +1549,7 @@ struct SideBar: View {
         // Where a ghost opens is a line made, for it to open before.
         let kept = [carrying, moving, ghost?.at, moveGhost?.at].compactMap { $0 }
         return PinWindow(ids: lines.map(\.id), steps: lineSteps, front: lines.firstIndex { $0.id == front },
-                         kept: kept, space: browser.spaceID, whole: fits, room: room) { pieces in
+                         kept: kept, space: browser.spaceID, whole: fitsNow, room: room) { pieces in
         RowStack(spacing: SideBar.gap) {
             ForEach(pieces) { piece in
                 if !piece.made {
@@ -1819,7 +1832,7 @@ struct SideBar: View {
         let pinSteps = steps(pins)
         let front = browser.activeSplit?.left ?? browser.activeID
         return PinWindow(ids: pins.map(\.id), steps: pinSteps, front: pins.firstIndex { $0.id == front },
-                         kept: [carriedAt, ghost].compactMap { $0 }, space: browser.spaceID, whole: fits, room: room) { pieces in
+                         kept: [carriedAt, ghost].compactMap { $0 }, space: browser.spaceID, whole: fitsNow, room: room) { pieces in
         RowStack(spacing: SideBar.gap) {
             ForEach(pieces) { piece in
                 if !piece.made {
@@ -2045,7 +2058,7 @@ struct SideBar: View {
         // column around it and every space's page of the map.
         let active = activeRect(plan)
         return ZStack(alignment: .top) {
-            ColumnWindow(plan: plan, space: browser.spaceID, active: active, whole: fits, room: room) { unit in
+            ColumnWindow(plan: plan, space: browser.spaceID, active: active, whole: fitsNow, room: room) { unit in
                 if case .row(let row) = unit.kind {
                     // Placed by Carried, which holds it at the hand.
                     looseRow(row, steps: plan.steps, loose: plan.loose, place: unit.y)
