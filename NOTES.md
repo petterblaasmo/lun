@@ -1,1 +1,1 @@
-Lun 0.4.5: rest the pointer on the downloads button to see them, File › Export History…, a + to make a space, New Tab first in ⌘T's field, Reopen Closed Tab on a right-click, LastPass stays signed in, and pin folders fold smoothly.
+Lun 0.4.6: a fix for Lun stopping at launch on macOS 14, ⌘Return opens exactly what you typed in ⌘T's field, Google Meet's mini window gets Back to tab, Vimium's yy copies, Backpack connects, and tab numbers stay out of screenshots. If Lun doesn't open on your macOS 14 Mac, download this version by hand.
