@@ -30,6 +30,7 @@ final class OptionClickTests: XCTestCase {
 
     override func tearDown() async throws {
         TabClick.forget()
+        TabBar.drawnItems = [:]
         for window in windows { window.contentView = nil; window.close() }
         for browser in browsers {
             browser.window = nil
@@ -141,7 +142,7 @@ final class OptionClickTests: XCTestCase {
         browser.select(t[0])
         let window = makeStrip(browser)
         try await settle()
-        try await click(pillPoint(2), in: window, option: true)
+        try await click(pillPoint(t[2]), in: window, option: true)
         XCTAssertEqual(browser.split(for: t[2])?.tabs, [t[0].id, t[2].id])
     }
 
@@ -191,8 +192,11 @@ final class OptionClickTests: XCTestCase {
         return window
     }
 
+    /// The strip says where it laid each pill out (TabBar.drawnItems).
     private func makeStrip(_ browser: Browser) -> NSWindow {
-        let window = makeWindow(root: TabBar(browser: browser), width: 900, height: Shared.prefs.defaultLayout.strip)
+        TabBar.drawnItems = [:]
+        let window = makeWindow(root: TabBar(browser: browser).environment(\.recordsBands, true),
+                                width: 900, height: Shared.prefs.defaultLayout.strip)
         browser.window = window
         return window
     }
@@ -208,9 +212,12 @@ final class OptionClickTests: XCTestCase {
         return window
     }
 
-    /// The middle of a pill in the 900-point strip of four tabs.
-    private func pillPoint(_ index: Int) -> NSPoint {
-        NSPoint(x: 195 + CGFloat(index) * 150, y: Shared.prefs.defaultLayout.strip / 2)
+    /// The middle of a tab's pill, where the strip laid it out: how wide
+    /// the pills are follows what else is in the row (Boost's door made
+    /// them narrower, and a fixed 150 points each ⌥-clicked the next tab).
+    private func pillPoint(_ tab: Search.Tab) throws -> NSPoint {
+        let pill = try XCTUnwrap(TabBar.drawnItems[tab.id], "the pill laid out")
+        return NSPoint(x: pill.midX, y: Shared.prefs.defaultLayout.strip / 2)
     }
 
     private func rowPoint(_ index: Int, in window: NSWindow) -> NSPoint {
