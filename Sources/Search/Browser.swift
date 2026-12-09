@@ -6306,7 +6306,7 @@ final class Browser: NSObject, ObservableObject {
     func replaceNewTab(_ tab: Tab, with url: URL) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         let url = Browser.page(url)
-        let page = Tab(configuration: Browser.extensionConfiguration(for: url))
+        let page = Tab(configuration: Browser.extensionConfiguration(for: url) ?? Web.configuration(space: spaceID))
         prepare(page)
         page.groupID = tab.groupID
         replaceSplitMember(tab.id, with: page.id)
@@ -8454,7 +8454,10 @@ final class Browser: NSObject, ObservableObject {
     @discardableResult
     func benchOpen(_ url: URL, shy: Bool = false, agent: Bool = false) -> Tab {
         let url = Browser.page(url)
-        let tab = Tab(shy: shy, bench: true, configuration: shy ? nil : Browser.extensionConfiguration(for: url))
+        // In this window's space, with its sign-ins: the bench opens into a
+        // window it names, which needn't be the one last in front (#1307).
+        let tab = Tab(shy: shy, bench: true,
+                      configuration: shy ? nil : Browser.extensionConfiguration(for: url) ?? Web.configuration(space: spaceID))
         tab.agent = agent
         prepare(tab)
         tabs.append(tab)

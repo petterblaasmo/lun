@@ -7606,7 +7606,7 @@ final class Bench {
             guard let url = (request["url"] as? String).flatMap(URL.init(string:)),
                   let index = request["index"] as? Int
             else { answer(["error": "split insert needs URL and index"]); return }
-            let page = Tab()
+            let page = Tab(configuration: Web.configuration(space: browser.spaceID))
             browser.prepare(page)
             browser.insert(page, at: index)
             page.go(to: url)
