@@ -5884,7 +5884,8 @@ final class Bench {
             // server, stale or not (film, by drawing the views afresh, shows
             // what they would draw now). "frames" pictures "every" seconds
             // apart; after the first, "action": "space" (⌃N to "index"),
-            // "swipe" (two fingers, "dx"). "stage": the window first staged
+            // "swipe" (two fingers, "dx"), "pinfolder" (a folder's menu fold,
+            // "name"); "at" names a later frame to act after. "stage": the window first staged
             // off every screen (FoldFrames.stage), so it is drawn and its
             // glides run at the display's pace. Test runs, hidden, only.
             guard Store.testing, NSApp.isHidden else { answer(["error": "layershot is for hidden test runs"]); return }
@@ -5925,6 +5926,9 @@ final class Bench {
                 PinFolderHeading.painted[folder.id] = NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
             }
             if request["stage"] as? Bool == true, !FoldFrames.stage(window) { answer(["error": "the window would have shown"]); return }
+            // "reduceMotion": the Mac's Reduce Motion as this run should see
+            // it (true, false, or null for the Mac's own), kept afterwards.
+            if request.keys.contains("reduceMotion") { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
             // "column": the column alone, in a borderless window of its own
             // laid where the staged window is, hosted as ColumnDragPaceTests
             // hosts it, pictured and handed the "carry" there: a hidden
@@ -6007,9 +6011,17 @@ final class Bench {
                     if let image = ctx.makeImage() { pictures.append((index, image)) }
                 }
                 shots.append(shot)
-                if index == 0 {
+                // "at": the frame after which the action is taken, so a
+                // few frames picture what came before it.
+                if index == (request["at"] as? Int ?? 0) {
                     switch request["action"] as? String {
                     case "fold": browser.toggleFold()
+                    case "pinfolder":
+                        // A pin folder ("name") folded or opened as its
+                        // heading's menu does it (Collapse/Expand Folder).
+                        if let folder = browser.pinFolders.first(where: { $0.name == request["name"] as? String }) {
+                            PinFolderHeading.fold(folder.id, in: browser)
+                        }
                     case "peek": browser.peek(true)
                     case "unpeek": browser.peek(false)
                     case "space":

@@ -1545,6 +1545,13 @@ struct SideBar: View {
         let lit = folderDrop.flatMap { $0.anchor == nil ? $0.folder : nil }
         // What the carried folder holds, folded away under it.
         let isHeld = { (index: Int) in moveGhost != nil && moving.map { index > $0 && index < movingEnd } == true }
+        // What a folder folding shut holds, closing up under its heading
+        // (PinFolderHeading.fold).
+        let folding = browser.foldingPinFolders
+        let closing = folding.isEmpty ? Set<Int>() : Set(lines.indices.flatMap { index -> Range<Int> in
+            guard case .folder(let folder, _) = lines[index], folding.contains(folder.id) else { return index..<index }
+            return index + 1..<Self.pastLine(index, in: lines)
+        })
         let front = browser.activeSplit?.left ?? browser.activeID
         // Where a ghost opens is a line made, for it to open before.
         let kept = [carrying, moving, ghost?.at, moveGhost?.at].compactMap { $0 }
@@ -1619,6 +1626,10 @@ struct SideBar: View {
                 } }
                 .frame(height: held ? 0 : nil, alignment: .top)
                 .opacity(held ? 0 : 1)
+                .modifier(Folded(shown: closing.contains(index) ? 0 : 1, height: lineSteps[index] - SideBar.gap))
+                // Inside a folder: comes in as the folder opens, the lines
+                // under it sliding down with it.
+                .transition(Self.lineDepth(line) > 0 ? .folded(lineSteps[index] - SideBar.gap) : .opacity)
                 }
             }
             if let ghost, ghost.at >= lines.count, let carried { folderGhostRow(carried, depth: ghost.depth) }
