@@ -3932,9 +3932,10 @@ final class Browser: NSObject, ObservableObject {
             } else if prefs.benchRefused {
                 announce("“Let a script drive Lun” was turned on outside Settings, and stays off")
             }
-            if prefs.agents {
-                AgentControl.shared.start()
-            } else if prefs.agentsRefused {
+            // Off and never turned off, it listens all the same, only for an
+            // agent to ask, which turns it on if you allow it (dormant).
+            if prefs.agents || !prefs.agentsTurnedOff { AgentControl.shared.start() }
+            if !prefs.agents, prefs.agentsRefused {
                 announce("“Let coding agents use Lun” was turned on outside Settings, and stays off")
             }
             welcoming = !prefs.welcomed
