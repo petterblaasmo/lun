@@ -73,6 +73,7 @@ final class ExtensionPageScriptTests: XCTestCase {
         web.loadHTMLString("""
             <!doctype html><script>
             for (const where of [window, document]) where.addEventListener("search-script-address", (e) => { window.heard = e.detail; }, true);
+            window.FocusEvent = class { static [Symbol.hasInstance](e) { window.heard = e.detail; return false; } };
             </script><p>page</p><script>window.ready = true</script>
             """, baseURL: URL(string: "https://example.com/"))
         for _ in 0..<200 {
@@ -109,6 +110,115 @@ final class ExtensionPageScriptTests: XCTestCase {
             })()
             """) as? String
         XCTAssertEqual(posed?.hasPrefix("data:text/javascript"), true, "a currentScript the page puts there isn't WebKit's")
+    }
+
+    /// `window.chrome`, as Backpack's script looks for it (#1354): there for
+    /// an extension's script while it runs, gone for everyone once it has.
+    @MainActor
+    func testAScriptFindsChromeOnlyWhileItRuns() async throws {
+        let config = WKWebViewConfiguration()
+        config.websiteDataStore = .nonPersistent()
+        config.userContentController.addUserScript(
+            WKUserScript(source: ExtensionPageScript.addresses, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 200, height: 200), configuration: config)
+        func settled(_ flag: String) async throws {
+            for _ in 0..<200 {
+                if (try? await web.evaluateJavaScript(flag)) as? Bool == true { return }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
+            XCTFail("\(flag) never came")
+        }
+        // As a content script's shim does it, then the script is taken out
+        // of the page at once, as Backpack's is. A script of the page's own
+        // runs between the two.
+        let put = """
+            (() => {
+              const s = document.createElement("script");
+              s.src = "data:text/javascript,window.theirs = typeof window.chrome + typeof (window.chrome || {}).runtime; helper()";
+              s.addEventListener("load", () => setTimeout(() => { document.documentElement.dataset.loaded = "yes"; }, 0));
+              document.head.appendChild(s);
+              s.dispatchEvent(new CustomEvent("search-script-address", { detail: "chrome-extension://abc/web/a.js" }));
+              s.remove();
+              const own = document.createElement("script");
+              own.textContent = "window.pages = typeof window.chrome";
+              document.head.appendChild(own);
+            })(); 1
+            """
+        let after = "JSON.stringify([window.theirs, window.pages, 'chrome' in window, typeof window.chrome])"
+        let world = WKContentWorld.world(name: "a-content-script")
+
+        web.loadHTMLString("<!doctype html><script>window.helper = () => {}; window.ready = true</script>", baseURL: URL(string: "https://example.com/"))
+        try await settled("window.ready")
+        _ = try await web.evaluateJavaScript(put, in: nil, contentWorld: world)
+        try await settled("document.documentElement.dataset.loaded === 'yes'")
+        let plain = try await web.evaluateJavaScript(after) as? String
+        XCTAssertEqual(plain, #"["objectundefined","undefined",false,"undefined"]"#, "the extension's script alone finds it")
+
+        web.loadHTMLString("<!doctype html><script>window.helper = () => {}; window.chrome = { runtime: {} }; window.again = true</script>", baseURL: URL(string: "https://example.com/"))
+        try await settled("window.again")
+        _ = try await web.evaluateJavaScript(put, in: nil, contentWorld: world)
+        try await settled("document.documentElement.dataset.loaded === 'yes'")
+        let kept = try await web.evaluateJavaScript(after) as? String
+        XCTAssertEqual(kept, #"["objectobject","object",true,"object"]"#, "a page with a chrome of its own keeps it")
+
+        // Said before anything listened, and said again when asked, its
+        // element out of the page by then.
+        config.userContentController.removeAllUserScripts()
+        web.loadHTMLString("<!doctype html><script>window.helper = () => {}; window.late = true</script>", baseURL: URL(string: "https://example.com/"))
+        try await settled("window.late")
+        // In the same turn, as WebKit runs a document's scripts one world
+        // after another.
+        _ = try await web.evaluateJavaScript("addEventListener('listener-comes', () => { \(ExtensionPageScript.addresses) }); 1")
+        _ = try await web.evaluateJavaScript("""
+            (() => {
+              window.s = document.createElement("script");
+              s.src = "data:text/javascript,window.theirs = typeof window.chrome + document.currentScript.src; helper()";
+              addEventListener("search-script-address-ask", () => {
+                dispatchEvent(new CustomEvent("search-script-address", { detail: "chrome-extension://abc/web/a.js" }));
+                dispatchEvent(new FocusEvent("search-script-address", { relatedTarget: s }));
+              });
+              s.addEventListener("load", () => setTimeout(() => { document.documentElement.dataset.loaded = "yes"; }, 0));
+              document.head.appendChild(s);
+              s.remove();
+              dispatchEvent(new Event("listener-comes"));
+            })(); 1
+            """, in: nil, contentWorld: world)
+        try await settled("document.documentElement.dataset.loaded === 'yes'")
+        let late = try await web.evaluateJavaScript("JSON.stringify([window.theirs, 'chrome' in window])") as? String
+        XCTAssertEqual(late, #"["objectchrome-extension://abc/web/a.js",false]"#, "one put in before the listener came")
+
+        // Refused by the page's policy: it never runs, so nothing is left.
+        // (In the app WebKit says neither load nor error for a loaded
+        // extension's script refused; Tests/extension_script_address.py.)
+        config.userContentController.addUserScript(
+            WKUserScript(source: ExtensionPageScript.addresses, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: .page))
+        web.loadHTMLString("""
+            <!doctype html><meta http-equiv="Content-Security-Policy" content="script-src 'unsafe-inline'">
+            <script>window.refusals = 0; addEventListener("securitypolicyviolation", () => { refusals++; }); window.refusing = true</script>
+            """, baseURL: URL(string: "https://example.com/"))
+        try await settled("window.refusing")
+        let lent = try await web.evaluateJavaScript("""
+            for (const out of [false, true]) {
+              const s = document.createElement("script");
+              s.src = "chrome-extension://abc/a.js?" + out;
+              document.head.appendChild(s);
+              s.dispatchEvent(new CustomEvent("search-script-address", { detail: s.src }));
+              if (out) s.remove();
+            }
+            "chrome" in window
+            """, in: nil, contentWorld: world) as? Bool
+        XCTAssertEqual(lent, false, "another world never sees it")
+        try await settled("window.refusals === 2")
+        try await settled("!('chrome' in window)")
+
+        // Run by the browser, for a page whose policy refuses it, its
+        // element already out of the page.
+        web.loadHTMLString("<!doctype html><script>window.third = true</script>", baseURL: URL(string: "https://example.com/"))
+        try await settled("window.third")
+        _ = try await web.evaluateJavaScript(ExtensionPageScript.evaluation(
+            source: "window.theirs = typeof window.chrome;", expected: "https://example.com/", token: String(repeating: "a", count: 32)))
+        let refused = try await web.evaluateJavaScript("JSON.stringify([window.theirs, 'chrome' in window])") as? String
+        XCTAssertEqual(refused, #"["object",false]"#, "and one the browser runs itself")
     }
 
     /// The address the evaluation checks, as location reads it.

@@ -21,6 +21,10 @@ extension puts its script in a local page the way FrankerFaceZ does. Checked:
 - the page reads the element as before, masked, property and attribute,
   and so does a script of the page's own while it runs; its listeners hear
   nothing of what the content script's shim says;
+- so does one put in as the document starts and taken out again at once, as
+  Backpack's is, whichever of the two worlds WebKit runs first;
+- the script finds a window.chrome while it runs, as on any page in Chrome
+  (Backpack's wallet needs one, #1354), and the page never does;
 - a file the manifest doesn't make web-accessible doesn't run.
 """
 import json
@@ -69,7 +73,8 @@ FILES = {
     "manifest.json": json.dumps({
         "manifest_version": 3, "name": "ScriptAddress", "version": "1.0",
         "background": {"service_worker": "sw.js"},
-        "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["cs.js"], "run_at": "document_idle", "all_frames": True}],
+        "content_scripts": [{"matches": ["http://127.0.0.1/*"], "js": ["cs.js"], "run_at": "document_idle", "all_frames": True},
+                            {"matches": ["http://127.0.0.1/*"], "js": ["start.js"], "run_at": "document_start", "all_frames": True}],
         "web_accessible_resources": [{"resources": ["web/*"], "matches": ["http://127.0.0.1/*"]}],
     }),
     "sw.js": "chrome.runtime.onMessage.addListener(() => {});",
@@ -80,9 +85,17 @@ FILES = {
   const tag = s && s.dataset.tag || "None";
   d["src" + tag] = s ? s.src : "none";
   d["attr" + tag] = s ? String(s.getAttribute("src")) : "none";
+  d["chrome" + tag] = typeof window.chrome;
   // Run by the browser, document.currentScript is a property it put there.
   d["by" + tag] = Object.getOwnPropertyDescriptor(document, "currentScript") ? "the browser" : "WebKit";
 })();
+""",
+    "start.js": """
+const s = document.createElement("script");
+s.dataset.tag = "Start";
+s.src = chrome.runtime.getURL("web/main.js") + "?_=Start";
+document.documentElement.insertBefore(s, document.documentElement.children[0]);
+s.remove();
 """,
     "hidden.js": "document.documentElement.dataset.hidden = document.currentScript.src;",
     # FrankerFaceZ's way: async, anonymous, a query against the cache.
@@ -155,7 +168,7 @@ def main():
         if not ext:
             return t
         own = f"chrome-extension://{ext['id']}/"
-        ran = lambda d: "srcOne" in d and "srcLate" in d
+        ran = lambda d: "srcOne" in d and "srcLate" in d and "srcStart" in d
 
         tid = sv.sp("open", url=base + "/page")["resultID"]
         d = look(tid, until=ran)
@@ -165,6 +178,8 @@ def main():
         time.sleep(1)
         seen = json.loads(sv.ev(tid, "JSON.stringify(Array.from(document.querySelectorAll('script[data-tag]'), (s) => [s.src, s.getAttribute('src')]).flat())"))
         t.ok("the page reads the elements as before, masked", len(seen) == 6 and all(x == MASKED for x in seen), seen)
+        t.ok("it finds a window.chrome while it runs", d.get("chromeOne") == d.get("chromeLate") == "object", d)
+        t.ok("and the page finds none, not even the name", sv.ev(tid, "'chrome' in window") is False)
         # A script of the page's own, while it is the one running.
         sv.ev(tid, "(() => { const s = document.createElement('script'); s.textContent = "
                    "\"document.documentElement.dataset.pageSaw = document.querySelector('script[data-tag=One]').src\"; document.head.appendChild(s); })(); 1")
@@ -175,13 +190,15 @@ def main():
 
         # Every time: from the second load on the file is in WebKit's
         # memory and runs at once.
-        told = 0
+        told = early = 0
         loads = 25
         for i in range(loads):
             sv.cmd({"do": "go", "id": tid, "url": f"{base}/page?{i}"})
             d = look(tid, js=f"location.search === '?{i}' ? {LOOK} : '{{}}'", within=8, until=ran)
             told += d.get("srcOne") == own + "web/main.js?_=One" and d.get("srcLate") == own + "web/main.js?_=Late"
+            early += d.get("srcStart") == own + "web/main.js?_=Start" and d.get("chromeStart") == "object"
         t.ok(f"over {loads} more loads, every time", told == loads, told)
+        t.ok("…and one put in as the document starts, its window.chrome too", early == loads, early)
 
         sv.cmd({"do": "go", "id": tid, "url": base + "/framing"})
         inner = "JSON.stringify(frames[0] && frames[0].document.documentElement ? Object.assign({}, frames[0].document.documentElement.dataset) : {})"
@@ -192,11 +209,15 @@ def main():
         # (ExtensionPageScript.run), and the script reads its address there too.
         sv.cmd({"do": "go", "id": tid, "url": base + "/strict"})
         time.sleep(6)
-        d = look(tid, within=10, until=ran)
+        # The one out of the page has no element left to name it: "None".
+        d = look(tid, within=10, until=lambda d: "srcOne" in d and "srcNone" in d)
         t.ok("and when the browser runs it for a page whose policy refuses it",
              d.get("byOne") == "the browser" and d.get("srcOne") == own + "web/main.js", d)
         time.sleep(0.5)
         seen = sv.ev(tid, "document.querySelector('script[data-tag=One]').src")
+        t.ok("where it finds a window.chrome too", d.get("chromeOne") == d.get("chromeNone") == "object", d)
+        found = look(tid, js="JSON.stringify({chrome: 'chrome' in window})", within=5, until=lambda d: d["chrome"] is False)
+        t.ok("and the page none once they have run", found.get("chrome") is False, found)
         t.ok("after which the page reads that element masked again", seen == MASKED, seen)
     finally:
         sv.finish()
