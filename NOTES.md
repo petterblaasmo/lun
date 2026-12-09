@@ -1,1 +1,1 @@
-Lun 0.4.4: thousands of pinned tabs from Arc no longer hold Lun up, Reload reloads the tabs you picked, a darkened Google Sheet takes edits again, Claude in Chrome keeps its tab group, and a script's tab signs in as its own window.
+Lun 0.4.5: rest the pointer on the downloads button to see them, File › Export History…, a + to make a space, New Tab first in ⌘T's field, Reopen Closed Tab on a right-click, LastPass stays signed in, and pin folders fold smoothly.

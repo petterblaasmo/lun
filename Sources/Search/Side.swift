@@ -660,7 +660,7 @@ struct SideBar: View {
     /// The column's menu, for a right-click where nothing else has one.
     private var columnMenu: () -> NSMenu? {
         let browser = self.browser
-        return { [weak browser] in browser.map(ColumnMenu.make(for:)) }
+        return { [weak browser] in browser.map { ColumnMenu.make(for: $0) } }
     }
 
     /// The column's edge: pull it to make the column wider or narrower,
@@ -1475,7 +1475,7 @@ struct SideBar: View {
                     browser: browser,
                     prefs: prefs,
                     tab: tab,
-                    live: tab.id == browser.activeID,
+                    live: tab.id == browser.markedID,
                     pill: pill,
                     width: cells[index].width,
                     height: cells[index].height,
@@ -1545,6 +1545,13 @@ struct SideBar: View {
         let lit = folderDrop.flatMap { $0.anchor == nil ? $0.folder : nil }
         // What the carried folder holds, folded away under it.
         let isHeld = { (index: Int) in moveGhost != nil && moving.map { index > $0 && index < movingEnd } == true }
+        // What a folder folding shut holds, closing up under its heading
+        // (PinFolderHeading.fold).
+        let folding = browser.foldingPinFolders
+        let closing = folding.isEmpty ? Set<Int>() : Set(lines.indices.flatMap { index -> Range<Int> in
+            guard case .folder(let folder, _) = lines[index], folding.contains(folder.id) else { return index..<index }
+            return index + 1..<Self.pastLine(index, in: lines)
+        })
         let front = browser.activeSplit?.left ?? browser.activeID
         // Where a ghost opens is a line made, for it to open before.
         let kept = [carrying, moving, ghost?.at, moveGhost?.at].compactMap { $0 }
@@ -1594,7 +1601,7 @@ struct SideBar: View {
                         }
                 case .pin(let tab, let depth):
                     // A split pinned whole as a split, as among the tabs.
-                    rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
+                    rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.markedID,
                             interactive: true, pill: pill, close: { browser.close(tab) })
                         .padding(.leading, icons ? 0 : Metrics.nestInset(depth))
                     // Drawn at the hand from the top of its place (Carried
@@ -1619,6 +1626,10 @@ struct SideBar: View {
                 } }
                 .frame(height: held ? 0 : nil, alignment: .top)
                 .opacity(held ? 0 : 1)
+                .modifier(Folded(shown: closing.contains(index) ? 0 : 1, height: lineSteps[index] - SideBar.gap))
+                // Inside a folder: comes in as the folder opens, the lines
+                // under it sliding down with it.
+                .transition(Self.lineDepth(line) > 0 ? .folded(lineSteps[index] - SideBar.gap) : .opacity)
                 }
             }
             if let ghost, ghost.at >= lines.count, let carried { folderGhostRow(carried, depth: ghost.depth) }
@@ -1843,7 +1854,7 @@ struct SideBar: View {
                 if ghost == index, let carried = crossingTab {
                     RowGhost(tab: carried, height: ghostHeight(carried), size: prefs.sideTitle)
                 }
-                rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
+                rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.markedID,
                         interactive: true, pill: pill, close: { browser.close(tab) })
                     .frame(height: ghost != nil && carriedAt == index ? 0 : nil, alignment: .top)
                     .onGeometryChange(for: CGRect?.self, of: { Store.testing ? $0.frame(in: .named("listed")) : nil }) {
@@ -2341,7 +2352,7 @@ struct SideBar: View {
         // pins is.
         let ghosted = crossing?.tab == tab.id && amongRows
         return rowItem(tab, tabs: browser.tabs, splits: browser.splits,
-                       activeID: browser.activeID, interactive: true, pill: pill,
+                       activeID: browser.markedID, interactive: true, pill: pill,
                        close: { browser.closeTab(tab) })
             // Another tab held lying across this one: the split
             // letting go would make.
@@ -2443,7 +2454,7 @@ struct SideBar: View {
             ForEach(Array(members.enumerated()), id: \.element.id) { index, tab in
                 if place == index, let carried { memberGhost(carried, inset: inset) }
                 rowItem(tab, tabs: browser.tabs, splits: browser.splits,
-                        activeID: browser.activeID, interactive: true, pill: pill,
+                        activeID: browser.markedID, interactive: true, pill: pill,
                         close: { browser.closeTab(tab) })
                     .padding(.leading, icons ? 0 : 14)
                     .padding(.trailing, inset)
@@ -2915,7 +2926,13 @@ struct SideFoot: View {
             HStack(spacing: 0) {
                 doors(row.lead)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                // Laid out first, as wide as it wants up to what leaves
+                // each end the room of the longer: left to share the row
+                // with the ends, it was offered a third of it, and a button
+                // per space and the + squeezed in a column with room.
                 doors(row.middle)
+                    .frame(maxWidth: max(0, width - 2 * Metrics.sideInset - 2 * endsSpan))
+                    .layoutPriority(1)
                 doors(row.end)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -3015,6 +3032,15 @@ struct SideFoot: View {
         let spaces = SpaceButtons.count(prefs, browser.everySpace)
         guard spaces > 0 else { return true }
         let row = SideFoot.row(layout, isPrivate: browser.isPrivate, extensions: extensionsHere)
+        let middle = CGFloat(spaces) * (20 + 2) - 2 + (row.middle.contains(.privateMark) ? 26 + 2 : 0)
+        // The middle is centred, so each end has half of what it leaves.
+        return middle + 2 * endsSpan <= width - 2 * Metrics.sideInset
+    }
+
+    /// The longer of the row's two ends, as drawn: each end keeps this much
+    /// either side of the middle, so the middle stays centred.
+    private var endsSpan: CGFloat {
+        let row = SideFoot.row(layout, isPrivate: browser.isPrivate, extensions: extensionsHere)
         func drawn(_ part: Part) -> Bool {
             switch part {
             case .extensions: return !prefs.hidesExtensionsDoor
@@ -3023,10 +3049,7 @@ struct SideFoot: View {
             }
         }
         func span(_ count: Int) -> CGFloat { count == 0 ? 0 : CGFloat(count) * (26 + 2) - 2 }
-        let ends = max(span(row.lead.filter(drawn).count), span(row.end.filter(drawn).count))
-        let middle = CGFloat(spaces) * (20 + 2) - 2 + (row.middle.contains(.privateMark) ? 26 + 2 : 0)
-        // The middle is centred, so each end has half of what it leaves.
-        return middle + 2 * ends <= width - 2 * Metrics.sideInset
+        return max(span(row.lead.filter(drawn).count), span(row.end.filter(drawn).count))
     }
 
     /// How many pinned extensions fit beside the doors that stay. Every door

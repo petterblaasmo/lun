@@ -323,26 +323,207 @@ enum DownloadsFloat {
         }
     }
 
+    /// The card's window while it is in, for the bench (Tests/downloads_hover.py).
+    static var shown: NSWindow? { panel }
+
     private final class Panel: NSPanel {
         override var canBecomeKey: Bool { false }
         override var canBecomeMain: Bool { false }
     }
 
-    /// Takes the first click though its window never becomes key.
+    /// Takes the first click though its window never becomes key, and tells
+    /// the card's browser the pointer came onto it or left (DownloadsHover):
+    /// the window's margin too, which reaches the button, so the way across
+    /// from the button never leaves both.
     private final class FirstClick: NSHostingView<AnyView> {
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.filter { $0.owner === self && $0.userInfo?["card"] != nil }.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                           owner: self, userInfo: ["card": true]))
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            super.mouseEntered(with: event)
+            DownloadsFloat.owner?.downloadsHover.cardEntered()
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            super.mouseExited(with: event)
+            DownloadsFloat.owner?.downloadsHover.cardExited()
+        }
     }
 }
 
-/// The button's own view, for the card to stand beside.
+/// The card brought in by resting the pointer on the downloads button, as
+/// Arc's downloads shelf is: in after `rest` on the button, away `grace`
+/// after the pointer has left both the button and the card, and kept, as a
+/// click keeps it, once the pointer goes onto it. A pass over the button on
+/// the way elsewhere brings nothing, and nothing comes with no downloads to
+/// show. The card's own coming and going is DownloadsFloat's, Reduce Motion
+/// and all.
+@MainActor
+final class DownloadsHover {
+    /// About Arc's: long enough that crossing the button shows nothing.
+    static let rest: TimeInterval = 0.35
+    /// The way across the gap from the button to the card, and a slip off it.
+    static let grace: TimeInterval = 0.3
+
+    /// `work` after `delay`, on the main thread; what it hands back calls it off.
+    typealias Later = (_ delay: TimeInterval, _ work: @escaping @MainActor () -> Void) -> () -> Void
+
+    static let dispatch: Later = { delay, work in
+        let item = DispatchWorkItem { MainActor.assumeIsolated { work() } }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        return { item.cancel() }
+    }
+
+    /// Whether the card may come in: the button shows it, and it has something to list.
+    private let canShow: () -> Bool
+    private let isShown: () -> Bool
+    private let show: () -> Void
+    private let hide: () -> Void
+    private let later: Later
+
+    private(set) var onButton = false
+    private(set) var onCard = false
+    /// In by the pointer alone and not kept yet: it goes when the pointer does.
+    private(set) var passing = false
+    private var coming: (() -> Void)?
+    private var going: (() -> Void)?
+
+    init(canShow: @escaping () -> Bool, isShown: @escaping () -> Bool, show: @escaping () -> Void,
+         hide: @escaping () -> Void, later: @escaping Later = DownloadsHover.dispatch) {
+        self.canShow = canShow
+        self.isShown = isShown
+        self.show = show
+        self.hide = hide
+        self.later = later
+    }
+
+    /// `browser`'s card, by its button (Settings › Downloads › Open Downloads,
+    /// fixed at the card: RetiredSettings).
+    convenience init(_ browser: Browser) {
+        self.init(
+            canShow: { [weak browser] in
+                guard let browser, browser.prefs.downloadsOpening == .popover else { return false }
+                return !browser.fetches.entries.isEmpty || !browser.loot.kept.isEmpty
+            },
+            isShown: { [weak browser] in browser?.downloadsHanging == true },
+            show: { [weak browser] in browser?.downloadsHanging = true },
+            hide: { [weak browser] in browser?.downloadsHanging = false })
+    }
+
+    func buttonEntered() {
+        onButton = true
+        stopGoing()
+        guard !isShown(), canShow() else { return }
+        stopComing()
+        coming = later(Self.rest) { [weak self] in
+            guard let self else { return }
+            coming = nil
+            guard onButton, !isShown(), canShow() else { return }
+            show()
+            passing = true
+        }
+    }
+
+    func buttonExited() {
+        onButton = false
+        stopComing()
+        leaveSoon()
+    }
+
+    /// Onto the card: one the pointer brought in is kept from here on.
+    func cardEntered() {
+        onCard = true
+        stopGoing()
+        passing = false
+    }
+
+    func cardExited() {
+        onCard = false
+        leaveSoon()
+    }
+
+    /// The button clicked. True when the click is taken here: the card the
+    /// pointer brought in is kept rather than put away, as the click was
+    /// most likely made to open it. Otherwise the click does what it always
+    /// has.
+    func clicked() -> Bool {
+        stopComing()
+        guard passing, isShown() else { return false }
+        passing = false
+        stopGoing()
+        return true
+    }
+
+    /// The card gone, whoever put it away.
+    func closed() {
+        passing = false
+        stopComing()
+        stopGoing()
+    }
+
+    private func leaveSoon() {
+        guard passing, !onButton, !onCard, going == nil else { return }
+        going = later(Self.grace) { [weak self] in
+            guard let self else { return }
+            going = nil
+            guard passing, !onButton, !onCard else { return }
+            passing = false
+            hide()
+        }
+    }
+
+    private func stopComing() {
+        coming?()
+        coming = nil
+    }
+
+    private func stopGoing() {
+        going?()
+        going = nil
+    }
+}
+
+/// The button's own view, for the card to stand beside, and the pointer
+/// coming onto the button and leaving it (`hovered`), for DownloadsHover.
 struct ButtonSpot: NSViewRepresentable {
+    var hovered: ((Bool) -> Void)?
     let found: (NSView) -> Void
 
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView()
+    init(hovered: ((Bool) -> Void)? = nil, found: @escaping (NSView) -> Void) {
+        self.hovered = hovered
+        self.found = found
+    }
+
+    func makeNSView(context: Context) -> Spot {
+        let view = Spot()
+        view.hovered = hovered
         DispatchQueue.main.async { found(view) }
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {}
+    func updateNSView(_ view: Spot, context: Context) {
+        view.hovered = hovered
+    }
+
+    /// Tracks the pointer as AppKit does, under the button: behind it, it
+    /// hears no clicks, and the button's own hover is left to the button.
+    final class Spot: NSView {
+        var hovered: ((Bool) -> Void)?
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            trackingAreas.forEach(removeTrackingArea)
+            addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                           owner: self, userInfo: nil))
+        }
+
+        override func mouseEntered(with event: NSEvent) { hovered?(true) }
+        override func mouseExited(with event: NSEvent) { hovered?(false) }
+    }
 }

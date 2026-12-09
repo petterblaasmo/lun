@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.5
+
+- Resting the pointer on the downloads button brings in the downloads card, as Arc's shelf did. A click still opens and closes it.
+- File › Export History… saves a profile's history as Safari's history file, and Bring Things Over reads it back. Private tabs never go in; names and passwords in addresses are left out.
+- A + after the last space button at the foot of the column makes a new space.
+- With nothing typed, ⌘T's floating field starts with New Tab, already picked, so Return opens a blank tab.
+- Reopen Closed Tab is in the column's right-click menu, and the empty run after the tabs across the top has a menu with it.
+- View › Clear Site Data and Reload clears the site in front and loads it again. Give it a key in Settings › Shortcuts.
+- Spaces can be put in order from Settings › Tabs & Spaces › Spaces and profiles.
+- Pin folders open and fold with their pins sliding under the heading, from a click or the menu.
+- LastPass's popup stays signed in.
+- Watching an agent's page no longer leaves your tab looking picked; a click on it goes straight back.
+
 ## 0.4.4
 
 - Thousands of pinned tabs, as a big Arc import brings, no longer hold Lun up: switching to a space of 3,600 pins takes under a second instead of 17, the import itself under one instead of nine, and Lun uses a fifth of the memory.

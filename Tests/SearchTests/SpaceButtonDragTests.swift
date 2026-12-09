@@ -175,7 +175,7 @@ final class SpaceButtonDragTests: XCTestCase {
         let every = Profiles.shared.list.flatMap { $0.id == browser.profileID ? browser.spaces : Spaces.read(profile: $0.id) }
         XCTAssertEqual(browser.everySpace.map(\.id), every.map(\.id), "the order of the menu and ⌃1–⌃9")
         XCTAssertTrue(every.contains { $0.id == second.id })
-        XCTAssertEqual(SpaceButtons.count(browser.prefs, browser.everySpace), every.count)
+        XCTAssertEqual(SpaceButtons.count(browser.prefs, browser.everySpace), every.count + 1, "and the + after them")
         XCTAssertEqual(try catchers(in: window).count, every.count, "a button for each")
 
         // A space added to the other profile is listed at once: what was
@@ -201,7 +201,7 @@ final class SpaceButtonDragTests: XCTestCase {
 
         prefs.profilesInOneWindow = false
         XCTAssertEqual(browser.everySpace.map(\.id), browser.spaces.map(\.id))
-        XCTAssertEqual(SpaceButtons.count(browser.prefs, browser.everySpace), browser.spaces.count)
+        XCTAssertEqual(SpaceButtons.count(browser.prefs, browser.everySpace), browser.spaces.count + 1)
     }
 
     // MARK: - helpers

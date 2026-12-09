@@ -10,6 +10,9 @@ point down the column is looked at: the band at the top, the rows, the
 gaps between groups, the New tab row, the empty space under it and the
 foot. Each must have a menu — a row its own, the rest the column's. Paste
 and Go reads a pasteboard of the bench's own, never the Mac's clipboard.
+Then with the tabs across the top: the empty run after them has the same
+menu, less what only the column has, and both offer Reopen Closed Tab as
+File does, a bulk close's count included (#1318).
 """
 import sys
 import time
@@ -20,7 +23,8 @@ import split_view as sv  # noqa: E402
 
 sv.use("column-menu")
 t = sv.T()
-COLUMN = ["New Tab", "Hide Sidebar", "Sidebar Settings…"]
+COLUMN = ["New Tab", "Reopen Closed Tab", "Hide Sidebar", "Sidebar Settings…"]
+STRIP = ["New Tab", "Reopen Closed Tab", "Tab Settings…"]
 
 
 def menu(x, y, **f): return sv.cmd({"do": "columnmenu", "x": x, "y": y, **f})
@@ -84,6 +88,46 @@ try:
 
     if len(sys.argv) > 1:
         sv.cmd({"do": "column", "path": f"{sys.argv[1]}/column.png", "height": bottom})
+
+    # Reopen Closed Tab: greyed out with nothing closed, then named as File
+    # names a bulk close, and it brings the tabs back.
+    m = menu(x, bottom - 120)
+    t.ok("the column: Reopen Closed Tab, greyed out with nothing closed",
+         "Reopen Closed Tab" in m["items"] and "Reopen Closed Tab" in m.get("off", []), m)
+    sv.sp("closeBelow", id=a); time.sleep(0.8)
+    named = sv.sp("state")["reopenTitle"]
+    m = menu(x, bottom - 120)
+    t.ok("…after a bulk close, named as File names it", named != "Reopen Closed Tab"
+         and named in m["items"] and named not in m.get("off", []), (named, m))
+    m = menu(x, bottom - 120, pick=named)
+    t.ok("…and it brings them back", m["tabsAfter"] > m["tabsBefore"], m)
+
+    # The tabs across the top: the empty run after them.
+    sv.quit()
+    sv.setup(sidebar=False); sv.launch()
+    a = sv.page("one"); sv.page("two"); sv.page("three")
+    time.sleep(0.8)
+    pane = sv.sp("state")["paneFrames"][0]
+    width = pane["x"] + pane["width"]
+    found = {}
+    for px in range(0, width, 8):
+        m = menu(px, 26)
+        if m["items"]: found.setdefault(tuple(m["items"]), []).append(px)
+    run = found.get(tuple(STRIP), [])
+    t.ok("the empty run after the tabs: a menu", len(run) > 10, {k: (min(v), max(v), len(v)) for k, v in found.items()})
+    if run:
+        sx = run[len(run) // 2]
+        m = menu(sx, 26)
+        t.ok("…greyed out with nothing closed", "Reopen Closed Tab" in m.get("off", []), m)
+        sv.sp("closeBelow", id=a); time.sleep(0.8)
+        named = sv.sp("state")["reopenTitle"]
+        m = menu(sx, 26)
+        t.ok("…named as File names a bulk close", named in m["items"] and named not in m.get("off", [])
+             and "Hide Sidebar" not in m["items"] and m["items"][-1] == "Tab Settings…", (named, m))
+        m = menu(sx, 26, pick=named)
+        t.ok("…and it brings them back", m["tabsAfter"] == m["tabsBefore"] + 2, m)
+        m = menu(sx, 26, pick="Tab Settings…")
+        t.ok("Tab Settings…: Settings › Tabs", m["tuning"] and m["settingsPage"] == "tabs", m)
 finally:
     t.done(); sv.finish()
 sys.exit(1 if t.failed else 0)

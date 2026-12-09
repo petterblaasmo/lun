@@ -82,7 +82,8 @@ struct TabBar: View {
                 // theirs, only as tall as they are: above and below them is
                 // title bar too.
                 DragStrip(reserved: lights + dot + leading + (making ? min(540, row.room) : row.run) + Metrics.tabGap + Metrics.plusWidth, trailing: doors + 12,
-                          band: making ? nil : TabBar.band, onDoubleClick: browser.newTab)
+                          band: making ? nil : TabBar.band, onDoubleClick: browser.newTab,
+                          menu: { [weak b = browser] in b.map { ColumnMenu.make(for: $0, strip: true) } })
                 // And the corner the lights sit in, which is title bar too —
                 // with the stretch past the plus a full row still keeps
                 // (Metrics.tabRowHold), where to take hold when tabs fill it.
@@ -512,7 +513,7 @@ struct TabBar: View {
         // A tab of a group shows nothing as it goes: it lands where it is
         // let go (Carried, GroupDropFrames).
         let places = !(browser.prefs.usesTabGroups && group != nil)
-        return rowItem(tab, in: browser.tabs, splits: browser.splits, activeID: browser.activeID,
+        return rowItem(tab, in: browser.tabs, splits: browser.splits, activeID: browser.markedID,
                        width: each, room: strip - lights - leading - 12,
                        height: stands ? TabBar.band : layout.strip, interactive: true, pill: pill)
             .background {
@@ -679,6 +680,8 @@ struct TabBar: View {
     static var drawnBands: [UUID: GroupBand.Drawn] = [:]
     /// Where each tab of a row drawn for the bench was laid out (RecordsItem).
     static var drawnItems: [UUID: CGRect] = [:]
+    /// The tab in front's pill as last drawn, in the window. Test runs only.
+    static var liveItems: [UUID: CGRect] = [:]
     /// Each title of a row drawn for the bench (RecordsTitle), by its tab's
     /// id and which line: "title" or "rest", the address said at rest.
     static var drawnTitles: [String: DrawnTitle] = [:]
@@ -1388,6 +1391,15 @@ private struct TabPill: View, Equatable {
                 }
             }
             .clipShape(StandingGround(stands: stands))
+            // Where the tab in front is drawn, for the bench (`agents`'s
+            // "live"), as the column's rows record theirs. Test runs only.
+            .background {
+                if Store.testing {
+                    Color.clear
+                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { TabBar.liveItems[tab.id] = $0 }
+                        .onDisappear { TabBar.liveItems[tab.id] = nil }
+                }
+            }
             .modifier(LiveMatch(id: "live", in: pill, tab: pinned ? nil : tab.id))
         } else if selected {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -2520,7 +2532,7 @@ struct TabMenu: View {
         // ⌘⇧T, and the History menu's Recently Closed, where few think to
         // look for it: here too, where tabs are closed.
         Button(browser.reopenTitle) { browser.reopen() }
-            .disabled(browser.ghosts.isEmpty)
+            .disabled(browser.ghosts.isEmpty && Browsers.lastClosedAt == nil)
     }
 }
 

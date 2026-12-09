@@ -148,6 +148,7 @@ enum AddressCommand: Equatable {
         "view.reader": "reader view", "tabs.mute": "mute", "view.float": "picture in picture pip",
         "view.inspector": "devtools developer tools", "bookmarks.add": "bookmark", "view.hide": "zapper",
         "view.style": "boost css", "view.developerMode": "dev localhost cache inspector",
+        "view.clearSiteData": "cookies storage reset",
         // Its name until it opened a window (#352).
         "file.newPrivateTab": "tab incognito",
     ]
@@ -171,6 +172,7 @@ enum AddressCommand: Equatable {
         if id == "tabs.sleep", browser.frontSleep == nil { return false }
         if id == "tabs.addPane", !browser.canAddPane { return false }
         if id == "view.peekColumn", !browser.canPeekColumn { return false }
+        if id == "view.clearSiteData", !browser.canClearSiteData { return false }
         if id == "view.foldGroups", !browser.canFoldAllGroups { return false }
         if id == "view.unfoldGroups", !browser.canUnfoldAllGroups { return false }
         if needsPage.contains(id), browser.active?.isWeb != true { return false }

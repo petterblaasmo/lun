@@ -1325,6 +1325,50 @@ extension AnyTransition {
     static func pop(from anchor: UnitPoint) -> AnyTransition {
         .scale(scale: 0.6, anchor: anchor).combined(with: .opacity)
     }
+
+    /// A line in a folder as the folder opens or folds: grown down from no
+    /// height under the line above it, faded, so the lines under it slide
+    /// with it, as in Arc. Faded alone, it came in where it would stand
+    /// while the lines under it slid down through it (#1324). Only coming
+    /// in: a line taken out is laid out no more (PinFolderHeading.fold).
+    /// `height`: the line's own.
+    static func folded(_ height: CGFloat) -> AnyTransition {
+        .modifier(active: Folded(shown: 0, height: height), identity: Folded(shown: 1, height: height))
+    }
+}
+
+/// How much of a line its folder shows (AnyTransition.folded, and a
+/// folder folding shut): that share of its `height`, from the top, the
+/// rest cut off. Whole, it is laid out as it would be without: a container
+/// around it would keep a carried row's own zIndex and transaction from
+/// the rows around it (Carried).
+struct Folded: ViewModifier, Animatable {
+    var shown: CGFloat
+    let height: CGFloat
+
+    var animatableData: CGFloat {
+        get { shown }
+        set { shown = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .frame(height: shown < 1 ? height * max(0, shown) : nil, alignment: .top)
+            .clipShape(Cut(whole: shown >= 1))
+            .opacity(shown)
+    }
+
+    /// Cut off at its foot; whole, nothing is: a line's drop mark stands
+    /// just past its edge (PinFolderMark).
+    private struct Cut: Shape {
+        let whole: Bool
+
+        func path(in rect: CGRect) -> Path {
+            let far: CGFloat = 10_000
+            let bottom = whole ? rect.maxY + far : rect.maxY
+            return Path(CGRect(x: rect.minX - far, y: rect.minY - far, width: rect.width + 2 * far, height: bottom - rect.minY + far))
+        }
+    }
 }
 
 // MARK: - how things answer

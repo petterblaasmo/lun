@@ -86,6 +86,15 @@ final class Browser: NSObject, ObservableObject {
     /// TabDrag puts this one back to split with.
     private(set) var cameFrom: (id: Tab.ID?, at: TimeInterval)?
 
+    /// An agent's page is watched in this window in place of the tab on
+    /// screen (AgentLab): set from there.
+    @Published var watchingAgent = false
+    /// The tab the column, the strip and the pins mark as the one on screen:
+    /// none while an agent's page is watched in its place, so nothing of
+    /// yours looks picked, and a press on the tab you were on goes back to
+    /// it instead of being taken for a press on the tab already shown.
+    var markedID: Tab.ID? { watchingAgent ? nil : activeID }
+
     @Published var activeID: Tab.ID? {
         didSet {
             // The tab just left is the tab just looked at. Whether a tab has
@@ -2351,7 +2360,13 @@ final class Browser: NSObject, ObservableObject {
         set { if newValue { show(InternalPage(.downloads)) } else { putAway(.downloads) } }
     }
     /// Downloads as a card floating by its button (see DownloadsFloat).
-    @Published var downloadsHanging = false
+    @Published var downloadsHanging = false {
+        // Put away by anything: one the pointer brought in is forgotten,
+        // so a card opened later by a click or ⇧⌘J isn't taken for it.
+        didSet { if !downloadsHanging { downloadsHover.closed() } }
+    }
+    /// The card brought in by resting the pointer on its button.
+    lazy var downloadsHover = DownloadsHover(self)
 
     /// Downloads, wherever Settings › Downloads › Open Downloads says.
     /// `toggles`: the button, which closes the list or the panel it opened,
@@ -2437,6 +2452,28 @@ final class Browser: NSObject, ObservableObject {
             tab?.reload()
             self?.announce("Cookies and data cleared for \(site)")
         }
+    }
+
+    /// The tab View › Clear Site Data and Reload acts on (#1302): the page
+    /// in front, a peek's while one is, as Reload Page. Only a web site:
+    /// a blank tab, Settings or a file has no site's data to clear.
+    var siteDataTab: Tab? {
+        guard let tab = peekInFront ? peekTab : active, Self.hasSiteData(tab.pageAddress) else { return nil }
+        return tab
+    }
+    var canClearSiteData: Bool { siteDataTab != nil }
+    /// As Site Information's Clear Cookies and Site Data, from a key.
+    func clearSiteData() {
+        guard let tab = siteDataTab else { return }
+        clearSiteData(of: tab)
+    }
+
+    /// An address whose site keeps cookies and storage of its own, as Site
+    /// Information offers them to clear: http or https, with a host.
+    nonisolated static func hasSiteData(_ url: URL?) -> Bool {
+        guard let url, let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host(), !host.isEmpty else { return false }
+        return true
     }
 
     /// Every kind of data WebKit keeps for the host's site, gone from the
@@ -2736,6 +2773,9 @@ final class Browser: NSObject, ObservableObject {
     @Published var editingPin: Tab.ID?
     /// The pin folder whose name is being typed (see PinFolders.swift).
     @Published var editingPinFolder: UUID?
+    /// Pin folders folding shut: still open, their lines closing up under
+    /// their headings, folded once that is over (PinFolderHeading.fold).
+    @Published var foldingPinFolders: Set<UUID> = []
 
     var pinnedCount: Int { tabs.filter { $0.pin != nil }.count }
 
@@ -6113,6 +6153,13 @@ final class Browser: NSObject, ObservableObject {
             if active?.shy == true { Browsers.newPrivateWindow() } else { tabDestination.newTab() }
             return
         }
+        // The New Tab row of a floating field New Tab in Group raised: the
+        // blank tab goes to that group, as Return with a place does.
+        if launching, let group = launchGroup {
+            editing = false
+            newTab(inGroup: group, floating: false)
+            return
+        }
         // On a private tab, a new one is private too: ⌘T from a page that
         // keeps nothing and landing on one that keeps everything is how a
         // private search ends up in the history. In a private window, always.
@@ -6251,9 +6298,11 @@ final class Browser: NSObject, ObservableObject {
     /// the group's end, in front. With the floating field on, over a page,
     /// the field comes up instead and the tab Return makes goes there (see
     /// open's `loose`). Never private: a private tab is in no group.
-    func newTab(inGroup id: UUID) {
+    /// `floating`: false for a blank tab whatever the setting, as the field's
+    /// own New Tab row asks for.
+    func newTab(inGroup id: UUID, floating: Bool = true) {
         guard prefs.usesTabGroups, !websitePopup, !isPrivate, tabGroups.contains(where: { $0.id == id }) else { return }
-        if let here = active, !here.shy, prefs.floatingNewTab, !here.isBlank, !peekInFront {
+        if floating, let here = active, !here.shy, prefs.floatingNewTab, !here.isBlank, !peekInFront {
             var extensionPage = false
             if #available(macOS 15.4, *) {
                 extensionPage = Extensions.shared.newTabPage != nil || Extensions.shared.newTabUnaskedAsker != nil
@@ -9780,6 +9829,17 @@ final class Browser: NSObject, ObservableObject {
             ending = nil
             picked = nil
             siteOffer = nil
+            // ⌘T's floating field, nothing typed: an ordinary new tab on top,
+            // already picked, so ⌘T then Return is the new tab ⌘T makes
+            // without the field. The empty field listed nothing, and Return
+            // left it up (#1315). ↓ goes on to the rows under it. Picked as
+            // pickTop() picks, so the field stays empty rather than saying
+            // the row's name.
+            if launching {
+                offers.insert(.command(.newTab), at: 0)
+                picked = 0
+                typing.pickedByTyping = true
+            }
             return
         }
         // "red": Reddit's search, a Tab away.
@@ -10184,7 +10244,8 @@ final class Browser: NSObject, ObservableObject {
     /// arrow key away. Only from this Mac's history, nothing asked of
     /// anybody, and nothing from a private tab, which keeps no history to
     /// offer. Nothing is chosen until an arrow key chooses it: Return on an
-    /// empty field still opens nothing.
+    /// empty field still opens nothing, or in ⌘T's floating field the New
+    /// Tab row above them (see guess()).
     private func recentPlaces() -> [Suggestion] {
         guard active?.shy != true else { return [] }
         let open = Set(tabs.compactMap { $0.address.map(History.identity(for:)) })

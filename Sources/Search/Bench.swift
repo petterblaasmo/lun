@@ -1022,6 +1022,16 @@ final class Bench {
             // The stage watching an agent's page in your window (AgentLab).
             out["stage"] = ["open": AgentLab.shared.isOpen, "watching": AgentLab.shared.hosted.map { Bench.short($0) } ?? "",
                             "free": AgentLab.shared.model?.free ?? false, "you": AgentLab.shared.model?.you != nil]
+            // Your tabs drawn as the one in front, down the column or in
+            // the strip, where they are in the window: none while an agent's
+            // page is watched in its place.
+            var live: [String: [Double]] = [:]
+            for tab in browser.tabs {
+                guard let rect = SideBar.liveRows[tab.id] ?? TabBar.liveItems[tab.id] else { continue }
+                live[Bench.short(tab)] = [Double(rect.minX), Double(rect.minY), Double(rect.width), Double(rect.height)]
+            }
+            out["live"] = live
+            out["active"] = browser.active.map { Bench.short($0) } ?? ""
             if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                 var watched = AgentWatch.shared.state(shown.id)
                 watched["inWindow"] = AgentLab.shared.hosted === shown
@@ -1068,6 +1078,100 @@ final class Bench {
                 "completed": browser.loot.kept.map { ["name": $0.name, "path": $0.path] },
                 "started": browser.fetches.started,
             ])
+
+        case "downloads-hover":
+            // The pointer resting on the downloads button and going onto its
+            // card (DownloadsHover), as AppKit tells their views: a hidden
+            // probe's window is never key, and nothing synthesized reaches
+            // a tracking area there (Tests/downloads_hover.py). "keep": a
+            // file of that name put in the Downloads folder and listed;
+            // "clear": the list emptied and the card put away; "stage": the
+            // window staged off every screen first (FoldFrames.stage);
+            // "enter"/"exit": "button" or "card"; "picture": a path, the
+            // window and its card drawn together around the button;
+            // "appearance": "light" or "dark". Hidden test runs only.
+            guard Store.testing, NSApp.isHidden, let window = browser.window else {
+                answer(["error": "downloads-hover is for hidden test runs"]); return
+            }
+            if request["stage"] as? Bool == true, !FoldFrames.stage(window) { answer(["error": "the window would have shown"]); return }
+            // As Settings › Appearance sets it, for the card and the window alike.
+            if let look = (request["appearance"] as? String).flatMap(Look.init(rawValue:)) { browser.prefs.look = look }
+            if request["clear"] as? Bool == true {
+                browser.downloadsHanging = false
+                browser.loot.forgetAll()
+            }
+            if let name = request["keep"] as? String, !name.isEmpty {
+                let file = browser.downloadsFolder.appendingPathComponent(name)
+                try? FileManager.default.createDirectory(at: browser.downloadsFolder, withIntermediateDirectories: true)
+                try? Data("probe".utf8).write(to: file)
+                browser.loot.add(Keep(name: name, from: "127.0.0.1", path: file.path, date: Date()))
+            }
+            func event(_ type: NSEvent.EventType, in window: NSWindow?) -> NSEvent? {
+                NSEvent.enterExitEvent(with: type, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0,
+                                       trackingNumber: 0, userData: nil)
+            }
+            for (key, type) in [("exit", NSEvent.EventType.mouseExited), ("enter", .mouseEntered)] {
+                switch request[key] as? String {
+                case "button":
+                    guard let spot = browser.doorSpot.view, let sent = event(type, in: spot.window) else {
+                        answer(["error": "no downloads button"]); return
+                    }
+                    type == .mouseEntered ? spot.mouseEntered(with: sent) : spot.mouseExited(with: sent)
+                case "card":
+                    guard let card = DownloadsFloat.shown?.contentView, let sent = event(type, in: card.window) else {
+                        answer(["error": "no card"]); return
+                    }
+                    type == .mouseEntered ? card.mouseEntered(with: sent) : card.mouseExited(with: sent)
+                default: break
+                }
+            }
+            let hover = browser.downloadsHover
+            var reply: [String: Any] = ["hanging": browser.downloadsHanging, "passing": hover.passing,
+                                        "onButton": hover.onButton, "onCard": hover.onCard,
+                                        "kept": browser.loot.kept.count]
+            let card = DownloadsFloat.shown
+            reply["card"] = card.map { panel in window.childWindows?.contains(panel) == true } ?? false
+            if let card {
+                reply["cardFrame"] = [card.frame.minX, card.frame.minY, card.frame.width, card.frame.height]
+                reply["cardAlpha"] = card.alphaValue
+            }
+            if let spot = browser.doorSpot.view, spot.window != nil {
+                let frame = window.convertToScreen(spot.convert(spot.bounds, to: nil))
+                reply["button"] = [frame.minX, frame.minY, frame.width, frame.height]
+            }
+            if let path = request["picture"] as? String {
+                // The window's layers and the card's, as Core Animation
+                // holds them (layershot), the card laid where it stands,
+                // cut to the card and its button with a margin round them.
+                guard let top = window.contentView?.superview?.layer, let spot = browser.doorSpot.view else {
+                    answer(["error": "nothing to picture"]); return
+                }
+                let scale = window.backingScaleFactor
+                let button = window.convertToScreen(spot.convert(spot.bounds, to: nil))
+                var cut = (card?.frame ?? button).union(button).insetBy(dx: -40, dy: -40)
+                cut = cut.intersection(window.frame)
+                let w = Int(cut.width * scale), h = Int(cut.height * scale)
+                guard w > 0, h > 0, let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                                                        space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+                else { answer(["error": "nothing to picture"]); return }
+                ctx.scaleBy(x: scale, y: scale)
+                ctx.saveGState()
+                ctx.translateBy(x: window.frame.minX - cut.minX, y: window.frame.minY - cut.minY)
+                top.render(in: ctx)
+                ctx.restoreGState()
+                if let card, let layer = card.contentView?.superview?.layer ?? card.contentView?.layer {
+                    ctx.translateBy(x: card.frame.minX - cut.minX, y: card.frame.minY - cut.minY)
+                    layer.render(in: ctx)
+                }
+                guard let image = ctx.makeImage(),
+                      let data = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]),
+                      (try? data.write(to: URL(fileURLWithPath: path))) != nil
+                else { answer(["error": "the picture wasn't written"]); return }
+                reply["picture"] = path
+            }
+            answer(reply)
 
         case "devmode":
             // Developer Mode (DevMode.swift) for a tab's site, as its site
@@ -1578,6 +1682,8 @@ final class Bench {
                                            context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
             let menu = event.flatMap { hit?.menu(for: $0) }
             let titles = menu?.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map(\.title) ?? []
+            // The items greyed out (Reopen Closed Tab with nothing closed).
+            let off = menu?.items.filter { !$0.isSeparatorItem && !$0.isHidden && !$0.isEnabled }.map(\.title) ?? []
             let before = browser.tabs.count
             if let pick = request["pick"] as? String, let menu,
                let index = menu.items.firstIndex(where: { $0.title == pick }) {
@@ -1585,7 +1691,7 @@ final class Bench {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + (request["pick"] == nil ? 0 : 0.6)) {
                 ColumnMenu.board = .general
-                answer(["hit": hit.map { String(describing: type(of: $0)) } ?? "", "items": titles,
+                answer(["hit": hit.map { String(describing: type(of: $0)) } ?? "", "items": titles, "off": off,
                         "tabsBefore": before, "tabsAfter": browser.tabs.count,
                         "urls": browser.tabs.map { $0.address?.absoluteString ?? "" },
                         "tuning": browser.tuning, "settingsPage": browser.settingsPage.rawValue,
@@ -3531,6 +3637,45 @@ final class Bench {
             var out: [String: Any] = [:]
             if let path = request["path"] as? String { out["said"] = browser.exportSpaces(to: URL(fileURLWithPath: path)) }
             out["spaces"] = (try? JSONSerialization.jsonObject(with: SpacesExport.json(SpacesExport.gather()))) ?? [:]
+            answer(out)
+
+        case "export-history":
+            // File › Export History… (HistoryExport.swift, Tests/history_export.py)
+            // with its save panel answered by "path". "menu": true presses
+            // the File menu's own item; otherwise the window's export runs as
+            // the panel's OK runs it. Answers with the File menu's item, the
+            // command, the name the panel would offer and what was said.
+            // Only on a SEARCH_PROBE run.
+            guard Store.testing else { answer(["error": "export-history only works on a --test run"]); return }
+            guard let path = request["path"] as? String else { answer(["error": "export-history needs a path"]); return }
+            let file = URL(fileURLWithPath: path)
+            let profiles = Profiles.shared
+            var out: [String: Any] = [
+                "name": Browser.historyFileName(profiles.profile(browser.profileID), several: profiles.several),
+                "command": Command.all.first { $0.id == "file.exportHistory" }?.title ?? "",
+            ]
+            let fileMenu = NSApp.mainMenu?.items.first { $0.title == "File" }?.submenu
+            fileMenu?.update()
+            let index = fileMenu?.items.firstIndex { $0.title == "Export History…" }
+            if let fileMenu, let index {
+                out["item"] = fileMenu.items[index].title
+                out["enabled"] = fileMenu.items[index].isEnabled
+            }
+            if request["menu"] as? Bool == true {
+                guard let fileMenu, let index else { answer(out.merging(["error": "no Export History… in the File menu"]) { $1 }); return }
+                // Left set until the press has run, whenever SwiftUI runs it:
+                // without it the press would put a save panel up.
+                HistoryExport.benchAnswer = file
+                fileMenu.performActionForItem(at: index)
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                    out["pressed"] = HistoryExport.benchAnswer == nil
+                    HistoryExport.benchAnswer = nil
+                    out["said"] = Browsers.all.compactMap(\.announcement).first ?? ""
+                    answer(out)
+                }
+                return
+            }
+            out["said"] = browser.exportHistory(browser.profileID, to: file)
             answer(out)
 
         case "appicon":
@@ -5739,7 +5884,8 @@ final class Bench {
             // server, stale or not (film, by drawing the views afresh, shows
             // what they would draw now). "frames" pictures "every" seconds
             // apart; after the first, "action": "space" (⌃N to "index"),
-            // "swipe" (two fingers, "dx"). "stage": the window first staged
+            // "swipe" (two fingers, "dx"), "pinfolder" (a folder's menu fold,
+            // "name"); "at" names a later frame to act after. "stage": the window first staged
             // off every screen (FoldFrames.stage), so it is drawn and its
             // glides run at the display's pace. Test runs, hidden, only.
             guard Store.testing, NSApp.isHidden else { answer(["error": "layershot is for hidden test runs"]); return }
@@ -5780,6 +5926,9 @@ final class Bench {
                 PinFolderHeading.painted[folder.id] = NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
             }
             if request["stage"] as? Bool == true, !FoldFrames.stage(window) { answer(["error": "the window would have shown"]); return }
+            // "reduceMotion": the Mac's Reduce Motion as this run should see
+            // it (true, false, or null for the Mac's own), kept afterwards.
+            if request.keys.contains("reduceMotion") { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
             // "column": the column alone, in a borderless window of its own
             // laid where the staged window is, hosted as ColumnDragPaceTests
             // hosts it, pictured and handed the "carry" there: a hidden
@@ -5862,9 +6011,17 @@ final class Bench {
                     if let image = ctx.makeImage() { pictures.append((index, image)) }
                 }
                 shots.append(shot)
-                if index == 0 {
+                // "at": the frame after which the action is taken, so a
+                // few frames picture what came before it.
+                if index == (request["at"] as? Int ?? 0) {
                     switch request["action"] as? String {
                     case "fold": browser.toggleFold()
+                    case "pinfolder":
+                        // A pin folder ("name") folded or opened as its
+                        // heading's menu does it (Collapse/Expand Folder).
+                        if let folder = browser.pinFolders.first(where: { $0.name == request["name"] as? String }) {
+                            PinFolderHeading.fold(folder.id, in: browser)
+                        }
                     case "peek": browser.peek(true)
                     case "unpeek": browser.peek(false)
                     case "space":
@@ -6858,6 +7015,12 @@ final class Bench {
                 browser.setSpaceGradient(browser.spaceID, to: colours.isEmpty ? nil : SpaceGradient(
                     colours: colours, angle: request["angle"] as? Double ?? SpaceGradient.defaultAngle,
                     grain: request["grain"] as? Bool ?? false))
+            case "plus":
+                // The + after the space buttons at the foot, its own action
+                // run as its press runs it: a hidden probe's window hands a
+                // click to no SwiftUI button (see layershot's "column").
+                guard SpaceButtons.drawnNew != nil, let press = SpaceButtons.pressNew else { answer(["error": "no + at the foot"]); return }
+                press()
             case "menu":
                 // A space chosen from the space's menu, by its title, as a click would.
                 let menu = SpaceMenu.menu(for: browser)
@@ -6881,6 +7044,9 @@ final class Bench {
                 "parked": browser.parked.map { [$0.key.uuidString: $0.value.tabs.count] },
                 "tabs": browser.tabs.count,
                 "making": browser.makingSpace,
+                // The + after the space buttons at the foot, where it is
+                // drawn in the window: x, y, width, height; [] without one.
+                "plus": SpaceButtons.drawnNew.map { [Double($0.minX), Double($0.minY), Double($0.width), Double($0.height)] } ?? [],
                 // The colour the chrome is washed with, by name; "" for none.
                 "wash": browser.washColour.map { Spaces.colourNames[$0] } ?? {
                     switch browser.wash {
@@ -7681,6 +7847,12 @@ final class Bench {
         case "closeOthers":
             guard let page = tab() else { answer(["error": "split closeOthers needs id"]); return }
             browser.closeOthers(but: page)
+            reply()
+
+        case "closeBelow":
+            // Close Tabs Below: one bulk close, which ⇧⌘T brings back whole.
+            guard let page = tab() else { answer(["error": "split closeBelow needs id"]); return }
+            browser.closeTabsBelow(page)
             reply()
         case "keys":
             // The keys handed to a page's view, as the key-view loop would.
