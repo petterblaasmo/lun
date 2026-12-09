@@ -4699,7 +4699,13 @@ final class Bench {
                 } else if named == "none" {
                     browser.move(tab, toGroup: nil)
                 } else if let group {
-                    browser.move(tab, toGroup: group.id)
+                    // "before": in front of that member, as a drop there puts it.
+                    let before = (request["before"] as? String).flatMap { id in browser.tabs.first { Bench.short($0) == id }?.id }
+                    if let before {
+                        browser.move(tab, toGroup: GroupDropTarget(group: group.id, member: before))
+                    } else {
+                        browser.move(tab, toGroup: group.id)
+                    }
                 } else {
                     answer(["error": "no group “\(named)”"]); return
                 }
@@ -5732,14 +5738,30 @@ final class Bench {
             // "paint": each loose tab's mark a solid colour of its own, [r, g, b]
             // from 0 to 1 in the column's order, so that a picture tells the
             // rows apart (column_carry.py).
-            if let paint = request["paint"] as? [[Double]] {
-                for (tab, rgb) in zip(browser.looseRow, paint) where rgb.count == 3 {
-                    tab.icon = NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
-                        NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1).setFill()
-                        rect.fill()
-                        return true
-                    }
+            func painted(_ rgb: [Double]) -> NSImage {
+                NSImage(size: NSSize(width: 32, height: 32), flipped: false) { rect in
+                    NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1).setFill()
+                    rect.fill()
+                    return true
                 }
+            }
+            if let paint = request["paint"] as? [[Double]] {
+                for (tab, rgb) in zip(browser.looseRow, paint) where rgb.count == 3 { tab.icon = painted(rgb) }
+            }
+            // "paintTabs": any tab's mark, pinned or grouped, as [id, r, g, b];
+            // "paintFolders": a pin folder's, by name, the same way
+            // (PinFolderHeading.painted).
+            for entry in request["paintTabs"] as? [[Any]] ?? [] where entry.count == 4 {
+                let rgb = entry.dropFirst().compactMap { ($0 as? NSNumber)?.doubleValue }
+                guard rgb.count == 3, let id = entry[0] as? String,
+                      let tab = browser.tabs.first(where: { Bench.short($0) == id }) else { continue }
+                tab.icon = painted(rgb)
+            }
+            for entry in request["paintFolders"] as? [[Any]] ?? [] where entry.count == 4 {
+                let rgb = entry.dropFirst().compactMap { ($0 as? NSNumber)?.doubleValue }
+                guard rgb.count == 3, let name = entry[0] as? String,
+                      let folder = browser.pinFolders.first(where: { $0.name == name }) else { continue }
+                PinFolderHeading.painted[folder.id] = NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
             }
             if request["stage"] as? Bool == true, !FoldFrames.stage(window) { answer(["error": "the window would have shown"]); return }
             // "column": the column alone, in a borderless window of its own
@@ -5750,9 +5772,13 @@ final class Bench {
             var drawn = top
             var held = window
             var column: NSWindow?
-            if request["column"] as? Bool == true {
-                let width = Double(browser.layout.columnWidth)
-                let frame = NSRect(x: window.frame.minX, y: window.frame.minY, width: width, height: window.frame.height)
+            // "strip": the row across the top instead, as RowCarryTests hosts
+            // it, its own window as wide as the staged one and a strip tall.
+            let strip = request["strip"] as? Bool == true
+            if request["column"] as? Bool == true || strip {
+                let width = strip ? Double(window.frame.width) : Double(browser.layout.columnWidth)
+                let tall = strip ? Double(browser.layout.strip) : Double(window.frame.height)
+                let frame = NSRect(x: window.frame.minX, y: window.frame.maxY - tall, width: width, height: tall)
                 guard request["stage"] as? Bool == true, !NSScreen.screens.contains(where: { $0.frame.intersects(frame) }) else {
                     answer(["error": "the column would have shown"]); return
                 }
@@ -5761,7 +5787,9 @@ final class Bench {
                 made.canHide = false
                 made.appearance = window.appearance
                 made.backgroundColor = .windowBackgroundColor
-                let host = NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: frame.height))
+                let host: NSView = strip
+                    ? NSHostingView(rootView: TabBar(browser: browser).frame(width: width, height: tall))
+                    : NSHostingView(rootView: SideBar(browser: browser, prefs: browser.prefs).frame(width: width, height: tall))
                 host.wantsLayer = true
                 made.contentView = host
                 made.orderBack(nil)
