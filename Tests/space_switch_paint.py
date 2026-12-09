@@ -27,6 +27,11 @@ its way and once it has landed:
 - the rows stand exactly where, and as, they are once it has landed;
 - the icon at the foot is the coming space's, in its colour, as it is once
   it has landed.
+
+The icon at the foot is a button per space now (SpaceButtons), the one on
+screen a size up with a ring round it, in the middle of the foot: the dot
+gave way to them when they became the default (6f230cac) and the switch was
+retired (207afc6f). Checked on them: the space lit is the coming one.
 """
 import json
 import os
@@ -72,20 +77,31 @@ def tint(image):
 
 
 def dot(image, scale):
-    """The space's icon at the column's foot (SpaceDot: 26 points square, 10
-    in from the side and the bottom), short of its edges, where the name
-    shown on landing casts its shadow."""
+    """The spaces' buttons at the column's foot (SpaceButtons: 26 points
+    tall, 10 up from the bottom, in the middle of the column), the bookmarks
+    door at its leading end."""
     h = image.size[1]
-    return image.crop((int(12 * scale), h - int(34 * scale), int(34 * scale), h - int(12 * scale)))
+    return image.crop((0, h - int(36 * scale), int(200 * scale), h - int(10 * scale)))
 
 
 def dot_tint(image, scale):
-    """Blue or orange: the icon's own colour, its most coloured pixels."""
-    data = dot(image, scale).convert("RGB").tobytes()
-    pixels = [p for p in zip(data[0::3], data[1::3], data[2::3]) if max(p) - min(p) > 80]
-    if not pixels:
+    """Blue or orange: the lit button's colour, the largest of the coloured
+    dots, a size up from the others (SpaceButton.lit)."""
+    foot = dot(image, scale).convert("RGB")
+    w, h = foot.size
+    px = foot.load()
+    columns = [[px[x, y] for y in range(h) if max(px[x, y]) - min(px[x, y]) > 80] for x in range(w)]
+    blobs, blob = [], []
+    for column in columns + [[]]:
+        if column:
+            blob += column
+        elif blob:
+            blobs.append(blob)
+            blob = []
+    if not blobs:
         return None
-    return "One" if sum(b - r for r, _, b in pixels) > 0 else "Two"
+    lit = max(blobs, key=len)
+    return "One" if sum(b - r for r, _, b in lit) > 0 else "Two"
 
 
 def rows(image, scale):
