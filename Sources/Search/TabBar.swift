@@ -513,7 +513,7 @@ struct TabBar: View {
         // A tab of a group shows nothing as it goes: it lands where it is
         // let go (Carried, GroupDropFrames).
         let places = !(browser.prefs.usesTabGroups && group != nil)
-        return rowItem(tab, in: browser.tabs, splits: browser.splits, activeID: browser.activeID,
+        return rowItem(tab, in: browser.tabs, splits: browser.splits, activeID: browser.markedID,
                        width: each, room: strip - lights - leading - 12,
                        height: stands ? TabBar.band : layout.strip, interactive: true, pill: pill)
             .background {
@@ -680,6 +680,8 @@ struct TabBar: View {
     static var drawnBands: [UUID: GroupBand.Drawn] = [:]
     /// Where each tab of a row drawn for the bench was laid out (RecordsItem).
     static var drawnItems: [UUID: CGRect] = [:]
+    /// The tab in front's pill as last drawn, in the window. Test runs only.
+    static var liveItems: [UUID: CGRect] = [:]
     /// Each title of a row drawn for the bench (RecordsTitle), by its tab's
     /// id and which line: "title" or "rest", the address said at rest.
     static var drawnTitles: [String: DrawnTitle] = [:]
@@ -1389,6 +1391,15 @@ private struct TabPill: View, Equatable {
                 }
             }
             .clipShape(StandingGround(stands: stands))
+            // Where the tab in front is drawn, for the bench (`agents`'s
+            // "live"), as the column's rows record theirs. Test runs only.
+            .background {
+                if Store.testing {
+                    Color.clear
+                        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { TabBar.liveItems[tab.id] = $0 }
+                        .onDisappear { TabBar.liveItems[tab.id] = nil }
+                }
+            }
             .modifier(LiveMatch(id: "live", in: pill, tab: pinned ? nil : tab.id))
         } else if selected {
             RoundedRectangle(cornerRadius: 10, style: .continuous)

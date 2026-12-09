@@ -1475,7 +1475,7 @@ struct SideBar: View {
                     browser: browser,
                     prefs: prefs,
                     tab: tab,
-                    live: tab.id == browser.activeID,
+                    live: tab.id == browser.markedID,
                     pill: pill,
                     width: cells[index].width,
                     height: cells[index].height,
@@ -1594,7 +1594,7 @@ struct SideBar: View {
                         }
                 case .pin(let tab, let depth):
                     // A split pinned whole as a split, as among the tabs.
-                    rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
+                    rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.markedID,
                             interactive: true, pill: pill, close: { browser.close(tab) })
                         .padding(.leading, icons ? 0 : Metrics.nestInset(depth))
                     // Drawn at the hand from the top of its place (Carried
@@ -1843,7 +1843,7 @@ struct SideBar: View {
                 if ghost == index, let carried = crossingTab {
                     RowGhost(tab: carried, height: ghostHeight(carried), size: prefs.sideTitle)
                 }
-                rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
+                rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.markedID,
                         interactive: true, pill: pill, close: { browser.close(tab) })
                     .frame(height: ghost != nil && carriedAt == index ? 0 : nil, alignment: .top)
                     .onGeometryChange(for: CGRect?.self, of: { Store.testing ? $0.frame(in: .named("listed")) : nil }) {
@@ -2341,7 +2341,7 @@ struct SideBar: View {
         // pins is.
         let ghosted = crossing?.tab == tab.id && amongRows
         return rowItem(tab, tabs: browser.tabs, splits: browser.splits,
-                       activeID: browser.activeID, interactive: true, pill: pill,
+                       activeID: browser.markedID, interactive: true, pill: pill,
                        close: { browser.closeTab(tab) })
             // Another tab held lying across this one: the split
             // letting go would make.
@@ -2443,7 +2443,7 @@ struct SideBar: View {
             ForEach(Array(members.enumerated()), id: \.element.id) { index, tab in
                 if place == index, let carried { memberGhost(carried, inset: inset) }
                 rowItem(tab, tabs: browser.tabs, splits: browser.splits,
-                        activeID: browser.activeID, interactive: true, pill: pill,
+                        activeID: browser.markedID, interactive: true, pill: pill,
                         close: { browser.closeTab(tab) })
                     .padding(.leading, icons ? 0 : 14)
                     .padding(.trailing, inset)

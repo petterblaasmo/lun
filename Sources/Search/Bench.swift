@@ -1022,6 +1022,16 @@ final class Bench {
             // The stage watching an agent's page in your window (AgentLab).
             out["stage"] = ["open": AgentLab.shared.isOpen, "watching": AgentLab.shared.hosted.map { Bench.short($0) } ?? "",
                             "free": AgentLab.shared.model?.free ?? false, "you": AgentLab.shared.model?.you != nil]
+            // Your tabs drawn as the one in front, down the column or in
+            // the strip, where they are in the window: none while an agent's
+            // page is watched in its place.
+            var live: [String: [Double]] = [:]
+            for tab in browser.tabs {
+                guard let rect = SideBar.liveRows[tab.id] ?? TabBar.liveItems[tab.id] else { continue }
+                live[Bench.short(tab)] = [Double(rect.minX), Double(rect.minY), Double(rect.width), Double(rect.height)]
+            }
+            out["live"] = live
+            out["active"] = browser.active.map { Bench.short($0) } ?? ""
             if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                 var watched = AgentWatch.shared.state(shown.id)
                 watched["inWindow"] = AgentLab.shared.hosted === shown
