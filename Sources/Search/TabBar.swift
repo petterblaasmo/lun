@@ -512,7 +512,7 @@ struct TabBar: View {
         // A tab of a group shows nothing as it goes: it lands where it is
         // let go (Carried, GroupDropFrames).
         let places = !(browser.prefs.usesTabGroups && group != nil)
-        return rowItem(tab, in: browser.tabs, splits: browser.splits, activeID: browser.activeID,
+        return rowItem(tab, in: browser.tabs, splits: browser.splits, activeID: browser.markedID,
                        width: each, room: strip - lights - leading - 12,
                        height: stands ? TabBar.band : layout.strip, interactive: true, pill: pill)
             .background {

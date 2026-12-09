@@ -268,7 +268,17 @@ final class AgentLab: NSObject, ObservableObject {
     /// What the stage shows, once it has been made.
     var model: LabModel? { view?.model }
     /// The window whose stage shows an agent's page now, if one does.
-    @Published private(set) var shownIn: ObjectIdentifier?
+    @Published private(set) var shownIn: ObjectIdentifier? {
+        didSet { if shownIn == nil { shownBrowser = nil } }
+    }
+    /// That window's browser, told so for its rows (Browser.watchingAgent).
+    private weak var shownBrowser: Browser? {
+        didSet {
+            guard oldValue !== shownBrowser else { return }
+            oldValue?.watchingAgent = false
+            shownBrowser?.watchingAgent = true
+        }
+    }
     /// The tab whose page is on the stage, and whose agent.
     private(set) weak var hosted: Tab? {
         didSet { if oldValue !== hosted { objectWillChange.send() } }
@@ -311,6 +321,7 @@ final class AgentLab: NSObject, ObservableObject {
         if shownIn != id {
             leave()
             shownIn = id
+            shownBrowser = browser
         }
         host(tab, client: client, byYou: true)
         // Nothing of yours takes the keys meanwhile, and nor does the page
@@ -330,13 +341,32 @@ final class AgentLab: NSObject, ObservableObject {
         let owner = Browsers.all.first { ObjectIdentifier($0) == shown }
         if let owner, let web = owner.active?.web, let window = owner.window, web.window === window {
             window.makeFirstResponder(web)
+        } else if let owner {
+            Self.handKeys(to: owner, tries: 10)
         }
     }
 
-    /// A stage up in no window, for a unit test.
-    func openForTest() {
+    /// The keys to the tab you went back to once its page is in the window
+    /// again: the window's stage puts it back a turn or more after it is
+    /// yours again, and back on the same tab nothing else hands them over
+    /// (the window does on a change of tab). Never taken from whatever
+    /// has them meanwhile.
+    private static func handKeys(to owner: Browser, tries: Int) {
+        guard owner.watchingAgent == false, let window = owner.window else { return }
+        if let web = owner.active?.built, web.window === window {
+            if window.firstResponder === window { window.makeFirstResponder(web) }
+            return
+        }
+        guard tries > 0 else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { handKeys(to: owner, tries: tries - 1) }
+    }
+
+    /// A stage up in no window, or in `browser`'s with nothing on it yet,
+    /// for a unit test.
+    func openForTest(in browser: Browser? = nil) {
         guard Store.testing else { return }
-        shownIn = ObjectIdentifier(AgentLab.self)
+        shownIn = browser.map(ObjectIdentifier.init) ?? ObjectIdentifier(AgentLab.self)
+        shownBrowser = browser
     }
 
     /// The last agent done: nothing left to watch.

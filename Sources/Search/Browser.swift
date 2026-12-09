@@ -86,6 +86,15 @@ final class Browser: NSObject, ObservableObject {
     /// TabDrag puts this one back to split with.
     private(set) var cameFrom: (id: Tab.ID?, at: TimeInterval)?
 
+    /// An agent's page is watched in this window in place of the tab on
+    /// screen (AgentLab): set from there.
+    @Published var watchingAgent = false
+    /// The tab the column, the strip and the pins mark as the one on screen:
+    /// none while an agent's page is watched in its place, so nothing of
+    /// yours looks picked, and a press on the tab you were on goes back to
+    /// it instead of being taken for a press on the tab already shown.
+    var markedID: Tab.ID? { watchingAgent ? nil : activeID }
+
     @Published var activeID: Tab.ID? {
         didSet {
             // The tab just left is the tab just looked at. Whether a tab has
