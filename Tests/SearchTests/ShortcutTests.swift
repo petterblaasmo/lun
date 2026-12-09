@@ -161,6 +161,9 @@ final class ShortcutTests: XCTestCase {
         XCTAssertEqual(KeyCombo.tabNumbers, "⌘1–⌘9")
         XCTAssertTrue(KeyCombo.holdsTabNumbers(.command))
         XCTAssertFalse(KeyCombo.holdsTabNumbers(.control))
+        // ⇧⌘3/4/5 hold ⌘: the numbers go before macOS takes the screenshot.
+        XCTAssertFalse(KeyCombo.holdsTabNumbers([.command, .shift]))
+        XCTAssertFalse(KeyCombo.holdsTabNumbers([.command, .shift, .control]))
 
         // The switch on, spaces off: nothing changes.
         settings.set(false, forKey: "spaces")
@@ -183,6 +186,7 @@ final class ShortcutTests: XCTestCase {
         XCTAssertEqual(KeyCombo.tabNumbers, "⌃1–⌃9")
         XCTAssertTrue(KeyCombo.holdsTabNumbers([.control, .shift]))
         XCTAssertFalse(KeyCombo.holdsTabNumbers(.command))
+        XCTAssertFalse(KeyCombo.holdsTabNumbers([.command, .shift, .control]), "⌃⇧⌘4 copies a screenshot")
         XCTAssertFalse(store.anyChanged, "a swapped default is not a change of yours")
 
         // Words written for the usual keys say where they are now.
