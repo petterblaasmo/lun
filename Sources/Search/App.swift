@@ -128,6 +128,10 @@ struct SearchApp: App {
                 // imports, or Search's own (SpacesExport.swift).
                 Button("Export Spaces…") { browser.exportSpaces() }
                     .shortcut("file.exportSpaces")
+                // The profile's history, as Safari's history file, which
+                // Bring Things Over reads back (HistoryExport.swift).
+                Button("Export History…") { browser.exportHistory() }
+                    .shortcut("file.exportHistory")
                 // Every setting and your shortcuts, to a file, and back in
                 // on another Mac (SettingsFile.swift).
                 Button("Export Settings…") { browser.exportSettings() }
