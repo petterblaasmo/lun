@@ -9,12 +9,31 @@ enum LunLauncher {
     /// How long a Lun just opened has to start listening.
     static let patience: TimeInterval = 30
 
+    /// When this program last opened Lun, so a call that comes while it is
+    /// still starting waits for it rather than opening another: a test
+    /// world's copy, told apart only by its folder, was opened again by
+    /// every call, each a second Lun.
+    nonisolated(unsafe) private(set) static var opened: Date?
+
     /// Whether this Lun, or a test world's, is running already.
     static func running(world: String?, bundleID: String) -> Bool {
+        if world != nil, opened != nil { return true }
         guard let world else { return !NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).isEmpty }
         // A test world is told apart by its folder: one running there holds
         // the bench's socket, which the tests always turn on.
         return FileManager.default.fileExists(atPath: LunConnection.folder(world: world) + "/bench.sock")
+    }
+
+    /// Running, but opened only a moment ago: not listening yet, as it
+    /// will be once it is up. One that has been running longer and isn't
+    /// listening has the setting off, and is not waited for.
+    static func starting(world: String?, bundleID: String) -> Bool {
+        if let opened, Date().timeIntervalSince(opened) < patience { return true }
+        guard world == nil else { return false }
+        let now = Date()
+        return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).contains { app in
+            app.launchDate.map { now.timeIntervalSince($0) < patience } ?? false
+        }
     }
 
     /// Opened, and its socket waited for: false if it never came.
@@ -32,7 +51,14 @@ enum LunLauncher {
         do { try open.run() } catch { return false }
         open.waitUntilExit()
         guard open.terminationStatus == 0 else { return false }
-        let deadline = Date().addingTimeInterval(patience)
+        opened = Date()
+        return wait(for: socket)
+    }
+
+    /// Its socket waited for, until `patience` after it was opened (or from
+    /// now): false if it never came.
+    static func wait(for socket: String) -> Bool {
+        let deadline = (opened ?? Date()).addingTimeInterval(patience)
         var info = stat()
         while Date() < deadline {
             if stat(socket, &info) == 0 { return true }
