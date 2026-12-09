@@ -73,8 +73,9 @@ try:
         t.ok(f"{name}: folded, the page is the whole window, square",
              folded["card"] == [0, 0, W, H] and folded["radius"] == 0, folded)
         out = tr[0] if name == "away" else tr[-1]
+        # Its corners nest in the window's: 16 less the 8 of gap on macOS 26.
         t.ok(f"{name}: out, the card has its gap and corners",
-             W - out["card"][0] - out["card"][2] == 8 and out["radius"] == 10, out)
+             W - out["card"][0] - out["card"][2] == 8 and out["radius"] == 8, out)
     # The column out over the folded page is a floating card: its corners
     # round, the page showing in them, not the column's own ground (its
     # square background covered the rounded one). Light and dark, and

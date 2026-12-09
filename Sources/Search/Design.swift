@@ -327,10 +327,26 @@ enum Metrics {
     /// strip's foot, and this tall.
     @MainActor static var standingTab: CGFloat { Shared.prefs.compactStrip ? 30 : 36 }
     /// With the tabs down the side the page is a card: this far from the
-    /// window's edges (and from the column, folded away), and its corners
-    /// this round.
+    /// window's edges (and from the column, folded away).
     static let cardGap: CGFloat = 8
-    static let cardRadius: CGFloat = 10
+    /// The window's radius less the gap, so the card's corners nest in the
+    /// window's (16 − 8 on macOS 26); 10 on a macOS that won't say (#1272).
+    @MainActor static let cardRadius: CGFloat = {
+        let window = CGFloat(windowRadius)
+        return window > 0 ? max(0, window - cardGap) : 10
+    }()
+    /// The radius macOS gives a browser window, read from one made like
+    /// it (Windows.swift) and never shown; 0 on a macOS without the call.
+    @MainActor static let windowRadius: Double = {
+        let getter = NSSelectorFromString("_cornerRadius")
+        let probe = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+                             styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                             backing: .buffered, defer: true)
+        probe.isReleasedWhenClosed = false
+        guard probe.responds(to: getter) else { return 0 }
+        typealias Get = @convention(c) (AnyObject, Selector) -> Double
+        return unsafeBitCast(probe.method(for: getter), to: Get.self)(probe, getter)
+    }()
     /// The page's outline on its card: round at all four corners, or at the
     /// bottom two only when the top of the card is square (CardClip.squareTop),
     /// the page's top a straight line under the row above it.
@@ -1514,7 +1530,7 @@ struct CardEdge: ViewModifier {
 private struct CardShape: InsettableShape {
     let on: Bool
     var insets = EdgeInsets()
-    var corner: CGFloat = Metrics.cardRadius
+    var corner: CGFloat
     var scale: CGFloat = 0
     var inset: CGFloat = 0
 
