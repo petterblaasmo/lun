@@ -137,10 +137,10 @@ Claude Code, Codex and other coding agents can use Lun over MCP once you turn on
 For Claude Code, the plugin adds Lun and a skill that teaches the workflow:
 
 ```
-/plugin install lun --marketplace petterblaasmo/lun
+claude plugin marketplace add petterblaasmo/lun && claude plugin install lun@lun
 ```
 
-For another agent, add `/Applications/Lun.app/Contents/Helpers/lun mcp` as an MCP server, such as `codex mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp`. The same helper runs the checks from a terminal or a script: `lun check`, `lun shot`, `lun compare`, `lun lighthouse` and `lun open` (`lun help` lists them).
+Without the plugin, `claude mcp add --scope user lun -- /Applications/Lun.app/Contents/Helpers/lun mcp` adds only the server, in every project. For another agent, add `/Applications/Lun.app/Contents/Helpers/lun mcp` as an MCP server, such as `codex mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp`. The same helper runs the checks from a terminal or a script: `lun check`, `lun shot`, `lun compare`, `lun lighthouse` and `lun open` (`lun help` lists them).
 
 ## Not yet
 

@@ -39,12 +39,30 @@ enum AgentSetup {
         (Store.testing && helperForTest != nil) || FileManager.default.isExecutableFile(atPath: helper.path)
     }
 
+    /// Where the Claude Code plugin's launcher looks for Lun first
+    /// (plugins/lun/bin/lun-mcp): a copy anywhere else is given its own
+    /// path instead, which the plugin would only find by Spotlight.
+    static let pluginFinds = ["/Applications/Lun.app", NSHomeDirectory() + "/Applications/Lun.app"]
+
+    /// The plugin, from this repository's marketplace: Lun's server, the
+    /// skill that says how to use it, and your dev servers' errors before
+    /// each prompt. Both commands are the user's own scope by default.
+    static let pluginLine = "claude plugin marketplace add petterblaasmo/lun && claude plugin install lun@lun"
+
     static func clients(helper path: String) -> [Client] {
         let shell = quoted(path)
+        let app = URL(fileURLWithPath: path).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().path
+        // `claude mcp add` on its own adds a server to the project it is
+        // typed in, and nowhere else: "every project" needs --scope user.
+        let claude = pluginFinds.contains(app)
+            ? Client(id: "claude", name: "Claude Code", text: pluginLine, paste: "a terminal",
+                     more: "Run it in a terminal once. Claude Code then has Lun in every project, with a skill for "
+                         + "using it and your dev servers' errors before each prompt.")
+            : Client(id: "claude", name: "Claude Code", text: "claude mcp add --scope user lun -- \(shell) mcp",
+                     paste: "a terminal",
+                     more: "Run it in a terminal once; Claude Code then has Lun in every project.")
         return [
-            Client(id: "claude", name: "Claude Code", text: "claude mcp add lun -- \(shell) mcp",
-                   paste: "a terminal",
-                   more: "Run it in a terminal once; Claude Code then has Lun in every project."),
+            claude,
             Client(id: "codex", name: "Codex and ChatGPT", text: "codex mcp add lun -- \(shell) mcp",
                    paste: "a terminal",
                    more: "Run it in a terminal once. The ChatGPT app reads the same settings as Codex."),

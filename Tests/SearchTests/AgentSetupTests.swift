@@ -17,13 +17,22 @@ final class AgentSetupTests: XCTestCase {
     func testEachClientGetsTheExactLine() {
         let clients = AgentSetup.clients(helper: "/Applications/Lun.app/Contents/Helpers/lun")
         XCTAssertEqual(clients.map(\.id), ["claude", "codex", "other"])
-        XCTAssertEqual(clients[0].text, "claude mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp")
+        XCTAssertEqual(clients[0].text, "claude plugin marketplace add petterblaasmo/lun && claude plugin install lun@lun")
         XCTAssertEqual(clients[1].text, "codex mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp")
         XCTAssertEqual(clients[2].text, #""lun": {"command": "/Applications/Lun.app/Contents/Helpers/lun", "args": ["mcp"]}"#)
         // The JSON line is an entry a client's list of servers takes as it is.
         let entry = try? JSONSerialization.jsonObject(with: Data(("{" + clients[2].text + "}").utf8)) as? [String: [String: Any]]
         XCTAssertEqual(entry?["lun"]?["command"] as? String, "/Applications/Lun.app/Contents/Helpers/lun")
         XCTAssertEqual(entry?["lun"]?["args"] as? [String], ["mcp"])
+    }
+
+    /// A copy the plugin wouldn't look for first gets its own path, in
+    /// every project: `claude mcp add` alone adds to one project only.
+    func testACopyElsewhereGetsItsOwnPathInEveryProject() {
+        let claude = AgentSetup.clients(helper: "/Users/x/Builds/Lun.app/Contents/Helpers/lun")[0]
+        XCTAssertEqual(claude.text, "claude mcp add --scope user lun -- /Users/x/Builds/Lun.app/Contents/Helpers/lun mcp")
+        let home = AgentSetup.clients(helper: NSHomeDirectory() + "/Applications/Lun.app/Contents/Helpers/lun")[0]
+        XCTAssertEqual(home.text, AgentSetup.pluginLine)
     }
 
     /// Each app once, in one list: the lines to copy, the apps that add

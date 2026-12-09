@@ -2,7 +2,7 @@ import Foundation
 
 // `lun`: what a coding agent runs to use the Lun you have open.
 //
-//     claude mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp
+//     claude mcp add --scope user lun -- /Applications/Lun.app/Contents/Helpers/lun mcp
 //     codex mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp
 //
 // Turn on Settings › General › Coding agents › "Let coding agents use Lun" first.
@@ -44,7 +44,7 @@ let usage = """
            lun context [--json] [--world NAME | --user-data-dir PATH]
 
       mcp                 an MCP server over stdio, for a coding agent:
-                            claude mcp add lun -- \(LunVersion.helperPath) mcp
+                            claude mcp add --scope user lun -- \(LunVersion.helperPath) mcp
                             codex mcp add lun -- \(LunVersion.helperPath) mcp
     \(Verbs.usage)\(DevContext.usage)  --world NAME        a test world's Lun instead of yours (or SEARCH_PROBE=NAME)
       --user-data-dir PATH  the Lun opened with that folder (Lun's --user-data-dir)
