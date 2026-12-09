@@ -1065,14 +1065,29 @@ enum Browsers {
         return (try? JSONDecoder().decode([WindowRecord].self, from: data)) ?? []
     }
 
-    /// Start with a fresh window (see Session.startFresh): one window, the
-    /// first, where it was; the others' tabs don't come back, and their
-    /// pins are every window's anyway (Pins.swift).
+    /// Start with a fresh window (see Session.startFresh): the first window
+    /// where it was, and each other window that held something kept (see
+    /// `fresh`). Only the first line was kept before, and a group in a
+    /// second window went with that window's loose tabs (#1368).
     static func startFresh() {
         let records = read()
         guard records.count > 1 else { return }
-        let first = [records[0]]
-        Disk.write(file, now: true, brisk: true) { try? JSONEncoder().encode(first) }
+        let left = fresh(records)
+        Disk.write(file, now: true, brisk: true) { try? JSONEncoder().encode(left) }
+    }
+
+    /// windows.json as a fresh start leaves it: each window's rows cut down
+    /// as the first window's files are (Session.fresh), its groups, their
+    /// tabs and its named tabs kept. The first window always stays; another
+    /// stays while it keeps more than pins, which are every window's anyway
+    /// (Pins.swift).
+    static func fresh(_ records: [WindowRecord]) -> [WindowRecord] {
+        records.enumerated().compactMap { index, record in
+            var kept = record
+            kept.rows = record.rows.mapValues(Session.fresh)
+            let holds = kept.rows.values.contains { $0.tabs.contains { $0.pin == nil } }
+            return index == 0 || holds ? kept : nil
+        }
     }
 
     /// At launch, once the first window is up.
