@@ -4,12 +4,13 @@
 Build first (`./build.sh`), then `python3 Tests/pin_folder_scroll.py`. It uses
 the split suite's harness: started hidden in a world of its own, no window
 shown, moved or resized, everything removed afterwards. A folder holding
-more pins than the window has room for, folded, with the tab you are on
-below it: opened, the column must start scrolling where the stack was, at
-its top, not jump to the tab you are on (it went to the bottom, and the
-folder's heading had to be scrolled back to). Opened again while the
-column already scrolls, the offset stays where it was. A tab gone to is
-still scrolled into sight. Read through the bench's `columnscroll`.
+more pins than the window has room for, put down and folded, with the tab
+you are on below it: opened, the column must start scrolling where the
+stack was, at its top, not jump to the tab you are on (it went to the
+bottom, and the folder's heading had to be scrolled back to). Opened
+again while the column already scrolls, the offset stays where it was. A
+tab gone to is still scrolled into sight. Read through the bench's
+`columnscroll`.
 """
 import sys
 import time
@@ -48,6 +49,10 @@ try:
     for id in few[1:]: pf(action="move", id=id, folder="Few")
     pf(action="new", name="Many", id=pins[0])
     for id in pins[1:]: pf(action="move", id=id, folder="Many")
+    # Put down with ⌘W, at rest: a folded folder keeps a pin holding its
+    # page in sight under it, and only the ones at rest fold away (ee890327).
+    sv.sp("select", id=front)
+    for id in few + pins: sv.sp("closeTab", id=id)
     pf(action="fold", name="Many")
     pf(action="fold", name="Few")
     sv.sp("select", id=front)
