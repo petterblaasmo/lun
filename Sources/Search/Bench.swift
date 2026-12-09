@@ -423,12 +423,25 @@ final class Bench {
             }
 
         case "copyaddress":
-            // Copy Address (⇧⌘C) on the tab in front, onto a pasteboard of
-            // the bench's own, never the Mac's; what it holds then.
+            // Copy Address (⇧⌘C) on the tab in front or the picked ones, onto
+            // a pasteboard of the bench's own, never the Mac's; what it holds
+            // then. "by": "button" the address row's link button, "menu" the
+            // picked tabs' right-click Copy Addresses. "by": "read" copies
+            // nothing: what is there, then emptied. On a test run ⇧⌘C itself
+            // goes there too, from the first of these on.
             let board = NSPasteboard(name: NSPasteboard.Name("search.bench.address"))
-            board.clearContents()
-            browser.copyAddress(to: board)
-            answer(["copied": board.string(forType: .string) ?? ""])
+            if Store.testing { Browser.addressBoard = board }
+            let by = request["by"] as? String ?? "key"
+            if by != "read" { board.clearContents() }
+            switch by {
+            case "key": browser.copyAddressOrPicked(to: board)
+            case "button": browser.copyAddress(to: board)
+            case "menu": browser.copySelectedTabLinks(to: board)
+            case "read": break
+            default: answer(["error": "copyaddress by: key, button, menu or read"]); return
+            }
+            answer(["copied": board.string(forType: .string) ?? "", "can": browser.canCopyAddress])
+            if by == "read" { board.clearContents() }
 
         case "tabs":
             // A private tab is nobody's business but yours: a test run has none

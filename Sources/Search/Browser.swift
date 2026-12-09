@@ -3505,10 +3505,33 @@ final class Browser: NSObject, ObservableObject {
     /// (#2062), else the tab in front.
     var tabInFront: Tab? { (peekInFront ? peekTab : nil) ?? active }
 
-    /// ⌘⇧C. The address, in the clipboard, and a line that says as much.
-    /// From a tab's right-click menu, that tab's, which stays where it is
-    /// (#2061).
-    func copyAddress(of tab: Tab? = nil, to board: NSPasteboard = .general) {
+    /// Where addresses are copied to: the Mac's clipboard, or a pasteboard
+    /// of the bench's own once a probe asks for it (`copyaddress`), so the
+    /// ⇧⌘C it presses never touches what the person copied. Only ever used on the main
+    /// thread; not isolated to it so it can be a parameter's default.
+    nonisolated(unsafe) static var addressBoard: NSPasteboard = .general
+
+    /// ⇧⌘C and Tabs › Copy Address. With several tabs picked in the column
+    /// (⌘- or ⇧-click), each one's address, as their right-click menu's Copy
+    /// Addresses: the tab you're on only if it is one of them, and a peek in
+    /// front first, as Reload Page has it (#1386). Otherwise the page in
+    /// front's.
+    func copyAddressOrPicked(to board: NSPasteboard = Browser.addressBoard) {
+        if copiesPicked { copySelectedTabLinks(to: board) } else { copyAddress(to: board) }
+    }
+
+    /// Whether ⇧⌘C has anything to copy: the menu's item is off otherwise.
+    var canCopyAddress: Bool {
+        copiesPicked ? selectedTabLinkCount > 0 : active?.isWeb ?? false
+    }
+
+    private var copiesPicked: Bool {
+        !(peekInFront && peekTab != nil) && visibleSelectedTabCount > 1
+    }
+
+    /// The address, in the clipboard, and a line that says as much. From a
+    /// tab's right-click menu, that tab's, which stays where it is (#2061).
+    func copyAddress(of tab: Tab? = nil, to board: NSPasteboard = Browser.addressBoard) {
         guard let url = (tab ?? tabInFront)?.address else { return }
         board.clearContents()
         board.setString(url.absoluteString, forType: .string)
@@ -8142,11 +8165,11 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    func copySelectedTabLinks() {
+    func copySelectedTabLinks(to board: NSPasteboard = Browser.addressBoard) {
         let links = selectedTabLinks
         guard !links.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(links.joined(separator: "\n"), forType: .string)
+        board.clearContents()
+        board.setString(links.joined(separator: "\n"), forType: .string)
         announce(links.count == 1 ? "1 address copied" : "\(links.count) addresses copied")
     }
 

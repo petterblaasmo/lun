@@ -468,9 +468,9 @@ struct SearchApp: App {
                     if let tab = browser.active { browser.openInLittleWindow(tab) }
                 }
                     .disabled(!(browser.active.map(browser.liftable) ?? false))
-                Button("Copy Address") { browser.copyAddress() }
+                Button("Copy Address") { browser.copyAddressOrPicked() }
                     .shortcut("tabs.copyAddress")
-                    .disabled(!(browser.active?.isWeb ?? false))
+                    .disabled(!browser.canCopyAddress)
                 Button("Copy as Markdown Link") { browser.copyMarkdownLink() }
                     .shortcut("tabs.copyMarkdown")
                     .disabled(!(browser.active?.isWeb ?? false))
@@ -2711,7 +2711,7 @@ struct ContentView: View {
         case "t" where shifted:
             browser.reopen()
         case "c" where shifted:
-            browser.copyAddress()
+            browser.copyAddressOrPicked()
         case "d" where !shifted:
             browser.duplicate()
         // Dark pages, the site you're on (see Dusk.swift). Off, the key is
