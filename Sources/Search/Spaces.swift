@@ -2179,6 +2179,25 @@ enum Ask {
         }
     }
 
+    /// Bookmark All Tabs…: the folder's name, and where it goes, starting
+    /// at `start` (the folder picked last), the top level for nil (#1260).
+    static func bookmarkTabs(_ count: Int, _ roots: [Bookmark], _ start: Bookmark.ID?,
+                             then: @escaping (String, Bookmark.ID?) -> Void) {
+        let choices = Bookmarks.folderChoices(roots)
+        let question = Question("Bookmark All Tabs",
+                                detail: count == 1 ? "1 tab, in a new folder." : "\(count) tabs, in a new folder.",
+                                confirm: "Save",
+                                fields: [.init(placeholder: "Folder name", initial: "Open Tabs")],
+                                choice: .init(label: "In:", options: choices.map(\.title),
+                                              picked: choices.firstIndex { $0.id == start } ?? 0))
+        question.ask(over: Links.window) { ok in
+            let name = question.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard ok, !name.isEmpty else { return }
+            let picked = question.choice?.picked ?? 0
+            then(name, choices.indices.contains(picked) ? choices[picked].id : nil)
+        }
+    }
+
     /// A new space's name, and whether it keeps the sign-ins the others
     /// have — for when the column isn't there to hold the card.
     static func newSpace(then: @escaping (String, Bool) -> Void, cancelled: @escaping () -> Void) {

@@ -377,6 +377,28 @@ final class Browser: NSObject, ObservableObject {
         bookmarksOpen = true
     }
 
+    /// Bookmark All Tabs… has pages to save: not private ones, nor a
+    /// script's through the bench, as Clear leaves those out.
+    var canBookmarkAllTabs: Bool {
+        tabs.contains { $0.isWeb && !$0.shy && !$0.bench }
+    }
+
+    /// Bookmark All Tabs… (#1260, upstream Search #2226): the window's
+    /// pages, in the column's order, as a new folder. The pages and the
+    /// profile's bookmarks are taken before asking, so the folder holds what
+    /// was there when it was asked for, whatever changes while the sheet is up.
+    func bookmarkAllTabs(asking: (Int, [Bookmark], Bookmark.ID?, @escaping (String, Bookmark.ID?) -> Void) -> Void = Ask.bookmarkTabs) {
+        let pages = tabs.compactMap { tab -> Bookmark? in
+            guard !tab.shy, !tab.bench, let url = tab.address else { return nil }
+            return .site(tab.title, url)
+        }
+        guard !pages.isEmpty else { return }
+        let bookmarks = bookmarks
+        asking(pages.count, bookmarks.roots, bookmarks.lastFolder) { name, folder in
+            bookmarks.insert(.folder(name, pages), into: folder)
+        }
+    }
+
     /// The button: the list, never a card left from before.
     func toggleBookmarks() {
         if !bookmarksOpen { bookmarkCard = nil }
