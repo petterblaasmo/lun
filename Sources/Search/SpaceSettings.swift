@@ -36,11 +36,13 @@ private struct SpaceRow: View {
     var body: some View {
         VStack(spacing: 0) {
             Rule()
-            HStack(alignment: .center, spacing: 12) {
+            // In the rows' own icon column, so the names start where the
+            // rows' titles do.
+            HStack(alignment: .center, spacing: SettingsPanel.iconGap) {
                 Image(systemName: space.symbol)
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(space.tint ?? Palette.muted)
-                    .frame(width: 18)
+                    .frame(width: SettingsPanel.iconColumn)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(space.name)
                         .font(.system(size: 13))
