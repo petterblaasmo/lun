@@ -7003,6 +7003,12 @@ final class Bench {
                 browser.setSpaceGradient(browser.spaceID, to: colours.isEmpty ? nil : SpaceGradient(
                     colours: colours, angle: request["angle"] as? Double ?? SpaceGradient.defaultAngle,
                     grain: request["grain"] as? Bool ?? false))
+            case "plus":
+                // The + after the space buttons at the foot, its own action
+                // run as its press runs it: a hidden probe's window hands a
+                // click to no SwiftUI button (see layershot's "column").
+                guard SpaceButtons.drawnNew != nil, let press = SpaceButtons.pressNew else { answer(["error": "no + at the foot"]); return }
+                press()
             case "menu":
                 // A space chosen from the space's menu, by its title, as a click would.
                 let menu = SpaceMenu.menu(for: browser)
@@ -7026,6 +7032,9 @@ final class Bench {
                 "parked": browser.parked.map { [$0.key.uuidString: $0.value.tabs.count] },
                 "tabs": browser.tabs.count,
                 "making": browser.makingSpace,
+                // The + after the space buttons at the foot, where it is
+                // drawn in the window: x, y, width, height; [] without one.
+                "plus": SpaceButtons.drawnNew.map { [Double($0.minX), Double($0.minY), Double($0.width), Double($0.height)] } ?? [],
                 // The colour the chrome is washed with, by name; "" for none.
                 "wash": browser.washColour.map { Spaces.colourNames[$0] } ?? {
                     switch browser.wash {

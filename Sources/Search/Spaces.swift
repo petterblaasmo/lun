@@ -1640,6 +1640,12 @@ struct SpaceName: View {
 /// space. A press that moves less than SpaceCarry.slop is the click it
 /// always was. Move Left and Move Right stay in the menu, for the keys and
 /// VoiceOver.
+///
+/// A + after the last of them makes a new space, as New Space… in the
+/// space's menu does: its card comes in (Browser.askForSpace). As in Arc,
+/// where the + follows the spaces' icons; it also gives the foot's row a
+/// door on each side of the spaces. It is not one of the row: never
+/// carried, lit or ringed, nor a place a carried button can land.
 struct SpaceButtons: View {
     @ObservedObject var browser: Browser
     /// The pages a swipe has in sight: the button of the space more than
@@ -1655,6 +1661,10 @@ struct SpaceButtons: View {
     static let gap: CGFloat = 2
     /// Where the foot's buttons are drawn in the window, for the tests.
     @MainActor static var drawnForDrop: [UUID: CGRect] = [:]
+    /// Where the + is drawn in the window, and what its press does, for
+    /// the tests; nil without one.
+    @MainActor static var drawnNew: CGRect?
+    @MainActor static var pressNew: (() -> Void)?
 
     init(browser: Browser, vertical: Bool = false, squeezes: Bool = false) {
         self.browser = browser
@@ -1677,11 +1687,18 @@ struct SpaceButtons: View {
     @State private var escape: Any?
     private static let row = "spaceButtons"
 
-    /// How many buttons are drawn, for the foot to make room for them.
-    /// One space still has its button: it is the way to the menu, and to
-    /// New Space…, now that the dot is gone.
+    /// How many buttons are drawn, the + among them, for the foot to make
+    /// room for them. One space still has its button: it is the way to the
+    /// menu now that the dot is gone.
     @MainActor static func count(_ prefs: Preferences, _ spaces: [Space]) -> Int {
-        prefs.showsSpaceButtons ? spaces.count : 0
+        prefs.showsSpaceButtons ? spaces.count + (makesSpace(prefs, spaces) ? 1 : 0) : 0
+    }
+
+    /// The + after the last space: wherever the spaces have their buttons.
+    /// Not with the single dot, whose menu has New Space… a click away, nor
+    /// in a private window, which has no spaces (Browser.everySpace).
+    @MainActor static func makesSpace(_ prefs: Preferences, _ spaces: [Space]) -> Bool {
+        prefs.showsSpaceButtons && !spaces.isEmpty
     }
 
     var body: some View {
@@ -1690,7 +1707,10 @@ struct SpaceButtons: View {
         // its ⌃N does, that profile's window taking this one's place. This
         // window's own begin at `first`; only they are carried and moved.
         let row = browser.everySpace
-        if SpaceButtons.count(browser.prefs, row) > 0 {
+        // Every button drawn, the + too: in the row's own layout, so it is
+        // squeezed as they are, and its length shared among all of them.
+        let drawn = SpaceButtons.count(browser.prefs, row)
+        if drawn > 0 {
             let first = row.firstIndex { $0.id == browser.spaces.first?.id } ?? 0
             let layout = vertical ? AnyLayout(VStackLayout(spacing: SpaceButtons.gap)) : AnyLayout(HStackLayout(spacing: SpaceButtons.gap))
             // The one a click is taking you to, or the one on screen, is the
@@ -1712,7 +1732,10 @@ struct SpaceButtons: View {
                         // Before the button's own press: once the pointer
                         // has moved, letting go is not a click on it.
                         // Another profile's spaces are moved in its window.
-                        .highPriorityGesture(drag(space, from: index - first, along: row.count), including: own ? .all : .subviews)
+                        .highPriorityGesture(drag(space, from: index - first, along: drawn), including: own ? .all : .subviews)
+                }
+                if SpaceButtons.makesSpace(browser.prefs, row) {
+                    NewSpaceButton(browser: browser, squeezes: squeezes)
                 }
             }
             // Under the buttons as they are laid out, squeezed or not: on
@@ -1723,7 +1746,7 @@ struct SpaceButtons: View {
                     // With its button while that one is carried along the
                     // row, or stands aside for another (#247).
                     let markAside = carry?.offset(of: litAt - first) ?? 0
-                    SpaceMark(toward: browser.swipeToward, ends: ends, count: row.count,
+                    SpaceMark(toward: browser.swipeToward, ends: ends, count: drawn,
                               first: first, own: browser.spaces.count, at: litAt, vertical: vertical,
                               length: vertical ? size.size.height : size.size.width)
                         .offset(x: vertical ? 0 : markAside, y: vertical ? markAside : 0)
@@ -1742,7 +1765,8 @@ struct SpaceButtons: View {
 
     /// Measured along the row itself, not from the button: the button in
     /// hand moves under the pointer, and would report no travel at all.
-    /// `index` among this window's own spaces, `buttons` on the whole row.
+    /// `index` among this window's own spaces, `buttons` on the whole row,
+    /// the + with them: it is never a place to land.
     private func drag(_ space: Space, from index: Int, along buttons: Int) -> some Gesture {
         DragGesture(minimumDistance: SpaceCarry.slop, coordinateSpace: .named(SpaceButtons.row))
             .updating($carrying) { _, carrying, _ in carrying = true }
@@ -1927,6 +1951,39 @@ extension EnvironmentValues {
     var spaceDrop: SpaceDrop? {
         get { self[SpaceDropKey.self] }
         set { self[SpaceDropKey.self] = newValue }
+    }
+}
+
+/// The + after the last space's button (SpaceButtons): a new space, its
+/// card coming in as from New Space… in the space's menu. As large as a
+/// space's button, and squeezed with them.
+private struct NewSpaceButton: View {
+    @Environment(\.greys) private var greys
+    let browser: Browser
+    var squeezes = false
+    @State private var hovering = false
+
+    /// What a press does: the card, as from the space's menu.
+    private var make: () -> Void { { [browser] in browser.askForSpace() } }
+
+    var body: some View {
+        Button(action: make) {
+            Image(systemName: "plus")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(hovering ? Palette.ink : greys.muted)
+                .frame(minWidth: squeezes ? 20 : 26, idealWidth: 26, maxWidth: 26, minHeight: 26, maxHeight: 26)
+                .background(Circle().fill(hovering ? greys.hover : .clear))
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { [make] in
+            if Store.testing { SpaceButtons.drawnNew = $0; SpaceButtons.pressNew = make }
+        }
+        .onDisappear { if Store.testing { SpaceButtons.drawnNew = nil; SpaceButtons.pressNew = nil } }
+        .onHover { hovering = $0 }
+        .animation(Motion.quick, value: hovering)
+        .help("New Space")
+        .accessibilityLabel("New Space")
     }
 }
 

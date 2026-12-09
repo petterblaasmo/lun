@@ -2915,7 +2915,13 @@ struct SideFoot: View {
             HStack(spacing: 0) {
                 doors(row.lead)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                // Laid out first, as wide as it wants up to what leaves
+                // each end the room of the longer: left to share the row
+                // with the ends, it was offered a third of it, and a button
+                // per space and the + squeezed in a column with room.
                 doors(row.middle)
+                    .frame(maxWidth: max(0, width - 2 * Metrics.sideInset - 2 * endsSpan))
+                    .layoutPriority(1)
                 doors(row.end)
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
@@ -3015,6 +3021,15 @@ struct SideFoot: View {
         let spaces = SpaceButtons.count(prefs, browser.everySpace)
         guard spaces > 0 else { return true }
         let row = SideFoot.row(layout, isPrivate: browser.isPrivate, extensions: extensionsHere)
+        let middle = CGFloat(spaces) * (20 + 2) - 2 + (row.middle.contains(.privateMark) ? 26 + 2 : 0)
+        // The middle is centred, so each end has half of what it leaves.
+        return middle + 2 * endsSpan <= width - 2 * Metrics.sideInset
+    }
+
+    /// The longer of the row's two ends, as drawn: each end keeps this much
+    /// either side of the middle, so the middle stays centred.
+    private var endsSpan: CGFloat {
+        let row = SideFoot.row(layout, isPrivate: browser.isPrivate, extensions: extensionsHere)
         func drawn(_ part: Part) -> Bool {
             switch part {
             case .extensions: return !prefs.hidesExtensionsDoor
@@ -3023,10 +3038,7 @@ struct SideFoot: View {
             }
         }
         func span(_ count: Int) -> CGFloat { count == 0 ? 0 : CGFloat(count) * (26 + 2) - 2 }
-        let ends = max(span(row.lead.filter(drawn).count), span(row.end.filter(drawn).count))
-        let middle = CGFloat(spaces) * (20 + 2) - 2 + (row.middle.contains(.privateMark) ? 26 + 2 : 0)
-        // The middle is centred, so each end has half of what it leaves.
-        return middle + 2 * ends <= width - 2 * Metrics.sideInset
+        return max(span(row.lead.filter(drawn).count), span(row.end.filter(drawn).count))
     }
 
     /// How many pinned extensions fit beside the doors that stay. Every door
