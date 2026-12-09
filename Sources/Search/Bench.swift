@@ -5875,7 +5875,7 @@ final class Bench {
                         // A pin folder ("name") folded or opened as its
                         // heading's menu does it (Collapse/Expand Folder).
                         if let folder = browser.pinFolders.first(where: { $0.name == request["name"] as? String }) {
-                            browser.togglePinFolder(folder.id)
+                            PinFolderHeading.fold(folder.id, in: browser)
                         }
                     case "peek": browser.peek(true)
                     case "unpeek": browser.peek(false)

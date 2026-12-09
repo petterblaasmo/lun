@@ -1325,6 +1325,63 @@ extension AnyTransition {
     static func pop(from anchor: UnitPoint) -> AnyTransition {
         .scale(scale: 0.6, anchor: anchor).combined(with: .opacity)
     }
+
+    /// A line in a folder as the folder opens or folds: grown down from no
+    /// height under the line above it, faded, so the lines under it slide
+    /// with it, as in Arc. Faded alone, it came in where it would stand
+    /// while the lines under it slid down through it (#1324). Only coming
+    /// in: a line taken out is laid out no more (PinFolderHeading.fold).
+    static var folded: AnyTransition {
+        .modifier(active: Folded(shown: 0), identity: Folded(shown: 1))
+    }
+}
+
+/// How much of a line its folder shows (AnyTransition.folded, and a
+/// folder folding shut): that share of its height, from the top, the rest
+/// cut off.
+struct Folded: ViewModifier {
+    let shown: CGFloat
+
+    func body(content: Content) -> some View {
+        Opening(shown: shown) { content }
+            .clipShape(Cut(shown: shown))
+            .opacity(shown)
+    }
+
+    /// Cut off under the share shown; whole, nothing is: a line's drop
+    /// mark stands just past its edge (PinFolderMark).
+    private struct Cut: Shape {
+        var shown: CGFloat
+        var animatableData: CGFloat {
+            get { shown }
+            set { shown = newValue }
+        }
+
+        func path(in rect: CGRect) -> Path {
+            let far: CGFloat = 10_000
+            let bottom = shown >= 1 ? rect.maxY + far : rect.maxY
+            return Path(CGRect(x: rect.minX - far, y: rect.minY - far, width: rect.width + 2 * far, height: bottom - rect.minY + far))
+        }
+    }
+
+    /// The line laid out at its own height and taking only `shown` of it.
+    private struct Opening: Layout {
+        var shown: CGFloat
+        var animatableData: CGFloat {
+            get { shown }
+            set { shown = newValue }
+        }
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+            return CGSize(width: proposal.width ?? size.width, height: size.height * max(0, shown))
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews.first?.place(at: bounds.origin, anchor: .topLeading,
+                                  proposal: ProposedViewSize(width: bounds.width, height: nil))
+        }
+    }
 }
 
 // MARK: - how things answer

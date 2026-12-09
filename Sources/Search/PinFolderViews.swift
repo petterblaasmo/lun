@@ -41,6 +41,36 @@ struct PinFolderHeading: View {
 
     private var editing: Bool { interactive && browser.editingPinFolder == folder.id }
 
+    /// Folded or opened from its heading, by a click or its menu: with
+    /// motion, as a group's heading folds; at once under Reduce Motion.
+    /// From the menu it used to be at once (#1324). Opening, its lines grow
+    /// in (AnyTransition.folded). Folding, they close up while still laid
+    /// out (foldingPinFolders), and the folder folds once they have: a line
+    /// taken out is laid out no more, and the lines under it slid up
+    /// through it as it faded where it stood.
+    static func fold(_ id: UUID, in browser: Browser) {
+        guard let folder = browser.pinFolders.first(where: { $0.id == id }) else { return }
+        let motion = Motion.settle
+        if folder.collapsed || motion == nil {
+            browser.foldingPinFolders.remove(id)
+            withAnimation(motion) { browser.togglePinFolder(id) }
+        } else if browser.foldingPinFolders.contains(id) {
+            // Pressed again while it folds: it opens back out.
+            withAnimation(motion) { _ = browser.foldingPinFolders.remove(id) }
+        } else {
+            withAnimation(motion, completionCriteria: .logicallyComplete) {
+                _ = browser.foldingPinFolders.insert(id)
+            } completion: { [weak browser] in
+                guard let browser, browser.foldingPinFolders.contains(id) else { return }
+                browser.foldingPinFolders.remove(id)
+                browser.setPinFolderFolded(id, true)
+            }
+        }
+    }
+
+    /// Folded, or folding.
+    private var shut: Bool { folder.collapsed || browser.foldingPinFolders.contains(folder.id) }
+
     var body: some View {
         Group {
             if compact { short } else { long }
@@ -48,7 +78,7 @@ struct PinFolderHeading: View {
         .background(RoundedRectangle(cornerRadius: compact ? 6 : 9, style: .continuous)
             .fill(target ? greys.wash : (hovering ? (compact ? greys.tileHover : greys.hover) : (compact ? greys.tile : .clear))))
         .contentShape(RoundedRectangle(cornerRadius: compact ? 6 : 9, style: .continuous))
-        .onTapGesture { if interactive && !editing { withAnimation(Motion.settle) { browser.togglePinFolder(folder.id) } } }
+        .onTapGesture { if interactive && !editing { Self.fold(folder.id, in: browser) } }
         .onHover { on in
             hovering = interactive && on
             // A look inside, folded, when it is asked for (FolderPeek.swift).
@@ -69,7 +99,7 @@ struct PinFolderHeading: View {
                 .font(.system(size: 9.5, weight: .semibold))
             Image(systemName: "chevron.down")
                 .font(.system(size: 6.5, weight: .bold))
-                .rotationEffect(.degrees(folder.collapsed ? -90 : 0))
+                .rotationEffect(.degrees(shut ? -90 : 0))
         }
         .foregroundStyle(titleColour(hovering: hovering))
         .frame(maxWidth: .infinity)
@@ -92,7 +122,7 @@ struct PinFolderHeading: View {
         HStack(spacing: 6) {
             Image(systemName: "chevron.right")
                 .font(.system(size: prefs.roomyTabs ? 9.5 : 8.5, weight: .semibold))
-                .rotationEffect(.degrees(folder.collapsed ? 0 : 90))
+                .rotationEffect(.degrees(shut ? 0 : 90))
                 .frame(width: 10)
             HStack(spacing: 8) {
                 // The folder where a tab's icon is, as large; its name as a tab's title.
@@ -144,7 +174,7 @@ struct PinFolderHeading: View {
     /// A live folder's mark is the feed's, open or folded alike.
     private var glyph: String {
         if folder.isLive { return "dot.radiowaves.up.forward" }
-        return folder.collapsed ? "folder" : "folder.fill"
+        return shut ? "folder" : "folder.fill"
     }
 
     /// Soft grey by default; full ink with Settings › Appearance › Tabs ›
@@ -179,7 +209,7 @@ struct PinFolderHeading: View {
     private var menu: some View {
         let folders = browser.pinFolders
         Button("Rename Folder") { browser.editingPinFolder = folder.id }
-        Button(folder.collapsed ? "Expand Folder" : "Collapse Folder") { browser.togglePinFolder(folder.id) }
+        Button(shut ? "Expand Folder" : "Collapse Folder") { Self.fold(folder.id, in: browser) }
         if folder.isLive {
             Button("Refresh") { LiveFolders.refresh(folder.id, in: browser.spaceID) }
         } else {

@@ -2736,6 +2736,9 @@ final class Browser: NSObject, ObservableObject {
     @Published var editingPin: Tab.ID?
     /// The pin folder whose name is being typed (see PinFolders.swift).
     @Published var editingPinFolder: UUID?
+    /// Pin folders folding shut: still open, their lines closing up under
+    /// their headings, folded once that is over (PinFolderHeading.fold).
+    @Published var foldingPinFolders: Set<UUID> = []
 
     var pinnedCount: Int { tabs.filter { $0.pin != nil }.count }
 

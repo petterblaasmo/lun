@@ -21,9 +21,12 @@ folder, and a loose tab under the pinned rows. Each is folded and opened again:
 - reduced: the menu again with Reduce Motion on, where it should be one step.
 
 Checked, for each: the lines under the folder slide rather than jump (no
-frame takes most of the way), and the frames between the folded and the
-open picture number at least FRAMES. Printed: each fold's frames in
-between and the largest share of the way any line took in one frame.
+frame takes most of the way), the frames between the folded and the open
+picture number at least FRAMES, and no line coming or going lies across
+another on the way (a line faded in where it would stand while the lines
+under it slid down through it). Printed: each fold's frames in between,
+the largest share of the way any line took in one frame, and the frames
+where a line crossed another.
 
 `--app PATH` runs another build; `--out DIR` keeps the pictures;
 `--appearance dark`; `--scale 2`; `--table` prints each fold's frames.
@@ -46,7 +49,7 @@ sv.use("pin-folder-fold")
 t = sv.T()
 COLOURS = [(0.90, 0.10, 0.10), (0.05, 0.65, 0.15), (0.10, 0.25, 0.95), (0.95, 0.60, 0.00),
            (0.65, 0.10, 0.80), (0.00, 0.70, 0.75), (0.95, 0.10, 0.60), (0.45, 0.30, 0.10),
-           (0.55, 0.85, 0.10), (0.10, 0.10, 0.45)]
+           (0.55, 0.85, 0.10), (0.00, 0.45, 0.35)]
 NAMES = ["one", "two", "three", "four", "five", "six"]
 # The loose tab's colour and the folders'.
 LOOSE, READING, INNER = 6, 8, 9
@@ -110,24 +113,39 @@ def picture(file):
 
 
 def marks(px):
-    """Each painted mark seen solid: its top, in points, and its pixels."""
+    """Each painted mark seen, solid or faded: its top and bottom, in
+    points, and how solid it is, from 0 to 1. A pixel is of a mark when it
+    lies between the column's own colour (its left edge, row by row) and the
+    mark's."""
+    bg = px[:, : max(1, int(3 * SCALE))].mean(axis=1, keepdims=True)
+    alphas, offs = [], []
+    for c in COLOURS:
+        d = np.array(c, dtype=np.float32) - bg
+        alpha = ((px - bg) * d).sum(axis=2) / np.maximum((d * d).sum(axis=2), 1e-3)
+        off = np.abs(px - (bg + alpha[..., None] * d)).sum(axis=2)
+        alphas.append(alpha)
+        offs.append(np.where(alpha > 0.15, off, np.inf))
+    # Each pixel goes to the one colour it lies nearest the way to.
+    best = np.argmin(np.stack(offs), axis=0)
     found = {}
-    for n, c in enumerate(COLOURS):
-        near = np.abs(px - np.array(c, dtype=np.float32)).sum(axis=2) < 0.12
-        per_line = near.sum(axis=1)
+    for n, alpha in enumerate(alphas):
+        hits = (best == n) & (offs[n] < 0.1)
+        per_line = hits.sum(axis=1)
         lines = np.nonzero(per_line >= LEAST * SCALE)[0]
         if len(lines):
-            found[n] = (lines[0] / SCALE, int(per_line[lines].sum()))
+            # Its longest run of lines: a stray pixel of the same hue
+            # elsewhere is not the mark.
+            runs = np.split(lines, np.nonzero(np.diff(lines) > 1)[0] + 1)
+            run = max(runs, key=len)
+            within = hits[run[0]: run[-1] + 1]
+            found[n] = (run[0] / SCALE, (run[-1] + 1) / SCALE,
+                        float(np.clip(alpha[run[0]: run[-1] + 1][within], 0, 1).mean()))
     return found
 
 
-def box(px, top, n):
-    """How much of mark n shows in the 12-point square under `top`, from 0
-    (none of its colour) to 1 (all of it): fading or sliding in, between."""
-    a, b = int(top * SCALE), int((top + 12) * SCALE)
-    cut = px[a:b]
-    near = np.abs(cut - np.array(COLOURS[n], dtype=np.float32)).sum(axis=2) < 0.12
-    return near
+def sign(m):
+    """A frame as the lines stand in it, to a point and a tenth of solid."""
+    return {n: (round(top), round(solid, 1)) for n, (top, _, solid) in m.items() if solid > 0.25}
 
 
 def fold(paint, name, how, label, reduced=False):
@@ -154,47 +172,37 @@ def fold(paint, name, how, label, reduced=False):
 
 def read(frames, label):
     """The frames between the first picture and the last: how many differ
-    from both, and the largest share of the way a line took in one."""
+    from both; the largest share of the way a line took in one frame; and
+    in how many a line coming or going lay across another, as one fading in
+    where it would stand while the lines under it slid down through it."""
     first, last = frames[0]["marks"], frames[-1]["marks"]
-    # Lines in both pictures that moved: where each stood, frame by frame.
     movers = [n for n in first if n in last and abs(first[n][0] - last[n][0]) > 2]
-    # Lines in one picture only: how much of each shows, where it stands
-    # when it shows.
-    come = [(n, (last if n in last else first)[n]) for n in set(first) ^ set(last)]
-    between = 0
+    come = sorted(set(first) ^ set(last))
+    between = crossed = 0
     most = 0.0
     rows = []
     for i, f in enumerate(frames):
-        cells = []
-        moving = False
-        for n in movers:
-            y0, y1 = first[n][0], last[n][0]
-            seen = f["marks"].get(n)
-            if seen is None:
-                cells.append("–")
-                continue
-            if min(abs(seen[0] - y0), abs(seen[0] - y1)) > 1:
-                moving = True
-            cells.append(f"{seen[0]:.1f}")
-        for n, (top, full) in come:
-            shown = box(f["px"], top, n).sum() / max(1, box(frames[-1 if n in last else 0]["px"], top, n).sum())
-            if 0.1 < shown < 0.9:
-                moving = True
-            cells.append(f"{shown:.2f}")
-        rows.append((i, f["t"], cells, moving))
+        m = f["marks"]
+        moving = sign(m) not in (sign(first), sign(last))
+        across = any(min(m[a][1], m[b][1]) - max(m[a][0], m[b][0]) > 2
+                     for a in come if a in m and m[a][2] > 0.25 for b in m if b != a and m[b][2] > 0.25)
+        cells = [f"{m[n][0]:.0f}" if n in m else "–" for n in movers]
+        cells += [f"{m[n][0]:.0f} ({m[n][2]:.2f})" if n in m else "–" for n in come]
+        rows.append((i, f["t"], cells, moving, across))
         between += moving
+        crossed += across
     for n in movers:
         way = abs(last[n][0] - first[n][0])
         seen = [f["marks"][n][0] for f in frames if n in f["marks"]]
         for p, q in zip(seen, seen[1:]):
             most = max(most, abs(q - p) / way)
     if TABLE:
-        heads = [f"line {n}" for n in movers] + [f"shows {n}" for n, _ in come]
+        heads = [f"line {n}" for n in movers] + [f"line {n} (solid)" for n in come]
         print(f"  {label}:")
         print("  | frame | ms | " + " | ".join(heads) + " |")
-        for i, ms, cells, moving in rows:
-            print(f"  | {i} | {ms} | " + " | ".join(cells) + (" | ←" if moving else " |"))
-    return {"between": between, "most": round(most, 2), "movers": movers, "come": [n for n, _ in come]}
+        for i, ms, cells, moving, across in rows:
+            print(f"  | {i} | {ms} | " + " | ".join(cells) + " |" + (" ←" if moving else "") + (" ✕" if across else ""))
+    return {"between": between, "most": round(most, 2), "crossed": crossed, "movers": movers, "come": come}
 
 
 REST = {}
@@ -233,16 +241,18 @@ def main():
                          seen["between"] >= FRAMES, seen)
                     t.ok(f"{label}: no line takes most of its way in one frame ({seen['most']} < {MOST})",
                          seen["most"] < MOST, seen)
+                    t.ok(f"{label}: no line comes or goes across another ({seen['crossed']} frames)",
+                         seen["crossed"] == 0, seen)
         for verb in ("fold", "open"):
             label = f"reduced-Reading-{verb}"
             seen = read(fold(paint, "Reading", "menu", label, reduced=True), label)
             results.append((label, seen))
             t.ok(f"{label}: Reduce Motion folds in one step ({seen['between']} between)",
                  seen["between"] <= 1, seen)
-        print("\n| fold | frames between | most of the way in one frame |")
-        print("|---|---|---|")
+        print("\n| fold | frames between | most of the way in one frame | frames a line crosses another |")
+        print("|---|---|---|---|")
         for label, seen in results:
-            print(f"| {label} | {seen['between']} | {seen['most']} |")
+            print(f"| {label} | {seen['between']} | {seen['most']} | {seen['crossed']} |")
     finally:
         t.done()
         sv.finish()
