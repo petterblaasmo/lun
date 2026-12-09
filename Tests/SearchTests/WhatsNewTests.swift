@@ -76,6 +76,13 @@ final class WhatsNewTests: XCTestCase {
             XCTAssertFalse(release.more.isEmpty, v)
             // The full stop is the card's to add.
             XCTAssertTrue(release.more.allSatisfy { !$0.hasSuffix(".") }, v)
+            // A chip is one line: wider than the card's text, it ran out of
+            // the card (0.4.2's).
+            let room = WhatsNewCard.width - 2 * WhatsNewCard.side
+            for item in release.more {
+                let wide = (item as NSString).size(withAttributes: [.font: NSFont.systemFont(ofSize: 12.5)]).width + 20
+                XCTAssertLessThanOrEqual(wide, room, "\(v): \(item)")
+            }
         }
     }
 
