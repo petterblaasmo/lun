@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.4",
+            date: "9 December",
+            headline: "Thousands of pins, no waiting.",
+            lead: "A big Arc import no longer holds Lun up, Reload reloads the tabs you picked, and a darkened Google Sheet takes edits again.",
+            painting: "hansteen-snow-900.jpg",
+            hero: Picture(light: "pins-light.jpg", dark: "pins-dark.jpg"),
+            features: [
+                Feature(symbol: "pin", title: "Thousands of pins", line: "A space of them switches in under a second"),
+                Feature(symbol: "arrow.clockwise", title: "Reload what you picked", line: "Tabs picked with ⌘-click, in place"),
+                Feature(symbol: "tablecells", title: "Sheets, darkened", line: "Cells take edits again with ⇧⌘D"),
+            ],
+            more: ["Claude in Chrome keeps its tab group", "A script's tab signs in as its window", "No grey frame as a space lands", "Renaming a New Tab site keeps its address"]
+        ),
+        Release(
             version: "0.4.3",
             date: "9 December",
             headline: "Agents, ready out of the box.",
             lead: "Claude Code gets Lun in every project, an agent can ask to turn agents on, and tabs you drag land where the gap shows.",
             painting: "munthe-snow-900.jpg",
-            hero: Picture(light: "agents-light.jpg", dark: "agents-dark.jpg"),
             features: [
                 Feature(symbol: "terminal", title: "Lun in every project", line: "One line installs Claude Code's plugin"),
                 Feature(symbol: "arrow.up.arrow.down", title: "Smoother drags", line: "Rows land where their gap shows"),

@@ -1,1 +1,1 @@
-Lun 0.4.3: Claude Code gets Lun in every project with one line, an agent can ask to turn coding agents on, agents calling at once open one Lun, drags in the column are smooth and land where the gap shows, Bookmark All Tabs, and no swipe-back disc while panning a canvas.
+Lun 0.4.4: thousands of pinned tabs from Arc no longer hold Lun up, Reload reloads the tabs you picked, a darkened Google Sheet takes edits again, Claude in Chrome keeps its tab group, and a script's tab signs in as its own window.
