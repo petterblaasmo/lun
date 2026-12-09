@@ -92,6 +92,7 @@ extension Browser {
         // had been, the window's buttons over it — and slid out again.
         if folded, peeking {
             foldTicket += 1
+            holdPage(out: true)
             moveColumn(out: true) {
                 self.peeking = false
                 self.folded = false
@@ -145,8 +146,32 @@ extension Browser {
             return
         }
         let away = !folded
+        holdPage(out: folded)
         moveColumn(out: folded) { self.folded.toggle() }
         if away, leavingOnGlass { leaveOnGlass(false, after: Motion.columnAway + 0.1) }
+    }
+
+    /// The page held at one size while the column slides (ContentView's
+    /// stage): the larger of the two, the column's room gone, so it is laid
+    /// out once as the slide starts going away, and once more as it ends
+    /// coming back. Laid out again at every frame of the slide, a heavy page
+    /// (YouTube, GitHub, Apple's documentation) kept WebKit 10 to 20 frames
+    /// behind: the column skipped frames, up to 65 ms apart, and the page
+    /// was cut by the card on one side and snapped into place after it
+    /// (fold_real.py). Held, the slide moves nothing WebKit draws. Not
+    /// where the column doesn't slide: Reduce Motion gives the page its room
+    /// first (`foldingAway`), and the fade gives it at once.
+    func holdPage(out: Bool) {
+        guard !Motion.reduced, !(layout.sidebar && Motion.fadesColumn) else { return }
+        holdTicket += 1
+        let ticket = holdTicket
+        var still = Transaction()
+        still.disablesAnimations = true
+        withTransaction(still) { foldHold.start(keeping: out) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.foldRested(out: out)) { [weak self] in
+            guard let self, ticket == self.holdTicket else { return }
+            withTransaction(still) { self.foldHold.end() }
+        }
     }
 
     /// `change`, which brings the column out (`out`) or puts it away, on
@@ -1482,5 +1507,37 @@ struct TabLoadingLine: View {
         LoadingLine(web: tab.isWeb ? tab.built : nil, tint: tint)
             .frame(height: Metrics.loadingLine)
             .allowsHitTesting(false)
+    }
+}
+
+/// The page held still while ⌘S slides the column (Browser.holdPage).
+///
+/// Coming back, the page keeps the room it was laid out at before the
+/// column started, which the stage writes down each time it is laid out
+/// (`laid`): taken here, before the column moves, the page is never laid
+/// out at the column's room on the way, and nothing is worked out twice.
+/// Set from the stage once the column had moved, the window was laid out a
+/// second time in the press's first frame, 12 ms before the slide could
+/// start. Going away, the page takes its room at once, the column's gone.
+@MainActor
+final class FoldHold: ObservableObject {
+    @Published private(set) var on = false
+    /// The room and far gap the page keeps while held, or nil for its own.
+    private(set) var room: CGSize?
+    private(set) var far: CGFloat?
+    /// Where the stage last laid the page out: the room it left the chrome,
+    /// and the far gap. Written as it is laid out, never published.
+    var laid: (room: CGSize, far: CGFloat) = (.zero, 0)
+
+    func start(keeping: Bool) {
+        room = keeping ? laid.room : nil
+        far = keeping ? laid.far : nil
+        if !on { on = true }
+    }
+
+    func end() {
+        room = nil
+        far = nil
+        if on { on = false }
     }
 }

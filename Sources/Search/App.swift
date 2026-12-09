@@ -706,6 +706,13 @@ private final class WeakWindow {
 
 struct ContentView: View {
     @ObservedObject var browser: Browser
+    /// ⌘S holding the page still (Browser.holdPage).
+    @ObservedObject private var hold: FoldHold
+
+    init(browser: Browser) {
+        self.browser = browser
+        hold = browser.foldHold
+    }
     /// An agent's page watched in this window's stage (AgentLab).
     @ObservedObject private var lab = AgentLab.shared
     /// Where this window has its tabs (#502).
@@ -759,13 +766,15 @@ struct ContentView: View {
             // strip, not behind them — a page sliding beneath floating chrome
             // is a browser showing off, and it costs a compositing pass.
             //
-            // When the column or the strip comes or goes, the page is laid
-            // out again at every frame of the slide, with the card: what is
-            // against its edges, a header's logo and links, goes with them
-            // as what is in its middle does. WebKit draws each size a frame
-            // or two late, and the stage keeps that drawing against the
-            // edge that stays meanwhile (PinnedDrawing): without, the page
-            // juddered along its far edge.
+            // When ⌘S slides the column or the strip, the page is held at
+            // the larger of its two sizes and the card alone moves, cutting
+            // it (Browser.holdPage): laid out once as the column starts going
+            // away, once as it lands coming back. Laid out at every frame of
+            // the slide, a heavy page kept WebKit 10 to 20 frames behind,
+            // the column skipping frames and the page snapping into place
+            // after it. WebKit draws a new size a frame or more late, and
+            // the stage keeps that drawing against the edge that stays
+            // meanwhile (PinnedDrawing).
             //
             // With the tabs down the side the page is a card on the window's
             // ground: a gap on the far side and along the bottom here, at the
@@ -780,6 +789,10 @@ struct ContentView: View {
             // come back. Folded
             // away, the card is the whole window, edge to edge, its corners
             // square; it grows into that and back with the column's slide.
+            //
+            // Where the page is laid out now, for ⌘S to keep it there
+            // (FoldHold): written down, not published.
+            let _ = (hold.laid = (roomed, laidFar))
             stage
                 .modifier(DevToolsStage(browser: browser))
                 // A line along the page's top says the page is coming, as
@@ -821,14 +834,24 @@ struct ContentView: View {
                 // edge, and the page stays against it, as it always did,
                 // rather than being cut on that side by half of what the
                 // edge has moved (ColumnDragTests).
-                .modifier(PixelOffset(offset: CGSize(width: edgeHeld ? (sideOnRight ? farGap : chrome.width)
-                                                                    : (cardLeading - cardTrailing) / 2,
-                                                     height: chrome.height),
+                //
+                // Nor while ⌘S slides the column (Browser.holdPage): the
+                // page holds still where it was laid out, and the card
+                // alone moves, cutting it.
+                .modifier(PixelOffset(offset: foldHeld ? .zero
+                                        : CGSize(width: edgeHeld ? (sideOnRight ? farGap : chrome.width)
+                                                                 : (cardLeading - cardTrailing) / 2,
+                                                 height: chrome.height),
                                       scale: displayScale))
-                .modifier(PixelOffset(offset: CGSize(width: edgeHeld ? -(sideOnRight ? laidFar : roomed.width)
-                                                                    : -(laidLeading - laidTrailing) / 2,
-                                                     height: -roomed.height),
+                .modifier(PixelOffset(offset: foldHeld ? .zero
+                                        : CGSize(width: edgeHeld ? -(sideOnRight ? laidFar : roomed.width)
+                                                                 : -(laidLeading - laidTrailing) / 2,
+                                                 height: -roomed.height),
                                       scale: displayScale))
+                // Held, the page's room changes at once, never with the
+                // slide: a page laid out at every frame of it is what the
+                // hold is for.
+                .transaction { if foldHeld { $0.animation = nil } }
                 .modifier(CardEdge(on: (cards && !browser.prefs.splitView) || topCard || rowsInCard, insets: revealedCard,
                                    corner: cardCorner, scale: displayScale))
                 // The page's own view cut to the card, on the same frames.
@@ -838,8 +861,9 @@ struct ContentView: View {
                 // no ground of its own, so its titles lay over the page's
                 // last points until the edge was let go (ColumnDragTests).
                 .modifier(CardClip(card: pageInsets, corner: cardCorner, scale: displayScale,
-                                   on: cards || topCard || (edgeHeld && sideOnRight && browser.glassUnder),
-                                   squareTop: topCard || rowsInCard, centred: !edgeHeld, cut: revealed))
+                                   on: cards || topCard || foldHeld || (edgeHeld && sideOnRight && browser.glassUnder),
+                                   squareTop: topCard || rowsInCard, centred: !edgeHeld, cut: revealed,
+                                   laid: foldHeld ? laidInsets : nil))
 
             // An extension's side panel, on the side away from the column
             // (see SidePanel.swift); two pages in Split View share what's left.
@@ -1068,13 +1092,21 @@ struct ContentView: View {
     }
 
     /// The far gap the page is laid out to leave (see `farRoom`).
-    private var laidFar: CGFloat { farRoom ?? farGap }
+    private var laidFar: CGFloat { farRoom ?? (foldHeld ? hold.far : nil) ?? farGap }
 
     /// What the card leaves at each side right now, animated with the
     /// column, and what the page was laid out to leave there: the page is
     /// carried by half the difference, so it stays in the card's middle.
     /// The column's edge is being dragged: the page keeps to that edge.
     private var edgeHeld: Bool { edges.side != nil }
+    /// ⌘S sliding the column, the page held still (Browser.holdPage).
+    private var foldHeld: Bool { hold.on && !edgeHeld }
+    /// Where the page is laid out in the window, not animated: what the
+    /// card is cut from while the page is held.
+    private var laidInsets: EdgeInsets {
+        EdgeInsets(top: roomed.height, leading: sideOnRight ? laidFar + panelRoom : roomed.width,
+                   bottom: laidFar, trailing: sideOnRight ? roomed.width : laidFar + panelRoom)
+    }
     private var cardLeading: CGFloat { sideOnRight ? farGap : chrome.width }
     private var cardTrailing: CGFloat { sideOnRight ? chrome.width : farGap }
     private var laidLeading: CGFloat { sideOnRight ? laidFar : roomed.width }
@@ -1159,7 +1191,7 @@ struct ContentView: View {
     private var rowsTop: CGFloat { rowsInCard ? Metrics.cardGap : 0 }
 
     /// The room the page is laid out to leave them, which is not animated.
-    private var roomed: CGSize { room ?? chrome }
+    private var roomed: CGSize { room ?? (foldHeld ? hold.room : nil) ?? chrome }
 
     /// The room the page is laid out to leave while the column's edge is
     /// held, given the one it is laid out to now: the narrowest column's,
@@ -1185,6 +1217,8 @@ struct ContentView: View {
         // points as the edge went narrower, the page caught up a frame late
         // each time and its far side jumped. Let go, it is resized once, to
         // its room (above).
+        // ⌘S sliding the column: the page's room is FoldHold's.
+        if foldHeld { return }
         if edges.side != nil, new.height == (room ?? old).height, new.width > Metrics.cardGap {
             if room == nil { withTransaction(still) { room = old } }
             guard let held = ContentView.heldRoom(laid: roomed) else { return }

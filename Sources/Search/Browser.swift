@@ -512,6 +512,12 @@ final class Browser: NSObject, ObservableObject {
     /// already has the room, the column has not moved yet (see
     /// Browser.toggleFold).
     @Published var foldingAway = false
+    /// ⌘S sliding the column: the page held at the larger of its two
+    /// sizes, laid out once rather than at every frame (Browser.holdPage).
+    /// Its own object, watched by the window's stage alone: the rest of
+    /// the window has nothing to do when it starts or ends.
+    let foldHold = FoldHold()
+    var holdTicket = 0
     /// ⌘S folding the column away on glass: the column keeps the glass it
     /// sat on until it has gone (see Browser.columnGlass, idea 1317).
     @Published var leavingOnGlass = false

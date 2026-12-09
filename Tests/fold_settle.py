@@ -13,11 +13,18 @@ header as wide as the page had its ends, a logo and its links, off the
 card while the column slid, 128 points each side, and snapped into place
 as it stopped: a whole slide late coming back, on every site.
 
-The page is laid out again at every frame now, and WebKit, a frame or two
-behind, has its last drawing kept against the card's far edge, which stays
-(PinnedDrawing). The page here does 40 ms of work on every resize, so that
-WebKit is behind at most frames, and has a fixed header as wide as the
-page: its far end is the card's at every frame.
+Then the page was laid out again at every frame, WebKit a frame or two
+behind with its last drawing kept against the card's far edge
+(PinnedDrawing). On a heavy page WebKit fell 10 to 20 frames behind: the
+column skipped frames and the page was cut on one side and snapped.
+
+Now the page is held at the larger of its two sizes while the column slides
+(Browser.holdPage): laid out once as the slide starts going away, once as it
+ends coming back, and still meanwhile, the card alone moving. The page here
+does 40 ms of work on every resize and has a fixed header as wide as the
+page: its far end is at or past the card's at every frame, the page is laid
+out at no more than its two sizes a press, and the column moves on every
+display frame.
 """
 import os, sys, time, json, threading
 from pathlib import Path
@@ -72,9 +79,11 @@ try:
         # Past the card's far edge, where the card cuts it, is as good as at it.
         off = [s for s in seen if s[1] < -1.5]
         t.ok(f"{name}: the header's far end stays at the card's", not off, off[:6])
-        drawn = {s[2] for s in seen}
-        t.ok(f"{name}: laid out again as the card moves", len(drawn) >= 4, sorted(drawn))
-        t.ok(f"{name}: kept from its place while WebKit was behind", any(s[3] for s in seen), seen[:4])
+        sizes = {f["pageSize"][0] for f in p["track"] if "pageSize" in f}
+        t.ok(f"{name}: laid out at its two sizes alone, not at every frame", len(sizes) <= 2, sorted(sizes))
+        t.ok(f"{name}: the page's width settles once", len(p["pageWidths"]) <= 2, p["pageWidths"])
+        frame = 1000 / (a["hz"] or 60)
+        t.ok(f"{name}: the column moves on every frame", p["p95"] <= frame + 1, (p["p95"], frame))
         t.ok(f"{name}: in its place once drawn", seen[-1][3] == 0, seen[-1])
 finally:
     t.done(); sv.finish()
