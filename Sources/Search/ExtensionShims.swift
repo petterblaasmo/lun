@@ -919,15 +919,27 @@ enum ExtensionShims {
         // in the document with it and before the file can have run, to the
         // browser's own listener in the page's world, the first on the way
         // and the last (ExtensionPageScript.addresses), which gives it to
-        // that element's src while it is the script running.
+        // that element's src while it is the script running. That listener
+        // may not be there yet as the document starts: it asks as it comes,
+        // in the same turn, and hears then what it missed.
         const told = new WeakSet();
+        const say = (node, address) => {
+          const name = "search-script-address";
+          if (!node.dispatchEvent(new CustomEvent(name, { detail: address, cancelable: true }))) return;
+          const again = () => {
+            root.dispatchEvent(new CustomEvent(name, { detail: address }));
+            root.dispatchEvent(new FocusEvent(name, { relatedTarget: node }));
+          };
+          root.addEventListener(name + "-ask", again, { once: true });
+          setTimeout(() => root.removeEventListener(name + "-ask", again), 0);
+        };
         const tell = (node) => {
           try {
             if (told.has(node) || !node.isConnected) return;
             const address = ownAddress(node);
             if (!address) return;
             told.add(node);
-            node.dispatchEvent(new CustomEvent("search-script-address", { detail: address }));
+            say(node, address);
           } catch (e) {}
         };
         const watch = (proto, name, all) => {
@@ -2915,6 +2927,23 @@ enum ExtensionShims {
           event.stopImmediatePropagation();
           if (!target.dispatchEvent(copy)) event.preventDefault();
         }, true);
+      }
+
+      // An extension's page copying text, as Vimium's frame in the website
+      // does a moment after y y. Chrome lets a focused page write; WebKit
+      // wants a key or click in that very frame, and turns it down. Turned
+      // down here, the browser writes it, within seconds of a real key or
+      // click or for an extension with clipboardWrite (ExtensionClipboard).
+      if (!inContent && typeof navigator !== "undefined" && navigator.clipboard
+          && typeof navigator.clipboard.writeText === "function") {
+        const clipboard = navigator.clipboard;
+        const writeText = clipboard.writeText;
+        put(clipboard, "writeText", function (text) {
+          return writeText.apply(this, arguments).catch((error) => {
+            if (!error || error.name !== "NotAllowedError") throw error;
+            return native("clipboard.writeText", [String(text)]).then(() => undefined, () => { throw error; });
+          });
+        });
       }
 
       // In a website's frame, everything WebKit keeps to the extension's own
@@ -7173,6 +7202,9 @@ enum ExtensionShims {
             let had = Store.settings.stringArray(forKey: "extensions.granted.\(id)") ?? []
             Store.settings.set(Array(Set(had + wanted)).sorted(), forKey: "extensions.granted.\(id)")
             return true
+        case "clipboard.writeText":
+            try ExtensionClipboard.write(first, for: context)
+            return nil
         case "permissions.afterClick", "permissions.confirmAllHosts":
             // permissions.request for WebKit's own permissions and sites,
             // made from a click on the extension's button whose moment

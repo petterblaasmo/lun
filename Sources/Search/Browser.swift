@@ -369,10 +369,25 @@ final class Browser: NSObject, ObservableObject {
     /// or the button taken out in Settings › Buttons under the column)
     /// there is nothing to hang the card from, and a word says what
     /// happened instead (#1496).
+    ///
+    /// With ⌘T's field up over a page and an address in it, typed or
+    /// finished with Tab, that address is the one kept, not the page under
+    /// the field (upstream Search #2210).
     func bookmarkCurrent() {
+        if launching, let url = walkedRow.map({ $0.kind.isPlace ? $0.url : nil }) ?? Address.url(from: typed),
+           ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host()?.isEmpty == false {
+            dismiss()
+            launchDraft = ""
+            bookmark(url, title: url.host() ?? url.absoluteString)
+            return
+        }
         guard let tab = active, let url = tab.address else { return }
+        bookmark(url, title: tab.title)
+    }
+
+    private func bookmark(_ url: URL, title: String) {
         let kept = bookmarks.bookmark(for: url)
-        guard let id = (kept ?? bookmarks.add(url, title: tab.title))?.id else { return }
+        guard let id = (kept ?? bookmarks.add(url, title: title))?.id else { return }
         // A new one goes into the folder picked last on the card, not the
         // top level every time. One kept before stays where it is.
         let folder = kept == nil ? bookmarks.lastFolder : nil
@@ -9323,6 +9338,21 @@ final class Browser: NSObject, ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Back to tab in Meet's mini window (MeetPiPWindow.returnToTab): the
+    /// call's tab in front, in its space, and Lun forward, as from macOS's
+    /// picture in picture above.
+    func showCall(_ id: Tab.ID) {
+        guard let tab = (tabs + parkedTabs).first(where: { $0.id == id }) else { return }
+        if let space = parked.first(where: { $0.value.tabs.contains { $0 === tab } })?.key {
+            switchSpace(to: space)
+        }
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        select(tab, floatPrevious: false)
+        Browsers.show(self)
+        guard !Store.testing else { return }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     /// Everything but the video goes out of the way, and the page it lives in
     /// moves house — into a small window that stays above everything.
     /// `otherwise`: the other page of a pair, tried when this one has
@@ -10461,8 +10491,10 @@ final class Browser: NSObject, ObservableObject {
     ///
     /// `aside`: ⌘Return, as in Safari. The place opens in a new tab and the
     /// tab you were on is left as it was, behind it unless `front` (⇧⌘Return)
-    /// asks to go there.
+    /// asks to go there. In ⌘T's floating field, whose Return opens a new tab
+    /// already, it takes the field as it is instead (see submitAsShown).
     func submit(aside: Bool = false, front: Bool = false) {
+        if aside, launching, !summoning, siteChip == nil, submitAsShown() { return }
         // Words given to ⌘K over a page go to a new tab (see switcherFallback).
         let fromSwitcher = summoning && active?.isBlank == false
         // A page already open is switched to, not opened again.
@@ -10545,6 +10577,49 @@ final class Browser: NSObject, ObservableObject {
             && !typed.contains("://") && Address.url(from: typed) != nil
         goFromField(to: url, fromSwitcher: fromSwitcher, aside: aside, front: front,
                     typedAddress: typedAddress, guessed: guessed)
+    }
+
+    /// The row Tab or the arrows walked to, whose address or words the field
+    /// shows in place of what was typed. Never one picked by the typing
+    /// itself, which the field says nothing of.
+    private var walkedRow: Suggestion? {
+        guard !typing.pickedByTyping, let picked, offers.indices.contains(picked) else { return nil }
+        return offers[picked]
+    }
+
+    /// ⌘Return in ⌘T's floating field (#1355, upstream Search #2308): exactly
+    /// what the field shows, in a new tab in front, as Return opens one. An
+    /// address as typed or as Tab finished it, never the open tab it belongs
+    /// to; anything else searched for with the default engine. The row picked
+    /// by the typing, the grey ending and a site shortcut are passed over.
+    /// False leaves the key to Return: nothing typed, where the New Tab row is
+    /// what there is to take (#1353), a command walked to, or another app's
+    /// link.
+    private func submitAsShown() -> Bool {
+        let row = walkedRow
+        let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let row {
+            if row.kind.isCommand { return false }
+        } else if text.isEmpty {
+            return false
+        } else if Address.otherApp(from: text) != nil {
+            picked = nil
+            ending = nil
+            return false
+        }
+        let address = row == nil ? Address.url(from: text) : nil
+        guard let url = row?.url ?? Address.file(from: text) ?? address ?? searchURL(for: text) else {
+            refusals += 1
+            return true
+        }
+        if let page = InternalPage(url: url) {
+            show(page)
+            picked = nil
+            return true
+        }
+        goFromField(to: url, fromSwitcher: false, aside: false, front: true, typedAddress: address != nil,
+                    guessed: address != nil && !text.contains("://"))
+        return true
     }
 
     /// An explicit address skips draft completion, commands and site searches,

@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.6",
+            date: "9 December",
+            headline: "Exactly what you typed.",
+            lead: "⌘Return in ⌘T's field opens just what it says, a Meet call is one click away again, and Vimium and Backpack do their work.",
+            painting: "sohlberg-roros-900.jpg",
+            hero: Picture(light: "return-light.jpg", dark: "return-dark.jpg"),
+            features: [
+                Feature(symbol: "return", title: "⌘Return, as typed", line: "No suggestion taken, in a new tab"),
+                Feature(symbol: "pip.exit", title: "Back to the call", line: "A button on Meet's mini window"),
+                Feature(symbol: "puzzlepiece.extension", title: "Vimium and Backpack", line: "yy copies, and Connect is answered"),
+            ],
+            more: ["A launch fix for macOS 14", "No tab numbers in screenshots", "⇧⌘B takes the field's address", "Groups kept in every window"]
+        ),
+        Release(
             version: "0.4.5",
             date: "9 December",
             headline: "Downloads, a rest away.",
             lead: "Rest the pointer on the downloads button to see them, take your history with you, and make a space from the + beside the others.",
             painting: "jorde-christmas-900.jpg",
-            hero: Picture(light: "downloads-light.jpg", dark: "downloads-dark.jpg"),
             features: [
                 Feature(symbol: "arrow.down.circle", title: "Downloads on hover", line: "Rest on the button, as Arc's shelf"),
                 Feature(symbol: "clock.arrow.circlepath", title: "Export History", line: "Saved as Safari's history file"),

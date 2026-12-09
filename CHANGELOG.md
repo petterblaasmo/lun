@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.4.6
+
+- A fix for Lun stopping at launch on macOS 14 Sonoma, in 0.3.5 to 0.4.5. A Lun that doesn't open can't update itself: download this version by hand.
+- ⌘Return in ⌘T's floating field opens exactly what the field says, in a new tab in front. Return takes the top suggestion, as before.
+- ⇧⌘B in ⌘T's field bookmarks the address in the field, not the page behind it.
+- Google Meet's mini window has a Back to tab button at the right of its title bar.
+- Vimium's yy copies the page's address. An extension's own page can put text on the clipboard just after a key or a click.
+- Backpack's Connect is answered on Solana sites instead of staying on "Connecting…".
+- Tab numbers stay out of screenshots: they hide while ⇧⌘ is held.
+- A Mac that had Start with a fresh window on keeps the tab groups in every window when it updates from before 0.1.7.
+
 ## 0.4.5
 
 - Resting the pointer on the downloads button brings in the downloads card, as Arc's shelf did. A click still opens and closes it.

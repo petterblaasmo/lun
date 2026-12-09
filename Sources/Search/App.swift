@@ -2654,6 +2654,13 @@ struct ContentView: View {
         if event.keyCode == 36 || event.keyCode == 76, browser.fieldShowing,
            browser.editingTab == nil, let window, event.window === window,
            ContentView.inAddressField(window) {
+            // In ⌘T's field it takes the text as it is, and an ending → took
+            // (no longer selected) is part of that: only the editor knows.
+            if browser.launching, let ending = browser.ending, let editor = window.firstResponder as? NSTextView,
+               editor.string == browser.typed + ending,
+               editor.selectedRange() != NSRange(location: browser.typed.utf16.count, length: ending.utf16.count) {
+                browser.typed = editor.string
+            }
             browser.submit(aside: true, front: shifted)
             return true
         }

@@ -1623,8 +1623,13 @@ final class Bench {
                         "tucked": b.tucked, "merge": b.mergeID?.uuidString ?? "",
                         "inWindowMenu": !(b.window?.isExcludedFromWindowsMenu ?? true),
                         "folded": b.folded, "open": b.isOpen, "shut": b.shut, "private": b.isPrivate,
+                        // The live views in its window's slot, bottom to
+                        // top: "own" for this browser's (#1370).
+                        "views": b.window.flatMap(Browsers.slot(of:))
+                            .map { $0.shown.map { $0.browser === b ? "own" : "other" } } ?? [],
                     ]
                 }, "closedWindows": Browsers.lastClosedAt != nil, "keptAway": Browsers.keptAway,
+                   "sceneViewsAtOnce": SceneSlot.viewsAtOnce,
                    "littles": LittleWindow.all.map { $0.tab.address?.absoluteString ?? "" }])
             }
 
@@ -5209,6 +5214,8 @@ final class Bench {
             // open and which tabs gave mediaSession Chrome's handler. "eval"
             // (js, n): in the Nth window's page. "tap" (selector, n): a real
             // click there. "close" (n): its close button, as a hand's.
+            // "back" (n): its Back to tab. "picture" (n, path, appearance):
+            // the whole panel, title bar and all.
             guard Store.testing else { answer(["error": "meetpip only works on a --test run"]); return }
             let windows = MeetPiPWindow.all
             let n = request["n"] as? Int ?? 0
@@ -5237,6 +5244,44 @@ final class Bench {
                 guard windows.indices.contains(n) else { answer(["error": "no window \(n)"]); return }
                 windows[n].panel.performClose(nil)
                 answer(["open": MeetPiPWindow.all.count])
+            case "back":
+                // Its Back to tab button, pressed: the windows left, and the
+                // tab and space in front after.
+                guard windows.indices.contains(n) else { answer(["error": "no window \(n)"]); return }
+                windows[n].backButton.performClick(nil)
+                answer(["open": MeetPiPWindow.all.count, "space": browser.spaceID.uuidString,
+                        "active": browser.active.map { Bench.short($0) } ?? ""])
+            case "picture":
+                // The whole panel, title bar and all, as it would look on
+                // screen, never shown: AppKit draws its frame, which leaves
+                // the page blank, and WebKit's picture of the page goes in
+                // its place. "appearance": "light" or "dark".
+                guard windows.indices.contains(n) else { answer(["error": "no window \(n)"]); return }
+                let pip = windows[n]
+                switch request["appearance"] as? String {
+                case "dark": pip.panel.appearance = NSAppearance(named: .darkAqua)
+                case "light": pip.panel.appearance = NSAppearance(named: .aqua)
+                default: break
+                }
+                let path = (request["path"] as? String) ?? NSTemporaryDirectory() + "search-bench-meetpip-panel-\(n).png"
+                PageHands.snapshot(pip.web, width: nil) { result in
+                    guard case .success(let page) = result, let frame = pip.panel.contentView?.superview else {
+                        answer(["error": "no picture"]); return
+                    }
+                    frame.layoutSubtreeIfNeeded()
+                    guard let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { answer(["error": "nothing drawn"]); return }
+                    frame.cacheDisplay(in: frame.bounds, to: rep)
+                    NSGraphicsContext.saveGraphicsState()
+                    NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                    page.draw(in: pip.web.convert(pip.web.bounds, to: nil))
+                    NSGraphicsContext.restoreGraphicsState()
+                    do {
+                        try rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                        let button = pip.backButton.convert(pip.backButton.bounds, to: nil)
+                        answer(["path": path, "size": [frame.bounds.width, frame.bounds.height],
+                                "button": [button.minX, button.minY, button.width, button.height]])
+                    } catch { answer(["error": error.localizedDescription]) }
+                }
             case "shot":
                 // A PNG of the Nth window's page, drawn off screen as `shot`
                 // draws a tab's: the panel stays where it is, never shown.

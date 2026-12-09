@@ -42,6 +42,14 @@ import WebKit
 // there, so the page can fetch it by that address already: what a page
 // that sets traps for the running script could now learn, the address of a
 // file open to it, tells it nothing it couldn't ask for.
+//
+// And it finds a `window.chrome`, as on every page in Chrome. Backpack's
+// looks for one to tell the extension from its phone app: with none it sent
+// every call to an app that isn't there, and a site's Connect waited for
+// ever (#1354). Only while that script is the one running: a `chrome` any
+// site could see would tell it this is Chrome (see ExtensionExternal). It
+// is empty, as Chrome's has no `runtime` on a page no extension lists, and a
+// page that has a `chrome` keeps its own.
 
 @available(macOS 15.4, *)
 @MainActor
@@ -154,7 +162,8 @@ enum ExtensionPageScript {
     /// What is evaluated: the check, the element, then the file. A source
     /// that starts in strict mode keeps it: its "use strict" goes first.
     /// The element reads its `src` as `address` while the file runs, as it
-    /// would loaded by WebKit (see addresses): put back with currentScript.
+    /// would loaded by WebKit (see addresses): put back with currentScript,
+    /// and so is the `chrome` the file finds.
     nonisolated static func evaluation(source: String, expected: String, token: String, address: String = "") -> String {
         let strict = source.range(of: #"^\s*(?:(?://[^\n]*\n|/\*[\s\S]*?\*/)\s*)*(["'])use strict\1"#, options: .regularExpression) != nil
         let literal = { (text: String) in
@@ -175,10 +184,20 @@ enum ExtensionPageScript {
           const ours = element instanceof HTMLScriptElement && element.isConnected;
           const src = ours && Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "src");
           const savedSrc = ours && Object.getOwnPropertyDescriptor(element, "src");
+          const chrome = window.chrome === undefined ? {} : null;
+          const savedChrome = chrome && Object.getOwnPropertyDescriptor(window, "chrome");
           queueMicrotask(() => {
+            try {
+              if (chrome && window.chrome === chrome) {
+                if (savedChrome) Object.defineProperty(window, "chrome", savedChrome); else delete window.chrome;
+              }
+            } catch (e) {}
             try { if (saved) Object.defineProperty(document, "currentScript", saved); else delete document.currentScript; } catch (e) {}
             try { if (savedSrc) Object.defineProperty(element, "src", savedSrc); else if (src) delete element.src; } catch (e) {}
           });
+          // Whether or not the element is still in the page: Backpack takes
+          // its own out as soon as it is in.
+          try { if (chrome) Object.defineProperty(window, "chrome", { configurable: true, writable: true, value: chrome }); } catch (e) {}
           if (ours) {
             try { Object.defineProperty(document, "currentScript", { configurable: true, get: () => element }); } catch (e) {}
             try {
@@ -205,6 +224,16 @@ enum ExtensionPageScript {
     /// as WebKit gives it otherwise. No prototype of the page's is changed.
     /// The page can say an address for a script of its own; it only fools
     /// itself, and the first said for an element stays.
+    ///
+    /// WebKit runs a document's scripts world by world, in no order it
+    /// promises, so a content script that puts its script in as the document
+    /// starts may have said so before this listens. It asks as it starts,
+    /// and what went unheard is said again on the window: the address, then
+    /// the element as a relatedTarget, since it may be out of the page by
+    /// then (Backpack takes its own out at once).
+    ///
+    /// `window.chrome` is there from then until the last such script has
+    /// loaded, failed or been refused, and reads as undefined to all but them.
     nonisolated static let addresses = """
     (() => {
       const apply = Reflect.apply, define = Object.defineProperty, page = document;
@@ -212,19 +241,63 @@ enum ExtensionPageScript {
       const current = getter(Document.prototype, "currentScript");
       const src = Object.getOwnPropertyDescriptor(HTMLScriptElement.prototype, "src");
       const target = getter(Event.prototype, "target"), detail = getter(CustomEvent.prototype, "detail");
-      const stop = Event.prototype.stopImmediatePropagation;
+      const related = getter(FocusEvent.prototype, "relatedTarget"), heard = Event.prototype.preventDefault;
+      const stop = Event.prototype.stopImmediatePropagation, listen = EventTarget.prototype.addEventListener;
+      const describe = Object.getOwnPropertyDescriptor, remove = Reflect.deleteProperty, view = window;
       const told = new WeakSet(), has = told.has, add = told.add;
+      const chrome = {};
+      let waiting = 0, late;
+      const seen = () => {
+        const script = apply(current, page, []);
+        return script && apply(has, told, [script]) ? chrome : undefined;
+      };
+      const refused = "securitypolicyviolation", unlisten = EventTarget.prototype.removeEventListener;
+      const policy = SecurityPolicyViolationEvent.prototype, blocked = getter(policy, "blockedURI"), kind = getter(policy, "disposition");
+      const lend = (element, address) => {
+        const there = describe(view, "chrome");
+        if (there ? there.get !== seen : "chrome" in view) return;
+        if (!there) define(view, "chrome", { __proto__: null, configurable: true, enumerable: false, get: seen,
+          set(value) { define(view, "chrome", { __proto__: null, configurable: true, enumerable: true, writable: true, value }); } });
+        waiting++;
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          apply(unlisten, view, [refused, stopped, true]);
+          if (--waiting) return;
+          const left = describe(view, "chrome");
+          if (left && left.get === seen) remove(view, "chrome");
+        };
+        // WebKit fires neither for one the page's policy refuses; the
+        // browser runs that one itself, with a `chrome` of its own (evaluation).
+        const stopped = (event) => {
+          try { if (apply(kind, event, []) === "enforce" && apply(blocked, event, []) === address) finish(); } catch (e) {}
+        };
+        apply(listen, view, [refused, stopped, true]);
+        apply(listen, element, ["load", finish]);
+        apply(listen, element, ["error", finish]);
+      };
       addEventListener("search-script-address", (event) => {
         apply(stop, event, []);
+        apply(heard, event, []);
         let element, address;
+        // Said again: the getter throws for any event but a FocusEvent.
+        try { element = apply(related, event, []); } catch (e) {}
         // Not a script element, or not an event with a detail: nothing.
-        try { element = apply(target, event, []); address = apply(detail, event, []); apply(src.get, element, []); } catch (e) { return; }
+        try {
+          if (element) address = late;
+          else { element = apply(target, event, []); address = apply(detail, event, []); }
+          if (element === view) { late = address; return; }
+          apply(src.get, element, []);
+        } catch (e) { return; }
         if (typeof address !== "string" || apply(has, told, [element])) return;
         apply(add, told, [element]);
         define(element, "src", { __proto__: null, configurable: true, enumerable: true,
           get() { return apply(current, page, []) === element ? address : apply(src.get, element, []); },
           set(value) { apply(src.set, element, [value]); } });
+        lend(element, address);
       }, true);
+      dispatchEvent(new Event("search-script-address-ask"));
     })();
     """
 
