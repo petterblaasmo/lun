@@ -67,6 +67,7 @@ def main():
         t.ok("⌘T over a page: the field is up", s["editing"] and launching(), s)
         t.ok("nothing typed: New Tab is the first row", first is not None and first[:2] == ["New Tab", "command"], s["offers"])
         t.ok("and it is picked", s["picked"] == 0, s["picked"])
+        t.ok("the field stays empty", s["completed"] == "" and s["typed"] == "", s)
         picture("floating-empty")
 
         before, count = active()

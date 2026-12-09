@@ -47,6 +47,7 @@ final class FloatingNewTabRowTests: XCTestCase {
         XCTAssertTrue(isNewTabRow(browser.offers.first), "\(browser.offers)")
         XCTAssertEqual(browser.offers.first?.key, "New Tab")
         XCTAssertEqual(browser.picked, 0)
+        XCTAssertEqual(browser.completed, "", "the field stays empty, its placeholder showing")
     }
 
     func testTypingReplacesTheListAndEmptyingBringsItBack() throws {
@@ -99,6 +100,11 @@ final class FloatingNewTabRowTests: XCTestCase {
         XCTAssertEqual(browser.picked, 0)
         browser.walk(1)
         XCTAssertEqual(browser.picked, 1)
+        XCTAssertEqual(browser.completed, browser.offers[1].key, "walked to, the field shows the place")
+        browser.walk(-1)
+        browser.walk(-1)
+        XCTAssertNil(browser.picked)
+        XCTAssertEqual(browser.completed, "")
         XCTAssertFalse(isNewTabRow(browser.offers.dropFirst().first))
     }
 

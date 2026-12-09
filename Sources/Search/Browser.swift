@@ -9792,10 +9792,13 @@ final class Browser: NSObject, ObservableObject {
             // ⌘T's floating field, nothing typed: an ordinary new tab on top,
             // already picked, so ⌘T then Return is the new tab ⌘T makes
             // without the field. The empty field listed nothing, and Return
-            // left it up (#1315). ↓ goes on to the rows under it.
+            // left it up (#1315). ↓ goes on to the rows under it. Picked as
+            // pickTop() picks, so the field stays empty rather than saying
+            // the row's name.
             if launching {
                 offers.insert(.command(.newTab), at: 0)
                 picked = 0
+                typing.pickedByTyping = true
             }
             return
         }
