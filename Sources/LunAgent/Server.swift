@@ -202,14 +202,16 @@ final class MCPServer {
     }
 
     /// A number as an agent gives it: a number, or a number written as text.
+    /// Never "nan" or "inf", which Double reads from text: neither is a
+    /// number JSON can say, and an integer made of one would trap.
     static func number(_ value: Any?) -> Double? {
-        if let number = value as? NSNumber { return number.doubleValue }
-        if let text = value as? String { return Double(text) }
-        return nil
+        let number = (value as? NSNumber)?.doubleValue ?? (value as? String).flatMap(Double.init)
+        return number.flatMap { $0.isFinite ? $0 : nil }
     }
 
-    /// A call's timeout, 20 seconds unless it says.
-    static func seconds(_ value: Any?) -> TimeInterval { number(value) ?? 20 }
+    /// A call's timeout, 20 seconds unless it says. Ten minutes at most: Lun
+    /// answers within one, and the wait is written in whole seconds.
+    static func seconds(_ value: Any?) -> TimeInterval { min(max(number(value) ?? 20, 0), 600) }
 
     static func screenshot(_ server: MCPServer, _ arguments: [String: Any]) throws -> Any {
         var request: [String: Any] = ["do": "shot", "page": arguments["page"] ?? ""]
@@ -371,7 +373,7 @@ final class MCPServer {
                 let (png, answer, laid) = try picture(server, page: page, width: width, device: device, scheme: scheme, full: full)
                 let handle = answer["page"] as? String ?? "page"
                 let named = laid["device"] as? String
-                let across = width.map { Int($0) } ?? laid["width"] as? Int ?? 0
+                let across = width.flatMap { Int(exactly: $0.rounded(.towardZero)) } ?? laid["width"] as? Int ?? 0
                 let file = try saved(png, name: "\(handle)-\(named.map(fileName) ?? String(across))-\(scheme)", kind: "png", binary: true)
                 var shot: [String: Any] = ["width": across, "color_scheme": scheme, "file": file.path,
                                            "pixels": "\(answer["width"] ?? 0)x\(answer["height"] ?? 0)"]
