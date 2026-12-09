@@ -2448,6 +2448,28 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
+    /// The tab View › Clear Site Data and Reload acts on (#1302): the page
+    /// in front, a peek's while one is, as Reload Page. Only a web site:
+    /// a blank tab, Settings or a file has no site's data to clear.
+    var siteDataTab: Tab? {
+        guard let tab = peekInFront ? peekTab : active, Self.hasSiteData(tab.pageAddress) else { return nil }
+        return tab
+    }
+    var canClearSiteData: Bool { siteDataTab != nil }
+    /// As Site Information's Clear Cookies and Site Data, from a key.
+    func clearSiteData() {
+        guard let tab = siteDataTab else { return }
+        clearSiteData(of: tab)
+    }
+
+    /// An address whose site keeps cookies and storage of its own, as Site
+    /// Information offers them to clear: http or https, with a host.
+    nonisolated static func hasSiteData(_ url: URL?) -> Bool {
+        guard let url, let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+              let host = url.host(), !host.isEmpty else { return false }
+        return true
+    }
+
     /// Every kind of data WebKit keeps for the host's site, gone from the
     /// store. WebKit files it by site (example.com), not by host.
     static func clearSite(_ host: String, in store: WKWebsiteDataStore) async {
