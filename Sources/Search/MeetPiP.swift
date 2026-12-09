@@ -309,8 +309,9 @@ final class MeetPiPRelay: NSObject, WKScriptMessageHandler {
 }
 
 /// Meet's window: its blank page, in a small panel over every app, in a
-/// corner of the screen. Its page can't go anywhere, open anything or use
-/// the camera; it closes with its call's tab, and when its page closes it.
+/// corner of the screen, with Back to tab at the right of its title bar,
+/// as Chrome's has. Its page can't go anywhere, open anything or use the
+/// camera; it closes with its call's tab, and when its page closes it.
 @MainActor
 final class MeetPiPWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
     private(set) static var all: [MeetPiPWindow] = []
@@ -318,6 +319,9 @@ final class MeetPiPWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindo
     let openerID: UUID
     let web: MeetPiPWebView
     let panel: NSPanel
+    /// Back to tab, in the title bar: the call's tab in front, and the panel
+    /// gone, as Meet closes its window when you come back (returnToTab).
+    let backButton = MeetPiPBackButton()
     /// Opened by Search on a tab switch, so closed when you come back.
     let auto: Bool
     let host: String
@@ -357,6 +361,9 @@ final class MeetPiPWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindo
         web.autoresizingMask = [.width, .height]
         web.frame = panel.contentView?.bounds ?? .zero
         panel.contentView?.addSubview(web)
+        backButton.target = self
+        backButton.action = #selector(returnToTab)
+        panel.addTitlebarAccessoryViewController(backButton.accessory)
         Self.all.append(self)
         if Self.shows { panel.orderFront(nil) }
     }
@@ -369,11 +376,22 @@ final class MeetPiPWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindo
                       height: min(max(size.height, MeetPiP.smallest.height), most.height))
     }
 
+    /// Back to tab: the call's tab in front, in its space and window, with
+    /// Lun forward, as Chrome's button does from another app; the panel
+    /// closed first, as Meet closes it when you come back to the call.
+    @objc func returnToTab() {
+        let id = openerID
+        let owner = Browsers.all.first { ($0.tabs + $0.parkedTabs).contains { $0.id == id } } ?? browser
+        close()
+        owner?.showCall(id)
+    }
+
     /// Closes its page — which tells the call's page by pagehide — and goes.
     func close() {
         guard !closing else { return }
         closing = true
         Self.all.removeAll { $0 === self }
+        backButton.target = nil
         panel.delegate = nil
         panel.orderOut(nil)
         panel.close()
@@ -425,6 +443,7 @@ final class MeetPiPWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindo
     /// What the bench reports.
     var state: [String: Any] {
         ["opener": openerID.uuidString, "auto": auto, "host": host, "shown": panel.isVisible,
+         "backShown": backButton.window === panel && !backButton.isHidden,
          "firstMouse": web.acceptsFirstMouse(for: nil), "keyOnClick": panel.canBecomeKey && !panel.becomesKeyOnlyIfNeeded,
          "level": panel.level.rawValue, "frame": [panel.frame.minX, panel.frame.minY, panel.frame.width, panel.frame.height],
          "url": web.url?.absoluteString ?? ""]
@@ -435,5 +454,34 @@ final class MeetPiPWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindo
 /// reaches the page: WebKit otherwise takes it for a click that only brings
 /// the panel forward, and Meet's buttons took two.
 final class MeetPiPWebView: WKWebView {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+}
+
+/// Back to tab, at the right of the panel's title bar, where Chrome puts its
+/// own. The system's look for a title bar's button, light or dark with the
+/// panel. Takes the first click: the panel is never key by then, and Lun
+/// may be behind another app.
+final class MeetPiPBackButton: NSButton {
+    static let label = "Back to tab"
+
+    let accessory = NSTitlebarAccessoryViewController()
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: 28, height: 16))
+        image = NSImage(systemSymbolName: "pip.exit", accessibilityDescription: Self.label)
+        imagePosition = .imageOnly
+        isBordered = false
+        toolTip = Self.label
+        setAccessibilityLabel(Self.label)
+        let holder = NSView(frame: frame)
+        autoresizingMask = [.width, .height]
+        holder.addSubview(self)
+        accessory.view = holder
+        accessory.layoutAttribute = .trailing
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

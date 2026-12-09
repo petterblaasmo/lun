@@ -9323,6 +9323,21 @@ final class Browser: NSObject, ObservableObject {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    /// Back to tab in Meet's mini window (MeetPiPWindow.returnToTab): the
+    /// call's tab in front, in its space, and Lun forward, as from macOS's
+    /// picture in picture above.
+    func showCall(_ id: Tab.ID) {
+        guard let tab = (tabs + parkedTabs).first(where: { $0.id == id }) else { return }
+        if let space = parked.first(where: { $0.value.tabs.contains { $0 === tab } })?.key {
+            switchSpace(to: space)
+        }
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        select(tab, floatPrevious: false)
+        Browsers.show(self)
+        guard !Store.testing else { return }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     /// Everything but the video goes out of the way, and the page it lives in
     /// moves house — into a small window that stays above everything.
     /// `otherwise`: the other page of a pair, tried when this one has
