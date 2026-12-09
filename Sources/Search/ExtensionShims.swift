@@ -2917,6 +2917,23 @@ enum ExtensionShims {
         }, true);
       }
 
+      // An extension's page copying text, as Vimium's frame in the website
+      // does a moment after y y. Chrome lets a focused page write; WebKit
+      // wants a key or click in that very frame, and turns it down. Turned
+      // down here, the browser writes it, within seconds of a real key or
+      // click or for an extension with clipboardWrite (ExtensionClipboard).
+      if (!inContent && typeof navigator !== "undefined" && navigator.clipboard
+          && typeof navigator.clipboard.writeText === "function") {
+        const clipboard = navigator.clipboard;
+        const writeText = clipboard.writeText;
+        put(clipboard, "writeText", function (text) {
+          return writeText.apply(this, arguments).catch((error) => {
+            if (!error || error.name !== "NotAllowedError") throw error;
+            return native("clipboard.writeText", [String(text)]).then(() => undefined, () => { throw error; });
+          });
+        });
+      }
+
       // In a website's frame, everything WebKit keeps to the extension's own
       // process goes through the worker instead. What stays direct is what
       // WebKit lets a content script call too. Namespaces the shim adds
@@ -7173,6 +7190,9 @@ enum ExtensionShims {
             let had = Store.settings.stringArray(forKey: "extensions.granted.\(id)") ?? []
             Store.settings.set(Array(Set(had + wanted)).sorted(), forKey: "extensions.granted.\(id)")
             return true
+        case "clipboard.writeText":
+            try ExtensionClipboard.write(first, for: context)
+            return nil
         case "permissions.afterClick", "permissions.confirmAllHosts":
             // permissions.request for WebKit's own permissions and sites,
             // made from a click on the extension's button whose moment
