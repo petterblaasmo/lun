@@ -73,4 +73,55 @@ final class AddressLineLaunchTests: XCTestCase {
         XCTAssertTrue(browser.editing)
         XCTAssertFalse(browser.editingInline, "⌘K's switcher floats over the page")
     }
+
+    /// ⌘Return in ⌘T's floating field opens exactly what is in the field,
+    /// in a tab of its own: not the open tab or the row picked for it
+    /// (#1355, upstream Search #2308).
+    func testCommandReturnInTheFloatingFieldTakesTheFieldAsItIs() throws {
+        let (browser, done) = try page()
+        defer { done() }
+        let host = "tube-\(UUID().uuidString.prefix(8).lowercased()).example.com"
+        let below = try XCTUnwrap(browser.active)
+        let open = browser.open(URL(string: "https://\(host)/watch?v=1")!, foreground: false)
+        open.restore(url: URL(string: "https://\(host)/watch?v=1")!, title: "a video")
+        XCTAssertEqual(browser.active?.id, below.id)
+        let count = browser.tabs.count
+
+        browser.launch()
+        XCTAssertTrue(browser.launching)
+        browser.typed = host
+        if let row = browser.offers.firstIndex(where: { $0.tab == open.id }) { browser.picked = row }
+        browser.submit(aside: true)
+        XCTAssertEqual(browser.tabs.count, count + 1, "a tab of its own")
+        let made = try XCTUnwrap(browser.active)
+        XCTAssertNotEqual(made.id, open.id, "not the open tab")
+        XCTAssertNotEqual(made.id, below.id, "in front, not behind the page")
+        XCTAssertEqual(made.address?.host(), host)
+        XCTAssertFalse(browser.launching)
+
+        // Words that are no address: searched for as they are.
+        browser.select(below)
+        browser.launch()
+        browser.typed = "\(host) home page"
+        browser.submit(aside: true)
+        XCTAssertEqual(browser.tabs.count, count + 2)
+        XCTAssertEqual(browser.active?.address, browser.searchURL(for: "\(host) home page"))
+    }
+
+    /// The empty field's New Tab row (#1353) is still what ⌘Return takes:
+    /// with nothing typed there is nothing of the field's to open instead.
+    func testCommandReturnInTheEmptyFloatingFieldStillOpensANewTab() throws {
+        let (browser, done) = try page()
+        defer { done() }
+        let below = try XCTUnwrap(browser.active)
+        let count = browser.tabs.count
+        browser.launch()
+        XCTAssertTrue(browser.launching)
+        XCTAssertEqual(browser.picked, 0)
+        browser.submit(aside: true)
+        XCTAssertEqual(browser.tabs.count, count + 1)
+        XCTAssertNotEqual(browser.active?.id, below.id)
+        XCTAssertEqual(browser.active?.isBlank, true)
+        XCTAssertFalse(browser.launching)
+    }
 }
