@@ -347,6 +347,59 @@ final class SidebarPressTests: XCTestCase {
         XCTAssertNotEqual(browser.tabs.first?.id, first.id, "A pill carried past the next one still moves")
     }
 
+    // Watching an agent's page in the window (AgentLab): no row of yours is
+    // the tab in front meanwhile, and a press on the one you were on goes
+    // back to it at once, rather than being taken for a press on the tab on
+    // screen, which opened its address and left the agent's page up.
+
+    func testPressOnTheRowYouWereOnLeavesAnAgentsPage() async throws {
+        let browser = makeBrowser()
+        let first = browser.tabs[0]
+        browser.select(first)
+        let window = makeWindow(root: SideBar(browser: browser, prefs: browser.prefs), width: browser.prefs.sideWidth,
+                                height: 500, unseen: true)
+        try await leavesAgentsPage(browser, first, at: rowPoint(0, in: window), in: window)
+    }
+
+    func testPressOnThePinYouWereOnLeavesAnAgentsPage() async throws {
+        let browser = makeBrowser()
+        let first = browser.tabs[0]
+        browser.pin(first)
+        browser.select(first)
+        let window = makeWindow(root: SideBar(browser: browser, prefs: browser.prefs), width: browser.prefs.sideWidth,
+                                height: 500, unseen: true)
+        let point = NSPoint(x: 40, y: window.frame.height - Shared.prefs.defaultLayout.strip - 17)
+        try await leavesAgentsPage(browser, first, at: point, in: window)
+        XCTAssertNil(browser.editingPin)
+    }
+
+    func testPressOnThePillYouWereOnLeavesAnAgentsPage() async throws {
+        let browser = makeBrowser()
+        browser.prefs.defaultSidebar = false
+        let second = browser.tabs[1]
+        browser.select(second)
+        let window = makeWindow(root: TabBar(browser: browser), width: 900, height: Shared.prefs.defaultLayout.strip,
+                                unseen: true)
+        try await leavesAgentsPage(browser, second, at: pillPoint(1), in: window)
+    }
+
+    private func leavesAgentsPage(_ browser: Browser, _ tab: Search.Tab, at point: NSPoint, in window: NSWindow) async throws {
+        let lab = AgentLab.shared
+        lab.openForTest(in: browser)
+        defer { lab.leave() }
+        try await settle()
+        XCTAssertEqual(browser.activeID, tab.id)
+        XCTAssertNil(browser.markedID, "No tab of yours is the one in front while an agent's page is watched")
+        try await send(.leftMouseDown, at: point, in: window)
+        XCTAssertFalse(lab.isOpen, "The press must leave the agent's page while the button is held")
+        XCTAssertEqual(browser.activeID, tab.id)
+        XCTAssertEqual(browser.markedID, tab.id)
+        try await send(.leftMouseUp, at: point, in: window)
+        try await settle()
+        XCTAssertNil(browser.editingTab, "The press that went back to the tab must not open its address")
+        XCTAssertFalse(lab.isOpen)
+    }
+
     private func makeBrowser() -> Browser {
         _ = NSApplication.shared
         activationPolicy = NSApp.activationPolicy()
@@ -376,10 +429,16 @@ final class SidebarPressTests: XCTestCase {
         makeWindow(root: SideBar(browser: browser, prefs: browser.prefs), width: browser.prefs.sideWidth, height: 500)
     }
 
-    private func makeWindow<V: View>(root: V, width: CGFloat = 250, height: CGFloat = 40) -> NSWindow {
+    /// `unseen`: clear and passed over by the pointer before it is ordered
+    /// in, in case macOS pulls it back onto a screen.
+    private func makeWindow<V: View>(root: V, width: CGFloat = 250, height: CGFloat = 40, unseen: Bool = false) -> NSWindow {
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: width, height: height),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        if unseen {
+            window.alphaValue = 0
+            window.ignoresMouseEvents = true
+        }
         window.contentView = NSHostingView(rootView: root)
         window.orderFrontRegardless()
         windows.append(window)

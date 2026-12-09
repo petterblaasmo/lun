@@ -7,9 +7,12 @@ Down the column and in the strip across the top.
 
     /usr/bin/python3 Tests/agent_look_leave.py [PICTURES]
 
-Started hidden, in a world of its own. The click is a real press handed to
-the view under the row (bench `split mouse`, "view"). With PICTURES, the
-window watching the page is pictured in light and dark from its own
+Started hidden, in a world of its own. What the window draws as the tab in
+front is read from the bench (`agents`'s "live"). No press reaches a row of
+a hidden app's window, so the row's press here is its own action
+(Browser.select); the real press, on a row, a pin and a pill, is
+SidebarPressTests' testPressOn…YouWereOnLeavesAnAgentsPage. With PICTURES,
+the window watching the page is pictured in light and dark from its own
 drawing, never the screen.
 """
 
@@ -78,8 +81,17 @@ def run(where, sidebar):
         other = sv.page("b")
         sv.sp("select", id=mine)
         time.sleep(0.5)
-        sv.ev(mine, "document.body.style.height = '4000px'; scrollTo(0, 800); 1")
-        time.sleep(0.3)
+        # Scrolled once it is done loading (a page still settling loaded
+        # again under the scroll), and marked, to tell it was never loaded
+        # again since.
+        def scrolled():
+            if sv.ev(mine, "window.kept") == 1 and sv.ev(mine, "scrollY") == 800:
+                return True
+            sv.ev(mine, "window.kept = 1; document.body.style.height = '4000px'; scrollTo(0, 800); 1")
+            time.sleep(1)
+            return False
+        until(scrolled, 15)
+        t.ok(f"{where}: your page scrolled down", scrolled(), sv.ev(mine, "scrollY"))
         rect = live_column(mine) if sidebar else agents().get("live", {}).get(mine)
         t.ok(f"{where}: your tab drawn as the one in front", rect is not None, agents().get("live"))
         if rect is None:
@@ -102,19 +114,20 @@ def run(where, sidebar):
         t.ok(f"{where}: watching, nor is any other tab of yours", not agents().get("live"), agents().get("live"))
         picture(f"{where}-watching")
 
-        # (b) A click on it: back to it at once.
-        x, y = rect[0] + min(60, rect[2] / 3), rect[1] + rect[3] / 2
-        sv.sp("mouse", points=[[x, y], [x, y]], to="view")
+        # (b) Its row pressed: back to it at once.
+        sv.sp("select", id=mine)
         time.sleep(0.8)
         st = agents()
-        t.ok(f"{where}: a click on the tab you were on leaves the agent's page",
+        t.ok(f"{where}: the tab you were on, picked again, leaves the agent's page",
              st.get("stage", {}).get("open") is False, st.get("stage"))
         state = sv.sp("state")
         t.ok(f"{where}: and shows your tab", state["activeID"] == mine and state.get("visibleIDs") == [mine],
              (state["activeID"], state.get("visibleIDs")))
         t.ok(f"{where}: drawn as the one in front again", live_column(mine) is not None if sidebar
              else agents().get("live", {}).get(mine) is not None, agents().get("live"))
-        t.ok(f"{where}: its page where you left it", sv.ev(mine, "scrollY") == 800, sv.ev(mine, "scrollY"))
+        t.ok(f"{where}: its page where you left it, not loaded again",
+             sv.ev(mine, "[scrollY, window.kept]") == [800, 1], sv.ev(mine, "[scrollY, window.kept]"))
+        until(lambda: tab(mine)["hasKeys"], 3)
         t.ok(f"{where}: and with the keys", tab(mine)["hasKeys"] is True, tab(mine))
         t.ok(f"{where}: the agent's page is still its own", a.tool("list_tabs")[0] is not None)
 
@@ -124,6 +137,8 @@ def run(where, sidebar):
         time.sleep(0.5)
         t.ok(f"{where}: another tab picked while watching shows that one",
              agents().get("stage", {}).get("open") is False and sv.sp("state")["activeID"] == other)
+        until(lambda: tab(other)["hasKeys"], 3)
+        t.ok(f"{where}: and that one has the keys", tab(other)["hasKeys"] is True, tab(other))
     finally:
         if a:
             a.close()
