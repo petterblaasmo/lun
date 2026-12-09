@@ -1004,10 +1004,18 @@ final class Bench {
                 }
             // The switch in Settings turned off, as its click would.
             case "off": browser.prefs.agents = false
+            // Stop Asking, on a question while the setting is off.
+            case "stopAsking": agents.stopAsking()
             default: break
             }
             var out = agents.state
             out["usable"] = AgentTrust.shared.usable
+            // Off and only listening to ask (AgentControl.dormant), and
+            // whether you turned it off.
+            out["dormant"] = agents.dormant
+            out["on"] = browser.prefs.agents
+            out["turnedOff"] = browser.prefs.agentsTurnedOff
+            out["turnsOnDrawn"] = agents.dormant && agents.allowButton?.window != nil
             // What Copy for Agent last put on this run's own clipboard.
             out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
