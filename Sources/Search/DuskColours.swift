@@ -33,8 +33,11 @@ enum DuskColours {
     /// `after` says are another's that come after it (Dusk's, which twins
     /// Boost's twins in turn: the site recoloured, then darkened). Without
     /// it, the twins are Dusk's own.
+    ///
+    /// `editors`: what is being typed into keeps its site's colours, and is
+    /// turned over by the filter instead (Dusk.keepsEditors).
     static let engine = #"""
-    function (doc, others, look) {
+    function (doc, others, look, editors) {
       var isDusk = !look, name = look ? look.name : 'office-dusk';
       // Every sheet an engine makes, by its name, for any other one on the
       // page to tell from the page's own.
@@ -65,6 +68,29 @@ enum DuskColours {
       // The mask's mark is the element's own: its children aren't icons.
       if (isDusk) try { CSS.registerProperty({ name: '--office-dusk-mask', syntax: '<number>', inherits: false, initialValue: '0' }); } catch (e) {}
       if (!CSS.supports('color', BG('red'))) return null;
+      // Google Sheets reads back the computed colour of the text in its
+      // cell editor, to keep as the cell's, and its parser knows hex, rgb()
+      // and names but no oklch(): darkened, the next edit threw "An error
+      // occurred" and the sheet took no more (#1219). So on Google's
+      // editors every twin is two values, and which one shows is a space
+      // toggle (an empty custom property, or one left invalid, which gives
+      // its fallback): the dark one on the page, and inside an editor the
+      // site's own, which computes to what the site wrote. Writing an
+      // editor only inherits comes in by --office-dusk-ink, the site's own
+      // colour beside each dark one. The editor is then turned over whole
+      // by the filter, as the canvas under it is (see base), and no
+      // computed colour in it changes.
+      var EDIT = '[contenteditable]:not([contenteditable="false"])';
+      editors = isDusk && editors === true;
+      var editing = function (el) { return editors && !!(el.closest && el.closest(EDIT)); };
+      if (editors) {
+        var toggled = function (make) {
+          return function (v) { return 'var(--office-dusk-edit, ' + v + ') var(--office-dusk-page, ' + make(v) + ')'; };
+        };
+        BG = toggled(BG);
+        FG = toggled(FG);
+        LINE = toggled(LINE);
+      }
 
       var roles = {
         'color': FG, '-webkit-text-fill-color': FG, '-webkit-text-stroke-color': FG,
@@ -163,6 +189,7 @@ enum DuskColours {
           if (!v) { pending = true; continue; }
           if (leave.test(v) || v.indexOf('url(') >= 0 || v.indexOf('gradient(') >= 0) continue;
           out += p + ':' + make(v) + (always || style.getPropertyPriority(p) ? ' !important;' : ';');
+          if (editors && p === 'color') out += '--office-dusk-ink:' + v + (always || style.getPropertyPriority(p) ? ' !important;' : ';');
         }
         if (pending) {
           for (var s in shorthands) {
@@ -353,6 +380,14 @@ enum DuskColours {
         // As the filter turns a page: white lands near the colours' own
         // dark ground, and black writing short of pure white.
         + 'canvas[data-office-dusk-paper] { filter: invert(1) hue-rotate(180deg) contrast(.85) !important; }')
+        // An editor in its site's colours (see editors), turned over as the
+        // filter turns a page, once for the outermost, its pictures turned
+        // back.
+        + (editors ? ':root { --office-dusk-edit: ; }'
+          + EDIT + ' { --office-dusk-edit: initial; --office-dusk-page: ; }'
+          + ':where(' + EDIT + ') { color: var(--office-dusk-ink); }'
+          + EDIT + ':not(' + EDIT + ' *) { filter: invert(1) hue-rotate(180deg) contrast(.85) !important; }'
+          + ':is(' + EDIT + ') :is(img, video, picture, canvas):not(:is(img, video, picture, canvas) *) { filter: contrast(1.1765) hue-rotate(180deg) invert(1) !important; }' : '')
         // What paint finds, one rule a part, written once: the colour itself
         // sits on the element (see paint). Two ids nobody has, so a rule of
         // the unread sheet's with !important and a longer selector can't win.
@@ -426,7 +461,7 @@ enum DuskColours {
         var text = el.getAttribute('style') || '';
         if (lastStyle.get(el) === text) return;
         lastStyle.set(el, text);
-        styled.put(el, colourful.test(text) && el.style && el.style.length ? twin(el.style, true) : '');
+        styled.put(el, colourful.test(text) && el.style && el.style.length && !editing(el) ? twin(el.style, true) : '');
       };
 
       // What a sheet that can't be read colours, read off the elements it
@@ -505,7 +540,7 @@ enum DuskColours {
         };
         var todo = [], painted = 0;
         all.forEach(function (el) {
-          if (!skip[el.tagName] && !el.hasAttribute(STYLED)) todo.push([el, el instanceof SVGElement ? sides : htmlAndPseudoSides]);
+          if (!skip[el.tagName] && !el.hasAttribute(STYLED) && !editing(el)) todo.push([el, el instanceof SVGElement ? sides : htmlAndPseudoSides]);
         });
         for (var round = 0; todo.length && round < 8; round++) {
           var found = [], unsure = [];
@@ -565,7 +600,7 @@ enum DuskColours {
       // a page of thumbnails.
       var drawn = /(\.(svg|png|gif)([?#]|$))|^data:image\/(svg|png|gif)/i;
       var lookAt = function (img) {
-        if (!isDusk || img.hasAttribute(ICON)) return;
+        if (!isDusk || img.hasAttribute(ICON) || editing(img)) return;
         var src = img.currentSrc || img.src;
         if (!src || !drawn.test(src)) return;
         if (!img.complete || !img.naturalWidth) return;
@@ -614,7 +649,7 @@ enum DuskColours {
         if (doc.hidden) return;
         for (var i = 0; i < canvases.length; i++) {
           var c = canvases[i], n = asked.get(c) || 0;
-          if (n >= 8 || c.hasAttribute(PAPER)) continue;
+          if (n >= 8 || c.hasAttribute(PAPER) || editing(c)) continue;
           var verdict;
           // Another site's picture drawn on it, and it can't be read.
           try { verdict = paper(c); } catch (e) { verdict = false; n = 8; }

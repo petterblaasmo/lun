@@ -189,11 +189,17 @@ enum PinTree {
                       open: Set<UUID> = []) -> [Line] {
         let folders = sanitized(folders)
         let home = homes(folders)
+        // Each level's folders and pins sorted out once, in their order:
+        // looked for again at every folder, a space of Arc's with hundreds
+        // of folders and a thousand pins walked them all hundreds of times
+        // a draw (#1190).
+        let levels = Dictionary(grouping: folders, by: \.parent)
+        let homed = Dictionary(grouping: pins, by: { home($0.folder) }).mapValues { $0.map(\.id) }
         var out: [Line] = []
         func walk(_ parent: UUID?, depth: Int, folded: Bool) {
-            let level = folders.filter { $0.parent == parent }
+            let level = levels[parent] ?? []
             let byID = Dictionary(level.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            let here = pins.filter { home($0.folder) == parent }.map(\.id)
+            let here = homed[parent] ?? []
             for entry in interleaved(pins: here, folders: level) {
                 switch entry {
                 case .pin(let id):
@@ -242,9 +248,12 @@ enum PinTree {
     static func interleaved(pins: [UUID], folders: [PinFolder]) -> [Entry] {
         var out: [Entry] = []
         var next = 0
+        // Each pin's place, found once: a folder of Arc's keeps every page
+        // above it, and a set of those and a walk of the level for each
+        // folder was hundreds of thousands of looks a draw (#1190).
+        let place = Dictionary(pins.enumerated().map { ($1, $0) }, uniquingKeysWith: { _, last in last })
         for folder in folders {
-            let above = Set(folder.pinsAbove ?? [])
-            let under = above.isEmpty ? 0 : (pins.lastIndex { above.contains($0) }.map { $0 + 1 } ?? 0)
+            let under = (folder.pinsAbove ?? []).compactMap { place[$0] }.max().map { $0 + 1 } ?? 0
             while next < under {
                 out.append(.pin(pins[next]))
                 next += 1

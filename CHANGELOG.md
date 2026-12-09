@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.4
+
+- Thousands of pinned tabs, as a big Arc import brings, no longer hold Lun up: switching to a space of 3,600 pins takes under a second instead of 17, the import itself under one instead of nine, and Lun uses a fifth of the memory.
+- With tabs picked by ⌘- or ⇧-click, Reload Page reloads each of them in place. Asleep ones load fresh when shown.
+- A Google Sheet darkened with ⇧⌘D takes edits again instead of saying "An error occurred".
+- Claude in Chrome's tab group no longer vanishes right after it's made: a tab group now names its own window.
+- A tab a script opens signs in as its own window's space, not as the window last in front, which could be another profile's.
+- Swiping to a space on an empty tab with a Home theme no longer flashes grey for a frame as it lands.
+- Renaming a site on the new tab page no longer changes its address (a trailing slash was dropped).
+
 ## 0.4.3
 
 - The Claude Code line in Settings › General installs Lun's plugin, so every project has Lun, with its skill and dev server context. A copy of Lun outside Applications gets `claude mcp add --scope user` instead.

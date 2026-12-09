@@ -38,6 +38,18 @@ struct SplitStage: View {
         return (tabs, split, browser.activeID)
     }
 
+    /// Where a page's layers go. The stage tells a new page's frame a
+    /// run-loop turn late (PaneStage.onFrames): with no frame for the page
+    /// that just came, its blank wall and field weren't drawn, and a space
+    /// landing on an empty tab with a Home theme showed the stage's flat
+    /// grey for a frame (#1301). One page in the place of one page takes
+    /// the frame it had; a pair waits for the stage.
+    static func frame(for id: Tab.ID, in frames: [Tab.ID: CGRect], shown: Int) -> CGRect? {
+        if let frame = frames[id] { return frame }
+        guard shown == 1, frames.count == 1 else { return nil }
+        return frames.first?.value
+    }
+
     var body: some View {
         let stage = SplitStage.shown(ahead.shown, in: browser)
         let shown = stage.tabs, split = stage.split
@@ -74,7 +86,7 @@ struct SplitStage: View {
         .overlay(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
                 ForEach(shown) { tab in
-                    if let frame = frames[tab.id] {
+                    if let frame = SplitStage.frame(for: tab.id, in: frames, shown: shown.count) {
                         PaneLayers(browser: browser, tab: tab, paired: shown.count > 1, width: frame.width,
                                    hovered: hovered == tab.id, corner: corner, squareTop: squareTop)
                             .frame(width: frame.width, height: frame.height)

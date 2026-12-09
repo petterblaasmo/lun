@@ -6306,7 +6306,7 @@ final class Browser: NSObject, ObservableObject {
     func replaceNewTab(_ tab: Tab, with url: URL) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         let url = Browser.page(url)
-        let page = Tab(configuration: Browser.extensionConfiguration(for: url))
+        let page = Tab(configuration: Browser.extensionConfiguration(for: url) ?? Web.configuration(space: spaceID))
         prepare(page)
         page.groupID = tab.groupID
         replaceSplitMember(tab.id, with: page.id)
@@ -8454,7 +8454,10 @@ final class Browser: NSObject, ObservableObject {
     @discardableResult
     func benchOpen(_ url: URL, shy: Bool = false, agent: Bool = false) -> Tab {
         let url = Browser.page(url)
-        let tab = Tab(shy: shy, bench: true, configuration: shy ? nil : Browser.extensionConfiguration(for: url))
+        // In this window's space, with its sign-ins: the bench opens into a
+        // window it names, which needn't be the one last in front (#1307).
+        let tab = Tab(shy: shy, bench: true,
+                      configuration: shy ? nil : Browser.extensionConfiguration(for: url) ?? Web.configuration(space: spaceID))
         tab.agent = agent
         prepare(tab)
         tabs.append(tab)
@@ -10608,8 +10611,22 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    // A peek has the page in front; the tab underneath stays where it was.
-    func reload(fromOrigin: Bool = false) { ((peekInFront ? peekTab : nil) ?? active)?.reload(fromOrigin: fromOrigin) }
+    func reload(fromOrigin: Bool = false) { reloadTargets(fromOrigin: fromOrigin).forEach { $0.reload(fromOrigin: fromOrigin) } }
+
+    /// What Reload Page reloads. A peek has the page in front; the tab
+    /// underneath stays where it was. With tabs picked in the column (⌘- or
+    /// ⇧-click), each of them once, in place: nothing comes forward and the
+    /// pick stays, and the tab you're on only if it is one of them (#1313).
+    /// A picked tab asleep stays asleep: it loads when it's shown, as it
+    /// would have, rather than every one waking at once. From Origin keeps
+    /// to the page in front.
+    func reloadTargets(fromOrigin: Bool = false) -> [Tab] {
+        if peekInFront, let peekTab { return [peekTab] }
+        guard let active else { return [] }
+        let picked = pickedTabs
+        guard !fromOrigin, !picked.isEmpty, picked.map(\.id) != [active.id] else { return [active] }
+        return picked.filter { !$0.asleep }
+    }
     func back() { active?.back() }
     func forward() { active?.forward() }
 

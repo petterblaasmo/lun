@@ -144,6 +144,7 @@ final class Dusk: ObservableObject {
         let mode = Store.settings.string(forKey: "dusk.mode") ?? "colours"
         let known: Bool? = light ? false : seen[host]
         let config: [String: Any] = ["on": true, "host": host, "mode": mode, "filter": Dusk.filters(host), "always": always,
+                                     "editors": Dusk.keepsEditors(host),
                                      "choice": (chosen ?? sites[host]).map { $0 as Any } ?? NSNull(),
                                      "known": known.map { $0 as Any } ?? NSNull()]
         guard let data = try? JSONSerialization.data(withJSONObject: config),
@@ -158,6 +159,15 @@ final class Dusk: ObservableObject {
     /// There a page the colours can't do is left as the site made it.
     nonisolated static func filters(_ host: String) -> Bool {
         host != "docs.google.com"
+    }
+
+    /// Whether what is typed into on `host` keeps its site's colours and is
+    /// turned over by the filter instead (see DuskColours.engine): Google's
+    /// editors, again. Sheets reads the colour of what is typed into a cell
+    /// back and can't read a darkened one, so a sheet darkened with ⇧⌘D
+    /// took no edits (#1219). The page around it is darkened as before.
+    nonisolated static func keepsEditors(_ host: String) -> Bool {
+        host == "docs.google.com"
     }
 
     /// Whether a page is dark, from outside it: a picture of what it shows,
@@ -251,7 +261,7 @@ final class Dusk: ObservableObject {
       var sheet = new CSSStyleSheet();
       // The page in its own colours, made dark: null where the browser
       // can't, or where it is kept to the filter by hand.
-      var paint = config.mode === 'filter' ? null : (/*COLOURS*/)(doc, [sheet]), gaveUp = null;
+      var paint = config.mode === 'filter' ? null : (/*COLOURS*/)(doc, [sheet], null, ours() && config.editors === true), gaveUp = null;
       // Whether the filter is what shows now: until the colours are ready,
       // and on its own without them.
       var filtering = false, written = '';
