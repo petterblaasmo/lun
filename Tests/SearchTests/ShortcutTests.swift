@@ -529,12 +529,13 @@ final class ShortcutTests: XCTestCase {
             browser.closePeek()
         }
         browser.prefs.peekClick = .optionShift
+        // A web address allowed is kept from Safari web apps (#1140).
         let ordinary = await policy([])
-        XCTAssertEqual(ordinary, .allow)
+        XCTAssertEqual(ordinary, Browser.allowHere)
         let old = await policy(.shift)
-        XCTAssertEqual(old, .allow)
+        XCTAssertEqual(old, Browser.allowHere)
         let script = await policy([.option, .shift], type: .other)
-        XCTAssertEqual(script, .allow)
+        XCTAssertEqual(script, Browser.allowHere)
         let download = await policy([.option, .shift], download: true)
         XCTAssertEqual(download, .download)
         XCTAssertNil(browser.peekTab)
@@ -545,7 +546,7 @@ final class ShortcutTests: XCTestCase {
         XCTAssertNil(browser.peekTab)
         browser.prefs.peeksLinks = false
         let disabled = await policy([.option, .shift])
-        XCTAssertEqual(disabled, .allow)
+        XCTAssertEqual(disabled, Browser.allowHere)
         XCTAssertNil(browser.peekTab)
     }
 }
