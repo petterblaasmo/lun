@@ -23,7 +23,9 @@ try:
     sv.setup(sidebar=True); sv.launch()
     a = sv.page("a"); b = sv.page("b"); c = sv.page("c"); sv.page("front")
     st = pf(action="state")
-    t.ok("off by default", st.get("setting") is False, st.get("setting"))
+    # On unless turned off, since 911c5932 ("turn upstream's logical
+    # settings on by default", pin folders among them).
+    t.ok("on by default", st.get("setting") is True, st.get("setting"))
     pf(action="on")
     for id in (a, b, c): pf(action="pin", id=id)
     pf(action="new", name="Work", id=a)
