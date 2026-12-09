@@ -903,8 +903,10 @@ struct SideBar: View {
                     // did, every row of it each time the pointer crossed a
                     // row (Bench "hoversweep": 22 rows a crossing, not 2).
                     let needed = rowsHeight
+                    // Known now, for fitsNow: onChange tells it a pass late.
+                    let _ = room.needed = needed
                     Group {
-                        if fits {
+                        if fitsNow {
                             rows.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                                 room.drawn = $0
                                 refit()
@@ -1034,6 +1036,17 @@ struct SideBar: View {
         }
         .padding(.horizontal, inset)
         .frame(width: width, alignment: .topLeading)
+    }
+
+    /// Whether the rows are drawn whole, unscrolled: as last measured,
+    /// unless what they add up to is already past the room. `fits` follows
+    /// a pass late, and a space of a thousand rows coming in (brought in
+    /// from Arc, or gone to from a short one) was drawn whole for that
+    /// pass, every row made: 4 s held (#1190). Not measured yet, at
+    /// launch, the room is no taller than the screen.
+    private var fitsNow: Bool {
+        let height = room.height.isFinite ? room.height : NSScreen.screens.map(\.frame.height).max() ?? .infinity
+        return fits && room.needed <= height
     }
 
     private func refit() {
@@ -1530,14 +1543,25 @@ struct SideBar: View {
         let carried = carrying.flatMap { at -> Tab? in if case .pin(let tab, _) = lines[at] { tab } else { nil } }
         let drop = carrying == nil ? folderDrop : PinTree.Place?.none
         let lit = folderDrop.flatMap { $0.anchor == nil ? $0.folder : nil }
-        return RowStack(spacing: SideBar.gap) {
-            ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
+        // What the carried folder holds, folded away under it.
+        let isHeld = { (index: Int) in moveGhost != nil && moving.map { index > $0 && index < movingEnd } == true }
+        let front = browser.activeSplit?.left ?? browser.activeID
+        // Where a ghost opens is a line made, for it to open before.
+        let kept = [carrying, moving, ghost?.at, moveGhost?.at].compactMap { $0 }
+        return PinWindow(ids: lines.map(\.id), steps: lineSteps, front: lines.firstIndex { $0.id == front },
+                         kept: kept, space: browser.spaceID, whole: fitsNow, room: room) { pieces in
+        RowStack(spacing: SideBar.gap) {
+            ForEach(pieces) { piece in
+                if !piece.made {
+                    pinLinesRoom(lines[piece.lines].map(\.id), steps: piece.lines.map { isHeld($0) ? 0 : lineSteps[$0] })
+                } else {
+                let index = piece.lines.lowerBound
+                let line = lines[index]
                 if let ghost, ghost.at == index, let carried { folderGhostRow(carried, depth: ghost.depth) }
                 if let moveGhost, moveGhost.at == index, let movingFolder {
                     folderMoveGhostRow(movingFolder, depth: moveGhost.depth, height: moveHeight, heading: heading)
                 }
-                // What the carried folder holds, folded away under it.
-                let held = moveGhost != nil && moving.map { index > $0 && index < movingEnd } == true
+                let held = isHeld(index)
                 Group { switch line {
                 case .folder(let folder, let depth):
                     PinFolderHeading(browser: browser, prefs: prefs, folder: folder, depth: depth, compact: icons,
@@ -1595,11 +1619,13 @@ struct SideBar: View {
                 } }
                 .frame(height: held ? 0 : nil, alignment: .top)
                 .opacity(held ? 0 : 1)
+                }
             }
             if let ghost, ghost.at >= lines.count, let carried { folderGhostRow(carried, depth: ghost.depth) }
             if let moveGhost, moveGhost.at >= lines.count, let movingFolder {
                 folderMoveGhostRow(movingFolder, depth: moveGhost.depth, height: moveHeight, heading: heading)
             }
+        }
         }
         .coordinateSpace(name: "listed")
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("column")) }) { [frames] in frames.listed = $0 }
@@ -1804,8 +1830,16 @@ struct SideBar: View {
             nil
         }
         let pinSteps = steps(pins)
-        return RowStack(spacing: SideBar.gap) {
-            ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in
+        let front = browser.activeSplit?.left ?? browser.activeID
+        return PinWindow(ids: pins.map(\.id), steps: pinSteps, front: pins.firstIndex { $0.id == front },
+                         kept: [carriedAt, ghost].compactMap { $0 }, space: browser.spaceID, whole: fitsNow, room: room) { pieces in
+        RowStack(spacing: SideBar.gap) {
+            ForEach(pieces) { piece in
+                if !piece.made {
+                    pinLinesRoom(pins[piece.lines].map(\.id), steps: Array(pinSteps[piece.lines]))
+                } else {
+                let index = piece.lines.lowerBound
+                let tab = pins[index]
                 if ghost == index, let carried = crossingTab {
                     RowGhost(tab: carried, height: ghostHeight(carried), size: prefs.sideTitle)
                 }
@@ -1822,10 +1856,12 @@ struct SideBar: View {
                                       showPlace: { showPlace(tab, $0, among: index, listed: true) }) {
                         browser.moveDisplayedTab(tab, to: $0 + squares)
                     })
+                }
             }
             if let ghost, ghost >= pins.count, let carried = crossingTab {
                 RowGhost(tab: carried, height: ghostHeight(carried), size: prefs.sideTitle)
             }
+        }
         }
         .coordinateSpace(name: "listed")
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("column")) }) { [frames] in frames.listed = $0 }
@@ -2022,7 +2058,7 @@ struct SideBar: View {
         // column around it and every space's page of the map.
         let active = activeRect(plan)
         return ZStack(alignment: .top) {
-            ColumnWindow(plan: plan, space: browser.spaceID, active: active, whole: fits, room: room) { unit in
+            ColumnWindow(plan: plan, space: browser.spaceID, active: active, whole: fitsNow, room: room) { unit in
                 if case .row(let row) = unit.kind {
                     // Placed by Carried, which holds it at the hand.
                     looseRow(row, steps: plan.steps, loose: plan.loose, place: unit.y)
@@ -2050,6 +2086,114 @@ struct SideBar: View {
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("column")) }) { [frames] in
             frames.rows = $0
             if Store.testing { SideBar.drawnRows = $0 }
+        }
+    }
+
+    /// Pinned lines out of sight (PinWindow): their room alone, as one,
+    /// each line's place in it kept as a drawn row's is measured, for a pin
+    /// let go among them. `steps`: each line's room with its gap, nothing
+    /// for one folded away under a folder carried.
+    private func pinLinesRoom(_ ids: [UUID], steps: [CGFloat]) -> some View {
+        Color.clear
+            .frame(height: max(0, steps.reduce(0, +) - SideBar.gap))
+            .accessibilityHidden(true)
+            .onGeometryChange(for: PinRoomPlace.self, of: { PinRoomPlace(frame: $0.frame(in: .named("listed")), ids: ids, steps: steps) }) { [pinLineFrames] place in
+                var y = place.frame.minY
+                for (id, step) in zip(place.ids, place.steps) {
+                    let rect = CGRect(x: place.frame.minX, y: y, width: place.frame.width, height: max(0, step - SideBar.gap))
+                    pinLineFrames.rects[id] = rect
+                    if Store.testing { SideBar.drawnPinFrames[id] = rect }
+                    y += step
+                }
+            }
+    }
+
+    /// Where a run of pinned lines out of sight lies, and which they are:
+    /// the same room can hold other lines after a change.
+    fileprivate struct PinRoomPlace: Equatable {
+        let frame: CGRect
+        let ids: [UUID]
+        let steps: [CGFloat]
+    }
+
+    /// A line of the pinned rows made, or a run of them out of sight drawn
+    /// as their room alone (PinWindow).
+    fileprivate struct PinPiece: Identifiable {
+        let lines: Range<Int>
+        let made: Bool
+        let id: AnyHashable
+    }
+
+    /// Which of the pinned rows are made, as ColumnWindow has the loose
+    /// ones: all while the rows fit; scrolled, those in sight and some way
+    /// past, around the tab in front (`front`) for the scroll to go to it
+    /// with its neighbours there, and `kept` (a row or folder carried, a
+    /// ghost's place) always. Each run of the rest is one room
+    /// (pinLinesRoom). With Arc's pinned list brought in, a space can hold
+    /// a thousand pinned rows, and every one made was laid out again on
+    /// every change: picking a tab took a second, coming back to the space
+    /// eighteen (#1190). A room for each line still took half a second.
+    fileprivate struct PinWindow<Content: View>: View {
+        let ids: [UUID]
+        /// Each line's room with the gap under it, in order.
+        let steps: [CGFloat]
+        let front: Int?
+        let kept: [Int]
+        let space: UUID
+        let whole: Bool
+        let room: Room
+        @ViewBuilder let content: (_ pieces: [PinPiece]) -> Content
+        @State private var band: (space: UUID, at: Int)?
+
+        private func pieces() -> [PinPiece] {
+            guard !whole else { return ids.indices.map { PinPiece(lines: $0..<$0 + 1, made: true, id: ids[$0]) } }
+            let room = SideBar.windowRoom(room.height)
+            let step = SideBar.windowStep(room)
+            var tops: [CGFloat] = []
+            var y: CGFloat = 0
+            for step in steps {
+                tops.append(y)
+                y += step
+            }
+            // Where the scroll is, measured from the rows' top. A space
+            // just come in is scrolled to its tab in front, so only that
+            // one's neighbours until the scroll says (ColumnWindow); with
+            // its tab in front elsewhere, it comes in at the top.
+            var ranges: [ClosedRange<CGFloat>] = []
+            if let band, band.space == space {
+                let at = CGFloat(band.at) * step
+                ranges.append((at - room / 2)...(at + room * 3 / 2 + step))
+            } else if front == nil {
+                ranges.append((-room / 2)...(room * 3 / 2 + step))
+            }
+            if let front { ranges.append((tops[front] - room)...(tops[front] + steps[front] + room)) }
+            let kept = Set(kept)
+            var out: [PinPiece] = []
+            var run: Int?
+            func close(_ end: Int) {
+                guard let start = run else { return }
+                // Named for its first line: "room" apart from the line's own.
+                out.append(PinPiece(lines: start..<end, made: false, id: "room \(ids[start])"))
+                run = nil
+            }
+            for (index, top) in tops.enumerated() {
+                if kept.contains(index) || ranges.contains(where: { top + steps[index] >= $0.lowerBound && top <= $0.upperBound }) {
+                    close(index)
+                    out.append(PinPiece(lines: index..<index + 1, made: true, id: ids[index]))
+                } else if run == nil {
+                    run = index
+                }
+            }
+            close(ids.count)
+            return out
+        }
+
+        var body: some View {
+            content(pieces())
+                .onGeometryChange(for: CGFloat.self, of: { -$0.frame(in: .named("scroll")).minY }) { [room, space] top in
+                    let now = Int((top / SideBar.windowStep(SideBar.windowRoom(room.height))).rounded(.down))
+                    if band?.space != space || band?.at != now { band = (space, now) }
+                }
         }
     }
 
