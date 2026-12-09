@@ -240,7 +240,16 @@ extension Browser {
 
     func editTile(_ id: Bookmark.ID, name: String, typed: String) -> TileAddress.Problem? {
         guard tilesEditable else { return .notAddress }
-        switch TileAddress.read(typed) {
+        // The field shows the kept address shortened (TileAddress.editable),
+        // and reading that back can drop its last /. Left as shown, the
+        // address stays exactly as kept: bookmarks are found by it (#1316).
+        let kept = bookmarks.bookmark(id)?.address
+        let read = if let kept, typed.trimmingCharacters(in: .whitespacesAndNewlines) == TileAddress.editable(kept) {
+            TileAddress.check(kept)
+        } else {
+            TileAddress.read(typed)
+        }
+        switch read {
         case let .failure(problem): return problem
         case let .success(url):
             let before = bookmarks.bookmark(id)?.url

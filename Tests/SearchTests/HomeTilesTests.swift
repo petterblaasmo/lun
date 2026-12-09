@@ -243,6 +243,35 @@ final class HomeTilesTests: XCTestCase {
         XCTAssertFalse(browser.offersTile(browser.active!))
     }
 
+    /// Search #2289: the editor shows the kept address shortened, so saving
+    /// a new name alone must keep the address exactly as it was kept.
+    func testRenamingKeepsTheAddressAsKept() {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        let saved = browser.bookmarks.roots
+        let was = browser.prefs.homeTiles
+        defer { browser.prefs.homeTiles = was; browser.bookmarks.adopt(saved); browser.closeAll() }
+        browser.bookmarks.adopt([])
+        browser.prefs.homeTiles = true
+
+        guard case let .success(root) = browser.bookmarks.addTile(name: "Root", url: url("http://127.0.0.1:8000/")),
+              case let .success(inbox) = browser.bookmarks.addTile(name: "Inbox", url: url("http://127.0.0.1:8000/inbox"))
+        else { return XCTFail() }
+        let shown = TileAddress.editable(url("http://127.0.0.1:8000/"))
+        XCTAssertNotEqual(shown, "http://127.0.0.1:8000/", "the field shows it shortened")
+
+        XCTAssertNil(browser.editTile(root.id, name: "Local", typed: shown))
+        XCTAssertEqual(browser.bookmarks.bookmark(root.id)?.title, "Local")
+        XCTAssertEqual(browser.bookmarks.bookmark(root.id)?.url, "http://127.0.0.1:8000/", "kept as it was")
+        XCTAssertEqual(browser.bookmarks.bookmark(inbox.id)?.url, "http://127.0.0.1:8000/inbox")
+
+        XCTAssertNil(browser.editTile(root.id, name: "Local", typed: " \(shown) "), "spaces around it change nothing")
+        XCTAssertEqual(browser.bookmarks.bookmark(root.id)?.url, "http://127.0.0.1:8000/")
+
+        XCTAssertNil(browser.editTile(root.id, name: "Local", typed: "127.0.0.1:8001"), "a changed address is read")
+        XCTAssertEqual(browser.bookmarks.bookmark(root.id)?.address?.port, 8001)
+    }
+
     func testHeightFollowsRowsAndWidth() {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
