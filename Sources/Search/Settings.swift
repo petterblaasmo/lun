@@ -1441,6 +1441,11 @@ struct SettingsPanel: View {
                 }
                 .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
+        case "spaces":
+            if !searched, prefs.usesSpaces {
+                SpaceList(browser: browser)
+                    .under()
+            }
         case "spaces.links":
             if !searched, prefs.usesSpaces, prefs.sendsLinksToSpaces {
                 SpaceRouteList(prefs: prefs)
