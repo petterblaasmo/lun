@@ -25,6 +25,9 @@ def pins(st): return names(st, st["pins"])
 def rows(st): return names(st, st["listed"])
 def loose(st): return [x["url"].rsplit("/", 1)[-1] for x in st["tabs"] if x["id"] not in st["pins"] and not x["blank"]]
 def pin(id, **f): return sv.cmd({"do": "pin", "id": id, **f})
+# Whether this window draws pinned rows (TabLayout.showsPinRows): never
+# with its tabs across the top.
+def rows_drawn(): return sv.cmd({"do": "pinfolder", "action": "state"}).get("rows")
 def relaunch(**prefs):
     sv.sp("save"); sv.quit()
     for k, v in prefs.items(): subprocess.run(["defaults", "write", sv.SUITE, k, "-bool", "true" if v else "false"])
@@ -92,9 +95,11 @@ try:
     t.ok("Clear from a pin: the pin stays in front", st["activeID"] == ids["a"] and loose(st) == ["g"], (st["activeID"], loose(st)))
     # An empty tab of yours, in a group, is never the one Clear's new tab
     # takes, as ⌘T's never is (#1151): Clear's is in no group, and the
-    # undo takes it away and leaves yours where it is.
+    # undo takes it away and leaves yours where it is. Words typed in it, so
+    # it stays when left: an empty tab left with none goes (9ed3313f).
     gid = st["groupIDs"][[x["id"] for x in st["tabs"]].index(ids["g"])]
     sv.sp("newTab"); blank = sv.sp("state")["activeID"]; sv.sp("group", id=blank, group=gid)
+    sv.cmd({"do": "field", "text": "half typed"})
     sv.sp("select", id=ids["a"]); k = sv.page("k"); sv.sp("clear"); time.sleep(0.5); st = sv.sp("state")
     made = st["activeID"]
     made_group = st["groupIDs"][[x["id"] for x in st["tabs"]].index(made)] if made in [x["id"] for x in st["tabs"]] else "?"
@@ -116,7 +121,12 @@ try:
     t.ok("switch off: squares move as they always did", pins(st) == ["d", "b", "a"], pins(st))
 
     # With the tabs across the top, too, every pin is a square to carry.
-    st = relaunch(sidebar=False, **{"pins.list": True})
+    # Through Settings, which sets every window: a window brought back keeps
+    # its own layout from windows.json, whatever "sidebar" says (b06f71c2).
+    relaunch(**{"pins.list": True})
+    sv.cmd({"do": "settings", "set": "tabs.layout", "value": "top"}); time.sleep(0.3)
+    st = sv.sp("state")
+    t.ok("across the top: this window draws no rows", rows_drawn() is False, rows_drawn())
     ids = {v: k for k, v in by_url(st).items()}
     pin(ids["a"], listed=True); st = sv.sp("state")
     sv.sp("move", id=ids["a"], to=0); st = sv.sp("state")
