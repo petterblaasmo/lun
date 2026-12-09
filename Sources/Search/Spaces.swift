@@ -1047,6 +1047,13 @@ extension Browser {
         Spaces.write(spaces, profile: profileID)
     }
 
+    /// One place up (-1) or down (1), from Settings' arrows: the same move
+    /// as the drag, so the order is kept and synced the same way.
+    func moveSpace(_ id: UUID, by step: Int) {
+        guard let from = spaces.firstIndex(where: { $0.id == id }) else { return }
+        moveSpace(id, to: from + step)
+    }
+
     /// "New Space…": the card for a new space, in the column or the bar.
     func askForSpace(then onCreated: ((Space) -> Void)? = nil) {
         afterSpaceCreated = onCreated
