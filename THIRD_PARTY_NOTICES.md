@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `munthe-snow-900.jpg`: Wooded Landscape in Snow, by Ludvig Munthe, 1870.
+  https://commons.wikimedia.org/wiki/File:Ludvig_Munthe_-_Wooded_Landscape_in_Snow_-_NG.M.03180_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `wentzel-thaw-900.jpg`: Thaw, by Gustav Wentzel, 1894.
   https://commons.wikimedia.org/wiki/File:Gustav_Wentzel_-_Thaw_-_NG.M.00444_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `sinding-reine-900.jpg`: View from Reine in Lofoten, by Otto Sinding, 1883.

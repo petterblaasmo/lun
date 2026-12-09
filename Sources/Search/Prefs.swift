@@ -198,12 +198,16 @@ final class Preferences: ObservableObject {
     /// The setting said on at launch with no mark from the switch behind it,
     /// and was put back to off.
     private(set) var benchRefused = false
-    /// Coding agents may ask to use the window (AgentControl). Off unless
-    /// turned on in Settings, which leaves the mark it needs at launch, as
+    /// Coding agents may use the window (AgentControl). Off until turned on
+    /// in Settings, or by allowing the first agent that asks (AgentControl's
+    /// `dormant`), either of which leaves the mark it needs at launch, as
     /// the bench's switch does.
     @Published var agents: Bool {
         didSet {
             store.set(agents, forKey: "agents")
+            // Turned off after being on is your word that agents shouldn't
+            // ask either; turned on takes it back.
+            if oldValue != agents { store.set(!agents, forKey: Self.agentsOffKey) }
             agents ? Preferences.agentsMark.grant() : Preferences.agentsMark.revoke()
             // Turned off: nobody is remembered (AgentTrust), and no profile
             // keeps an agent's sign-ins (AgentProfiles). Settings asks first,
@@ -216,6 +220,12 @@ final class Preferences: ObservableObject {
         }
     }
     static let agentsMark = SwitchMark(service: "com.lunbrowser.lun.agents")
+    private static let agentsOffKey = "agents.turnedOff"
+    /// Off because you turned it off, in Settings or with Stop Asking: then
+    /// no agent may ask to turn it on, and Lun doesn't listen at all.
+    var agentsTurnedOff: Bool { store.bool(forKey: Self.agentsOffKey) }
+    /// Stop Asking, on an agent's question while it is off.
+    func stopAgentsAsking() { store.set(true, forKey: Self.agentsOffKey) }
     /// Found on at launch without the mark, and put back to off.
     private(set) var agentsRefused = false
     /// Light, dark, or the Mac's own.

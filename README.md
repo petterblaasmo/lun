@@ -22,7 +22,7 @@
   <a href="https://github.com/petterblaasmo/lun/issues/new/choose">Say what you find</a>
 </p>
 
-<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.4.2 · MIT</sub></p>
+<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.4.3 · MIT</sub></p>
 
 <p align="center">
   <picture>
@@ -112,7 +112,7 @@ brew install petterblaasmo/tap/lun
 
 **Leaving Arc?** It closes on 22 December 2026. On first launch Lun offers to bring over Arc's spaces and pins, in Arc's order and with their folders, its open tabs, bookmarks, history and passwords, and Set up like Arc lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
-It is early: version 0.4.2. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
+It is early: version 0.4.3. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 ## A few keys
 
@@ -137,10 +137,10 @@ Claude Code, Codex and other coding agents can use Lun over MCP once you turn on
 For Claude Code, the plugin adds Lun and a skill that teaches the workflow:
 
 ```
-/plugin install lun --marketplace petterblaasmo/lun
+claude plugin marketplace add petterblaasmo/lun && claude plugin install lun@lun
 ```
 
-For another agent, add `/Applications/Lun.app/Contents/Helpers/lun mcp` as an MCP server, such as `codex mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp`. The same helper runs the checks from a terminal or a script: `lun check`, `lun shot`, `lun compare`, `lun lighthouse` and `lun open` (`lun help` lists them).
+Without the plugin, `claude mcp add --scope user lun -- /Applications/Lun.app/Contents/Helpers/lun mcp` adds only the server, in every project. For another agent, add `/Applications/Lun.app/Contents/Helpers/lun mcp` as an MCP server, such as `codex mcp add lun -- /Applications/Lun.app/Contents/Helpers/lun mcp`. The same helper runs the checks from a terminal or a script: `lun check`, `lun shot`, `lun compare`, `lun lighthouse` and `lun open` (`lun help` lists them).
 
 ## Not yet
 

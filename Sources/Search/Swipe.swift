@@ -190,7 +190,22 @@ enum Swipe {
         // as Safari and Chrome read it; it can only be seen once every
         // handler has run, and this one runs first. A box's scroll event
         // comes with the next frame, so that is waited for too.
-        setTimeout(function () { say(e.defaultPrevented || !resting(those)); }, 50);
+        //
+        // A handler that is passive can't make that claim, and React's
+        // onWheel always is: panning Claude Design's canvas brought the disc
+        // out over it. What it can't say, it does: what is under the
+        // fingers moves sideways with them. Moves within the page, that is:
+        // pinched in, the page's side bounces under a swipe back and takes
+        // everything on it along.
+        var under = e.target && e.target.nodeType !== 1 ? e.target.parentElement : e.target;
+        function within() {
+          return under.getBoundingClientRect().left - document.documentElement.getBoundingClientRect().left;
+        }
+        var from = under && under.getBoundingClientRect && under !== document.documentElement ? within() : null;
+        setTimeout(function () {
+          var panned = from !== null && under.isConnected && Math.abs(within() - from) > 0.5;
+          say(e.defaultPrevented || panned || !resting(those));
+        }, 50);
       }, { passive: true, capture: true });
     })();
     """

@@ -377,6 +377,28 @@ final class Browser: NSObject, ObservableObject {
         bookmarksOpen = true
     }
 
+    /// Bookmark All Tabs… has pages to save: not private ones, nor a
+    /// script's through the bench, as Clear leaves those out.
+    var canBookmarkAllTabs: Bool {
+        tabs.contains { $0.isWeb && !$0.shy && !$0.bench }
+    }
+
+    /// Bookmark All Tabs… (#1260, upstream Search #2226): the window's
+    /// pages, in the column's order, as a new folder. The pages and the
+    /// profile's bookmarks are taken before asking, so the folder holds what
+    /// was there when it was asked for, whatever changes while the sheet is up.
+    func bookmarkAllTabs(asking: (Int, [Bookmark], Bookmark.ID?, @escaping (String, Bookmark.ID?) -> Void) -> Void = Ask.bookmarkTabs) {
+        let pages = tabs.compactMap { tab -> Bookmark? in
+            guard !tab.shy, !tab.bench, let url = tab.address else { return nil }
+            return .site(tab.title, url)
+        }
+        guard !pages.isEmpty else { return }
+        let bookmarks = bookmarks
+        asking(pages.count, bookmarks.roots, bookmarks.lastFolder) { name, folder in
+            bookmarks.insert(.folder(name, pages), into: folder)
+        }
+    }
+
     /// The button: the list, never a card left from before.
     func toggleBookmarks() {
         if !bookmarksOpen { bookmarkCard = nil }
@@ -512,6 +534,12 @@ final class Browser: NSObject, ObservableObject {
     /// already has the room, the column has not moved yet (see
     /// Browser.toggleFold).
     @Published var foldingAway = false
+    /// ⌘S sliding the column: the page held at the larger of its two
+    /// sizes, laid out once rather than at every frame (Browser.holdPage).
+    /// Its own object, watched by the window's stage alone: the rest of
+    /// the window has nothing to do when it starts or ends.
+    let foldHold = FoldHold()
+    var holdTicket = 0
     /// ⌘S folding the column away on glass: the column keeps the glass it
     /// sat on until it has gone (see Browser.columnGlass, idea 1317).
     @Published var leavingOnGlass = false
@@ -3932,9 +3960,10 @@ final class Browser: NSObject, ObservableObject {
             } else if prefs.benchRefused {
                 announce("“Let a script drive Lun” was turned on outside Settings, and stays off")
             }
-            if prefs.agents {
-                AgentControl.shared.start()
-            } else if prefs.agentsRefused {
+            // Off and never turned off, it listens all the same, only for an
+            // agent to ask, which turns it on if you allow it (dormant).
+            if prefs.agents || !prefs.agentsTurnedOff { AgentControl.shared.start() }
+            if !prefs.agents, prefs.agentsRefused {
                 announce("“Let coding agents use Lun” was turned on outside Settings, and stays off")
             }
             welcoming = !prefs.welcomed
@@ -4922,7 +4951,7 @@ final class Browser: NSObject, ObservableObject {
                 && !defs.contains(where: { $0.home == favourite.url.absoluteString }) {
                 let host = favourite.url.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
                 defs.append(PinDef(id: UUID(), letter: host.first.map { String($0).uppercased() } ?? "•",
-                                   home: favourite.url.absoluteString, title: favourite.title, name: nil, titled: true))
+                                   home: favourite.url.absoluteString, title: favourite.title, name: favourite.name, titled: true))
                 pins += 1
                 brought.append(favourite.url)
             }
@@ -4947,7 +4976,7 @@ final class Browser: NSObject, ObservableObject {
                 let host = page.item.url.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
                 defs.append(PinDef(id: page.id, letter: host.first.map { String($0).uppercased() } ?? "•",
                                    home: page.item.url.absoluteString, title: page.item.title,
-                                   name: nil, listed: true, folder: page.folder, titled: true))
+                                   name: page.item.name, listed: true, folder: page.folder, titled: true))
                 pins += 1
             }
             if let filed {
@@ -4998,7 +5027,7 @@ final class Browser: NSObject, ObservableObject {
                 && !shared.contains(where: { $0.home == item.url.absoluteString }) {
                 let host = item.url.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
                 shared.append(PinDef(id: UUID(), letter: host.first.map { String($0).uppercased() } ?? "•",
-                                     home: item.url.absoluteString, title: item.title, name: nil, titled: true))
+                                     home: item.url.absoluteString, title: item.title, name: item.name, titled: true))
                 pins += 1
                 brought.append(item.url)
             }
@@ -5179,7 +5208,7 @@ final class Browser: NSObject, ObservableObject {
         func asleep(_ item: ArcSidebar.Item) -> Tab {
             let tab = Tab(configuration: Web.configuration(space: space))
             prepare(tab)
-            tab.restore(url: item.url, title: item.title)
+            tab.restore(url: item.url, title: item.title, name: item.name)
             return tab
         }
         func fresh(_ have: [String]) -> [(item: ArcSidebar.Item, folder: String?)] {
@@ -5204,7 +5233,7 @@ final class Browser: NSObject, ObservableObject {
             let new = fresh(saved.tabs.map(\.url))
             saved.tabs += new.map { page in
                 Session.Entry(url: page.item.url.absoluteString, title: page.item.title,
-                              groupID: group(page.folder, in: &groups))
+                              name: page.item.name, groupID: group(page.folder, in: &groups))
             }
             saved.groups = groups
             Session.write(now: true, space: space, saved)
@@ -5246,7 +5275,7 @@ final class Browser: NSObject, ObservableObject {
         let new = fresh(saved.tabs.map(\.url))
         saved.tabs += new.map { page in
             Session.Entry(url: page.item.url.absoluteString, title: page.item.title,
-                          groupID: group(page.folder, in: &groups))
+                          name: page.item.name, groupID: group(page.folder, in: &groups))
         }
         saved.groups = groups
         writeRow(space, saved, now: true)

@@ -12,6 +12,10 @@ kept it until the column was back, its card's round corners and edge
 running 216 points past the window's right edge both ways; folded, a gap
 and round corners stayed round the page; and the buttons, on an animation
 of their own, ran a frame or two ahead of the column.
+
+The page is again laid out once and held through the slide
+(Browser.holdPage), now with the card cut where it is in the window, so
+nothing of the card runs past the window's edge.
 """
 import os, sys, time, json
 from pathlib import Path
@@ -54,14 +58,14 @@ try:
         over = max(max(f["card"][0] + f["card"][2] - W, f["card"][1] + f["card"][3] - H) for f in tr)
         t.ok(f"{name}: the page never past the window's edge", over <= 0.5, over)
         widths = p["pageWidths"]
-        t.ok(f"{name}: the page laid out again as the card moves", len(widths) >= 4, widths)
-        # In Lun: the page is the card, at every frame, so nothing in its
-        # middle goes off to one side with the column and jumps back when
-        # the page is laid out again. Not while WebKit's last drawing of it
-        # is kept against the card's far edge (fold_settle.py).
-        off = max(abs((f["page"][0] + f["page"][2] / 2) - (f["card"][0] + f["card"][2] / 2))
-                  for f in tr if "page" in f and not f.get("pinned"))
-        t.ok(f"{name}: the page's middle stays in the card's middle", off <= 1.5, off)
+        t.ok(f"{name}: the page laid out once, not at every frame", len(widths) <= 2, widths)
+        # Held through the slide (Browser.holdPage): the page stays where
+        # it was laid out, at most one place before and one after, while
+        # the card moves and cuts it; never wider than the window
+        # (above). Not while WebKit's last drawing of it is kept against
+        # the card's far edge (fold_settle.py).
+        places = {(round(f["page"][0]), round(f["page"][2])) for f in tr if "page" in f and not f.get("pinned")}
+        t.ok(f"{name}: the page holds still while the card moves", len(places) <= 2, sorted(places))
         rest = max(f["column"] for f in tr)
         lag = max(abs(f["lights"] - (f["column"] - rest)) for f in tr if not f["lightsHidden"])
         t.ok(f"{name}: the buttons ride the column's frames", lag <= 9, lag)
@@ -69,8 +73,9 @@ try:
         t.ok(f"{name}: folded, the page is the whole window, square",
              folded["card"] == [0, 0, W, H] and folded["radius"] == 0, folded)
         out = tr[0] if name == "away" else tr[-1]
+        # Its corners nest in the window's: 16 less the 8 of gap on macOS 26.
         t.ok(f"{name}: out, the card has its gap and corners",
-             W - out["card"][0] - out["card"][2] == 8 and out["radius"] == 10, out)
+             W - out["card"][0] - out["card"][2] == 8 and out["radius"] == 8, out)
     # The column out over the folded page is a floating card: its corners
     # round, the page showing in them, not the column's own ground (its
     # square background covered the rounded one). Light and dark, and

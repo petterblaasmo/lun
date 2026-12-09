@@ -655,6 +655,13 @@ struct AgentQuestion: View {
                         .fixedSize(horizontal: false, vertical: true)
                     // Allow is remembered (AgentTrust); when it can't be,
                     // said before it is pressed, with why behind it.
+                    // Off and only listening: Allow turns it on (dormant).
+                    if agents.dormant {
+                        Text(Self.turnsOn)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.muted)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     if let why = session.notRemembered {
                         Text(Self.askedAgain)
                             .font(.system(size: 12))
@@ -712,7 +719,13 @@ struct AgentQuestion: View {
                 }
                 // Said Don't Allow to before: the way to stop being asked.
                 // Only opens Settings, so a click needn't be checked.
-                if agents.refused.contains(session.client), let browser = session.browser {
+                if agents.refused.contains(session.client), agents.dormant {
+                    // Off already: the way to stop being asked is to stop
+                    // listening, not a setting that is off.
+                    TextLink("Stop Asking") { AgentControl.shared.stopAsking() }
+                        .background(ClickSpot { AgentControl.shared.turnOffLink = $0 })
+                        .help("No agent can ask to use Lun until you turn on Let coding agents use Lun in Settings.")
+                } else if agents.refused.contains(session.client), let browser = session.browser {
                     TextLink("Turn Off Coding Agents…") { browser.showSetting("agents") }
                         .background(ClickSpot { AgentControl.shared.turnOffLink = $0 })
                         .help("Opens Settings at Let coding agents use Lun. Off, no agent can ask until you turn it on again.")
@@ -768,6 +781,7 @@ struct AgentQuestion: View {
 
     /// Under the words when Allow can't be remembered.
     static let askedAgain = "Lun can't remember this agent, so it will ask again next time."
+    static let turnsOn = "Allowing it turns on Let coding agents use Lun, in Settings › General."
 
     private var allowHelp: String {
         guard session.notRemembered == nil else { return "Allowed this time only." }

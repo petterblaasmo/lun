@@ -381,6 +381,7 @@ struct Command: Identifiable {
         Command("tabs.sleep", "Put to Sleep", .tabs, nil) { $0.sleepFront() },
 
         Command("bookmarks.add", "Add This Page", .bookmarks, KeyCombo("b", shift: true)) { $0.bookmarkCurrent() },
+        Command("bookmarks.addAll", "Bookmark All Tabs…", .bookmarks, nil) { $0.bookmarkAllTabs() },
         Command("bookmarks.show", "Show Bookmarks…", .bookmarks, nil) { $0.bookmarking = true },
         Command("bookmarks.bar", "Show Bookmarks Bar", .bookmarks, nil) { browser in
             withAnimation(Motion.glide) { browser.prefs.bookmarksBar.toggle() }

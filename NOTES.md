@@ -1,1 +1,1 @@
-Lun 0.4.2: the new tab field searches what you typed instead of a site you misspelled, an open tab is picked only when its name or address starts with the words, an agent's pages never cover your work, and Clear keeps the tabs you picked.
+Lun 0.4.3: Claude Code gets Lun in every project with one line, an agent can ask to turn coding agents on, agents calling at once open one Lun, drags in the column are smooth and land where the gap shows, Bookmark All Tabs, and no swipe-back disc while panning a canvas.

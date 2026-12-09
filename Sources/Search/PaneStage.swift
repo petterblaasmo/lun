@@ -83,9 +83,14 @@ final class PaneStage: NSView {
     /// The card in the stage's middle across, or from its leading edge
     /// (CardClip.centred).
     private var cardCentred = true
+    /// The card's top left in the stage while ⌘S holds the page
+    /// (CardClip.laid), rather than in its middle across, at its top.
+    private var cardAt: CGPoint?
 
-    func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true, cut: CGFloat = 0) {
+    func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true, cut: CGFloat = 0,
+              at: CGPoint? = nil) {
         cardCentred = centred
+        cardAt = at
         cardSize = card
         cardCut = max(0, cut)
         for slot in slots { slot.squaresTop = squareTop }
@@ -104,9 +109,11 @@ final class PaneStage: NSView {
         } ?? .zero
         // In the stage's middle across, at its top down (StageView.applyCard),
         // less what the bars cover.
-        let card = CGRect(x: cardCentred ? cardShort.width / 2 : 0, y: cardCut, width: max(0, bounds.width - cardShort.width),
+        let card = CGRect(x: cardAt?.x ?? (cardCentred ? cardShort.width / 2 : 0), y: (cardAt?.y ?? 0) + cardCut,
+                          width: max(0, bounds.width - cardShort.width),
                           height: max(0, bounds.height - cardShort.height - cardCut))
         let whole = cardShort.width < 0.25 && cardShort.height < 0.25 && cardCut < 0.25
+            && abs(cardAt?.x ?? 0) < 0.25 && abs(cardAt?.y ?? 0) < 0.25
         let hairline = 1 / max(1, window?.backingScaleFactor ?? 2)
         CATransaction.begin()
         CATransaction.setDisableActions(true)

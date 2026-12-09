@@ -702,10 +702,12 @@ final class StageView: NSView {
         return mask
     }()
 
-    func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true, cut: CGFloat = 0) {
+    func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true, cut: CGFloat = 0,
+              at: CGPoint? = nil) {
         cardDriven = true
         cardCentred = centred
-        cardFrom = nil
+        cardFrom = at?.x
+        cardDown = at?.y ?? 0
         squaresTop = squareTop
         cardSize = card
         cardShort = .zero
@@ -728,6 +730,7 @@ final class StageView: NSView {
         cardSize = nil
         cardShort = short
         cardFrom = leading
+        cardDown = 0
         cardCorner = corner
         cardCut = max(0, cut)
         applyCard()
@@ -738,8 +741,12 @@ final class StageView: NSView {
     /// The card in this view's middle across, or from its leading edge
     /// (CardClip.centred).
     private var cardCentred = true
-    /// Where the card begins across, said by a stage of two pages.
+    /// Where the card begins across, said by a stage of two pages, or
+    /// by ⌘S holding the page (CardClip.laid).
     private var cardFrom: CGFloat?
+    /// How far down from the page's top the card begins: ⌘S holding the
+    /// page (CardClip.laid), the card's top on its way to the window's.
+    private var cardDown: CGFloat = 0
     private var roundCorners: CACornerMask {
         guard squaresTop else { return [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner] }
         return isFlipped ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner] : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
@@ -754,7 +761,7 @@ final class StageView: NSView {
         guard let layer else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if cardShort.width < 0.25, cardShort.height < 0.25, cardCut < 0.25 {
+        if cardShort.width < 0.25, cardShort.height < 0.25, cardCut < 0.25, abs(cardFrom ?? 0) < 0.25, abs(cardDown) < 0.25 {
             if layer.mask != nil { layer.mask = nil }
             layer.cornerRadius = cardCorner
             layer.maskedCorners = roundCorners
@@ -765,6 +772,9 @@ final class StageView: NSView {
             layer.masksToBounds = false
             let size = CGSize(width: max(0, bounds.width - cardShort.width),
                               height: max(0, bounds.height - cardShort.height - cardCut))
+            // Held by ⌘S, the card's top is where it is, down from the
+            // page's (cardDown), not at it.
+            let top = cardDown + cardCut
             cardMask.cornerRadius = cardCorner
             cardMask.maskedCorners = roundCorners
             // In the page's middle across: that is where the card is, the
@@ -772,7 +782,7 @@ final class StageView: NSView {
             // offsets). At its top down, as the page's top is the card's,
             // less what the bars cover.
             cardMask.frame = CGRect(x: cardFrom ?? (cardCentred ? cardShort.width / 2 : 0),
-                                    y: isFlipped ? cardCut : bounds.height - cardCut - size.height,
+                                    y: isFlipped ? top : bounds.height - top - size.height,
                                     width: size.width, height: size.height)
             if layer.mask !== cardMask { layer.mask = cardMask }
         }

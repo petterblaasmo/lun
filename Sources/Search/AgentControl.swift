@@ -819,7 +819,16 @@ final class AgentControl: ObservableObject {
 
     // MARK: starting and stopping
 
+    /// Listening with the setting off: an agent may connect and say hello,
+    /// and nothing else, and the question it gets says that allowing it
+    /// turns the setting on. Without this a new agent was told to find the
+    /// setting, after half a minute's wait, and the person told nothing.
+    var dormant: Bool { !Shared.prefs.agents }
+
     func start() {
+        // Your dev tabs are recorded only with the setting on, not while
+        // it is off and only listening.
+        DevTabRecorder.shared.set(!dormant)
         guard !running, let fd = Self.listen() else { return }
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: .main)
         source.setEventHandler { [weak self] in MainActor.assumeIsolated { self?.accept() } }
@@ -827,8 +836,7 @@ final class AgentControl: ObservableObject {
         accepting = source
         listener = fd
         running = true
-        DevTabRecorder.shared.set(true)
-        Self.log.notice("listening")
+        Self.log.notice("\(self.dormant ? "listening, to ask" : "listening", privacy: .public)")
     }
 
     /// The listening socket, made where nobody else can reach it: in a
@@ -1330,6 +1338,21 @@ final class AgentControl: ObservableObject {
     /// Turn Off Coding Agents…, on a question after a Don't Allow.
     weak var turnOffLink: NSView?
 
+    /// Stop Asking, on a question while the setting is off, after a Don't
+    /// Allow: every agent waiting is refused, and Lun stops listening until
+    /// the setting is turned on in Settings.
+    func stopAsking() {
+        guard dormant else { return }
+        Shared.prefs.stopAgentsAsking()
+        for each in sessions where each.consent.state != .allowed {
+            each.hello?(AgentRefusal(code: "not_allowed", message: "You were not allowed to use Lun",
+                                     hint: "The person turned off asking. They can turn on Settings › General › Coding agents › “Let coding agents use Lun”.").said)
+            each.hello = nil
+        }
+        stop()
+        Self.log.notice("stopped asking")
+    }
+
     private func clicked(_ event: NSEvent?, on view: NSView?, _ session: AgentSession) -> Bool {
         let ok = AgentRules.isClick(event, on: view, in: session.browser?.window, after: session.askedUptime + 0.5)
         if !ok { Self.log.notice("a press that was no fresh click on the question was ignored") }
@@ -1530,6 +1553,12 @@ final class AgentControl: ObservableObject {
     private func decide(allow: Bool, seesTabs: Bool, devServers: Bool, now: Date, all: Bool = false) {
         guard let session = asking, session.consent.state == .asking, now.timeIntervalSince(session.asked) > 0.5 else { return }
         session.consent.answer(allow: allow, seesTabs: seesTabs, devServers: devServers)
+        // Asked while off: Allow is your click on the setting too, made in
+        // Lun's own window as the switch is, and leaves the same mark.
+        if allow, dormant {
+            Shared.prefs.agents = true
+            Self.log.notice("coding agents turned on, by allowing \(session.client, privacy: .public)")
+        }
         Self.log.notice("\(allow ? "allowed" : "not allowed", privacy: .public)\(allow && seesTabs ? ", with your tabs" : "", privacy: .public)\(allow && devServers ? ", with your dev servers" : "", privacy: .public)")
         // Allow is remembered, for a program that can be; anything else
         // is asked again next time, as the question said.
@@ -1587,9 +1616,10 @@ final class AgentControl: ObservableObject {
         session.consent.hello()
         session.asked = Date()
         session.askedUptime = ProcessInfo.processInfo.systemUptime
-        guard let entry = AgentTrust.match(client: session.client, launcher: session.launcher, passed: passed,
-                                           among: trust.remembered) else {
-            if !trust.requirements(for: session.client).isEmpty {
+        // Off, nobody is let in without asking: allowing is what turns it on.
+        guard !dormant, let entry = AgentTrust.match(client: session.client, launcher: session.launcher, passed: passed,
+                                                     among: trust.remembered) else {
+            if !dormant, !trust.requirements(for: session.client).isEmpty {
                 Self.log.notice("\(session.client, privacy: .public) is remembered, but what started it didn't pass: asking")
             }
             show()
@@ -1621,8 +1651,8 @@ final class AgentControl: ObservableObject {
     private func peeked(_ session: AgentSession, passed: Set<String>) {
         let hello = session.hello
         session.hello = nil
-        guard let entry = AgentTrust.match(client: session.client, launcher: session.launcher, passed: passed,
-                                           among: AgentTrust.shared.remembered), entry.devServers == true else {
+        guard !dormant, let entry = AgentTrust.match(client: session.client, launcher: session.launcher, passed: passed,
+                                                     among: AgentTrust.shared.remembered), entry.devServers == true else {
             hello?(AgentRefusal(code: "not_remembered", message: "Not let in without asking with the person's dev servers",
                                 hint: "Use Lun's tools once, and ask the person to tick Use my dev servers under More… before they allow it.").said)
             DispatchQueue.main.async { [weak self, weak session] in

@@ -66,6 +66,13 @@ struct SideBar: View {
     @State private var pinLineFrames = PinLineFrames()
     /// Where a pin carried among the folders would go (see PinTree.place).
     @State private var folderDrop: PinTree.Place?
+    /// The pinned row carried among the folders' lines, while it is: the
+    /// place it would go is shown by a ghost there, as a loose row's is,
+    /// and it keeps no room of its own (foldered).
+    @State private var folderCarry: UUID?
+    /// A folder carried by its heading, while it is: it and all it holds
+    /// give their room up to a ghost where it would go (foldered).
+    @State private var folderMoving: UUID?
     /// Where a folder carried by its heading would go (PinTree.folderPlace).
     @State private var folderMove: PinTree.FolderPlace?
     /// Whether this space's rows fit under the pins without scrolling: set
@@ -1044,6 +1051,13 @@ struct SideBar: View {
     @MainActor static var newTabRow: CGRect?
     /// What the scrolled rows last drew of their plan (loose). Test runs only.
     @MainActor static var window: [String: CGFloat] = [:]
+    /// The plan the rows were last drawn from: each unit's id (a loose
+    /// row's row key, "ghost" for the place a carried row would land), top
+    /// and height. Test runs only.
+    @MainActor static var planned: [(id: AnyHashable, y: CGFloat, height: CGFloat)] = []
+    /// Where each tab of a group was last laid out, in the rows' space (not
+    /// where a carried one is drawn at the hand). Test runs only.
+    @MainActor static var drawnMembers: [UUID: CGRect] = [:]
     /// The pinned rows' lines as last drawn with folders, for the bench
     /// (`pinfolder`): kind, depth, title, folded. Test runs only.
     @MainActor static var drawnPinLines: [[Any]] = []
@@ -1481,8 +1495,11 @@ struct SideBar: View {
     /// The pinned rows in their folders (see PinFolders.swift): each
     /// folder's heading, then what it holds, set in. A row carried among
     /// them goes where it is let go — into the folder whose heading it is
-    /// over, or beside the row it is over — rather than moving along as it
-    /// goes; a mark shows where.
+    /// over, or beside the row it is over. A ghost opens where it would go
+    /// and the lines make way, as the loose rows do; it keeps no room of
+    /// its own. With a mark only, nothing moved until it was let go, and
+    /// then every line under it at once. A tab or a square carried in from
+    /// elsewhere still has the mark.
     private var foldered: some View {
         // A split pinned whole is one line, drawn at its first page.
         let lines = browser.pinRowLines().filter { line in
@@ -1498,21 +1515,36 @@ struct SideBar: View {
             case .item: return rowHeight + SideBar.gap
             }
         }
-        let drop = folderDrop
         let move = folderMove
-        let moveMark = Self.folderMoveMark(move, lines: lines)
-        return VStack(spacing: SideBar.gap) {
+        // A folder carried by its heading: its lines folded away under it,
+        // a ghost as tall as them where it would go, the other lines
+        // making way, as for a row.
+        let moving = folderMoving.flatMap { id in lines.firstIndex { $0.id == id } }
+        let movingEnd = moving.map { Self.pastLine($0, in: lines) } ?? 0
+        let moveGhost = moving.flatMap { _ in Self.folderMoveGhost(move, lines: lines) }
+        let moveHeight = moving.map { lineSteps[$0..<movingEnd].reduce(0, +) - SideBar.gap } ?? 0
+        let movingFolder = moving.flatMap { at -> PinFolder? in if case .folder(let folder, _) = lines[at] { folder } else { nil } }
+        // One of these rows carried: its ghost, not the mark.
+        let carrying = folderCarry.flatMap { id in lines.firstIndex { $0.id == id } }
+        let ghost = carrying == nil ? nil : Self.folderGhost(folderDrop, lines: lines)
+        let carried = carrying.flatMap { at -> Tab? in if case .pin(let tab, _) = lines[at] { tab } else { nil } }
+        let drop = carrying == nil ? folderDrop : PinTree.Place?.none
+        let lit = folderDrop.flatMap { $0.anchor == nil ? $0.folder : nil }
+        return RowStack(spacing: SideBar.gap) {
             ForEach(Array(lines.enumerated()), id: \.element.id) { index, line in
-                switch line {
+                if let ghost, ghost.at == index, let carried { folderGhostRow(carried, depth: ghost.depth) }
+                if let moveGhost, moveGhost.at == index, let movingFolder {
+                    folderMoveGhostRow(movingFolder, depth: moveGhost.depth, height: moveHeight, heading: heading)
+                }
+                // What the carried folder holds, folded away under it.
+                let held = moveGhost != nil && moving.map { index > $0 && index < movingEnd } == true
+                Group { switch line {
                 case .folder(let folder, let depth):
                     PinFolderHeading(browser: browser, prefs: prefs, folder: folder, depth: depth, compact: icons,
-                                     target: (drop?.folder == folder.id && drop?.anchor == nil)
-                                        || (move != nil && move?.parent == folder.id && move?.anchor == nil))
-                        .overlay(alignment: moveMark?.after == true ? .bottom : .top) {
-                            if let moveMark, moveMark.id == folder.id {
-                                PinFolderMark().offset(y: (moveMark.after ? 1 : -1) * (SideBar.gap / 2 + 1))
-                            }
-                        }
+                                     target: lit == folder.id
+                                        || (move != nil && move?.parent == folder.id && move?.anchor == nil
+                                            && !folder.collapsed))
+                        .frame(height: moveGhost != nil && moving == index ? 0 : nil, alignment: .top)
                         // A pin carried there goes before it, or after a
                         // folded one, among its level (#539).
                         .overlay(alignment: drop?.after == true ? .bottom : .top) {
@@ -1541,14 +1573,13 @@ struct SideBar: View {
                     rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
                             interactive: true, pill: pill, close: { browser.close(tab) })
                         .padding(.leading, icons ? 0 : Metrics.nestInset(depth))
+                    // Drawn at the hand from the top of its place (Carried
+                    // reads where that is), taking no room there while its
+                    // ghost shows where it would go.
+                    .frame(height: ghost != nil && carrying == index ? 0 : nil, alignment: .top)
                     .overlay(alignment: drop?.after == true ? .bottom : .top) {
                         if let drop, drop.anchor == tab.id {
                             PinFolderMark().offset(y: (drop.after ? 1 : -1) * (SideBar.gap / 2 + 1))
-                        }
-                    }
-                    .overlay(alignment: moveMark?.after == true ? .bottom : .top) {
-                        if let moveMark, moveMark.id == tab.id {
-                            PinFolderMark().offset(y: (moveMark.after ? 1 : -1) * (SideBar.gap / 2 + 1))
                         }
                     }
                     .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("listed")) }) { [pinLineFrames] in
@@ -1561,13 +1592,87 @@ struct SideBar: View {
                                       space: "listed",
                                       cross: { folderCross(tab, $0) },
                                       land: { folderLand(tab, $0) }, faded: crossing?.tab == tab.id) { _ in })
-                }
+                } }
+                .frame(height: held ? 0 : nil, alignment: .top)
+                .opacity(held ? 0 : 1)
+            }
+            if let ghost, ghost.at >= lines.count, let carried { folderGhostRow(carried, depth: ghost.depth) }
+            if let moveGhost, moveGhost.at >= lines.count, let movingFolder {
+                folderMoveGhostRow(movingFolder, depth: moveGhost.depth, height: moveHeight, heading: heading)
             }
         }
         .coordinateSpace(name: "listed")
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("column")) }) { [frames] in frames.listed = $0 }
         .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { if Store.testing { SideBar.drawnPinTop = $0 } }
         .padding(.bottom, lines.isEmpty ? 0 : SideBar.gap)
+    }
+
+    private func folderGhostRow(_ carried: Tab, depth: Int) -> some View {
+        RowGhost(tab: carried, height: ghostHeight(carried), size: prefs.sideTitle)
+            .padding(.leading, icons ? 0 : Metrics.nestInset(depth))
+    }
+
+    /// Where among the lines the ghost of a pinned row carried among them
+    /// stands for `place`, and how far in: before the line it would go
+    /// beside, or after it and all it holds; into an open folder, after
+    /// all it holds; under every line, last at the top. Into a folded
+    /// folder, none: its heading is lit.
+    static func folderGhost(_ place: PinTree.Place?, lines: [PinRowLine]) -> (at: Int, depth: Int)? {
+        guard let place else { return nil }
+        let depth = lineDepth
+        func past(_ index: Int) -> Int { pastLine(index, in: lines) }
+        if let anchor = place.anchor {
+            guard let index = lines.firstIndex(where: { $0.id == anchor }) else { return nil }
+            return (place.after ? past(index) : index, depth(lines[index]))
+        }
+        guard let folder = place.folder else { return (lines.count, 0) }
+        guard let index = lines.firstIndex(where: { $0.id == folder }),
+              case .folder(let found, let at) = lines[index], !found.collapsed else { return nil }
+        return (past(index), at + 1)
+    }
+
+    static func lineDepth(_ line: PinRowLine) -> Int {
+        switch line {
+        case .folder(_, let depth), .pin(_, let depth), .item(_, _, let depth): depth
+        }
+    }
+
+    /// Past the line at `index` and every line inside it.
+    static func pastLine(_ index: Int, in lines: [PinRowLine]) -> Int {
+        var at = index + 1
+        while at < lines.count, lineDepth(lines[at]) > lineDepth(lines[index]) { at += 1 }
+        return at
+    }
+
+    /// Where the ghost of a folder carried by its heading stands for
+    /// `place`, and how far in: before the line it would go beside, or
+    /// after it and all it holds; into a folder, after the folders it
+    /// holds (PinTree.moving). Into a folded folder, none: its heading is
+    /// lit.
+    static func folderMoveGhost(_ place: PinTree.FolderPlace?, lines: [PinRowLine]) -> (at: Int, depth: Int)? {
+        guard let place else { return nil }
+        if let anchor = place.anchor {
+            guard let index = lines.firstIndex(where: { $0.id == anchor }) else { return nil }
+            return (place.after ? pastLine(index, in: lines) : index, lineDepth(lines[index]))
+        }
+        // The lines of the level it goes into: all, or the folder's.
+        var at = 0, end = lines.count, depth = 0
+        if let parent = place.parent {
+            guard let index = lines.firstIndex(where: { $0.id == parent }),
+                  case .folder(let folder, let level) = lines[index], !folder.collapsed else { return nil }
+            (at, end, depth) = (index + 1, pastLine(index, in: lines), level + 1)
+        }
+        var line = at
+        while line < end {
+            if case .folder = lines[line], lineDepth(lines[line]) == depth { at = pastLine(line, in: lines) }
+            line = pastLine(line, in: lines)
+        }
+        return (at, depth)
+    }
+
+    private func folderMoveGhostRow(_ folder: PinFolder, depth: Int, height: CGFloat, heading: CGFloat) -> some View {
+        FolderGhost(folder: folder, height: height, heading: heading, size: prefs.sideTitle)
+            .padding(.leading, icons ? 0 : Metrics.nestInset(depth))
     }
 
     /// Where a pin let go at `y` in the rows' own space would go.
@@ -1580,8 +1685,12 @@ struct SideBar: View {
     /// among them goes.
     private func measuredPinLines() -> (lines: [(line: PinTree.Line, frame: CGRect)], folders: [UUID: UUID?]) {
         let lines = browser.pinRowLines()
+        // While a row is carried among them, where they were when it was
+        // picked up: they make way for its ghost, and measured where they
+        // are drawn the place under the hand moved with them.
+        let rects = pinLineFrames.rest ?? pinLineFrames.rects
         let measured = lines.compactMap { line -> (line: PinTree.Line, frame: CGRect)? in
-            guard let rect = pinLineFrames.rects[line.id] else { return nil }
+            guard let rect = rects[line.id] else { return nil }
             switch line {
             case .folder(let folder, let depth): return (.folder(folder, depth: depth), rect)
             case .pin(let tab, let depth): return (.pin(tab.id, depth: depth), rect)
@@ -1593,33 +1702,42 @@ struct SideBar: View {
         return (measured, folders)
     }
 
-    /// Where the mark for a carried folder goes: over or under the line it
-    /// would go beside; going after the top's folders, over the first pin
-    /// there, or under the last line. Into a folder, that folder's heading
-    /// is lit instead.
-    static func folderMoveMark(_ place: PinTree.FolderPlace?, lines: [PinRowLine]) -> (id: UUID, after: Bool)? {
-        guard let place else { return nil }
-        if let anchor = place.anchor { return (anchor, place.after) }
-        guard place.parent == nil else { return nil }
-        if let top = lines.first(where: { if case .pin(_, 0) = $0 { return true }; return false }) { return (top.id, false) }
-        return lines.last.map { ($0.id, true) }
-    }
-
     /// A folder carried by its heading: the place it would go. It stays
     /// among the pinned rows, so no other block takes it.
     private func folderMoveCross(_ folder: PinFolder, _ point: CGPoint) -> Bool {
+        if pinLineFrames.rest == nil { pinLineFrames.rest = pinLineFrames.rects }
         let measured = measuredPinLines()
-        let place = PinTree.folderPlace(y: point.y, lines: measured.lines, folders: browser.pinFolders,
+        var place = PinTree.folderPlace(y: point.y, lines: measured.lines, folders: browser.pinFolders,
                                         pinFolder: measured.folders, carrying: folder.id)
+        // In the gap between two lines: what was shown stays (folderCross).
+        // Over itself or what it holds, nothing.
+        if place == nil {
+            let lines = browser.pinRowLines()
+            let own = lines.firstIndex { $0.id == folder.id }.map { at in
+                lines[at..<Self.pastLine(at, in: lines)].compactMap { pinLineFrames.rest?[$0.id] }
+                    .reduce(CGRect.null) { $0.union($1) }
+            }
+            if own.map({ $0.isNull || !($0.minY - SideBar.gap...$0.maxY + SideBar.gap).contains(point.y) }) ?? true {
+                place = folderMove
+            }
+        }
+        if folderMoving != folder.id { folderMoving = folder.id }
         if folderMove != place { withAnimation(Motion.settle) { folderMove = place } }
         return true
     }
 
     private func folderMoveLand(_ folder: PinFolder, _ point: CGPoint?) -> Bool {
         let place = folderMove
-        if folderMove != nil { withAnimation(Motion.settle) { folderMove = nil } }
-        guard point != nil, let place else { return true }
-        withAnimation(Motion.settle) { browser.movePinFolder(folder.id, to: place) }
+        pinLineFrames.rest = nil
+        // Its lines given their room back, the ghost gone and the folder
+        // moved in one change, which leaves every line where it was drawn.
+        // With the room given back first, the lines under them jumped a
+        // place when it was let go and drifted back.
+        withAnimation(Motion.settle) {
+            folderMoving = nil
+            folderMove = nil
+            if point != nil, let place { browser.movePinFolder(folder.id, to: place) }
+        }
         return true
     }
 
@@ -1630,21 +1748,43 @@ struct SideBar: View {
     /// A pinned row carried among the folders: over another block, that
     /// block's; here, the place it would go.
     private func folderCross(_ tab: Tab, _ point: CGPoint) -> Bool {
+        if pinLineFrames.rest == nil { pinLineFrames.rest = pinLineFrames.rects }
         if cross(tab, point, from: .listed) {
             showFolderDrop(nil)
             return true
         }
-        showFolderDrop(browser.takesFolder(tab) ? folderPlace(for: tab.id, y: point.y) : nil)
+        guard browser.takesFolder(tab) else {
+            showFolderDrop(nil)
+            return false
+        }
+        var place = folderPlace(for: tab.id, y: point.y)
+        // In the gap between two lines, or over a live folder's post: what
+        // was shown stays. Given nothing there, the ghost went and came back
+        // at every gap the hand crossed. Over its own place, nothing.
+        let own = pinLineFrames.rest?[tab.id]
+        if place == nil, own.map({ !($0.minY - SideBar.gap...$0.maxY + SideBar.gap).contains(point.y) }) ?? true {
+            place = folderDrop
+        }
+        if folderCarry != tab.id { folderCarry = tab.id }
+        showFolderDrop(place)
         return false
     }
 
     private func folderLand(_ tab: Tab, _ point: CGPoint?) -> Bool {
         let place = folderDrop
-        showFolderDrop(nil)
-        if land(tab, point) { return true }
-        guard point != nil, let place else { return false }
-        withAnimation(Motion.settle) { browser.movePin(tab, to: place) }
-        return true
+        pinLineFrames.rest = nil
+        if land(tab, point) {
+            folderCarry = nil
+            showFolderDrop(nil)
+            return true
+        }
+        // As a folder is let go (folderMoveLand), in one change.
+        withAnimation(Motion.settle) {
+            folderCarry = nil
+            folderDrop = nil
+            if point != nil, let place { browser.movePin(tab, to: place) }
+        }
+        return point != nil && place != nil
     }
 
     /// The pinned rows as they always were, with no folder to draw.
@@ -1652,28 +1792,44 @@ struct SideBar: View {
         // A split pinned whole is one row, drawn at its first page.
         let pins = browser.listedPins.filter { browser.standsInRow($0) }
         let squares = browser.squarePins.count
-        let ghost: Int? = if case .listed(let at)? = crossing?.target { at } else { nil }
+        // One of these carried along them: its place shown as a loose
+        // row's is (columnPlan), counted among the others, so one further
+        // on past its own, which it gives up. Moved at every row it passed,
+        // each crossing laid the whole window out again, and the rows under
+        // the hand jumped.
+        let carriedAt = crossing.flatMap { crossing in pins.firstIndex { $0.id == crossing.tab } }
+        let ghost: Int? = if case .listed(let at)? = crossing?.target {
+            carriedAt.map { at >= $0 ? at + 1 : at } ?? at
+        } else {
+            nil
+        }
         let pinSteps = steps(pins)
-        return VStack(spacing: SideBar.gap) {
+        return RowStack(spacing: SideBar.gap) {
             ForEach(Array(pins.enumerated()), id: \.element.id) { index, tab in
                 if ghost == index, let carried = crossingTab {
-                    RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)
+                    RowGhost(tab: carried, height: ghostHeight(carried), size: prefs.sideTitle)
                 }
                 rowItem(tab, tabs: browser.tabs, splits: browser.splits, activeID: browser.activeID,
                         interactive: true, pill: pill, close: { browser.close(tab) })
+                    .frame(height: ghost != nil && carriedAt == index ? 0 : nil, alignment: .top)
+                    .onGeometryChange(for: CGRect?.self, of: { Store.testing ? $0.frame(in: .named("listed")) : nil }) {
+                        if let rect = $0 { SideBar.drawnPinFrames[tab.id] = rect }
+                    }
                     .modifier(Carried(index: index, steps: pinSteps, vertical: true,
                                       space: "listed",
                                       cross: { cross(tab, $0, from: .listed) },
-                                      land: { land(tab, $0) }, faded: crossing?.tab == tab.id) {
+                                      land: { land(tab, $0) }, faded: crossing?.tab == tab.id && !ownPlace(tab),
+                                      showPlace: { showPlace(tab, $0, among: index, listed: true) }) {
                         browser.moveDisplayedTab(tab, to: $0 + squares)
                     })
             }
             if let ghost, ghost >= pins.count, let carried = crossingTab {
-                RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)
+                RowGhost(tab: carried, height: ghostHeight(carried), size: prefs.sideTitle)
             }
         }
         .coordinateSpace(name: "listed")
         .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .named("column")) }) { [frames] in frames.listed = $0 }
+        .onGeometryChange(for: CGFloat.self, of: { $0.frame(in: .global).minY }) { if Store.testing { SideBar.drawnPinTop = $0 } }
         .padding(.bottom, pins.isEmpty && ghost == nil ? 0 : SideBar.gap)
     }
 
@@ -1706,16 +1862,38 @@ struct SideBar: View {
         var looseTop: CGFloat = 0
     }
 
-    private func columnPlan() -> ColumnPlan {
+    /// `rest`: as it lies with nothing carried, no ghost opened and no
+    /// row giving its room up, which is where a tab carried over the
+    /// groups and the loose rows is measured (dropFrames, target): measured
+    /// where they are drawn, the place under the hand moved as they made
+    /// way, and the ghost went back and forth.
+    private func columnPlan(rest: Bool = false) -> ColumnPlan {
         // See the grid: the drag is measured in the column's space, not
         // the row's, so a row that has just moved keeps its bearings.
         // Worked out once, not by every row: each look walks the whole
         // row, and 300 rows asking made redrawing the column quadratic.
         let loose = looseTabs
+        let crossing = rest ? nil : self.crossing
+        let crossingTab = crossing.flatMap { crossing in browser.tabs.first { $0.id == crossing.tab } }
+        let ghostPlace: Int? = if case .loose(let at)? = crossing?.target { at } else { nil }
+        // A tab of a group carried out of it, to the loose rows or into
+        // another group, where a ghost shows its place: it gives its room
+        // in its own group up, as a loose row does among the loose.
+        let leaving: Tab.ID? = switch crossing?.target {
+        case .loose?, .member?: crossing?.tab
+        default: nil
+        }
         var plan = ColumnPlan()
         var y: CGFloat = 0
+        // The room a ghost opened in a group above the loose rows takes,
+        // which a loose row carried into it isn't moved by (below).
+        var opened: CGFloat = 0
+        // A gap after each unit that takes room: not after a carried row's,
+        // which takes none (below).
+        var laid = false
         func add(_ id: AnyHashable, _ kind: ColumnPlan.Unit.Kind, _ height: CGFloat) {
-            if !plan.units.isEmpty { y += SideBar.gap }
+            if laid { y += SideBar.gap }
+            laid = true
             plan.units.append(ColumnPlan.Unit(id: id, kind: kind, y: y, height: height))
             y += height
         }
@@ -1726,7 +1904,14 @@ struct SideBar: View {
             for group in browser.shownTabGroups {
                 let members = browser.visibleTabs(in: group)
                 let ghost = crossing?.target == .group(group.id) ? crossingTab : nil
-                let lines = steps(members) + (ghost != nil ? [rowHeight + SideBar.gap] : [])
+                // A tab carried in from elsewhere: the room its ghost takes
+                // (groupRows). One of its own takes the room it leaves.
+                let coming: Tab? = if case .member(group.id, _)? = crossing?.target, let carried = crossingTab,
+                                      !members.contains(where: { $0.id == carried.id }) { carried } else { nil }
+                let staying = members.filter { $0.id != leaving || isOwnMember(crossing, of: group.id) }
+                let lines = steps(staying) + (ghost != nil ? [rowHeight + SideBar.gap] : [])
+                    + (coming.map { [ghostHeight($0) + SideBar.gap] } ?? [])
+                opened += coming.map { ghostHeight($0) + (staying.isEmpty && ghost == nil ? 0 : SideBar.gap) } ?? 0
                 // Its heading, the gap under it and its rows, each a gap
                 // apart: an empty stack of rows still has the gap before it.
                 add(group.id, .group(group, members: members, ghost: ghost),
@@ -1741,25 +1926,53 @@ struct SideBar: View {
         // Above the loose tabs, where a new one goes with New tab position
         // on Top (Browser.placeForNew): under the groups and the line.
         if newTabOnTop { add("new-tab", .newTab, rowHeight) }
-        let ghost = ghostPlace
         plan.steps = steps(loose)
         plan.loose = loose
-        plan.looseTop = plan.units.isEmpty ? 0 : y + SideBar.gap
+        plan.looseTop = laid ? y + SideBar.gap : 0
+        // The place opened is counted among the other rows (Carried.slot):
+        // for a row of these carried down past its own, that is one row
+        // further on in `loose`, which still holds it. Put before the row
+        // at that place, the ghost stood a row short of where the tab
+        // landed, and the row it passed made way only at the next.
+        let carriedAt = crossing.flatMap { crossing in loose.firstIndex { $0.id == crossing.tab } }
+        let ghost = ghostPlace.map { at in carriedAt.map { at >= $0 ? at + 1 : at } ?? at }
         for (index, tab) in loose.enumerated() {
             if ghost == index, let carried = crossingTab { add("ghost", .ghost(carried), ghostHeight(carried)) }
             // Under each tab's row key, not its id: another space's tabs
             // come into these same rows (see Browser.rowKey).
             let key = browser.rowKey(tab)
+            let row = ColumnPlan.Unit.Kind.row(LooseRow(id: key, index: index, tab: tab))
             // A row carried among these rows gives its own place up to the
             // one it opened: drawn at the hand, it takes no room where it
-            // was, and no tab has to move for it until it is let go.
-            let carrying = ghost != nil && crossing?.tab == tab.id
-            add(key, .row(LooseRow(id: key, index: index, tab: tab)),
-                carrying ? 0 : plan.steps[index] - SideBar.gap)
+            // was, nor the gap under it, and no tab has to move for it until
+            // it is let go. With the gap kept, every row under it stood two
+            // points lower while it was held, and stepped back when let go.
+            // It keeps the place it was picked up from, which Carried draws
+            // it off by the hand's travel: given the place it would have
+            // among the others, that place moved with a ghost opened above
+            // it, and the row, held, jumped a row from the hand and drifted
+            // back on the column's spring.
+            // Into a group, its ghost there, the same, at the place it was
+            // picked up from, not moved down by the ghost's room: moved,
+            // it jumped a row up from the hand as it came into the group,
+            // and drifted back on the column's spring.
+            let entering = if case .member? = crossing?.target { true } else { false }
+            if carriedAt == index && (ghost != nil || entering) {
+                let picked = plan.looseTop - opened + Carried.leading(of: index, in: plan.steps)
+                plan.units.append(ColumnPlan.Unit(id: key, kind: row, y: picked, height: 0))
+            } else {
+                add(key, row, plan.steps[index] - SideBar.gap)
+            }
         }
         if let ghost, ghost >= loose.count, let carried = crossingTab { add("ghost", .ghost(carried), ghostHeight(carried)) }
         plan.total = y
         return plan
+    }
+
+    /// `crossing` shows its tab's place among its own group's (showPlace).
+    private func isOwnMember(_ crossing: PinDrop.Crossing?, of group: UUID) -> Bool {
+        guard case .member(group, _)? = crossing?.target else { return false }
+        return true
     }
 
     /// Where the tab in front (the first page of its pair) is among the
@@ -1884,6 +2097,7 @@ struct SideBar: View {
             if Store.testing {
                 SideBar.window = ["band": CGFloat(band?.at ?? -1), "shown": CGFloat(drawn.count), "units": CGFloat(plan.units.count),
                                   "total": plan.total, "active": active?.minY ?? -1]
+                SideBar.planned = plan.units.map { ($0.id, $0.y, $0.height) }
             }
             return ZStack(alignment: .top) {
                 Color.clear.frame(height: plan.total)
@@ -1904,7 +2118,7 @@ struct SideBar: View {
     /// reader made again with every scroll). Rows not drawn are where they
     /// would be.
     private func dropFrames() -> (groups: [UUID: GroupDropFrame], loose: [UUID: CGRect]) {
-        let plan = columnPlan()
+        let plan = columnPlan(rest: true)
         let width = frames.rows.width
         let heading = icons ? GroupHeading.compactHeight : GroupHeading.height
         var groups: [UUID: GroupDropFrame] = [:]
@@ -1949,7 +2163,9 @@ struct SideBar: View {
         case .newTab:
             newTabButton
         case .ghost(let carried):
-            RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)
+            // A pair's ghost as tall as the pair: drawn a row tall, it left
+            // a row's empty room under it.
+            RowGhost(tab: carried, height: unit.height, size: prefs.sideTitle)
         case .row(let row):
             looseRow(row, steps: plan.steps, loose: plan.loose, place: unit.y)
         }
@@ -1976,9 +2192,10 @@ struct SideBar: View {
 
     private func looseRow(_ row: LooseRow, steps looseSteps: [CGFloat], loose: [Tab], place: CGFloat) -> some View {
         let index = row.index, tab = row.tab
-        // Over its own rows, this row's place is shown by a ghost (see
-        // columnPlan): it is not faded as a tab crossing the pins is.
-        let ghosted = ghostPlace != nil && crossing?.tab == tab.id
+        // Over its own rows, or a group's, this row's place is shown by a
+        // ghost (see columnPlan): it is not faded as a tab crossing the
+        // pins is.
+        let ghosted = crossing?.tab == tab.id && amongRows
         return rowItem(tab, tabs: browser.tabs, splits: browser.splits,
                        activeID: browser.activeID, interactive: true, pill: pill,
                        close: { browser.closeTab(tab) })
@@ -2007,8 +2224,9 @@ struct SideBar: View {
     /// where it would land (columnPlan): the tabs themselves are not moved
     /// until the hand lets go (Carried), so a drag costs the window nothing
     /// a step.
-    private func showPlace(_ tab: Tab, _ at: Int, among index: Int) {
-        let now: PinDrop.Crossing? = at == index ? nil : PinDrop.Crossing(tab: tab.id, target: .loose(at))
+    private func showPlace(_ tab: Tab, _ at: Int, among index: Int, in group: UUID? = nil, listed: Bool = false) {
+        let place: PinDrop.Target = listed ? .listed(at) : group.map { .member($0, at) } ?? .loose(at)
+        let now: PinDrop.Crossing? = at == index ? nil : PinDrop.Crossing(tab: tab.id, target: place)
         guard now != crossing else { return }
         withAnimation(Motion.settle) { crossing = now }
     }
@@ -2057,23 +2275,52 @@ struct SideBar: View {
     private func groupRows(_ group: TabGroup, members: [Tab], ghost: Tab?) -> some View {
         let memberSteps = steps(members)
         let inset = groupRowInset(group)
-        return VStack(spacing: SideBar.gap) {
+        // One of its tabs carried along it: the place it would land shown
+        // as a loose row's is (columnPlan), counted among the others, so
+        // past its own place one further on here, where it still stands.
+        // It keeps no room of its own, nor the gap under it (RowStack).
+        // A tab of another group, or none, carried over it: the place it
+        // would land among these, as the place a pin opens among the
+        // loose rows.
+        let carriedAt = crossing.flatMap { crossing in members.firstIndex { $0.id == crossing.tab } }
+        let place: Int? = if case .member(group.id, let at)? = crossing?.target {
+            carriedAt.map { at >= $0 ? at + 1 : at } ?? at
+        } else {
+            nil
+        }
+        let carried = place == nil ? nil : crossingTab
+        // Its own place given up, the ghost elsewhere: carried out of it.
+        let gone: Bool = switch crossing?.target {
+        case .loose?: carriedAt != nil
+        case .member(let other, _)?: carriedAt != nil && other != group.id
+        default: false
+        }
+        return RowStack(spacing: SideBar.gap) {
             ForEach(Array(members.enumerated()), id: \.element.id) { index, tab in
+                if place == index, let carried { memberGhost(carried, inset: inset) }
                 rowItem(tab, tabs: browser.tabs, splits: browser.splits,
                         activeID: browser.activeID, interactive: true, pill: pill,
                         close: { browser.closeTab(tab) })
                     .padding(.leading, icons ? 0 : 14)
                     .padding(.trailing, inset)
+                    // Drawn at the hand from the top of its place (Carried
+                    // reads where that is), taking no room there.
+                    .frame(height: (place != nil || gone) && carriedAt == index ? 0 : nil, alignment: .top)
+                    .onGeometryChange(for: CGRect?.self, of: { Store.testing ? $0.frame(in: .named("rows")) : nil }) {
+                        if let rect = $0 { SideBar.drawnMembers[tab.id] = rect }
+                    }
                     .modifier(Carried(index: index, steps: memberSteps, vertical: true,
                                       space: "rows", onDropTab: { source, point in drop(source, at: point) },
                                       groupDestination: { source, point in destination(source, at: point) },
                                       outside: { lifted in browser.dragOut(tab, at: TabDrag.shared.pointer(in: browser), tearing: lifted) }, browser: browser, tab: tab,
                                       cross: { cross(tab, $0, from: .rows) },
-                                      land: { land(tab, $0) }, faded: crossing?.tab == tab.id,
-                                      reportsGroup: false) {
+                                      land: { land(tab, $0) }, faded: crossing?.tab == tab.id && !amongRows,
+                                      showPlace: { showPlace(tab, $0, among: index, in: group.id) },
+                                      reportsGroup: false, staysIn: { along(group.id, $0) }) {
                         browser.move(tab, within: group.id, to: $0)
                     })
             }
+            if let place, place >= members.count, let carried { memberGhost(carried, inset: inset) }
             // A pin carried over its heading goes in at the end.
             if let carried = ghost {
                 RowGhost(tab: carried, height: rowHeight, size: prefs.sideTitle)
@@ -2086,6 +2333,25 @@ struct SideBar: View {
         .overlay(alignment: .leading) {
             if icons && !members.isEmpty { IconGroupBracket(folded: group.collapsed).offset(x: -6) }
         }
+    }
+
+    private func memberGhost(_ carried: Tab, inset: CGFloat) -> some View {
+        RowGhost(tab: carried, height: ghostHeight(carried), size: prefs.sideTitle)
+            .padding(.leading, icons ? 0 : 14)
+            .padding(.trailing, inset)
+    }
+
+    /// The hand (in the rows' space) level with the group's own run, its
+    /// heading and every tab of it: a tab of it carried there moves along
+    /// it, its place shown, rather than being let go into a group or out.
+    private func along(_ group: UUID, _ point: CGPoint) -> Bool {
+        let run = dropFrames().groups.values.filter { $0.group == group }.reduce(CGRect.null) { $0.union($1.rect) }
+        return !run.isNull && (run.minY...run.maxY).contains(point.y)
+    }
+
+    /// A group's tabs as the column draws them (columnPlan), by its id.
+    private func drawnMembers(_ group: UUID) -> [Tab] {
+        browser.tabGroups.first { $0.id == group }.map { browser.visibleTabs(in: $0) } ?? []
     }
 
     private func groupRowInset(_ group: TabGroup) -> CGFloat {
@@ -2101,6 +2367,29 @@ struct SideBar: View {
     private var ghostSquare: Int? {
         if case .squares(let at)? = crossing?.target { return at }
         return nil
+    }
+
+    /// The place shown is among the tabs' rows, a group's or the loose:
+    /// a tab carried there is not faded as one over the pins is, its ghost
+    /// showing where it would land wherever that is.
+    private var amongRows: Bool {
+        switch crossing?.target {
+        case .loose?, .member?: return true
+        default: return false
+        }
+    }
+
+    /// The place shown is among `tab`'s own rows, by a ghost of its own
+    /// (showPlace): a loose row's among the loose, a group's tab's among
+    /// its group's. Carried moves it there when it is let go.
+    private func ownPlace(_ tab: Tab) -> Bool {
+        switch crossing?.target {
+        case .loose?: return tab.pin == nil && (!prefs.usesTabGroups || browser.group(of: tab) == nil)
+        case .member(let group, _)?: return tab.pin == nil && browser.group(of: tab) == group
+        // A pinned row along the rows drawn flat (flatListed).
+        case .listed?: return tab.pin != nil && tab.listed && !browser.showsPinFolderRows
+        default: return false
+        }
     }
 
     /// The place opened in the loose rows, while one of them is carried over
@@ -2168,15 +2457,32 @@ struct SideBar: View {
                                        gap: SideBar.gap, ghost: ghost)
             return .listed(browser.pinSlot(tab, listed: true, proposed: slot))
         case .loose:
-            guard tab.pin != nil else { return nil }
             let inRows = CGPoint(x: point.x - frames.rows.minX, y: point.y - frames.rows.minY)
-            if prefs.usesTabGroups, let id = dropFrames().groups.values.first(where: { $0.rect.contains(inRows) })?.group {
+            if tab.pin == nil {
+                // A tab over a group not its own goes in where a ghost
+                // shows; a group's tab out over the loose rows, among them
+                // where a ghost shows, as a pin's does. Along its own rows,
+                // its own ghost (showPlace).
+                guard prefs.usesTabGroups else { return nil }
+                let own = browser.group(of: tab)
+                if let into = destination(tab, at: inRows) {
+                    guard into.group != own else { return nil }
+                    let members = drawnMembers(into.group)
+                    let at = into.member.flatMap { id in members.firstIndex { $0.id == id } }
+                        .map { into.after ? $0 + 1 : $0 } ?? members.count
+                    return .member(into.group, at)
+                }
+                guard let own, !along(own, inRows) else { return nil }
+            } else if prefs.usesTabGroups, let id = dropFrames().groups.values.first(where: { $0.rect.contains(inRows) })?.group {
                 return .group(id)
             }
             let loose = looseTabs
             guard !loose.isEmpty else { return .loose(0) }
-            let top = frames.rows.minY + columnPlan().looseTop
-            let ghost: (Int, CGFloat)? = if case .loose(let at)? = crossing?.target { (at, rowHeight) } else { nil }
+            // A tab, measured where the rows lie at rest (columnPlan's
+            // `rest`); a pin, where they are drawn, its ghost among them.
+            let top = frames.rows.minY + columnPlan(rest: tab.pin == nil).looseTop
+            let ghost: (Int, CGFloat)? = if tab.pin == nil { nil }
+                else if case .loose(let at)? = crossing?.target { (at, rowHeight) } else { nil }
             let heights = loose.map { browser.split(for: $0) != nil ? rowHeight * 2 : rowHeight }
             return .loose(PinDrop.rowSlot(y: point.y - top, heights: heights, gap: SideBar.gap, ghost: ghost))
         }
@@ -2239,8 +2545,8 @@ struct SideBar: View {
         }
         // Over its own rows a row shows the place it would take by a ghost
         // of its own (showPlace): not a crossing into another block, and
-        // not one to clear here.
-        if now == nil, crossing?.tab == tab.id, case .loose? = crossing?.target, tab.pin == nil { return false }
+        // not one to clear here. A group's tab among its group's, the same.
+        if now == nil, crossing?.tab == tab.id, ownPlace(tab) { return false }
         if now != crossing {
             if crossing == nil, now != nil {
                 NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
@@ -2257,7 +2563,7 @@ struct SideBar: View {
         // A row's place among its own rows, shown by a ghost: Carried moves
         // it there, as it did at each row passed, before anything else the
         // release does (a split, a group, another window).
-        if case .loose? = shown, tab.pin == nil {
+        if shown != nil, ownPlace(tab) {
             withAnimation(Motion.settle) { crossing = nil }
             return false
         }
@@ -2274,9 +2580,22 @@ struct SideBar: View {
                 if browser.pinDropped(tab, listed: true, at: at), browser.showsPinFolderRows {
                     if let place = folderDrop { browser.movePin(tab, to: place) } else { browser.arrangePinFolders() }
                 }
-            case .loose(let at): browser.unpinDropped(tab, at: at)
+            case .loose(let at):
+                if tab.pin == nil {
+                    // Out of its group, where the ghost stood.
+                    let loose = looseTabs
+                    browser.move(tab, outOfGroupBefore: loose.indices.contains(at) ? loose[at].id : nil)
+                } else {
+                    browser.unpinDropped(tab, at: at)
+                }
             case .group(let id): browser.unpinDropped(tab, at: 0, group: id)
             case .space(let id): browser.drop(tab, onSpace: id)
+            case .member(let group, let at):
+                // Into another group, where the ghost stood there.
+                let members = drawnMembers(group)
+                browser.move(tab, toGroup: members.indices.contains(at)
+                    ? GroupDropTarget(group: group, member: members[at].id)
+                    : GroupDropTarget(group: group, member: members.last?.id, after: !members.isEmpty))
             }
         }
         // The mark among the pinned rows goes with the drop it showed: a tab
@@ -3591,5 +3910,45 @@ private struct FoldDoor: View {
             browser.toggleFold()
         }
         .accessibilityLabel(browser.folded ? "Show Sidebar" : "Hide Sidebar")
+    }
+}
+
+/// A VStack of rows whose gap comes only between rows that take room: a row
+/// carried along its own (drawn at the hand, at no height in its place)
+/// leaves no gap behind it, as the loose rows' plan has it (columnPlan).
+/// In a VStack the gap stayed, and every row under it stood two points
+/// lower while it was held and stepped back when it was let go.
+struct RowStack: Layout {
+    var spacing: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+        var laid = false
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil))
+            width = max(width, size.width)
+            guard size.height > 0 else { continue }
+            if laid { height += spacing }
+            laid = true
+            height += size.height
+        }
+        return CGSize(width: proposal.width ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        var laid = false
+        for view in subviews {
+            let size = view.sizeThatFits(ProposedViewSize(width: bounds.width, height: nil))
+            if size.height > 0, laid { y += spacing }
+            // Centred across, as a VStack has its rows.
+            view.place(at: CGPoint(x: bounds.minX + (bounds.width - size.width) / 2, y: y), anchor: .topLeading,
+                       proposal: ProposedViewSize(width: bounds.width, height: size.height))
+            if size.height > 0 {
+                laid = true
+                y += size.height
+            }
+        }
     }
 }
