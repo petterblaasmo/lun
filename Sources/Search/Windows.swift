@@ -167,14 +167,33 @@ class WindowSlot: NSView {
     /// view's move to the window out of sight (Browsers.rehost).
     fileprivate var move: (() -> Void)?
 
-    init(_ browser: Browser) {
+    /// Whether its browser's live view is still to be made, as the slot
+    /// joins its window (`later`, the scene's below macOS 15: see
+    /// SceneSlot.viewsAtOnce).
+    private var viewDue: Bool
+
+    init(_ browser: Browser, later: Bool = false) {
         self.browser = browser
+        viewDue = later
         super.init(frame: NSRect(x: 0, y: 0, width: 640, height: 420))
-        put(BrowserView(rootView: ContentView(browser: browser)))
+        if !later { put(BrowserView(rootView: ContentView(browser: browser))) }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
+
+    /// The live view held back at `init`, made as the slot joins its
+    /// window, once; none if one is here by then (`hold`, a trade's), or a
+    /// trade still to finish or the browser in another window by then
+    /// (Browsers.rehost) will bring its own.
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        guard viewDue, newWindow != nil else { return }
+        viewDue = false
+        if shown.isEmpty, move == nil, browser.window == nil || browser.window === newWindow {
+            put(BrowserView(rootView: ContentView(browser: browser)))
+        }
+    }
 
     /// The trade's move still to come here, if one is, done at once: its
     /// leaving view where it was going.
@@ -220,8 +239,22 @@ final class SceneSlot: WindowSlot {
     private init() {
         let browser = Browser()
         browser.inScene = true
-        super.init(browser)
+        super.init(browser, later: !SceneSlot.viewsAtOnce)
         Browsers.register(browser)
+    }
+
+    /// Whether the scene's live view is made with the slot. Not on macOS
+    /// 14: SwiftUI makes `shared` while it builds the App's scenes (the
+    /// Window's content, the menus' browser), before NSApplication is up,
+    /// and an NSHostingView made in the middle of that leaves SwiftUI 14
+    /// with no subgraph for the scene's next attribute: "attempting to
+    /// create attribute with no subgraph", a trap at launch (#1370, upstream
+    /// Search 659f6d0c). There it is made as the slot joins its window.
+    /// SEARCH_SCENE_VIEW_LATE takes that path on a later macOS, for probes.
+    static var viewsAtOnce: Bool {
+        if Store.testing, ProcessInfo.processInfo.environment["SEARCH_SCENE_VIEW_LATE"] != nil { return false }
+        if #available(macOS 15, *) { return true }
+        return false
     }
 
     /// Its browser gone with its window: the next time the scene shows, a

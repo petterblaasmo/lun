@@ -1623,8 +1623,13 @@ final class Bench {
                         "tucked": b.tucked, "merge": b.mergeID?.uuidString ?? "",
                         "inWindowMenu": !(b.window?.isExcludedFromWindowsMenu ?? true),
                         "folded": b.folded, "open": b.isOpen, "shut": b.shut, "private": b.isPrivate,
+                        // The live views in its window's slot, bottom to
+                        // top: "own" for this browser's (#1370).
+                        "views": b.window.flatMap(Browsers.slot(of:))
+                            .map { $0.shown.map { $0.browser === b ? "own" : "other" } } ?? [],
                     ]
                 }, "closedWindows": Browsers.lastClosedAt != nil, "keptAway": Browsers.keptAway,
+                   "sceneViewsAtOnce": SceneSlot.viewsAtOnce,
                    "littles": LittleWindow.all.map { $0.tab.address?.absoluteString ?? "" }])
             }
 
