@@ -82,7 +82,8 @@ struct TabBar: View {
                 // theirs, only as tall as they are: above and below them is
                 // title bar too.
                 DragStrip(reserved: lights + dot + leading + (making ? min(540, row.room) : row.run) + Metrics.tabGap + Metrics.plusWidth, trailing: doors + 12,
-                          band: making ? nil : TabBar.band, onDoubleClick: browser.newTab)
+                          band: making ? nil : TabBar.band, onDoubleClick: browser.newTab,
+                          menu: { [weak b = browser] in b.map { ColumnMenu.make(for: $0, strip: true) } })
                 // And the corner the lights sit in, which is title bar too —
                 // with the stretch past the plus a full row still keeps
                 // (Metrics.tabRowHold), where to take hold when tabs fill it.
@@ -2520,7 +2521,7 @@ struct TabMenu: View {
         // ⌘⇧T, and the History menu's Recently Closed, where few think to
         // look for it: here too, where tabs are closed.
         Button(browser.reopenTitle) { browser.reopen() }
-            .disabled(browser.ghosts.isEmpty)
+            .disabled(browser.ghosts.isEmpty && Browsers.lastClosedAt == nil)
     }
 }
 

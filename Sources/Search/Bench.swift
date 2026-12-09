@@ -1578,6 +1578,8 @@ final class Bench {
                                            context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
             let menu = event.flatMap { hit?.menu(for: $0) }
             let titles = menu?.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map(\.title) ?? []
+            // The items greyed out (Reopen Closed Tab with nothing closed).
+            let off = menu?.items.filter { !$0.isSeparatorItem && !$0.isHidden && !$0.isEnabled }.map(\.title) ?? []
             let before = browser.tabs.count
             if let pick = request["pick"] as? String, let menu,
                let index = menu.items.firstIndex(where: { $0.title == pick }) {
@@ -1585,7 +1587,7 @@ final class Bench {
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + (request["pick"] == nil ? 0 : 0.6)) {
                 ColumnMenu.board = .general
-                answer(["hit": hit.map { String(describing: type(of: $0)) } ?? "", "items": titles,
+                answer(["hit": hit.map { String(describing: type(of: $0)) } ?? "", "items": titles, "off": off,
                         "tabsBefore": before, "tabsAfter": browser.tabs.count,
                         "urls": browser.tabs.map { $0.address?.absoluteString ?? "" },
                         "tuning": browser.tuning, "settingsPage": browser.settingsPage.rawValue,
@@ -7720,6 +7722,12 @@ final class Bench {
         case "closeOthers":
             guard let page = tab() else { answer(["error": "split closeOthers needs id"]); return }
             browser.closeOthers(but: page)
+            reply()
+
+        case "closeBelow":
+            // Close Tabs Below: one bulk close, which ⇧⌘T brings back whole.
+            guard let page = tab() else { answer(["error": "split closeBelow needs id"]); return }
+            browser.closeTabsBelow(page)
             reply()
         case "keys":
             // The keys handed to a page's view, as the key-view loop would.
