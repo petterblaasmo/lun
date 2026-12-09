@@ -131,10 +131,16 @@ final class LunConnection {
                           "Ask the person to open Lun with --user-data-dir \(dataFolder) and turn on Settings › General › Coding agents › “Let coding agents use Lun”.")
         }
         if stat(path, &info) != 0 {
-            // No Lun running at all: this one opened in the background.
-            guard let app = LunVersion.app, let id = LunVersion.bundleID,
-                  !LunLauncher.running(world: world, bundleID: id) else { throw notListening }
-            guard LunLauncher.open(app, world: world, socket: path) else {
+            guard let app = LunVersion.app, let id = LunVersion.bundleID else { throw notListening }
+            if LunLauncher.running(world: world, bundleID: id) {
+                // Opened a moment ago, by this call's predecessor or by you:
+                // waited for, not opened again.
+                guard LunLauncher.starting(world: world, bundleID: id), LunLauncher.wait(for: path, world: world) else { throw notListening }
+            } else if !LunLauncher.claim(world: world) {
+                // Another agent's helper is opening it this moment.
+                guard LunLauncher.wait(for: path, world: world) else { throw notListening }
+            } else if !LunLauncher.open(app, world: world, socket: path) {
+                // No Lun running at all: this one opened in the background.
                 throw Refusal("not_listening", "Lun opened, but isn't open for coding agents",
                               "Ask the person to turn on Settings › General › Coding agents › “Let coding agents use Lun”.")
             }
