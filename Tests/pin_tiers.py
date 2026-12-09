@@ -92,9 +92,11 @@ try:
     t.ok("Clear from a pin: the pin stays in front", st["activeID"] == ids["a"] and loose(st) == ["g"], (st["activeID"], loose(st)))
     # An empty tab of yours, in a group, is never the one Clear's new tab
     # takes, as ⌘T's never is (#1151): Clear's is in no group, and the
-    # undo takes it away and leaves yours where it is.
+    # undo takes it away and leaves yours where it is. Words typed in it, so
+    # it stays when left: an empty tab left with none goes (9ed3313f).
     gid = st["groupIDs"][[x["id"] for x in st["tabs"]].index(ids["g"])]
     sv.sp("newTab"); blank = sv.sp("state")["activeID"]; sv.sp("group", id=blank, group=gid)
+    sv.cmd({"do": "field", "text": "half typed"})
     sv.sp("select", id=ids["a"]); k = sv.page("k"); sv.sp("clear"); time.sleep(0.5); st = sv.sp("state")
     made = st["activeID"]
     made_group = st["groupIDs"][[x["id"] for x in st["tabs"]].index(made)] if made in [x["id"] for x in st["tabs"]] else "?"
