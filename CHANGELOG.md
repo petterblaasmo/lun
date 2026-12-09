@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.3
+
+- The Claude Code line in Settings › General installs Lun's plugin, so every project has Lun, with its skill and dev server context. A copy of Lun outside Applications gets `claude mcp add --scope user` instead.
+- While Let coding agents use Lun is off, and you never turned it off yourself, an agent can ask to use Lun: Allow turns the setting on. After a Don't Allow, Stop Asking keeps them from asking again.
+- Agents that call at once open one Lun, and a call made while Lun is starting waits for it instead of failing.
+- Dragging a pinned, foldered, grouped or top row is smooth, and a row lands where its gap shows.
+- ⌘S holds the page still while the column slides.
+- Bookmarks › Bookmark All Tabs… saves the window's pages as a folder, in the column's order.
+- Panning a canvas such as Claude Design with two fingers no longer brings up the swipe-back disc.
+- A tab you renamed in Arc keeps its name when its space is imported.
+- An extension's popup, such as Proton Pass's, no longer gets an empty answer when its worker was lost: the message is sent again once the worker is back.
+- In a narrow window the floating new tab field stays off the column, centred on the page.
+- The page card's corners nest inside the window's.
+- What's New's "And more" chips stay inside the card.
+
 ## 0.4.2
 
 - Typing in the new tab field no longer picks a site you misspelled: "smootify" searches for Smootify instead of going to Spotify.

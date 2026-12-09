@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.3",
+            date: "9 December",
+            headline: "Agents, ready out of the box.",
+            lead: "Claude Code gets Lun in every project, an agent can ask to turn agents on, and tabs you drag land where the gap shows.",
+            painting: "munthe-snow-900.jpg",
+            hero: Picture(light: "agents-light.jpg", dark: "agents-dark.jpg"),
+            features: [
+                Feature(symbol: "terminal", title: "Lun in every project", line: "One line installs Claude Code's plugin"),
+                Feature(symbol: "arrow.up.arrow.down", title: "Smoother drags", line: "Rows land where their gap shows"),
+                Feature(symbol: "bookmark", title: "Bookmark All Tabs", line: "The window's pages as a folder"),
+            ],
+            more: ["An agent can ask to turn agents on", "One Lun for agents that call at once", "No swipe disc over a panned canvas", "⌘S holds the page still", "Arc's renamed tabs keep their names", "Proton Pass's popup wakes its worker"]
+        ),
+        Release(
             version: "0.4.2",
             date: "8 December",
             headline: "Return goes where you meant.",
             lead: "The new tab field searches what you typed instead of guessing at a typo, and an agent's pages stay out of your way.",
             painting: "wentzel-thaw-900.jpg",
-            hero: Picture(light: "field-light.jpg", dark: "field-dark.jpg"),
             features: [
                 Feature(symbol: "magnifyingglass", title: "Your words first", line: "Smootify is Smootify, not Spotify"),
                 Feature(symbol: "eye.slash", title: "Agents out of sight", line: "Their pages never cover your work"),
