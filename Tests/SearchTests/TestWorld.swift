@@ -32,6 +32,8 @@ enum TestWorld {
     /// Unix socket's path can have.
     static let home = URL(fileURLWithPath: "/tmp/search-unit-\(getpid())", isDirectory: true)
     nonisolated(unsafe) private static var entered = false
+    /// The spaces the run started with (see `reset`).
+    nonisolated(unsafe) private static var spacesAtStart: [Space] = []
 
     static func enter() {
         // Never a window on the person's screen (Tests/NoWindows). Already
@@ -53,6 +55,7 @@ enum TestWorld {
             try? FileManager.default.removeItem(at: Store.file("windows.json"))
             Browsers.restoreOnce()
             KeptSettings.take()
+            spacesAtStart = Spaces.read()
             settleShield()
         }
         XCTestObservationCenter.shared.addTestObserver(Cleanup.shared)
@@ -84,6 +87,9 @@ enum TestWorld {
     ///   its tabs are the profile's session files, and the next test's window
     ///   opened with them: five tabs asked for, nineteen in the row.
     /// - The pins, which every window of a space shows.
+    /// - The spaces: spaces.json and Spaces.known. A test that wrote a
+    ///   space before the home (ProfilesTests) had the next test's window
+    ///   open in that space.
     ///
     /// TEST_LEAKS=1 prints what each test had left changed, by name.
     @MainActor
@@ -110,6 +116,12 @@ enum TestWorld {
         for space in Array(Pins.bySpace.keys) {
             Pins.forget(space)
             left.append("pins")
+        }
+        // After the settings: how spaces.json reads depends on them.
+        let startKnown = Dictionary(spacesAtStart.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        if Spaces.read() != spacesAtStart || Spaces.known != startKnown {
+            Spaces.write(spacesAtStart)
+            left.append("spaces")
         }
         Disk.drain()
         if let last, !left.isEmpty, ProcessInfo.processInfo.environment["TEST_LEAKS"] != nil {
