@@ -510,7 +510,8 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
             background-blend-mode:multiply}#card p{color:#a49d9a}</style>
             <div id=card><p id=small>Droids keep their knowledge</p></div>
             """, dark: false, shown: true,
-                looks: ["getComputedStyle(find('#card')).backgroundBlendMode === 'normal'",
+                // One blend mode per layer: WebKit says "normal, normal".
+                looks: ["getComputedStyle(find('#card')).backgroundBlendMode.split(',').every(function (m) { return m.trim() === 'normal'; })",
                         "/url\\(.*fill='white'/.test(getComputedStyle(find('#card')).backgroundImage)",
                         "!/rgba\\(255, 255, 255, 0.6\\)/.test(getComputedStyle(find('#card')).backgroundImage)",
                         "lum('#small','color') > 0.3"]),
