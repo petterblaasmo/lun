@@ -82,6 +82,12 @@ enum FullAutomation {
             return ["node": id, "rules": session.matchedStyles.map { rule in
                 ["selector": rule.selector, "properties": rule.properties.map { $0.name + ": " + $0.value }]
             }]
+        case "elements.colors":
+            // A colour as a declaration writes it, in every format its
+            // swatch's menu offers.
+            guard let text = arguments["color"] as? String, let color = DeveloperColor.nsColor(text) else { return ["error": "no color"] }
+            return ["formats": DeveloperColorFormats.options(for: color, original: text).map(\.text),
+                    "hex": DeveloperColor.css(color, like: "#")]
 
         // Console
         case "console.evaluate":
@@ -113,6 +119,12 @@ enum FullAutomation {
                   let details = await session.requestDetails(id) else { return ["error": "no request"] }
             return ["request": details.requestHeaders.map { [$0.name, $0.value] },
                     "response": details.responseHeaders.map { [$0.name, $0.value] }]
+        case "network.preview":
+            // What Preview writes under a picture.
+            guard let session = session(), let id = arguments["id"] as? String,
+                  let details = await session.requestDetails(id) else { return ["error": "no request"] }
+            guard let data = details.bodyData, let image = NSImage(data: data) else { return ["error": "no picture"] }
+            return ["caption": DeveloperRequestDetailsView.caption(image.size, bytes: data.count, type: details.mimeType ?? "")]
 
         // Sources
         case "sources.list":

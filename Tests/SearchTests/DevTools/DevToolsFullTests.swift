@@ -113,12 +113,38 @@ final class DevToolsFullTests: XCTestCase {
         let rules = try XCTUnwrap(styles["rules"] as? [[String: Any]], "\(styles)")
         XCTAssertTrue(rules.contains { ($0["selector"] as? String) == "#title" && (($0["properties"] as? [String]) ?? []).contains("color: rgb(10, 20, 30)") },
                       "the stylesheet's rule: \(rules)")
+        // A channel past what an integer holds, as a stylesheet may write
+        // one, in the formats its swatch offers: converting it stopped the app.
+        for (written, hex) in [("rgb(1e30, 0, 0)", "#ff0000"), ("rgb(-1e30, 10, 255)", "#000aff"), ("rgb(nan, 10, 255)", "#000aff")] {
+            let colors = try await perform("elements.colors", ["color": written], tab)
+            XCTAssertEqual((colors["formats"] as? [String])?.contains(hex), true, "\(written): \(colors)")
+            XCTAssertEqual(colors["hex"] as? String, hex, written)
+        }
 
         // Console: the page's message, and an evaluation.
         _ = try await tab.web.evaluateJavaScript("console.log('hello from the page'); true")
         let logged = try await perform("console.messages", ["contains": "hello from the page"], tab)
         XCTAssertTrue((logged["lines"] as? [[String: Any]] ?? []).contains { ($0["text"] as? String)?.contains("hello from the page") == true },
                       "\(logged)")
+        // A whole number past Int64's range, as any page may log one: written
+        // out in full, as Chrome does, where converting it stopped the app.
+        _ = try await tab.web.evaluateJavaScript("console.log(1e20, -1e20); console.log('%d', 1e20); true")
+        let large = try await perform("console.messages", ["contains": "100000000000000000000"], tab)
+        XCTAssertTrue((large["lines"] as? [[String: Any]] ?? []).contains {
+            $0["level"] as? String == "log" && ($0["text"] as? String)?.contains("100000000000000000000") == true
+        }, "\(large)")
+        for (expression, written) in [
+            ("1e20", "100000000000000000000"), ("-1e20", "-100000000000000000000"),
+            // Its shortest digits then zeros, as JavaScript writes it, not the double's exact value.
+            ("123456789012345678901", "123456789012345680000"), ("2 ** 63", "9223372036854776000"),
+            ("1e21", "1e+21"), ("1.7e308", "1.7e+308"),
+        ] {
+            let shown = try await perform("console.evaluate", ["expression": expression], tab)
+            XCTAssertEqual((shown["lines"] as? [[String: Any]])?.last?["text"] as? String, written, "\(expression): \(shown)")
+        }
+        _ = try await tab.web.evaluateJavaScript("console.log(NaN, Infinity, -Infinity); console.log('after the numbers'); true")
+        let after = try await perform("console.messages", ["contains": "after the numbers"], tab)
+        XCTAssertTrue((after["lines"] as? [[String: Any]] ?? []).contains { $0["text"] as? String == "after the numbers" }, "\(after)")
         let evaluated = try await perform("console.evaluate", ["expression": "6 * 7"], tab)
         XCTAssertTrue((evaluated["lines"] as? [[String: Any]] ?? []).contains { $0["text"] as? String == "42" }, "\(evaluated)")
 
@@ -132,6 +158,13 @@ final class DevToolsFullTests: XCTestCase {
         let headers = try await perform("network.headers", ["id": css["id"] as? String ?? ""], tab)
         XCTAssertTrue((headers["response"] as? [[String]] ?? []).contains { $0.first?.lowercased() == "content-type" }, "\(headers)")
         XCTAssertFalse((headers["request"] as? [[String]] ?? []).isEmpty, "\(headers)")
+        // A picture that says it is larger than an integer holds: its size
+        // under Preview stopped the app.
+        _ = try await tab.web.evaluateJavaScript("fetch('/huge.svg'); true")
+        let pictures = try await perform("network.requests", ["contains": "/huge.svg"], tab)
+        let huge = try XCTUnwrap((pictures["requests"] as? [[String: Any]])?.first { ($0["url"] as? String)?.hasSuffix("/huge.svg") == true }, "\(pictures)")
+        let preview = try await perform("network.preview", ["id": huge["id"] as? String ?? ""], tab)
+        XCTAssertEqual((preview["caption"] as? String)?.hasPrefix("100000000000000000000 × 1e+30 · "), true, "\(preview)")
 
         // Sources: the files, and a breakpoint the page stops at.
         let sources = try await perform("sources.list", [:], tab)
@@ -330,6 +363,7 @@ final class DevToolsFullTests: XCTestCase {
         "/app.css": .init(type: "text/css", body: "#title { color: rgb(10, 20, 30); margin: 4px; }\n"),
         "/app.js": .init(type: "text/javascript", body: "function compute(n) {\n  const doubled = n * 2;\n  return doubled;\n}\n"),
         "/data.json": .init(type: "application/json", body: "{\"ok\":true}"),
+        "/huge.svg": .init(type: "image/svg+xml", body: "<svg xmlns='http://www.w3.org/2000/svg' width='1e20' height='1e30'><rect width='9' height='9'/></svg>"),
         "/hostile": .init(type: "text/html", body: """
             <!doctype html><html lang="en"><title>hostile</title><body>
             <button id="visible">Press</button>
