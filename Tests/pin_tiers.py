@@ -25,6 +25,9 @@ def pins(st): return names(st, st["pins"])
 def rows(st): return names(st, st["listed"])
 def loose(st): return [x["url"].rsplit("/", 1)[-1] for x in st["tabs"] if x["id"] not in st["pins"] and not x["blank"]]
 def pin(id, **f): return sv.cmd({"do": "pin", "id": id, **f})
+# Whether this window draws pinned rows (TabLayout.showsPinRows): never
+# with its tabs across the top.
+def rows_drawn(): return sv.cmd({"do": "pinfolder", "action": "state"}).get("rows")
 def relaunch(**prefs):
     sv.sp("save"); sv.quit()
     for k, v in prefs.items(): subprocess.run(["defaults", "write", sv.SUITE, k, "-bool", "true" if v else "false"])
@@ -118,7 +121,12 @@ try:
     t.ok("switch off: squares move as they always did", pins(st) == ["d", "b", "a"], pins(st))
 
     # With the tabs across the top, too, every pin is a square to carry.
-    st = relaunch(sidebar=False, **{"pins.list": True})
+    # Through Settings, which sets every window: a window brought back keeps
+    # its own layout from windows.json, whatever "sidebar" says (b06f71c2).
+    relaunch(**{"pins.list": True})
+    sv.cmd({"do": "settings", "set": "tabs.layout", "value": "top"}); time.sleep(0.3)
+    st = sv.sp("state")
+    t.ok("across the top: this window draws no rows", rows_drawn() is False, rows_drawn())
     ids = {v: k for k, v in by_url(st).items()}
     pin(ids["a"], listed=True); st = sv.sp("state")
     sv.sp("move", id=ids["a"], to=0); st = sv.sp("state")
