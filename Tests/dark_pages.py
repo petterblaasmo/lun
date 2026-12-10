@@ -9,6 +9,7 @@ this is the wiring around it: the keys, the pause, the setting, the look.
 What can only be seen is in the shots, when a folder is named.
 """
 import plistlib
+import re
 import subprocess
 import sys
 import threading
@@ -40,9 +41,15 @@ CSS = (".card{background:#f4f4f4;color:#333;border:1px solid #ddd;padding:8px}"
        "body{background:#fff;color:#222;font:15px -apple-system} a{color:#06c} input{background:#fff;color:#111;border:1px solid #ccc}"
        + "".join(f".c{i}{{color:#{i:03x};background:#f{i % 10}f}}" for i in range(200)))
 
+# The light page with a picture the server keeps waiting for.
+PAGES["/slow"] = PAGES["/light"] + "<img src=/never.png width=10 height=10>"
+
 
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
+        if self.path == "/never.png":
+            time.sleep(60)
+            return
         if self.path == "/site.css":
             body = CSS.encode()
             self.send_response(200); self.send_header("Content-Type", "text/css")
@@ -79,6 +86,17 @@ def press(*mods):
     if "opt" in mods: sv.cmd({"do": "press", "code": 2, "chars": "d", "mods": ["cmd", *mods]})
     else: sv.cmd({"do": "keyeq", "code": 2, "chars": "d", "mods": list(mods)})
     time.sleep(0.8)
+# What a peek's and the newest small window's page has for its ground: dark
+# once it is darkened. Neither is in the row `tabs` lists.
+GROUND = "getComputedStyle(document.body).backgroundColor"
+def peeked(): return sv.cmd({"do": "peek", "js": GROUND})["value"]
+def little(): return sv.cmd({"do": "little", "what": "js", "js": GROUND})["value"]
+def turns(read, dark):
+    for _ in range(30):
+        n = [int(float(x)) for x in re.findall(r"[\d.]+", read())[:3]]
+        if len(n) == 3 and (max(n) < 80) == dark: return True
+        time.sleep(0.2)
+    return False
 def ui(**f): sv.cmd({"do": "ui", **f}); time.sleep(0.8)
 def sites():
     out = subprocess.run(["defaults", "export", sv.SUITE, "-"], capture_output=True).stdout
@@ -183,6 +201,31 @@ try:
     press("shift")
     t.ok("…and ⇧⌘D lets it go", not dusked(back) and (state(back) or {}).get("shown") is False, state(back))
     t.ok("…kept for the site", sites() == {"localhost": False}, sites())
+
+    # A peek and Little Lun at a site not seen yet this session (#1439): a
+    # fresh start, so nothing is known of either site. The peek's page never
+    # finishes loading, so only its first frame can say what it looks like.
+    sv.quit(); sv.setup()
+    subprocess.run(["defaults", "write", sv.SUITE, "look", "-string", "dark"])
+    sv.launch()
+    open_("about:blank")
+    ui(dusk=True)
+    sv.cmd({"do": "peek", "url": f"http://localhost:{srv.server_port}/slow"}); time.sleep(1)
+    t.ok("a peek at a site not seen yet is darkened, from its first frame", turns(peeked, True), peeked())
+    sv.cmd({"do": "peek", "url": "close"})
+    sv.cmd({"do": "little", "what": f"http://127.0.0.1:{srv.server_port}/light"}); time.sleep(1)
+    t.ok("…and Little Lun", turns(little, True), little())
+    # As Lun ships, dark pages off: ⇧⌘D is the site's Boost's Dark, and
+    # reaches a small window already open on the site.
+    ui(dusk=False)
+    t.ok("turned off: Little Lun's page is let go", turns(little, False), little())
+    front = open_(f"http://127.0.0.1:{srv.server_port}/light")
+    sv.cmd({"do": "select", "id": front}); time.sleep(0.4)
+    press("shift")
+    t.ok("⇧⌘D with dark pages off: the tab goes dark", dusked(front), state(front))
+    t.ok("…and the small window on the site with it", turns(little, True), little())
+    press("shift")
+    t.ok("⇧⌘D again: both let go", not dusked(front) and turns(little, False), (state(front), little()))
 finally:
     t.done(); sv.finish()
 sys.exit(1 if t.failed else 0)
