@@ -512,8 +512,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     private(set) var documentGeneration: UInt64 = 0
 
+    /// The page on screen didn't all arrive: the connection broke, or it was
+    /// stopped. Until the next page.
+    var brokeOff = false
+
     func didCommit() {
         documentGeneration &+= 1
+        brokeOff = false
         if showingPDF { showingPDF = false }
         lastHeard = nil
         built?.draftFrames.removeAll()
