@@ -6388,6 +6388,18 @@ final class Bench {
             case "close": LittleWindow.all.last?.close()
             case "state": break
             case "look": break
+            case "stage":
+                // The newest one drawn off every screen, its page running as
+                // one on screen does (FoldFrames.stage).
+                guard Store.testing, NSApp.isHidden else { answer(["error": "little stage is for hidden test runs"]); return }
+                guard let number = LittleWindow.all.last?.windowNumber, let window = NSApp.window(withWindowNumber: number) else {
+                    answer(["error": "no small window to stage"]); return
+                }
+                window.contentView?.layoutSubtreeIfNeeded()
+                guard FoldFrames.stage(window) else { answer(["error": "the window would have shown"]); return }
+            case "come":
+                // Brought forward, as a link to the page it has does.
+                LittleWindow.all.last?.front()
             case "go":
                 guard let text = request["url"] as? String, let url = URL(string: text) else {
                     answer(["error": "little go needs an address"]); return
@@ -6466,6 +6478,14 @@ final class Bench {
                 "said": LittleWindow.all.last?.said ?? "",
                 "zoom": LittleWindow.all.last?.tab.built.map { Double($0.pageZoom) } ?? 0,
                 "failures": LittleWindow.all.map { $0.tab.failure ?? "" },
+                "loading": LittleWindow.all.map { $0.tab.loading },
+                "inView": LittleWindow.all.map(\.inView),
+                "signIns": LittleWindow.all.map { $0.tab.wifiSignIn?.absoluteString ?? "" },
+                "processes": LittleWindow.all.map { $0.tab.built.flatMap { $0.value(forKey: "_webProcessIdentifier") as? Int } ?? 0 },
+                // The file each one's link turned out to be, and how it went.
+                "files": LittleWindow.all.map { little in little.file.name.map { "\($0) \(little.file.state == .coming ? "coming" : little.file.state == .failed ? "failed" : "saved")" } ?? "" },
+                // Whether each one's page still has a browser to answer for it.
+                "answered": LittleWindow.all.map { $0.tab.built?.navigationDelegate != nil && $0.tab.built?.uiDelegate != nil },
                 // Private tabs left out of a real run's, as in `tabs`.
                 "tabs": browser.tabs.filter { Store.testing || !$0.shy }
                     .map { ($0.pin != nil ? "PIN " : "") + ($0.address?.host() ?? "blank") },
