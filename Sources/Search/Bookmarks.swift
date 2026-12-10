@@ -1585,6 +1585,7 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
                     guard let self, (note.object as? NSMenu) === NSApp.mainMenu else { return }
                     self.tracking = true
                     self.look()
+                    if let main = NSApp.mainMenu { MenuStays.begin { self.openBehind(in: main, up: $0) } }
                 }
             },
             // However the menu bar is let go of.
@@ -1592,6 +1593,7 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
                 MainActor.assumeIsolated {
                     guard (note.object as? NSMenu) === NSApp.mainMenu else { return }
                     self?.tracking = false
+                    MenuStays.end()
                 }
             },
         ]
@@ -1657,14 +1659,34 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
         }
         for item in made { menu.addItem(item) }
         addOpenAll(to: menu, folder.children ?? [])
-        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        show(menu)
     }
 
     /// The bookmarks bar's », at the pointer: those the bar has no room
     /// for, as their folders' menus show them, folders opening as they are
     /// reached (idea 958).
     func popUp(_ nodes: [Bookmark], title: String) {
-        overflow(nodes, title: title).popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        show(overflow(nodes, title: title))
+    }
+
+    /// A menu of bookmarks, at the pointer until it closes.
+    private func show(_ menu: NSMenu) {
+        MenuStays.begin { self.openBehind(in: menu, up: $0) }
+        defer { MenuStays.end() }
+        menu.popUp(positioning: nil, at: NSEvent.mouseLocation, in: nil)
+    }
+
+    /// A ⌘-click in the open `menu`: the bookmark under the pointer opens
+    /// in a new tab behind, and the menu stays for the next (#1438), as the
+    /// list under the bookmark button does. False when it is on anything
+    /// else, which is then picked as by any click. It opens as the button
+    /// comes `up`, as any pick does.
+    private func openBehind(in menu: NSMenu, up: Bool) -> Bool {
+        guard let item = MenuStays.picked(in: menu), item.target === self, let node = item.representedObject as? Bookmark,
+              let url = node.url.flatMap(URL.init(string:)), let browser = shown
+        else { return false }
+        if up { browser.openBookmark(url, behind: true) }
+        return true
     }
 
     /// That menu, unshown. The bench reads and picks from it.

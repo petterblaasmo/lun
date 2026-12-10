@@ -8709,7 +8709,10 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func openBookmark(_ url: URL) {
-        let behind = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false
+        openBookmark(url, behind: NSApp.currentEvent?.modifierFlags.contains(.command) ?? false)
+    }
+
+    func openBookmark(_ url: URL, behind: Bool) {
         if !behind, let active, active.isBlank || active.page?.kind == .bookmarks, active.pin == nil, !active.floating {
             active.go(to: url)
             editing = false
