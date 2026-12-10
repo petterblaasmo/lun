@@ -26,8 +26,8 @@ enum DeveloperColorFormats {
         func add(_ text: String, _ section: Int) {
             if text.lowercased() != lower, !output.contains(where: { $0.text == text }) { output.append(.init(text: text, section: section)) }
         }
-        let bytes = [r, g, b].map { DeveloperColor.byte($0) }
-        let alphaByte = DeveloperColor.byte(alpha)
+        let bytes = [r, g, b].map { (part: Double) -> Int in DeveloperColor.byte(CGFloat(part)) }
+        let alphaByte = DeveloperColor.byte(CGFloat(alpha))
         if opaque, let name = DeveloperColor.names.first(where: { Int($0.value.0) == bytes[0] && Int($0.value.1) == bytes[1] && Int($0.value.2) == bytes[2] })?.key {
             add(name, 0)
         }
