@@ -75,4 +75,32 @@ final class LittleWindowDrawnTests: XCTestCase {
         }
         tab.close()
     }
+
+    /// A link that is a file says so in place of a white page: its name once
+    /// it is asked for, and where it is once it has come.
+    func testAFileIsSaidAndAPageTakesItsPlace() async throws {
+        _ = NSApplication.shared
+        let file = LittleFile()
+        XCTAssertNil(file.name)
+        file.name = "invoice.pdf"
+        for dark in [false, true] {
+            let card = LittleFileCard(file: file) {}
+            let white = LittleFileCard(file: LittleFile()) {}
+            let size = CGSize(width: 600, height: 330)
+            let drawn = try await draw(card, size: size, name: "little-file-coming", dark: dark)
+            let empty = try await draw(white, size: size, name: "little-file-none", dark: dark)
+            XCTAssertNotEqual(drawn.tiffRepresentation, empty.tiffRepresentation)
+        }
+        let saved = URL(fileURLWithPath: "/tmp/Downloads/invoice 2.pdf")
+        file.ended(saved)
+        XCTAssertEqual(file.name, "invoice 2.pdf")
+        XCTAssertEqual(file.state, .saved(saved))
+        for dark in [false, true] {
+            _ = try await draw(LittleFileCard(file: file) {}, size: CGSize(width: 600, height: 330), name: "little-file-saved", dark: dark)
+        }
+        file.ended(nil)
+        XCTAssertEqual(file.state, .failed)
+        file.clear()
+        XCTAssertNil(file.name)
+    }
 }

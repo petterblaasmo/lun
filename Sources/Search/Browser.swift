@@ -11291,6 +11291,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             let source = tab(for: webView)
             if clicked {
                 openCompose(compose, beside: source)
+                LittleWindow.handedOff(webView)
             } else if Store.testing {
                 Browser.handedOff.append("\(scheme): asked")
             } else {
@@ -11299,6 +11300,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                     let question = Question("Write an email in \u{201C}\(name)\u{201D}?",
                                             detail: "\(webView.url?.host() ?? "This page") wants to start an email.", confirm: "Write")
                     Dialogs.show(question, over: webView) { [weak self, weak source] ok in
+                        defer { LittleWindow.handedOff(webView) }
                         guard ok else { return }
                         self?.openCompose(compose, beside: source)
                     }
@@ -11308,6 +11310,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }
         guard let app = NSWorkspace.shared.urlForApplication(toOpen: url) else {
             if Store.testing { Browser.handedOff.append("\(scheme): no app") }
+            // All a small window's link was: said, or it stays white.
+            LittleWindow.empty(webView)?.tab.failure = "No app on this Mac opens this link."
             return
         }
         // The site and the app, for Always allow (AppSites.swift): a web
@@ -11322,17 +11326,20 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             } else {
                 NSWorkspace.shared.open(url)
             }
+            LittleWindow.handedOff(webView)
             return
         }
         // A test run can't show the question (see Dialogs): it says it would.
         if Store.testing {
             Browser.handedOff.append("\(scheme): asked")
+            LittleWindow.handedOff(webView)
             return
         }
         if clicked, ["mailto", "tel"].contains(scheme) {
             // Never back to Search, made the Mac's email app with no webmail
             // chosen: the next app that takes email links.
             if scheme == "mailto" { Mail.handToSystem(url) } else { NSWorkspace.shared.open(url) }
+            LittleWindow.handedOff(webView)
             return
         }
         let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
@@ -11345,6 +11352,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                     detail: "\(webView.url?.host() ?? "This page") wants to open \(name).", confirm: "Open",
                                     check: offered.map { AppSites.offer(site: $0.site, app: name, shy: page?.shy ?? false) })
             Dialogs.show(question, over: webView) { [weak self] ok in
+                defer { LittleWindow.handedOff(webView) }
                 guard ok else { return }
                 if let offered, question.checked {
                     self?.allowApp(offered.app, site: offered.site, in: page)
@@ -11496,7 +11504,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
            (action.request.httpMethod ?? "GET").uppercased() == "GET",
            let url = action.request.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
            LittleWindow.holding(opener.id) != nil {
-            DispatchQueue.main.async { opener.go(to: url) }
+            // The page's own request, not its address alone: without the
+            // page it came from (Referer), a site's way out or a file kept
+            // for its own pages answered with an error.
+            let request = action.request
+            DispatchQueue.main.async { [weak webView] in webView?.load(request) }
             return nil
         }
         let tab = Tab(shy: opener.shy, configuration: configuration)
@@ -11701,7 +11713,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
         keep(download, from: webView)
-        dropEmpty(webView)
+        if !LittleWindow.becameFile(webView, download) { dropEmpty(webView) }
     }
 
     func webView(
@@ -11714,7 +11726,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
         keep(download, from: webView)
-        dropEmpty(webView)
+        if !LittleWindow.becameFile(webView, download) { dropEmpty(webView) }
     }
 
     /// A coding agent with no folder of its own (AgentFiles) downloads
@@ -12310,6 +12322,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             parkedTabs.first { $0.built === webView }?.didCommit()
             // A small window's page came: what failed before it is over.
             littleTab(for: webView)?.failure = nil
+            LittleWindow.pageCame(webView)
             // A peek or a small window opens at the size the site has, or
             // the one in Settings, as a tab does: neither is in the row,
             // and both opened at 100% (#691).
@@ -12552,6 +12565,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         LittleWindow.all.first { $0.tab.built === webView }?.tab
     }
 
+    /// The tab a page is the page of, in the row or in a small window of its
+    /// own, for what either must answer to: its process ending, a
+    /// certificate nobody vouches for.
+    func ownTab(for webView: WKWebView) -> Tab? {
+        tab(for: webView) ?? littleTab(for: webView)
+    }
+
     /// Popups belong to the view that received the gesture, including pages
     /// in a Peek or Little window that have no row in this browser yet.
     func popupTab(for webView: WKWebView) -> Tab? {
@@ -12594,6 +12614,7 @@ extension Browser: WKDownloadDelegate {
             if let file { keepDownloadsFolder(file.deletingLastPathComponent(), for: to.deletingLastPathComponent()) }
         }
         guard let file else {
+            LittleWindow.fileEnded(download, saved: nil)
             if let ended = fetches.destinationCancelled(download) {
                 ended.owner.relinquish(download)
             } else {
@@ -12602,6 +12623,7 @@ extension Browser: WKDownloadDelegate {
             completionHandler(nil)
             return
         }
+        LittleWindow.fileGoes(download, to: file)
         fetches.going(download, to: file, cancel: finderCancellation(for: download))
         // A retry is numbered afresh from the name asked for, or the one you
         // gave it: never from "report 2.pdf", whose own " 2" is not its name.
@@ -12619,6 +12641,7 @@ extension Browser: WKDownloadDelegate {
         let ended = fetches.finish(download, file: file)
         (ended?.owner ?? self).relinquish(download)
         guard ended != nil else { return }
+        LittleWindow.fileEnded(download, saved: file)
         guard let file else {
             announce("Download finished")
             return
@@ -12835,6 +12858,7 @@ extension Browser: WKDownloadDelegate {
         let entry = fetches.entry(for: download)
         guard let ended = fetches.fail(download, error: error, resumeData: resumeData) else { return }
         ended.owner.relinquish(download)
+        LittleWindow.fileEnded(download, saved: nil)
         if let entry, Browser.movesAfterRefusal(entry, error) {
             entry.askedAfterRefusal = true
             DispatchQueue.main.async { [weak self] in self?.moveAfterRefusal(entry) }

@@ -26,6 +26,7 @@ Checks, in order:
      certificate
   4. the sign-in page it offers opens
   5. signed in, a site with a wrong certificate is asked about as before
+  Both the sign-in and the question also from a link's small window.
 """
 import json
 import os
@@ -212,6 +213,13 @@ def main():
         page = until(lambda: tab(login) if tab(login)["title"] == "Wi-Fi sign-in" else None, 10) or tab(login)
         t.ok("the sign-in page opens", page["title"] == "Wi-Fi sign-in", page)
 
+        # The same site in a small window: the sign-in there too.
+        little = lambda what: sv.cmd({"do": "little", "what": what})
+        little("https://news.test/")
+        got = until(lambda: little("state") if any(little("state")["signIns"]) else None, 15) or little("state")
+        t.ok("in a small window too, it says the Wi-Fi wants a sign-in", got["signIns"] == [LOGIN], (got["signIns"], got["failures"]))
+        little("close")
+
         # 5. Signed in: a wrong certificate is a wrong certificate again.
         state["signed_in"] = True
         # Past the moment one answer is shared between tabs failing together.
@@ -223,6 +231,12 @@ def main():
              "bad.test can't prove who it is" in dialogs()[before:], dialogs())
         t.ok("and says nothing of a sign-in", not tab(id).get("wifiSignIn"), tab(id))
         t.ok("and nothing crossed its certificate", not asked("through-tls"), asked("through-tls"))
+        # And in a small window, which failed as not secure with no way on.
+        before = len(dialogs())
+        little("https://bad-little.test/")
+        until(lambda: len(dialogs()) > before, 15)
+        t.ok("in a small window too, it is asked about", "bad-little.test can't prove who it is" in dialogs()[before:],
+             (dialogs()[before:], little("state")["failures"]))
     finally:
         sv.finish()
         for kind in ("WebKit", "Caches", "HTTPStorages"):
