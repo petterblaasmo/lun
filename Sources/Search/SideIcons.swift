@@ -13,9 +13,9 @@ import SwiftUI
 // - recording (an extension, RecordingIndicator): a red dot in the top
 //   corner;
 // - the page's host, on every tile, and private: in the tooltip;
-// - the close cross, on the tab you're on only, in its top-leading corner
-//   and only once the pointer has stayed a moment (crossDwell): passing
-//   over a 32 pt tile, or clicking it for the address, must not close it.
+// - the close cross, on every tab's tile but a pin's, in its top-leading
+//   corner and only once the pointer has stayed a moment (crossDwell):
+//   passing over a 32 pt tile, or clicking it, must not close it.
 // A pair (Split View) is one tile with both marks, one over the other; a
 // group is a short heading with the group's first letter, its tiles held by
 // a thin bracket.
@@ -141,8 +141,10 @@ struct IconTile: View, Equatable {
     @State private var hovering = false
     /// Over the cross itself, which reaches past the tile's corner.
     @State private var overCross = false
-    /// The pointer has stayed long enough for the cross (crossDwell).
-    @State private var dwelled = false
+    /// The tab the pointer has stayed on long enough for its cross
+    /// (crossDwell). Not only that it has: a change of space hands the tile
+    /// under the pointer another tab (Browser.rowKey), which waits for its own.
+    @State private var dwelledOn: Tab.ID?
     @State private var selectedOnPress = false
     @State private var pressed = false
     /// This tile, for the bench's list of them (IconTiles).
@@ -151,21 +153,27 @@ struct IconTile: View, Equatable {
     // The host on every tile, as a tile has no room to say it (7c1028f4).
     private var tip: String { IconTiles.tip(tab, address: AtRest.said(tab.restAddress, always: true)) }
     private var speaker: Bool { CornerSpeaker.shows(for: tab) }
-    private var closable: Bool { interactive && live && tab.pin == nil }
-    private var crossShows: Bool { closable && dwelled && (hovering || overCross) }
+    private var closable: Bool { interactive && tab.pin == nil }
+    private var dwelled: Bool { dwelledOn == tab.id }
+    /// The pointer is where the corner's cross would come for it.
+    private var awaitsCross: Bool { closable && !middle && (hovering || overCross) }
+    private var crossShows: Bool { awaitsCross && dwelled }
     /// Close button in the middle of the icon (#778): the tab you're on
     /// trades its mark for a big × the moment the pointer is over it, and a
-    /// click there closes it, as before idea 1312. Off unless turned on.
-    private var middle: Bool { prefs.iconCrossInMiddle }
+    /// click there closes it, as before idea 1312. Off unless turned on. The
+    /// tabs behind keep the corner's, their middle being the click that
+    /// picks them.
+    private var middle: Bool { prefs.iconCrossInMiddle && live }
     private var middleCrossShows: Bool { middle && closable && hovering }
 
-    /// How long the pointer stays on the tab you're on before its cross
-    /// shows: a pass over the column, or a click for the address, is quicker.
+    /// How long the pointer stays on a tile before its cross shows: a pass
+    /// over the column, or a click for the tab or its address, is quicker.
     static let crossDwell: Duration = .milliseconds(500)
     /// The cross, in the tile's terms: a small disc on its top-leading
     /// corner, a little past it, as the speaker sits on the bottom-trailing
     /// one. It takes presses there only — never the middle, where a click
-    /// is for the tab (the field with its address, on the tab you're on).
+    /// is for the tab (picking it, or the field with its address on the one
+    /// you're on).
     static let crossFrame = CGRect(x: -3, y: -3, width: 13, height: 13)
 
     var body: some View {
@@ -193,12 +201,6 @@ struct IconTile: View, Equatable {
             }
         }
         .frame(width: Metrics.iconTile, height: Metrics.iconTile)
-        // Only the tab already on screen wears a cross, so picking another
-        // tile cannot close it with that same press; and only after the
-        // dwell, in the corner, so neither can a click for its address.
-        .overlay(alignment: .topLeading) {
-            if closable && !middle { cross }
-        }
         .overlay {
             if closable && middle {
                 CloseClick(armed: middleCrossShows, act: close)
@@ -237,6 +239,15 @@ struct IconTile: View, Equatable {
             browser.clearTabSelection()
             browser.select(tab)
         })
+        // Only after the dwell, and in the corner, so neither picking a
+        // tile nor a click for its address can close it. Over the press
+        // (TabPress), not under it: under it, pressing a tab behind's cross
+        // brought that tab to the front before closing it. On a tab behind
+        // only while the pointer is there: a long column would otherwise
+        // hold one for every tile.
+        .overlay(alignment: .topLeading) {
+            if closable && !middle && (live || awaitsCross) { cross }
+        }
         .modifier(OneClick(double: live) {
             guard interactive, !selectedOnPress, TabClick.flags.intersection([.command, .shift, .option]).isEmpty else { return }
             browser.clearTabSelection()
@@ -248,10 +259,13 @@ struct IconTile: View, Equatable {
         .modifier(OptionClick { if interactive { browser.optionClick(tab) } })
         .overlay { if interactive { MiddleClick(act: close) } }
         .onHover { over in hovering = over }
-        .task(id: closable && !middle && (hovering || overCross)) {
-            guard closable && !middle && (hovering || overCross) else { dwelled = false; return }
+        // Begun again for another tab in this tile, and for one just picked:
+        // the second of two quick clicks must not meet its cross.
+        .task(id: CrossWait(tab: tab.id, live: live, waits: awaitsCross)) {
+            guard awaitsCross else { dwelledOn = nil; overCross = false; return }
+            guard !dwelled else { return }
             try? await Task.sleep(for: Self.crossDwell)
-            if !Task.isCancelled { dwelled = true }
+            if !Task.isCancelled { dwelledOn = tab.id }
         }
         .onAppear {
             guard interactive else { return }
@@ -301,6 +315,13 @@ struct IconTile: View, Equatable {
         .animation(Motion.quick, value: speaker)
         .animation(Motion.quick, value: tab.recording)
         .transition(.row(from: .center))
+    }
+
+    /// What the wait for the corner's cross is for.
+    private struct CrossWait: Equatable {
+        let tab: Tab.ID
+        let live: Bool
+        let waits: Bool
     }
 
     /// Put away rather than closed, in a group (Browser.closeTab).
