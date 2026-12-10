@@ -680,6 +680,9 @@ final class Browser: NSObject, ObservableObject {
         get { typing.ending }
         set { if typing.ending != newValue { typing.ending = newValue } }
     }
+    /// The address of the row the ending comes from, which is where Return
+    /// goes while there is one (History.finish). Nothing draws it.
+    private var endingPlace: URL?
     /// Which row the arrow keys have walked to, if any.
     var picked: Int? {
         get { typing.picked }
@@ -3305,6 +3308,9 @@ final class Browser: NSObject, ObservableObject {
     @Published private(set) var tabPicked: Int?
     /// The address the edit began with: nothing is offered for that.
     private var tabOriginal = ""
+    /// What is typed there with its ending, and the row's own address, where
+    /// Return goes while the field still says exactly that (see endingPlace).
+    private var tabFinished: (text: String, place: URL)?
     /// Whether this edit brings the site card under the field: not for a
     /// click with Settings › "Clicking the tab you're on edits its address
     /// only" on; always for Site Information… (SiteCardPanel.follow).
@@ -3341,6 +3347,7 @@ final class Browser: NSObject, ObservableObject {
         renamingTab = false
         tabDraft = Address.editable(url)
         tabOriginal = tabDraft
+        tabFinished = nil
         tabOffers = []
         tabPicked = nil
         tabEditCard = card ?? !prefs.tabClickAddressOnly
@@ -3351,13 +3358,15 @@ final class Browser: NSObject, ObservableObject {
     /// address the field completes to, if any.
     func tabTyped(_ text: String) -> String? {
         tabPicked = nil
+        tabFinished = nil
         let words = text.trimmingCharacters(in: .whitespaces)
         guard editingTab != nil, !renamingTab, !words.isEmpty, text != tabOriginal else {
             tabOffers = []
             return nil
         }
-        let (offers, ending) = placeOffers(for: text)
+        let (offers, ending, place) = placeOffers(for: text)
         tabOffers = offers
+        if let ending, let place { tabFinished = (text + ending, place) }
         return ending
     }
 
@@ -3452,7 +3461,8 @@ final class Browser: NSObject, ObservableObject {
             takeTabOffer(offer)
             return
         }
-        guard let url = address ?? destination(for: tabDraft) else {
+        let finished = tabFinished.flatMap { $0.text == tabDraft ? $0.place : nil }
+        guard let url = address ?? finished ?? destination(for: tabDraft) else {
             // Stay put and say so, rather than quietly throwing the edit away.
             refusals += 1
             return
@@ -10001,7 +10011,7 @@ final class Browser: NSObject, ObservableObject {
             : nil
         if siteOffer != site { siteOffer = site }
 
-        (offers, ending) = placeOffers(for: typed)
+        (offers, ending, endingPlace) = placeOffers(for: typed)
         // The empty page of a pair is there to bring a page in, and its list
         // of open tabs goes once typing starts (SplitView's OpenTabs): the
         // open tabs that answer to what is typed come first, as in ⌘K, so
@@ -10064,6 +10074,7 @@ final class Browser: NSObject, ObservableObject {
         let address = Address.pretty(first.url)
         ending = !words.isEmpty && words == typed && address.lowercased().hasPrefix(words.lowercased()) && address.count > words.count
             ? String(address.dropFirst(words.count)) : nil
+        endingPlace = first.url
     }
 
     /// Open tabs among the places for what is typed, as Firefox and Zen rank
@@ -10241,9 +10252,10 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// What an address field offers for what is typed in it, and the rest of
-    /// the address it would complete to: ⌘L's field and the one in the tab
-    /// ask the same question (#534).
-    func placeOffers(for typed: String) -> (offers: [Suggestion], ending: String?) {
+    /// the address it would complete to, with the address of the row that
+    /// comes from: ⌘L's field and the one in the tab ask the same question
+    /// (#534).
+    func placeOffers(for typed: String) -> (offers: [Suggestion], ending: String?, place: URL?) {
         // Three places and, if it can't be a place, a search. No open pages:
         // ⌘K exists for those, and mixing them in here made the list long
         // enough that reading it cost more than typing the address would have.
@@ -10322,11 +10334,11 @@ final class Browser: NSObject, ObservableObject {
         // Towards where you have been first, as before bookmarks were here,
         // then towards a bookmark.
         let places = list.filter { $0.kind != .open && $0.kind != .elsewhere && !$0.kind.isCommand }
-        let ending = command != nil ? nil
-            : history.completion(for: typed, among: places.filter { $0.kind != .bookmark } + places.filter { $0.kind == .bookmark })
+        let finish = command != nil ? nil
+            : history.finish(typed, among: places.filter { $0.kind != .bookmark } + places.filter { $0.kind == .bookmark })
         // Worked out from the addresses, before a search page's row is read
         // as the words it searched: the grey ending still finishes an address.
-        return (readAsSearches(list, typed: typed), ending)
+        return (readAsSearches(list, typed: typed), finish?.rest, finish?.place)
     }
 
     /// A page from history that is a search's results reads as the search
@@ -10609,15 +10621,17 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// Return. A row picked from the list wins; otherwise what the field was
-    /// finishing for you wins; otherwise what you actually typed. If none of
-    /// those is a place, nothing happens and the field says so.
+    /// finishing for you wins, at the address of the row it comes from;
+    /// otherwise what you actually typed. If none of those is a place,
+    /// nothing happens and the field says so.
     ///
     /// `aside`: ⌘Return, as in Safari. The place opens in a new tab and the
     /// tab you were on is left as it was, behind it unless `front` (⇧⌘Return)
     /// asks to go there. In ⌘T's floating field, whose Return opens a new tab
     /// already, it takes the field as it is instead (see submitAsShown).
-    func submit(aside: Bool = false, front: Bool = false) {
-        if aside, launching, !summoning, siteChip == nil, submitAsShown() { return }
+    /// `taken`: → has put the ending in the text, which only the editor knows.
+    func submit(aside: Bool = false, front: Bool = false, taken: Bool = false) {
+        if aside, launching, !summoning, siteChip == nil, submitAsShown(taken: taken) { return }
         // Words given to ⌘K over a page go to a new tab (see switcherFallback).
         let fromSwitcher = summoning && active?.isBlank == false
         // A page already open is switched to, not opened again.
@@ -10674,7 +10688,7 @@ final class Browser: NSObject, ObservableObject {
         if let picked, offers.indices.contains(picked) {
             target = offers[picked].url
         } else if ending != nil {
-            target = Address.url(from: completed)
+            target = endingPlace ?? Address.url(from: completed)
         } else {
             target = destination(for: typed)
         }
@@ -10714,11 +10728,12 @@ final class Browser: NSObject, ObservableObject {
     /// what the field shows, in a new tab in front, as Return opens one. An
     /// address as typed or as Tab finished it, never the open tab it belongs
     /// to; anything else searched for with the default engine. The row picked
-    /// by the typing, the grey ending and a site shortcut are passed over.
+    /// by the typing, the grey ending and a site shortcut are passed over; an
+    /// ending `taken` with → is the field's, and goes where Return takes it.
     /// False leaves the key to Return: nothing typed, where the New Tab row is
     /// what there is to take (#1353), a command walked to, or another app's
     /// link.
-    private func submitAsShown() -> Bool {
+    private func submitAsShown(taken: Bool) -> Bool {
         let row = walkedRow
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         if let row {
@@ -10730,8 +10745,9 @@ final class Browser: NSObject, ObservableObject {
             ending = nil
             return false
         }
-        let address = row == nil ? Address.url(from: text) : nil
-        guard let url = row?.url ?? Address.file(from: text) ?? address ?? searchURL(for: text) else {
+        let finished = taken && row == nil && ending != nil ? endingPlace : nil
+        let address = row == nil ? finished ?? Address.url(from: text) : nil
+        guard let url = row?.url ?? finished ?? Address.file(from: text) ?? address ?? searchURL(for: text) else {
             refusals += 1
             return true
         }
@@ -10741,7 +10757,7 @@ final class Browser: NSObject, ObservableObject {
             return true
         }
         goFromField(to: url, fromSwitcher: false, aside: false, front: true, typedAddress: address != nil,
-                    guessed: address != nil && !text.contains("://"))
+                    guessed: address != nil && finished == nil && !text.contains("://"))
         return true
     }
 

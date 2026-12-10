@@ -2653,12 +2653,12 @@ struct ContentView: View {
            ContentView.inAddressField(window) {
             // In ⌘T's field it takes the text as it is, and an ending → took
             // (no longer selected) is part of that: only the editor knows.
-            if browser.launching, let ending = browser.ending, let editor = window.firstResponder as? NSTextView,
-               editor.string == browser.typed + ending,
-               editor.selectedRange() != NSRange(location: browser.typed.utf16.count, length: ending.utf16.count) {
-                browser.typed = editor.string
+            var taken = false
+            if browser.launching, let ending = browser.ending, let editor = window.firstResponder as? NSTextView {
+                taken = editor.string == browser.typed + ending
+                    && editor.selectedRange() != NSRange(location: browser.typed.utf16.count, length: ending.utf16.count)
             }
-            browser.submit(aside: true, front: shifted)
+            browser.submit(aside: true, front: shifted, taken: taken)
             return true
         }
         // The same in a tab's own address, typed into in the column or across

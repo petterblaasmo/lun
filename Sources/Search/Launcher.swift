@@ -52,6 +52,9 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
     @Published private(set) var offers: [Suggestion] = []
     /// The rest of the best match, after the caret, as ⌘L's field draws it.
     @Published private(set) var ending: String?
+    /// The address of the row the ending comes from, where Return goes while
+    /// there is one, as in the window's field.
+    private var endingPlace: URL?
     /// The row Return will take.
     @Published var picked: Int? {
         didSet { pickedByTyping = false }
@@ -338,6 +341,7 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
         // or address starts with the words goes above the places.
         offers = Browser.arrange(open: open, among: rest, typed: typed, ending: places.ending)
         ending = places.ending
+        endingPlace = places.place
         if target.prefs.returnTakesTop, offers.first?.canBePickedWhileTyping(typed, ending: ending) == true {
             picked = 0
             pickedByTyping = true
@@ -420,7 +424,7 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
         } else if let chosen {
             url = chosen.url
         } else if let ending {
-            url = Address.url(from: typed + ending)
+            url = endingPlace ?? Address.url(from: typed + ending)
         } else {
             url = target.destination(for: typed)
         }
