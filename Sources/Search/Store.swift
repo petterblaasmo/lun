@@ -269,6 +269,45 @@ enum Store {
         try? FileManager.default.moveItem(at: file, to: aside)
     }
 
+    /// A list read whole at launch and written whole at every change: what
+    /// `decode` makes of it, or nil when there is nothing to read. One that
+    /// is there but doesn't read is set aside (quarantine) before anything
+    /// is saved: read as empty and written over at the next change, it took
+    /// everything it held with it. If it can't be set aside it is `held`.
+    /// An empty file has nothing to keep, and is as good as none.
+    static func read<T>(_ file: URL, _ decode: (Data) -> T?) -> T? {
+        reading.lock()
+        defer { reading.unlock() }
+        let files = FileManager.default
+        guard files.fileExists(atPath: file.path) else {
+            stuck.remove(file)
+            return nil
+        }
+        if let data = try? Data(contentsOf: file) {
+            if let kept = decode(data) { return kept }
+            if data.isEmpty { return nil }
+        }
+        // Read again and again in a run, and tried once: it is set aside at
+        // the next launch that can, with nothing of this run in its place.
+        guard !stuck.contains(file) else { return nil }
+        quarantine(file)
+        let moved = !files.fileExists(atPath: file.path)
+        if !moved { stuck.insert(file) }
+        NSLog("Lun: %@ didn't read; %@", file.lastPathComponent, moved ? "set aside" : "it couldn't be set aside, and isn't written over")
+        return nil
+    }
+
+    /// Whether a file `read` couldn't read nor set aside is still there:
+    /// nothing is written over it then, and it isn't removed.
+    static func held(_ file: URL) -> Bool {
+        reading.lock()
+        defer { reading.unlock() }
+        return stuck.contains(file) && FileManager.default.fileExists(atPath: file.path)
+    }
+
+    private static let reading = NSLock()
+    nonisolated(unsafe) private static var stuck: Set<URL> = []
+
     /// Settings live apart too: a test that changes what the tabs wear or
     /// where the tabs go must not change yours.
     /// A folder of its own (--user-data-dir) has settings of its own,
