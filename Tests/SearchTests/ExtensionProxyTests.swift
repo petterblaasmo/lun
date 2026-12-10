@@ -471,7 +471,9 @@ final class ExtensionProxyTests: XCTestCase {
         let started = Date()
         let answer = await script.find(url: "https://a/", host: "a")
         XCTAssertEqual(answer, "DIRECT")
-        XCTAssertLessThan(Date().timeIntervalSince(started), PACScript.limit + 1)
+        // Room for a slow Mac to start the script's process (CI took 1.2 s),
+        // and still far short of one lookup's 10.
+        XCTAssertLessThan(Date().timeIntervalSince(started), PACScript.limit + 4)
     }
 
     /// dnsResolve still answers, from Lun, across the process line.
