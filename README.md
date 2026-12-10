@@ -32,7 +32,7 @@
 
 ## A quieter way to browse
 
-On screen there are the tabs and the page, and nothing else. Lun runs on WebKit, the engine already in every Mac, so it stays small (an 8 MB download) and opens fast. There is no account to make and no telemetry.
+On screen there are the tabs and the page, and nothing else. Lun runs on WebKit, the engine already in every Mac, so it stays small (a 14 MB download) and opens fast. There is no account to make and no telemetry.
 
 <table>
   <tr>
