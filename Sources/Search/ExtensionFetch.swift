@@ -15,9 +15,10 @@ import WebKit
 // (the default) from the extension's own page or worker to another http(s)
 // origin, and any fetch from its worker to an app on this Mac (localhost:
 // WebKit holds a worker to CORS there, and Eagle's app sends no CORS
-// headers) — here, over a native port. WebKit
-// says which extension opened the port; no page or other extension can
-// speak for it. Here, and only for an address that
+// headers), and any fetch or XMLHttpRequest from its page framed in a
+// website, which WebKit holds to CORS everywhere (#1384) — here, over a
+// native port. WebKit says which extension opened the port; no page or
+// other extension can speak for it. Here, and only for an address that
 // extension has been granted (checked again on every redirect: a hop to an
 // address it isn't granted fails the fetch), it goes out with the cookies a
 // top-level request would carry — Lax and Strict alike, as Chrome sends
@@ -148,6 +149,13 @@ enum ExtensionFetch {
     nonisolated static func only<T: AnyObject>(_ stores: [T]) -> T? {
         guard let first = stores.first, stores.allSatisfy({ $0 === first }) else { return nil }
         return first
+    }
+
+    /// Whether a request to a granted address can go from here without
+    /// knowing whose cookies would go with it: to an app on this Mac, or
+    /// when it asked for none.
+    nonisolated static func maySend(_ url: URL, credentials: String?, storeKnown: Bool) -> Bool {
+        storeKnown || credentials == "omit" || loopback(url)
     }
 
     // MARK: - which cookies go
@@ -763,12 +771,13 @@ enum ExtensionFetch {
             // there comes here for CORS (see the shim), not for cookies, and
             // then goes with none when it isn't known whose to send.
             popup = message["popup"] as? Bool == true
-            let store = ExtensionFetch.store(for: context, popup: popup)
-            guard store != nil || ExtensionFetch.loopback(url) else {
+            let credentials = message["credentials"] as? String
+            let store = credentials == "omit" ? nil : ExtensionFetch.store(for: context, popup: popup)
+            guard ExtensionFetch.maySend(url, credentials: credentials, storeKnown: store != nil) else {
                 ExtensionFetch.note(["pass": address, "extension": context.uniqueIdentifier])
                 return pass()
             }
-            self.store = message["credentials"] as? String == "omit" ? nil : store
+            self.store = store
             var request = URLRequest(url: url)
             request.httpMethod = method
             for pair in message["headers"] as? [[String]] ?? [] where pair.count == 2 && sendable(pair[0])
