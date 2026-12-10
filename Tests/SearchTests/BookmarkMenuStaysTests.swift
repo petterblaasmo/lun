@@ -151,6 +151,9 @@ private final class MenuScript {
                     { self.post(.leftMouseDown, depth, row, flags) },
                     { self.post(.leftMouseUp, depth, row, flags) },
                 ]
+                // A plain click blinks its row and then closes the menu, which
+                // takes a slow Mac longer than a step.
+                if !command { beats += [{}, {}, {}, {}] }
             case let .clickInPlace(row, command):
                 let flags: NSEvent.ModifierFlags = command ? .command : []
                 beats += [{ self.post(.leftMouseDown, 0, row, flags) }, { self.post(.leftMouseUp, 0, row, flags) }]
