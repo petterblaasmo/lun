@@ -1306,6 +1306,12 @@ struct ContentView: View {
         .ignoresSafeArea()
     }
 
+    /// The column beside a field centred on the window, for it to keep off
+    /// (Omnibox.place): none while it is folded away.
+    private var fieldColumn: (width: CGFloat, far: CGFloat, onRight: Bool) {
+        sidebar ? (sideWidth, farGap, sideOnRight) : (0, 0, sideOnRight)
+    }
+
     /// The address field: raised over a page by ⌘L or ⌘K, and standing on its
     /// own whenever a tab has nowhere to be yet.
     @ViewBuilder
@@ -1315,19 +1321,19 @@ struct ContentView: View {
         if browser.fieldOnWindow {
             // Settings › The field in the middle of the window: over the
             // whole window, as Arc's, in place of the page's (idea 753).
-            Omnibox(browser: browser, over: true, high: true,
-                    column: (sidebar ? sideWidth : 0, sidebar ? farGap : 0, sideOnRight))
+            Omnibox(browser: browser, over: true, high: true, column: fieldColumn)
         } else if browser.prefs.splitView, browser.blankFieldOnWindow {
             // An empty tab's tiles stay with its field: the page's height,
-            // the whole window's width (#919).
+            // the whole window's width (#919), off the column as ⌘T's is
+            // (#1396).
             ZStack {
                 if browser.fieldShowing {
                     CursorGround()
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .ignoresSafeArea()
                 }
-                HomeGrid(browser: browser)
-                Omnibox(browser: browser, over: false, fitted: true, tab: browser.activeID)
+                HomeGrid(browser: browser, column: fieldColumn)
+                Omnibox(browser: browser, over: false, fitted: true, tab: browser.activeID, column: fieldColumn)
             }
             .padding(.top, chrome.height)
             .padding(.bottom, farGap)
