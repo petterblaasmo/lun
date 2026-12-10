@@ -174,7 +174,7 @@ struct KeyFace: View {
 /// The key a command is on. Click it and press another: that key moves
 /// here, from whichever command had it. Esc stops without changing it,
 /// ⌫ takes it off.
-private struct KeyBox: View {
+struct KeyBox: View {
     let browser: Browser
     @ObservedObject var store: ShortcutStore
     /// A menu command's id, or an extension command's ("ext:…").
@@ -238,9 +238,9 @@ private struct KeyBox: View {
         // takes the tab picked when it is let go of: a key needs one.
         guard id != Command.recentTabs || combo.control || combo.option || combo.command
         else { return say("Hold ⌃, ⌥ or ⌘ with it") }
-        // An extension's command takes a key as its manifest would: one
-        // that types a character, not an arrow or a function key.
-        guard !id.hasPrefix("ext:") || combo.key.count == 1 else { return say("Not for an extension") }
+        // An extension's command takes a key WebKit does: a letter, a digit,
+        // a comma or a full stop, not ⌘; or an arrow (#1390).
+        guard !id.hasPrefix("ext:") || combo.suitsExtensions else { return say("Not for an extension") }
         guard !id.hasPrefix("ext:") || !KeyCombo.isBrowserOnly(combo) else { return say("Not for an extension") }
         if store.owner(of: combo, except: id) != nil, taking != combo {
             taking = combo
