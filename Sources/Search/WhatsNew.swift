@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.7",
+            date: "10 December",
+            headline: "Links open as they were sent.",
+            lead: "Little Lun shows the page or says why not, unsubscribe links know who you are, and Copy Address takes every tab you picked.",
+            painting: "nielsen-hvaler-900.jpg",
+            hero: Picture(light: "link-light.jpg", dark: "link-dark.jpg"),
+            features: [
+                Feature(symbol: "macwindow", title: "Little Lun, not white", line: "The page, or why it isn't there"),
+                Feature(symbol: "envelope.open", title: "Unsubscribe works", line: "The link keeps the ID it needs"),
+                Feature(symbol: "doc.on.doc", title: "Copy picked tabs", line: "⇧⌘C takes them all, one to a line"),
+            ],
+            more: ["Window buttons stay with the address", "A PDF exports whole", "Extensions run once per page", "Clear History takes Recently Closed"]
+        ),
+        Release(
             version: "0.4.6",
             date: "9 December",
             headline: "Exactly what you typed.",
             lead: "⌘Return in ⌘T's field opens just what it says, a Meet call is one click away again, and Vimium and Backpack do their work.",
             painting: "sohlberg-roros-900.jpg",
-            hero: Picture(light: "return-light.jpg", dark: "return-dark.jpg"),
             features: [
                 Feature(symbol: "return", title: "⌘Return, as typed", line: "No suggestion taken, in a new tab"),
                 Feature(symbol: "pip.exit", title: "Back to the call", line: "A button on Meet's mini window"),
