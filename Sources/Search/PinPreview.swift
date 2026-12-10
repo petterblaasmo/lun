@@ -13,8 +13,8 @@ import SwiftUI
 // since launch by its name alone. Nothing is loaded or woken to be shown.
 //
 // The card is drawn only: clicks go through it, and it goes as the pointer
-// leaves the pin, at a click, or as Lun goes to the back. Settings ›
-// Tabs › Pins › Preview tabs on hover; on unless turned off.
+// leaves the pin, at a click, or as Lun goes to the back. Off in Lun, with
+// no switch (RetiredSettings.fixed).
 
 /// What a page's title says is waiting, beyond the "(3) …" at its front
 /// that Unread reads: a mailbox's own way of saying it, "Inbox (3) – … –
