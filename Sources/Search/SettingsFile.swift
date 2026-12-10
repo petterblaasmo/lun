@@ -128,8 +128,9 @@ enum SettingsFile {
     static let leftOut: Set<String> = [
         // Scripting the browser, and agents driving it: each needs its mark
         // in the keychain as well, given in Settings on this Mac, and a file
-        // must never be the way they are turned on.
-        "bench", "agents",
+        // must never be the way they are turned on, nor the way to say that
+        // agents may ask again.
+        "bench", "agents", Preferences.agentsOffKey,
         // Notes the app keeps, not choices: the welcome walked through, what
         // a launch settled once, the kind of build passkeys were last set
         // under, the update hidden from the window.

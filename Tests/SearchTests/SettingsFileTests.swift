@@ -34,6 +34,7 @@ final class SettingsFileTests: XCTestCase {
         var written = Set(literal.matches(in: source, range: whole).compactMap { Range($0.range(at: 1), in: source).map { String(source[$0]) } })
         // The keys Prefs.swift names through a constant, each by its value.
         let constants: [String: String?] = [
+            "Self.agentsOffKey": Preferences.agentsOffKey,
             "DevMode.localKey": DevMode.localKey, "Motion.instantKey": Motion.instantKey, "Motion.lightKey": Motion.lightKey,
             "Motion.slidesKey": Motion.slidesKey, "PageTranslator.alwaysKey": PageTranslator.alwaysKey,
             "Preferences.backspaceKey": Preferences.backspaceKey, "Preferences.confirmQuitKey": Preferences.confirmQuitKey,

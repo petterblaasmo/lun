@@ -220,7 +220,7 @@ final class Preferences: ObservableObject {
         }
     }
     static let agentsMark = SwitchMark(service: "com.lunbrowser.lun.agents")
-    private static let agentsOffKey = "agents.turnedOff"
+    static let agentsOffKey = "agents.turnedOff"
     /// Off because you turned it off, in Settings or with Stop Asking: then
     /// no agent may ask to turn it on, and Lun doesn't listen at all.
     var agentsTurnedOff: Bool { store.bool(forKey: Self.agentsOffKey) }
