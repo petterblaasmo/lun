@@ -4600,8 +4600,16 @@ enum ExtensionShims {
       // group inside one of the choices would change the count: the
       // patterns come back marked `groupsInChoices` then, and a redirect
       // that counts groups isn't split.
-      const expandRegex = (source, limit = 24) => {
+      //
+      // `named` holds the numbers a redirect's substitution says. WebKit
+      // writes the word undefined for a group of those that isn't in the
+      // address, where Chrome writes nothing: `(x)?` is written `((x)?)`
+      // then, which is always there, if empty.
+      const expandRegex = (source, named = new Set(), limit = 24) => {
         let i = 0, opened = 0, groupsInChoices = false;
+        // The groups the pieces have beyond the pattern's, each by the first
+        // number of the pattern's own it moves.
+        const added = [];
         // An atom repeated a counted number of times, a{2,4}, written out
         // as a a a? a?: the same strings, without the braces WebKit refuses.
         const counted = (atom) => {
@@ -4615,7 +4623,7 @@ enum ExtensionShims {
         const alternatives = () => {
           let options = [""];
           const all = [];
-          const first = opened;
+          const first = opened, addedFirst = added.length;
           let chose = false;
           while (i < source.length) {
             const c = source[i];
@@ -4647,7 +4655,7 @@ enum ExtensionShims {
             if (c === ")") break;
             if (c === "(") {
               i++;
-              const captures = !source.startsWith("?:", i);
+              const captures = !source.startsWith("?:", i), before = opened;
               if (!captures) i += 2;
               else if (source[i] === "?") return null;
               else opened++;
@@ -4656,7 +4664,12 @@ enum ExtensionShims {
               i++;
               if (/^[*+?{]/.test(source[i] || "")) {
                 if (inner.length > 1 || source[i] === "{") return null;
-                options = options.map((o) => o + "(" + inner[0] + ")");
+                // (?:…)? comes back as (…)?, a group more, ahead of any group
+                // inside it: a redirect's \1–\9 are moved past it (numbered).
+                const wrapped = captures && source[i] === "?" && source[i + 1] !== "?" && named.has(before + 1);
+                if (!captures) added.push(before + 1);
+                if (wrapped) { added.push(before + 2); i++; }
+                options = options.map((o) => o + (wrapped ? "((" + inner[0] + ")?)" : "(" + inner[0] + ")"));
                 continue;
               }
               options = options.flatMap((o) => inner.map((x) => o + (captures ? "(" + x + ")" : x)));
@@ -4669,13 +4682,43 @@ enum ExtensionShims {
             options = options.map((o) => o + piece);
           }
           all.push(...options);
-          if (chose && opened > first) groupsInChoices = true;
+          if (chose && (opened > first || added.length > addedFirst)) groupsInChoices = true;
           return all.length > limit ? null : all;
         };
         const out = alternatives();
         if (out === null || i !== source.length) return null;
         out.groupsInChoices = groupsInChoices;
+        out.added = added;
         return out;
+      };
+      // The numbers a redirect's substitution says. `\\` is a backslash
+      // written out: a digit after it is text.
+      const groupsNamed = (rule) => {
+        const redirect = rule.action && rule.action.redirect, substitution = redirect && redirect.regexSubstitution;
+        return new Set(typeof substitution === "string"
+          ? [...substitution.matchAll(/\\(\\|[1-9])/g)].filter((m) => m[1] !== "\\").map((m) => Number(m[1])) : []);
+      };
+      // Whether a pattern has something to write otherwise for WebKit.
+      const expands = (pattern, named) => typeof pattern === "string"
+        && (/\||\(\?:|\{\d/.test(pattern) || (named.size > 0 && /\)\?/.test(pattern)));
+      // A redirect as its pieces carry it: each of its \1–\9 moved past the
+      // groups added before the one it names, so it names the same part of the
+      // address. Clickbait Remover for YouTube 2.0 writes its thumbnails'
+      // optional part as (?:…)? ahead of \3 and \4: they were sent to
+      // hq1.undefinedjpg (#1176). null where a number would pass \9: such a
+      // rule is left whole.
+      const numbered = (rule, patterns) => {
+        const action = rule.action, redirect = action && action.redirect;
+        const substitution = redirect && redirect.regexSubstitution, added = patterns.added || [];
+        if (!added.length || typeof substitution !== "string") return rule;
+        let past = false;
+        const regexSubstitution = substitution.replace(/\\(\\|[1-9])/g, (whole, digit) => {
+          if (digit === "\\") return whole;
+          const at = Number(digit) + added.filter((group) => group <= Number(digit)).length;
+          if (at > 9) past = true;
+          return "\\" + at;
+        });
+        return past ? null : { ...rule, action: { ...action, redirect: { ...redirect, regexSubstitution } } };
       };
       // The rules made from one are kept out of sight: the extension sees its
       // own, and taking it away takes them too. Their ids come from the
@@ -4695,16 +4738,18 @@ enum ExtensionShims {
       const spread = (name, rule, taken) => {
         const c = rule && rule.condition;
         const pattern = c && c.regexFilter;
-        if (typeof pattern !== "string" || !/\||\(\?:|\{\d/.test(pattern)) return [rule];
-        const substitution = rule.action && rule.action.redirect && rule.action.redirect.regexSubstitution;
-        const patterns = expandRegex(pattern);
+        const named = groupsNamed(rule || {});
+        if (!expands(pattern, named)) return [rule];
+        const patterns = expandRegex(pattern, named);
         if (!patterns || !patterns.length) return [rule];
-        if (patterns.groupsInChoices && typeof substitution === "string" && /\\[1-9]/.test(substitution)) return [rule];
+        if (patterns.groupsInChoices && named.size) return [rule];
+        const moved = numbered(rule, patterns);
+        if (!moved) return [rule];
         const ids = madeIds(rule.id);
         // An id past what the scheme holds, or one already an extension's
         // own: this rule isn't written out, and is left out as before.
         if (patterns.length > 1 && (ids.length < patterns.length - 1 || ids.slice(0, patterns.length - 1).some((id) => taken.has(id)))) return [rule];
-        return patterns.map((regexFilter, k) => ({ ...rule, id: k === 0 ? rule.id : ids[k - 1], condition: { ...c, regexFilter } }));
+        return patterns.map((regexFilter, k) => ({ ...moved, id: k === 0 ? rule.id : ids[k - 1], condition: { ...c, regexFilter } }));
       };
       // A frame's own request (sub_frame) against initiatorDomains or
       // excludedInitiatorDomains: WebKit checks the frame being loaded —
@@ -4969,17 +5014,17 @@ enum ExtensionShims {
           if (!r) return [];
           const c = r.condition, pattern = c && c.regexFilter;
           // A redirect's \1 counts groups, which a split keeps unless one
-          // sits inside a choice: such a rule is kept whole, as spread
-          // leaves it, for WebKit to take or refuse.
-          const substitution = r.action && r.action.redirect && r.action.redirect.regexSubstitution;
-          const counts = typeof substitution === "string" && /\\[1-9]/.test(substitution);
-          const split = typeof pattern === "string" && /\||\(\?:|\{\d/.test(pattern) ? expandRegex(pattern) : [pattern];
-          const patterns = counts && (!split || split.groupsInChoices) ? [pattern] : split;
+          // sits inside a choice or a number would pass \9: such a rule is
+          // kept whole, as spread leaves it, for WebKit to take or refuse.
+          const named = groupsNamed(r);
+          const split = expands(pattern, named) ? expandRegex(pattern, named) : [pattern];
+          const moved = split && numbered(r, split);
+          const patterns = named.size && (!moved || split.groupsInChoices) ? [pattern] : split;
           if (!patterns || !patterns.length || patterns.length > keptStride) {
             try { native("debug.error", ["declarativeNetRequest: session rule " + r.id + " left out — its regex can't be split into ones WebKit takes"]).catch(() => {}); } catch (x) {}
             return [];
           }
-          return patterns.map((regexFilter, k) => ({ ...r, id: keptBase + r.id * keptStride + k,
+          return patterns.map((regexFilter, k) => ({ ...(patterns === split ? moved : r), id: keptBase + r.id * keptStride + k,
             ...(regexFilter === undefined ? {} : { condition: { ...c, regexFilter } }) }));
         };
         const canonical = (v) => Array.isArray(v) ? v.map(canonical) : v && typeof v === "object"
