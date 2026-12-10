@@ -285,7 +285,7 @@ enum Browsers {
     /// AppKit only lends it.
     private static var frames: [ObjectIdentifier: NSWindow] = [:]
     /// Windows closed while others were open, newest last, for ⇧⌘T.
-    private(set) static var closed: [(record: WindowRecord, at: Date)] = []
+    private(set) static var closed: [(record: WindowRecord, at: Date, profile: UUID)] = []
 
     /// SwiftUI's window's id, which is also the name its frame is kept
     /// under (#204); a test run's own.
@@ -920,7 +920,7 @@ enum Browsers {
         if owned { browser.leaveFiles() }
         if !browser.isPopup { lastSidebar = browser.sidebar }
         if remembered {
-            closed.append((record(of: browser, rows: true, keeping: true), Date()))
+            closed.append((record(of: browser, rows: true, keeping: true), Date(), browser.profileID))
             if closed.count > 10 { closed.removeFirst(closed.count - 10) }
         }
         all.removeAll { $0 === browser }
@@ -992,6 +992,26 @@ enum Browsers {
         }
         save()
         return true
+    }
+
+    /// The windows closed at `since` or after, gone with their profile's
+    /// history (Browser.clearHistory). With `spaces`, only those spaces' rows
+    /// go: a window with other spaces' tabs in it still comes back with them.
+    static func forgetClosed(of profile: UUID, in spaces: Set<UUID>? = nil, since: Date) {
+        closed = closed.compactMap { window in
+            guard window.profile == profile, window.at >= since else { return window }
+            guard let spaces else { return nil }
+            let going = window.record.rows.filter { space, row in
+                !row.tabs.isEmpty && UUID(uuidString: space).map(spaces.contains) == true
+            }
+            guard !going.isEmpty else { return window }
+            var left = window
+            // Empty, not missing: a window that takes its profile's session
+            // files writes each row it has over them.
+            for space in going.keys { left.record.rows[space] = Session.Shape(tabs: [], active: 0) }
+            // More than pins, which are every window's anyway (see `fresh`).
+            return left.record.rows.values.contains { $0.tabs.contains { $0.pin == nil } } ? left : nil
+        }
     }
 
     /// When the newest closed window was closed, to weigh against the newest
