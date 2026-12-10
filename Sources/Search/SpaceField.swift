@@ -401,7 +401,9 @@ struct SpaceColourField: View {
     }
 
     static func direction(_ angle: Double) -> String {
-        let whole = Int(angle.rounded()) % 360
+        // Turned into Int once it is within a turn: an imported space can
+        // hold any angle, and one past Int would trap.
+        let whole = Int(angle.rounded().truncatingRemainder(dividingBy: 360))
         return SpaceLookPicker.directions.first { Int($0.angle) == whole }?.name ?? "\(whole) degrees"
     }
 

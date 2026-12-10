@@ -136,6 +136,22 @@ def main():
         narrow, err = a.tool("screenshots", page=page, widths=[100], color_schemes=["light"], inline=False)
         shots = narrow.get("shots", []) if isinstance(narrow, dict) else json.loads(narrow[-1]["text"]).get("shots", [])
         t.ok("a width under 320 is laid out at 320", not err and shots and int(shots[0]["pixels"].split("x")[0]) in (320, 640), narrow)
+        # A number past what an integer holds stopped the helper, and with it
+        # every tool; "nan" is read as no number.
+        for width in (1e20, -1e20, 1.7e308):
+            huge, err = a.tool("screenshots", page=page, widths=[width], color_schemes=["light"], inline=False)
+            laid = 320 if width < 0 else 3840
+            t.ok(f"a width of {width} is laid out at {laid}", not err and huge["shots"][0]["width"] == laid, huge)
+        nan, err = a.tool("screenshots", page=page, widths=["nan"], color_schemes=["light"], inline=False)
+        t.ok("a width of nan is refused", err and code(nan) is not None, nan)
+        for dy in (1e20, -1e20, 1e21, 1.7e308):
+            scrolled, err = a.tool("scroll", page=page, dy=dy)
+            t.ok(f"scrolling by {dy} leaves Lun open", not err, scrolled)
+        went, err = a.tool("navigate", page=page, url=f"{BASE}/edges", timeout=1e20)
+        t.ok("navigate with a timeout of 1e20 is answered", not err, went)
+        for timeout in (-1e20, 1e20, "nan"):
+            found, err = a.tool("wait_for", page=page, text="Edges", timeout=timeout)
+            t.ok(f"wait_for with a timeout of {timeout} is answered", not err or code(found) in ("timeout", "no_answer"), found)
         strings, err = a.tool("open_tab", url=f"{BASE}/edges", width="wide")
         t.ok("a width that isn't a number is the default", not err and a.tool("evaluate", page=strings.get("page", ""),
              js="innerWidth")[0].get("value") == 1280, strings)

@@ -81,6 +81,19 @@ final class AgentLabLookTests: XCTestCase {
         XCTAssertEqual(LabSteps.tool("shot"), "screenshot")
     }
 
+    /// An agent may ask for any number, and Lun writes the step before it
+    /// looks at it: one past Int stopped the app.
+    func testAScrollPastWhatAnIntegerHoldsIsStillWritten() {
+        func scroll(_ dy: Double, _ dx: Double = 0) -> String { LabSteps.target("scroll", ["dy": dy, "dx": dx]) }
+        XCTAssertEqual(scroll(600.9), "600 down")
+        XCTAssertEqual(scroll(-40, 12), "12 across, -40 down")
+        XCTAssertEqual(scroll(1e20), "1e+20 down")
+        XCTAssertEqual(scroll(-1e20, 1e21), "1e+21 across, -1e+20 down")
+        XCTAssertEqual(scroll(1.7e308), "1.7e+308 down")
+        XCTAssertEqual(scroll(.nan), "nan down")
+        XCTAssertEqual(scroll(.infinity), "inf down")
+    }
+
     // MARK: - devices
 
     func testADeviceIsNamedBySizeAndFramedAsOne() {

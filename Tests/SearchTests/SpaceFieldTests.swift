@@ -34,6 +34,19 @@ final class SpaceFieldTests: XCTestCase {
         })
     }
 
+    // MARK: - the direction
+
+    /// Another browser's space can hold any angle (Zen's "rotation"), and
+    /// one past Int stopped the app when its direction was read out.
+    func testAnyAngleHasADirection() {
+        XCTAssertEqual(SpaceColourField.direction(45), SpaceColourField.direction(405))
+        XCTAssertEqual(SpaceColourField.direction(10.4), "10 degrees")
+        XCTAssertEqual(SpaceColourField.direction(-30), "-30 degrees")
+        XCTAssertEqual(SpaceColourField.direction(1e20), "280 degrees")
+        XCTAssertEqual(SpaceColourField.direction(-1e20), "-280 degrees")
+        XCTAssertFalse(SpaceColourField.direction(1.7e308).isEmpty)
+    }
+
     // MARK: - the wheel
 
     /// A place gives a colour and the colour lies at that place again, all

@@ -26,8 +26,8 @@ enum DeveloperColorFormats {
         func add(_ text: String, _ section: Int) {
             if text.lowercased() != lower, !output.contains(where: { $0.text == text }) { output.append(.init(text: text, section: section)) }
         }
-        let bytes = [r, g, b].map { Int(($0 * 255).rounded()).clamped(0, 255) }
-        let alphaByte = Int((alpha * 255).rounded()).clamped(0, 255)
+        let bytes = [r, g, b].map { (part: Double) -> Int in DeveloperColor.byte(CGFloat(part)) }
+        let alphaByte = DeveloperColor.byte(CGFloat(alpha))
         if opaque, let name = DeveloperColor.names.first(where: { Int($0.value.0) == bytes[0] && Int($0.value.1) == bytes[1] && Int($0.value.2) == bytes[2] })?.key {
             add(name, 0)
         }
@@ -165,10 +165,6 @@ enum DeveloperColorFormats {
             [0.03584583024378447, -0.07617238926804182, 0.9568845240076872],
         ], multiply(srgbToXYZ, linear)).map(gamma)
     }
-}
-
-private extension Int {
-    func clamped(_ low: Int, _ high: Int) -> Int { Swift.min(Swift.max(self, low), high) }
 }
 
 // MARK: Bezier editor
