@@ -355,6 +355,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
                     pick: { LittleWindow.commit(picking: $0) }
                 )
             })
+        window.keepSizeFromContent()
         // Back from the page it opened on is back to before it opened: a
         // swipe closes it (see PageView.leave).
         tab.leave = { [weak self] in self?.close() }

@@ -73,6 +73,26 @@ final class Front: ObservableObject {
     }
 }
 
+extension NSWindow {
+    /// What AppKit posts at the end of each layout pass of a window.
+    static let didLayout = Notification.Name("NSWindowDidLayoutNotification")
+
+    /// Its size left to AppKit and the person. On macOS 26 a hosting view
+    /// that is a window's content view follows its root view's animated size
+    /// with the window: at the end of each layout pass it sets the frame.
+    /// Resized by anything but a drag (tiled, zoomed, set by an extension)
+    /// while something at that root animates, the window was set back to a
+    /// size on its way, which started the next pass, and so on past AppKit's
+    /// limit (as many passes as views): "Layout Window" raised and the app
+    /// quit. The frame is all the view does on this notification, and no
+    /// window here is sized by an animation in it, so it no longer hears it.
+    /// A view inside the content view, as in WindowSlot, never sets it.
+    func keepSizeFromContent() {
+        guard let contentView else { return }
+        NotificationCenter.default.removeObserver(contentView, name: Self.didLayout, object: nil)
+    }
+}
+
 /// One browser's live view: made once, with its window or the first time
 /// a window shows the browser, and from then on moved, never made again,
 /// when the browser trades windows (Browsers.rehost). Rebuilt, it laid
@@ -705,6 +725,7 @@ enum Browsers {
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
         window.contentView = host
+        window.keepSizeFromContent()
         // No smaller than a browser can be laid out in: its slot fills the
         // window whatever its size (SceneRoot sets the scene's).
         if !popup { window.contentMinSize = NSSize(width: 640, height: 420) }

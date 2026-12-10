@@ -1860,6 +1860,8 @@ struct ContentView: View {
 
     private func dress(_ window: NSWindow) {
         browser.window = window
+        // SwiftUI's window, whose content view is SwiftUI's own.
+        window.keepSizeFromContent()
         // Off screen at once, while a link's small window keeps the browser's
         // windows away (see Browsers.keepAway).
         Browsers.putAway()
