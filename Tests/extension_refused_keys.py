@@ -88,8 +88,8 @@ def main():
             sv.cmd({"do": "ext-folder", "path": str(extension(name, asked)), "yes": True})
             keys(name)
         first, more = keys("Refused keys"), keys("Manifest keys")
-        t.ok("a manifest's keys are as it asks", first == {"panel": "⌥⇧P", "left": "⇧⌘", "home": "⌥⇧"}
-             and more == {"f5": "", "space": "⌥ "}, (first, more))
+        t.ok("a manifest's keys are as it asks", first == {"panel": "⌥⇧P", "left": "⇧⌘\uf702", "home": "⌥⇧\uf729"}
+             and more == {"f5": "⌘\uf708", "space": "⌥ "}, (first, more))
         id = next(x["id"] for x in sv.cmd({"do": "extensions"})["extensions"] if x["name"] == "Refused keys")
         sv.quit()
 
@@ -102,7 +102,7 @@ def main():
             got = keys("Refused keys") if sv.started else None
             t.ok(f"launch {n} with ⌘; saved: Lun stays", bool(sv.started) and alive(), trouble())
             t.ok("…the command has no key, the one beside it and the manifest's have theirs",
-                 got == {"panel": "", "left": "⇧⌘", "home": "⌥⌘Ø"}, got)
+                 got == {"panel": "", "left": "⇧⌘\uf702", "home": "⌥⌘Ø"}, got)
             t.ok("…and the other extension's are untouched", keys("Manifest keys") == more)
             sv.quit()
 
@@ -120,7 +120,7 @@ def main():
             except (OSError, RuntimeError, ValueError) as e: said = repr(e)
             t.ok(f"a settings file with ⌘ and {key!r}: Lun stays", bool(sv.started) and alive(), (said, trouble()))
             got = keys("Refused keys")
-            t.ok("…and WebKit has only the keys it takes", got == {"panel": "", "left": "⇧⌘", "home": "⌥⌘Ø"}, got)
+            t.ok("…and WebKit has only the keys it takes", got == {"panel": "", "left": "⇧⌘\uf702", "home": "⌥⌘Ø"}, got)
             if not sv.started & sv.running():
                 subprocess.run(["defaults", "delete", sv.SUITE, "shortcuts"], capture_output=True)
                 sv.started.clear(); sv.launch(); keys("Refused keys")
