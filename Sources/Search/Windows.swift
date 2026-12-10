@@ -1053,6 +1053,7 @@ enum Browsers {
         // window is on screen, and a launch for a small window can end
         // before one ever is.
         if !restored { records = carried(records, over: read()) }
+        guard !Store.held(file) else { return }
         // Frozen before it goes to the Disk queue.
         let snapshot = records
         Disk.write(file, now: now, brisk: true) { try? JSONEncoder().encode(snapshot) }
@@ -1081,8 +1082,9 @@ enum Browsers {
     static func read() -> [WindowRecord] {
         // As last saved, when that save is still on its way (see Disk).
         Disk.settle(file)
-        guard let data = try? Data(contentsOf: file) else { return [] }
-        return (try? JSONDecoder().decode([WindowRecord].self, from: data)) ?? []
+        // Damaged, it is set aside, never written over: every window after
+        // the first has its tabs in here alone (#1401).
+        return Store.read(file) { try? JSONDecoder().decode([WindowRecord].self, from: $0) } ?? []
     }
 
     /// Start with a fresh window (see Session.startFresh): the first window
