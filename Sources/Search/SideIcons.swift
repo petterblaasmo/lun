@@ -201,11 +201,12 @@ struct IconTile: View, Equatable {
         }
         .overlay {
             if closable && middle {
-                // The whole tile's, as its mark has made way for it.
+                // No larger than this: the tile's corner is still the tab's.
+                let side: CGFloat = 22
                 TabCross(shown: middleCrossShows, symbol: browser.putsAway(tab) ? "minus" : "xmark",
-                         key: .fitted(height: Metrics.iconTile, middle: Metrics.iconTile / 2), over: $pointsAtCross) { down in
+                         key: CrossKey(side: side, corner: 7), over: $pointsAtCross) { down in
                     CloseClick(armed: middleCrossShows, pressing: { down.wrappedValue = $0 }, act: close)
-                        .frame(width: 26, height: 26)
+                        .frame(width: side, height: side)
                 }
             }
         }
