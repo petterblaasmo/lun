@@ -86,6 +86,9 @@ def press(*mods):
     if "opt" in mods: sv.cmd({"do": "press", "code": 2, "chars": "d", "mods": ["cmd", *mods]})
     else: sv.cmd({"do": "keyeq", "code": 2, "chars": "d", "mods": list(mods)})
     time.sleep(0.8)
+# What ⇧⌘D does with dark pages off: the site's Boost's Dark, on or off. The
+# key is the View menu's then, which a hidden run's presses don't reach.
+def boosted(dark): sv.cmd({"do": "boost", "host": "127.0.0.1", "dark": dark}); time.sleep(0.8)
 # What a peek's and the newest small window's page has for its ground: dark
 # once it is darkened. Neither is in the row `tabs` lists.
 GROUND = "getComputedStyle(document.body).backgroundColor"
@@ -215,17 +218,17 @@ try:
     sv.cmd({"do": "peek", "url": "close"})
     sv.cmd({"do": "little", "what": f"http://127.0.0.1:{srv.server_port}/light"}); time.sleep(1)
     t.ok("…and Little Lun", turns(little, True), little())
-    # As Lun ships, dark pages off: ⇧⌘D is the site's Boost's Dark, and
-    # reaches a small window already open on the site.
+    # As Lun ships, dark pages off: Darken This Site is the site's Boost's
+    # Dark, and reaches a small window already open on the site.
     ui(dusk=False)
     t.ok("turned off: Little Lun's page is let go", turns(little, False), little())
     front = open_(f"http://127.0.0.1:{srv.server_port}/light")
     sv.cmd({"do": "select", "id": front}); time.sleep(0.4)
-    press("shift")
-    t.ok("⇧⌘D with dark pages off: the tab goes dark", dusked(front), state(front))
+    boosted(True)
+    t.ok("the site's Boost dark, with dark pages off: the tab goes dark", dusked(front), state(front))
     t.ok("…and the small window on the site with it", turns(little, True), little())
-    press("shift")
-    t.ok("⇧⌘D again: both let go", not dusked(front) and turns(little, False), (state(front), little()))
+    boosted(False)
+    t.ok("…off again: both let go", not dusked(front) and turns(little, False), (state(front), little()))
 finally:
     t.done(); sv.finish()
 sys.exit(1 if t.failed else 0)
