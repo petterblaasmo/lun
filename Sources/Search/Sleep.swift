@@ -23,7 +23,8 @@ import WebKit
 //
 // With the last window closed and the app still running, there is nothing
 // on screen to wait for: the tabs the same rules let go sleep at once (see
-// sleepShut), and the ones on screen wake when the window comes back.
+// sleepShut), one after another, and the ones on screen wake when the
+// window comes back.
 //
 // Half an hour is Normal. Settings › Tabs › How soon tabs sleep makes it
 // two hours (Later) or ten minutes (Sooner).
@@ -129,26 +130,44 @@ extension Browser {
         let idle = (tabs + parkedTabs)
             .filter { leftLongEnough($0, wait, pressed: given != nil, now: now) && awake(because: $0) == nil }
             .sorted { $0.touched < $1.touched }
-        // One after another, not all at once: each is pictured at the screen's
-        // pixels first, and under memory pressure every idle tab pictured
-        // together asked for most memory in the very moment there was least.
-        // A page that never answers holds up the rest for a moment at most.
-        var rest = idle[...]
-        func next() {
-            guard let tab = rest.popFirst() else { return }
-            // Looked at since the list was made, while the ones before it
-            // slept: not idle any more.
-            guard leftLongEnough(tab, wait, pressed: given != nil, now: Date()) else { return next() }
+        // Looked at since the list was made, while the ones before it slept:
+        // not idle any more.
+        sleepInTurn(idle) { [weak self] tab in
+            self?.leftLongEnough(tab, wait, pressed: given != nil) == true
+        }
+    }
+
+    /// One after another, not all at once: each is pictured at the screen's
+    /// pixels first, and every idle tab pictured together asked for most
+    /// memory in the very moment there was least (under memory pressure, and
+    /// as the last window closed: #1411). There is one line for both, and a
+    /// tab already in it isn't added again. `wanted` is asked when a tab's
+    /// turn comes and until its page is let go: no longer true, it stays
+    /// awake. A page that never answers holds up the rest for a moment at
+    /// most.
+    private func sleepInTurn(_ asked: [Tab], while wanted: @escaping (Tab) -> Bool) {
+        sleepLine.removeAll { !$0.wanted($0.tab) }
+        let inLine = Set(sleepLine.map(\.tab.id))
+        sleepLine += asked.filter { !inLine.contains($0.id) }.map { ($0, wanted) }
+        if !sleepLineMoves { sleepNext() }
+    }
+
+    private func sleepNext() {
+        while !sleepLine.isEmpty {
+            let (tab, wanted) = sleepLine.removeFirst()
+            guard wanted(tab) else { continue }
+            sleepLineMoves = true
             var moved = false
-            let onward = {
+            let onward = { [weak self] in
                 guard !moved else { return }
                 moved = true
-                next()
+                self?.sleepNext()
             }
-            sleep(tab) { _ in onward() }
+            sleep(tab, done: { _ in onward() }, while: { wanted(tab) })
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) { onward() }
+            return
         }
-        next()
+        sleepLineMoves = false
     }
 
     /// Whether a tab has been left long enough to sleep: `wait` since it
@@ -195,15 +214,15 @@ extension Browser {
     /// the window that comes back (see `shut`). One playing sound, on a
     /// call, downloading, with its video out or holding something typed
     /// stays awake, as it would at any other time. A page still loading is
-    /// looked at once more a little later.
+    /// looked at once more a little later. The one left longest goes first,
+    /// and the window back stops the rest.
     func sleepShut(again: Bool = true) {
         guard prefs.sleepsTabs, shut else { return }
-        var loading = false
-        for tab in tabs + parkedTabs {
-            if awake(because: tab) == "still loading" { loading = true }
-            sleep(tab)
+        let all = tabs + parkedTabs
+        sleepInTurn(all.filter { awake(because: $0) == nil }.sorted { $0.touched < $1.touched }) { [weak self] _ in
+            self?.shut == true
         }
-        guard again, loading else { return }
+        guard again, all.contains(where: { awake(because: $0) == "still loading" }) else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { [weak self] in self?.sleepShut(again: false) }
     }
 
@@ -339,9 +358,13 @@ extension Browser {
 
     /// Asks the page whether it holds anything typed, pictures it, then lets
     /// it go — looking again at each step, since each takes a moment and you
-    /// may have gone back to the tab in the meantime.
-    func sleep(_ tab: Tab, byHand: Bool = false, done: ((String) -> Void)? = nil) {
-        if let reason = awake(because: tab, byHand: byHand) {
+    /// may have gone back to the tab in the meantime. `wanted`, for one
+    /// asked for by the line (sleepInTurn): whether it still is.
+    func sleep(_ tab: Tab, byHand: Bool = false, done: ((String) -> Void)? = nil, while wanted: @escaping () -> Bool = { true }) {
+        let kept: (Browser, Tab) -> String? = { browser, tab in
+            browser.awake(because: tab, byHand: byHand) ?? (wanted() ? nil : "not left alone any more")
+        }
+        if let reason = kept(self, tab) {
             done?(reason)
             return
         }
@@ -353,13 +376,13 @@ extension Browser {
                 done?(Browser.typedReason)
                 return
             }
-            if let reason = self.awake(because: tab, byHand: byHand) {
+            if let reason = kept(self, tab) {
                 done?(reason)
                 return
             }
             tab.snapshot { [weak self, weak tab] picture in
                 guard let self, let tab else { done?("gone"); return }
-                if let reason = self.awake(because: tab, byHand: byHand) { done?(reason); return }
+                if let reason = kept(self, tab) { done?(reason); return }
                 KeptSession.capture(tab) { storage in
                   KeptPlace.capture(tab) { place in
                     // A draft may have appeared while WebKit took the picture or read storage.
@@ -373,7 +396,7 @@ extension Browser {
                             done?(Browser.typedReason)
                             return
                         }
-                        if let reason = self.awake(because: tab, byHand: byHand) { done?(reason); return }
+                        if let reason = kept(self, tab) { done?(reason); return }
                         KeptSession.remember(storage, for: tab, in: self)
                         KeptPlace.remember(place, for: tab, in: self)
                         tab.sleep(picture: picture)

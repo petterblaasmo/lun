@@ -3761,6 +3761,10 @@ final class Browser: NSObject, ObservableObject {
     /// macOS saying memory is short. See Sleep.swift.
     var dozing: Timer?
     var pressure: DispatchSourceMemoryPressure?
+    /// The tabs waiting their turn to sleep, each with whether it still
+    /// should, and whether one is on its way there now (sleepInTurn).
+    var sleepLine: [(tab: Tab, wanted: (Tab) -> Bool)] = []
+    var sleepLineMoves = false
     /// Downloads still under way. See `keep(_:)`.
     var downloading: [WKDownload] = []
     /// alert(), confirm() and prompt() from tabs that weren't in front,
