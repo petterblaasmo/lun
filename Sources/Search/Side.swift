@@ -3837,6 +3837,8 @@ struct Speaker: View {
 struct Door: View {
     @Environment(\.greys) private var greys
     let icon: String
+    /// The symbol's size; the button is the same 26 points whatever it is.
+    var size: CGFloat = 12.5
     var on = false
     var help = ""
     /// The command this button does too (Shortcuts.swift): its key, as it
@@ -3865,7 +3867,7 @@ struct Door: View {
             if opened { opened = false } else { act() }
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 12.5))
+                .font(.system(size: size))
                 // At rest in the ground's own grey, as a tab's title is: the
                 // plain ground's Palette.muted, but black or white let
                 // through, so it stands off whatever it lies on. An opaque

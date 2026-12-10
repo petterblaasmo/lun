@@ -869,6 +869,10 @@ struct Helm: View {
     @ObservedObject var browser: Browser
     /// One above the other, for the column of icons.
     var vertical = false
+    /// Their symbols, larger than the other doors' 12.5: these three are
+    /// pressed the most, and stand by the window's 14 point buttons, where
+    /// they looked small (#1361).
+    static let symbol: CGFloat = 14.5
 
     var body: some View {
         if let tab = browser.active {
@@ -878,9 +882,9 @@ struct Helm: View {
             // dimmed as any button that can't be pressed (Door), so the row
             // doesn't shift when a tab arrives.
             Helm.stack(vertical) {
-                if !browser.prefs.hidesBack { Door(icon: "chevron.left") {} }
-                if !browser.prefs.hidesForward { Door(icon: "chevron.right") {} }
-                if !browser.prefs.hidesReload { Door(icon: "arrow.clockwise") {} }
+                if !browser.prefs.hidesBack { Door(icon: "chevron.left", size: Helm.symbol) {} }
+                if !browser.prefs.hidesForward { Door(icon: "chevron.right", size: Helm.symbol) {} }
+                if !browser.prefs.hidesReload { Door(icon: "arrow.clockwise", size: Helm.symbol) {} }
             }
             .disabled(true)
             .allowsHitTesting(false)
@@ -904,14 +908,14 @@ struct Helm: View {
                 // Each can be hidden in Settings › Appearance (idea 815).
                 // ⌘-click or the middle button: that page in a new tab (#722).
                 if !browser.prefs.hidesBack {
-                    Door(icon: "chevron.left", help: "Back", shortcut: "tabs.back", held: { Rewind.menu(tab, back: true, in: browser) }) {
+                    Door(icon: "chevron.left", size: Helm.symbol, help: "Back", shortcut: "tabs.back", held: { Rewind.menu(tab, back: true, in: browser) }) {
                         browser.stepClicked(back: true, from: tab, modifiers: Rewind.held)
                     }
                     .overlay { if back { MiddleClick { browser.openStep(back: true, from: tab, foreground: Rewind.held.contains(.shift)) } } }
                     .disabled(!back)
                 }
                 if !browser.prefs.hidesForward {
-                    Door(icon: "chevron.right", help: "Forward", shortcut: "tabs.forward", held: { Rewind.menu(tab, back: false, in: browser) }) {
+                    Door(icon: "chevron.right", size: Helm.symbol, help: "Forward", shortcut: "tabs.forward", held: { Rewind.menu(tab, back: false, in: browser) }) {
                         browser.stepClicked(back: false, from: tab, modifiers: Rewind.held)
                     }
                     .overlay { if forward { MiddleClick { browser.openStep(back: false, from: tab, foreground: Rewind.held.contains(.shift)) } } }
@@ -921,6 +925,7 @@ struct Helm: View {
                 if !browser.prefs.hidesReload {
                 Door(
                     icon: tab.loading ? "xmark" : "arrow.clockwise",
+                    size: Helm.symbol,
                     // Stop's ⌘. is the Mac's own, not one of Settings › Shortcuts.
                     help: tab.loading ? "Stop   ⌘." : "Reload",
                     shortcut: tab.loading ? nil : "view.reload"
