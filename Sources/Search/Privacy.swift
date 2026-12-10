@@ -21,7 +21,14 @@ import WebKit
 // CleanLink, the flag can't spare an address that carries a signature: it is
 // set per WKPreferences, not per navigation.
 //
-// Both on unless turned off in Settings › Privacy. A private tab always
+// So the click IDs are left alone in Lun, but in a private tab: the list also
+// has the names a newsletter knows you by (mkt_tok, mc_eid, __s,
+// ml_subscriber_hash, vero_id, oly_enc_id), and an unsubscribe link sent on
+// without its one opened on an error or an empty form. WebKit takes them off
+// in the page's process, before Browser is asked, a redirect's too: nothing
+// can spare one address.
+//
+// GPC is on unless turned off in Settings › Privacy. A private tab always
 // has both, as in Safari's Private Browsing.
 //
 // Pages made through a Tab follow a switch from their next load. The side
@@ -61,7 +68,7 @@ enum PrivacySignal {
 enum ClickIDs {
     /// What Settings says. Told to every open page at once: WebKit reads it
     /// on each navigation, so a switch moved reaches their next load.
-    @MainActor static var on = true {
+    @MainActor static var on = false {
         didSet {
             guard on != oldValue else { return }
             for page in Web.pages.allObjects {
@@ -71,8 +78,8 @@ enum ClickIDs {
     }
 
     /// Whether to offer the switch: the flag is there, on a macOS where it
-    /// was seen to take the IDs off (27.2). macOS 26 has the flag too, but
-    /// whether its WebPrivacy list strips anything there is unchecked.
+    /// was seen to take the IDs off (27.2). macOS 26's takes them off too
+    /// (26.6, Tests/link_ids.py); the row is retired either way.
     static var possible: Bool {
         guard flag != nil else { return false }
         if #available(macOS 27, *) { return true }

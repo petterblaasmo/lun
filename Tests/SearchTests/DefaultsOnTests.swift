@@ -4,8 +4,9 @@ import XCTest
 
 /// The switches on for everyone who never touched them (Drice, 25 Nov 2026):
 /// on with no line in the settings, off with a line saying off, and the
-/// reads outside Preferences agreeing. Lun keeps two of upstream's eighteen
-/// off (`lunOffKeys`): Try HTTPS first and minimizing the floating video.
+/// reads outside Preferences agreeing. Lun keeps some of upstream's off
+/// (`lunOffKeys`): Try HTTPS first, minimizing the floating video and
+/// taking click IDs off links.
 @MainActor
 final class DefaultsOnTests: XCTestCase {
     override class func setUp() {
@@ -22,8 +23,9 @@ final class DefaultsOnTests: XCTestCase {
     static let offKeys = ["fold.loadingLine", "search.suggest", "pages.bounce", "passwords.fill.prove", "tabs.lazy", "links.little.tabs"]
     /// On upstream, off in Lun (RetiredSettings): a site with no HTTPS
     /// waited for the attempt over HTTPS to run out, and the floating
-    /// video's minimize was retired at its default.
-    static let lunOffKeys = ["privacy.httpsFirst", "float.minimize"]
+    /// video's minimize was retired at its default. Taking click IDs off
+    /// links broke newsletters' unsubscribe links (Privacy.swift).
+    static let lunOffKeys = ["privacy.httpsFirst", "float.minimize", "privacy.clickIDs"]
 
     private func read(_ prefs: Preferences) -> [String: Bool] {
         ["tabs.undoReopens": prefs.undoReopensTab,
@@ -68,6 +70,7 @@ final class DefaultsOnTests: XCTestCase {
         XCTAssertFalse(fresh.linksFindTabs)
         XCTAssertFalse(fresh.triesHTTPSFirst || HTTPSFirst.on, "Try HTTPS first, off in Lun")
         XCTAssertFalse(fresh.floatMinimizes || Float.minimizes, "minimize the floating video, off in Lun")
+        XCTAssertFalse(fresh.removesClickIDs || ClickIDs.on, "take click IDs off links, off in Lun")
         // Read where they are used, outside Preferences, the same way.
         Motion.testLowPower = true
         XCTAssertTrue(Motion.savingPower, "Save power in Low Power Mode, on")
