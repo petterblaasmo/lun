@@ -1232,13 +1232,8 @@ private struct TabPill: View, Equatable {
         if compact {
             ZStack {
                 if live && hovering {
-                    Image(systemName: crossSymbol)
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(Palette.muted)
-                        .frame(width: 15, height: 15)
-                        .background(Palette.fill, in: Circle())
-                        .help(crossHelp)
-                        .transition(.opacity)
+                    // The cross, drawn over this with what takes its press.
+                    Color.clear
                 } else if let number = shortcutNumbers[tab.id] {
                     TabShortcutNumber(number: number)
                 } else if tab.loading {
@@ -1253,8 +1248,13 @@ private struct TabPill: View, Equatable {
             // The cross alone; the rest of the tab still edits its address.
             .overlay {
                 if live {
-                    CloseClick(armed: hovering, act: close)
-                        .frame(width: 22, height: 22)
+                    TabCross(shown: hovering) {
+                        CrossFace(symbol: crossSymbol, over: $0)
+                    } reach: {
+                        CloseClick(armed: hovering, act: close)
+                            .frame(width: 22, height: 22)
+                            .help(crossHelp)
+                    }
                 }
             }
             .padding(.vertical, 6)
@@ -1326,15 +1326,7 @@ private struct TabPill: View, Equatable {
                 // One slot doing two jobs: the cross when the pointer is here, the
                 // ring while the page is still coming, never both.
                 ZStack {
-                    if hovering {
-                        Image(systemName: crossSymbol)
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(Palette.muted)
-                            .frame(width: 15, height: 15)
-                            .background(Palette.fill, in: Circle())
-                            .help(crossHelp)
-                            .transition(.opacity)
-                    } else if tab.loading {
+                    if tab.loading, !hovering {
                         Ring().transition(.opacity)
                     }
                 }
@@ -1349,8 +1341,13 @@ private struct TabPill: View, Equatable {
                 // cross shows (see CloseClick).
                 .overlay {
                     if !editing {
-                        CloseClick(armed: hovering, act: close)
-                            .frame(width: 30, height: 28)
+                        TabCross(shown: hovering) {
+                            CrossFace(symbol: crossSymbol, over: $0)
+                        } reach: {
+                            CloseClick(armed: hovering, act: close)
+                                .frame(width: 30, height: 28)
+                                .help(hovering ? crossHelp : "")
+                        }
                     }
                 }
                 .animation(nil, value: hovering)

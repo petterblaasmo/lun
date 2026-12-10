@@ -3577,21 +3577,13 @@ private struct SideRow: View, Equatable {
         }
         .overlay(alignment: .trailing) {
             if !editing {
-                ZStack {
-                    if hovering && closable {
-                        // A pinned row is put down, not closed (see
-                        // Browser.close), and says so, as Arc's does; so is
-                        // a grouped tab's page while it is open (closeTab).
-                        // Put down, its cross takes the pin away.
-                        Image(systemName: end.symbol)
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                            .frame(width: 15, height: 15)
-                            .transition(.opacity)
-                    }
-                }
-                .frame(width: 15, height: 15)
-                .overlay {
+                // A pinned row is put down, not closed (see Browser.close),
+                // and says so, as Arc's does; so is a grouped tab's page
+                // while it is open (closeTab). Put down, its cross takes
+                // the pin away.
+                TabCross(shown: hovering && closable) {
+                    CrossFace(symbol: end.symbol, glyph: 9.5, tint: Palette.ink, ground: .clear, side: 18, over: $0)
+                } reach: {
                     Color.clear
                         .frame(width: 30, height: layout.sideRow)
                         .contentShape(Rectangle())

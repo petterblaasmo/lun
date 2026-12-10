@@ -172,11 +172,8 @@ struct IconTile: View, Equatable {
         let _ = Bench.count("row")
         ZStack {
             if middleCrossShows {
-                Image(systemName: browser.putsAway(tab) ? "minus" : "xmark")
-                    .font(.system(size: 8, weight: .semibold))
-                    .foregroundStyle(Palette.muted)
-                    .frame(width: 15, height: 15)
-                    .background(Palette.fill, in: Circle())
+                // The cross, drawn over this with what takes its press.
+                Color.clear
             } else if interactive, let number = shortcutNumbers[tab.id] {
                 TabShortcutNumber(number: number)
             } else if tab.loading {
@@ -201,8 +198,12 @@ struct IconTile: View, Equatable {
         }
         .overlay {
             if closable && middle {
-                CloseClick(armed: middleCrossShows, act: close)
-                    .frame(width: 22, height: 22)
+                TabCross(shown: middleCrossShows) {
+                    CrossFace(symbol: browser.putsAway(tab) ? "minus" : "xmark", over: $0)
+                } reach: {
+                    CloseClick(armed: middleCrossShows, act: close)
+                        .frame(width: 22, height: 22)
+                }
             }
         }
         .overlay(alignment: .topTrailing) {
@@ -305,17 +306,17 @@ struct IconTile: View, Equatable {
 
     /// Put away rather than closed, in a group (Browser.closeTab).
     private var cross: some View {
-        Image(systemName: browser.putsAway(tab) ? "minus" : "xmark")
-            .font(.system(size: 6.5, weight: .bold))
-            .foregroundStyle(Palette.muted)
-            .frame(width: Self.crossFrame.width, height: Self.crossFrame.height)
-            .background(Palette.ground, in: Circle())
-            .overlay(Circle().strokeBorder(Palette.hairline, lineWidth: 0.5))
-            .opacity(crossShows ? 1 : 0)
-            .overlay { CloseClick(armed: crossShows, act: close) }
-            .contentShape(Circle())
-            .onHover { over in overCross = over && dwelled }
-            .offset(x: Self.crossFrame.minX, y: Self.crossFrame.minY)
+        TabCross(shown: crossShows) {
+            CrossFace(symbol: browser.putsAway(tab) ? "minus" : "xmark", glyph: 6.5, weight: .bold,
+                      ground: Palette.ground, edge: Palette.hairline, side: Self.crossFrame.width, over: $0)
+        } reach: {
+            CloseClick(armed: crossShows, act: close)
+                .frame(width: Self.crossFrame.width, height: Self.crossFrame.height)
+        }
+        .frame(width: Self.crossFrame.width, height: Self.crossFrame.height)
+        .contentShape(Circle())
+        .onHover { over in overCross = over && dwelled }
+        .offset(x: Self.crossFrame.minX, y: Self.crossFrame.minY)
     }
 
     @ViewBuilder

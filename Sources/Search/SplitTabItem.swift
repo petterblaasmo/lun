@@ -375,15 +375,11 @@ private struct SplitTabHalf: View {
     }
 
     private var closeButton: some View {
-        Image(systemName: "xmark")
-            .font(.system(size: 8, weight: .semibold))
-            .foregroundStyle(Palette.muted)
-            .frame(width: 15, height: 15)
-            .background(hovering ? Palette.fill : .clear, in: Circle())
-            .opacity(hovering ? 1 : 0)
-            .overlay {
-                CloseClick(armed: hovering, tab: tab.id) { browser.closeTab(tab) }
-                    .frame(width: 26, height: stacked ? height : Self.pillHeight)
-            }
+        TabCross(shown: hovering) {
+            CrossFace(symbol: "xmark", over: $0)
+        } reach: {
+            CloseClick(armed: hovering, tab: tab.id) { browser.closeTab(tab) }
+                .frame(width: 26, height: stacked ? height : Self.pillHeight)
+        }
     }
 }
