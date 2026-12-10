@@ -1,1 +1,1 @@
-Lun 0.4.7: links open as they were sent. Little Lun shows the page or says why it can't, and asks its questions over its own page. Unsubscribe and newsletter links keep the ID that says who you are, Copy Address takes every tab you picked, and Export as PDF saves a PDF whole.
+Lun 0.4.8: each account keeps its own unread count on its tab, Save Page As… saves a PDF whole, Return opens the address the row shows, and a damaged file of profiles, windows, Boosts or hidden elements is set aside instead of written over.

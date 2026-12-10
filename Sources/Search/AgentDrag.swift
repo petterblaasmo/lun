@@ -11,7 +11,8 @@ import WebKit
 // the system's own — so it gets the page's drag events instead, dragstart
 // to drop, with a DataTransfer of its own, and the answer says which.
 //
-// pdf: the whole page as one PDF, as WebKit draws it (createPDF).
+// pdf: the whole page as one PDF, as WebKit draws it (createPDF), or the
+// PDF itself where the tab has one open (Browser.shownPDF).
 
 extension PageScripts {
     /// Both ends of a drag, in the view's CSS pixels, the first scrolled

@@ -744,6 +744,14 @@ final class History: ObservableObject {
     /// What the field should draw greyed out after the caret: the rest of the
     /// best match, or nothing if it doesn't carry on from what was typed.
     func completion(for typed: String, among options: [Suggestion]) -> String? {
+        finish(typed, among: options)?.rest
+    }
+
+    /// The same, with the address of the row it comes from: where Return
+    /// goes, as a click on that row does. The ending is shown without the
+    /// row's www, and an address made again from the words was the bare
+    /// name, which the site sends on and may then draw signed out (#1397).
+    func finish(_ typed: String, among options: [Suggestion]) -> (rest: String, place: URL)? {
         guard !typed.isEmpty else { return nil }
         // One letter finishes only the top row, and only when it is the
         // front door of a site you have been to: "x" becomes x.com, as in
@@ -761,7 +769,7 @@ final class History: ObservableObject {
                 guard let completed = Address.url(from: typed + rest),
                       History.identity(for: completed) == target
                 else { continue }
-                return rest.isEmpty ? nil : rest
+                return rest.isEmpty ? nil : (rest, option.url)
             }
         }
         return nil
@@ -770,8 +778,8 @@ final class History: ObservableObject {
     /// What a row can be finished as, and the page that has to come of it.
     /// Its address as shown; and for a www site, the name without the www,
     /// as the field always finished it: "app" still becomes apple.com, and
-    /// the site sends you on to its www. Only the www is let go of: the
-    /// scheme, the port and the path's case still have to come out the same.
+    /// Return goes to its www. Only the www is let go of: the scheme, the
+    /// port and the path's case still have to come out the same.
     private static func endings(of option: Suggestion) -> [(String, String)] {
         var found = [(option.key, identity(for: option.url))]
         if option.key.lowercased().hasPrefix("www."),

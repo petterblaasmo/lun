@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.8",
+            date: "10 December",
+            headline: "Each account, its own count.",
+            lead: "Two mail tabs no longer wear each other's unread count, a PDF saves whole, and Return opens the address you see.",
+            painting: "thaulow-aker-900.jpg",
+            hero: Picture(light: "count-light.jpg", dark: "count-dark.jpg"),
+            features: [
+                Feature(symbol: "envelope.badge", title: "Counts kept apart", line: "One for each profile's account"),
+                Feature(symbol: "doc.text", title: "PDFs, saved whole", line: "Save Page As… gives every page"),
+                Feature(symbol: "return", title: "Return, as shown", line: "The row's own address, www and all"),
+            ],
+            more: ["Video follows you across displays", "Bookmarks stay with the address", "Empty spaces swipe in cleanly", "Damaged files are set aside"]
+        ),
+        Release(
             version: "0.4.7",
             date: "10 December",
             headline: "Links open as they were sent.",
             lead: "Little Lun shows the page or says why not, unsubscribe links know who you are, and Copy Address takes every tab you picked.",
             painting: "nielsen-hvaler-900.jpg",
-            hero: Picture(light: "link-light.jpg", dark: "link-dark.jpg"),
             features: [
                 Feature(symbol: "macwindow", title: "Little Lun, not white", line: "The page, or why it isn't there"),
                 Feature(symbol: "envelope.open", title: "Unsubscribe works", line: "The link keeps the ID it needs"),

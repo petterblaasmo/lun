@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `thaulow-aker-900.jpg`: Winter, Vestre Aker, by Frits Thaulow, 1886.
+  https://commons.wikimedia.org/wiki/File:Frits_Thaulow_-_Vinter,_Vestre_Aker_-_NG.M.01137_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `nielsen-hvaler-900.jpg`: Evening at Hvaler, by Amaldus Nielsen, 1879.
   https://commons.wikimedia.org/wiki/File:Amaldus_Nielsen_-_Evening_at_Hvaler_-_NG.M.00324_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `sohlberg-roros-900.jpg`: Street in Røros in Winter, by Harald Sohlberg, 1903.

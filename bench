@@ -143,10 +143,10 @@
                                        tab are up, and what WebKit has handed over to draw → PATH.json; from a
                                        probe started hidden, both
                                        windows kept off every screen — --test runs only
-    ./bench float screens [two] | place X Y | swipe DX DY [STEPS] [MS] | wheel DX DY | click
+    ./bench float screens [two] | place X Y | swipe DX DY [STEPS] [MS] | drag DX DY [STEPS] [MS] | wheel DX DY | click
                                        test run: the floating window's gestures (after film float, so it is
                                        off every screen), on a made-up 1440×900 screen, or two side by side:
-                                       where a flick, a pull at a side, a dock or a click on the sliver
+                                       where a flick, a drag, a pull at a side, a dock or a click on the sliver
                                        leaves it, and how far it swings on the way
     ./bench float shows | size W | shot PATH
                                        test run: whether the page kept its tab's size out there and where it
@@ -576,8 +576,8 @@ def main(argv):
         if len(args) != 1: sys.exit("usage: bench picture PATH")
         request["path"] = os.path.abspath(args[0])
     elif verb == "float":
-        usage = "usage: bench float screens [two] | place X Y | swipe DX DY [STEPS] [MS] | wheel DX DY | click | shows | size W | shot PATH"
-        if not args or args[0] not in ("screens", "place", "swipe", "wheel", "click", "state", "shows", "size", "shot"): sys.exit(usage)
+        usage = "usage: bench float screens [two] | place X Y | swipe DX DY [STEPS] [MS] | drag DX DY [STEPS] [MS] | wheel DX DY | click | shows | size W | shot PATH"
+        if not args or args[0] not in ("screens", "place", "swipe", "drag", "wheel", "click", "state", "shows", "size", "shot"): sys.exit(usage)
         request["action"] = args[0]
         if args[0] == "screens":
             request["two"] = args[1:] == ["two"]

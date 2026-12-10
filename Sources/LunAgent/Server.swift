@@ -886,8 +886,9 @@ final class MCPServer {
              ], "required": ["element"]],
              run: passing("drag", ["element", "to", "dx", "dy"])),
         Tool(name: "pdf",
-             description: "The page of a tab of yours as a PDF, as WebKit draws it (one long page), saved to file (relative "
-                 + "to your working directory, ending .pdf) or to a temporary file. Returns the path and its size.",
+             description: "The page of a tab of yours as a PDF, as WebKit draws it (one long page), or the PDF itself when the "
+                 + "tab has one open, saved to file (relative to your working directory, ending .pdf) or to a temporary "
+                 + "file. Returns the path and its size.",
              schema: pageArguments(["file": ["type": "string", "description": "Where to save it, ending .pdf"]]),
              run: pdf),
         Tool(name: "hover",

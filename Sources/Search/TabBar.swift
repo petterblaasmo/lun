@@ -972,7 +972,7 @@ enum Rewind {
                 }
             }
             item.toolTip = page.url.absoluteString
-            if let image = Favicons.shared.cached(for: page.url, shy: tab.shy)?.copy() as? NSImage {
+            if let image = Favicons.shared.cached(for: page.url, shy: tab.shy, account: tab.account)?.copy() as? NSImage {
                 image.size = NSSize(width: 16, height: 16)
                 item.image = image
             } else {

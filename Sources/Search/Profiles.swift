@@ -58,7 +58,10 @@ final class Profiles: ObservableObject {
     private nonisolated static var file: URL { Store.file("profiles.json") }
 
     nonisolated static func read() -> [Profile] {
-        let saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([Profile].self, from: $0) } ?? []
+        // A damaged list is set aside, never written over (#1401). What its
+        // profiles held stays where it is, for when the list is put back:
+        // only `delete` erases a profile, and only one that is listed.
+        let saved = Store.read(file) { try? JSONDecoder().decode([Profile].self, from: $0) } ?? []
         let personal = saved.first(where: \.isPersonal).map { Profile(id: Profile.personalID, name: $0.name, home: $0.home) } ?? .personal
         let others = saved.filter { !$0.isPersonal }
         // Where Personal stands in the file is where it was moved to; a file
@@ -70,6 +73,7 @@ final class Profiles: ObservableObject {
     }
 
     private func write() {
+        guard !Store.held(Profiles.file) else { return }
         let snapshot = list
         // A list with only Personal, named as it always was, is no file at all.
         if snapshot.count == 1, snapshot[0] == .personal {

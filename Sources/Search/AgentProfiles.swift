@@ -136,6 +136,7 @@ final class AgentProfiles: ObservableObject {
         for _ in 0..<20 {
             do {
                 try await WKWebsiteDataStore.remove(forIdentifier: id)
+                Favicons.shared.forget(store: id)
                 return
             } catch {
                 try? await Task.sleep(nanoseconds: 250_000_000)

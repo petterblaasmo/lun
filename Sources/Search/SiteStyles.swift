@@ -170,10 +170,15 @@ final class SiteStyles: ObservableObject {
 
     /// The file as Boost writes it; or, before it, CSS by site, as
     /// styles.json has it, which becomes each site's own CSS and is written
-    /// out as Boosts at once.
+    /// out as Boosts at once. A damaged file is set aside, never written
+    /// over (#1401), and an empty one put in its place: with none there, the
+    /// next launch would wear the old CSS of styles.json again.
     private func load(legacy: URL?) {
-        if let data = try? Data(contentsOf: file) {
-            byHost = Self.decode(data) ?? [:]
+        let files = FileManager.default
+        let there = files.fileExists(atPath: file.path)
+        byHost = Store.read(file, Self.decode) ?? [:]
+        if there {
+            if !files.fileExists(atPath: file.path) { writeNow() }
             return
         }
         guard let legacy, let data = try? Data(contentsOf: legacy), let found = Self.decode(data), !found.isEmpty else { return }
@@ -207,6 +212,7 @@ final class SiteStyles: ObservableObject {
     func writeNow() { Self.write(byHost, to: file) }
 
     nonisolated private static func write(_ boosts: [String: Boost], to file: URL) {
+        guard !Store.held(file) else { return }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(boosts) else { return }

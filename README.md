@@ -22,18 +22,17 @@
   <a href="https://github.com/petterblaasmo/lun/issues/new/choose">Say what you find</a>
 </p>
 
-<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.4.7 · MIT</sub></p>
+<p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.4.8 · MIT</sub></p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-    <img src="docs/images/hero-light.png" alt="Lun with the tabs down the left: four pinned sites, three tabs and an article" width="100%">
-  </picture>
+  <img src="docs/images/tour.webp" alt="Lun's window at work: a new tab opened by typing in its one card, two pages side by side in Split View, the tabs put away with ⌘S, and a second space with tabs of its own" width="100%">
 </p>
+
+<p align="center"><sub>The window from <a href="https://lunbrowser.com">lunbrowser.com</a>, where you can use it yourself.</sub></p>
 
 ## A quieter way to browse
 
-On screen there are the tabs and the page, and nothing else. Lun runs on WebKit, the engine already in every Mac, so it stays small (an 8 MB download) and opens fast. There is no account to make and no telemetry.
+On screen there are the tabs and the page, and nothing else. Lun runs on WebKit, the engine already in every Mac, so it stays small (a 14 MB download) and opens fast. There is no account to make and no telemetry.
 
 <table>
   <tr>
@@ -112,7 +111,7 @@ brew install petterblaasmo/tap/lun
 
 **Leaving Arc?** It closes on 22 December 2026. On first launch Lun offers to bring over Arc's spaces and pins, in Arc's order and with their folders, its open tabs, bookmarks, history and passwords, and Set up like Arc lays Lun out the way Arc was. [What comes over, and what does not yet](https://lunbrowser.com/arc).
 
-It is early: version 0.4.7. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
+It is early: version 0.4.8. Expect rough edges, and [say what you find](https://github.com/petterblaasmo/lun/issues/new/choose).
 
 ## A few keys
 
