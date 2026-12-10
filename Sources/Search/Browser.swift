@@ -2680,6 +2680,12 @@ final class Browser: NSObject, ObservableObject {
     /// camera, a place or notifications (PageHandover.swift leaves it here).
     func asks(_ tab: Tab) -> Bool { decideTab === tab || displayTab === tab }
 
+    /// The question up is a small window's page's, asked over that page
+    /// (LittleQuestions) and not here, in a window maybe behind another app.
+    var asksInLittle: Bool {
+        (decideTab ?? displayTab).map { LittleWindow.holding($0.id) != nil } ?? false
+    }
+
     private func finishDisplay(_ decision: Int) {
         guard let reply = decideDisplay else { return }
         decideDisplay = nil
@@ -11983,7 +11989,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             decide = decisionHandler
             // A peek's own page, which isn't in the row: its question goes
             // when it does, or when it is hidden (see followPeek).
-            decideTab = tab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil)
+            decideTab = ownTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil)
             askedAbout = shy ? "" : key
             askedRevision = shy ? nil : revision
             asking = CaptureAsk(host: host, wants: wants)
@@ -12069,8 +12075,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                             systemAudio: Bool, decisionHandler: @escaping (Int) -> Void) {
         if tab(for: webView)?.agent == true { return decisionHandler(0) }
         let peek = peekTab.flatMap { $0.built === webView ? $0 : nil }
+        let little = littleTab(for: webView)
         guard decideDisplay == nil, decide == nil,
-              let tab = (tabs + parkedTabs).first(where: { $0.built === webView }) ?? peek
+              let tab = (tabs + parkedTabs).first(where: { $0.built === webView }) ?? peek ?? little
         else { return decisionHandler(0) }
         let request = UUID()
         displayRequest = request
@@ -12082,7 +12089,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // Recheck ownership when a background tab's question is shown.
         displayHeld = ask(from: webView, show: { [weak self, weak webView] in
             guard let self, displayRequest == request else { return }
-            let onScreen = activeID == tab.id || (peekTab === tab && peekInFront)
+            let onScreen = activeID == tab.id || (peekTab === tab && peekInFront) || LittleWindow.holding(tab.id) != nil
             guard let webView, onScreen, tab.built === webView, decide == nil else { return cancelDisplay() }
             asking = CaptureAsk(host: named, wants: "screen", screen: true, sound: systemAudio)
         }, drop: { [weak self] in
@@ -12130,7 +12137,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // frame is: the frame's own is what counts.
         let site = Browser.origin(origin.protocol, origin.host, origin.port)
         let asker = frame.securityOrigin
-        guard let tab = tab(for: webView), tab.id == activeID, !origin.host.isEmpty,
+        guard let tab = ownTab(for: webView), tab.id == activeID || LittleWindow.holding(tab.id) != nil, !origin.host.isEmpty,
               let page = webView.url, let scheme = page.scheme, let host = page.host(),
               site == Browser.origin(scheme, host, page.port ?? 0),
               Browser.origin(asker.protocol, asker.host, asker.port) == site
@@ -12194,11 +12201,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     @objc(_webView:requestStorageAccessPanelForDomain:underCurrentDomain:completionHandler:)
     func askedForStorageAccess(_ webView: WKWebView, domain: String, under current: String,
                                completionHandler: @escaping (Bool) -> Void) {
-        // Only a page of this window's own: a tab, in this space or another,
-        // or its peek. A small window's page (Little.swift) has this window
-        // as its delegate but no card of its own, and its question would come
-        // up over this window and outlive it: refused.
-        func owner() -> Tab? { anyTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil) }
+        // A page of this window's own (a tab, in this space or another, or
+        // its peek), or a small window's, asked over that window.
+        func owner() -> Tab? { anyTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil) ?? littleTab(for: webView) }
         guard let asker = owner(), !asker.agent else { return completionHandler(false) }
         guard !domain.isEmpty, !current.isEmpty, domain != current else { return completionHandler(false) }
         ask(from: webView, show: { [weak self, weak webView] in

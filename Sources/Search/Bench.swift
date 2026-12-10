@@ -6410,6 +6410,25 @@ final class Bench {
                 }
                 window.contentView?.layoutSubtreeIfNeeded()
                 guard FoldFrames.stage(window) else { answer(["error": "the window would have shown"]); return }
+            case "shot":
+                // What the newest one draws round its page, to a file at
+                // "path": the bar and what is asked over the page. WebKit's
+                // own drawing is left out.
+                guard Store.testing, let path = request["path"] as? String, let number = LittleWindow.all.last?.windowNumber,
+                      let window = NSApp.window(withWindowNumber: number), let view = window.contentView else {
+                    answer(["error": "little shot needs a test run, a small window and a path"]); return
+                }
+                window.appearance = NSAppearance(named: request["dark"] as? Bool == true ? .darkAqua : .aqua)
+                view.layoutSubtreeIfNeeded()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    guard let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { answer(["error": "nothing drawn"]); return }
+                    view.cacheDisplay(in: view.bounds, to: picture)
+                    do {
+                        try picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                        answer(["saved": path])
+                    } catch { answer(["error": error.localizedDescription]) }
+                }
+                return
             case "come":
                 // Brought forward, as a link to the page it has does.
                 LittleWindow.all.last?.front()
@@ -6494,6 +6513,12 @@ final class Bench {
                 "loading": LittleWindow.all.map { $0.tab.loading },
                 "inView": LittleWindow.all.map(\.inView),
                 "signIns": LittleWindow.all.map { $0.tab.wifiSignIn?.absoluteString ?? "" },
+                // What each one's page asks for, over it and nowhere else.
+                "asks": LittleWindow.all.map { little -> String in
+                    guard let owner = little.tab.delegate as? Browser, owner.asks(little.tab), owner.asksInLittle else { return "" }
+                    return owner.asking.map { "\($0.host) \($0.wants)" } ?? ""
+                },
+                "blocked": LittleWindow.all.map { $0.tab.blockedPopups.count },
                 "processes": LittleWindow.all.map { $0.tab.built.flatMap { $0.value(forKey: "_webProcessIdentifier") as? Int } ?? 0 },
                 // The file each one's link turned out to be, and how it went.
                 "files": LittleWindow.all.map { little in little.file.name.map { "\($0) \(little.file.state == .coming ? "coming" : little.file.state == .failed ? "failed" : "saved")" } ?? "" },

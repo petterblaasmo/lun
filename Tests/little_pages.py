@@ -58,6 +58,11 @@ class Site(BaseHTTPRequestHandler):
         elif path == "/first-app":
             self.send_response(302); self.send_header("Location", "lun-probe-nothing://x"); self.send_header("Content-Length", "0"); self.end_headers()
             return
+        elif path == "/place":
+            body = (b"<!doctype html><title>place</title><p id=said>place</p><script>"
+                    b"navigator.geolocation.getCurrentPosition(() => {}, () => {})</script>")
+        elif path == "/pops":
+            body = b"<!doctype html><title>pops</title><p id=said>pops</p><script>window.open('/page')</script>"
         elif path == "/camera":
             body = (b"<!doctype html><title>camera</title><p id=said>camera</p><script>"
                     b"navigator.mediaDevices.getUserMedia({video: true}).then(() => document.title = 'seen', e => document.title = e.name)</script>")
@@ -146,6 +151,23 @@ if __name__ == "__main__":
         sv.cmd({"do": "tap", "selector": "#file", "little": True}); time.sleep(1.5)
         t.ok("a file leaves the page it was on, at its own address",
              says() == "links" and little("state")["littles"] == [WEB + "/links"], little("state")["littles"])
+        put_away()
+
+        print("what a page asks for")
+        little(WEB + "/place"); little("stage")
+        t.ok("a place is asked about over it", until(lambda: little("state").get("asks") == ["127.0.0.1 location"], 5), little("state").get("asks"))
+        time.sleep(0.7)
+        got = sv.cmd({"do": "answer", "with": "once"})
+        t.ok("and the answer reaches the page", got["locationAnswered"] == "granted", got)
+        put_away()
+        little(WEB + "/place"); little("stage"); until(lambda: little("state").get("asks") == ["127.0.0.1 location"], 5)
+        put_away()
+        t.ok("closed unanswered, the question goes with it", sv.cmd({"do": "answer", "with": "no"})["asking"] == "")
+        little(WEB + "/camera"); little("stage")
+        t.ok("the camera too", until(lambda: little("state").get("asks") == ["127.0.0.1 camera"], 5), little("state").get("asks"))
+        put_away()
+        little(WEB + "/pops"); little("stage")
+        t.ok("a window refused to the page is said", until(lambda: little("state").get("blocked") == [1], 5), little("state").get("blocked"))
         put_away()
 
         print("the browser's window closed behind it")
