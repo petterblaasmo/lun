@@ -728,28 +728,45 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         //
         // `worn`, not `cached`: with nothing kept for this look, the page's
         // own icon from the other look stays on rather than its letter.
-        let new = page.map(\.glyph) ?? declared ?? Favicons.shared.worn(for: address, shy: shy)
+        let new = page.map(\.glyph) ?? declared ?? Favicons.shared.worn(for: address, shy: shy, account: account)
         if icon !== new { icon = new }
     }
 
-    /// The icon this tab's own page declared this run, and for which page
-    /// and look. The one kept for a page is the last that any tab on it
-    /// declared, and a mailbox draws its unread count into its icon: with
-    /// Gmail pinned in several profiles, each one's count went to them all
-    /// (#1234). A tab wears its own page's while it is on that page.
-    private var ownIcon: (site: String, page: String, dark: Bool, image: NSImage)?
+    /// Whose icons this tab wears: the account it is signed in to.
+    var account: String? { Favicons.account(of: store) }
 
-    func declare(_ image: NSImage, site: String, page: String, dark: Bool) {
-        ownIcon = (site, page, dark, image)
+    /// The icon this tab's own page showed this run, for which page, look
+    /// and store, and whether the page drew it itself after loading. The one
+    /// kept for a page is the last that any tab on it showed, and a mailbox
+    /// draws its unread count into its icon: with Gmail pinned in several
+    /// profiles, each one's count went to them all (#1234). A tab wears its
+    /// own page's while it is on that page.
+    private var ownIcon: (site: String, page: String, dark: Bool, store: ObjectIdentifier, drew: Bool, image: NSImage)?
+    /// How many times its page was asked for its icon: an answer that comes
+    /// after a later question is out of date.
+    var iconAsks = 0
+
+    func declare(_ image: NSImage, site: String, page: String, dark: Bool, drew: Bool = false) {
+        // The answer may come after the tab has gone to another page.
+        ownIcon = (site, page, dark, ObjectIdentifier(store), drew, image)
+    }
+
+    /// Whether the tab is on the page its own icon came from, signed in as
+    /// it was then.
+    private var ownIconHolds: Bool {
+        guard let own = ownIcon, let address, own.store == ObjectIdentifier(store) else { return false }
+        return Favicons.site(address) == own.site && Favicons.page(address) == own.page
     }
 
     /// `ownIcon`, while the tab is still on the page that declared it, in
     /// the look it was declared in.
     var declared: NSImage? {
-        guard let own = ownIcon, let address, own.dark == Favicons.dark,
-              Favicons.site(address) == own.site, Favicons.page(address) == own.page else { return nil }
+        guard ownIconHolds, let own = ownIcon, own.dark == Favicons.dark else { return nil }
         return own.image
     }
+
+    /// Whether that page drew its icon itself, in either look.
+    var drew: Bool { ownIconHolds && ownIcon?.drew == true }
 
     /// True while the caret is in something on the page that takes typing.
     @Published var typing = false

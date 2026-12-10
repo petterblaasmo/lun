@@ -429,6 +429,7 @@ enum Spaces {
                     let left = await WKWebsiteDataStore.allDataStoreIdentifiers
                     guard !left.contains(id) else { return }
                 }
+                Favicons.shared.forget(store: id)
                 let now = (Store.settings.stringArray(forKey: "spaces.erasing") ?? []).filter { $0 != text }
                 Store.settings.set(now, forKey: "spaces.erasing")
             }
