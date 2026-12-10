@@ -367,7 +367,7 @@ enum Chromium {
             case "folder":
                 return .folder(name, nodes(in: entry["children"] as? [[String: Any]] ?? []))
             case "url":
-                guard let text = entry["url"] as? String, let url = URL(string: text),
+                guard let text = entry["url"] as? String, let url = Address.link(text),
                       url.scheme == "http" || url.scheme == "https"
                 else { return nil }
                 return .site(name, url)
@@ -475,7 +475,7 @@ enum Chromium {
 
         var out: [Place] = []
         while sqlite3_step(statement) == SQLITE_ROW {
-            guard let raw = sqlite3_column_text(statement, 0), let url = URL(string: String(cString: raw)),
+            guard let raw = sqlite3_column_text(statement, 0), let url = Address.link(String(cString: raw)),
                   url.scheme == "http" || url.scheme == "https"
             else { continue }
             let title = sqlite3_column_text(statement, 1).map { String(cString: $0) } ?? ""
@@ -937,7 +937,7 @@ enum Mozilla {
             guard depth < 64 else { return [] }
             return (byParent[parent] ?? []).compactMap { item in
                 if item.type == 1 {
-                    guard let raw = item.url, let url = URL(string: raw),
+                    guard let raw = item.url, let url = Address.link(raw),
                           url.scheme == "http" || url.scheme == "https"
                     else { return nil }
                     return .site(item.title, url)
@@ -1052,7 +1052,7 @@ enum Mozilla {
 
         var out: [Chromium.Place] = []
         while sqlite3_step(statement) == SQLITE_ROW {
-            guard let raw = sqlite3_column_text(statement, 0), let url = URL(string: String(cString: raw)),
+            guard let raw = sqlite3_column_text(statement, 0), let url = Address.link(String(cString: raw)),
                   url.scheme == "http" || url.scheme == "https"
             else { continue }
             let title = sqlite3_column_text(statement, 1).map { String(cString: $0) } ?? ""

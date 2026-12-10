@@ -3404,7 +3404,7 @@ final class MiddleRelay: NSObject, WKScriptMessageHandler {
         guard let body = message.body as? [String: Any],
               message.frameInfo.isMainFrame,
               let href = body["href"] as? String,
-              let url = URL(string: href),
+              let url = Address.link(href),
               let scheme = url.scheme?.lowercased(),
               scheme == "http" || scheme == "https"
         else { return }

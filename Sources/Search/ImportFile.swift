@@ -305,7 +305,7 @@ enum ImportFile {
             try control.checkCancellation()
             if entry["destination_url"] == nil,
                entry["latest_visit_was_load_failure"] as? Bool != true,
-               let text = entry["url"] as? String, let url = URL(string: text),
+               let text = entry["url"] as? String, let url = Address.link(text),
                url.scheme == "http" || url.scheme == "https" {
                 let stamp = (entry["time_usec"] as? NSNumber)?.doubleValue ?? 0
                 let last = stamp > 0 ? Date(timeIntervalSince1970: stamp / 1_000_000) : Date()

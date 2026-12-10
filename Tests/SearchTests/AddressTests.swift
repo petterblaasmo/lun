@@ -25,6 +25,36 @@ final class AddressTests: XCTestCase {
         XCTAssertNil(Address.file(from: folder.appendingPathComponent("missing.pdf").path))
     }
 
+    /// What a site is sent is what the link says: only characters an address
+    /// can't hold are escaped, never the escapes already there.
+    func testALinkKeepsItsEscapes() {
+        for (text, sent) in [
+            ("https://a.no/u?e=x%40y.no&t=a%2Bb==", "https://a.no/u?e=x%40y.no&t=a%2Bb=="),
+            ("https://a.no/u?t=a|b&e=x%40y.no", "https://a.no/u?t=a%7Cb&e=x%40y.no"),
+            ("https://a.no/u?t=[a]{b}&e=x%40y.no", "https://a.no/u?t=%5Ba%5D%7Bb%7D&e=x%40y.no"),
+            ("https://a.no/p%2Fq|r?e=x%40y.no", "https://a.no/p%2Fq%7Cr?e=x%40y.no"),
+            ("https://a.no/u?e=x%40y.no \n", "https://a.no/u?e=x%40y.no"),
+            ("https://a.no/u?e=x%40\ny.no", "https://a.no/u?e=x%40y.no"),
+            ("https://a.no/u?p=100%&e=x%40y.no", "https://a.no/u?p=100%25&e=x%40y.no"),
+            ("https://a.no/u?n=ø&e=x%40y.no", "https://a.no/u?n=%C3%B8&e=x%40y.no"),
+            ("https://a.no/u#/r?y=%20 z#b", "https://a.no/u#/r?y=%20%20z%23b"),
+            ("https://a.no", "https://a.no"),
+            ("mailto:a%40b@c.no", "mailto:a%40b@c.no"),
+        ] {
+            XCTAssertEqual(Address.link(text)?.absoluteString, sent, text)
+        }
+        // A host in its own letters is still turned into the one DNS knows.
+        XCTAssertEqual(Address.link("https://blåbær.no/a?e=%40|")?.host(), URL(string: "https://blåbær.no/")?.host())
+        XCTAssertNil(Address.link(""))
+    }
+
+    func testPastedAndImportedLinksKeepTheirEscapes() {
+        let text = "https://a.no/u?t=a|b&e=x%40y.no", sent = "https://a.no/u?t=a%7Cb&e=x%40y.no"
+        XCTAssertEqual(Address.url(from: text)?.absoluteString, sent)
+        XCTAssertEqual(Address.url(from: "a.no/u?t=a|b&e=x%40y.no")?.absoluteString, sent)
+        XCTAssertEqual(BookmarksFile.parse("<DL><p><DT><A HREF=\"\(text)\">A</A></DL>").first?.url, sent)
+    }
+
     func testHomeRelativePath() throws {
         let home = FileManager.default.homeDirectoryForCurrentUser.path + "/"
         let file = #filePath
