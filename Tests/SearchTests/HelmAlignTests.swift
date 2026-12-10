@@ -63,6 +63,52 @@ final class HelmAlignTests: XCTestCase {
         try dimmedNotGone(try ink(Helm(browser: browser), band: band, dark: true), band: band, dark: true)
     }
 
+    /// Larger symbols than the other doors' (#1361), in buttons no larger:
+    /// the row, the window's buttons and where a narrow column sends the
+    /// three down (SideBar.helmBelow) stay as they were. Reload and Stop are
+    /// the same button, drawn on the same middle.
+    func testLargerSymbolsInTheSameButtons() async throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let browser = Browser(record: WindowRecord())
+        let hidden = (browser.prefs.hidesBack, browser.prefs.hidesForward, browser.prefs.hidesReload)
+        defer {
+            (browser.prefs.hidesBack, browser.prefs.hidesForward, browser.prefs.hidesReload) = hidden
+            browser.closeAll()
+        }
+        (browser.prefs.hidesBack, browser.prefs.hidesForward, browser.prefs.hidesReload) = (false, false, false)
+        // One page that is there, and one whose words are long in coming, so
+        // the tab has a Stop to show.
+        let server = try LocalPageServer(["/here": .init(type: "text/html", body: "here"),
+                                          "/late": .init(type: "text/html", body: "late", breaksOff: 0, holds: 10)])
+        defer { server.stop() }
+        let tab = browser.open(server.url("/here"), foreground: true, from: nil)
+        for _ in 0..<200 where tab.loading || tab.committed == nil { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertFalse(tab.loading)
+
+        for vertical in [false, true] {
+            let size = NSHostingView(rootView: Helm(browser: browser, vertical: vertical)).fittingSize
+            XCTAssertEqual(vertical ? size.height : size.width, Metrics.helmDoors, "three doors of 26 and the gaps")
+            XCTAssertEqual(vertical ? size.width : size.height, 26)
+        }
+
+        (browser.prefs.hidesBack, browser.prefs.hidesForward) = (true, true)
+        let reload = try ink(Helm(browser: browser), band: 40)
+        tab.go(to: server.url("/late"))
+        for _ in 0..<200 where !tab.loading { try await Task.sleep(for: .milliseconds(25)) }
+        XCTAssertTrue(tab.loading)
+        let stop = try ink(Helm(browser: browser), band: 40)
+        XCTAssertEqual((stop.top + stop.bottom) / 2, (reload.top + reload.bottom) / 2, accuracy: 0.5, "Reload and Stop on one middle")
+
+        for (drawn, icon) in [(stop, "xmark"), (reload, "arrow.clockwise")] {
+            let other = try ink(Door(icon: icon) {}, band: 40)
+            let tall = drawn.bottom - drawn.top, was = other.bottom - other.top
+            print("\(icon): \(was) to \(tall) points tall")
+            XCTAssertGreaterThanOrEqual(tall, was + 1, "\(icon), larger than another door's")
+            XCTAssertLessThanOrEqual(tall, 17, "\(icon), with air left in its button")
+        }
+    }
+
     /// Dimmed as every button that can't be pressed (Gives): further off the
     /// ground than the 0.3 of the ground's grey the doors were drawn at,
     /// which all but hid them, and still well short of a door that can be
