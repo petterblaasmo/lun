@@ -3647,6 +3647,34 @@ enum ExtensionShims {
           // reads AccountStatus.ANY for every request it makes; without it
           // each one threw before it was sent (idea 1101).
           AccountStatus: Object.freeze({ SYNC: "SYNC", ANY: "ANY" }) });
+      // Someone signing in can take minutes, and a call that waits for its
+      // answer doesn't count with WebKit, which unloads an idle background
+      // after half a minute: the redirect then came back to nobody, and the
+      // extension still said to sign in (#1384). A message does count, so
+      // while a flow is out the background asks Lun's own question, as a
+      // page of the extension does for it (see `keep`), and for half a
+      // minute after, the idle time Chrome gives a worker once a call is
+      // answered, to trade the code for a token in. Not a port: WebKit stops
+      // counting one once another page of the extension has come and gone.
+      // The browser ends every flow within ten minutes (ExtensionAuth), and
+      // this with it.
+      if (background && chrome.identity) {
+        const identity = chrome.identity, launch = identity.launchWebAuthFlow;
+        let out = 0, beat = 0;
+        const awake = () => {
+          try { Promise.resolve(Object.getPrototypeOf(runtime).sendMessage.call(runtime, { __searchPing: true })).catch(() => {}); }
+          catch (e) {}
+        };
+        const over = () => setTimeout(() => { if (!--out) clearInterval(beat); }, 30000);
+        identity.launchWebAuthFlow = (...args) => {
+          const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
+          const flow = launch(...args);
+          if (!out++) beat = setInterval(awake, 20000);
+          flow.then(over, over);
+          if (!callback) return flow;
+          flow.then((value) => callback(value), (error) => withLastError(error, callback));
+        };
+      }
 
       // Chrome's settings objects: get, set and clear, and an event.
       const setting = (name) => ({
