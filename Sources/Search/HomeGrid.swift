@@ -5,11 +5,14 @@ import SwiftUI
 // is drawn without such a folder.
 struct HomeGrid: View {
     let browser: Browser
+    /// The column beside it, as the field's (Omnibox.column).
+    let column: (width: CGFloat, far: CGFloat, onRight: Bool)
     @ObservedObject private var typing: FieldState
     @ObservedObject private var prefs: Preferences
 
-    init(browser: Browser) {
+    init(browser: Browser, column: (width: CGFloat, far: CGFloat, onRight: Bool) = (0, 0, false)) {
         self.browser = browser
+        self.column = column
         typing = browser.typing
         prefs = browser.prefs
     }
@@ -34,9 +37,10 @@ struct HomeGrid: View {
         // With the site chips on, the card draws them (CardTiles).
         if !prefs.homeTiles, prefs.homeGrid, browser.active?.isBlank == true, typing.typed.isEmpty,
            case let sites = browser.bookmarks.homeSites, !sites.isEmpty {
-            // As wide as the field, hung just under it (Omnibox.under).
+            // As wide as the field and as far over, hung just under it
+            // (Omnibox.place, Omnibox.under).
             GeometryReader { page in
-                let width = Omnibox.width(in: page.size)
+                let place = Omnibox.place(across: page.size.width, clear: column.width, far: column.far, onRight: column.onRight)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 4), spacing: 8) {
                     ForEach(sites) { site in
                         // Filled in under the pointer, its name in ink,
@@ -59,7 +63,8 @@ struct HomeGrid: View {
                         }
                     }
                 }
-                .frame(width: width)
+                .frame(width: place.width)
+                .offset(x: place.shift)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .padding(.top, Omnibox.under(in: page.size) + 12)
             }
