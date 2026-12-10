@@ -306,6 +306,16 @@ enum FoldFrames {
             let shown = layer.presentation() ?? layer
             out["lights"] = (shown.value(forKeyPath: "transform.translation.x") as? Double) ?? 0
             out["lightsHidden"] = bar.isHidden
+            // Where the middle of each button is drawn: where the bar holds
+            // it, and the bar's slide.
+            let slid = (shown.value(forKeyPath: "transform.translation.x") as? Double) ?? 0
+            out["buttons"] = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton]
+                .compactMap { window.standardWindowButton($0) }
+                .map { button -> [Double] in
+                    let at = button.convert(NSPoint(x: button.bounds.midX, y: button.bounds.midY), to: nil)
+                    return [Double(at.x) + slid, Double(height - at.y)].map { ($0 * 10).rounded() / 10 }
+                }
+            out["lightsAlpha"] = Double(bar.alphaValue)
         }
         return out
     }
