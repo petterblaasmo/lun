@@ -1162,12 +1162,11 @@ enum Motion {
     /// for it.
     static let spacePull: Double = 34
 
-    /// The Liquid Glass pane going from tab to tab (LensMotion): how hard
-    /// it is pulled, and how much of its speed it loses. Three quarters of
-    /// what would stop it without overshooting, so it overshoots a touch
-    /// and settles at once. Less, and the wobble was the thing to watch
-    /// rather than the tab.
-    static let lens: (pull: Double, damping: Double) = (320, 27)
+    /// The Liquid Glass pane going from tab to tab (LensMotion): how
+    /// quickly the spring pulls, a second, critically damped. Nine tenths
+    /// of the way in 0.18 s and there in 0.3, without going past: damped
+    /// any less, it went 6 points past a tab 400 points away and back.
+    nonisolated static let lensPull: Double = 22
 
     /// The floating video flung to a corner: critically damped, quick away
     /// and into the corner without going past it, there within `within`.
