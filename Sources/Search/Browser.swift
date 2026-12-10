@@ -2533,6 +2533,7 @@ final class Browser: NSObject, ObservableObject {
             // The tabs Search closed by itself are pages you have been to.
             archive.clear()
         }
+        forgetClosed(with: space, since: .distantPast)
         // Where links went is a list of where you have been, too.
         let choices = LinkChooser.cleared(prefs.linkChoices, spaces: Set(forgotten))
         if choices != prefs.linkChoices { prefs.linkChoices = choices }
@@ -2555,8 +2556,27 @@ final class Browser: NSObject, ObservableObject {
             for history in Spaces.histories(of: profileID) { history.forget(since: since) }
             archive.clear(since: since)
         }
+        forgetClosed(with: space, since: since)
         Shared.forgetDownloadAddresses(since: since)
         announce("History cleared")
+    }
+
+    /// What was closed at `since` or after is where you have been, too: gone
+    /// from History › Recently Closed, ⇧⌘T and ⌘Z, in every window of the
+    /// profile and from its closed windows (#1391). `space` as clearHistory
+    /// has it: only what its history had, its own or the shared one.
+    private func forgetClosed(with space: UUID?, since: Date) {
+        let shared = space.map { !Spaces.ownsStore($0) } ?? true
+        let spaces = space.map { space in
+            shared ? Set(Spaces.read(profile: profileID).map(\.id).filter { !Spaces.ownsStore($0) }) : [space]
+        }
+        for browser in Browsers.all where browser.profileID == profileID {
+            browser.forgetGhosts(since: since) { ghost in
+                guard let spaces else { return true }
+                return ghost.space.map(spaces.contains) ?? shared
+            }
+        }
+        Browsers.forgetClosed(of: profileID, in: spaces, since: since)
     }
 
     /// The histories this window's spaces keep, for Clear…'s choice: the one
@@ -3673,6 +3693,9 @@ final class Browser: NSObject, ObservableObject {
         let title: String
         let index: Int
         let groupID: UUID?
+        /// The signed-out space whose history its visits went to, or nil for
+        /// its profile's (see history(of:)): which Clear History takes it.
+        let space: UUID?
         /// When it was closed, to weigh against a window closed since.
         var at = Date()
         /// The other page of the pair it was in, and whether it was on that
@@ -7195,7 +7218,7 @@ final class Browser: NSObject, ObservableObject {
         // than the tab closed before it.
         guard !tab.shy, let url = tab.address ?? tab.page?.url else { return }
         ghosts.append(Ghost(url: url, title: tab.title, index: index, groupID: tab.groupID,
-                            partner: partner, onLeft: onLeft, was: tab.id, batch: batching?.id,
+                            space: Spaces.owner(of: tab.store), partner: partner, onLeft: onLeft, was: tab.id, batch: batching?.id,
                             kind: batching?.kind ?? .clear, muted: tab.muted,
                             keepsake: tab.keepsake.map(Keepsake.init), name: tab.name))
         // ⌘Z's to undo, while it stays the last thing done. The row is read
@@ -7219,9 +7242,26 @@ final class Browser: NSObject, ObservableObject {
         if count > 12, let oldest = ghosts.first {
             if let batch = oldest.batch { ghosts.removeAll { $0.batch == batch } } else { ghosts.removeFirst() }
         }
-        // A closed group is kept while a tab that can come back names it or
-        // a group inside it, or while it is still here: Close Group keeps
-        // the groups inside before their tabs have closed.
+        dropClosedGroups()
+    }
+
+    /// The tabs closed at `since` or after that `going` takes, forgotten
+    /// with their history. A bulk close is one act: closed across `since`,
+    /// it counts as after it.
+    private func forgetGhosts(since: Date, where going: (Ghost) -> Bool) {
+        let batches = Set(ghosts.filter { $0.at >= since }.compactMap(\.batch))
+        let gone = Set(ghosts.filter { going($0) && ($0.at >= since || $0.batch.map(batches.contains) == true) }.map(\.id))
+        guard !gone.isEmpty else { return }
+        ghosts.removeAll { gone.contains($0.id) }
+        if let last = Browser.lastClose, gone.contains(last.ghost) { Browser.lastClose = nil }
+        if let removed = Browser.removedPin, gone.contains(removed.ghost) { Browser.removedPin = nil }
+        dropClosedGroups()
+    }
+
+    /// A closed group is kept while a tab that can come back names it or
+    /// a group inside it, or while it is still here: Close Group keeps
+    /// the groups inside before their tabs have closed.
+    private func dropClosedGroups() {
         var named = Set(ghosts.compactMap(\.groupID))
         var next = Array(named)
         while let id = next.popLast() {
