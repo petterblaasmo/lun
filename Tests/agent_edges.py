@@ -150,7 +150,7 @@ def main():
         went, err = a.tool("navigate", page=page, url=f"{BASE}/edges", timeout=1e20)
         t.ok("navigate with a timeout of 1e20 is answered", not err, went)
         for timeout in (-1e20, 1e20, "nan"):
-            found, err = a.tool("wait_for", page=page, selector="body", timeout=timeout)
+            found, err = a.tool("wait_for", page=page, text="Edges", timeout=timeout)
             t.ok(f"wait_for with a timeout of {timeout} is answered", not err or code(found) in ("timeout", "no_answer"), found)
         strings, err = a.tool("open_tab", url=f"{BASE}/edges", width="wide")
         t.ok("a width that isn't a number is the default", not err and a.tool("evaluate", page=strings.get("page", ""),
