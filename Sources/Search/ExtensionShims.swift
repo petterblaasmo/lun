@@ -5501,8 +5501,11 @@ enum ExtensionShims {
         }));
         put(p, "getAll", (callback) => {
           const pr = (async () => {
-            const [all, have] = await Promise.all([getAll(), granted()]);
-            return { ...all, permissions: [...new Set([...(all.permissions || []), ...[...have].filter((m) => ours.has(m))])] };
+            // Sites it asked for that others it holds reach already aren't
+            // granted one by one, but are its sites (Extensions.leftOut).
+            const [all, have, sites] = await Promise.all([getAll(), granted(), native("permissions.leftOut", [])]);
+            return { ...all, permissions: [...new Set([...(all.permissions || []), ...[...have].filter((m) => ours.has(m))])],
+              origins: [...new Set([...(all.origins || []), ...(sites || [])])] };
           })();
           if (typeof callback !== "function") return pr;
           pr.then((v) => callback(v), (e) => withLastError(e, callback));
@@ -7183,6 +7186,8 @@ enum ExtensionShims {
         // MARK: permissions Search grants itself
         case "permissions.granted":
             return Store.settings.stringArray(forKey: "extensions.granted.\(id)") ?? []
+        case "permissions.leftOut":
+            return owner.leftOut(context)
         case "permissions.request":
             let wanted = (first as? [String]) ?? []
             // As in Chrome: only what the manifest named, as a permission or
@@ -7276,9 +7281,7 @@ enum ExtensionShims {
                 if status == .deniedExplicitly || status == .deniedImplicitly { return true }
                 if context.deniedPermissionMatchPatterns.keys.contains(where: { !$0.matchesAllHosts && $0.matches(pattern) }) { return true }
                 // WebKit can report a named pattern as requested even when a wildcard grants it.
-                return !context.currentPermissionMatchPatterns.contains { granted in
-                    granted.scheme == pattern.scheme && granted.path == pattern.path && granted.matches(pattern)
-                }
+                return !context.currentPermissionMatchPatterns.contains { Extensions.covers($0, pattern) }
             }
             guard !missing.isEmpty || !unreached.isEmpty else { return true }
             let every = unreached.contains { $0.matchesAllHosts || $0.matchesAllURLs }
