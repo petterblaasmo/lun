@@ -147,6 +147,18 @@ final class Float {
             .insetBy(dx: margin, dy: margin)
     }
 
+    /// Whether a window dragged to `moved`, and kept at `spot` on `screen`,
+    /// is pushed at an edge with another display past it, alongside the
+    /// window: it is then on its way over there, and not to be held (#1398).
+    nonisolated static func crossing(_ moved: NSRect, kept spot: NSPoint, from screen: NSRect, screens: [NSRect]) -> Bool {
+        var beyond: [NSRect] = []
+        if moved.minX > spot.x { beyond.append(NSRect(x: screen.maxX, y: moved.minY, width: 2, height: moved.height)) }
+        if moved.minX < spot.x { beyond.append(NSRect(x: screen.minX - 2, y: moved.minY, width: 2, height: moved.height)) }
+        if moved.minY > spot.y { beyond.append(NSRect(x: moved.minX, y: screen.maxY, width: moved.width, height: 2)) }
+        if moved.minY < spot.y { beyond.append(NSRect(x: moved.minX, y: screen.minY - 2, width: moved.width, height: 2)) }
+        return beyond.contains { strip in screens.contains { $0 != screen && $0.intersects(strip) } }
+    }
+
     /// How far past where it is kept a window pulled `over` that far goes:
     /// at once a little, then less and less, never past `reach`, the way a
     /// scroll view gives at its end. Let go, it springs back.
@@ -881,6 +893,7 @@ final class Float {
         }
 
         override func mouseUp(with event: NSEvent) {
+            hand = NSEvent.mouseLocation
             release()
         }
 
@@ -895,8 +908,10 @@ final class Float {
                 return
             }
             ignoringDrag = false
+            carried = false
             stopGlide()
             grab = pointer
+            hand = pointer
             origin = window.frame
             stretching = sizing(at: point)
             keptAt = nil
@@ -912,26 +927,34 @@ final class Float {
         private var rooms: [(screen: NSRect, area: NSRect)] = []
         /// Where the drag keeps the window, short of how far it is stretched.
         private var keptAt: NSPoint?
+        /// Where the pointer was last.
+        private var hand = NSPoint.zero
+        /// Whether the drag has gone over an edge between two displays,
+        /// where no screen holds the window until it is let go.
+        private var carried = false
 
         /// The pointer, still down, now at `now` on screen: the window goes
         /// with it, or the corner it was pressed at does, the one across
         /// from it staying where it is.
         func drag(to now: NSPoint) {
             guard let window, !ignoringDrag else { return }
+            hand = now
             let dx = now.x - grab.x
             let dy = now.y - grab.y
 
             guard let corner = stretching else {
                 let moved = origin.offsetBy(dx: dx, dy: dy)
+                if carried { return carry(to: moved.origin) }
                 // The screen the pointer is on holds it, so it follows the
                 // pointer from one display to the next.
-                let middle = NSPoint(x: window.frame.midX, y: window.frame.midY)
-                guard let room = rooms.first(where: { NSMouseInRect(now, $0.screen, false) })
-                        ?? rooms.first(where: { $0.screen.contains(middle) }) else {
+                guard let room = room() else {
                     window.setFrameOrigin(moved.origin)
                     return
                 }
                 let spot = Float.kept(moved, in: room.area)
+                if Float.crossing(moved, kept: spot, from: room.screen, screens: rooms.map(\.screen)) {
+                    return carry(to: moved.origin)
+                }
                 keptAt = spot
                 window.setFrameOrigin(NSPoint(
                     x: spot.x + Float.stretch(moved.minX - spot.x),
@@ -942,10 +965,65 @@ final class Float {
             resize(to: Float.pulled(origin, by: corner, CGVector(dx: dx, dy: dy)), from: origin, around: corner.across(of: origin))
         }
 
+        /// The screen the pointer is on, or else the one the window is on.
+        private func room() -> (screen: NSRect, area: NSRect)? {
+            let middle = window.map { NSPoint(x: $0.frame.midX, y: $0.frame.midY) } ?? hand
+            return rooms.first { NSMouseInRect(hand, $0.screen, false) } ?? rooms.first { $0.screen.contains(middle) }
+        }
+
+        /// Over an edge between two displays the drag is the system's, as any
+        /// window's is: only then is the part on the display the window
+        /// isn't on yet drawn at all, faintly.
+        private func carry(to spot: NSPoint) {
+            guard let window else { return }
+            let began = !carried
+            carried = true
+            keptAt = nil
+            // On made-up screens there is no pointer for the system to
+            // follow: the window is put where it would have it.
+            guard Float.benchScreens == nil, let held = held(in: window) else { return window.setFrameOrigin(spot) }
+            guard began else { return }
+            window.setFrameOrigin(spot)
+            window.performDrag(with: held)
+            landWhenLetGo()
+        }
+
+        /// The pointer at the place in the window it was pressed at. The
+        /// system keeps the window there under it, and the last event says
+        /// where it was before the window was moved: off by as much as the
+        /// edge had held it back.
+        func held(in window: NSWindow) -> NSEvent? {
+            NSEvent.mouseEvent(
+                with: .leftMouseDragged, location: NSPoint(x: grab.x - origin.minX, y: grab.y - origin.minY),
+                modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            )
+        }
+
+        /// The system's drag doesn't say when it is over, nor does the
+        /// button always come up here after one: looked for until it has.
+        private func landWhenLetGo() {
+            guard carried else { return }
+            guard NSEvent.pressedMouseButtons & 1 == 0 else {
+                let look = Timer(timeInterval: 1.0 / 60, repeats: false) { [weak self] _ in
+                    MainActor.assumeIsolated { self?.landWhenLetGo() }
+                }
+                RunLoop.main.add(look, forMode: .common)
+                return
+            }
+            hand = NSEvent.mouseLocation
+            release()
+        }
+
         /// The button let go. Stretched past an edge, the window springs
-        /// back in, a little past where it stays, and settles. Apart from
-        /// the event, so a test can let go.
+        /// back in, a little past where it stays, and settles; between two
+        /// displays, wholly onto the one the pointer is on. Apart from the
+        /// event, so a test can let go.
         func release() {
+            if carried, let window, let room = room() {
+                keptAt = Float.kept(window.frame, in: room.area)
+            }
+            carried = false
             if let spot = keptAt, let window, window.frame.origin != spot {
                 glide(to: spot, bouncing: true)
             }

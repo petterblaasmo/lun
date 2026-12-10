@@ -5533,6 +5533,40 @@ final class Bench {
             case "minimize":
                 Float.shown?.benchTuck()
                 follow { answer($0) }
+            case "drag":
+                // Pressed in its middle, taken DX, DY in STEPS moves MS
+                // apart and let go: where it was before that, how far it
+                // ever was from the pointer, and its longest single move.
+                guard args.count >= 2, let hold = controls as? Float.Controls
+                else { answer(["error": "float drag DX DY [STEPS] [MS]"]); return }
+                let steps = max(1, Int(args.count > 2 ? args[2] : 40))
+                let gap = (args.count > 3 ? args[3] : 8) / 1000
+                let from = panel.frame.origin
+                let hand = NSPoint(x: panel.frame.midX, y: panel.frame.midY)
+                var off: CGFloat = 0, jump: CGFloat = 0
+                hold.press(at: NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2), pointer: hand)
+                func move(_ n: Int) {
+                    guard n <= steps else {
+                        let held = state()
+                        hold.release()
+                        follow { rest in
+                            var out = rest
+                            out["held"] = [held["x"] ?? 0, held["y"] ?? 0]
+                            out["off"] = Int(off.rounded())
+                            out["jump"] = Int(jump.rounded())
+                            answer(out)
+                        }
+                        return
+                    }
+                    let dx = CGFloat(args[0]) * CGFloat(n) / CGFloat(steps), dy = CGFloat(args[1]) * CGFloat(n) / CGFloat(steps)
+                    let before = panel.frame.origin
+                    hold.drag(to: NSPoint(x: hand.x + dx, y: hand.y + dy))
+                    let now = panel.frame.origin
+                    off = max(off, hypot(now.x - from.x - dx, now.y - from.y - dy))
+                    jump = max(jump, hypot(now.x - before.x, now.y - before.y))
+                    DispatchQueue.main.asyncAfter(deadline: .now() + gap) { move(n + 1) }
+                }
+                move(1)
             case "click":
                 let middle = NSPoint(x: panel.frame.width / 2, y: panel.frame.height / 2)
                 for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
