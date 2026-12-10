@@ -6,6 +6,10 @@ import XCTest
 
 @MainActor
 final class PDFExportTests: XCTestCase {
+    private var browsers: [Browser] = []
+    private var servers: [LocalPageServer] = []
+    private var folder: URL!
+
     override class func setUp() {
         TestWorld.enter()
         super.setUp()
@@ -14,9 +18,16 @@ final class PDFExportTests: XCTestCase {
     override func setUp() async throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
+        folder = FileManager.default.temporaryDirectory.appendingPathComponent("Search-PDF-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     }
 
     override func tearDown() async throws {
+        servers.forEach { $0.stop() }
+        servers.removeAll()
+        browsers.forEach { $0.closeAll() }
+        browsers.removeAll()
+        try? FileManager.default.removeItem(at: folder)
         XCTAssertTrue(NSApp.windows.allSatisfy { !$0.isVisible }, "a window was shown")
         XCTAssertFalse(NSApp.isActive)
     }
@@ -38,6 +49,171 @@ final class PDFExportTests: XCTestCase {
         let text = try XCTUnwrap(PDFDocument(url: file)?.string)
         XCTAssertTrue(text.contains("Requested page"), "Exported the wrong tab: \(text)")
         XCTAssertFalse(text.contains("Different active page"))
+    }
+
+    // MARK: - a PDF open in the tab (#1392)
+
+    func testAPDFFromTheWebIsSavedWholeWithoutAskingForItAgain() async throws {
+        let server = try serve(["/bill.pdf": .init(type: "application/pdf", body: Self.bill, once: true)])
+        let browser = browser()
+        let tab = try await pdf(at: server.url("/bill.pdf"), in: browser)
+        try await expectWhole(tab, in: browser, from: [server.url("/bill.pdf").absoluteString])
+        XCTAssertEqual(server.requests.filter { $0 == "/bill.pdf" }, ["/bill.pdf"], "the PDF was asked for a second time")
+    }
+
+    func testAPDFOnThisMacIsSavedWhole() async throws {
+        let file = folder.appendingPathComponent("bill.pdf")
+        try Data(Self.bill.utf8).write(to: file)
+        let browser = browser()
+        let tab = try await pdf(at: file, in: browser)
+        let saved = try await expectWhole(tab, in: browser, from: nil)
+        XCTAssertNil(MarkDownloadedTests.mark(saved), "a PDF from this Mac was marked as downloaded")
+    }
+
+    /// What a page answers a form with can't be asked for again.
+    func testAPDFAnsweredToAFormIsSavedWhole() async throws {
+        let server = try serve([
+            "/form": .init(type: "text/html", body: "<form method=post action=/answer><input name=a value=b></form><script>onload=()=>setTimeout(()=>document.forms[0].submit(),50)</script>"),
+            "/answer": .init(type: "application/pdf", body: Self.bill, once: true),
+        ])
+        let browser = browser()
+        let tab = try await pdf(at: server.url("/form"), in: browser)
+        try await expectWhole(tab, in: browser, from: [server.url("/answer").absoluteString])
+        XCTAssertEqual(server.requests.filter { $0 == "/answer" }.count, 1, "the form was sent a second time")
+    }
+
+    /// A PDF a page made itself: blob:, and data: in a web view's own load,
+    /// which is how one gets to a tab (WebKit stops a link to one).
+    func testAPDFAPageMadeIsSavedWhole() async throws {
+        let base64 = Data(Self.bill.utf8).base64EncodedString()
+        let server = try serve(["/maker": .init(type: "text/html", body: """
+            <script>onload = () => setTimeout(() => {
+              const bytes = Uint8Array.from(atob("\(base64)"), c => c.charCodeAt(0));
+              location.href = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+            }, 50)</script>
+            """)])
+        let browser = browser()
+        let blob = try await pdf(at: server.url("/maker"), in: browser)
+        XCTAssertEqual(blob.web.url?.scheme, "blob")
+        try await expectWhole(blob, in: browser, from: nil)
+
+        let data = try await pdf(at: try XCTUnwrap(URL(string: "data:application/pdf;base64,\(base64)")), in: browser)
+        XCTAssertEqual(data.web.url?.scheme, "data")
+        try await expectWhole(data, in: browser, from: nil)
+    }
+
+    /// The private tab's file says nothing of where it came from.
+    func testAPrivateTabsPDFIsSavedWholeAndSaysNothing() async throws {
+        let server = try serve(["/bill.pdf": .init(type: "application/pdf", body: Self.bill, once: true)])
+        let browser = browser()
+        let tab = try await pdf(at: server.url("/bill.pdf"), in: browser, privately: true)
+        XCTAssertTrue(tab.shy)
+        try await expectWhole(tab, in: browser, from: nil)
+    }
+
+    func testALockedPDFIsSavedLocked() async throws {
+        let open = try XCTUnwrap(PDFDocument(data: Data(Self.bill.utf8)))
+        let file = folder.appendingPathComponent("locked.pdf")
+        XCTAssertTrue(open.write(to: file, withOptions: [.userPasswordOption: "open sesame", .ownerPasswordOption: "open sesame"]))
+        let browser = browser()
+        let tab = try await pdf(at: file, in: browser)
+        let saved = try await export(tab, in: browser)
+        XCTAssertTrue(saved.worked)
+        XCTAssertEqual(try Data(contentsOf: saved.file), try Data(contentsOf: file))
+        let document = try XCTUnwrap(PDFDocument(url: saved.file))
+        XCTAssertTrue(document.isLocked)
+        XCTAssertTrue(document.unlock(withPassword: "open sesame"))
+        XCTAssertEqual(document.pageCount, 12)
+    }
+
+    /// Half a PDF is never written: not while the rest is on its way, not
+    /// when the connection broke, and not when you stopped it.
+    func testAPDFNotAllHereIsNotSaved() async throws {
+        let long = Self.bill + String(repeating: "% more of it\n", count: 40_000)
+        let server = try serve([
+            "/slow.pdf": .init(type: "application/pdf", body: long, breaksOff: 300_000, holds: 4),
+            "/broken.pdf": .init(type: "application/pdf", body: long, breaksOff: 300_000, holds: 0.5),
+        ])
+        let browser = browser()
+        let slow = try await pdf(at: server.url("/slow.pdf"), in: browser, finished: false)
+        try await expectNothing(slow, in: browser, saying: "still loading")
+        slow.web.stopLoading()
+        try await until("stopped") { !slow.web.isLoading }
+        try await expectNothing(slow, in: browser, saying: "didn't all arrive")
+
+        let broken = browser.open(server.url("/broken.pdf"), foreground: true)
+        broken.web.frame = NSRect(x: 0, y: 0, width: 700, height: 300)
+        try await until("broken off") { broken.failure != nil && !broken.web.isLoading }
+        if broken.showsPDF { try await expectNothing(broken, in: browser, saying: "didn't all arrive") }
+    }
+
+    // MARK: - plumbing
+
+    private static let bill = PDFPagesTests.pdf(pages: 12)
+
+    private func serve(_ pages: [String: LocalPageServer.Page]) throws -> LocalPageServer {
+        let server = try LocalPageServer(pages)
+        servers.append(server)
+        return server
+    }
+
+    private func browser() -> Browser {
+        let browser = Browser(record: WindowRecord())
+        browser.welcoming = false
+        browser.newsShowing = false
+        browsers.append(browser)
+        return browser
+    }
+
+    /// A tab on a PDF, in a view shorter than one of its pages.
+    private func pdf(at url: URL, in browser: Browser, privately: Bool = false, finished: Bool = true) async throws -> Search.Tab {
+        let tab: Search.Tab
+        if privately {
+            browser.openShy(url)
+            tab = try XCTUnwrap(browser.active)
+        } else {
+            tab = browser.open(url, foreground: true)
+        }
+        tab.web.frame = NSRect(x: 0, y: 0, width: 700, height: 300)
+        try await until("a PDF at \(url.absoluteString.prefix(80))") { tab.showsPDF && (!finished || !tab.web.isLoading) }
+        return tab
+    }
+
+    private func export(_ tab: Search.Tab, in browser: Browser) async throws -> (file: URL, worked: Bool) {
+        let file = folder.appendingPathComponent("\(UUID().uuidString).pdf")
+        let worked = await withCheckedContinuation { continuation in
+            browser.exportPDF(tab, to: file) { continuation.resume(returning: $0) }
+        }
+        return (file, worked)
+    }
+
+    /// Byte for byte what the tab was given, with `from` as its Where from.
+    @discardableResult
+    private func expectWhole(_ tab: Search.Tab, in browser: Browser, from: [String]?) async throws -> URL {
+        let saved = try await export(tab, in: browser)
+        XCTAssertTrue(saved.worked)
+        let data = try Data(contentsOf: saved.file)
+        XCTAssertEqual(PDFDocument(data: data)?.pageCount, 12, "only part of the PDF was exported")
+        XCTAssertTrue(data == Data(Self.bill.utf8), "not the PDF as it came: \(data.count) bytes, not \(Self.bill.utf8.count)")
+        XCTAssertEqual(MarkDownloadedTests.whereFrom(saved.file), from)
+        return saved.file
+    }
+
+    private func expectNothing(_ tab: Search.Tab, in browser: Browser, saying: String) async throws {
+        let saved = try await export(tab, in: browser)
+        XCTAssertFalse(saved.worked)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: saved.file.path), "part of a PDF was written")
+        XCTAssertTrue(browser.announcement?.contains(saying) == true, "said \(browser.announcement ?? "nothing")")
+    }
+
+    private func until(_ what: String, seconds: Double = 20, _ done: () -> Bool) async throws {
+        let end = Date().addingTimeInterval(seconds)
+        while !done() {
+            guard Date() < end else {
+                throw NSError(domain: "PDFExportTests", code: 2, userInfo: [NSLocalizedDescriptionKey: "never: \(what)"])
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     private func page(_ text: String, in browser: Browser) async throws -> Search.Tab {

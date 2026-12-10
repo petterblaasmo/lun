@@ -8791,9 +8791,13 @@ final class Browser: NSObject, ObservableObject {
 
     /// File › Export as PDF…. Unlike Print, this keeps the page's screen
     /// layout and takes its whole current length. WebKit splits only a page
-    /// taller than a PDF page can be (200 inches).
+    /// taller than a PDF page can be (200 inches). A PDF open in the tab is
+    /// saved as it came.
     func exportPDF(in key: NSWindow? = NSApp.keyWindow) {
-        askWhereToSave(filed(in: key), as: .pdf, ending: "pdf") { [weak self] tab, file in
+        let tab = filed(in: key)
+        // Said before a name is asked for.
+        if let missing = tab.flatMap(Browser.missing(ofPDFIn:)) { return announce(missing) }
+        askWhereToSave(tab, as: .pdf, ending: "pdf") { [weak self] tab, file in
             self?.exportPDF(tab, to: file)
         }
     }
@@ -8854,9 +8858,55 @@ final class Browser: NSObject, ObservableObject {
             finished?(false)
             return
         }
+        guard !tab.showsPDF else { return exportShownPDF(tab, to: file, finished: finished) }
         tab.web.createPDF(configuration: WKPDFConfiguration()) { [weak self] result in
             guard let self else { finished?(false); return }
             keep(result, at: file, failed: "Couldn't export page", finished: finished)
+        }
+    }
+
+    /// The PDF open in a tab, saved as itself: drawn again by WebKit it was
+    /// one page, the part of the viewer on screen (#1392). The bytes are the
+    /// ones the viewer holds, so nothing is asked of the site again, and a
+    /// PDF answered to a form, behind a sign-in or gone since is saved too.
+    /// One without all its bytes is said so, and no file is made.
+    private func exportShownPDF(_ tab: Tab, to file: URL, finished: ((Bool) -> Void)?) {
+        if let missing = Browser.missing(ofPDFIn: tab) {
+            announce(missing)
+            finished?(false)
+            return
+        }
+        // Marked as the PDF bar's own save marks it, unless it was on this
+        // Mac already.
+        let page = tab.web.url
+        let kept = !tab.shy && tab.web.configuration.websiteDataStore.isPersistent
+        Browser.shownPDF(in: tab) { [weak self] data in
+            guard let self else { finished?(false); return }
+            keep(data.map { .success($0) } ?? .failure(CocoaError(.fileReadUnknown)), at: file,
+                 failed: "Couldn't export this PDF", marked: page?.isFileURL != true, from: kept ? page : nil,
+                 finished: finished)
+        }
+    }
+
+    /// Why the PDF a tab shows can't be saved yet, in words; nil when it all
+    /// came, and for a web page.
+    static func missing(ofPDFIn tab: Tab) -> String? {
+        guard tab.showsPDF else { return nil }
+        if tab.web.isLoading { return "This PDF is still loading" }
+        return tab.brokeOff ? "This PDF didn't all arrive — reload it first" : nil
+    }
+
+    /// The bytes of the PDF a tab shows, as they came, or with what was
+    /// filled in it. WebKit gives them outside its public framework, so it is
+    /// asked first; nil from one that doesn't, or for what isn't a PDF.
+    private static func shownPDF(in tab: Tab, then give: @escaping (Data?) -> Void) {
+        let web = tab.web
+        let ask = NSSelectorFromString("_getMainResourceDataWithCompletionHandler:")
+        guard web.responds(to: ask) else { return give(nil) }
+        typealias Ask = @convention(c) (AnyObject, Selector, @escaping @convention(block) (NSData?, NSError?) -> Void) -> Void
+        unsafeBitCast(web.method(for: ask), to: Ask.self)(web, ask) { data, _ in
+            let bytes = data as Data?
+            give(bytes?.prefix(1024).range(of: Data("%PDF".utf8)) == nil ? nil : bytes)
         }
     }
 
@@ -12124,6 +12174,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         tab(for: webView)?.extensionReturn.finished(navigation)
+        popupTab(for: webView)?.brokeOff = true
         fail(webView, error)
     }
 
