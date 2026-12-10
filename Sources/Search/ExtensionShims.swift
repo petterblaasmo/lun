@@ -1555,6 +1555,8 @@ enum ExtensionShims {
           popupPage = !worker && typeof action.default_popup === "string" && !!action.default_popup
             && root.location.pathname === new URL(action.default_popup, root.location.origin + "/").pathname;
         } catch (e) {}
+        // Whether this page is in a private tab. Not known counts as private.
+        const inPrivate = () => { try { return chrome.extension.inIncognitoContext !== false; } catch (e) { return true; } };
         // What may wait unread in a response's stream before it fails.
         const unreadLimit = 64 * 1024 * 1024;
         const fetch = function fetch(input, init) {
@@ -1589,7 +1591,19 @@ enum ExtensionShims {
               return /^https?:$/.test(u.protocol) && ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
             } catch (e) { return false; }
           };
-          if (credentials !== "include" && credentials !== "same-origin" && !(worker && loopback())) {
+          // A page of the extension framed in a website: WebKit runs it in
+          // the website's process and holds it to CORS for every host, the
+          // granted ones too, where Chrome holds it to none (#1384). So one
+          // without credentials goes to the browser as well, which still
+          // sends it only to an address the extension has been granted. In a
+          // private tab the browser's cookies, which are those of the other
+          // tabs, never go: no credentials, or WebKit's own fetch if the
+          // page asks for them.
+          if (embedded && inPrivate()) {
+            if (credentials === "include") return original.apply(self, args);
+            credentials = "omit";
+          }
+          if (credentials !== "include" && credentials !== "same-origin" && !embedded && !(worker && loopback())) {
             return original.apply(self, args);
           }
           // A copy to read, so the page's own Request keeps its body for
@@ -1682,6 +1696,180 @@ enum ExtensionShims {
           })();
         };
         Object.defineProperty(root, "fetch", { value: fetch, configurable: true, writable: true });
+        // The same page's XMLHttpRequest, which WebKit holds to CORS in the
+        // same way: a sign-in panel had its token and couldn't read the
+        // account with it. One to another site is sent by the fetch above:
+        // by the browser to a host the extension has been granted, and to
+        // any other by WebKit, held to CORS as before. WebKit's own object
+        // stays underneath. It takes the settings, checks the headers and
+        // holds the listeners, and does everything else itself: a
+        // synchronous request, one with a name and password, one to the
+        // extension's own files.
+        if (embedded && typeof root.XMLHttpRequest === "function") {
+          const progress = (name, loaded = 0) => new ProgressEvent(name, { loaded });
+          const wrongState = (what) => new DOMException(what, "InvalidStateError");
+          root.XMLHttpRequest = class XMLHttpRequest extends root.XMLHttpRequest {
+            // What open() asked for and what has come back; null when the
+            // request is WebKit's.
+            #request = null;
+            #mime = "";
+            open(method, url, ...rest) {
+              this.#drop();
+              super.open(method, url, ...rest);
+              let to;
+              try { to = new URL(url, document.baseURI); } catch (e) { return; }
+              const plain = (rest.length === 0 || !!rest[0]) && rest[1] == null && rest[2] == null && !to.username && !to.password;
+              if (!plain || !/^https?:$/.test(to.protocol) || to.origin === location.origin) return;
+              this.#request = { url: to.href, method: String(method), headers: new Headers(), sent: false, state: 1,
+                                response: null, chunks: [], loaded: 0, text: "", decoder: null, made: undefined, controller: null, timer: 0 };
+            }
+            setRequestHeader(name, value) {
+              const r = this.#request;
+              if (r && r.sent) throw wrongState("The request has already been sent.");
+              super.setRequestHeader(name, value);
+              if (r) r.headers.append(name, value);
+            }
+            overrideMimeType(type) {
+              const r = this.#request;
+              if (r && r.sent && r.state >= 3) throw wrongState("The response is already being read.");
+              super.overrideMimeType(type);
+              this.#mime = String(type);
+            }
+            send(body = null) {
+              const r = this.#request;
+              if (!r) return super.send(body);
+              if (r.sent) throw wrongState("The request has already been sent.");
+              if (/^(get|head)$/i.test(r.method)) body = null;
+              if (body instanceof Document) {
+                if (!r.headers.has("content-type")) r.headers.set("Content-Type", (body.contentType === "text/html" ? "text/html" : "application/xml") + ";charset=UTF-8");
+                body = new XMLSerializer().serializeToString(body);
+              }
+              r.sent = true;
+              r.controller = new AbortController();
+              this.dispatchEvent(progress("loadstart"));
+              if (body !== null && this.#request === r && r.state === 1) this.upload.dispatchEvent(progress("loadstart"));
+              if (this.#request !== r || r.state !== 1) return;
+              if (this.timeout > 0) r.timer = setTimeout(() => this.#fail(r, "timeout"), this.timeout);
+              fetch(r.url, { method: r.method, headers: r.headers, body, credentials: this.withCredentials ? "include" : "omit", signal: r.controller.signal })
+                .then((response) => this.#read(r, response, body !== null))
+                .catch(() => this.#fail(r, "error"));
+            }
+            abort() {
+              const r = this.#request;
+              if (!r || !r.sent) return super.abort();
+              if (r.state < 4) this.#fail(r, "abort");
+              if (this.#request === r) Object.assign(r, { state: 0, response: null, chunks: [], loaded: 0, text: "", made: undefined });
+            }
+            // Over, one way or another: what is still on its way says nothing.
+            #drop() {
+              const r = this.#request;
+              this.#request = null;
+              if (!r) return;
+              clearTimeout(r.timer);
+              if (r.controller && r.state < 4) r.controller.abort();
+            }
+            #at(r, state) {
+              r.state = state;
+              this.dispatchEvent(new Event("readystatechange"));
+              return this.#request === r && r.state === state;
+            }
+            #fail(r, why) {
+              if (this.#request !== r || r.state === 4 || r.state === 0) return;
+              clearTimeout(r.timer);
+              Object.assign(r, { response: null, chunks: [], loaded: 0, text: "", made: undefined });
+              const on = this.#at(r, 4);
+              r.controller.abort();
+              if (on) this.dispatchEvent(progress(why));
+              if (this.#request === r) this.dispatchEvent(progress("loadend"));
+            }
+            async #read(r, response, uploaded) {
+              const on = () => this.#request === r && (r.state === 2 || r.state === 3);
+              if (this.#request !== r || r.state !== 1) return;
+              if (uploaded) for (const name of ["progress", "load", "loadend"]) this.upload.dispatchEvent(progress(name));
+              if (this.#request !== r || r.state !== 1) return;
+              r.response = response;
+              if (!this.#at(r, 2)) return;
+              const reader = response.body && response.body.getReader();
+              while (reader) {
+                const { done, value } = await reader.read();
+                if (!on()) return;
+                if (done) break;
+                r.chunks.push(value);
+                r.loaded += value.byteLength;
+                if (this.#textual()) r.text += this.#decoder(r).decode(value, { stream: true });
+                if (!this.#at(r, 3)) return;
+                this.dispatchEvent(progress("progress", r.loaded));
+                if (!on()) return;
+              }
+              if (this.#textual()) r.text += this.#decoder(r).decode();
+              clearTimeout(r.timer);
+              if (!this.#at(r, 4)) return;
+              this.dispatchEvent(progress("load", r.loaded));
+              if (this.#request === r) this.dispatchEvent(progress("loadend", r.loaded));
+            }
+            #type(r) { return this.#mime || (r.response && r.response.headers.get("content-type")) || ""; }
+            #textual() { return this.responseType === "" || this.responseType === "text"; }
+            #decoder(r) {
+              if (r.decoder) return r.decoder;
+              const named = /;\s*charset\s*=\s*"?([^\s;"]+)/i.exec(this.#type(r));
+              try { r.decoder = new TextDecoder(named ? named[1] : "utf-8"); } catch (e) { r.decoder = new TextDecoder(); }
+              return r.decoder;
+            }
+            #document(r) {
+              const type = this.#type(r).split(";")[0].trim().toLowerCase();
+              const html = type === "text/html";
+              if (html && this.responseType !== "document") return null;
+              if (type && !html && !/^(text|application)\/xml$|\+xml$/.test(type)) return null;
+              const text = this.#textual() ? r.text : this.#decoder(r).decode(new Uint8Array(this.#bytes(r)));
+              const made = new DOMParser().parseFromString(text, html ? "text/html" : "application/xml");
+              return !html && made.querySelector("parsererror") ? null : made;
+            }
+            #bytes(r) {
+              const all = new Uint8Array(r.loaded);
+              let at = 0;
+              for (const chunk of r.chunks) { all.set(chunk, at); at += chunk.byteLength; }
+              return all.buffer;
+            }
+            get readyState() { const r = this.#request; return r && r.sent ? r.state : super.readyState; }
+            get status() { const r = this.#request; return r ? (r.response ? r.response.status : 0) : super.status; }
+            get statusText() { const r = this.#request; return r ? (r.response ? r.response.statusText : "") : super.statusText; }
+            get responseURL() { const r = this.#request; return r ? (r.response ? r.response.url.replace(/#.*$/, "") : "") : super.responseURL; }
+            getResponseHeader(name) { const r = this.#request; return r ? (r.response ? r.response.headers.get(name) : null) : super.getResponseHeader(name); }
+            getAllResponseHeaders() {
+              const r = this.#request;
+              if (!r) return super.getAllResponseHeaders();
+              return r.response ? [...r.response.headers].map(([k, v]) => k + ": " + v + "\r\n").join("") : "";
+            }
+            get responseText() {
+              const r = this.#request;
+              if (!r) return super.responseText;
+              if (!this.#textual()) throw wrongState("responseText is only there when responseType is '' or 'text'.");
+              return r.text;
+            }
+            get responseXML() {
+              const r = this.#request;
+              if (!r) return super.responseXML;
+              if (this.responseType !== "" && this.responseType !== "document") throw wrongState("responseXML is only there when responseType is '' or 'document'.");
+              if (r.state !== 4 || !r.response) return null;
+              if (r.made === undefined) r.made = this.#document(r);
+              return r.made;
+            }
+            get response() {
+              const r = this.#request;
+              if (!r) return super.response;
+              if (this.#textual()) return r.text;
+              if (r.state !== 4 || !r.response) return null;
+              if (this.responseType === "document") return this.responseXML;
+              if (r.made === undefined) {
+                const bytes = this.#bytes(r);
+                if (this.responseType === "arraybuffer") r.made = bytes;
+                else if (this.responseType === "blob") r.made = new Blob([bytes], { type: this.#type(r) || "text/xml" });
+                else try { r.made = JSON.parse(new TextDecoder().decode(bytes)); } catch (e) { r.made = null; }
+              }
+              return r.made;
+            }
+          };
+        }
       }
       // The same loss meets a worker's port to an app on the Mac: what it
       // posts in its first moments never reaches the app, and comes back to
@@ -3459,6 +3647,34 @@ enum ExtensionShims {
           // reads AccountStatus.ANY for every request it makes; without it
           // each one threw before it was sent (idea 1101).
           AccountStatus: Object.freeze({ SYNC: "SYNC", ANY: "ANY" }) });
+      // Someone signing in can take minutes, and a call that waits for its
+      // answer doesn't count with WebKit, which unloads an idle background
+      // after half a minute: the redirect then came back to nobody, and the
+      // extension still said to sign in (#1384). A message does count, so
+      // while a flow is out the background asks Lun's own question, as a
+      // page of the extension does for it (see `keep`), and for half a
+      // minute after, the idle time Chrome gives a worker once a call is
+      // answered, to trade the code for a token in. Not a port: WebKit stops
+      // counting one once another page of the extension has come and gone.
+      // The browser ends every flow within ten minutes (ExtensionAuth), and
+      // this with it.
+      if (background && chrome.identity) {
+        const identity = chrome.identity, launch = identity.launchWebAuthFlow;
+        let out = 0, beat = 0;
+        const awake = () => {
+          try { Promise.resolve(Object.getPrototypeOf(runtime).sendMessage.call(runtime, { __searchPing: true })).catch(() => {}); }
+          catch (e) {}
+        };
+        const over = () => setTimeout(() => { if (!--out) clearInterval(beat); }, 30000);
+        identity.launchWebAuthFlow = (...args) => {
+          const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
+          const flow = launch(...args);
+          if (!out++) beat = setInterval(awake, 20000);
+          flow.then(over, over);
+          if (!callback) return flow;
+          flow.then((value) => callback(value), (error) => withLastError(error, callback));
+        };
+      }
 
       // Chrome's settings objects: get, set and clear, and an event.
       const setting = (name) => ({
