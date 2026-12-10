@@ -25,11 +25,10 @@
 <p align="center"><sub>Apple silicon and Intel · macOS 14 or later · version 0.4.7 · MIT</sub></p>
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-    <img src="docs/images/hero-light.png" alt="Lun with the tabs down the left: four pinned sites, three tabs and an article" width="100%">
-  </picture>
+  <img src="docs/images/tour.webp" alt="Lun's window at work: a new tab opened by typing in its one card, two pages side by side in Split View, the tabs put away with ⌘S, and a second space with tabs of its own" width="100%">
 </p>
+
+<p align="center"><sub>The window from <a href="https://lunbrowser.com">lunbrowser.com</a>, where you can use it yourself.</sub></p>
 
 ## A quieter way to browse
 
