@@ -2,7 +2,7 @@ import XCTest
 @testable import Search
 
 /// Developer Mode site by site (DevMode.swift): on by itself for a site on
-/// this Mac only, a choice by hand kept per site and dropped once it says
+/// this Mac or a Webflow staging site only, a choice by hand kept per site and dropped once it says
 /// what the site would do by itself, private tabs keeping nothing.
 @MainActor
 final class DevModeTests: XCTestCase {
@@ -29,6 +29,30 @@ final class DevModeTests: XCTestCase {
                      "128.0.0.1", "127.0.0", "127.0.0.256", "10.0.0.1", "testing", "contest"] {
             XCTAssertFalse(DevMode.isLocal(host), host)
         }
+    }
+
+    func testWebflowStagingOnByItselfButNotLocal() {
+        for host in ["acme.webflow.io", "ACME.webflow.io", "acme.webflow.io."] {
+            XCTAssertTrue(DevMode.isStaging(host), host)
+            XCTAssertFalse(DevMode.isLocal(host), "\(host) is on the web: no agent gets it as a dev server")
+        }
+        for host in ["webflow.io", "www.webflow.io", "webflow.com", "acme.webflow.com", "notwebflow.io",
+                     "acme.webflow.io.example.com"] {
+            XCTAssertFalse(DevMode.isStaging(host), host)
+        }
+
+        let (mode, store) = mode()
+        let site = URL(string: "https://acme.webflow.io/about")!
+        XCTAssertTrue(mode.isOn(site, shy: false))
+        XCTAssertFalse(DevServer.matches(site))
+        mode.set(false, for: site, shy: false)
+        XCTAssertFalse(mode.isOn(site, shy: false))
+        XCTAssertEqual(store.dictionary(forKey: DevMode.sitesKey) as? [String: Bool], ["acme.webflow.io": false])
+        mode.set(true, for: site, shy: false)
+        XCTAssertNil(store.object(forKey: DevMode.sitesKey))
+
+        let (off, _) = self.mode(local: false)
+        XCTAssertFalse(off.isOn(site, shy: false))
     }
 
     func testOnByItselfForLocalSitesOnly() {
