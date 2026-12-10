@@ -1675,6 +1675,32 @@ final class Bench {
                 answer(["tabsBefore": before, "tabsAfter": browser.tabs.count])
             }
 
+        case "rewind":
+            // Show Back History or, with "back" false, Show Forward History,
+            // as it would open: what it lists and where, from the window's
+            // top left, with the button it opens at when that is shown, and
+            // whether the address field offers it. Only on a SEARCH_PROBE
+            // run; no menu is shown.
+            guard Store.testing else { answer(["error": "rewind only works on a --test run"]); return }
+            let back = request["back"] as? Bool ?? true
+            let id = back ? "tabs.backHistory" : "tabs.forwardHistory"
+            let offered = AddressCommand.listed(back ? "back history" : "forward history", in: browser).contains(.menu(id))
+            guard let opening = Rewind.opening(back: back, in: browser), let window = browser.window else {
+                answer(["items": [String](), "offered": offered])
+                return
+            }
+            let size = opening.view.bounds.size
+            func place(_ rect: NSRect) -> [Double] {
+                [rect.minX, opening.view.isFlipped ? rect.minY : size.height - rect.maxY, rect.width, rect.height].map(Double.init)
+            }
+            let button = RightClick.Catcher.shown(back ? "tabs.back" : "tabs.forward", in: window)
+            let page = browser.active?.built.flatMap { $0.window === window ? $0 : nil }
+            answer(["items": opening.menu.items.map(\.title), "offered": offered,
+                    "at": Array(place(NSRect(origin: opening.at, size: .zero)).prefix(2)),
+                    "button": button.map { place($0.convert($0.bounds, to: opening.view)) } ?? [],
+                    "page": page.map { place($0.convert($0.bounds, to: opening.view)) } ?? [],
+                    "folded": browser.folded])
+
         case "columnmenu":
             // A right-click at X Y of the window (from its top left) as the
             // column takes it: what the click lands on, and the menu that

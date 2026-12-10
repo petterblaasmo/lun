@@ -308,6 +308,11 @@ struct Command: Identifiable {
 
         Command("tabs.back", "Back", .tabs, KeyCombo("[")) { $0.back() },
         Command("tabs.forward", "Forward", .tabs, KeyCombo("]")) { $0.forward() },
+        // What holding < or > lists (Rewind), for a hand on the keys or with
+        // the buttons hidden. No key until you give one, and no menu line:
+        // a menu that only opens another.
+        Command("tabs.backHistory", "Show Back History", .tabs, nil) { Rewind.show(back: true, in: $0) },
+        Command("tabs.forwardHistory", "Show Forward History", .tabs, nil) { Rewind.show(back: false, in: $0) },
         Command("tabs.next", "Next Tab", .tabs, KeyCombo("]", shift: true)) { $0.step(1) },
         // ⌃Tab's switcher, most recently used first, on a key of your own
         // (Arc lets you move it). Held, its ⌃, ⌥ or ⌘ keeps the switcher up;

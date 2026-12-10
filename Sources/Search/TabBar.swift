@@ -983,6 +983,42 @@ enum Rewind {
         return menu
     }
 
+    /// Whether there is anything to list that way.
+    static func any(back: Bool, in browser: Browser) -> Bool {
+        browser.active.map { !$0.isBlank && !$0.pages(back: back).isEmpty } ?? false
+    }
+
+    /// Show Back History and Show Forward History (#1440): the same menu
+    /// from the keys or the address field, the keys going to it at once.
+    /// Nothing when there are no pages that way. A turn later, so a field it
+    /// was picked in is gone, and the key that asked is done with.
+    static func show(back: Bool, in browser: Browser) {
+        // The run loop's turn, not the main queue's, which would stand still
+        // for as long as the menu is open.
+        RunLoop.main.perform {
+            MainActor.assumeIsolated {
+                guard let opening = opening(back: back, in: browser) else { return }
+                opening.menu.popUp(positioning: nil, at: opening.at, in: opening.view)
+            }
+        }
+    }
+
+    /// That menu and where it opens, in the window's content view: under its
+    /// button, or, with that hidden or away with the column, in the page's
+    /// top left corner.
+    static func opening(back: Bool, in browser: Browser) -> (menu: NSMenu, at: NSPoint, view: NSView)? {
+        guard any(back: back, in: browser), let tab = browser.active, let window = browser.window, let view = window.contentView,
+              let menu = menu(tab, back: back, in: browser)
+        else { return nil }
+        let button = RightClick.Catcher.shown(back ? "tabs.back" : "tabs.forward", in: window)
+        let page = tab.built.flatMap { $0.window === window ? $0 : nil }
+        let box = (button ?? page ?? view).convert((button ?? page ?? view).bounds, to: view)
+        let left = box.minX + (button == nil ? 12 : 0)
+        // Down from the button's foot, or from the page's top.
+        let down: CGFloat = button == nil ? 12 : box.height + 4
+        return (menu, NSPoint(x: left, y: view.isFlipped ? box.minY + down : box.maxY - down), view)
+    }
+
     /// The keys held with the click being answered: the event's, or the
     /// keyboard's as it is now when there is no event.
     static var held: NSEvent.ModifierFlags {

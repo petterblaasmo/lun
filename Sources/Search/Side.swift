@@ -3902,7 +3902,7 @@ struct Door: View {
             isEnabled: held != nil
         )
         // A right-click opens the same menu at once, as in Chrome.
-        .overlay { if let held { RightClick(menu: held) } }
+        .overlay { if let held { RightClick(menu: held, door: shortcut) } }
         .onHover { hovering = $0 }
         .shortcutHelp(help, shortcut)
         .animation(Motion.quick, value: hovering)
@@ -3917,12 +3917,33 @@ struct Door: View {
 /// button beneath.
 struct RightClick: NSViewRepresentable {
     let menu: () -> NSMenu?
+    /// The door's command, by which its menu's own command finds it.
+    var door: String? = nil
 
     func makeNSView(context: Context) -> Catcher { Catcher() }
-    func updateNSView(_ view: Catcher, context: Context) { view.pages = menu }
+    func updateNSView(_ view: Catcher, context: Context) {
+        view.pages = menu
+        view.door = door
+        Catcher.all.add(view)
+    }
 
     final class Catcher: NSView {
         var pages: (() -> NSMenu?)?
+        var door: String?
+
+        fileprivate static let all = NSHashTable<Catcher>.weakObjects()
+
+        /// The door of `command` in `window`, when it is there to be seen:
+        /// not in a column folded away.
+        static func shown(_ command: String, in window: NSWindow) -> Catcher? {
+            all.allObjects.first { view in
+                guard view.door == command, view.window === window, !view.isHiddenOrHasHiddenAncestor else { return false }
+                // What the window shows reaches past a view's own bounds.
+                let seen = view.visibleRect.intersection(view.bounds)
+                guard seen.width > view.bounds.width / 2, seen.height > view.bounds.height / 2 else { return false }
+                return sequence(first: view as NSView, next: \.superview).allSatisfy { $0.alphaValue > 0.1 }
+            }
+        }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard NSApp.currentEvent?.type == .rightMouseDown || DragStrip.probingRightClick else { return nil }
