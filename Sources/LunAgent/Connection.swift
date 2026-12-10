@@ -79,6 +79,8 @@ final class LunConnection {
 
     private var fd: Int32 = -1
     private var buffer = Data()
+    /// How much of it is known to have no end of a line.
+    private var looked = 0
     private var counter = 0
     /// The hello whose answer hasn't come: the person hasn't answered yet.
     private var asking: Int?
@@ -189,6 +191,7 @@ final class LunConnection {
         }
         fd = s
         buffer = Data()
+        looked = 0
         asking = try send(["do": "hello", "client": client])
     }
 
@@ -197,6 +200,7 @@ final class LunConnection {
         fd = -1
         asking = nil
         buffer = Data()
+        looked = 0
     }
 
     // MARK: reading and writing
@@ -254,7 +258,14 @@ final class LunConnection {
 
     /// The next whole line in what has come, taken out of it.
     private func line() -> Data? {
-        guard let end = buffer.firstIndex(of: UInt8(ascii: "\n")) else { return nil }
+        // Only what came since the last look: a PDF of 20 MB comes in
+        // thousands of pieces, and looked through from its start at each one
+        // took over a minute (#1414).
+        guard let end = buffer[buffer.index(buffer.startIndex, offsetBy: looked)...].firstIndex(of: UInt8(ascii: "\n")) else {
+            looked = buffer.count
+            return nil
+        }
+        looked = 0
         let line = buffer[buffer.startIndex..<end]
         buffer = Data(buffer[buffer.index(after: end)...])
         return Data(line)
