@@ -27,26 +27,36 @@ final class TabCrossTests: XCTestCase {
             return rep
         }
         let rest = try draw(false), over = try draw(true)
-        // On the disc above the glyph, where only the disc's grey shows.
+        // On the key above the glyph, where only the key's grey shows.
         let y = rest.pixelsHigh / 2 - rest.pixelsHigh * 11 / 60, x = rest.pixelsWide / 2
         let a = try XCTUnwrap(rest.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
         let b = try XCTUnwrap(over.colorAt(x: x, y: y)?.usingColorSpace(.sRGB))
         return abs(a.redComponent - b.redComponent)
     }
 
-    func testTheDiscDeepensUnderThePointer() throws {
-        let faces: [(String, (Bool) -> CrossFace)] = [
-            ("across the top", { CrossFace(symbol: "xmark", over: $0) }),
-            ("the column", { CrossFace(symbol: "xmark", glyph: 9.5, tint: Palette.ink, ground: .clear, side: 18, over: $0) }),
-        ]
-        for (name, face) in faces {
-            for dark in [false, true] {
-                for (under, ground) in [("live", Palette.wash), ("hover", Palette.hover)] {
-                    XCTAssertGreaterThan(try step(face, ground: ground, dark: dark), 0.06,
-                                         "\(name), \(under), \(dark ? "dark" : "light")")
-                }
+    func testTheKeyShowsUnderThePointer() throws {
+        let key = CrossKey.fitted(height: 28, middle: 14.5)
+        for dark in [false, true] {
+            for (under, ground) in [("live", Palette.wash), ("hover", Palette.hover)] {
+                XCTAssertGreaterThan(try step({ CrossFace(symbol: "xmark", key: key, over: $0) }, ground: ground, dark: dark), 0.06,
+                                     "\(under), \(dark ? "dark" : "light")")
             }
         }
+    }
+
+    /// As far from the tab's end as from its top, its corners nested in the
+    /// tab's, and clear of the room a title is given.
+    func testTheKeyIsSetEvenlyIntoTheTabsEnd() {
+        for height: CGFloat in [28, 30, 32, 36] {
+            let key = CrossKey.fitted(height: height, middle: 14.5)
+            let top = (height - key.side) / 2
+            let drawn = 14.5 - key.shift
+            XCTAssertEqual(drawn - key.side / 2, top, accuracy: 0.01, "\(height): its end as its top")
+            XCTAssertEqual(key.end, drawn + key.side / 2, accuracy: 0.01)
+            XCTAssertEqual(key.corner, max(6, 10 - top), accuracy: 0.01)
+            XCTAssertLessThanOrEqual(key.end, 36, "clear of a title across the top")
+        }
+        XCTAssertEqual(CrossKey.fitted(height: 40, middle: 14.5).end, 31, "a roomy row's no further in")
     }
 
     /// The real bar and column, the pointer brought in over them: on the tab

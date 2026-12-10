@@ -141,6 +141,8 @@ struct IconTile: View, Equatable {
     @State private var hovering = false
     /// Over the cross itself, which reaches past the tile's corner.
     @State private var overCross = false
+    /// The cross shows and the pointer is on it: the mark steps back (TabCross).
+    @State private var pointsAtCross = false
     /// The pointer has stayed long enough for the cross (crossDwell).
     @State private var dwelled = false
     @State private var selectedOnPress = false
@@ -187,6 +189,7 @@ struct IconTile: View, Equatable {
                 // or icons; icons only has always shown icons.
                 Mark(icon: layout.narrowStrip && prefs.glyph == .letters ? nil : tab.icon, letter: tab.monogram, size: 16)
                     .opacity(live || hovering ? 1 : 0.85)
+                    .stepsBack(pointsAtCross && crossShows)
             }
         }
         .frame(width: Metrics.iconTile, height: Metrics.iconTile)
@@ -198,11 +201,11 @@ struct IconTile: View, Equatable {
         }
         .overlay {
             if closable && middle {
-                TabCross(shown: middleCrossShows) {
-                    CrossFace(symbol: browser.putsAway(tab) ? "minus" : "xmark", over: $0)
-                } reach: {
-                    CloseClick(armed: middleCrossShows, act: close)
-                        .frame(width: 22, height: 22)
+                // The whole tile's, as its mark has made way for it.
+                TabCross(shown: middleCrossShows, symbol: browser.putsAway(tab) ? "minus" : "xmark",
+                         key: .fitted(height: Metrics.iconTile, middle: Metrics.iconTile / 2), over: $pointsAtCross) { down in
+                    CloseClick(armed: middleCrossShows, pressing: { down.wrappedValue = $0 }, act: close)
+                        .frame(width: 26, height: 26)
                 }
             }
         }
@@ -306,11 +309,12 @@ struct IconTile: View, Equatable {
 
     /// Put away rather than closed, in a group (Browser.closeTab).
     private var cross: some View {
-        TabCross(shown: crossShows) {
-            CrossFace(symbol: browser.putsAway(tab) ? "minus" : "xmark", glyph: 6.5, weight: .bold,
-                      ground: Palette.ground, edge: Palette.hairline, side: Self.crossFrame.width, over: $0)
-        } reach: {
-            CloseClick(armed: crossShows, act: close)
+        // Past the tile's corner, so a disc of its own and not a key set
+        // into the tile.
+        TabCross(shown: crossShows, symbol: browser.putsAway(tab) ? "minus" : "xmark", glyph: 6.5, weight: .bold,
+                 key: CrossKey(side: Self.crossFrame.width, corner: Self.crossFrame.width / 2),
+                 ground: Palette.ground, edge: Palette.hairline, over: $pointsAtCross) { down in
+            CloseClick(armed: crossShows, pressing: { down.wrappedValue = $0 }, act: close)
                 .frame(width: Self.crossFrame.width, height: Self.crossFrame.height)
         }
         .frame(width: Self.crossFrame.width, height: Self.crossFrame.height)
