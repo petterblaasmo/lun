@@ -316,4 +316,23 @@ final class ExtensionSitePatternsTests: XCTestCase {
         XCTAssertEqual(newRuns, 1, "one copy, run once")
         XCTAssertGreaterThan(oldRuns, newRuns, "granted the old way it ran \(oldRuns) times")
     }
+
+    /// Held to a site, then given every https site by its own request, then
+    /// back on All sites: every site it asked for, http ones too. Half of
+    /// every website isn't every website held another way.
+    func testAllSitesAgainReachesHttpWhenOnlyHttpsWasHeld() async throws {
+        for hosts in [["http://*/*", "https://*/*", "*://*/*"], ["http://*/*", "https://*/*"], ["<all_urls>", "https://*/*"]] {
+            let (folder, ext) = try await fixture(hosts: hosts, content: [hosts])
+            defer { try? FileManager.default.removeItem(at: folder) }
+            let context = WKWebExtensionContext(for: ext)
+            Extensions.grantSites(context, as: SiteAccess(mode: .some, hosts: ["shop.test"]))
+            Extensions.fence(context)
+            Extensions.grant(try .init(string: "https://*/*"), in: context)
+            Extensions.apply(SiteAccess(), to: context)
+            for url in ["http://other.test/", "https://other.test/"] {
+                XCTAssertTrue(context.hasAccess(to: URL(string: url)!), "\(hosts): \(url), holds \(granted(context).map(\.string))")
+            }
+            XCTAssertFalse(context.hasAccess(to: URL(string: "file:///tmp/x")!))
+        }
+    }
 }

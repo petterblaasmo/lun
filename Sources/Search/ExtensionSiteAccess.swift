@@ -244,10 +244,12 @@ extension Extensions {
         var gone = held.filter { isWebsite($0, of: id) && !wanted.contains($0.string) }
         var added = wanted.subtracting(held.map(\.string)).sorted().compactMap { try? WKWebExtension.MatchPattern(string: $0) }
         // Every website held one way (<all_urls>) and wanted another
-        // (*://*/*, see `fence`): kept as it is held.
-        if held.contains(where: { isWebsite($0, of: id) && reachesEveryWebsite($0) }), added.contains(where: reachesEveryWebsite) {
-            gone.removeAll(where: reachesEveryWebsite)
-            added.removeAll(where: reachesEveryWebsite)
+        // (*://*/*, see `fence`): kept as it is held. Not https://*/* alone,
+        // which left out every http site.
+        if let web = try? WKWebExtension.MatchPattern(string: "*://*/*"),
+           held.contains(where: { covers($0, web) }), added.contains(where: { covers($0, web) }) {
+            gone.removeAll { covers($0, web) }
+            added.removeAll { covers($0, web) }
         }
         let goneText = Set(gone.map(\.string))
         func drop() {
