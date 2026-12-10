@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.4.8
+
+- A pin or tab wears only its own account's unread count. An icon a page changes stays with the profile or space it was drawn for.
+- Save Page As… on a PDF saves the PDF, and so does the `pdf` tool agents use, every page of it.
+- Return on an address finished in grey opens the address its row shows, www and port included.
+- Swiping to a space with no tabs shows its empty page on the way in, not the old page until it lands.
+- In a narrow window an empty tab's field stays off the sidebar.
+- With the address above the page, hiding the sidebar leaves the bookmarks bar under the address row.
+- The floating video follows the pointer from one display to the next, instead of stopping at the edge.
+- Closing the last window puts its tabs to sleep one at a time, so they no longer take hundreds of megabytes first.
+- A file of profiles, windows, Boosts or hidden elements Lun can't read is set aside, never written over.
+
 ## 0.4.7
 
 - Little Lun no longer stays white: a page that stopped comes back, a link to a file says its name and where it went, and a link for another app says if no app opens it. A link opened from a page tells the site where it came from, as some need.
