@@ -220,7 +220,7 @@ final class Preferences: ObservableObject {
         }
     }
     static let agentsMark = SwitchMark(service: "com.lunbrowser.lun.agents")
-    private static let agentsOffKey = "agents.turnedOff"
+    static let agentsOffKey = "agents.turnedOff"
     /// Off because you turned it off, in Settings or with Stop Asking: then
     /// no agent may ask to turn it on, and Lun doesn't listen at all.
     var agentsTurnedOff: Bool { store.bool(forKey: Self.agentsOffKey) }
@@ -751,7 +751,7 @@ final class Preferences: ObservableObject {
         }
     }
     /// Ad-click IDs taken off links before the page loads (see
-    /// Privacy.swift). On unless turned off.
+    /// Privacy.swift). Off unless turned on.
     @Published var removesClickIDs: Bool {
         didSet {
             store.set(removesClickIDs, forKey: "privacy.clickIDs")
@@ -1667,7 +1667,9 @@ final class Preferences: ObservableObject {
         let https = store.bool(forKey: "privacy.httpsFirst")
         triesHTTPSFirst = https
         HTTPSFirst.on = https
-        let removes = store.object(forKey: "privacy.clickIDs") as? Bool ?? true
+        // Off in Lun, where upstream has it on: it broke unsubscribe and
+        // sign-up links (see Privacy.swift).
+        let removes = store.bool(forKey: "privacy.clickIDs")
         removesClickIDs = removes
         ClickIDs.on = removes
         let refuses = store.bool(forKey: "privacy.cookieBanners")

@@ -205,7 +205,7 @@ final class Links: NSObject, NSApplicationDelegate {
         // A test run takes no links from outside (see handle), so it is
         // handed one this way to launch with, taken where the Apple Event
         // would be (Tests/little_window.py).
-        if Store.testing, let text = ProcessInfo.processInfo.environment["SEARCH_LINK"], let url = URL(string: text) {
+        if Store.testing, let text = ProcessInfo.processInfo.environment["SEARCH_LINK"], let url = Address.link(text) {
             Links.take(url)
         }
     }
@@ -274,7 +274,7 @@ final class Links: NSObject, NSApplicationDelegate {
         // app would bring a window forward. The bench hands links in itself.
         guard Links.live else { return }
         guard let text = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
-              let url = URL(string: text), Links.takes(url)
+              let url = Address.link(text), Links.takes(url)
         else { return }
         // A page is coming: WebKit's network process starts before its tab
         // is made (Store.network).

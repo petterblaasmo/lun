@@ -23,7 +23,7 @@ enum Address {
         guard !ours.contains(scheme), !["javascript", "blob", "search"].contains(scheme),
               scheme.first?.isLetter == true,
               scheme.allSatisfy({ $0.isLetter || $0.isNumber || "+-.".contains($0) }),
-              let url = URL(string: text), url.scheme?.lowercased() == scheme,
+              let url = link(text), url.scheme?.lowercased() == scheme,
               let app = opener(url),
               Bundle(url: app)?.bundleIdentifier != Bundle.main.bundleIdentifier
         else { return nil }
@@ -40,6 +40,33 @@ enum Address {
         return URL(fileURLWithPath: path)
     }
 
+    /// A link's text as it was written: one from another app, a page, a
+    /// bookmarks file. URL(string:) alone takes a part with a character it
+    /// doesn't allow (a | or a [ in the query, a space at the end) and
+    /// escapes all of it again, the %40 already there included: the site
+    /// was sent %2540, and answered with an error. Only what isn't allowed
+    /// is escaped here, as WebKit does with the same link.
+    static func link(_ text: String) -> URL? {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines).filter { !$0.isNewline && $0 != "\t" }
+        guard let split = text.range(of: "://"),
+              let end = text[split.upperBound...].firstIndex(where: { "/?#".contains($0) })
+        else { return URL(string: text) }
+        var escaped = String(text[..<end])
+        let bytes = Array(text[end...].utf8)
+        var fragment = false
+        for (n, byte) in bytes.enumerated() {
+            let character = Character(UnicodeScalar(byte))
+            let allowed = switch character {
+            case "%": bytes[(n + 1)...].prefix(2).filter { Character(UnicodeScalar($0)).isHexDigit && $0 < 128 }.count == 2
+            case "#": !fragment
+            default: byte < 128 && (character.isLetter || character.isNumber || "-._~!$&'()*+,;=:@/?".contains(character))
+            }
+            if character == "#" { fragment = true }
+            escaped += allowed ? String(character) : String(format: "%%%02X", byte)
+        }
+        return URL(string: escaped)
+    }
+
     static func url(from typed: String) -> URL? {
         let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, !text.contains(" ") else { return nil }
@@ -48,7 +75,7 @@ enum Address {
         if let split = text.range(of: "://") {
             let scheme = text[..<split.lowerBound].lowercased()
             guard ours.contains(scheme) else { return nil }
-            return URL(string: text)
+            return link(text)
         }
         if text.lowercased().hasPrefix("about:") || text.lowercased().hasPrefix("data:") {
             return URL(string: text)
@@ -59,7 +86,7 @@ enum Address {
         let head = text.prefix { $0 != "/" && $0 != "?" && $0 != "#" }
         guard !head.contains("@") else { return nil }   // an email address
         // This Mac by its IPv6 address, [::1]:3000, is a place too.
-        if head.hasPrefix("[::1]") { return URL(string: "http://" + text) }
+        if head.hasPrefix("[::1]") { return link("http://" + text) }
         let host = (head.split(separator: ":").first ?? head).lowercased()
         guard looksLikeHost(host) else { return nil }
 
@@ -72,7 +99,7 @@ enum Address {
             || host == "127.0.0.1"
             || host == "0.0.0.0"
             || privateRange(host)
-        return URL(string: (local ? "http://" : "https://") + text)
+        return link((local ? "http://" : "https://") + text)
     }
 
     /// The private ranges, where Docker and many offices put their machines.

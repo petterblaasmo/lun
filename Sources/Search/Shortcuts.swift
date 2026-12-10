@@ -375,7 +375,7 @@ struct Command: Identifiable {
             if let tab = browser.active { browser.beginTabRename(tab) }
         },
         Command("tabs.duplicate", "Duplicate Tab", .tabs, KeyCombo("d")) { $0.duplicate() },
-        Command("tabs.copyAddress", "Copy Address", .tabs, KeyCombo("c", shift: true)) { $0.copyAddress() },
+        Command("tabs.copyAddress", "Copy Address", .tabs, KeyCombo("c", shift: true)) { $0.copyAddressOrPicked() },
         Command("tabs.copyMarkdown", "Copy as Markdown Link", .tabs, nil) { $0.copyMarkdownLink() },
         Command("tabs.pasteAndGo", "Paste and Go", .tabs, KeyCombo("v", shift: true)) { $0.pasteAndGo() },
         Command("tabs.closeOthers", "Close Other Tabs", .tabs, nil) { browser in
@@ -441,10 +441,17 @@ final class ShortcutStore: ObservableObject {
     }
 
     /// Read with the same rules the Settings box keeps: a key that isn't
-    /// ours to give stays the Mac's, whatever the file says.
+    /// ours to give stays the Mac's, whatever the file says. An extension's
+    /// command on a key WebKit refuses, as Settings took them up to 0.4.6,
+    /// is left without one (#1390): back on its manifest's, it could take
+    /// that from whatever you have given it to since.
     private static func kept(_ saved: [String: Override]) -> [String: Override] {
         saved.filter { id, override in
             override.key.map { !KeyCombo.isReserved($0) && !(id.hasPrefix("ext:") && KeyCombo.isBrowserOnly($0)) } ?? true
+        }
+        .reduce(into: [:]) { kept, entry in
+            let refused = entry.key.hasPrefix("ext:") && entry.value.key?.suitsExtensions == false
+            kept[entry.key] = refused ? Override(key: nil) : entry.value
         }
     }
 
@@ -552,8 +559,11 @@ final class ShortcutStore: ObservableObject {
         return nil
     }
 
-    /// `combo` for `id`, taken from whichever command had it.
+    /// `combo` for `id`, taken from whichever command had it. Not one
+    /// WebKit refuses for an extension's command, which Settings says as
+    /// it is pressed (KeyBox).
     func assign(_ combo: KeyCombo, to id: String) {
+        guard !id.hasPrefix("ext:") || combo.suitsExtensions else { return }
         if let other = owner(of: combo, except: id) { set(nil, for: other.id) }
         set(combo, for: id)
     }
@@ -589,7 +599,8 @@ final class ShortcutStore: ObservableObject {
     private func applied(_ id: String) {
         guard id.hasPrefix("ext:"), #available(macOS 15.4, *),
               let command = extensionCommands().first(where: { $0.id == id })?.command else { return }
-        let combo = key(for: id)
+        // WebKit throws on a key it refuses, and Lun quits with it (#1390).
+        let combo = key(for: id).flatMap { $0.suitsExtensions ? $0 : nil }
         command.activationKey = combo?.key
         command.modifierFlags = combo?.flags ?? []
     }
@@ -668,6 +679,27 @@ extension ShortcutStore {
 }
 
 extension KeyCombo {
+    /// Whether WebKit takes it as an extension command's key: one letter or
+    /// digit of any alphabet (ø as well as o), a comma, a full stop, a space,
+    /// or the character of an arrow, F1–F12, Insert, forward Delete, Home,
+    /// End, Page Up or Page Down, as it reads a manifest's. The same set
+    /// since WebKit had commands, macOS 15.4 (WebExtensionCommand's
+    /// setActivationKey). It throws on any other, ⌘; say, and on a key's
+    /// name ("left").
+    var suitsExtensions: Bool {
+        guard key.utf16.count == 1, let character = key.unicodeScalars.first else { return false }
+        return KeyCombo.extensionKeys.contains(character)
+    }
+
+    private static let extensionKeys: CharacterSet = {
+        var keys = CharacterSet.alphanumerics
+        keys.insert(charactersIn: ",. ")
+        for range in ["\u{F700}"..."\u{F70F}", "\u{F727}"..."\u{F729}", "\u{F72B}"..."\u{F72D}"] as [ClosedRange<Unicode.Scalar>] {
+            keys.insert(charactersIn: range)
+        }
+        return keys
+    }()
+
     /// An extension command's key, as WebKit holds it.
     init?(activation key: String?, flags: NSEvent.ModifierFlags) {
         guard let key, !key.isEmpty else { return nil }

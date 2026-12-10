@@ -18,8 +18,9 @@ import SwiftUI
 // a little air (#396). It stays when the column folds away (⌘S), which is
 // what it is for: the page's address and the way back with no column in
 // the window, where the card from the top edge came down for them before
-// (EdgeBar, which keeps away while this row is up). A page filling the
-// screen takes it away.
+// (EdgeBar, which keeps away while this row is up). The window's buttons
+// stay too, at its start, with the row's own after them (#1380). A page
+// filling the screen takes it away.
 
 struct Toolbar: View {
     @ObservedObject var browser: Browser
@@ -27,6 +28,12 @@ struct Toolbar: View {
     /// The first row of the page's card, which draws the ground and the
     /// edge; otherwise on its own ground, a hairline under it.
     var inCard = false
+    /// The column folded away has left the window's buttons at the row's
+    /// start (Browser.rowKeepsLights): back, forward and reload come after
+    /// them, as far from them as in the column.
+    var lights = false
+
+    private var lightsRoom: CGFloat { lights ? Metrics.sideLights : 0 }
 
     /// Edge to edge: the 28-point address and four points above and below,
     /// as Arc's row is. As tall as the column's top row (Metrics.strip) it
@@ -50,13 +57,14 @@ struct Toolbar: View {
         // At rest the address and the pinned extensions; the site controls
         // and the puzzle under the pointer, as in the column (AddressLine).
         .modifier(Wakes(browser: browser))
+        .padding(.leading, lightsRoom)
         .padding(.horizontal, 8)
         .frame(height: inCard ? Toolbar.inCard : Toolbar.height)
         // The padding at either end is title bar all the way down: nothing
-        // there to press (#396).
+        // there to press (#396) but the window's buttons, which answer first.
         .background {
             HStack(spacing: 0) {
-                DragStrip().frame(width: 8)
+                DragStrip().frame(width: 8 + lightsRoom)
                 Spacer(minLength: 0)
                 DragStrip().frame(width: 8)
             }

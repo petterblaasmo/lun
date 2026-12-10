@@ -15,6 +15,16 @@ import WebKit
 // corner — a logo, a menu button. They come back with the column when it
 // slides out, which is also where the window is dragged from.
 //
+// Unless the address is above the page (Toolbar). That row stays when the
+// column goes, so there is a place for them that is nothing of the page's:
+// its start. The column slides out from under them there and they stay
+// where they are, the row making room, but for the few points up to the
+// row's own middle (#1380). Out over the page again, a column on the left
+// covers the row's start, and has them back in its own corner; one on the
+// right leaves them in the row. Coming from a column on the right, or from
+// the column of icons, where they stand one above the other, they can't
+// stay: the same three buttons fade out there and in here (see LightsRide).
+//
 // Folding lasts as long as you leave it: each window's fold is written
 // down with the window (windows.json) and comes back with it at the next
 // launch and with ⇧⌘T, as Safari and Arc keep a hidden sidebar hidden
@@ -57,6 +67,19 @@ extension Browser {
     /// is that much taller for them (Lights.keep's `drop`).
     var columnFloats: Bool {
         folded && !frontFillsHere && asCards
+    }
+
+    /// The row above the page has the window's buttons at its start: the
+    /// column folded away and the row still up (see Toolbar). Not in full
+    /// screen, where macOS shows them in a bar of its own.
+    var rowKeepsLights: Bool {
+        folded && layout.toolbar && !fullScreen && fillingTab == nil
+    }
+
+    /// The buttons are there now, rather than in the column's corner: until
+    /// a column on the left comes out over the row's start.
+    var lightsInRow: Bool {
+        rowKeepsLights && (!peeking || prefs.sidePosition == .right)
     }
 
     /// ⌘S. The column, or the strip across the top, out of the way, or back.
@@ -390,6 +413,16 @@ extension Browser {
     /// The tab in front is such a page.
     var frontFillsHere: Bool { active.map(fillsHere) ?? false }
 
+    /// The page on screen that is one: the tab in front, or its other half
+    /// in Split View.
+    var fillingTab: Tab? {
+        if prefs.splitView, let split = activeSplit,
+           let filling = tabs.first(where: { split.contains($0.id) && fillsHere($0) }) {
+            return filling
+        }
+        return active.flatMap { fillsHere($0) ? $0 : nil }
+    }
+
     /// Whether something of the window's lies over `page` at `point`, in the
     /// window's own coordinates: a peek over the page in front (not over its
     /// own), the address field or a panel over it, the Find bar, or the
@@ -685,7 +718,8 @@ struct Fold: View {
                         // The window's buttons ride the column's own frames:
                         // on an animation of Core Animation's they ran ahead
                         // of it by a frame or two each way (see LightsRide).
-                        .modifier(LightsRide(offset: columnOffset, inset: lightsInset, away: columnAway, rides: ridesLights))
+                        .modifier(LightsRide(browser: browser, offset: lightsOffset, inset: lightsInset, row: browser.lightsInRow ? 1 : 0,
+                                             away: columnAway, trades: tradesLights, rides: ridesLights))
                         .allowsHitTesting(!lightsOff)
                         .transition(.move(edge: onRight ? .trailing : .leading))
                 }
@@ -713,14 +747,19 @@ struct Fold: View {
             // Not a window a trade (Browsers.rehost) has given the other
             // browser since: its buttons and pointer are that one's.
             if Browsers.tradedAway(window, from: browser) { return }
-            window.standardWindowButton(.closeButton)?.superview?.isHidden = lightsOff && !window.styleMask.contains(.fullScreen)
+            if let bar = window.standardWindowButton(.closeButton)?.superview {
+                bar.isHidden = lightsHidden && !window.styleMask.contains(.fullScreen)
+                // And in their place, which nothing slides them to: opened
+                // folded, or in a window whose last browser was (a trade).
+                hideLights(in: window)
+            }
             pointer.window = window
             watch()
         })
         // Slid with the column, they are placed frame by frame there
         // (LightsRide): placed here as well, they stood at the slide's end
         // for its first frame.
-        .onChange(of: lightsOff ? nil : lightsInset) { _, _ in if !ridesLights { hideLights() } }
+        .onChange(of: lightsHidden ? nil : lightsInset) { _, _ in if !ridesLights { hideLights() } }
         // Into full screen, the buttons are given back to macOS; out of it,
         // they go the way the fold says again.
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { note in
@@ -750,7 +789,11 @@ struct Fold: View {
             // hideLights); hidden here, they were missing from the bar that
             // comes down with the menu bar until the column next came out.
             if let window = browser.window, let bar = window.standardWindowButton(.closeButton)?.superview {
-                Fold.reset(bar, hidden: lightsOff && !window.styleMask.contains(.fullScreen))
+                if browser.lightsInRow, !window.styleMask.contains(.fullScreen) {
+                    settleLights(bar, in: window)
+                } else {
+                    Fold.reset(bar, hidden: lightsOff && !window.styleMask.contains(.fullScreen))
+                }
             }
         }
         .onChange(of: layout.columnWidth) { _, _ in
@@ -797,6 +840,12 @@ struct Fold: View {
         browser.folded && !browser.peeking
     }
 
+    /// The window's buttons out of sight: gone with the column, and no row
+    /// above the page to be in.
+    private var lightsHidden: Bool {
+        lightsOff && !browser.lightsInRow
+    }
+
     /// The column out over the page as a floating card (see body).
     private var floating: Bool {
         browser.columnFloats
@@ -808,8 +857,14 @@ struct Fold: View {
         floating ? CGSize(width: right ? -gap : gap, height: -gap) : .zero
     }
 
+    /// Up from the column's line to the middle of the row above the page,
+    /// which is slimmer than the column's top row (Toolbar.height).
+    static var rowInset: CGSize {
+        CGSize(width: 0, height: (Metrics.strip(sidebar: true, compact: false) - Toolbar.height) / 2)
+    }
+
     private var lightsInset: CGSize {
-        Fold.lightsInset(floating: layout.sidebar && floating, right: onRight, gap: Metrics.cardGap)
+        browser.lightsInRow ? Fold.rowInset : Fold.lightsInset(floating: layout.sidebar && floating, right: onRight, gap: Metrics.cardGap)
     }
 
     /// How far the column is slid off the window's edge: all of it, the
@@ -817,6 +872,18 @@ struct Fold: View {
     private var columnOffset: CGFloat {
         guard lightsOff, !browser.fadeHeld else { return 0 }
         return columnAway
+    }
+
+    /// The lights' own slide: the column's, but where the row above the
+    /// page keeps them and the column leaves them standing.
+    private var lightsOffset: CGFloat {
+        browser.lightsInRow && !tradesLights ? 0 : columnOffset
+    }
+
+    /// The column has the lights somewhere the row can't: at the window's
+    /// other side, or one above the other.
+    private var tradesLights: Bool {
+        onRight || layout.iconColumn
     }
 
     /// The column's offset wholly off the window's edge.
@@ -924,6 +991,10 @@ struct Fold: View {
                 || (onWindow && inWindow && Fold.onColumn(distance: distance, reach: reach, was: inside && layout.sidebar))
             if over != inside { inside = over }
             peek(over)
+        } else if browser.lightsInRow, !onRight, Fold.besideLights(size.height - point.y) {
+            // On the way to the window's buttons, at the row's start: the
+            // column came out over them there, as in full screen's corner.
+            pass()
         } else if inWindow, distance < (layout.sidebar && prefs.sideHides ? Fold.hiddenEdge : Fold.edge),
                   // Not with the button held: a drag in the page, a text
                   // selection or Airtable's own sidebar edge pulled, came
@@ -972,6 +1043,13 @@ struct Fold: View {
         } else {
             pass()
         }
+    }
+
+    /// Whether the left edge, `down` points from the window's top, is beside
+    /// its buttons in the row above the page (Browser.lightsInRow): the edge
+    /// leaves that corner alone.
+    static func besideLights(_ down: CGFloat) -> Bool {
+        down < Toolbar.height
     }
 
     static func frontColumn(sidebar: Bool, key: Bool, main: Bool) -> Bool {
@@ -1087,15 +1165,21 @@ struct Fold: View {
     /// The title bar's own view holds the three buttons and the resting
     /// circles drawn over them while the app is behind (see RestingLights),
     /// so hiding it hides both, and hidden buttons take no clicks.
-    private func hideLights() {
-        guard let bar = browser.window?.standardWindowButton(.closeButton)?.superview else { return }
+    private func hideLights(in own: NSWindow? = nil) {
+        guard let window = own ?? browser.window, let bar = window.standardWindowButton(.closeButton)?.superview else { return }
         // In full screen the buttons are macOS's to show, in the bar that
         // comes down with the menu bar; hidden or slid away here, they were
         // missing from it, or out of reach behind the column (#241).
-        if browser.window?.styleMask.contains(.fullScreen) == true {
+        if window.styleMask.contains(.fullScreen) {
             bar.layer?.removeAnimation(forKey: "fold")
             LightsRide.place(bar, offset: 0, hidden: false)
             return
+        }
+        // The column fades where it stands, and in the row they stay.
+        if browser.lightsInRow { return settleLights(bar, in: window) }
+        if browser.lightsAtRow {
+            browser.lightsAtRow = false
+            Lights.refreshIfMoved(window)
         }
         if layout.sidebar {
             // Ridden frame by frame with the column (LightsRide), unless it fades.
@@ -1109,6 +1193,15 @@ struct Fold: View {
         }
     }
 
+    /// The lights in the row above the page at once, nothing sliding.
+    private func settleLights(_ bar: NSView, in window: NSWindow) {
+        if !browser.lightsAtRow {
+            browser.lightsAtRow = true
+            Lights.refreshIfMoved(window)
+        }
+        Fold.reset(bar, inset: Fold.rowInset, hidden: false)
+    }
+
     /// The window in front's title bar, for the bench.
     static var titlebar: NSView? {
         Links.window?.standardWindowButton(.closeButton)?.superview
@@ -1119,10 +1212,10 @@ struct Fold: View {
     private static var slides = 0
 
     /// Drop an overtaken slide when the column changes sides.
-    static func reset(_ bar: NSView, hidden: Bool) {
+    static func reset(_ bar: NSView, inset: CGSize = .zero, hidden: Bool) {
         slides += 1
         bar.layer?.removeAnimation(forKey: "fold")
-        LightsRide.place(bar, offset: 0, hidden: hidden)
+        LightsRide.place(bar, offset: 0, inset: inset, hidden: hidden)
     }
 
     /// The lights ride with the column, as everything else in its corner
@@ -1219,24 +1312,42 @@ struct Fold: View {
 /// Core Animation's ran on without it. Here each frame of the column's
 /// offset puts the buttons there too, in the same pass, so they are on
 /// screen together, and a stalled frame holds both.
+///
+/// `row` is how far they have gone over from the column to the row above the
+/// page (Browser.lightsInRow), on the same frames. From a column on the left
+/// they only move up to the row's middle (`inset`). Where the column has
+/// them somewhere the row can't (`trades`), the first half of the way is the
+/// column's, fading, and the second the row's, coming in: there is one set
+/// of buttons, so never two places at once.
 private struct LightsRide: ViewModifier, Animatable {
+    let browser: Browser
     var offset: CGFloat
     var inset: CGSize
+    var row: CGFloat
     /// The offset wholly off the window's edge, where they are hidden.
     let away: CGFloat
+    let trades: Bool
     let rides: Bool
 
-    var animatableData: AnimatablePair<CGFloat, CGSize.AnimatableData> {
-        get { AnimatablePair(offset, inset.animatableData) }
-        set { offset = newValue.first; inset.animatableData = newValue.second }
+    var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>, CGSize.AnimatableData> {
+        get { AnimatablePair(AnimatablePair(offset, row), inset.animatableData) }
+        set {
+            offset = newValue.first.first
+            row = newValue.first.second
+            inset.animatableData = newValue.second
+        }
     }
 
     func body(content: Content) -> some View {
-        content.background(LightsRider(offset: offset, inset: inset, hidden: abs(offset) >= abs(away) - 0.5, rides: rides))
+        let atRow = row >= 0.5
+        content.background(LightsRider(browser: browser, atRow: atRow, offset: atRow ? 0 : offset, inset: inset,
+                                       opacity: trades ? min(1, abs(2 * row - 1)) : 1,
+                                       hidden: !atRow && abs(offset) >= abs(away) - 0.5, rides: rides))
     }
 
     /// The buttons' bar at `offset`, out of sight once wholly off the edge.
-    @MainActor static func place(_ bar: NSView, offset: CGFloat, inset: CGSize = .zero, hidden: Bool) {
+    @MainActor static func place(_ bar: NSView, offset: CGFloat, inset: CGSize = .zero, opacity: CGFloat = 1, hidden: Bool) {
+        if bar.alphaValue != opacity { bar.alphaValue = opacity }
         guard let layer = bar.layer else {
             bar.isHidden = hidden
             return
@@ -1262,8 +1373,11 @@ private struct LightsRide: ViewModifier, Animatable {
 /// Where LightsRide reaches the window: updated with every frame of the
 /// offset it is handed.
 private struct LightsRider: NSViewRepresentable {
+    let browser: Browser
+    let atRow: Bool
     let offset: CGFloat
     let inset: CGSize
+    let opacity: CGFloat
     let hidden: Bool
     let rides: Bool
 
@@ -1272,7 +1386,11 @@ private struct LightsRider: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         guard rides, let window = view.window, !window.styleMask.contains(.fullScreen),
               let bar = window.standardWindowButton(.closeButton)?.superview else { return }
-        LightsRide.place(bar, offset: offset, inset: inset, hidden: hidden)
+        if browser.lightsAtRow != atRow {
+            browser.lightsAtRow = atRow
+            Lights.refreshIfMoved(window)
+        }
+        LightsRide.place(bar, offset: offset, inset: inset, opacity: opacity, hidden: hidden)
     }
 
     private final class Rider: NSView {

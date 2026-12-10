@@ -11,6 +11,13 @@ final class LocalPageServer {
         var body: String
         var withoutLength = false
         var slowly = false
+        /// Given to the first ask alone; after it, a 404 page: an address
+        /// that has expired, or the answer to a form.
+        var once = false
+        /// The connection is dropped after this many bytes of the body, or
+        /// kept waiting there for `holds` seconds first.
+        var breaksOff: Int?
+        var holds: TimeInterval = 0
     }
 
     private let socket: Int32
@@ -122,11 +129,22 @@ final class LocalPageServer {
               let target = header.components(separatedBy: "\r\n").first?.split(separator: " ").dropFirst().first
         else { return }
         let path = URLComponents(string: "http://fixture\(target)")?.path ?? String(target)
+        // A form's body too: closing on bytes not read cuts the answer off.
+        let length = header.components(separatedBy: "\r\n")
+            .first { $0.lowercased().hasPrefix("content-length:") }
+            .flatMap { Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) } ?? 0
+        let start = data.range(of: Data("\r\n\r\n".utf8))?.upperBound ?? data.count
+        while data.count - start < length {
+            let count = recv(client, &buffer, buffer.count, 0)
+            guard count > 0 else { return }
+            data.append(contentsOf: buffer.prefix(count))
+        }
         lock.lock()
+        let again = asked.contains(path)
         asked.append(path)
         lock.unlock()
 
-        let page = pages[path] ?? Page(status: "404 Not Found", type: "text/html",
+        let page = pages[path].flatMap { $0.once && again ? nil : $0 } ?? Page(status: "404 Not Found", type: "text/html",
                                        body: "<!doctype html><title>Not found</title><p>Nothing here</p>")
         let body = Data(page.body.utf8)
         let head = "HTTP/1.1 \(page.status)\r\n"
@@ -134,6 +152,11 @@ final class LocalPageServer {
             + (page.withoutLength ? "" : "Content-Length: \(body.count)\r\n")
             + "Connection: close\r\n\r\n"
         guard send(client, Data(head.utf8)) else { return }
+        if let part = page.breaksOff {
+            guard send(client, body.prefix(part)) else { return }
+            Thread.sleep(forTimeInterval: page.holds)
+            return
+        }
         if !page.slowly {
             _ = send(client, body)
             return

@@ -578,6 +578,10 @@ final class Browser: NSObject, ObservableObject {
     /// Browser.moveColumn and Motion.fadesColumn).
     @Published var fadeHeld = false
     var fadeTicket = 0
+    /// The window's buttons are laid out for the start of the row above the
+    /// page now, not for the column (see LightsRide, which turns it half way
+    /// from the one to the other).
+    var lightsAtRow = false
 
     /// The address field, raised over a page by ⌘L. A blank tab shows it
     /// without being asked — there is nothing else for that tab to show.
@@ -2533,6 +2537,7 @@ final class Browser: NSObject, ObservableObject {
             // The tabs Search closed by itself are pages you have been to.
             archive.clear()
         }
+        forgetClosed(with: space, since: .distantPast)
         // Where links went is a list of where you have been, too.
         let choices = LinkChooser.cleared(prefs.linkChoices, spaces: Set(forgotten))
         if choices != prefs.linkChoices { prefs.linkChoices = choices }
@@ -2555,8 +2560,27 @@ final class Browser: NSObject, ObservableObject {
             for history in Spaces.histories(of: profileID) { history.forget(since: since) }
             archive.clear(since: since)
         }
+        forgetClosed(with: space, since: since)
         Shared.forgetDownloadAddresses(since: since)
         announce("History cleared")
+    }
+
+    /// What was closed at `since` or after is where you have been, too: gone
+    /// from History › Recently Closed, ⇧⌘T and ⌘Z, in every window of the
+    /// profile and from its closed windows (#1391). `space` as clearHistory
+    /// has it: only what its history had, its own or the shared one.
+    private func forgetClosed(with space: UUID?, since: Date) {
+        let shared = space.map { !Spaces.ownsStore($0) } ?? true
+        let spaces = space.map { space in
+            shared ? Set(Spaces.read(profile: profileID).map(\.id).filter { !Spaces.ownsStore($0) }) : [space]
+        }
+        for browser in Browsers.all where browser.profileID == profileID {
+            browser.forgetGhosts(since: since) { ghost in
+                guard let spaces else { return true }
+                return ghost.space.map(spaces.contains) ?? shared
+            }
+        }
+        Browsers.forgetClosed(of: profileID, in: spaces, since: since)
     }
 
     /// The histories this window's spaces keep, for Clear…'s choice: the one
@@ -2655,6 +2679,12 @@ final class Browser: NSObject, ObservableObject {
     /// Whether a page has a question up in this window: the screen, the
     /// camera, a place or notifications (PageHandover.swift leaves it here).
     func asks(_ tab: Tab) -> Bool { decideTab === tab || displayTab === tab }
+
+    /// The question up is a small window's page's, asked over that page
+    /// (LittleQuestions) and not here, in a window maybe behind another app.
+    var asksInLittle: Bool {
+        (decideTab ?? displayTab).map { LittleWindow.holding($0.id) != nil } ?? false
+    }
 
     private func finishDisplay(_ decision: Int) {
         guard let reply = decideDisplay else { return }
@@ -3505,10 +3535,33 @@ final class Browser: NSObject, ObservableObject {
     /// (#2062), else the tab in front.
     var tabInFront: Tab? { (peekInFront ? peekTab : nil) ?? active }
 
-    /// ⌘⇧C. The address, in the clipboard, and a line that says as much.
-    /// From a tab's right-click menu, that tab's, which stays where it is
-    /// (#2061).
-    func copyAddress(of tab: Tab? = nil, to board: NSPasteboard = .general) {
+    /// Where addresses are copied to: the Mac's clipboard, or a pasteboard
+    /// of the bench's own once a probe asks for it (`copyaddress`), so the
+    /// ⇧⌘C it presses never touches what the person copied. Only ever used on the main
+    /// thread; not isolated to it so it can be a parameter's default.
+    nonisolated(unsafe) static var addressBoard: NSPasteboard = .general
+
+    /// ⇧⌘C and Tabs › Copy Address. With several tabs picked in the column
+    /// (⌘- or ⇧-click), each one's address, as their right-click menu's Copy
+    /// Addresses: the tab you're on only if it is one of them, and a peek in
+    /// front first, as Reload Page has it (#1386). Otherwise the page in
+    /// front's.
+    func copyAddressOrPicked(to board: NSPasteboard = Browser.addressBoard) {
+        if copiesPicked { copySelectedTabLinks(to: board) } else { copyAddress(to: board) }
+    }
+
+    /// Whether ⇧⌘C has anything to copy: the menu's item is off otherwise.
+    var canCopyAddress: Bool {
+        copiesPicked ? selectedTabLinkCount > 0 : active?.isWeb ?? false
+    }
+
+    private var copiesPicked: Bool {
+        !(peekInFront && peekTab != nil) && visibleSelectedTabCount > 1
+    }
+
+    /// The address, in the clipboard, and a line that says as much. From a
+    /// tab's right-click menu, that tab's, which stays where it is (#2061).
+    func copyAddress(of tab: Tab? = nil, to board: NSPasteboard = Browser.addressBoard) {
         guard let url = (tab ?? tabInFront)?.address else { return }
         board.clearContents()
         board.setString(url.absoluteString, forType: .string)
@@ -3650,6 +3703,9 @@ final class Browser: NSObject, ObservableObject {
         let title: String
         let index: Int
         let groupID: UUID?
+        /// The signed-out space whose history its visits went to, or nil for
+        /// its profile's (see history(of:)): which Clear History takes it.
+        let space: UUID?
         /// When it was closed, to weigh against a window closed since.
         var at = Date()
         /// The other page of the pair it was in, and whether it was on that
@@ -7172,7 +7228,7 @@ final class Browser: NSObject, ObservableObject {
         // than the tab closed before it.
         guard !tab.shy, let url = tab.address ?? tab.page?.url else { return }
         ghosts.append(Ghost(url: url, title: tab.title, index: index, groupID: tab.groupID,
-                            partner: partner, onLeft: onLeft, was: tab.id, batch: batching?.id,
+                            space: Spaces.owner(of: tab.store), partner: partner, onLeft: onLeft, was: tab.id, batch: batching?.id,
                             kind: batching?.kind ?? .clear, muted: tab.muted,
                             keepsake: tab.keepsake.map(Keepsake.init), name: tab.name))
         // ⌘Z's to undo, while it stays the last thing done. The row is read
@@ -7196,9 +7252,26 @@ final class Browser: NSObject, ObservableObject {
         if count > 12, let oldest = ghosts.first {
             if let batch = oldest.batch { ghosts.removeAll { $0.batch == batch } } else { ghosts.removeFirst() }
         }
-        // A closed group is kept while a tab that can come back names it or
-        // a group inside it, or while it is still here: Close Group keeps
-        // the groups inside before their tabs have closed.
+        dropClosedGroups()
+    }
+
+    /// The tabs closed at `since` or after that `going` takes, forgotten
+    /// with their history. A bulk close is one act: closed across `since`,
+    /// it counts as after it.
+    private func forgetGhosts(since: Date, where going: (Ghost) -> Bool) {
+        let batches = Set(ghosts.filter { $0.at >= since }.compactMap(\.batch))
+        let gone = Set(ghosts.filter { going($0) && ($0.at >= since || $0.batch.map(batches.contains) == true) }.map(\.id))
+        guard !gone.isEmpty else { return }
+        ghosts.removeAll { gone.contains($0.id) }
+        if let last = Browser.lastClose, gone.contains(last.ghost) { Browser.lastClose = nil }
+        if let removed = Browser.removedPin, gone.contains(removed.ghost) { Browser.removedPin = nil }
+        dropClosedGroups()
+    }
+
+    /// A closed group is kept while a tab that can come back names it or
+    /// a group inside it, or while it is still here: Close Group keeps
+    /// the groups inside before their tabs have closed.
+    private func dropClosedGroups() {
         var named = Set(ghosts.compactMap(\.groupID))
         var next = Array(named)
         while let id = next.popLast() {
@@ -8142,11 +8215,11 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    func copySelectedTabLinks() {
+    func copySelectedTabLinks(to board: NSPasteboard = Browser.addressBoard) {
         let links = selectedTabLinks
         guard !links.isEmpty else { return }
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(links.joined(separator: "\n"), forType: .string)
+        board.clearContents()
+        board.setString(links.joined(separator: "\n"), forType: .string)
         announce(links.count == 1 ? "1 address copied" : "\(links.count) addresses copied")
     }
 
@@ -8791,9 +8864,13 @@ final class Browser: NSObject, ObservableObject {
 
     /// File › Export as PDF…. Unlike Print, this keeps the page's screen
     /// layout and takes its whole current length. WebKit splits only a page
-    /// taller than a PDF page can be (200 inches).
+    /// taller than a PDF page can be (200 inches). A PDF open in the tab is
+    /// saved as it came.
     func exportPDF(in key: NSWindow? = NSApp.keyWindow) {
-        askWhereToSave(filed(in: key), as: .pdf, ending: "pdf") { [weak self] tab, file in
+        let tab = filed(in: key)
+        // Said before a name is asked for.
+        if let missing = tab.flatMap(Browser.missing(ofPDFIn:)) { return announce(missing) }
+        askWhereToSave(tab, as: .pdf, ending: "pdf") { [weak self] tab, file in
             self?.exportPDF(tab, to: file)
         }
     }
@@ -8854,9 +8931,55 @@ final class Browser: NSObject, ObservableObject {
             finished?(false)
             return
         }
+        guard !tab.showsPDF else { return exportShownPDF(tab, to: file, finished: finished) }
         tab.web.createPDF(configuration: WKPDFConfiguration()) { [weak self] result in
             guard let self else { finished?(false); return }
             keep(result, at: file, failed: "Couldn't export page", finished: finished)
+        }
+    }
+
+    /// The PDF open in a tab, saved as itself: drawn again by WebKit it was
+    /// one page, the part of the viewer on screen (#1392). The bytes are the
+    /// ones the viewer holds, so nothing is asked of the site again, and a
+    /// PDF answered to a form, behind a sign-in or gone since is saved too.
+    /// One without all its bytes is said so, and no file is made.
+    private func exportShownPDF(_ tab: Tab, to file: URL, finished: ((Bool) -> Void)?) {
+        if let missing = Browser.missing(ofPDFIn: tab) {
+            announce(missing)
+            finished?(false)
+            return
+        }
+        // Marked as the PDF bar's own save marks it, unless it was on this
+        // Mac already.
+        let page = tab.web.url
+        let kept = !tab.shy && tab.web.configuration.websiteDataStore.isPersistent
+        Browser.shownPDF(in: tab) { [weak self] data in
+            guard let self else { finished?(false); return }
+            keep(data.map { .success($0) } ?? .failure(CocoaError(.fileReadUnknown)), at: file,
+                 failed: "Couldn't export this PDF", marked: page?.isFileURL != true, from: kept ? page : nil,
+                 finished: finished)
+        }
+    }
+
+    /// Why the PDF a tab shows can't be saved yet, in words; nil when it all
+    /// came, and for a web page.
+    static func missing(ofPDFIn tab: Tab) -> String? {
+        guard tab.showsPDF else { return nil }
+        if tab.web.isLoading { return "This PDF is still loading" }
+        return tab.brokeOff ? "This PDF didn't all arrive — reload it first" : nil
+    }
+
+    /// The bytes of the PDF a tab shows, as they came, or with what was
+    /// filled in it. WebKit gives them outside its public framework, so it is
+    /// asked first; nil from one that doesn't, or for what isn't a PDF.
+    private static func shownPDF(in tab: Tab, then give: @escaping (Data?) -> Void) {
+        let web = tab.web
+        let ask = NSSelectorFromString("_getMainResourceDataWithCompletionHandler:")
+        guard web.responds(to: ask) else { return give(nil) }
+        typealias Ask = @convention(c) (AnyObject, Selector, @escaping @convention(block) (NSData?, NSError?) -> Void) -> Void
+        unsafeBitCast(web.method(for: ask), to: Ask.self)(web, ask) { data, _ in
+            let bytes = data as Data?
+            give(bytes?.prefix(1024).range(of: Data("%PDF".utf8)) == nil ? nil : bytes)
         }
     }
 
@@ -11174,6 +11297,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             let source = tab(for: webView)
             if clicked {
                 openCompose(compose, beside: source)
+                LittleWindow.handedOff(webView)
             } else if Store.testing {
                 Browser.handedOff.append("\(scheme): asked")
             } else {
@@ -11182,6 +11306,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                     let question = Question("Write an email in \u{201C}\(name)\u{201D}?",
                                             detail: "\(webView.url?.host() ?? "This page") wants to start an email.", confirm: "Write")
                     Dialogs.show(question, over: webView) { [weak self, weak source] ok in
+                        defer { LittleWindow.handedOff(webView) }
                         guard ok else { return }
                         self?.openCompose(compose, beside: source)
                     }
@@ -11191,6 +11316,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         }
         guard let app = NSWorkspace.shared.urlForApplication(toOpen: url) else {
             if Store.testing { Browser.handedOff.append("\(scheme): no app") }
+            // All a small window's link was: said, or it stays white.
+            LittleWindow.empty(webView)?.tab.failure = "No app on this Mac opens this link."
             return
         }
         // The site and the app, for Always allow (AppSites.swift): a web
@@ -11205,17 +11332,20 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             } else {
                 NSWorkspace.shared.open(url)
             }
+            LittleWindow.handedOff(webView)
             return
         }
         // A test run can't show the question (see Dialogs): it says it would.
         if Store.testing {
             Browser.handedOff.append("\(scheme): asked")
+            LittleWindow.handedOff(webView)
             return
         }
         if clicked, ["mailto", "tel"].contains(scheme) {
             // Never back to Search, made the Mac's email app with no webmail
             // chosen: the next app that takes email links.
             if scheme == "mailto" { Mail.handToSystem(url) } else { NSWorkspace.shared.open(url) }
+            LittleWindow.handedOff(webView)
             return
         }
         let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
@@ -11228,6 +11358,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                     detail: "\(webView.url?.host() ?? "This page") wants to open \(name).", confirm: "Open",
                                     check: offered.map { AppSites.offer(site: $0.site, app: name, shy: page?.shy ?? false) })
             Dialogs.show(question, over: webView) { [weak self] ok in
+                defer { LittleWindow.handedOff(webView) }
                 guard ok else { return }
                 if let offered, question.checked {
                     self?.allowApp(offered.app, site: offered.site, in: page)
@@ -11379,7 +11510,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
            (action.request.httpMethod ?? "GET").uppercased() == "GET",
            let url = action.request.url, ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
            LittleWindow.holding(opener.id) != nil {
-            DispatchQueue.main.async { opener.go(to: url) }
+            // The page's own request, not its address alone: without the
+            // page it came from (Referer), a site's way out or a file kept
+            // for its own pages answered with an error.
+            let request = action.request
+            DispatchQueue.main.async { [weak webView] in webView?.load(request) }
             return nil
         }
         let tab = Tab(shy: opener.shy, configuration: configuration)
@@ -11584,7 +11719,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
         keep(download, from: webView)
-        dropEmpty(webView)
+        if !LittleWindow.becameFile(webView, download) { dropEmpty(webView) }
     }
 
     func webView(
@@ -11597,7 +11732,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
         keep(download, from: webView)
-        dropEmpty(webView)
+        if !LittleWindow.becameFile(webView, download) { dropEmpty(webView) }
     }
 
     /// A coding agent with no folder of its own (AgentFiles) downloads
@@ -11854,7 +11989,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             decide = decisionHandler
             // A peek's own page, which isn't in the row: its question goes
             // when it does, or when it is hidden (see followPeek).
-            decideTab = tab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil)
+            decideTab = ownTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil)
             askedAbout = shy ? "" : key
             askedRevision = shy ? nil : revision
             asking = CaptureAsk(host: host, wants: wants)
@@ -11940,8 +12075,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                             systemAudio: Bool, decisionHandler: @escaping (Int) -> Void) {
         if tab(for: webView)?.agent == true { return decisionHandler(0) }
         let peek = peekTab.flatMap { $0.built === webView ? $0 : nil }
+        let little = littleTab(for: webView)
         guard decideDisplay == nil, decide == nil,
-              let tab = (tabs + parkedTabs).first(where: { $0.built === webView }) ?? peek
+              let tab = (tabs + parkedTabs).first(where: { $0.built === webView }) ?? peek ?? little
         else { return decisionHandler(0) }
         let request = UUID()
         displayRequest = request
@@ -11953,7 +12089,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // Recheck ownership when a background tab's question is shown.
         displayHeld = ask(from: webView, show: { [weak self, weak webView] in
             guard let self, displayRequest == request else { return }
-            let onScreen = activeID == tab.id || (peekTab === tab && peekInFront)
+            let onScreen = activeID == tab.id || (peekTab === tab && peekInFront) || LittleWindow.holding(tab.id) != nil
             guard let webView, onScreen, tab.built === webView, decide == nil else { return cancelDisplay() }
             asking = CaptureAsk(host: named, wants: "screen", screen: true, sound: systemAudio)
         }, drop: { [weak self] in
@@ -12001,7 +12137,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // frame is: the frame's own is what counts.
         let site = Browser.origin(origin.protocol, origin.host, origin.port)
         let asker = frame.securityOrigin
-        guard let tab = tab(for: webView), tab.id == activeID, !origin.host.isEmpty,
+        guard let tab = ownTab(for: webView), tab.id == activeID || LittleWindow.holding(tab.id) != nil, !origin.host.isEmpty,
               let page = webView.url, let scheme = page.scheme, let host = page.host(),
               site == Browser.origin(scheme, host, page.port ?? 0),
               Browser.origin(asker.protocol, asker.host, asker.port) == site
@@ -12065,11 +12201,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     @objc(_webView:requestStorageAccessPanelForDomain:underCurrentDomain:completionHandler:)
     func askedForStorageAccess(_ webView: WKWebView, domain: String, under current: String,
                                completionHandler: @escaping (Bool) -> Void) {
-        // Only a page of this window's own: a tab, in this space or another,
-        // or its peek. A small window's page (Little.swift) has this window
-        // as its delegate but no card of its own, and its question would come
-        // up over this window and outlive it: refused.
-        func owner() -> Tab? { anyTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil) }
+        // A page of this window's own (a tab, in this space or another, or
+        // its peek), or a small window's, asked over that window.
+        func owner() -> Tab? { anyTab(for: webView) ?? (peekTab?.built === webView ? peekTab : nil) ?? littleTab(for: webView) }
         guard let asker = owner(), !asker.agent else { return completionHandler(false) }
         guard !domain.isEmpty, !current.isEmpty, domain != current else { return completionHandler(false) }
         ask(from: webView, show: { [weak self, weak webView] in
@@ -12124,6 +12258,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
         tab(for: webView)?.extensionReturn.finished(navigation)
+        popupTab(for: webView)?.brokeOff = true
         fail(webView, error)
     }
 
@@ -12192,6 +12327,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             parkedTabs.first { $0.built === webView }?.didCommit()
             // A small window's page came: what failed before it is over.
             littleTab(for: webView)?.failure = nil
+            LittleWindow.pageCame(webView)
             // A peek or a small window opens at the size the site has, or
             // the one in Settings, as a tab does: neither is in the row,
             // and both opened at 100% (#691).
@@ -12434,6 +12570,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         LittleWindow.all.first { $0.tab.built === webView }?.tab
     }
 
+    /// The tab a page is the page of, in the row or in a small window of its
+    /// own, for what either must answer to: its process ending, a
+    /// certificate nobody vouches for.
+    func ownTab(for webView: WKWebView) -> Tab? {
+        tab(for: webView) ?? littleTab(for: webView)
+    }
+
     /// Popups belong to the view that received the gesture, including pages
     /// in a Peek or Little window that have no row in this browser yet.
     func popupTab(for webView: WKWebView) -> Tab? {
@@ -12476,6 +12619,7 @@ extension Browser: WKDownloadDelegate {
             if let file { keepDownloadsFolder(file.deletingLastPathComponent(), for: to.deletingLastPathComponent()) }
         }
         guard let file else {
+            LittleWindow.fileEnded(download, saved: nil)
             if let ended = fetches.destinationCancelled(download) {
                 ended.owner.relinquish(download)
             } else {
@@ -12484,6 +12628,7 @@ extension Browser: WKDownloadDelegate {
             completionHandler(nil)
             return
         }
+        LittleWindow.fileGoes(download, to: file)
         fetches.going(download, to: file, cancel: finderCancellation(for: download))
         // A retry is numbered afresh from the name asked for, or the one you
         // gave it: never from "report 2.pdf", whose own " 2" is not its name.
@@ -12501,6 +12646,7 @@ extension Browser: WKDownloadDelegate {
         let ended = fetches.finish(download, file: file)
         (ended?.owner ?? self).relinquish(download)
         guard ended != nil else { return }
+        LittleWindow.fileEnded(download, saved: file)
         guard let file else {
             announce("Download finished")
             return
@@ -12717,6 +12863,7 @@ extension Browser: WKDownloadDelegate {
         let entry = fetches.entry(for: download)
         guard let ended = fetches.fail(download, error: error, resumeData: resumeData) else { return }
         ended.owner.relinquish(download)
+        LittleWindow.fileEnded(download, saved: nil)
         if let entry, Browser.movesAfterRefusal(entry, error) {
             entry.askedAfterRefusal = true
             DispatchQueue.main.async { [weak self] in self?.moveAfterRefusal(entry) }

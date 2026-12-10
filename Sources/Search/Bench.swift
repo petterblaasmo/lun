@@ -423,12 +423,25 @@ final class Bench {
             }
 
         case "copyaddress":
-            // Copy Address (⇧⌘C) on the tab in front, onto a pasteboard of
-            // the bench's own, never the Mac's; what it holds then.
+            // Copy Address (⇧⌘C) on the tab in front or the picked ones, onto
+            // a pasteboard of the bench's own, never the Mac's; what it holds
+            // then. "by": "button" the address row's link button, "menu" the
+            // picked tabs' right-click Copy Addresses. "by": "read" copies
+            // nothing: what is there, then emptied. On a test run ⇧⌘C itself
+            // goes there too, from the first of these on.
             let board = NSPasteboard(name: NSPasteboard.Name("search.bench.address"))
-            board.clearContents()
-            browser.copyAddress(to: board)
-            answer(["copied": board.string(forType: .string) ?? ""])
+            if Store.testing { Browser.addressBoard = board }
+            let by = request["by"] as? String ?? "key"
+            if by != "read" { board.clearContents() }
+            switch by {
+            case "key": browser.copyAddressOrPicked(to: board)
+            case "button": browser.copyAddress(to: board)
+            case "menu": browser.copySelectedTabLinks(to: board)
+            case "read": break
+            default: answer(["error": "copyaddress by: key, button, menu or read"]); return
+            }
+            answer(["copied": board.string(forType: .string) ?? "", "can": browser.canCopyAddress])
+            if by == "read" { board.clearContents() }
 
         case "tabs":
             // A private tab is nobody's business but yours: a test run has none
@@ -1591,7 +1604,7 @@ final class Bench {
             case "link":
                 // A link from another app, the way macOS hands it over, and
                 // "sender" the app's name, "app" its bundle id, as its event says.
-                guard let text = request["url"] as? String, let url = URL(string: text) else { answer(["error": "link needs a url"]); return }
+                guard let text = request["url"] as? String, let url = Address.link(text) else { answer(["error": "link needs a url"]); return }
                 Links.arrived(url, sender: request["sender"] as? String, app: request["app"] as? String)
             case "link-in":
                 // One opened in the space chosen for it, as the chooser opens it.
@@ -6388,6 +6401,37 @@ final class Bench {
             case "close": LittleWindow.all.last?.close()
             case "state": break
             case "look": break
+            case "stage":
+                // The newest one drawn off every screen, its page running as
+                // one on screen does (FoldFrames.stage).
+                guard Store.testing, NSApp.isHidden else { answer(["error": "little stage is for hidden test runs"]); return }
+                guard let number = LittleWindow.all.last?.windowNumber, let window = NSApp.window(withWindowNumber: number) else {
+                    answer(["error": "no small window to stage"]); return
+                }
+                window.contentView?.layoutSubtreeIfNeeded()
+                guard FoldFrames.stage(window) else { answer(["error": "the window would have shown"]); return }
+            case "shot":
+                // What the newest one draws round its page, to a file at
+                // "path": the bar and what is asked over the page. WebKit's
+                // own drawing is left out.
+                guard Store.testing, let path = request["path"] as? String, let number = LittleWindow.all.last?.windowNumber,
+                      let window = NSApp.window(withWindowNumber: number), let view = window.contentView else {
+                    answer(["error": "little shot needs a test run, a small window and a path"]); return
+                }
+                window.appearance = NSAppearance(named: request["dark"] as? Bool == true ? .darkAqua : .aqua)
+                view.layoutSubtreeIfNeeded()
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                    guard let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { answer(["error": "nothing drawn"]); return }
+                    view.cacheDisplay(in: view.bounds, to: picture)
+                    do {
+                        try picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                        answer(["saved": path])
+                    } catch { answer(["error": error.localizedDescription]) }
+                }
+                return
+            case "come":
+                // Brought forward, as a link to the page it has does.
+                LittleWindow.all.last?.front()
             case "go":
                 guard let text = request["url"] as? String, let url = URL(string: text) else {
                     answer(["error": "little go needs an address"]); return
@@ -6466,6 +6510,20 @@ final class Bench {
                 "said": LittleWindow.all.last?.said ?? "",
                 "zoom": LittleWindow.all.last?.tab.built.map { Double($0.pageZoom) } ?? 0,
                 "failures": LittleWindow.all.map { $0.tab.failure ?? "" },
+                "loading": LittleWindow.all.map { $0.tab.loading },
+                "inView": LittleWindow.all.map(\.inView),
+                "signIns": LittleWindow.all.map { $0.tab.wifiSignIn?.absoluteString ?? "" },
+                // What each one's page asks for, over it and nowhere else.
+                "asks": LittleWindow.all.map { little -> String in
+                    guard let owner = little.tab.delegate as? Browser, owner.asks(little.tab), owner.asksInLittle else { return "" }
+                    return owner.asking.map { "\($0.host) \($0.wants)" } ?? ""
+                },
+                "blocked": LittleWindow.all.map { $0.tab.blockedPopups.count },
+                "processes": LittleWindow.all.map { $0.tab.built.flatMap { $0.value(forKey: "_webProcessIdentifier") as? Int } ?? 0 },
+                // The file each one's link turned out to be, and how it went.
+                "files": LittleWindow.all.map { little in little.file.name.map { "\($0) \(little.file.state == .coming ? "coming" : little.file.state == .failed ? "failed" : "saved")" } ?? "" },
+                // Whether each one's page still has a browser to answer for it.
+                "answered": LittleWindow.all.map { $0.tab.built?.navigationDelegate != nil && $0.tab.built?.uiDelegate != nil },
                 // Private tabs left out of a real run's, as in `tabs`.
                 "tabs": browser.tabs.filter { Store.testing || !$0.shy }
                     .map { ($0.pin != nil ? "PIN " : "") + ($0.address?.host() ?? "blank") },

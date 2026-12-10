@@ -293,7 +293,9 @@ extension Browser {
         }
         // A picture, a script, a font from a site with a bad certificate is
         // simply not loaded. Only the page you asked for is worth a question.
-        guard let tab = tab(for: webView),
+        // A small window's page as well: unasked, it failed as not secure
+        // with no way on, where a tab asks.
+        guard let tab = ownTab(for: webView),
               (tab.address?.host() ?? tab.pending?.host())?.lowercased() == host
         else {
             completionHandler(.performDefaultHandling, nil)
@@ -415,7 +417,7 @@ extension Browser {
     private func pageProcessEnded(_ webView: WKWebView, _ end: PageEnd) {
         cancelDisplay(for: webView)
         if let asking = certificateTab(for: webView) { dropCertificateAsks(for: asking.id) }
-        guard let tab = tab(for: webView) else { return }
+        guard let tab = ownTab(for: webView) else { return }
         dropQuestions(for: tab.id)
         let host = tab.address?.host() ?? ""
         // An extension's page shares its process with the extension's
@@ -426,8 +428,10 @@ extension Browser {
         // On screen, either half of a pair: straight back, a reload beats a
         // white page with a button on it — unless it keeps dying (see
         // recoverFromCrash). Behind another tab: the moment you come back to it.
+        // A small window in view is on screen too; one that isn't loads
+        // again as it comes forward (LittleWindow.lookedAt).
         let outcome: String
-        if visibleTabIDs.contains(tab.id), !tab.isBlank {
+        if visibleTabIDs.contains(tab.id) || LittleWindow.holding(tab.id)?.inView == true, !tab.isBlank {
             outcome = tab.recoverFromCrash(end) ? "loaded again" : "kept dying, left for Try again"
         } else {
             tab.stale = true

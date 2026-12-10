@@ -1,5 +1,7 @@
 import Combine
 import SwiftUI
+import UniformTypeIdentifiers
+import WebKit
 
 // Little Lun: a small window for a link from another app, and for a tab you
 // already have (Open in Small Window): the page, and a line over it with
@@ -46,6 +48,10 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     private let note = LittleNote()
     /// What Open in says, and the spaces its menu offers.
     let openIn = LittleOpenIn()
+    /// The file its link turned out to be, in place of a page.
+    let file = LittleFile()
+    /// Come forward once already, so the next time is a second look.
+    private var looked = false
     /// The app a link came from, given the front back when this window
     /// closes while it has it, as Zen does; nil once another of Lun's
     /// windows takes the front, or the page is kept.
@@ -114,6 +120,69 @@ final class LittleWindow: NSObject, NSWindowDelegate {
 
     /// Closed as its button closes it — for the bench.
     func close() { window.performClose(nil) }
+
+    /// In sight on a screen, not behind another window or on another desktop.
+    var inView: Bool { window.isVisible && window.occlusionState.contains(.visible) }
+
+    /// Come forward, or uncovered, after the first time: a page whose
+    /// process went while nobody looked, or that holds nothing, comes back
+    /// as a tab's does when it is picked (Tab.revive). Left alone it stayed
+    /// white, and with links going to the window that has them already, the
+    /// same link clicked again only brought that white window forward. Not
+    /// the first time: a window a page just opened has its load still to
+    /// come from WebKit.
+    private func lookedAt() {
+        guard looked else { return looked = true }
+        guard !kept, file.name == nil else { return }
+        tab.revive()
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        if inView { lookedAt() }
+    }
+
+    // MARK: a link that is no page
+
+    /// A small window that has shown nothing, and whose link turned out to
+    /// be a file: it says so, with the file's name, rather than staying
+    /// white. Not closed, as an empty tab is (Browser.dropEmpty): clicked in
+    /// another app, the link would have flashed a window and left nothing to
+    /// say where the file went. False for any other page.
+    static func becameFile(_ webView: WKWebView, _ download: WKDownload) -> Bool {
+        guard let little = empty(webView) else { return false }
+        little.file.began(download)
+        return true
+    }
+
+    static func fileGoes(_ download: WKDownload, to url: URL) {
+        open.first { $0.file.download === download }?.file.name = url.lastPathComponent
+    }
+
+    /// `saved`: where it is, or nil when it didn't come.
+    static func fileEnded(_ download: WKDownload, saved url: URL?) {
+        open.first { $0.file.download === download }?.file.ended(url)
+    }
+
+    /// A page came after all, on Try again or Reload.
+    static func pageCame(_ webView: WKWebView) {
+        open.first { $0.tab.built === webView }?.file.clear()
+    }
+
+    /// Its link was another app's (a meeting, an app's own sign-in) and has
+    /// been handed over, or refused: nothing is left to show. The front
+    /// stays with the app it went to.
+    static func handedOff(_ webView: WKWebView) {
+        guard let little = empty(webView), !little.lifted else { return }
+        little.returnsTo = nil
+        little.close()
+    }
+
+    /// The small window `webView` is in, while no page has ever come in it.
+    static func empty(_ webView: WKWebView) -> LittleWindow? {
+        guard let little = open.first(where: { $0.tab.built === webView }), little.tab.committed == nil,
+              webView.backForwardList.currentItem == nil else { return nil }
+        return little
+    }
 
     /// Its window, for the bench to press keys on, and what its foot says.
     var windowNumber: Int { window.windowNumber }
@@ -186,7 +255,10 @@ final class LittleWindow: NSObject, NSWindowDelegate {
 
     /// In front, with the keys, as a click on it would leave it.
     func front() {
-        guard !Store.testing else { return LittleWindow.fronted = tab.id }
+        guard !Store.testing else {
+            LittleWindow.fronted = tab.id
+            return lookedAt()
+        }
         if window.isMiniaturized { window.deminiaturize(nil) }
         window.makeKeyAndOrderFront(nil)
         Links.comeForward()
@@ -273,7 +345,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         window.delegate = self
         let id = tab.id
         window.contentView = NSHostingView(rootView: LittleView(tab: tab, note: note, keep: { [weak self] in self?.keep() },
-                                                                openIn: openIn, keepIn: { [weak self] in self?.keep(in: $0) },
+                                                                openIn: openIn, file: file, keepIn: { [weak self] in self?.keep(in: $0) },
                                                                 holds: { [weak self] in self?.kept == false })
             .overlay {
                 TabSwitcherOverlay(
@@ -536,6 +608,14 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// going to (#681).
     func keep(in space: UUID? = nil) {
         guard let browser = destination(space) else { return askAgain() }
+        // A file is in the downloads, not a page to keep: kept as a tab, it
+        // would come down again with every look at it.
+        if file.name != nil {
+            returnsTo = nil
+            window.close()
+            browser.window?.makeKeyAndOrderFront(nil)
+            return
+        }
         kept = true
         returnsTo = nil
         // In the row, back from the first page goes nowhere, as any tab's.
@@ -574,6 +654,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// greyed by the page they would act on.
     func windowDidBecomeKey(_ notification: Notification) {
         Front.shared.objectWillChange.send()
+        lookedAt()
         // The space it goes to may have changed while it was behind.
         openIn.read(chosen: chosenSpace)
     }
@@ -666,6 +747,8 @@ struct LittleView: View {
     /// What Open in says and offers, and the page kept in a space picked
     /// from its menu. Nil for a pop-up's window.
     var openIn: LittleOpenIn? = nil
+    /// The file its link turned out to be; nil for a pop-up's window.
+    var file: LittleFile? = nil
     var keepIn: ((UUID) -> Void)? = nil
     /// The browser whose window this is, for the accounts under a sign-in
     /// box and the code card, laid over the page (CardsOverPage); none for
@@ -738,9 +821,14 @@ struct LittleView: View {
             if let cards { CardsOverPage(browser: cards, tab: tab.id) }
             // A page that never came says so, with Try again, as in a tab.
             if let failure = tab.failure {
-                Trouble(message: failure) { tab.reload() }
+                // With its tab, so that it says which site and why, as a tab
+                // does, and offers a Wi-Fi's sign-in page here.
+                Trouble(message: failure, tab: tab, signIn: tab.wifiSignIn) { tab.reload() }
                     .transition(.opacity)
             }
+            if let file { LittleFileCard(file: file) { tab.reload() } }
+            // Its browser's questions about this page, over this page.
+            if openIn != nil, let browser = tab.delegate as? Browser { LittleQuestions(browser: browser, tab: tab) }
             Swiping(pulling: tab.pulling)
         }
         .animation(Motion.quick, value: tab.failure)
@@ -772,6 +860,115 @@ struct LittleView: View {
     private var opened: URL? {
         guard let id = tab.opener else { return nil }
         return Browsers.all.lazy.flatMap { $0.tabs }.first { $0.id == id }?.committed
+    }
+}
+
+/// The camera, the microphone, the screen, a place or a framed site's
+/// cookies, asked for by a small window's page: over that page. The card
+/// came up in the browser's window, behind or on no screen, and a call
+/// opened from Mail or Slack waited for an answer nobody was asked for; the
+/// screen and a place were refused without a word.
+struct LittleQuestions: View {
+    @ObservedObject var browser: Browser
+    let tab: Tab
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.clear.allowsHitTesting(false)
+            if let ask = browser.asking, browser.asks(tab) {
+                Group {
+                    if ask.screen { ScreenQuestion(browser: browser, ask: ask) }
+                    else { CaptureQuestion(browser: browser, ask: ask) }
+                }
+                .transition(.card(from: .top))
+            }
+        }
+        .padding(12)
+        .animation(Motion.settle, value: browser.asking)
+    }
+}
+
+/// A link that turned out to be a file: what it is called, and how it went.
+@MainActor
+final class LittleFile: ObservableObject {
+    enum State: Equatable { case coming, saved(URL), failed }
+
+    /// Nil while the window has a page, or waits for one.
+    @Published var name: String?
+    @Published private(set) var state = State.coming
+    private(set) weak var download: WKDownload?
+
+    func began(_ download: WKDownload) {
+        self.download = download
+        let asked = download.originalRequest?.url?.lastPathComponent ?? ""
+        name = asked.isEmpty || asked == "/" ? "A file" : asked
+        state = .coming
+    }
+
+    func ended(_ url: URL?) {
+        if let url { name = url.lastPathComponent }
+        state = url.map { .saved($0) } ?? .failed
+    }
+
+    func clear() {
+        download = nil
+        if name != nil { name = nil }
+    }
+}
+
+/// The file, in place of the page that never was: its icon and name, and
+/// the way to it.
+struct LittleFileCard: View {
+    @ObservedObject var file: LittleFile
+    let retry: () -> Void
+
+    private var line: String {
+        switch file.state {
+        case .coming: "This link is a file. Downloading…"
+        case .saved(let url): "This link is a file. It’s saved in \(FileManager.default.displayName(atPath: url.deletingLastPathComponent().path))."
+        case .failed: "This link is a file. The download didn’t finish."
+        }
+    }
+
+    private func icon(_ name: String) -> NSImage {
+        if case .saved(let url) = file.state { return NSWorkspace.shared.icon(forFile: url.path) }
+        return NSWorkspace.shared.icon(for: UTType(filenameExtension: (name as NSString).pathExtension) ?? .data)
+    }
+
+    var body: some View {
+        if let name = file.name {
+            VStack(spacing: 20) {
+                Image(nsImage: icon(name))
+                    .resizable()
+                    .frame(width: 64, height: 64)
+                    .accessibilityHidden(true)
+                VStack(spacing: 6) {
+                    Text(name)
+                        .font(.system(size: 22, weight: .semibold))
+                        .kerning(-0.3)
+                        .foregroundStyle(Palette.ink)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                    Text(line)
+                        .font(.system(size: 13))
+                        .foregroundStyle(Palette.muted)
+                }
+                .multilineTextAlignment(.center)
+                switch file.state {
+                case .coming: ProgressView().controlSize(.small).accessibilityLabel("Downloading")
+                case .saved(let url):
+                    HStack(spacing: 8) {
+                        Pill("Open", filled: true, large: true) { NSWorkspace.shared.open(url) }
+                        Pill("Show in Finder", large: true) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+                    }
+                case .failed: Pill("Try again", filled: true, large: true, action: retry)
+                }
+            }
+            .frame(maxWidth: 460)
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Palette.ground)
+        }
     }
 }
 
@@ -843,6 +1040,11 @@ struct LittleBar: View {
                     .transition(.opacity)
             }
             LittleField(tab: tab, site: site, copy: copy)
+            // A window the page was refused is said here, as beside a tab's
+            // title: a link that does nothing looked broken.
+            if let browser = tab.delegate as? Browser {
+                PopupSign(browser: browser, tab: tab).animation(Motion.quick, value: tab.blockedPopups.isEmpty)
+            }
             LittleOpenButton(openIn: openIn, keep: keep, keepIn: keepIn)
         }
         .padding(.trailing, Self.gap)

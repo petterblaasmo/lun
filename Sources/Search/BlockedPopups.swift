@@ -105,6 +105,12 @@ extension Browser {
     func openBlocked(_ popup: BlockedPopup, from tab: Tab) -> Tab? {
         tab.blockedPopups.removeAll { $0.id == popup.id }
         guard let url = BlockedPopups.openable(popup.url) else { return nil }
+        // From a small window, a small window, as its page's others are: a
+        // tab would open in a window behind it.
+        if let little = LittleWindow.holding(tab.id) {
+            LittleWindow.show(url, for: self, space: little.chosenSpace)
+            return LittleWindow.all.last?.tab
+        }
         return open(url, foreground: true, from: tab)
     }
 

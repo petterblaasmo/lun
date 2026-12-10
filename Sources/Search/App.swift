@@ -468,9 +468,9 @@ struct SearchApp: App {
                     if let tab = browser.active { browser.openInLittleWindow(tab) }
                 }
                     .disabled(!(browser.active.map(browser.liftable) ?? false))
-                Button("Copy Address") { browser.copyAddress() }
+                Button("Copy Address") { browser.copyAddressOrPicked() }
                     .shortcut("tabs.copyAddress")
-                    .disabled(!(browser.active?.isWeb ?? false))
+                    .disabled(!browser.canCopyAddress)
                 Button("Copy as Markdown Link") { browser.copyMarkdownLink() }
                     .shortcut("tabs.copyMarkdown")
                     .disabled(!(browser.active?.isWeb ?? false))
@@ -916,8 +916,10 @@ struct ContentView: View {
             // (Toolbar.swift): the page's card's first row, or across the
             // page edge to edge.
             if toolbarShown {
-                Toolbar(browser: browser, prefs: browser.prefs, inCard: rowsInCard)
-                    .padding(.leading, sideOnRight ? far : side)
+                // With the window's buttons at its start, it runs from the
+                // window's own edge, under them.
+                Toolbar(browser: browser, prefs: browser.prefs, inCard: rowsInCard, lights: browser.rowKeepsLights)
+                    .padding(.leading, sideOnRight ? far : browser.rowKeepsLights ? chrome.width : side)
                     .padding(.trailing, sideOnRight ? side : far)
                     .padding(.top, rowsTop)
                     .offset(y: revealed)
@@ -1252,7 +1254,7 @@ struct ContentView: View {
             // A step it holds in a tab of yours in front, before it
             // submits (AgentAsk).
             AgentSubmitQuestion(browser: browser)
-            if let ask = browser.asking, ask.screen {
+            if let ask = browser.asking, ask.screen, !browser.asksInLittle {
                 ScreenQuestion(browser: browser, ask: ask)
                     .transition(.bar(.bottom))
             }
@@ -1281,7 +1283,7 @@ struct ContentView: View {
             && !toolbarShown
         let row = addressRow > 0 || toolbarShown
         return VStack(alignment: beside && sideOnRight ? .trailing : .leading, spacing: 8) {
-            if let ask = browser.asking, !ask.screen {
+            if let ask = browser.asking, !ask.screen, !browser.asksInLittle {
                 CaptureQuestion(browser: browser, ask: ask)
                     .transition(.card(from: .top))
             }
@@ -1768,12 +1770,7 @@ struct ContentView: View {
     /// only the browser (see fullscreenWatch).
     private var fullscreenTab: Tab? {
         _ = immersionRevision
-        guard browser.prefs.splitView else { return browser.active.flatMap { browser.fillsHere($0) ? $0 : nil } }
-        if let split = browser.activeSplit,
-           let immersed = browser.tabs.first(where: { split.contains($0.id) && browser.fillsHere($0) }) {
-            return immersed
-        }
-        return browser.active.flatMap { browser.fillsHere($0) ? $0 : nil }
+        return browser.fillingTab
     }
 
     /// The pages on screen, watched for full screen. The page alone too: left
@@ -1912,10 +1909,10 @@ struct ContentView: View {
         // its three doors sit on the lights' line.
         let edges = self.edges
         Lights.keep(window, centreX: { window in
-            browser.sidebar && browser.prefs.sidePosition == .right
+            browser.sidebar && browser.prefs.sidePosition == .right && !browser.lightsAtRow
                 ? window.frame.width - (edges.side ?? browser.layout.columnWidth) + Lights.centreX
                 : Lights.centreX
-        }, vertical: { _ in browser.layout.iconColumn }, drop: { _ in
+        }, vertical: { _ in browser.layout.iconColumn && !browser.lightsAtRow }, drop: { _ in
             browser.columnFloats ? Metrics.cardGap : 0
         }) { measureLights() }
         DispatchQueue.main.async { measureLights() }
@@ -2711,7 +2708,7 @@ struct ContentView: View {
         case "t" where shifted:
             browser.reopen()
         case "c" where shifted:
-            browser.copyAddress()
+            browser.copyAddressOrPicked()
         case "d" where !shifted:
             browser.duplicate()
         // Dark pages, the site you're on (see Dusk.swift). Off, the key is

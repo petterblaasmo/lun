@@ -157,9 +157,9 @@ enum AgentRules {
     static func address(_ text: String) -> URL? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, !trimmed.contains(where: { $0.isWhitespace }) else { return nil }
-        var url = URL(string: trimmed)
+        var url = Address.link(trimmed)
         if url?.scheme == nil || url?.host == nil, !trimmed.contains(":") {
-            url = URL(string: "https://" + trimmed)
+            url = Address.link("https://" + trimmed)
         }
         guard let url, let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
               let host = url.host, !host.isEmpty, url.user == nil, url.password == nil else { return nil }

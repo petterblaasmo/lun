@@ -719,16 +719,21 @@ enum DeveloperColor {
         css(NSColor(color), like: "#")
     }
 
+    /// A channel from 0 to 1 as 0 to 255. Held there before it is an
+    /// integer: a stylesheet may write rgb(1e30, 0, 0), and NSColor keeps it.
+    static func byte(_ channel: CGFloat) -> Int {
+        channel.isNaN ? 0 : Int((min(1, max(0, channel)) * 255).rounded())
+    }
+
     /// A colour written back in the notation the declaration used.
     static func css(_ color: NSColor, like original: String) -> String {
         let rgb = color.usingColorSpace(.sRGB) ?? color
-        let r = Int((rgb.redComponent * 255).rounded()), g = Int((rgb.greenComponent * 255).rounded())
-        let b = Int((rgb.blueComponent * 255).rounded())
+        let r = byte(rgb.redComponent), g = byte(rgb.greenComponent), b = byte(rgb.blueComponent)
         let a = rgb.alphaComponent
         let lower = original.lowercased()
         if lower.hasPrefix("#") || a >= 0.999 && !lower.hasPrefix("rgb") {
             let base = String(format: "#%02x%02x%02x", r, g, b)
-            return a >= 0.999 ? base : base + String(format: "%02x", Int((a * 255).rounded()))
+            return a >= 0.999 ? base : base + String(format: "%02x", byte(a))
         }
         if a >= 0.999 { return "rgb(\(r), \(g), \(b))" }
         return "rgba(\(r), \(g), \(b), \(String(format: "%.2f", a).replacingOccurrences(of: #"\.?0+$"#, with: "", options: .regularExpression)))"

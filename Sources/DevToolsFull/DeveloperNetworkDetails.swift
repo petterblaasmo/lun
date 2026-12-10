@@ -446,6 +446,13 @@ struct DeveloperRequestDetailsView: View {
 
     // MARK: Preview and Response
 
+    /// Under a previewed picture: "640 × 480 · 12.3 kB · image/png".
+    /// An SVG may say any size, past what an integer holds too.
+    static func caption(_ size: NSSize, bytes: Int, type: String) -> String {
+        let side = { (length: CGFloat) in ConsoleFormat.number(Double(length.rounded(.towardZero))) }
+        return "\(side(size.width)) × \(side(size.height)) · \(DeveloperFormat.bytes(bytes)) · \(type)"
+    }
+
     @ViewBuilder
     private var preview: some View {
         if let details {
@@ -458,7 +465,7 @@ struct DeveloperRequestDetailsView: View {
                         .aspectRatio(contentMode: .fit)
                         .frame(maxWidth: min(image.size.width, 480), maxHeight: min(image.size.height, 320))
                         .background(DeveloperToolsStyle.raised)
-                    Text("\(Int(image.size.width)) × \(Int(image.size.height)) · \(DeveloperFormat.bytes(data.count)) · \(mime)")
+                    Text(Self.caption(image.size, bytes: data.count, type: mime))
                         .font(.system(size: 10.5)).foregroundStyle(.secondary)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

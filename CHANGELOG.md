@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.4.7
+
+- Little Lun no longer stays white: a page that stopped comes back, a link to a file says its name and where it went, and a link for another app says if no app opens it. A link opened from a page tells the site where it came from, as some need.
+- Camera, microphone, location, screen and cookie questions in Little Lun come up over its own page, and a blocked pop-up is said there.
+- Unsubscribe and newsletter links keep the ID that says who you are, so the site knows whom to unsubscribe. Private tabs still remove click IDs, and Copy Clean Link still strips them.
+- Links with `|`, `[` or a space at the end open as they were written, also when middle-clicked, pasted or imported.
+- With tabs picked by ⌘- or ⇧-click, Copy Address copies all their addresses, one to a line.
+- With the address above the page, hiding the sidebar leaves the window's buttons at the start of that row.
+- Export as PDF on a PDF saves the whole file.
+- Clear History clears Recently Closed over the same time.
+- An extension that runs on some sites runs once on each page, not twice. One that signs in from a panel inside a page can read its account.
+- An extension list Lun can't read is set aside, never written over.
+- An extension asking for a key WebKit refuses, such as ⌘;, no longer quits Lun.
+- A page logging a very large number no longer quits Lun with Developer Tools open.
+
 ## 0.4.6
 
 - A fix for Lun stopping at launch on macOS 14 Sonoma, in 0.3.5 to 0.4.5. A Lun that doesn't open can't update itself: download this version by hand.
