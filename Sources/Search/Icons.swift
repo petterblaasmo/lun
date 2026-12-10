@@ -23,9 +23,17 @@ final class Favicons {
     /// by that icon's name on disk (see `ident`), and when. `seen` is 0 for
     /// one that stands for the whole site without a page having said so: an
     /// import, or an icon kept before pages were.
+    ///
+    /// `light` and `dark` are the site's: what its page declares as it loads.
+    /// One a page changes to afterwards is its account's (a mailbox draws its
+    /// unread count into its icon), and is kept in `own`, by account
+    /// (Favicons.account): every profile's Gmail is the same address (#1395).
     private struct Page: Codable {
         var light: String?
         var dark: String?
+        /// Each account that has loaded the page, and its icon there where
+        /// that isn't the site's; one with neither look wears the site's.
+        var own: [String: Look]?
         var seen: Double
         /// When one standing for its site (`seen` 0) was adopted, so the
         /// pruning ages it from then and not from 1970: History asks for
@@ -34,13 +42,38 @@ final class Favicons {
 
         /// What the pruning goes by.
         var age: Double { seen > 0 ? seen : adopted ?? 0 }
+        /// The site's.
+        var look: Look { Look(light: light, dark: dark) }
+        /// Every icon on disk this page wears, for any account.
+        var idents: Set<String> { ([look] + (own ?? [:]).values).reduce(into: []) { $0.formUnion($1.idents) } }
     }
+
+    private struct Look: Codable {
+        var light: String?
+        var dark: String?
+
+        var idents: Set<String> { Set([light, dark].compactMap { $0 }) }
+
+        subscript(dark dark: Bool) -> String? {
+            get { dark ? self.dark : light }
+            set { if dark { self.dark = newValue } else { light = newValue } }
+        }
+    }
+
+    /// Whose a tab's page is: the store it signs in to, a profile's or a
+    /// space's own. Nil for one that ends with its tab (a private tab, an
+    /// agent's own page): nothing of it is kept.
+    static func account(of store: WKWebsiteDataStore) -> String? {
+        store.isPersistent ? account(store.identifier) : nil
+    }
+
+    private static func account(_ id: UUID?) -> String { id?.uuidString.lowercased() ?? "default" }
 
     /// Site, then page, then icon: kept the way WebKit, Firefox and Chromium
     /// keep theirs. Two apps behind one host each declare an icon of their
     /// own, and the host alone can't say which a page wears (mac-mini/sonarr
     /// and mac-mini/radarr).
-    private var pages: [String: [String: Page]] = [:] { didSet { lookups.removeAll() } }
+    private var pages: [String: [String: Page]] = [:] { didSet { lookups.removeAll(); onlyAccount = nil } }
     /// The same for shy tabs, never written down.
     private var shyPages: [String: [String: Page]] = [:] { didSet { lookups.removeAll() } }
     /// What each address was last found to wear, in each look, until a page
@@ -52,6 +85,9 @@ final class Favicons {
         init(_ image: NSImage?) { self.image = image; missing = image == nil }
     }
     private var lookups: [String: Lookup] = [:]
+    /// The one account any page is kept for; nil inside for several. Worked
+    /// out when a list first asks.
+    private var onlyAccount: String??
     private var loaded = false
     private var saving = false
     /// Icons a page stopped wearing, to be deleted once no page wears them.
@@ -119,15 +155,29 @@ final class Favicons {
         guard let gone = pages[site]?[page] else { return }
         pages[site]?[page] = nil
         if pages[site]?.isEmpty == true { pages[site] = nil }
-        dropped.formUnion([gone.light, gone.dark].compactMap { $0 })
+        dropped.formUnion(gone.idents)
         save()
+    }
+
+    /// A space or profile deleted with its store: the icons its pages drew.
+    func forget(store id: UUID) {
+        load()
+        let account = Favicons.account(id)
+        for (site, kept) in pages {
+            for (path, page) in kept {
+                guard let own = page.own?[account] else { continue }
+                pages[site]?[path]?.own?[account] = nil
+                dropped.formUnion(own.idents)
+                save()
+            }
+        }
     }
 
     /// The last private tab closed: what its pages wore goes with it, and
     /// the icons only they wore go from memory.
     func forgetShy() {
         guard !shyPages.isEmpty else { return }
-        for site in shyPages.values { for page in site.values { dropped.formUnion([page.light, page.dark].compactMap { $0 }) } }
+        for site in shyPages.values { for page in site.values { dropped.formUnion(page.idents) } }
         shyPages.removeAll()
         shyImages.removeAll()
         save()
@@ -186,7 +236,7 @@ final class Favicons {
                     let path = String(key[..<mark]), there = pages[site]?[path]
                     pages[site]?[key] = nil
                     pages[site]?[path] = there.flatMap { $0.seen > page.seen ? $0 : nil } ?? page
-                    dropped.formUnion([page.light, page.dark, there?.light, there?.dark].compactMap { $0 })
+                    dropped.formUnion(page.idents.union(there?.idents ?? []))
                     folded = true
                 }
             }
@@ -247,13 +297,13 @@ final class Favicons {
             for old in all.prefix(count - Favicons.most * 3 / 4) {
                 pages[old.site]?[old.path] = nil
                 if pages[old.site]?.isEmpty == true { pages[old.site] = nil }
-                dropped.formUnion([old.page.light, old.page.dark].compactMap { $0 })
+                dropped.formUnion(old.page.idents)
             }
         }
         guard !dropped.isEmpty else { return [] }
         var worn = Set<String>()
         for kept in [pages, shyPages] {
-            for site in kept.values { for page in site.values { worn.formUnion([page.light, page.dark].compactMap { $0 }) } }
+            for site in kept.values { for page in site.values { worn.formUnion(page.idents) } }
         }
         let gone = dropped.subtracting(worn)
         dropped.removeAll()
@@ -271,11 +321,28 @@ final class Favicons {
     /// its site's. In the dark, the dark variant when there is one. A
     /// private tab (`shy`) also sees what its own pages wore; nothing else
     /// does.
-    func cached(for url: URL?, shy: Bool = false) -> NSImage? {
+    ///
+    /// For a list, which says no account, an icon a page drew for its
+    /// account is left out once there is more than one: the site's stands.
+    func cached(for url: URL?) -> NSImage? { cached(for: url, shy: false, account: soleAccount()) }
+
+    /// For a tab: `account` is whose (Favicons.account), and what its own
+    /// page drew comes before the site's.
+    func cached(for url: URL?, shy: Bool, account: String? = nil) -> NSImage? {
         guard let url else { return nil }
         if let icon = extensionIcon(for: url) { return icon }
         guard let site = Favicons.site(url) else { return nil }
-        return lookup(site, page: Favicons.page(url), shy: shy)
+        return lookup(site, page: Favicons.page(url), shy: shy, account: shy ? nil : account)
+    }
+
+    private func soleAccount() -> String? {
+        load()
+        if let onlyAccount { return onlyAccount }
+        var found = Set<String>()
+        for kept in pages.values { for page in kept.values { if let own = page.own { found.formUnion(own.keys) } } }
+        let only = found.count == 1 ? found.first : nil
+        onlyAccount = .some(only)
+        return only
     }
 
     /// An extension's own page wears the extension's icon, as it does in
@@ -308,35 +375,35 @@ final class Favicons {
     /// drawing made for the dark is often pale, and on a light row it would
     /// stay until the page is next seen in the light; a tab asks for this
     /// look's at once.
-    func worn(for url: URL?, shy: Bool = false) -> NSImage? {
-        if let icon = cached(for: url, shy: shy) { return icon }
+    func worn(for url: URL?, shy: Bool = false, account: String? = nil) -> NSImage? {
+        if let icon = cached(for: url, shy: shy, account: account) { return icon }
         guard let url, let site = Favicons.site(url) else { return nil }
         let page = Favicons.page(url)
         let own = (shy ? shyPages[site]?[page] : nil) ?? pages[site]?[page]
-        return own.flatMap { image($0, dark: !Favicons.dark) }
+        return own.flatMap { image($0, dark: !Favicons.dark, account: shy ? nil : account) }
     }
 
     /// A site's icon, when there is no page to go by: the one its most
     /// recently seen page wore.
-    func cached(_ site: String) -> NSImage? { lookup(site.lowercased(), page: nil, shy: false) }
+    func cached(_ site: String) -> NSImage? { lookup(site.lowercased(), page: nil, shy: false, account: nil) }
 
-    private func lookup(_ site: String, page: String?, shy: Bool) -> NSImage? {
+    private func lookup(_ site: String, page: String?, shy: Bool, account: String?) -> NSImage? {
         load()
-        let key = "\(Favicons.dark) \(shy) \(site) \(page ?? "")"
+        let key = "\(Favicons.dark) \(shy) \(account ?? "") \(site) \(page ?? "")"
         if let known = lookups[key] {
             if let image = known.image { return image }
             if known.missing { return nil }
         }
         let other = site.hasPrefix("www.") ? String(site.dropFirst(4)) : "www." + site
-        let found = nearest(site, page: page, shy: shy) ?? nearest(other, page: page, shy: shy)
+        let found = nearest(site, page: page, shy: shy, account: account) ?? nearest(other, page: page, shy: shy, account: account)
         lookups[key] = Lookup(found)
         return found
     }
 
-    private func nearest(_ site: String, page: String?, shy: Bool) -> NSImage? {
+    private func nearest(_ site: String, page: String?, shy: Bool, account: String?) -> NSImage? {
         let dark = Favicons.dark
         let kept = shy ? (pages[site] ?? [:]).merging(shyPages[site] ?? [:]) { _, shy in shy } : pages[site] ?? [:]
-        if let page, let exact = kept[page], let hit = image(exact, dark: dark) { return hit }
+        if let page, let exact = kept[page], let hit = image(exact, dark: dark, account: account) { return hit }
         guard !kept.isEmpty else { return nil }
         guard let page else {
             for candidate in kept.values.sorted(by: { $0.seen > $1.seen }) {
@@ -345,7 +412,8 @@ final class Favicons {
             return nil
         }
         // The page sharing the most of this one's path first: another page of
-        // the same app, before anything else on its host.
+        // the same app, before anything else on its host. Its site's icon,
+        // not what it drew for an account: /mail/u/0's count isn't /u/1's.
         let mine = Favicons.segments(page)
         func shared(_ other: String) -> Int {
             zip(mine, Favicons.segments(other)).prefix { $0.0 == $0.1 }.count
@@ -361,9 +429,13 @@ final class Favicons {
         return nil
     }
 
-    private func image(_ page: Page, dark: Bool) -> NSImage? {
-        if dark, let ident = page.dark, let hit = known(ident) { return hit }
-        return page.light.flatMap(known)
+    private func image(_ page: Page, dark: Bool, account: String? = nil) -> NSImage? {
+        account.flatMap { page.own?[$0] }.flatMap { image($0, dark: dark) } ?? image(page.look, dark: dark)
+    }
+
+    private func image(_ look: Look, dark: Bool) -> NSImage? {
+        if dark, let ident = look.dark, let hit = known(ident) { return hit }
+        return look.light.flatMap(known)
     }
 
     private func known(_ ident: String) -> NSImage? {
@@ -408,7 +480,7 @@ final class Favicons {
             guard let url = tab.address else { continue }
             // One not kept for this look yet: the page's own in the other
             // stays on until it comes. Another page's would be a guess.
-            tab.icon = worn(for: url, shy: tab.shy)
+            tab.icon = worn(for: url, shy: tab.shy, account: tab.account)
             // A page still on its way is asked when it finishes loading:
             // asked now, it answers from the document before it, or from
             // nothing yet, and is set down as having no icon.
@@ -432,7 +504,7 @@ final class Favicons {
         // A root whose icon has gone from disk stands for nothing.
         let root = pages[site]?["/"]
         if root == nil || root.map({ image($0, dark: false) == nil && image($0, dark: true) == nil }) == true {
-            if let root { dropped.formUnion([root.light, root.dark].compactMap { $0 }.filter { $0 != ident }) }
+            if let root { dropped.formUnion(root.idents.subtracting([ident])) }
             pages[site, default: [:]]["/"] = Page(light: ident, seen: 0, adopted: Date().timeIntervalSince1970)
         }
         save()
@@ -463,37 +535,74 @@ final class Favicons {
 
         let page = Favicons.page(url)
         let dark = Favicons.dark
+        let kept = (tab.shy ? shyPages[site]?[page] : nil) ?? pages[site]?[page]
+        let own = tab.shy ? nil : tab.account.flatMap { kept?.own?[$0] }
+        // A page that drew its own when it was last here: that stays on, and
+        // the page has a moment to draw it again before it is asked. Asked
+        // now it shows the site's, and a mailbox's count would go and come
+        // back each time its tab wakes.
+        if !changed, tab.drew || own?.idents.isEmpty == false {
+            tab.adoptIcon()
+            settle(tab)
+            return
+        }
         // Its own page's, declared this run: nothing to do.
         if !changed, let own = tab.declared {
             if tab.icon !== own { tab.icon = own }
             return
         }
-        // Fresh and right for this look: nothing to do.
-        if !changed, let kept = (tab.shy ? shyPages[site]?[page] : nil) ?? pages[site]?[page], kept.seen > 0,
-           let ident = dark ? kept.dark : kept.light, Favicons.fresh(ident), let known = known(ident) {
+        // Fresh and right for this look, and the site's as this account saw
+        // it: nothing to do. An index from before accounts were kept says
+        // nothing of whose its icon is, so the page is asked.
+        if !changed, let kept, kept.seen > 0, own != nil || tab.shy || tab.account == nil,
+           let ident = kept.look[dark: dark], Favicons.fresh(ident), let known = known(ident) {
             tab.icon = known
             return
         }
-        let busyKey = Favicons.busyKey(site, page, for: tab)
-        guard !busy.contains(busyKey), changed || !missing.contains(busyKey) else { return }
-        busy.insert(busyKey)
+        // A page that changed its icon is always asked, for its own tab: two
+        // tabs of one page can each draw their own, and a change may come
+        // while the icon before it is still on its way.
+        let busyKey = changed ? nil : Favicons.busyKey(site, page, for: tab)
+        if let busyKey {
+            guard !busy.contains(busyKey), !missing.contains(busyKey) else { return }
+            busy.insert(busyKey)
+        }
+        tab.iconAsks += 1
+        let ask = tab.iconAsks
 
         let shy = tab.shy
-        tab.web.evaluateJavaScript(Favicons.probe) { [weak self] answer, error in
+        tab.web.evaluateJavaScript(Favicons.probe, in: nil, in: Web.world) { [weak self] answer in
             MainActor.assumeIsolated {
                 guard let self else { return }
                 // Navigation can replace the document before WebKit runs the probe.
-                let result = answer as? [String: Any]
+                let result = (try? answer.get()) as? [String: Any]
                 let documentURL = (result?["url"] as? String).flatMap { URL(string: $0) }
-                guard error != nil || documentURL == url else {
-                    self.busy.remove(busyKey)
+                guard result == nil || documentURL == url else {
+                    if let busyKey { self.busy.remove(busyKey) }
                     return
                 }
                 // A failed probe can still fall back to the requested site's favicon.ico.
                 let declared = (result?["icons"] as? [[String: String]]) ?? []
                 let candidates = Favicons.rank(declared, page: url, dark: dark)
-                Task { await self.download(candidates, site: site, page: page, dark: dark, shy: shy, for: tab) }
+                let first = (result?["first"] as? [[String: String]]).map { Favicons.rank($0, page: url, dark: dark) }
+                Task {
+                    await self.download(candidates, site: site, page: page, dark: dark, shy: shy, for: tab,
+                                        declared: first, ask: ask, busyKey: busyKey)
+                }
             }
+        }
+    }
+
+    /// How long a page that drew its own icon has to draw it again.
+    private static let patience: TimeInterval = 10
+
+    /// A page that hasn't drawn its own icon by then has nothing to draw
+    /// this time (the mail was read elsewhere), and what it shows is asked.
+    private func settle(_ tab: Tab) {
+        let ask = tab.iconAsks
+        DispatchQueue.main.asyncAfter(deadline: .now() + Favicons.patience) { [weak self, weak tab] in
+            guard let self, let tab, tab.iconAsks == ask, tab.built != nil, !tab.asleep, !tab.loading else { return }
+            self.fetch(for: tab, changed: true)
         }
     }
 
@@ -538,12 +647,37 @@ final class Favicons {
         return site + page + " \(ObjectIdentifier(tab.store))"
     }
 
-    /// `tab`: the tab whose page declared these, which wears what comes
-    /// (Tab.declare) whatever other tabs on the page declare.
+    /// `tab`: the tab whose page shows these, which wears what comes
+    /// (Tab.declare) whatever other tabs on the page show. `declared`: what
+    /// the page declared as it loaded, where that is known; one it shows
+    /// that isn't among them it drew itself, and is its account's alone.
+    /// `ask`: which of the tab's questions this answers.
     func download(_ candidates: [URL], site: String, page: String, dark: Bool, shy: Bool, for tab: Tab? = nil,
-                  again: Bool = true) async {
-        let busyKey = Favicons.busyKey(site, page, for: tab)
-        defer { busy.remove(busyKey) }
+                  declared: [URL]? = nil, ask: Int? = nil, busyKey: String? = nil, again: Bool = true) async {
+        defer { if let busyKey { busy.remove(busyKey) } }
+        let account = shy ? nil : tab?.account, store = tab?.store
+        func drew(_ candidate: URL) -> Bool { declared.map { !$0.contains(candidate) } ?? false }
+        // Another change of the page's was asked for since: that one is
+        // worn, and this only counts where it is the site's.
+        func latest() -> Bool { (ask == nil || tab?.iconAsks == ask) && tab?.store === store }
+        func found(_ ident: String, _ image: NSImage, from candidate: URL) async {
+            let drawn = drew(candidate), current = latest()
+            if current { tab?.declare(image, site: site, page: page, dark: dark, drew: drawn) }
+            if !drawn || (current && account != nil) {
+                wear(ident, site: site, page: page, dark: dark, shy: shy, account: current ? account : nil, drawn: drawn)
+            }
+            if current { tab?.adoptIcon() }
+            guard drawn, let declared, !stands(site: site, page: page, dark: dark, shy: shy) else { return }
+            // The page drew its own before it was first asked: the site's is
+            // still wanted, for every other tab and list.
+            await download(declared, site: site, page: page, dark: dark, shy: shy)
+            // A site with none but the one its script puts in: that is the
+            // site's. Never a picture drawn in the page itself.
+            if current, account != nil, candidate.scheme != "data", declared.allSatisfy(failed.contains),
+               pages[site]?[page]?.look.idents.isEmpty == true {
+                wear(ident, site: site, page: page, dark: dark, shy: shy, account: account, drawn: false)
+            }
+        }
         let session = URLSession(configuration: {
             let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = 8
@@ -564,8 +698,7 @@ final class Favicons {
             let other = Favicons.ident(candidate.absoluteString + (dark ? " light" : " dark"))
             // Another page of the site wears the same file, and it is fresh.
             if !shy, let ident = [drawn, plain].first(where: Favicons.fresh), let image = known(ident) {
-                tab?.declare(image, site: site, page: page, dark: dark)
-                wear(ident, image, site: site, page: page, dark: dark, shy: shy)
+                await found(ident, image, from: candidate)
                 return
             }
             // The other look was drawn from an SVG kept beside it, and is
@@ -602,12 +735,13 @@ final class Favicons {
             remember(image, as: ident)
             absent.remove(ident)
             let sent = ident == drawn && kept == nil
-            if shy {
+            if drew(candidate), account == nil || !latest() {
+                // Its tab's alone, if anyone's: nothing to keep.
+            } else if shy {
                 if let tiff = image.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
                    let png = rep.representation(using: .png, properties: [:]) { shyImages[ident] = png }
             } else { keep(image, for: ident, svg: sent ? data : nil) }
-            tab?.declare(image, site: site, page: page, dark: dark)
-            wear(ident, image, site: site, page: page, dark: dark, shy: shy)
+            await found(ident, image, from: candidate)
             return
         }
         // Unreachable once more, a moment later: the first requests an app
@@ -617,7 +751,8 @@ final class Favicons {
         if !unanswered.isEmpty {
             if again {
                 try? await Task.sleep(for: .seconds(3))
-                await download(candidates, site: site, page: page, dark: dark, shy: shy, for: tab, again: false)
+                await download(candidates, site: site, page: page, dark: dark, shy: shy, for: tab,
+                               declared: declared, ask: ask, busyKey: busyKey, again: false)
             } else {
                 for candidate in unanswered { unreachable[candidate] = Date() + Favicons.backoff }
             }
@@ -627,7 +762,7 @@ final class Favicons {
         guard asked else { return }
         // Not asked again this session: hammering a site for an icon it
         // doesn't have is exactly the kind of thing a quiet browser doesn't do.
-        missing.insert(busyKey)
+        if let busyKey { missing.insert(busyKey) }
     }
 
     /// An oversized answer is a failed icon, not an unanswered request.
@@ -644,19 +779,44 @@ final class Favicons {
         return (data, response)
     }
 
-    private func wear(_ ident: String, _ image: NSImage, site: String, page: String, dark: Bool, shy: Bool) {
+    /// Whether the site's own icon is kept for a page in a look, and fresh.
+    private func stands(site: String, page: String, dark: Bool, shy: Bool) -> Bool {
+        guard let ident = (shy ? shyPages : pages)[site]?[page]?.look[dark: dark] else { return false }
+        return shyImages[ident] != nil || pendingImages[ident] != nil || Favicons.fresh(ident)
+    }
+
+    /// `drawn`: the page's own for `account`, rather than the site's.
+    private func wear(_ ident: String, site: String, page: String, dark: Bool, shy: Bool,
+                      account: String? = nil, drawn: Bool = false) {
         // One that stood for the whole site goes once a page says otherwise.
         let before = (shy ? shyPages : pages)[site]?[page]
         var kept = before.flatMap { $0.seen > 0 ? $0 : nil } ?? Page(seen: 0)
-        if dark { kept.dark = ident } else { kept.light = ident }
+        // Kept from before accounts were: the last icon any account's page
+        // wore, which may be that account's.
+        if !shy, kept.own == nil {
+            if drawn || kept.light != ident { kept.light = nil }
+            if drawn || kept.dark != ident { kept.dark = nil }
+            kept.own = [:]
+        }
+        if drawn, let account {
+            kept.own?[account, default: Look()][dark: dark] = ident
+        } else {
+            // A server can send each account its own from the start. The
+            // others that wore the one before keep it, in both looks.
+            if let was = kept.look[dark: dark], was != ident, let own = kept.own {
+                for (other, look) in own where other != account && look.idents.isEmpty {
+                    kept.own?[other] = Look(light: kept.light ?? kept.dark, dark: kept.dark ?? kept.light)
+                }
+            }
+            if dark { kept.dark = ident } else { kept.light = ident }
+            if let account { kept.own?[account] = Look() }
+        }
         kept.seen = Date().timeIntervalSince1970
         if shy {
             shyPages[site, default: [:]][page] = kept
         } else {
             pages[site, default: [:]][page] = kept
-            if let before {
-                dropped.formUnion(Set([before.light, before.dark].compactMap { $0 }).subtracting([kept.light, kept.dark].compactMap { $0 }))
-            }
+            if let before { dropped.formUnion(before.idents.subtracting(kept.idents)) }
             save()
         }
         arrived?(site)
@@ -799,8 +959,17 @@ final class Favicons {
         return URL(string: "data:\(type);base64,\(bytes.base64EncodedString())")
     }
 
+    /// What the page shows now, and what it declared as it loaded: noted
+    /// there by IconRelay, in Lun's own world.
     private static let probe = """
     (function () {
+      return { url: document.URL, icons: (\(declares))(), first: window.__officeIcons };
+    })();
+    """
+
+    /// A function that lists the icons the page has in it.
+    nonisolated fileprivate static let declares = """
+    function () {
       var out = [];
       var links = document.querySelectorAll('link[rel]');
       for (var i = 0; i < links.length; i++) {
@@ -815,8 +984,8 @@ final class Favicons {
           media: (l.getAttribute('media') || '').toLowerCase()
         });
       }
-      return { url: document.URL, icons: out };
-    })();
+      return out;
+    }
     """
 }
 
@@ -896,6 +1065,7 @@ final class IconRelay: NSObject, WKScriptMessageHandler {
     static let script = """
     (function () {
       if (window.top !== window || !document.head) return;
+      window.__officeIcons = (\(Favicons.declares))();
       var timer = null, last = 0;
       var icon = function (n) {
         return n && n.nodeType === 1 && n.tagName === 'LINK' && /icon/i.test(n.getAttribute('rel') || '');
