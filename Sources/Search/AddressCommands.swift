@@ -140,7 +140,7 @@ enum AddressCommand: Equatable {
     /// Those the menu greys out without a web page in front.
     private static let needsPage: Set<String> = [
         "file.share", "file.savePage", "file.exportPDF", "file.print", "edit.copyCleanLink", "view.reader",
-        "tabs.duplicate", "tabs.copyAddress", "tabs.copyMarkdown", "bookmarks.add",
+        "tabs.duplicate", "tabs.copyMarkdown", "bookmarks.add",
         "view.style", "view.developerMode",
     ]
     /// More words for a few, the ones other browsers use.
@@ -172,6 +172,7 @@ enum AddressCommand: Equatable {
         if id == "tabs.sleep", browser.frontSleep == nil { return false }
         if id == "tabs.addPane", !browser.canAddPane { return false }
         if id == "view.peekColumn", !browser.canPeekColumn { return false }
+        if id == "tabs.copyAddress", !browser.canCopyAddress { return false }
         if id == "view.clearSiteData", !browser.canClearSiteData { return false }
         if id == "view.foldGroups", !browser.canFoldAllGroups { return false }
         if id == "view.unfoldGroups", !browser.canUnfoldAllGroups { return false }
