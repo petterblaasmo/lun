@@ -1252,7 +1252,7 @@ struct ContentView: View {
             // A step it holds in a tab of yours in front, before it
             // submits (AgentAsk).
             AgentSubmitQuestion(browser: browser)
-            if let ask = browser.asking, ask.screen {
+            if let ask = browser.asking, ask.screen, !browser.asksInLittle {
                 ScreenQuestion(browser: browser, ask: ask)
                     .transition(.bar(.bottom))
             }
@@ -1281,7 +1281,7 @@ struct ContentView: View {
             && !toolbarShown
         let row = addressRow > 0 || toolbarShown
         return VStack(alignment: beside && sideOnRight ? .trailing : .leading, spacing: 8) {
-            if let ask = browser.asking, !ask.screen {
+            if let ask = browser.asking, !ask.screen, !browser.asksInLittle {
                 CaptureQuestion(browser: browser, ask: ask)
                     .transition(.card(from: .top))
             }

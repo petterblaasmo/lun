@@ -827,6 +827,8 @@ struct LittleView: View {
                     .transition(.opacity)
             }
             if let file { LittleFileCard(file: file) { tab.reload() } }
+            // Its browser's questions about this page, over this page.
+            if openIn != nil, let browser = tab.delegate as? Browser { LittleQuestions(browser: browser, tab: tab) }
             Swiping(pulling: tab.pulling)
         }
         .animation(Motion.quick, value: tab.failure)
@@ -858,6 +860,31 @@ struct LittleView: View {
     private var opened: URL? {
         guard let id = tab.opener else { return nil }
         return Browsers.all.lazy.flatMap { $0.tabs }.first { $0.id == id }?.committed
+    }
+}
+
+/// The camera, the microphone, the screen, a place or a framed site's
+/// cookies, asked for by a small window's page: over that page. The card
+/// came up in the browser's window, behind or on no screen, and a call
+/// opened from Mail or Slack waited for an answer nobody was asked for; the
+/// screen and a place were refused without a word.
+struct LittleQuestions: View {
+    @ObservedObject var browser: Browser
+    let tab: Tab
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Color.clear.allowsHitTesting(false)
+            if let ask = browser.asking, browser.asks(tab) {
+                Group {
+                    if ask.screen { ScreenQuestion(browser: browser, ask: ask) }
+                    else { CaptureQuestion(browser: browser, ask: ask) }
+                }
+                .transition(.card(from: .top))
+            }
+        }
+        .padding(12)
+        .animation(Motion.settle, value: browser.asking)
     }
 }
 
@@ -1013,6 +1040,11 @@ struct LittleBar: View {
                     .transition(.opacity)
             }
             LittleField(tab: tab, site: site, copy: copy)
+            // A window the page was refused is said here, as beside a tab's
+            // title: a link that does nothing looked broken.
+            if let browser = tab.delegate as? Browser {
+                PopupSign(browser: browser, tab: tab).animation(Motion.quick, value: tab.blockedPopups.isEmpty)
+            }
             LittleOpenButton(openIn: openIn, keep: keep, keepIn: keepIn)
         }
         .padding(.trailing, Self.gap)
