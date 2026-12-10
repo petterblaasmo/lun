@@ -578,6 +578,10 @@ final class Browser: NSObject, ObservableObject {
     /// Browser.moveColumn and Motion.fadesColumn).
     @Published var fadeHeld = false
     var fadeTicket = 0
+    /// The window's buttons are laid out for the start of the row above the
+    /// page now, not for the column (see LightsRide, which turns it half way
+    /// from the one to the other).
+    var lightsAtRow = false
 
     /// The address field, raised over a page by ⌘L. A blank tab shows it
     /// without being asked — there is nothing else for that tab to show.

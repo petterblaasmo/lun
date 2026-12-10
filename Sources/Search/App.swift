@@ -916,8 +916,10 @@ struct ContentView: View {
             // (Toolbar.swift): the page's card's first row, or across the
             // page edge to edge.
             if toolbarShown {
-                Toolbar(browser: browser, prefs: browser.prefs, inCard: rowsInCard)
-                    .padding(.leading, sideOnRight ? far : side)
+                // With the window's buttons at its start, it runs from the
+                // window's own edge, under them.
+                Toolbar(browser: browser, prefs: browser.prefs, inCard: rowsInCard, lights: browser.rowKeepsLights)
+                    .padding(.leading, sideOnRight ? far : browser.rowKeepsLights ? chrome.width : side)
                     .padding(.trailing, sideOnRight ? side : far)
                     .padding(.top, rowsTop)
                     .offset(y: revealed)
@@ -1768,12 +1770,7 @@ struct ContentView: View {
     /// only the browser (see fullscreenWatch).
     private var fullscreenTab: Tab? {
         _ = immersionRevision
-        guard browser.prefs.splitView else { return browser.active.flatMap { browser.fillsHere($0) ? $0 : nil } }
-        if let split = browser.activeSplit,
-           let immersed = browser.tabs.first(where: { split.contains($0.id) && browser.fillsHere($0) }) {
-            return immersed
-        }
-        return browser.active.flatMap { browser.fillsHere($0) ? $0 : nil }
+        return browser.fillingTab
     }
 
     /// The pages on screen, watched for full screen. The page alone too: left
@@ -1912,10 +1909,10 @@ struct ContentView: View {
         // its three doors sit on the lights' line.
         let edges = self.edges
         Lights.keep(window, centreX: { window in
-            browser.sidebar && browser.prefs.sidePosition == .right
+            browser.sidebar && browser.prefs.sidePosition == .right && !browser.lightsAtRow
                 ? window.frame.width - (edges.side ?? browser.layout.columnWidth) + Lights.centreX
                 : Lights.centreX
-        }, vertical: { _ in browser.layout.iconColumn }, drop: { _ in
+        }, vertical: { _ in browser.layout.iconColumn && !browser.lightsAtRow }, drop: { _ in
             browser.columnFloats ? Metrics.cardGap : 0
         }) { measureLights() }
         DispatchQueue.main.async { measureLights() }
