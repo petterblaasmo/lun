@@ -29,9 +29,9 @@ from arc_icons import png  # noqa: E402
 sv.use("live-icon-own-tab")
 
 COLOURS = {"logo": (40, 190, 70), "red": (225, 30, 40), "orange": (250, 150, 20), "blue": (40, 70, 225),
-           "purple": (150, 30, 190), "cyan": (20, 200, 220), "grey": (128, 128, 128), "white": (250, 250, 250)}
+           "purple": (150, 30, 190), "cyan": (20, 200, 220), "brown": (110, 65, 20), "grey": (128, 128, 128), "white": (250, 250, 250)}
 # What each account's mailbox draws now; "logo" for nothing unread.
-counts = {"home": "red", "work": "blue", "apart": "cyan", "second": "orange", "private": "purple"}
+counts = {"home": "red", "work": "blue", "apart": "cyan", "second": "orange", "private": "brown"}
 hits = []
 
 MAIL = """<!doctype html><title>Inbox</title><link rel=icon href='/icon/logo.png'><p>inbox
@@ -139,7 +139,7 @@ def main():
     t = sv.T()
     look = sys.argv[1] if len(sys.argv) > 1 else "light"
     try:
-        sv.setup(sidebar=True)
+        sv.setup(sidebar=True, spaces=True)
         sv.subprocess.run(["defaults", "write", sv.SUITE, "look", "-string", look])
         sv.launch()
 
@@ -163,18 +163,24 @@ def main():
         seen = watch(two, seconds=12, until="orange")
         t.ok("/u/1 wears its own count, and never /u/0's on the way", seen[-1] == "orange" and "red" not in seen, seen)
         sv.cmd({"do": "pin", "id": two})
-        rest = sv.page("rest"); select(rest)
-        sv.cmd({"do": "space", "action": "new", "name": "Apart", "fresh": True}); time.sleep(1)
-        open_in(base + "/login?apart")
-        apart = open_in(inbox, wait=0)
-        seen = watch(apart, seconds=12, until="cyan")
+        me = window_of("Personal")
+        rest = open_in(f"{sv.BASE}/rest", me); select(rest, me)
+        sv.cmd({"do": "space", "action": "new", "name": "Apart", "fresh": True, **at(me)}); time.sleep(0.6)
+        said = sv.cmd({"do": "space", "action": "go", "index": 2, **at(me)}); time.sleep(0.6)
+        t.ok("a space with a sign-in store of its own is on screen",
+             sv.cmd({"do": "space", **at(me)})["current"] == "Apart" and said["spaces"][1]["own"], said["spaces"])
+        open_in(base + "/login?apart", me)
+        apart = open_in(inbox, me, wait=0)
+        seen = watch(apart, me, seconds=12, until="cyan")
         t.ok("the space's own account wears its own count, and no other's on the way",
              seen[-1] == "cyan" and not {"red", "blue", "orange"} & set(seen), seen)
-        sv.cmd({"do": "pin", "id": apart})
-        rest3 = sv.page("rest3"); select(rest3)
+        sv.cmd({"do": "pin", "id": apart, **at(me)})
+        rest3 = open_in(f"{sv.BASE}/rest3", me); select(rest3, me)
+        sleep(apart, me)
         rest2 = sv.cmd({"do": "split", "action": "open", "url": f"{sv.BASE}/rest2", "window": n})["resultID"]; time.sleep(0.7)
         select(rest2, n)
-        sv.cmd({"do": "space", "action": "go", "index": 1}); time.sleep(0.6)
+        sv.cmd({"do": "space", "action": "go", "index": 1, **at(me)}); time.sleep(0.6)
+        select(rest, me)
 
         print(f"— {look}: what is on disk")
         time.sleep(1.5)
@@ -183,9 +189,9 @@ def main():
              {kept.get("light"), kept.get("dark")} - {None} == {ident(base + "/icon/logo.png")}, kept)
 
         print(f"— {look}: after a relaunch, every pin asleep")
-        for id in (home, two): sleep(id)
+        for id in (home, two): sleep(id, me)
         sleep(work, n)
-        sv.cmd({"do": "split", "action": "save"}); sv.cmd({"do": "split", "action": "save", "window": n})
+        sv.cmd({"do": "split", "action": "save", **at(me)}); sv.cmd({"do": "split", "action": "save", "window": n})
         sv.quit(); sv.launch()
         n, me = window_of("Work"), window_of("Personal")
         home, two, work = found(inbox, me), found(second, me), found(inbox, n)
@@ -228,12 +234,15 @@ def main():
         # Each private tab signs in by itself: the same tab goes on to its mail.
         mine = sv.cmd({"do": "open", "url": lonely + "/login?private", "private": True, **at(me)})["id"]; time.sleep(1)
         sv.cmd({"do": "go", "id": mine, "url": lonely + "/mail/u/0/", **at(me)})
-        t.ok("a private tab wears what its page drew", watch(mine, me, 12, "purple")[-1] == "purple", icon(mine, me))
+        t.ok("a private tab wears what its page drew", watch(mine, me, 12, "brown")[-1] == "brown", icon(mine, me))
         other = sv.cmd({"do": "open", "url": lonely + "/mail/u/0/", **at(me)})["id"]
         shy = sv.cmd({"do": "open", "url": lonely + "/mail/u/0/", "private": True, **at(me)})["id"]
-        seen = watch(other, me, 4) + watch(shy, me, 1)
-        t.ok("no other tab does, private or not", "purple" not in seen and seen[-1] == "logo", seen)
-        t.ok("nor is it on disk", not Path(f"{sv.SUPPORT}/icons/{ident(lonely + '/icon/purple.png')}.png").exists())
+        # Cookies go by host, not port: this one is signed in as Personal is.
+        seen = watch(other, me, 12, "purple")
+        t.ok("a tab beside it wears its own account's, never the private one's", seen[-1] == "purple" and "brown" not in seen, seen)
+        seen = watch(shy, me, 2)
+        t.ok("nor does another private tab, signed in to nothing", seen[-1] == "logo" and "brown" not in seen, seen)
+        t.ok("nor is it on disk", not Path(f"{sv.SUPPORT}/icons/{ident(lonely + '/icon/brown.png')}.png").exists())
         lone.shutdown()
 
         print(f"— {look}: an ordinary site")

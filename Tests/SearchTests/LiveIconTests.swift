@@ -102,6 +102,36 @@ final class LiveIconTests: XCTestCase {
         XCTAssertEqual(ink(tab(in: work)), .blue)
     }
 
+    /// The index 0.4.6 left: the last count any account's page drew, as the
+    /// page's icon.
+    func testACountKeptForEveryAccountBeforeGoesOnceThePageIsSeen() async throws {
+        let mine = tab(in: home), theirs = tab(in: work)
+        try await load(mine)
+        try await draw(.red, in: mine)
+        icons.flush()
+        let index = Store.folder.appendingPathComponent("icons/pages.json")
+        var kept = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: index)) as? [String: [String: [String: Any]]])
+        var page = try XCTUnwrap(kept[site]?["/mail/u/0/"])
+        let own = try XCTUnwrap((page["own"] as? [String: [String: String]])?[try XCTUnwrap(mine.account)])
+        let count = try XCTUnwrap(own["light"] ?? own["dark"])
+        page["own"] = nil
+        page["light"] = count
+        page["dark"] = count
+        kept[site]?["/mail/u/0/"] = page
+        try JSONSerialization.data(withJSONObject: kept).write(to: index)
+
+        let again = Favicons(), logo = try picture(.green)
+        XCTAssertEqual(ink(again.worn(for: mine.address, account: mine.account)), .red, "until then, as it was")
+        await again.download([logo], site: site, page: "/mail/u/0/", dark: Favicons.dark, shy: false, for: mine, declared: [logo])
+        XCTAssertEqual(ink(again.worn(for: mine.address, account: theirs.account)), .green)
+        XCTAssertFalse(try String(contentsOf: flushed(again, index), encoding: .utf8).contains(count))
+    }
+
+    private func flushed(_ icons: Favicons, _ index: URL) -> URL {
+        icons.flush()
+        return index
+    }
+
     func testAPrivateTabsIconIsItsOwn() async throws {
         let lone = Tab(shy: true), other = Tab(shy: true), plain = tab(in: home)
         tabs += [lone, other]
