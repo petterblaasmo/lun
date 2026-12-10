@@ -69,7 +69,7 @@ enum CleanLink {
             return
         }
         let text = board.string(forType: .URL) ?? board.string(forType: .string)
-        guard let text, let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) else { return }
+        guard let text, let url = Address.link(text) else { return }
         copy(url, to: board)
     }
 }

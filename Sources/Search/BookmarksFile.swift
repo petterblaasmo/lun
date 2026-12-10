@@ -82,7 +82,7 @@ enum BookmarksFile {
                 if tag == "H3" {
                     heading = title
                     bar = attribute(toolbarExpression, in: attributes)?.lowercased() == "true"
-                } else if let href = attribute(hrefExpression, in: attributes), let url = URL(string: href),
+                } else if let href = attribute(hrefExpression, in: attributes), let url = Address.link(href),
                           url.scheme == "http" || url.scheme == "https" {
                     append(.site(title.isEmpty ? (url.host() ?? href) : title, url))
                 }

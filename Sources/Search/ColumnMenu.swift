@@ -70,12 +70,12 @@ enum ColumnMenu {
         let text = (board.string(forType: .string) ?? board.string(forType: .URL) ?? "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.count < 4096, !text.contains(where: \.isWhitespace) else { return nil }
-        if let url = URL(string: text), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
+        if let url = Address.link(text), let scheme = url.scheme?.lowercased(), ["http", "https"].contains(scheme),
            url.host?.isEmpty == false {
             return url
         }
         guard text.contains("."), !text.hasPrefix("."), !text.hasSuffix(".") else { return nil }
-        guard let url = URL(string: "https://" + text), let host = url.host, host.contains(".") else { return nil }
+        guard let url = Address.link("https://" + text), let host = url.host, host.contains(".") else { return nil }
         return url
     }
 

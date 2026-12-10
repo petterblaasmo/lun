@@ -228,7 +228,7 @@ enum SessionImport {
                 .compactMap { tab -> Tab? in
                     guard let navs = entries[tab], !navs.isEmpty else { return nil }
                     let at = selected[tab].flatMap { navs[$0] != nil ? $0 : nil } ?? navs.keys.max()
-                    guard let at, let entry = navs[at], let url = URL(string: entry.url),
+                    guard let at, let entry = navs[at], let url = Address.link(entry.url),
                           url.scheme == "http" || url.scheme == "https"
                     else { return nil }
                     // A pin is never in a group.

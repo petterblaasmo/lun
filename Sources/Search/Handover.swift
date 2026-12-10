@@ -92,7 +92,7 @@ enum Handover {
         @objc func getURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
             heard = true
             if let text = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
-               let url = URL(string: text) {
+               let url = Address.link(text) {
                 urls.append(url)
             }
         }
