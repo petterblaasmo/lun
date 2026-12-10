@@ -153,7 +153,48 @@ final class PDFExportTests: XCTestCase {
         if broken.showsPDF { try await expectNothing(broken, in: browser, saying: missing(broken)) }
     }
 
+    // MARK: - Save Page As… on one (#1414)
+
+    /// The same file as Export as PDF… makes, not an archive of the viewer.
+    func testSavePageAsOnAPDFSavesThePDF() async throws {
+        let server = try serve(["/bill.pdf": .init(type: "application/pdf", body: Self.bill, once: true)])
+        let browser = browser()
+        let tab = try await pdf(at: server.url("/bill.pdf"), in: browser)
+        // Named as an archive: the PDF came while the name was being chosen.
+        let file = folder.appendingPathComponent("Bill.webarchive")
+        let taken = folder.appendingPathComponent("Bill.pdf")
+        try Data("mine".utf8).write(to: taken)
+        let worked = await save(tab, to: file, in: browser)
+        XCTAssertTrue(worked)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path), "a PDF was saved as a web archive")
+        XCTAssertEqual(try Data(contentsOf: taken), Data("mine".utf8), "a file already there was written over")
+        let saved = folder.appendingPathComponent("Bill 2.pdf")
+        let data = try Data(contentsOf: saved)
+        XCTAssertEqual(PDFDocument(data: data)?.pageCount, 12)
+        XCTAssertTrue(data == Data(Self.bill.utf8), "not the PDF as it came: \(data.count) bytes, not \(Self.bill.utf8.count)")
+        XCTAssertEqual(MarkDownloadedTests.whereFrom(saved), [server.url("/bill.pdf").absoluteString])
+    }
+
+    /// Said from the menu before a name is asked for, and nothing written.
+    func testSavePageAsOnAPDFStillLoadingSaysSo() async throws {
+        let long = Self.bill + String(repeating: "% more of it\n", count: 40_000)
+        let server = try serve(["/slow.pdf": .init(type: "application/pdf", body: long, breaksOff: 300_000, holds: 4)])
+        let browser = browser()
+        let tab = try await pdf(at: server.url("/slow.pdf"), in: browser, finished: false)
+        browser.savePage(in: nil)
+        XCTAssertTrue(browser.announcement?.contains("still loading") == true, "said \(browser.announcement ?? "nothing")")
+        let worked = await save(tab, to: folder.appendingPathComponent("Slow.webarchive"), in: browser)
+        XCTAssertFalse(worked)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path), [], "part of a PDF was written")
+    }
+
     // MARK: - plumbing
+
+    private func save(_ tab: Search.Tab, to file: URL, in browser: Browser) async -> Bool {
+        await withCheckedContinuation { continuation in
+            browser.savePage(tab, to: file) { continuation.resume(returning: $0) }
+        }
+    }
 
     private static let bill = PDFPagesTests.pdf(pages: 12)
 

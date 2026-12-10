@@ -690,6 +690,9 @@ final class AgentControl: ObservableObject {
     static var socket: URL { folder.appendingPathComponent(AgentSocketPlace.name) }
     /// Past this much unsent, a client isn't reading, and is let go.
     static let most = 64 << 20
+    /// The largest PDF handed over, which is sent as text a third longer:
+    /// under `most`, or the agent would be let go for asking.
+    static let largestPDF = 45 << 20
     /// After Don't Allow or Stop, no new question for this long.
     static let quiet: TimeInterval = 10
     /// Asked nothing for this long, an allowed agent is shown as idle, and
@@ -2325,16 +2328,29 @@ final class AgentControl: ObservableObject {
             case "pdf":
                 let tab = try self.tab(request, session, browser, .drive)
                 guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
-                tab.web.createPDF(configuration: WKPDFConfiguration()) { [weak self] result in
+                let give: (Result<Data, Error>) -> Void = { [weak self] result in
                     MainActor.assumeIsolated {
                         guard let self, self.live(session) else { return answer(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
                         switch result {
+                        case .success(let data) where data.count > Self.largestPDF:
+                            answer(AgentRefusal(code: "no_pdf", message: "This PDF is \(data.count >> 20) MB, and \(Self.largestPDF >> 20) MB is the most Lun hands over").said)
                         case .success(let data):
                             answer(["page": session.handle(for: tab), "pdf": data.base64EncodedString(), "bytes": data.count])
+                        case .failure(let refusal as AgentRefusal):
+                            answer(refusal.said)
                         case .failure(let error):
                             answer(AgentRefusal(code: "no_pdf", message: error.localizedDescription).said)
                         }
                     }
+                }
+                // A PDF open in the tab is given as it came, every page, as
+                // Export as PDF… saves it (#1414).
+                guard tab.showsPDF else { return tab.web.createPDF(configuration: WKPDFConfiguration()) { give($0) } }
+                if let missing = Browser.missing(ofPDFIn: tab) {
+                    throw AgentRefusal(code: "no_pdf", message: missing)
+                }
+                Browser.shownPDF(in: tab) { data in
+                    give(data.map { .success($0) } ?? .failure(AgentRefusal(code: "no_pdf", message: "Couldn't get this PDF")))
                 }
             case "select":
                 try recorded(verb, request, session, browser, answer) { try self.select(request, session, browser, $0) }
