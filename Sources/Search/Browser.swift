@@ -8877,9 +8877,12 @@ final class Browser: NSObject, ObservableObject {
 
     /// File › Save Page As…: the page with its pictures and styles in one
     /// web archive, as Safari's Save As makes it. It opens again in Search
-    /// or Safari, offline too.
+    /// or Safari, offline too. A PDF open in the tab is saved as a PDF, as
+    /// Export as PDF… does: its archive held only the viewer (#1414).
     func savePage(in key: NSWindow? = NSApp.keyWindow) {
-        askWhereToSave(filed(in: key), as: .webArchive, ending: "webarchive") { [weak self] tab, file in
+        let tab = filed(in: key)
+        guard tab?.showsPDF != true else { return exportPDF(in: key) }
+        askWhereToSave(tab, as: .webArchive, ending: "webarchive") { [weak self] tab, file in
             self?.savePage(tab, to: file)
         }
     }
@@ -8972,7 +8975,7 @@ final class Browser: NSObject, ObservableObject {
     /// The bytes of the PDF a tab shows, as they came, or with what was
     /// filled in it. WebKit gives them outside its public framework, so it is
     /// asked first; nil from one that doesn't, or for what isn't a PDF.
-    private static func shownPDF(in tab: Tab, then give: @escaping (Data?) -> Void) {
+    static func shownPDF(in tab: Tab, then give: @escaping (Data?) -> Void) {
         let web = tab.web
         let ask = NSSelectorFromString("_getMainResourceDataWithCompletionHandler:")
         guard web.responds(to: ask) else { return give(nil) }
@@ -9008,6 +9011,11 @@ final class Browser: NSObject, ObservableObject {
         guard tab.isWeb else {
             finished?(false)
             return
+        }
+        // The page went on to a PDF while its name was being chosen.
+        if tab.showsPDF {
+            let name = file.deletingPathExtension().lastPathComponent + ".pdf"
+            return exportShownPDF(tab, to: Browser.free(name, in: file.deletingLastPathComponent()), finished: finished)
         }
         // Where it was saved from goes with the file, but not a private tab's.
         let page = tab.shy || !tab.web.configuration.websiteDataStore.isPersistent ? nil : tab.web.url
