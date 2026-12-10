@@ -36,7 +36,7 @@ struct SideBar: View {
 
     @Namespace private var pill
     /// The live tab's glass, when it is glass (LiquidTab.swift).
-    @StateObject private var lens = LensMotion()
+    @StateObject private var lens = LensPanes()
 
     @State private var landing = false
     /// The width the column had when the edge was picked up.
@@ -1014,7 +1014,7 @@ struct SideBar: View {
                     .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                     // The live tab as a pane of Liquid Glass, held to the
                     // room (LiquidTab.swift). Nothing unless it is on.
-                    .liveLens(browser, motion: lens, spills: .horizontal)
+                    .liveLens(browser, panes: lens, spills: .horizontal)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                         room.height = $0
                         refit()
@@ -3143,8 +3143,9 @@ struct LiveMatch: ViewModifier {
         if inMap {
             content
         } else if liquid, let tab {
+            // Not matched: the glass doesn't cross the rows, so what is
+            // left of the ground, its reading fill, doesn't either.
             content
-                .matchedGeometryEffect(id: id, in: space)
                 .anchorPreference(key: LiveLensKey.self, value: .bounds) { [LiveLensMark(tab: tab, anchor: $0)] }
         } else {
             content.matchedGeometryEffect(id: id, in: space)

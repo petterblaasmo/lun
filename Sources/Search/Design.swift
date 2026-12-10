@@ -838,6 +838,34 @@ enum Motion {
         reduced || light ? nil : .easeInOut(duration: 0.9).repeatForever()
     }
 
+    // The Liquid Glass under the tab you are on (LensArrival). The pane
+    // fades in well before it has settled, so the tab picked is lit at once
+    // and what is left to see is it coming to rest: damped all the way,
+    // since one that bounced was the thing to watch rather than the tab.
+
+    /// The pane settling into its place.
+    static var lensSettle: Animation? {
+        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.30, dampingFraction: 1)
+    }
+
+    /// The pane fading in.
+    static var lensFadeIn: Animation? {
+        reduced ? nil : .easeOut(duration: 0.13)
+    }
+
+    /// The last tab's pane going.
+    static var lensFadeOut: Animation? {
+        reduced ? nil : .easeOut(duration: 0.17)
+    }
+
+    /// When that one is gone, and can be taken away.
+    static let lensGone: TimeInterval = 0.2
+
+    /// How far short of its place the pane starts and how large, and how far
+    /// past its own the last one drifts and how small it gets.
+    static let lensIn: (short: CGFloat, scale: CGFloat) = (11, 0.975)
+    static let lensOut: (past: CGFloat, scale: CGFloat) = (5, 0.985)
+
     /// The kinds by name, for AppKit and Core Animation, which take a
     /// length and a curve rather than an Animation.
     enum Kind {
@@ -1148,7 +1176,7 @@ enum Motion {
 
     // MARK: what follows the fingers
     //
-    // Three things are moved a frame at a time off the display, not by an
+    // Two things are moved a frame at a time off the display, not by an
     // Animation: each sets off at the fingers' own speed or is caught again
     // halfway, which an Animation can't be. The arithmetic stays with each;
     // how hard its spring pulls is here with the rest. Under Reduce Motion
@@ -1161,12 +1189,6 @@ enum Motion {
     /// of a second: it felt slow, and the next stroke often had to wait
     /// for it.
     static let spacePull: Double = 34
-
-    /// The Liquid Glass pane going from tab to tab (LensMotion): how
-    /// quickly the spring pulls, a second, critically damped. Nine tenths
-    /// of the way in 0.18 s and there in 0.3, without going past: damped
-    /// any less, it went 6 points past a tab 400 points away and back.
-    nonisolated static let lensPull: Double = 22
 
     /// The floating video flung to a corner: critically damped, quick away
     /// and into the corner without going past it, there within `within`.
