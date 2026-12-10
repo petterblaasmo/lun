@@ -1257,10 +1257,14 @@ struct SideBar: View {
                 .padding(.leading, icons ? 0 : group.map { Metrics.nestInset(GroupTree.depth(of: $0.id, in: row.groups ?? [])) } ?? 0)
         case .keep:
             KeepLine(clears: false) {}
+        // By the tab in front in this row, not in the space on screen: from
+        // a page to a space on an empty tab, "New Tab" stood there twice
+        // until it landed.
         case .newTab:
-            newTab
+            newTabButton(taken: row.tabs.contains { $0.id == row.active && $0.isBlank })
+                .padding(.top, SideBar.gap)
         case .newTabOnTop:
-            newTabButton
+            newTabButton(taken: row.tabs.contains { $0.id == row.active && $0.isBlank })
         }
     }
 
@@ -2807,9 +2811,10 @@ struct SideBar: View {
     /// empty one: that row is the new tab, and two rows one over the other
     /// both said "New Tab". Its room is kept, so nothing under the pointer
     /// moves when it goes and comes.
-    private var newTabButton: some View {
-        let taken = browser.active?.isBlank == true
-        return Group {
+    private var newTabButton: some View { newTabButton(taken: browser.active?.isBlank == true) }
+
+    private func newTabButton(taken: Bool) -> some View {
+        Group {
             if icons {
                 Quiet(icon: "plus", title: "", height: rowHeight, size: prefs.sideTitle, centred: true) { browser.launch() }
                     .shortcutHelp("New Tab", "file.newTab")

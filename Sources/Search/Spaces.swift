@@ -854,6 +854,14 @@ extension Browser {
         }
         let front = coming(own)
         var pair = prefs.splitView ? row.splits.first { $0.contains(own.id) } : nil
+        // An empty tab for an empty tab, drawn the same: the one on screen
+        // stays, its field with it, as only the tab in front has one. Put on
+        // the stage, the other took the field away until the space landed.
+        if pair == nil, activeSplit == nil, let active, active.isBlank, front.isBlank, typed.isEmpty, front.draft.isEmpty {
+            pageAhead = nil
+            if let window { PaneStage.stages.object(forKey: window)?.show(now: active, fading: true) }
+            return
+        }
         var pages = [front]
         if let ids = pair?.tabs {
             pages = []

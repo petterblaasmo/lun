@@ -26,6 +26,10 @@ final class PageAheadTests: XCTestCase {
 
     func testAnEmptyTabInFrontComesAhead() throws {
         try withSpaces { browser, other in
+            // From a page: from an empty tab, the one on screen stays (BlankAheadTests).
+            let page = tab(in: browser.space, browser)
+            page.show(InternalPage(.history))
+            browser.showRow([page], active: page.id)
             let blank = tab(in: other, browser)
             XCTAssertTrue(blank.isBlank)
             browser.parked[other.id] = Parked(tabs: [blank], active: blank.id)
@@ -48,6 +52,7 @@ final class PageAheadTests: XCTestCase {
     func testWithSplitViewOffAPairsPageComesAlone() throws {
         try withSpaces(splitView: false) { browser, other in
             let left = tab(in: other, browser), right = tab(in: other, browser)
+            left.show(InternalPage(.history))
             let pair = TabSplit(tabs: [left.id, right.id])
             browser.parked[other.id] = Parked(tabs: [left, right], active: left.id, splits: [pair])
             browser.showAhead(other.id)

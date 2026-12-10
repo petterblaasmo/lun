@@ -4397,10 +4397,12 @@ final class Browser: NSObject, ObservableObject {
     /// put in its row as the space comes into sight rather than as it is
     /// taken: until then its rows were drawn on the way in with the pins
     /// alone, and the New Tab row popped in a second after they stopped
-    /// (#1245). Taken, the space finds it in front and makes no other; a
-    /// swipe brought back short leaves it there for next time.
+    /// (#1245); with no pins either, no page came ahead, and the old one
+    /// stayed up until the space landed (#1394). Taken, the space finds it
+    /// in front and makes no other; a swipe brought back short leaves it
+    /// there for next time.
     func blankAhead(_ id: UUID) {
-        guard id != spaceID, !isPrivate, var row = parked[id], !row.tabs.isEmpty, row.active == nil else { return }
+        guard id != spaceID, !isPrivate, var row = parked[id], row.active == nil else { return }
         let tab = Tab(configuration: Web.configuration(space: id))
         prepare(tab)
         row.tabs.append(tab)
@@ -7525,6 +7527,14 @@ final class Browser: NSObject, ObservableObject {
         if tab.pin != nil, !tab.everywhere, let pin = pinDefs([tab]).first {
             let defs = Pins.defs(id).filter { $0.id != pin.id } + [pin]
             Pins.set(id, defs.filter { $0.listed != true } + defs.filter { $0.listed == true }, from: self)
+        }
+        // An empty tab waiting in front there (blankAhead) makes way, as it
+        // would for a tab picked: the space opens on the one moved to it.
+        if let waiting = row.tabs.first(where: { $0.id == row.active }), waiting.isBlank, waiting.draft.isEmpty,
+           waiting.pin == nil, !waiting.bench, !waiting.agent, !row.splits.contains(where: { $0.contains(waiting.id) }) {
+            row.tabs.removeAll { $0 === waiting }
+            row.active = nil
+            waiting.close()
         }
         let squares = row.tabs.filter { $0.pin != nil && !$0.listed }.count
         let pins = row.tabs.firstIndex { $0.pin == nil } ?? row.tabs.count
