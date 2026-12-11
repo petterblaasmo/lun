@@ -9,12 +9,16 @@ final class PageRideTests: XCTestCase {
 
     func testAFrameLateItStaysAgainstTheEdgeThatDoesNotMove() {
         let ride = PageRide(goal: wide, left: 0.8, leading: true)
-        XCTAssertEqual(ride.shift(drawn: 1030, width: 1050, behind: 0), 20)
+        XCTAssertEqual(ride.shift(drawn: 1030, width: 1050, behind: 0), PageRide.bare)
         XCTAssertEqual(ride.shift(drawn: 1070, width: 1050, behind: 0), -20)
     }
 
+    func testWiderThanItsDrawingItLeavesNoGapByTheColumn() {
+        XCTAssertEqual(PageRide(goal: wide, left: 0.8, leading: true).shift(drawn: 1000, width: 1080, behind: 0), PageRide.bare)
+    }
+
     func testFarBehindItGoesWithTheColumn() {
-        XCTAssertEqual(PageRide(goal: wide, left: 0.5, leading: true).shift(drawn: 1000, width: 1200, behind: 1), 24)
+        XCTAssertEqual(PageRide(goal: narrow, left: 0.5, leading: true).shift(drawn: 1200, width: 1000, behind: 1), -24)
         XCTAssertEqual(PageRide(goal: wide, left: 0, leading: true).shift(drawn: 1000, width: 1250, behind: 1), 0)
     }
 
@@ -31,15 +35,18 @@ final class PageRideTests: XCTestCase {
 
     func testGrowingItIsAskedALittleAheadAndNeverPastTheEnd() {
         let stage = CGSize(width: 1100, height: 800)
-        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, ahead: 0.2)
+        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 10)
             .size(asked: narrow, drawn: true, slow: false, stage: stage).width, 1130)
-        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, ahead: 0.123)
+        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 6.15)
             .size(asked: narrow, drawn: true, slow: false, stage: stage).width, 1119)
-        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, ahead: 1)
+        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 100)
             .size(asked: narrow, drawn: true, slow: false, stage: stage), wide)
         // Nor back from what it was asked a moment ago.
-        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, ahead: 0.1)
+        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 5)
             .size(asked: CGSize(width: 1140, height: 800), drawn: true, slow: false, stage: stage).width, 1140)
+        // A page that took longer is asked further ahead.
+        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 10)
+            .size(asked: narrow, drawn: true, slow: false, stage: stage, took: 0.0317).width, 1160)
     }
 
     func testASlowPageIsLaidOutOnce() {

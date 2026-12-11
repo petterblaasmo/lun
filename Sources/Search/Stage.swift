@@ -392,19 +392,26 @@ struct PageRide {
     var left: CGFloat
     /// The page's leading edge is the one that moves: the column is there.
     var leading: Bool
-    /// How much of what is left the card will have gone by the time WebKit
-    /// has drawn a size asked for now (`lead`).
-    var ahead: CGFloat = 0
+    /// How much of what is left the card goes in a second, at its pace now.
+    var pace: CGFloat = 0
 
     /// Twice over this, or once over `stuck`, and the page is a slow one.
     static let slow: CFTimeInterval = 0.045
     static let stuck: CFTimeInterval = 0.09
-    /// Two frames and a half at 120 Hz, which is what most pages take.
+    /// How far ahead a growing page is asked for: two frames and a half at
+    /// 120 Hz, what most pages take, or what this one took the last time,
+    /// and a frame more.
     static let lead: CFTimeInterval = 0.02
+    static let frame: CFTimeInterval = 1.0 / 120
     /// How far the page's drawing may trail the moving edge, at the start:
     /// three frames' worth, and less for a page that isn't keeping up.
     static let trail: CGFloat = 150
     static let slowTrail: CGFloat = 48
+    /// A drawing narrower than its stage leaves the page's own colour
+    /// beside it: no more than this beside the column, where it read as a
+    /// gap opening between the column and the page (seen on screen,
+    /// 11 Dec 2026). The rest is at the far edge.
+    static let bare: CGFloat = 6
     /// The column has as good as landed: ten points to go.
     static let landing: CGFloat = 0.04
 
@@ -418,12 +425,12 @@ struct PageRide {
         guard leading else { return 0 }
         let late = width - drawn
         let trail = (Self.trail + (Self.slowTrail - Self.trail) * behind) * left
-        return min(trail, max(-trail, late))
+        return min(min(trail, Self.bare), max(-trail, late))
     }
 
     /// The size to lay the page out at now, given the one it last was asked
     /// for, whether WebKit has drawn that, and whether it is a slow page.
-    func size(asked: CGSize, drawn: Bool, slow: Bool, stage: CGSize) -> CGSize {
+    func size(asked: CGSize, drawn: Bool, slow: Bool, stage: CGSize, took: CFTimeInterval = 0) -> CGSize {
         if left <= 0 { return goal }
         if slow { return goal.width > asked.width || left < Self.landing ? goal : asked }
         guard drawn else { return asked }
@@ -431,6 +438,7 @@ struct PageRide {
         // a size behind, a bare strip ran along the column's edge. What is
         // too wide is cut, which is how it is left going narrower.
         guard goal.width > stage.width else { return stage }
+        let ahead = min(1, pace * CGFloat(max(Self.lead, took + Self.frame)))
         // Never back: the card slowing down, what is ahead of it now is
         // short of what was asked for a moment ago.
         // In whole points, as every other size of the page is: between
@@ -488,6 +496,8 @@ final class PinnedDrawing {
     private var asked: CFTimeInterval?
     /// How many sizes in a row took longer than PageRide.slow.
     private var lates = 0
+    /// How long WebKit took over the last size it was asked for.
+    private var took: CFTimeInterval = 0
     /// The page isn't keeping up with this slide. Found out afresh each
     /// time: kept for the next, one busy moment had a page carried along
     /// for good, its one long step slower to draw than the short ones.
@@ -495,6 +505,7 @@ final class PinnedDrawing {
 
     func startRide() {
         lates = 0
+        took = 0
         slow = false
     }
 
@@ -515,6 +526,7 @@ final class PinnedDrawing {
         if let asked {
             let late = now - asked > PageRide.slow
             if done {
+                took = now - asked
                 lates = late ? lates + 1 : 0
                 self.asked = nil
             }
@@ -525,7 +537,7 @@ final class PinnedDrawing {
             asked = nil
             return nil
         }
-        let size = over ? bounds : ride.size(asked: web.frame.size, drawn: done, slow: slow, stage: bounds)
+        let size = over ? bounds : ride.size(asked: web.frame.size, drawn: done, slow: slow, stage: bounds, took: took)
         if !near(size, web.frame.size) { asked = now }
         // From two frames and a half late to four more.
         let behind = slow ? 1 : asked.map { min(1, max(0, (now - $0 - PageRide.lead) / 0.035)) } ?? 0

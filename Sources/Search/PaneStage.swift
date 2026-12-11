@@ -101,8 +101,8 @@ final class PaneStage: NSView {
     private var ride: Ride?
     /// How far the card had to go as the slide began.
     private var rideFrom: CGFloat = 0
-    /// PageRide.ahead, from the card's last two frames, and the last one.
-    private var rideAhead: CGFloat = 0
+    /// PageRide.pace, from the card's last two frames, and the last one.
+    private var ridePace: CGFloat = 0
     private var rideLast: (at: CFTimeInterval, far: CGFloat)?
 
     private static func inset(_ bounds: CGRect, _ by: NSEdgeInsets) -> CGRect {
@@ -113,12 +113,12 @@ final class PaneStage: NSView {
     func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true, cut: CGFloat = 0,
               at: CGPoint? = nil, ride: Ride? = nil) {
         if let ride {
-            if self.ride == nil { (rideFrom, rideAhead, rideLast) = (0, 0, nil) }
+            if self.ride == nil { (rideFrom, ridePace, rideLast) = (0, 0, nil) }
             rideFrom = max(rideFrom, ride.far)
             let now = CACurrentMediaTime()
             if let last = rideLast, now - last.at > 0.004, ride.far > 0 {
                 let speed = max(0, last.far - ride.far) / (now - last.at)
-                rideAhead = min(1, speed * PageRide.lead / ride.far)
+                ridePace = speed / ride.far
                 rideLast = (now, ride.far)
             } else if rideLast == nil {
                 rideLast = (now, ride.far)
@@ -568,7 +568,7 @@ final class PaneStage: NSView {
                 slot.ride(PageRide(goal: CGSize(width: goals[index], height: goal.height - (area.height - frame.height)),
                                    left: rideFrom > 1 ? min(1, ride.far / rideFrom) : 0,
                                    leading: abs(ride.now.left) + abs(ride.goal.left) > abs(ride.now.right) + abs(ride.goal.right),
-                                   ahead: rideAhead))
+                                   pace: ridePace))
             } else {
                 slot.ride(nil)
             }
