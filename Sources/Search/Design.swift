@@ -970,17 +970,27 @@ enum Motion {
         return slide(out: false) ?? 0.2
     }
 
-    /// When the column's slide looks done: the slide's length, or once the
-    /// spring (Motion.fold) has its last frames behind it. The page held
-    /// through it (Browser.holdPage) is laid out at its own size then. At
-    /// `glideRested`, which waits out the spring's last half point, the
-    /// page stayed wide under the column for a beat after it had landed; at
-    /// the spring's response alone, laying it out took a frame or three
-    /// from the slide's last points (fold_real.py: 35 to 42 ms once a
-    /// press on heavy pages).
+    /// When ⌘S's slide looks done: the slide's length, or once the spring
+    /// (Motion.docking) has its last frames behind it. A page too slow to be
+    /// laid out as it goes (PageRide) is laid out at its own size then. At
+    /// the spring's response alone, laying it out took a frame or three from
+    /// the slide's last points (35 to 42 ms once a press on heavy pages).
     static func foldRested(out: Bool) -> TimeInterval {
         if let slide = slide(out: out) { return slide + 0.03 }
-        return fold(out: out).response * 1.5
+        return dockResponse * 1.5
+    }
+
+    /// ⌘S putting the column away or back beside the page. Longer than its
+    /// coming out over the page on `fold`'s numbers: here the page goes with
+    /// it, laid out again as it does (PageRide), and at 90% in 95ms there
+    /// were two or three sizes of it to see, which read as a jump. Damped
+    /// all the way, so the page never turns back on itself. 90% in 160ms.
+    static let dockResponse: Double = 0.26
+
+    static func docking(out: Bool) -> Animation? {
+        if reduced { return nil }
+        if slide(out: out) != nil { return folding(out: out) }
+        return .spring(response: dockResponse, dampingFraction: 1)
     }
 
     static func folding(out: Bool) -> Animation? {
@@ -1677,6 +1687,9 @@ struct CardClip: ViewModifier, Animatable {
     /// (Browser.holdPage), not animated: the card is cut where it is, not
     /// in the page's middle or from its leading edge.
     var laid: EdgeInsets? = nil
+    /// Where the card is going, not animated, while `laid` is set: what the
+    /// pages are laid out for as they go along (PageRide).
+    var goal = EdgeInsets()
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>,
                                        AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>> {
@@ -1693,8 +1706,13 @@ struct CardClip: ViewModifier, Animatable {
         func pixel(_ x: CGFloat) -> CGFloat { scale > 0 ? (x * scale).rounded() / scale : x }
         let across = CGSize(width: pixel(card.leading + card.trailing), height: pixel(card.top + card.bottom))
         let at = laid.map { CGPoint(x: pixel(card.leading - $0.leading), y: pixel(card.top - $0.top)) }
+        func within(_ insets: EdgeInsets, _ laid: EdgeInsets) -> NSEdgeInsets {
+            NSEdgeInsets(top: pixel(insets.top - laid.top), left: pixel(insets.leading - laid.leading),
+                         bottom: pixel(insets.bottom - laid.bottom), right: pixel(insets.trailing - laid.trailing))
+        }
+        let ride = laid.map { PaneStage.Ride(now: within(card, $0), goal: within(goal, $0)) }
         return content.background(Rider(across: on ? across : nil, corner: on ? max(0, corner) : 0, squareTop: squareTop,
-                                        centred: centred, cut: pixel(max(0, cut)), at: on ? at : nil))
+                                        centred: centred, cut: pixel(max(0, cut)), at: on ? at : nil, ride: on ? ride : nil))
     }
 
     /// The card, measured in the window: the room it leaves across and
@@ -1708,6 +1726,7 @@ struct CardClip: ViewModifier, Animatable {
         let centred: Bool
         let cut: CGFloat
         let at: CGPoint?
+        let ride: PaneStage.Ride?
 
         func makeNSView(context: Context) -> NSView { Unseen() }
 
@@ -1724,7 +1743,7 @@ struct CardClip: ViewModifier, Animatable {
                 }
             }
             switch unseen.stage {
-            case let panes as PaneStage: panes.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, cut: cut, at: at)
+            case let panes as PaneStage: panes.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, cut: cut, at: at, ride: ride)
             case let one as StageView: one.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, cut: cut, at: at)
             default: break
             }

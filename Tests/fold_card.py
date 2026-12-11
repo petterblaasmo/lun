@@ -49,7 +49,7 @@ try:
     sv.cmd({"do": "resize", "width": 1200, "height": 760, "steps": 1})
     time.sleep(2)
     sv.cmd({"do": "foldframes", "times": 2})  # staged, warmed up
-    a = sv.cmd({"do": "foldframes", "times": 2, "track": True, "span": 0.6, "rest": 0.8})
+    a = sv.cmd({"do": "foldframes", "times": 2, "track": True, "span": 0.9, "rest": 0.8})
     t.ok("staged off every screen", a["frame"][0] <= -10000, a["frame"])
     for p in a["presses"]:
         name = "away" if not p["was"] else "back"
@@ -58,14 +58,14 @@ try:
         over = max(max(f["card"][0] + f["card"][2] - W, f["card"][1] + f["card"][3] - H) for f in tr)
         t.ok(f"{name}: the page never past the window's edge", over <= 0.5, over)
         widths = p["pageWidths"]
-        t.ok(f"{name}: the page laid out once, not at every frame", len(widths) <= 2, widths)
-        # Held through the slide (Browser.holdPage): the page stays where
-        # it was laid out, at most one place before and one after, while
-        # the card moves and cuts it; never wider than the window
-        # (above). Not while WebKit's last drawing of it is kept against
-        # the card's far edge (fold_settle.py).
-        places = {(round(f["page"][0]), round(f["page"][2])) for f in tr if "page" in f and not f.get("pinned")}
-        t.ok(f"{name}: the page holds still while the card moves", len(places) <= 2, sorted(places))
+        # The page goes with the card (PageRide): laid out at several
+        # sizes on the way, always on towards the last one, and never
+        # further from the card's leading edge than the frames it is late.
+        t.ok(f"{name}: the page laid out as the card goes", len(widths) >= 5, widths)
+        on = 1 if name == "away" else -1
+        t.ok(f"{name}: never back the other way", all((b - a) * on >= 0 for a, b in zip(widths, widths[1:])), widths)
+        off = max(abs(f["page"][0] - f["slot"][0]) for f in tr if "page" in f and "slot" in f)
+        t.ok(f"{name}: the page moves with the column", off <= 70, off)
         rest = max(f["column"] for f in tr)
         lag = max(abs(f["lights"] - (f["column"] - rest)) for f in tr if not f["lightsHidden"])
         t.ok(f"{name}: the buttons ride the column's frames", lag <= 9, lag)
