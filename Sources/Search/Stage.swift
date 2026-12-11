@@ -14,12 +14,16 @@ import WebKit
 /// itself again at each change of any setting, the column's width dragged
 /// through included.
 private struct BlankWall: View {
+    /// The window, for the space's colour on a blank tab with no theme.
+    var browser: Browser?
     @ObservedObject private var prefs = Shared.prefs
 
     var body: some View {
         if prefs.homeTheme != .off {
             HomeBackground(theme: prefs.homeTheme, tuning: prefs.homeTuning, image: prefs.homeThemeImage,
                            shuffle: prefs.homeShuffle)
+        } else {
+            PageGround(browser: browser)
         }
     }
 }
@@ -43,7 +47,7 @@ struct Page: View {
             // Cut to the card's corners itself, as Search's own pages are:
             // the card's clip doesn't reach under the page's AppKit view.
             if tab.isBlank {
-                BlankWall()
+                BlankWall(browser: browser)
                     .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
             }
             // A tab put down with ⌘W has no view, and asking for one here

@@ -103,6 +103,12 @@ enum Spaces {
     /// swallows more of a colour, so it takes a little more.
     static let washLight = 0.07
     static let washDark = 0.11
+    /// How much of that wash a blank tab and a page of Lun's own wear in a
+    /// dark window, over their deep ground (PageGround): under half of it,
+    /// a hint of the space's colour and no more, so the page stays the
+    /// darkest thing in the window. A twentieth of the colour at Subtle;
+    /// it follows the dial from there, as the column does.
+    static let pageShare = 0.45
 
     /// The wash for colour COLOUR, or nil for none: no colour, or an index
     /// out of range from a newer Search. Nil draws nothing at all, so a
@@ -1391,6 +1397,10 @@ struct SpaceWash: View {
     /// than the window's look (Browser.dress).
     @ObservedObject private var draft: LookDraft
     private let washing: UUID?
+    /// On a page rather than behind the tabs (PageGround): the same look,
+    /// a share of its strength (Spaces.pageShare), and no grain, which that
+    /// faint is not seen and still costs its layer.
+    private let hint: Bool
     @Environment(\.colorScheme) private var scheme
     /// Its place on the dial: set for the whole window (see washStrength).
     @Environment(\.washStrength) private var strength
@@ -1406,9 +1416,11 @@ struct SpaceWash: View {
         toward = .still
         draft = browser?.lookDraft ?? .none
         washing = browser?.washSpaceID
+        hint = false
     }
 
-    init(_ browser: Browser) {
+    init(_ browser: Browser, hint: Bool = false) {
+        self.hint = hint
         look = browser.wash
         spaces = browser.spaces
         blend = browser.swipeBlend
@@ -1418,7 +1430,8 @@ struct SpaceWash: View {
     }
 
     var body: some View {
-        let _ = Bench.count("wash")
+        // Counted apart: a page's hint is no part of what the chrome draws.
+        let _ = Bench.count(hint ? "wash.page" : "wash")
         let dark = scheme == .dark
         let ends = blend.ends
         let worn = draft.worn(washing) ?? (look, strength, look == nil ? 0 : grain)
@@ -1434,6 +1447,7 @@ struct SpaceWash: View {
                 layer(far).modifier(SwipeWeight(toward: toward, side: .far))
             }
         }
+        .opacity(hint ? Spaces.pageShare : 1)
         .allowsHitTesting(false)
         // Inside the two below, so it has the last word: from one pair of
         // pages to the next the rows have carried the colour there already,
@@ -1447,7 +1461,7 @@ struct SpaceWash: View {
     private func layer(_ worn: (look: SpaceLook?, strength: SpaceStrength, grain: Double)) -> some View {
         ZStack {
             colour(worn)
-            if worn.look != nil, worn.grain > 0 {
+            if !hint, worn.look != nil, worn.grain > 0 {
                 GrainLayer(amount: worn.grain, strength: worn.strength)
             }
         }
@@ -1475,6 +1489,32 @@ struct SpaceWash: View {
         case nil:
             EmptyView()
         }
+    }
+}
+
+/// What a blank tab and a page of Lun's own lie on: the deep ground
+/// (Palette.deep) and, in a dark window, a hint of the space's colour or
+/// gradient over it, run across the whole window as the column's is, so the
+/// two are parts of one. A light window's is the ground's white, as it was.
+/// Without a window to ask (a page in a peek), the deep ground alone.
+struct PageGround: View {
+    var browser: Browser?
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack {
+            Palette.deep
+            if scheme == .dark, let browser { Hint(browser: browser) }
+        }
+    }
+
+    /// Watches the window itself: nothing above a blank tab does (Page
+    /// watches its tab), and a wash made once kept the look it was made
+    /// with, through a change of the space's colour and a switch of space.
+    private struct Hint: View {
+        @ObservedObject var browser: Browser
+
+        var body: some View { SpaceWash(browser, hint: true) }
     }
 }
 

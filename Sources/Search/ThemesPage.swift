@@ -91,7 +91,8 @@ struct ThemesPage: View {
         let side = layout.sidebar
         let right = prefs.sidePosition == .right
         return ZStack {
-            Palette.ground
+            // The blank tab's own ground with no theme (PageGround).
+            Palette.deep
             if prefs.homeTheme != .off {
                 HomeBackground(theme: prefs.homeTheme, tuning: prefs.homeTuning, image: prefs.homeThemeImage,
                                shuffle: prefs.homeShuffle)

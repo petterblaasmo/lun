@@ -12,6 +12,14 @@ import AppKit
 // which it is.
 enum Palette {
     static let ground = Color(nsColor: NS.ground)
+    /// What a blank tab and a page of Lun's own lie on (PageGround): the
+    /// ground's white in a light window, and in a dark one well under the
+    /// ground, darker than the column beside it, so the window reads as a
+    /// lit frame round a deep page rather than one grey all over. What is
+    /// drawn on it is ink let through (fill, chip, rule), which keeps its
+    /// step from whatever it lands on. Never under a web page, whose ground
+    /// is its own.
+    static let deep = Color(nsColor: NS.deep)
     static let ink = Color(nsColor: NS.ink)             // neutral-900 · neutral-100
     static let muted = Color(nsColor: NS.muted)         // #5A5A5A · #A3A3A3
     static let faint = Color(nsColor: NS.faint)         // neutral-300 · neutral-700
@@ -123,6 +131,7 @@ enum Palette {
     /// ink, a window's background — which want an NSColor and keep it.
     enum NS {
         static let ground = pair(1.0, 0.11)
+        static let deep = pair(1.0, 0.047)
         static let ink = pair(0.09, 0.93)
         static let muted = pair(0.353, 0.64)
         static let faint = pair(0.83, 0.32)
