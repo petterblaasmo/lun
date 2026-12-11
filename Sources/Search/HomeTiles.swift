@@ -750,7 +750,7 @@ struct CardTiles: View {
     var body: some View {
         if prefs.homeTiles, HomeTiles.showing(browser), HomeTiles.count(browser) > 0 {
             VStack(spacing: 0) {
-                Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, 20)
+                Rectangle().fill(Palette.rule).frame(height: 1).padding(.horizontal, 20)
                 HomeTiles(browser: browser, editorForTest: editorForTest)
                     .padding(.horizontal, HomeTiles.insetX)
                     .padding(.vertical, HomeTiles.insetY)

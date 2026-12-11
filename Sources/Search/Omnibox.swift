@@ -200,7 +200,7 @@ struct Omnibox: View {
             // Present or gone, not always-on-and-hidden: the rows keep the
             // appear and disappear they had.
             if listed {
-                Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, 20)
+                Rectangle().fill(Palette.rule).frame(height: 1).padding(.horizontal, 20)
                 rows(large: true)
                     .padding(8)
                     .transition(.opacity)
@@ -220,7 +220,9 @@ struct Omnibox: View {
                     // picture as a white or dark smudge (idea 952).
                     UnlessThemed(over: over) { Breath() }
 
-                    Color.clear.elevated(.float, in: shape, glass: browser.panelGlass)
+                    FieldTint(browser: browser)
+                        .clipShape(shape)
+                        .elevated(.float, in: shape, glass: browser.panelGlass)
                 }
             }
             .overlay {
@@ -312,7 +314,7 @@ struct Omnibox: View {
         ForEach(Array(browser.offers.enumerated()), id: \.element.id) { index, offer in
             // A line between the places and the words to search for.
             if index > 0, offer.kind.isWords != browser.offers[index - 1].kind.isWords {
-                Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, large ? 12 : 10).padding(.vertical, 6)
+                Rectangle().fill(Palette.rule).frame(height: 1).padding(.horizontal, large ? 12 : 10).padding(.vertical, 6)
             }
             Row(offer: offer, picked: browser.picked == index, typed: browser.typed, large: large)
                 .contentShape(Rectangle())
@@ -417,10 +419,10 @@ struct Omnibox: View {
             .background {
                 if picked {
                     RoundedRectangle(cornerRadius: large ? 12 : 10, style: .continuous)
-                        .fill(Palette.wash)
+                        .fill(Palette.fill)
                 } else if hovering {
                     RoundedRectangle(cornerRadius: large ? 12 : 10, style: .continuous)
-                        .fill(Palette.hover)
+                        .fill(Palette.chip)
                 }
             }
             .onHover { hovering = $0 }
@@ -504,7 +506,7 @@ private struct SiteChip: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 22)
-        .background(Palette.wash, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        .background(Palette.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Searching \(site.name)")
     }
@@ -527,16 +529,32 @@ private struct SiteOfferRow: View {
                 .foregroundStyle(Palette.muted)
                 .padding(.horizontal, 6)
                 .frame(height: 18)
-                .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Palette.rule, lineWidth: 1))
         }
         .padding(.horizontal, 10)
         .frame(height: 36)
         .background {
-            if hovering { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.hover) }
+            if hovering { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.chip) }
         }
         .hovers($hovering)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Search \(site.name), press Tab")
+    }
+}
+
+/// The space's colour over the field's card in a dark window, as the page
+/// under it wears it (PageGround): plain, the card was a cold grey patch on
+/// a page with a warm or coloured hint. In a light window the card stays
+/// white, the page's hint round it. What is drawn on the card is ink let
+/// through (fill, chip, rule), so it keeps its step from the colour. Watches
+/// the window itself, as PageGround's hint does: handed it alone, the card
+/// kept the colour of the space it was made in.
+private struct FieldTint: View {
+    @ObservedObject var browser: Browser
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if scheme == .dark { SpaceWash(browser, hint: true) } else { Color.clear }
     }
 }
 
