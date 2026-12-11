@@ -103,12 +103,17 @@ enum Spaces {
     /// swallows more of a colour, so it takes a little more.
     static let washLight = 0.07
     static let washDark = 0.11
-    /// How much of that wash a blank tab and a page of Lun's own wear in a
-    /// dark window, over their deep ground (PageGround): under half of it,
-    /// a hint of the space's colour and no more, so the page stays the
-    /// darkest thing in the window. A twentieth of the colour at Subtle;
-    /// it follows the dial from there, as the column does.
+    /// How much of that wash a blank tab and a page of Lun's own wear over
+    /// their ground (PageGround): under half of it, a hint of the space's
+    /// colour and no more, so the page stays the darkest thing in a dark
+    /// window and all but white in a light one. A twentieth of the colour
+    /// at Subtle in the dark, a thirtieth in the light.
     static let pageShare = 0.45
+    /// As far as the page's hint follows the dial. Past it the frame goes
+    /// on getting louder and the page stays where it was, a tenth of the
+    /// colour in the dark and a twelfth in the light: a hint that grew with
+    /// the dial to its top was a fifth of the colour, and no hint.
+    static let pageMost = SpaceStrength.rich
 
     /// The wash for colour COLOUR, or nil for none: no colour, or an index
     /// out of range from a newer Search. Nil draws nothing at all, so a
@@ -1398,8 +1403,9 @@ struct SpaceWash: View {
     @ObservedObject private var draft: LookDraft
     private let washing: UUID?
     /// On a page rather than behind the tabs (PageGround): the same look,
-    /// a share of its strength (Spaces.pageShare), and no grain, which that
-    /// faint is not seen and still costs its layer.
+    /// a share of its strength (Spaces.pageShare) as far up the dial as
+    /// Spaces.pageMost, and no grain, which that faint is not seen and
+    /// still costs its layer.
     private let hint: Bool
     @Environment(\.colorScheme) private var scheme
     /// Its place on the dial: set for the whole window (see washStrength).
@@ -1434,11 +1440,11 @@ struct SpaceWash: View {
         let _ = Bench.count(hint ? "wash.page" : "wash")
         let dark = scheme == .dark
         let ends = blend.ends
-        let worn = draft.worn(washing) ?? (look, strength, look == nil ? 0 : grain)
-        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? worn
+        let worn = onPage(draft.worn(washing) ?? (look, strength, look == nil ? 0 : grain))
+        let near = ends.map { onPage(SwipeEnds.worn($0.near, in: spaces)) } ?? worn
         // The same on both sides, as with no colours at all: nothing to
         // fade, and nothing here drawn again as the rows go.
-        let far = ends.map { SwipeEnds.worn($0.far, in: spaces) }.flatMap { $0 == near ? nil : $0 }
+        let far = ends.map { onPage(SwipeEnds.worn($0.far, in: spaces)) }.flatMap { $0 == near ? nil : $0 }
         ZStack {
             layer(near)
                 .modifier(SwipeWeight(toward: far == nil ? .still : toward, side: far == nil ? nil : .near,
@@ -1458,10 +1464,18 @@ struct SpaceWash: View {
         .animation(Motion.quick, value: worn.grain)
     }
 
+    /// What a page's hint wears of WORN: the dial no further than
+    /// Spaces.pageMost, and no grain. Behind the tabs, all of it.
+    private func onPage(_ worn: (look: SpaceLook?, strength: SpaceStrength, grain: Double))
+        -> (look: SpaceLook?, strength: SpaceStrength, grain: Double) {
+        guard hint else { return worn }
+        return (worn.look, worn.strength.level > Spaces.pageMost.level ? Spaces.pageMost : worn.strength, 0)
+    }
+
     private func layer(_ worn: (look: SpaceLook?, strength: SpaceStrength, grain: Double)) -> some View {
         ZStack {
             colour(worn)
-            if !hint, worn.look != nil, worn.grain > 0 {
+            if worn.look != nil, worn.grain > 0 {
                 GrainLayer(amount: worn.grain, strength: worn.strength)
             }
         }
@@ -1493,18 +1507,17 @@ struct SpaceWash: View {
 }
 
 /// What a blank tab and a page of Lun's own lie on: the deep ground
-/// (Palette.deep) and, in a dark window, a hint of the space's colour or
-/// gradient over it, run across the whole window as the column's is, so the
-/// two are parts of one. A light window's is the ground's white, as it was.
-/// Without a window to ask (a page in a peek), the deep ground alone.
+/// (Palette.deep, white in a light window) and a hint of the space's colour
+/// or gradient over it, run across the whole window as the column's is, so
+/// the two are parts of one. Without a window to ask (a page in a peek),
+/// the deep ground alone.
 struct PageGround: View {
     var browser: Browser?
-    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         ZStack {
             Palette.deep
-            if scheme == .dark, let browser { Hint(browser: browser) }
+            if let browser { Hint(browser: browser) }
         }
     }
 

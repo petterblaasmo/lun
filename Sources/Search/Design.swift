@@ -12,10 +12,11 @@ import AppKit
 // which it is.
 enum Palette {
     static let ground = Color(nsColor: NS.ground)
-    /// What a blank tab and a page of Lun's own lie on (PageGround): the
-    /// ground's white in a light window, and in a dark one well under the
-    /// ground, darker than the column beside it, so the window reads as a
-    /// lit frame round a deep page rather than one grey all over. What is
+    /// What a blank tab and a page of Lun's own lie on, under a hint of the
+    /// space's colour (PageGround): the ground's white in a light window,
+    /// and in a dark one well under the ground, darker than the column
+    /// beside it, so the window reads as a lit frame round a deep page
+    /// rather than one grey all over. What is
     /// drawn on it is ink let through (fill, chip, rule), which keeps its
     /// step from whatever it lands on. Never under a web page, whose ground
     /// is its own.
