@@ -433,8 +433,10 @@ struct PageRide {
         guard goal.width > stage.width else { return stage }
         // Never back: the card slowing down, what is ahead of it now is
         // short of what was asked for a moment ago.
-        return CGSize(width: min(goal.width, max(asked.width, stage.width + (goal.width - stage.width) * ahead)),
-                      height: stage.height + (goal.height - stage.height) * ahead)
+        // In whole points, as every other size of the page is: between
+        // them, its viewport is a fraction of a CSS pixel wide.
+        return CGSize(width: min(goal.width, max(asked.width, (stage.width + (goal.width - stage.width) * ahead).rounded(.up))),
+                      height: min(goal.height, (stage.height + (goal.height - stage.height) * ahead).rounded(.up)))
     }
 }
 

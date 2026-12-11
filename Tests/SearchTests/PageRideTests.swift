@@ -33,6 +33,8 @@ final class PageRideTests: XCTestCase {
         let stage = CGSize(width: 1100, height: 800)
         XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, ahead: 0.2)
             .size(asked: narrow, drawn: true, slow: false, stage: stage).width, 1130)
+        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, ahead: 0.123)
+            .size(asked: narrow, drawn: true, slow: false, stage: stage).width, 1119)
         XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, ahead: 1)
             .size(asked: narrow, drawn: true, slow: false, stage: stage), wide)
         // Nor back from what it was asked a moment ago.
