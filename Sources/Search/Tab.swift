@@ -1303,6 +1303,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// A tab that has never been anywhere shows the address field instead of a
     /// page. It still owns a web view — built now, warm by the time it's needed.
     var isBlank: Bool { address == nil && page == nil }
+    /// On the deep ground (PageGround): one of Lun's own pages, or blank
+    /// with no wall of the user's (WALLED, a HomeTheme) to show in its place.
+    func liesDeep(walled: Bool) -> Bool { page != nil || (isBlank && !walled) }
     /// A tab with a web page — loaded, on its way or asleep — as opposed to
     /// an empty one or one of Search's own pages.
     var isWeb: Bool { address != nil }

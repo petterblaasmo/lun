@@ -207,6 +207,9 @@ struct BookmarksBar: View {
                 // The tabs' wash carried on under them, or the colour
                 // stopped at the bar's edge.
                 if !browser.glassy { SpaceWash(browser) }
+                // In the card, one surface with a deep page under it, as
+                // the address row above is (DeepUnder).
+                if !browser.glassy, !onFrame { DeepUnder(browser: browser) }
             }
         }
         .overlay(alignment: .bottom) {

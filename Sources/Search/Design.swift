@@ -12,6 +12,15 @@ import AppKit
 // which it is.
 enum Palette {
     static let ground = Color(nsColor: NS.ground)
+    /// What a blank tab and a page of Lun's own lie on, under a hint of the
+    /// space's colour (PageGround): the ground's white in a light window,
+    /// and in a dark one well under the ground, darker than the column
+    /// beside it, so the window reads as a lit frame round a deep page
+    /// rather than one grey all over. What is
+    /// drawn on it is ink let through (fill, chip, rule), which keeps its
+    /// step from whatever it lands on. Never under a web page, whose ground
+    /// is its own.
+    static let deep = Color(nsColor: NS.deep)
     static let ink = Color(nsColor: NS.ink)             // neutral-900 · neutral-100
     static let muted = Color(nsColor: NS.muted)         // #5A5A5A · #A3A3A3
     static let faint = Color(nsColor: NS.faint)         // neutral-300 · neutral-700
@@ -123,6 +132,7 @@ enum Palette {
     /// ink, a window's background — which want an NSColor and keep it.
     enum NS {
         static let ground = pair(1.0, 0.11)
+        static let deep = pair(1.0, 0.047)
         static let ink = pair(0.09, 0.93)
         static let muted = pair(0.353, 0.64)
         static let faint = pair(0.83, 0.32)
@@ -1557,6 +1567,9 @@ struct CardEdge: ViewModifier {
     /// the white of the page meets the window's grey on a sharp line. Zero
     /// keeps the soft card other cards are (the side panel, downloads).
     var scale: CGFloat = 0
+    /// The window whose page this is, for the deep ground under the rows
+    /// above a page that lies on it (DeepUnder). None for other cards.
+    var page: Browser? = nil
 
     // One shape of view, on or off: a page whose view were rebuilt as the
     // card comes and goes (the tabs across the top, a video taking the
@@ -1576,6 +1589,7 @@ struct CardEdge: ViewModifier {
                         .fill(on ? Palette.ground : .clear)
                         .shadow(color: .black.opacity(on ? CardEdge.shadow : 0), radius: 6, y: 1)
                 }
+                if on, let page { DeepUnder(browser: page).clipShape(shape) }
             }
             .overlay {
                 shape

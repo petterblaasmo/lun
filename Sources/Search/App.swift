@@ -878,7 +878,7 @@ struct ContentView: View {
                 // hold is for.
                 .transaction { if foldHeld { $0.animation = nil } }
                 .modifier(CardEdge(on: (cards && !browser.prefs.splitView) || topCard || rowsInCard, insets: revealedCard,
-                                   corner: cardCorner, scale: displayScale))
+                                   corner: cardCorner, scale: displayScale, page: topCard || rowsInCard ? browser : nil))
                 // The page's own view cut to the card, on the same frames.
                 // With no card too, while the edge of a column on the right
                 // is held on glass: the page stays where it is then (above)

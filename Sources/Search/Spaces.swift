@@ -103,6 +103,17 @@ enum Spaces {
     /// swallows more of a colour, so it takes a little more.
     static let washLight = 0.07
     static let washDark = 0.11
+    /// How much of that wash a blank tab and a page of Lun's own wear over
+    /// their ground (PageGround): under half of it, a hint of the space's
+    /// colour and no more, so the page stays the darkest thing in a dark
+    /// window and all but white in a light one. A twentieth of the colour
+    /// at Subtle in the dark, a thirtieth in the light.
+    static let pageShare = 0.45
+    /// As far as the page's hint follows the dial. Past it the frame goes
+    /// on getting louder and the page stays where it was, a tenth of the
+    /// colour in the dark and a twelfth in the light: a hint that grew with
+    /// the dial to its top was a fifth of the colour, and no hint.
+    static let pageMost = SpaceStrength.rich
 
     /// The wash for colour COLOUR, or nil for none: no colour, or an index
     /// out of range from a newer Search. Nil draws nothing at all, so a
@@ -1391,6 +1402,11 @@ struct SpaceWash: View {
     /// than the window's look (Browser.dress).
     @ObservedObject private var draft: LookDraft
     private let washing: UUID?
+    /// On a page rather than behind the tabs (PageGround): the same look,
+    /// a share of its strength (Spaces.pageShare) as far up the dial as
+    /// Spaces.pageMost, and no grain, which that faint is not seen and
+    /// still costs its layer.
+    private let hint: Bool
     @Environment(\.colorScheme) private var scheme
     /// Its place on the dial: set for the whole window (see washStrength).
     @Environment(\.washStrength) private var strength
@@ -1406,9 +1422,11 @@ struct SpaceWash: View {
         toward = .still
         draft = browser?.lookDraft ?? .none
         washing = browser?.washSpaceID
+        hint = false
     }
 
-    init(_ browser: Browser) {
+    init(_ browser: Browser, hint: Bool = false) {
+        self.hint = hint
         look = browser.wash
         spaces = browser.spaces
         blend = browser.swipeBlend
@@ -1418,14 +1436,15 @@ struct SpaceWash: View {
     }
 
     var body: some View {
-        let _ = Bench.count("wash")
+        // Counted apart: a page's hint is no part of what the chrome draws.
+        let _ = Bench.count(hint ? "wash.page" : "wash")
         let dark = scheme == .dark
         let ends = blend.ends
-        let worn = draft.worn(washing) ?? (look, strength, look == nil ? 0 : grain)
-        let near = ends.map { SwipeEnds.worn($0.near, in: spaces) } ?? worn
+        let worn = onPage(draft.worn(washing) ?? (look, strength, look == nil ? 0 : grain))
+        let near = ends.map { onPage(SwipeEnds.worn($0.near, in: spaces)) } ?? worn
         // The same on both sides, as with no colours at all: nothing to
         // fade, and nothing here drawn again as the rows go.
-        let far = ends.map { SwipeEnds.worn($0.far, in: spaces) }.flatMap { $0 == near ? nil : $0 }
+        let far = ends.map { onPage(SwipeEnds.worn($0.far, in: spaces)) }.flatMap { $0 == near ? nil : $0 }
         ZStack {
             layer(near)
                 .modifier(SwipeWeight(toward: far == nil ? .still : toward, side: far == nil ? nil : .near,
@@ -1434,6 +1453,7 @@ struct SpaceWash: View {
                 layer(far).modifier(SwipeWeight(toward: toward, side: .far))
             }
         }
+        .opacity(hint ? Spaces.pageShare : 1)
         .allowsHitTesting(false)
         // Inside the two below, so it has the last word: from one pair of
         // pages to the next the rows have carried the colour there already,
@@ -1442,6 +1462,14 @@ struct SpaceWash: View {
         .animation(Motion.quick, value: worn.look)
         .animation(Motion.quick, value: worn.strength)
         .animation(Motion.quick, value: worn.grain)
+    }
+
+    /// What a page's hint wears of WORN: the dial no further than
+    /// Spaces.pageMost, and no grain. Behind the tabs, all of it.
+    private func onPage(_ worn: (look: SpaceLook?, strength: SpaceStrength, grain: Double))
+        -> (look: SpaceLook?, strength: SpaceStrength, grain: Double) {
+        guard hint else { return worn }
+        return (worn.look, worn.strength.level > Spaces.pageMost.level ? Spaces.pageMost : worn.strength, 0)
     }
 
     private func layer(_ worn: (look: SpaceLook?, strength: SpaceStrength, grain: Double)) -> some View {
@@ -1474,6 +1502,57 @@ struct SpaceWash: View {
                 .transition(.opacity)
         case nil:
             EmptyView()
+        }
+    }
+}
+
+/// What a blank tab and a page of Lun's own lie on: the deep ground
+/// (Palette.deep, white in a light window) and a hint of the space's colour
+/// or gradient over it, run across the whole window as the column's is, so
+/// the two are parts of one. Without a window to ask (a page in a peek),
+/// the deep ground alone.
+struct PageGround: View {
+    var browser: Browser?
+
+    var body: some View {
+        ZStack {
+            Palette.deep
+            if let browser { Hint(browser: browser) }
+        }
+    }
+
+    /// Watches the window itself: nothing above a blank tab does (Page
+    /// watches its tab), and a wash made once kept the look it was made
+    /// with, through a change of the space's colour and a switch of space.
+    private struct Hint: View {
+        @ObservedObject var browser: Browser
+
+        var body: some View { SpaceWash(browser, hint: true) }
+    }
+}
+
+/// The deep ground under what stands above the page in its card (the
+/// address row, the tab standing on the card), where the tab in front lies
+/// on it: one surface from the row down, where the row's own grey was a
+/// lighter band across the top of a deep page. Nothing over a web page, or
+/// a blank tab under a wall of the user's (HomeTheme): the card's ground
+/// shows there, as it did.
+struct DeepUnder: View {
+    @ObservedObject var browser: Browser
+
+    var body: some View {
+        if let tab = browser.active { Front(tab: tab, prefs: browser.prefs, browser: browser) }
+    }
+
+    /// Watches the tab: it goes from blank to a page of the web without
+    /// the window announcing anything.
+    private struct Front: View {
+        @ObservedObject var tab: Tab
+        @ObservedObject var prefs: Preferences
+        let browser: Browser
+
+        var body: some View {
+            if tab.liesDeep(walled: prefs.homeTheme != .off) { PageGround(browser: browser) }
         }
     }
 }

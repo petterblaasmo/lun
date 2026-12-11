@@ -1425,6 +1425,10 @@ private struct TabPill: View, Equatable {
                 // of Liquid Glass, the glass is a tab's ground.
                 if stands {
                     StandingTab().fill(Palette.ground)
+                    // One surface with the page it stands on (DeepUnder).
+                    if tab.liesDeep(walled: prefs.homeTheme != .off) {
+                        PageGround(browser: browser).clipShape(StandingTab())
+                    }
                 } else {
                     Rectangle().fill(pinned ? greys.pinLive : (liquid ? Color.clear : greys.wash))
                 }
