@@ -6,6 +6,9 @@ import SwiftUI
 // signed in as you (open_tab with live) stay, as a page you might still
 // want, listed under it as they were under its row, a click showing one in
 // your stage; × closes them and puts it away. Its other pages went with it.
+// Back and asking for the address one was left on, it gets that page again
+// rather than the page a second time: an agent let go after five idle
+// minutes, then opening the same Figma file, held it twice (takeBack).
 // Done says so in the window only, never in a notification (AgentNeeds):
 // the agent's chat says it too.
 //
@@ -79,6 +82,29 @@ final class AgentDone: ObservableObject {
         all.removeAll { $0.browser === browser && $0.left.isEmpty }
     }
 
+    /// A page `client` left in a window signed in as you, still on `url`
+    /// but for its fragment, with its Done: the one left last. Never one you
+    /// are looking at in the stage, or have taken over.
+    func left(by client: String, on url: URL, in browser: Browser) -> (done: Done, tab: Tab)? {
+        let name = client.isEmpty ? "Agent" : client
+        for done in dones(in: browser).reversed() where done.client == name {
+            let free = done.left.last { tab in
+                AgentRules.samePage(tab.pageAddress, url)
+                    && AgentLab.shared.hosted !== tab && !AgentWatch.shared.shown(tab.id)
+            }
+            if let free { return (done, free) }
+        }
+        return nil
+    }
+
+    /// One of its pages its agent, back, works in again (open_tab with
+    /// live on the address it was left on): no longer left. A Done with
+    /// nothing left goes, as when any agent arrives.
+    func takeBack(_ tab: Tab, from done: Done) {
+        done.pages.removeAll { $0 == tab.id }
+        if done.left.isEmpty { all.removeAll { $0 === done } } else { objectWillChange.send() }
+    }
+
     /// Its ×: its pages closed, and Done put away.
     func close(_ done: Done) {
         if let browser = done.browser {
@@ -101,6 +127,7 @@ final class AgentDone: ObservableObject {
     var state: [[String: Any]] {
         all.map { done in
             ["client": done.client, "left": done.left.map { Bench.short($0) }, "line": done.line,
+             "asleep": done.left.filter(\.asleep).map { Bench.short($0) },
              "summary": done.summary.text(client: done.client, left: done.left.count),
              "sentence": done.summary.sentence(left: done.left.count), "summaryOpen": done.summaryOpen]
         }

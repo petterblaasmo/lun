@@ -1123,7 +1123,7 @@ final class Browser: NSObject, ObservableObject {
     /// A site's Boost as it now stands, into the next page and the page up
     /// now of every tab on that site; `host` nil, every tab.
     private func restyle(_ host: String?) {
-        for tab in tabs + parkedTabs + [peekTab].compactMap({ $0 }) {
+        for tab in dressed {
             let here = SiteStyles.host(of: tab.pageAddress)
             guard host == nil || here == host else { continue }
             tab.arm(hiding: curtain.css(on: curtain.host(of: tab.address)))
@@ -8709,7 +8709,10 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func openBookmark(_ url: URL) {
-        let behind = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false
+        openBookmark(url, behind: NSApp.currentEvent?.modifierFlags.contains(.command) ?? false)
+    }
+
+    func openBookmark(_ url: URL, behind: Bool) {
         if !behind, let active, active.isBlank || active.page?.kind == .bookmarks, active.pin == nil, !active.floating {
             active.go(to: url)
             editing = false
@@ -10872,7 +10875,7 @@ final class Browser: NSObject, ObservableObject {
     /// page each is showing: taken over, let go, or, for a site not known
     /// yet, looked at.
     private func redusk() {
-        for tab in tabs + parkedTabs {
+        for tab in dressed {
             tab.arm(hiding: curtain.css(on: curtain.host(of: tab.address)))
             guard let web = tab.built else { continue }
             let host = Dusk.host(of: tab.pageAddress)
@@ -12438,8 +12441,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     func webView(_ webView: WKWebView, renderingProgressDidChange events: UInt) {
         guard events & PageView.firstFrame != 0 else { return }
         (webView as? PageView)?.showFirstFrame()
-        // Dark pages: a page's first frame is what it looks like.
-        if let tab = tab(for: webView) { duskLook(tab) }
+        // Dark pages: a page's first frame is what it looks like. A peek's
+        // and a small window's as well, which are in no row (#1439).
+        if let tab = popupTab(for: webView) { duskLook(tab) }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -12447,14 +12451,15 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // done, and it is shown.
         (webView as? PageView)?.showFirstFrame()
         SessionCookies.pageFinished(in: webView.configuration.websiteDataStore)
+        // Dark pages again once it has all come in, for a page that drew its
+        // look late, or never had a first frame to say so. A peek and a
+        // small window stop here: the rest is for a tab in the row.
+        if let tab = popupTab(for: webView) { duskLook(tab) }
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
         tab.notePDF()
         if ownBoxWatch == tab.id { watchOwnBox(tab) }
         let typed = typedTo.removeValue(forKey: tab.id)
         tab.uncover()
-        // And again once it has all come in, for a page that drew its look
-        // late, or never had a first frame to say so.
-        duskLook(tab)
         // The find bar still open over a page that has just come in: look
         // for the same words on it.
         if tab.id == activeID, finding, findSpec == nil,
@@ -12622,6 +12627,14 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         return anyTab(for: webView)
             ?? (peekTab?.built === webView ? peekTab : nil)
             ?? littleTab(for: webView)
+    }
+
+    /// Every tab whose open page a change of look reaches: the row's, the
+    /// other spaces', the peek's and the small windows', which are in no
+    /// row. Only the small windows this browser looks after, so that two
+    /// windows don't both dress one.
+    private var dressed: [Tab] {
+        tabs + parkedTabs + [peekTab].compactMap { $0 } + LittleWindow.all.map(\.tab).filter { $0.delegate === self }
     }
 
     /// The tab a page belongs to, in the space on screen or another: a page

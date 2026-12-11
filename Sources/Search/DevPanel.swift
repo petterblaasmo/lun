@@ -125,6 +125,8 @@ final class DevPanel: ObservableObject {
 struct DevPanelView: View {
     @ObservedObject var tab: Tab
     let kind: DevPanel.Kind
+    /// A hairline over it; not right under a page, which has its own (DevFoot).
+    var ruled = true
     @StateObject private var panel = DevPanel()
     @ObservedObject private var mode = DevMode.shared
 
@@ -157,7 +159,7 @@ struct DevPanelView: View {
             rows
         }
         .background(LabColours.raised)
-        .overlay(alignment: .top) { LabColours.line.frame(height: 1) }
+        .overlay(alignment: .top) { if ruled { LabColours.line.frame(height: 1) } }
         .environment(\.colorScheme, .dark)
         .task(id: "\(tab.id)\(kind.rawValue)") {
             while !Task.isCancelled {

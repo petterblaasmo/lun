@@ -18,6 +18,8 @@ final class TabEditAsideTests: XCTestCase {
     private func browser() -> (Browser, Tab) {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
+        // Up in a run's first window, and nothing is typed in a tab under it.
+        browser.welcoming = false
         let tab = browser.tabs[0]
         tab.restore(url: home, title: "One")
         return (browser, tab)

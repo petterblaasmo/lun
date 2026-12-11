@@ -1,1 +1,1 @@
-Lun 0.4.8: each account keeps its own unread count on its tab, Save Page As… saves a PDF whole, Return opens the address the row shows, and a damaged file of profiles, windows, Boosts or hidden elements is set aside instead of written over.
+Lun 0.4.9: a fix for Lun quitting while its window is resized on macOS 26, pages that hold gigabytes sleep sooner, codes from Messages and Mail can be offered on the page again, and the × shows which tab it closes.

@@ -129,6 +129,14 @@ struct Omnibox: View {
 
     private var listed: Bool { !browser.offers.isEmpty || browser.siteOffer != nil || browser.switcherNote != nil }
 
+    /// What the cover is made of: the ground of the page under it. A page of
+    /// Lun's own lies on the deep ground (PageGround), and the plain ground
+    /// let through over that lifted it a step for as long as the field was up.
+    private var coverGround: Color {
+        let under = tab.flatMap { id in browser.tabs.first { $0.id == id } } ?? browser.active
+        return under?.page != nil ? Palette.deep : Palette.ground
+    }
+
     /// `top`: the card that far down from the top; `shift`: that far right
     /// of the middle.
     private func content(width: CGFloat, shift: CGFloat, top: CGFloat) -> some View {
@@ -155,7 +163,7 @@ struct Omnibox: View {
                     // Cut to the page's card: square, it painted over the
                     // window's ground beyond the card's round corners (#1048).
                     Rectangle()
-                        .fill(Palette.ground.opacity(browser.prefs.fieldHidesPage ? 1 : 0.74))
+                        .fill(coverGround.opacity(browser.prefs.fieldHidesPage ? 1 : 0.74))
                         .overlay(Palette.fieldDim)
                         .clipShape(Metrics.cardOutline(corner, squareTop: squareTop))
                         // The whole pane still puts the field away: the

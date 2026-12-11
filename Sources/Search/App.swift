@@ -36,6 +36,29 @@ struct SearchApp: App {
         }
     }
 
+    /// What AppKit does by itself when a field takes the keyboard.
+    /// Registered, so kept in memory only: a `defaults write` still wins.
+    static let fieldDefaults: [String: Bool] = {
+        // AppKit's guess at password fields (#1458): every time a native
+        // field takes the keyboard (the address field, ⌘L, ⌘T…), it walks
+        // the window's key views back from it, and through SwiftUI that is
+        // a walk over every view in the window — the column with all its
+        // tabs and folders. On a full window it held the main thread at
+        // 100% for tens of seconds. Search fills its own passwords in
+        // pages; its own fields aren't sign-in forms.
+        var defaults = ["NSAutoFillHeuristicsEnabled": false]
+        // On macOS 26 the look for a field to offer a code from Messages or
+        // Mail in went off with it (#1450). That look has a key of its own,
+        // which only starts at what the one above says: set, pages are
+        // offered codes again, and the walk, which asks the key above alone,
+        // stays off. AppKit leaves native fields out of the look, so the
+        // address field is never offered one. The key is AppKit's own and
+        // undocumented: should a later macOS drop it, nothing reads it and
+        // codes just aren't offered.
+        if #available(macOS 26, *) { defaults["_NSEnableTextInputContextBasedAutoFill"] = true }
+        return defaults
+    }()
+
     init() {
         // The folder this launch keeps its files in, first: one named with
         // --user-data-dir that can't be used stops the launch here, before
@@ -44,15 +67,7 @@ struct SearchApp: App {
         // Before any window reads which profile to show: a profile named on
         // the command line is this launch's alone (LaunchProfile.swift).
         LaunchProfile.configure(arguments: CommandLine.arguments)
-        // AppKit's guess at password fields (#1458): every time a native
-        // field takes the keyboard (the address field, ⌘L, ⌘T…), it walks
-        // the window's key views back from it, and through SwiftUI that is
-        // a walk over every view in the window — the column with all its
-        // tabs and folders. On a full window it held the main thread at
-        // 100% for tens of seconds. Search fills its own passwords in
-        // pages; its own fields aren't sign-in forms. Registered, so kept
-        // in memory only: a `defaults write` still wins.
-        UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicsEnabled": false])
+        UserDefaults.standard.register(defaults: Self.fieldDefaults)
         // Settings › General › Start with a fresh window: the files are cut
         // down before any window reads its row from them.
         // Not for a launch about to stop over its arguments.
@@ -863,7 +878,7 @@ struct ContentView: View {
                 // hold is for.
                 .transaction { if foldHeld { $0.animation = nil } }
                 .modifier(CardEdge(on: (cards && !browser.prefs.splitView) || topCard || rowsInCard, insets: revealedCard,
-                                   corner: cardCorner, scale: displayScale))
+                                   corner: cardCorner, scale: displayScale, page: topCard || rowsInCard ? browser : nil))
                 // The page's own view cut to the card, on the same frames.
                 // With no card too, while the edge of a column on the right
                 // is held on glass: the page stays where it is then (above)
@@ -1860,6 +1875,8 @@ struct ContentView: View {
 
     private func dress(_ window: NSWindow) {
         browser.window = window
+        // SwiftUI's window, whose content view is SwiftUI's own.
+        window.keepSizeFromContent()
         // Off screen at once, while a link's small window keeps the browser's
         // windows away (see Browsers.keepAway).
         Browsers.putAway()

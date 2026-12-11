@@ -50,6 +50,7 @@ final class SettingsFileTests: XCTestCase {
             "UpdateNotice.hiddenKey": UpdateNotice.hiddenKey, "UpdateNotice.key": UpdateNotice.key,
             "Updater.installKey": Updater.installKey, "autocorrectKey": Preferences.autocorrectKey,
             "inlinePredictionsKey": Preferences.inlinePredictionsKey, "settledKey": SidebarDefault.settledKey,
+            "NewTabDefault.settledKey": NewTabDefault.settledKey,
             // The loop variable over the assistant's old keys, removed and never written.
             "key": nil,
         ]

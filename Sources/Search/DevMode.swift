@@ -9,10 +9,11 @@ import WebKit
 // cache kept off for the site's reloads.
 //
 // On by itself for a site on this Mac — localhost, 127.0.0.1, [::1], and
-// names ending in .localhost or .test — unless Settings › About › Developer
-// says otherwise; turned on or off for any site from its site card or with
+// names ending in .localhost or .test — and for a Webflow staging site
+// (name.webflow.io), unless Settings › About › Developer says otherwise;
+// turned on or off for any site from its site card or with
 // ⇧⌥⌘I, and remembered for that site. Nothing changes for any other site:
-// someone who never opens a local server never sees it.
+// someone who never opens one of these never sees it.
 //
 // × on the line turns it off for the site.
 
@@ -75,12 +76,25 @@ final class DevMode: ObservableObject {
             && parts.allSatisfy { part in !part.isEmpty && part.count <= 3 && part.allSatisfy(\.isASCII) && UInt8(part) != nil }
     }
 
+    /// A site's staging address, published to while it is being built:
+    /// Webflow's name.webflow.io. Not local: it is on the web, so agents
+    /// and the dev tab recorder treat it as any other site (DevServer).
+    static func isStaging(_ host: String) -> Bool {
+        var host = host.lowercased()
+        if host.hasSuffix(".") { host.removeLast() }
+        let name = host.dropLast(".webflow.io".count)
+        return host.hasSuffix(".webflow.io") && !name.isEmpty && name != "www"
+    }
+
+    /// Whether a site is in Developer Mode until you say otherwise.
+    private func byItself(_ host: String) -> Bool { local && (Self.isLocal(host) || Self.isStaging(host)) }
+
     /// Whether the page at `url` is in Developer Mode.
     func isOn(_ url: URL?, shy: Bool) -> Bool {
         guard let host = Self.host(of: url) else { return false }
         if shy, let chosen = shySites[host] { return chosen }
         if let chosen = sites[host] { return chosen }
-        return local && Self.isLocal(host)
+        return byItself(host)
     }
 
     func isOn(_ tab: Tab) -> Bool { isOn(tab.pageAddress, shy: tab.shy) }
@@ -89,12 +103,11 @@ final class DevMode: ObservableObject {
     /// itself, nothing is kept.
     func set(_ on: Bool, for url: URL?, shy: Bool) {
         guard let host = Self.host(of: url) else { return }
-        let byItself = local && Self.isLocal(host)
         if shy {
             shySites[host] = on
             return
         }
-        if on == byItself { sites[host] = nil } else { sites[host] = on }
+        if on == byItself(host) { sites[host] = nil } else { sites[host] = on }
         if sites.isEmpty { store.removeObject(forKey: Self.sitesKey) } else { store.set(sites, forKey: Self.sitesKey) }
     }
 

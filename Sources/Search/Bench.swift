@@ -580,6 +580,12 @@ final class Bench {
             // With "hand", as Put to Sleep asks: a pin in the space on screen too (#399).
             browser.sleep(tab, byHand: request["hand"] as? Bool == true) { said in answer(["said": said, "asleep": tab.asleep]) }
 
+        case "weigh":
+            // What a tab's page holds, in bytes (Heavy), and the line past
+            // which it sleeps sooner; -1 for a page with no process.
+            guard let tab = find(request, in: browser) else { answer(missing(request)); return }
+            answer(["weight": Heavy.weight(of: tab).map { Double($0) } ?? -1, "line": Double(Heavy.line())])
+
         case "tiles":
             // A new tab's site tiles (HomeTiles.swift), through what the
             // tiles themselves call: list, add, edit, move, remove, open,
@@ -1674,6 +1680,32 @@ final class Bench {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                 answer(["tabsBefore": before, "tabsAfter": browser.tabs.count])
             }
+
+        case "rewind":
+            // Show Back History or, with "back" false, Show Forward History,
+            // as it would open: what it lists and where, from the window's
+            // top left, with the button it opens at when that is shown, and
+            // whether the address field offers it. Only on a SEARCH_PROBE
+            // run; no menu is shown.
+            guard Store.testing else { answer(["error": "rewind only works on a --test run"]); return }
+            let back = request["back"] as? Bool ?? true
+            let id = back ? "tabs.backHistory" : "tabs.forwardHistory"
+            let offered = AddressCommand.listed(back ? "back history" : "forward history", in: browser).contains(.menu(id))
+            guard let opening = Rewind.opening(back: back, in: browser), let window = browser.window else {
+                answer(["items": [String](), "offered": offered])
+                return
+            }
+            let size = opening.view.bounds.size
+            func place(_ rect: NSRect) -> [Double] {
+                [rect.minX, opening.view.isFlipped ? rect.minY : size.height - rect.maxY, rect.width, rect.height].map(Double.init)
+            }
+            let button = RightClick.Catcher.shown(back ? "tabs.back" : "tabs.forward", in: window)
+            let page = browser.active?.built.flatMap { $0.window === window ? $0 : nil }
+            answer(["items": opening.menu.items.map(\.title), "offered": offered,
+                    "at": Array(place(NSRect(origin: opening.at, size: .zero)).prefix(2)),
+                    "button": button.map { place($0.convert($0.bounds, to: opening.view)) } ?? [],
+                    "page": page.map { place($0.convert($0.bounds, to: opening.view)) } ?? [],
+                    "folded": browser.folded])
 
         case "columnmenu":
             // A right-click at X Y of the window (from its top left) as the
@@ -7646,9 +7678,9 @@ final class Bench {
 
         default:
             answer(["error": "unknown command “\(verb)”", "commands": [
-                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "select", "text", "nowplaying", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
 
-                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "select", "text", "nowplaying", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
             ]])
         }
     }

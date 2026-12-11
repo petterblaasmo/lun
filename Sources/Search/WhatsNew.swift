@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.9",
+            date: "11 December",
+            headline: "See what you're closing.",
+            lead: "The tab steps back when you point at its ×, pages that hold gigabytes sleep sooner, and bookmark menus stay open.",
+            painting: "thaulow-river-900.webp",
+            hero: Picture(light: "cross-light.jpg", dark: "cross-dark.jpg"),
+            features: [
+                Feature(symbol: "xmark.square", title: "A key under the ×", line: "And an × on every icon"),
+                Feature(symbol: "memorychip", title: "Heavy pages let go", line: "Asleep after five minutes unseen"),
+                Feature(symbol: "bookmark", title: "Menus that stay open", keys: ["⌘"], line: "click opens one after another"),
+            ],
+            more: ["A fix for quitting on macOS 26", "Larger back and forward", "Calmer Liquid Glass", "History menus from the keys"]
+        ),
+        Release(
             version: "0.4.8",
             date: "10 December",
             headline: "Each account, its own count.",
             lead: "Two mail tabs no longer wear each other's unread count, a PDF saves whole, and Return opens the address you see.",
             painting: "thaulow-aker-900.jpg",
-            hero: Picture(light: "count-light.jpg", dark: "count-dark.jpg"),
             features: [
                 Feature(symbol: "envelope.badge", title: "Counts kept apart", line: "One for each profile's account"),
                 Feature(symbol: "doc.text", title: "PDFs, saved whole", line: "Save Page As… gives every page"),

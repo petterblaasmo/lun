@@ -424,8 +424,8 @@ final class SwipeBlendTests: XCTestCase {
     /// of the way to the next space, still mostly round the first, the
     /// next one's only coming; three quarters, mostly round the next.
     func testTheMarkGoesWithTheRows() async throws {
-        // Four buttons 22 wide, 2 between: a button every 24 points.
-        let width: CGFloat = 94
+        // Four spaces and the +, 22 wide, 2 between: a button every 24 points.
+        let width: CGFloat = 118
         let host = show(SpaceButtons(browser: browser, squeezes: true).frame(width: width, height: 26).background(Color.white),
                         width: width, height: 26, dark: false)
         try await Task.sleep(for: .milliseconds(200))

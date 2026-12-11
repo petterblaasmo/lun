@@ -36,7 +36,7 @@ struct SideBar: View {
 
     @Namespace private var pill
     /// The live tab's glass, when it is glass (LiquidTab.swift).
-    @StateObject private var lens = LensMotion()
+    @StateObject private var lens = LensPanes()
 
     @State private var landing = false
     /// The width the column had when the edge was picked up.
@@ -1014,7 +1014,7 @@ struct SideBar: View {
                     .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
                     // The live tab as a pane of Liquid Glass, held to the
                     // room (LiquidTab.swift). Nothing unless it is on.
-                    .liveLens(browser, motion: lens, spills: .horizontal)
+                    .liveLens(browser, panes: lens, spills: .horizontal)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                         room.height = $0
                         refit()
@@ -3143,8 +3143,9 @@ struct LiveMatch: ViewModifier {
         if inMap {
             content
         } else if liquid, let tab {
+            // Not matched: the glass doesn't cross the rows, so what is
+            // left of the ground, its reading fill, doesn't either.
             content
-                .matchedGeometryEffect(id: id, in: space)
                 .anchorPreference(key: LiveLensKey.self, value: .bounds) { [LiveLensMark(tab: tab, anchor: $0)] }
         } else {
             content.matchedGeometryEffect(id: id, in: space)
@@ -3430,6 +3431,8 @@ private struct SideRow: View, Equatable {
     }
 
     @State private var hovering = false
+    /// On the cross itself: the rest of the row steps back (TabCross).
+    @State private var overCross = false
     @State private var selectedOnPress = false
     @State private var shake: CGFloat = 0
     @State private var pressed = false
@@ -3466,6 +3469,8 @@ private struct SideRow: View, Equatable {
     /// pointer is on it. Fixed off (RetiredSettings): asleep or awake, a
     /// row looks the same, as in Arc.
     private var dim: Bool { prefs.dimsSleepingTabs && tab.asleep && !live && !hovering && !putAway }
+    /// The cross's key, set into the row's end: laid out 7 points from it.
+    private var crossKey: CrossKey { .fitted(height: layout.sideRow, middle: 14.5) }
 
     var body: some View {
         let _ = Bench.count("row")
@@ -3517,6 +3522,7 @@ private struct SideRow: View, Equatable {
                                 size: prefs.sideTitle, colour: ink, roomy: true, dim: putAway || dim, live: live)
                 }
             }
+            .stepsBack(overCross && hovering && closable)
             // Pushed to the leading edge by its frame, not a Spacer: the
             // row's spacing before a Spacer kept the title 8 points further
             // from the right edge than the icon is from the left, and a long
@@ -3555,7 +3561,7 @@ private struct SideRow: View, Equatable {
                 // The cross takes this place while the pointer is here; the
                 // speaker moves one place in, clear of the cross's reach.
                 .opacity(hovering && !speaker ? 0 : 1)
-                .padding(.trailing, hovering && speaker ? 23 : 0)
+                .padding(.trailing, hovering && speaker ? max(23, crossKey.end - 6) : 0)
             }
         }
         .padding(.trailing, status || peeking ? 7 : 0)
@@ -3571,34 +3577,28 @@ private struct SideRow: View, Equatable {
                     Rectangle()
                     LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
                         .frame(width: 16)
-                    Color.clear.frame(width: 26)
+                    Color.clear.frame(width: crossKey.end + 6)
                 }
             }
         }
         .overlay(alignment: .trailing) {
             if !editing {
-                ZStack {
-                    if hovering && closable {
-                        // A pinned row is put down, not closed (see
-                        // Browser.close), and says so, as Arc's does; so is
-                        // a grouped tab's page while it is open (closeTab).
-                        // Put down, its cross takes the pin away.
-                        Image(systemName: end.symbol)
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                            .frame(width: 15, height: 15)
-                            .transition(.opacity)
-                    }
-                }
-                .frame(width: 15, height: 15)
-                .overlay {
+                // A pinned row is put down, not closed (see Browser.close),
+                // and says so, as Arc's does; so is a grouped tab's page
+                // while it is open (closeTab). Put down, its cross takes
+                // the pin away.
+                let key = crossKey
+                let reach = max(30, key.end + 1)
+                TabCross(shown: hovering && closable, symbol: end.symbol, glyph: 9.5, key: key, over: $overCross) { down in
                     Color.clear
-                        .frame(width: 30, height: layout.sideRow)
+                        .frame(width: reach, height: layout.sideRow)
                         .contentShape(Rectangle())
+                        .modifier(Pressing(down: down))
                         .onTapGesture {
                             guard hovering && closable else { return }
                             if end == .removePin { browser.removePin(tab) } else { close() }
                         }
+                        .offset(x: (30 - reach) / 2)
                 }
                 .padding(.trailing, 7)
             }
@@ -3837,6 +3837,8 @@ struct Speaker: View {
 struct Door: View {
     @Environment(\.greys) private var greys
     let icon: String
+    /// The symbol's size; the button is the same 26 points whatever it is.
+    var size: CGFloat = 12.5
     var on = false
     var help = ""
     /// The command this button does too (Shortcuts.swift): its key, as it
@@ -3865,7 +3867,7 @@ struct Door: View {
             if opened { opened = false } else { act() }
         } label: {
             Image(systemName: icon)
-                .font(.system(size: 12.5))
+                .font(.system(size: size))
                 // At rest in the ground's own grey, as a tab's title is: the
                 // plain ground's Palette.muted, but black or white let
                 // through, so it stands off whatever it lies on. An opaque
@@ -3902,7 +3904,7 @@ struct Door: View {
             isEnabled: held != nil
         )
         // A right-click opens the same menu at once, as in Chrome.
-        .overlay { if let held { RightClick(menu: held) } }
+        .overlay { if let held { RightClick(menu: held, door: shortcut) } }
         .onHover { hovering = $0 }
         .shortcutHelp(help, shortcut)
         .animation(Motion.quick, value: hovering)
@@ -3917,12 +3919,33 @@ struct Door: View {
 /// button beneath.
 struct RightClick: NSViewRepresentable {
     let menu: () -> NSMenu?
+    /// The door's command, by which its menu's own command finds it.
+    var door: String? = nil
 
     func makeNSView(context: Context) -> Catcher { Catcher() }
-    func updateNSView(_ view: Catcher, context: Context) { view.pages = menu }
+    func updateNSView(_ view: Catcher, context: Context) {
+        view.pages = menu
+        view.door = door
+        Catcher.all.add(view)
+    }
 
     final class Catcher: NSView {
         var pages: (() -> NSMenu?)?
+        var door: String?
+
+        fileprivate static let all = NSHashTable<Catcher>.weakObjects()
+
+        /// The door of `command` in `window`, when it is there to be seen:
+        /// not in a column folded away.
+        static func shown(_ command: String, in window: NSWindow) -> Catcher? {
+            all.allObjects.first { view in
+                guard view.door == command, view.window === window, !view.isHiddenOrHasHiddenAncestor else { return false }
+                // What the window shows reaches past a view's own bounds.
+                let seen = view.visibleRect.intersection(view.bounds)
+                guard seen.width > view.bounds.width / 2, seen.height > view.bounds.height / 2 else { return false }
+                return sequence(first: view as NSView, next: \.superview).allSatisfy { $0.alphaValue > 0.1 }
+            }
+        }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard NSApp.currentEvent?.type == .rightMouseDown || DragStrip.probingRightClick else { return nil }

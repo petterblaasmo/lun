@@ -25,7 +25,7 @@ final class PinPreviewTests: XCTestCase {
         XCTAssertNil(Glance.unread(title: "Inbox - Meeting (2) - Gmail", host: "mail.google.com"))
     }
 
-    func testOnByDefault() {
+    func testFixedOff() {
         let store = Store.settings
         let saved = store.object(forKey: "pins.preview")
         defer { if let saved { store.set(saved, forKey: "pins.preview") } else { store.removeObject(forKey: "pins.preview") } }
@@ -33,9 +33,10 @@ final class PinPreviewTests: XCTestCase {
         XCTAssertTrue(Preferences().pinPreviews)
         store.set(false, forKey: "pins.preview")
         XCTAssertFalse(Preferences().pinPreviews)
-        // Lun's call: on, with no row (RetiredSettings).
+        // Lun's call: off, with no row (RetiredSettings).
         XCTAssertNil(SettingsIndex.items.first { $0.id == "pins.preview" })
-        XCTAssertTrue(RetiredSettings.keys.contains("pins.preview"))
+        XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "pins.preview" && $0.value as? Bool == false })
+        XCTAssertFalse(RetiredSettings.keys.contains("pins.preview"), "fixed, not put aside at its default")
     }
 
     func testRefusedOffAndForAPlainTab() {

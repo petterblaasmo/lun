@@ -12,6 +12,15 @@ import AppKit
 // which it is.
 enum Palette {
     static let ground = Color(nsColor: NS.ground)
+    /// What a blank tab and a page of Lun's own lie on, under a hint of the
+    /// space's colour (PageGround): the ground's white in a light window,
+    /// and in a dark one well under the ground, darker than the column
+    /// beside it, so the window reads as a lit frame round a deep page
+    /// rather than one grey all over. What is
+    /// drawn on it is ink let through (fill, chip, rule), which keeps its
+    /// step from whatever it lands on. Never under a web page, whose ground
+    /// is its own.
+    static let deep = Color(nsColor: NS.deep)
     static let ink = Color(nsColor: NS.ink)             // neutral-900 · neutral-100
     static let muted = Color(nsColor: NS.muted)         // #5A5A5A · #A3A3A3
     static let faint = Color(nsColor: NS.faint)         // neutral-300 · neutral-700
@@ -123,6 +132,7 @@ enum Palette {
     /// ink, a window's background — which want an NSColor and keep it.
     enum NS {
         static let ground = pair(1.0, 0.11)
+        static let deep = pair(1.0, 0.047)
         static let ink = pair(0.09, 0.93)
         static let muted = pair(0.353, 0.64)
         static let faint = pair(0.83, 0.32)
@@ -838,6 +848,34 @@ enum Motion {
         reduced || light ? nil : .easeInOut(duration: 0.9).repeatForever()
     }
 
+    // The Liquid Glass under the tab you are on (LensArrival). The pane
+    // fades in well before it has settled, so the tab picked is lit at once
+    // and what is left to see is it coming to rest: damped all the way,
+    // since one that bounced was the thing to watch rather than the tab.
+
+    /// The pane settling into its place.
+    static var lensSettle: Animation? {
+        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.30, dampingFraction: 1)
+    }
+
+    /// The pane fading in.
+    static var lensFadeIn: Animation? {
+        reduced ? nil : .easeOut(duration: 0.13)
+    }
+
+    /// The last tab's pane going.
+    static var lensFadeOut: Animation? {
+        reduced ? nil : .easeOut(duration: 0.17)
+    }
+
+    /// When that one is gone, and can be taken away.
+    static let lensGone: TimeInterval = 0.2
+
+    /// How far short of its place the pane starts and how large, and how far
+    /// past its own the last one drifts and how small it gets.
+    static let lensIn: (short: CGFloat, scale: CGFloat) = (11, 0.975)
+    static let lensOut: (past: CGFloat, scale: CGFloat) = (5, 0.985)
+
     /// The kinds by name, for AppKit and Core Animation, which take a
     /// length and a curve rather than an Animation.
     enum Kind {
@@ -1148,7 +1186,7 @@ enum Motion {
 
     // MARK: what follows the fingers
     //
-    // Three things are moved a frame at a time off the display, not by an
+    // Two things are moved a frame at a time off the display, not by an
     // Animation: each sets off at the fingers' own speed or is caught again
     // halfway, which an Animation can't be. The arithmetic stays with each;
     // how hard its spring pulls is here with the rest. Under Reduce Motion
@@ -1161,13 +1199,6 @@ enum Motion {
     /// of a second: it felt slow, and the next stroke often had to wait
     /// for it.
     static let spacePull: Double = 34
-
-    /// The Liquid Glass pane going from tab to tab (LensMotion): how hard
-    /// it is pulled, and how much of its speed it loses. Three quarters of
-    /// what would stop it without overshooting, so it overshoots a touch
-    /// and settles at once. Less, and the wobble was the thing to watch
-    /// rather than the tab.
-    static let lens: (pull: Double, damping: Double) = (320, 27)
 
     /// The floating video flung to a corner: critically damped, quick away
     /// and into the corner without going past it, there within `within`.
@@ -1536,6 +1567,9 @@ struct CardEdge: ViewModifier {
     /// the white of the page meets the window's grey on a sharp line. Zero
     /// keeps the soft card other cards are (the side panel, downloads).
     var scale: CGFloat = 0
+    /// The window whose page this is, for the deep ground under the rows
+    /// above a page that lies on it (DeepUnder). None for other cards.
+    var page: Browser? = nil
 
     // One shape of view, on or off: a page whose view were rebuilt as the
     // card comes and goes (the tabs across the top, a video taking the
@@ -1555,6 +1589,7 @@ struct CardEdge: ViewModifier {
                         .fill(on ? Palette.ground : .clear)
                         .shadow(color: .black.opacity(on ? CardEdge.shadow : 0), radius: 6, y: 1)
                 }
+                if on, let page { DeepUnder(browser: page).clipShape(shape) }
             }
             .overlay {
                 shape

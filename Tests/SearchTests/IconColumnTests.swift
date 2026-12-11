@@ -151,6 +151,8 @@ final class IconColumnTests: XCTestCase {
         _ = window
     }
 
+    /// A tab behind has the same cross (#1435), after the same wait: a quick
+    /// click in its corner picks it, and the cross then waits again.
     func testHoveredBackgroundTileSelectsBeforeItCanClose() async throws {
         let browser = makeBrowser(count: 3)
         let tab = browser.tabs[1]
@@ -158,7 +160,6 @@ final class IconColumnTests: XCTestCase {
         try await settle()
         let frame = try XCTUnwrap(IconTiles.frames[tab.id])
         Bench.hoverRows[tab.id]?(true)
-        try await Task.sleep(for: .milliseconds(800))
         // Quick taps, well inside the cross's dwell: click()'s settling
         // after each ran past it on CI's slower runner.
         try await tap(corner(frame), in: window)
@@ -173,6 +174,191 @@ final class IconColumnTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(700))
         try await click(corner(frame), in: window)
         XCTAssertFalse(browser.tabs.contains { $0.id == tab.id })
+    }
+
+    /// After the wait a tab behind closes from its corner, and is
+    /// picked neither on the press nor on the release: you stay where you are.
+    func testTheCornerCrossClosesATabBehindAndLeavesYouWhereYouAre() async throws {
+        let browser = makeBrowser(count: 4)
+        let front = try XCTUnwrap(browser.activeID)
+        let tab = browser.tabs[1]
+        let window = makeWindow(browser)
+        try await settle()
+        let frame = try XCTUnwrap(IconTiles.frames[tab.id])
+        Bench.hoverRows[tab.id]?(true)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(crosses(in: window), [corner(frame)], "the one tile's, in the same corner at the same size")
+        let at = point(corner(frame).midX, corner(frame).midY, window)
+        try await send(.leftMouseDown, at: at, in: window)
+        XCTAssertEqual(browser.activeID, front, "the press is the cross's alone")
+        XCTAssertEqual(browser.tabs.count, 4, "and closes on the release")
+        try await send(.leftMouseUp, at: at, in: window)
+        try await settle()
+        XCTAssertFalse(browser.tabs.contains { $0.id == tab.id })
+        XCTAssertEqual(browser.tabs.count, 3)
+        XCTAssertEqual(browser.ghosts.last?.url, tab.address)
+        XCTAssertEqual(browser.activeID, front)
+        XCTAssertNil(browser.editingTab)
+        XCTAssertEqual(crosses(in: window), [], "the tile that takes its place waits for its own")
+    }
+
+    /// With its cross up, the rest of a tile behind is still the tab's.
+    func testTheMiddleOfATileBehindPicksItWithTheCrossShowing() async throws {
+        let browser = makeBrowser(count: 3)
+        let tab = browser.tabs[1]
+        let window = makeWindow(browser)
+        try await settle()
+        let frame = try XCTUnwrap(IconTiles.frames[tab.id])
+        Bench.hoverRows[tab.id]?(true)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(crosses(in: window).count, 1)
+        try await click(frame, in: window)
+        XCTAssertEqual(browser.activeID, tab.id)
+        XCTAssertEqual(browser.tabs.count, 3)
+        XCTAssertFalse(browser.editing, "a click that picks a tab opens no field")
+    }
+
+    /// A pass of the pointer down the column meets no cross, on any tile.
+    func testAFastPassOverTheColumnShowsNoCross() async throws {
+        let browser = makeBrowser(count: 6)
+        let window = makeWindow(browser)
+        try await settle()
+        var most = 0
+        for _ in 0..<2 {
+            for tab in browser.tabs {
+                Bench.hoverRows[tab.id]?(true)
+                for _ in 0..<4 {
+                    try await Task.sleep(for: .milliseconds(20))
+                    most = max(most, crosses(in: window).count)
+                }
+                Bench.hoverRows[tab.id]?(false)
+            }
+        }
+        for _ in 0..<8 {
+            try await Task.sleep(for: .milliseconds(100))
+            most = max(most, crosses(in: window).count)
+        }
+        XCTAssertEqual(most, 0)
+    }
+
+    func testAPinsTileWearsNoCross() async throws {
+        let browser = makeBrowser(count: 3)
+        browser.prefs.listsPins = true
+        let tab = browser.tabs[0]
+        browser.pin(tab, listed: true)
+        let window = makeWindow(browser)
+        try await settle()
+        XCTAssertNotNil(IconTiles.frames[tab.id], "a pinned row is a tile here")
+        Bench.hoverRows[tab.id]?(true)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(crosses(in: window), [])
+    }
+
+    /// Playing sound, a tile behind has its speaker in one corner and its
+    /// cross in the other, each with its own press.
+    func testATileBehindPlayingSoundMutesAndCloses() async throws {
+        let browser = makeBrowser(count: 3)
+        let front = browser.activeID
+        let tab = browser.tabs[1]
+        tab.noisy = true
+        let window = makeWindow(browser)
+        try await settle()
+        let frame = try XCTUnwrap(IconTiles.frames[tab.id])
+        Bench.hoverRows[tab.id]?(true)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(crosses(in: window), [corner(frame)])
+        // The speaker, 13 pt and 3 past the bottom-trailing corner.
+        let speaker = CGRect(x: frame.maxX - 10, y: frame.maxY - 10, width: 13, height: 13)
+        XCTAssertFalse(corner(frame).intersects(speaker))
+        try await click(speaker, in: window)
+        XCTAssertTrue(tab.muted)
+        XCTAssertEqual(browser.tabs.count, 3, "the speaker never closes")
+        try await click(corner(frame), in: window)
+        XCTAssertFalse(browser.tabs.contains { $0.id == tab.id })
+        XCTAssertEqual(browser.tabs.count, 2)
+        XCTAssertEqual(browser.activeID, front)
+    }
+
+    /// A group's tabs behind: one with its page is put away, its tile left
+    /// in the group, and then goes for good, as from a row's cross.
+    func testAGroupsTabBehindIsPutAwayThenCloses() async throws {
+        let browser = makeBrowser(count: 4)
+        browser.prefs.usesTabGroups = true
+        let t = browser.tabs
+        _ = browser.addTabGroup(containing: t[1])
+        let window = makeWindow(browser)
+        browser.select(t[1])
+        try await rested(t[1])
+        browser.select(t[3])
+        try await rested(t[3])
+        XCTAssertTrue(browser.putsAway(t[1]))
+        Bench.hoverRows[t[1].id]?(true)
+        try await Task.sleep(for: .milliseconds(800))
+        var frame = try XCTUnwrap(IconTiles.frames[t[1].id])
+        XCTAssertEqual(crosses(in: window), [corner(frame)])
+        let touched = t[1].touched
+        try await click(corner(frame), in: window)
+        XCTAssertEqual(t[1].touched, touched, "never gone to on the way")
+        XCTAssertTrue(browser.tabs.contains { $0.id == t[1].id }, "put away, not closed")
+        XCTAssertTrue(t[1].asleep)
+        XCTAssertNotNil(browser.group(of: t[1]))
+        XCTAssertEqual(browser.activeID, t[3].id)
+        frame = try XCTUnwrap(IconTiles.frames[t[1].id])
+        try await click(corner(frame), in: window)
+        XCTAssertFalse(browser.tabs.contains { $0.id == t[1].id })
+        XCTAssertEqual(browser.activeID, t[3].id)
+    }
+
+    /// The cross up, the tile behind is still carried by its middle, and
+    /// the other buttons and a click with a key held go past the cross.
+    func testATileBehindWithItsCrossUpIsCarriedAndLeavesOtherPressesAlone() async throws {
+        let browser = makeBrowser(count: 4)
+        let window = makeWindow(browser)
+        try await settle()
+        let order = browser.tabs.map(\.id)
+        let from = try XCTUnwrap(IconTiles.frames[order[2]])
+        let to = try XCTUnwrap(IconTiles.frames[order[0]])
+        Bench.hoverRows[order[2]]?(true)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(crosses(in: window), [corner(from)])
+        let at = point(corner(from).midX, corner(from).midY, window)
+        for (type, flags, takes) in [(NSEvent.EventType.leftMouseDown, NSEvent.ModifierFlags(), true),
+                                     (.leftMouseDown, .command, false), (.leftMouseDown, .shift, false),
+                                     (.rightMouseDown, [], false), (.otherMouseDown, [], false)] {
+            let event = try XCTUnwrap(NSEvent.mouseEvent(with: type, location: at, modifierFlags: flags,
+                                                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                                         context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+            NSApp.postEvent(event, atStart: true)
+            _ = NSApp.nextEvent(matching: .any, until: .distantPast, inMode: .default, dequeue: true)
+            XCTAssertEqual(window.contentView?.hitTest(at) is CloseClick.Cross, takes, "\(type.rawValue) \(flags.rawValue)")
+        }
+        try await drag(from: point(from.midX, from.midY, window), to: point(to.midX, to.minY + 6, window), in: window)
+        XCTAssertEqual(browser.tabs.map(\.id), [order[2], order[0], order[1], order[3]])
+    }
+
+    /// The middle button closes a tile behind with its cross up, once.
+    func testTheMiddleButtonStillClosesATileBehind() async throws {
+        let browser = makeBrowser(count: 4)
+        let front = browser.activeID
+        let tab = browser.tabs[1]
+        let window = makeWindow(browser)
+        try await settle()
+        let frame = try XCTUnwrap(IconTiles.frames[tab.id])
+        Bench.hoverRows[tab.id]?(true)
+        try await Task.sleep(for: .milliseconds(800))
+        let at = point(corner(frame).midX, corner(frame).midY, window)
+        // The button's number comes only from a CGEvent, which can't say
+        // where in a window off every screen it is: which view takes it is
+        // asked, and that view's own close made.
+        let made = try XCTUnwrap(CGEvent(mouseEventSource: nil, mouseType: .otherMouseDown, mouseCursorPosition: .zero, mouseButton: .center))
+        NSApp.postEvent(try XCTUnwrap(NSEvent(cgEvent: made)), atStart: true)
+        _ = NSApp.nextEvent(matching: .any, until: .distantPast, inMode: .default, dequeue: true)
+        let taker = try XCTUnwrap(window.contentView?.hitTest(at) as? MiddleClick.Catch, "the cross lets it by")
+        taker.act()
+        try await settle()
+        XCTAssertFalse(browser.tabs.contains { $0.id == tab.id })
+        XCTAssertEqual(browser.tabs.count, 3)
+        XCTAssertEqual(browser.activeID, front)
     }
 
     /// Close button in the middle of the icon (#778): off unless turned
@@ -197,6 +383,12 @@ final class IconColumnTests: XCTestCase {
         if browser.editing { browser.edit() }
         Bench.hoverRows[other.id]?(false)
         browser.select(tab)
+        try await settle()
+        // Its corner has the small cross, as any tab behind (#1435).
+        Bench.hoverRows[other.id]?(true)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(crosses(in: window), [corner(try XCTUnwrap(IconTiles.frames[other.id]))])
+        Bench.hoverRows[other.id]?(false)
         try await settle()
         // The corner is the tile's again: nothing closes there.
         Bench.hoverRows[tab.id]?(true)
@@ -230,6 +422,41 @@ final class IconColumnTests: XCTestCase {
         XCTAssertFalse(browser.tabs.contains { $0.id == right.id })
         XCTAssertNil(browser.split(for: left))
         XCTAssertNil(browser.editingTab)
+    }
+
+    /// The half the keys aren't on has its own cross, at its own corner.
+    func testTheOtherHalfOfASplitClosesFromItsOwnCorner() async throws {
+        let browser = makeBrowser(count: 3, split: true)
+        let left = browser.tabs[1], right = browser.tabs[2]
+        browser.pair(right, with: left, onLeft: false)
+        let window = makeWindow(browser)
+        try await settle()
+        browser.focusPane(left)
+        Bench.hoverRows[right.id]?(true)
+        try await Task.sleep(for: .milliseconds(800))
+        let at = corner(try XCTUnwrap(IconTiles.frames[right.id]))
+        XCTAssertEqual(crosses(in: window), [at])
+        try await click(at, in: window)
+        XCTAssertFalse(browser.tabs.contains { $0.id == right.id })
+        XCTAssertEqual(browser.tabs.count, 2)
+        XCTAssertEqual(browser.activeID, left.id)
+    }
+
+    /// Another space's tab come into the tile under the pointer
+    /// (Browser.rowKey) waits for its own cross.
+    func testATabComeIntoTheTileWaitsForItsOwnCross() async throws {
+        let browser = makeBrowser(count: 3)
+        let shown = Shown(browser.tabs[0])
+        let window = makeWindow(browser, root: OneTile(browser: browser, shown: shown))
+        try await settle()
+        Bench.hoverRows[browser.tabs[0].id]?(true)
+        try await Task.sleep(for: .milliseconds(800))
+        XCTAssertEqual(crosses(in: window).count, 1)
+        shown.tab = browser.tabs[1]
+        try await Task.sleep(for: .milliseconds(150))
+        XCTAssertEqual(crosses(in: window).count, 0)
+        try await Task.sleep(for: .milliseconds(700))
+        XCTAssertEqual(crosses(in: window).count, 1)
     }
 
     // MARK: - a tile is drawn again only for what it shows
@@ -421,6 +648,21 @@ final class IconColumnTests: XCTestCase {
         IconTile.crossFrame.offsetBy(dx: frame.minX, dy: frame.minY)
     }
 
+    /// Where the crosses that would take a press are, from the top-left.
+    private func crosses(in window: NSWindow) -> [CGRect] {
+        guard let host = window.contentView else { return [] }
+        var found: [CGRect] = []
+        func walk(_ view: NSView) {
+            if let cross = view as? CloseClick.Cross, cross.armed {
+                let frame = view.convert(view.bounds, to: nil)
+                found.append(CGRect(x: frame.minX, y: window.frame.height - frame.maxY, width: frame.width, height: frame.height))
+            }
+            view.subviews.forEach(walk)
+        }
+        walk(host)
+        return found
+    }
+
     /// A click with only a moment after it, for what must happen at once.
     private func tap(_ frame: CGRect, in window: NSWindow) async throws {
         let centre = point(frame.midX, frame.midY, window)
@@ -525,5 +767,23 @@ private struct Numbered: View {
     var body: some View {
         SideBar(browser: browser, prefs: browser.prefs)
             .environment(\.tabShortcutNumbers, browser.tabShortcutNumbers)
+    }
+}
+
+/// One tile whose tab is swapped under it, as a change of space does.
+@MainActor
+private final class Shown: ObservableObject {
+    @Published var tab: Search.Tab
+    init(_ tab: Search.Tab) { self.tab = tab }
+}
+
+private struct OneTile: View {
+    let browser: Browser
+    @ObservedObject var shown: Shown
+    @Namespace private var pill
+
+    var body: some View {
+        IconTile(browser: browser, prefs: browser.prefs, tab: shown.tab, live: false, pill: pill, close: {})
+            .padding(10)
     }
 }
