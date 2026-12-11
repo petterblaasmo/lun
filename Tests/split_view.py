@@ -28,6 +28,10 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 ROOT = Path(__file__).resolve().parents[1]
 APP = str(ROOT / "build" / "Lun.app")
 HOME = os.path.expanduser("~")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copy_apart  # noqa: E402
+# Never a copy of the real Lun: it would take the links meant for it.
+copy_apart.check(APP)
 def use(name):
     """This checkout's own world for a suite: the name, then a tag made from
     the checkout's path. Two checkouts testing at once (a worktree beside
@@ -74,7 +78,7 @@ started = set()
 def running(): return set(subprocess.run(["pgrep", "-f", APP + "/Contents/MacOS"], capture_output=True, text=True).stdout.split())
 def holding(): return set(subprocess.run(["lsof", "-t", "--", SOCK], capture_output=True, text=True).stdout.split()) if os.path.exists(SOCK) else set()
 def pids(): return sorted((started & running()) | (holding() & running()))
-WEBKIT = f"{HOME}/Library/WebKit/com.lunbrowser.lun"
+WEBKIT = copy_apart.webkit(APP)
 def stores():
     """The WebKit stores this world's runs made, where WebKit keeps them and
     named as the app names them (Store.probeStore, Spaces.store): its

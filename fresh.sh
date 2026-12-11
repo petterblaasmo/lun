@@ -28,15 +28,25 @@ else
 fi
 STORE=$(printf '5E4C%04X-%04X-4000-8000-000000000001' $((HASH >> 16)) $((HASH & 0xFFFF)))
 
+[ -d "build/Lun.app" ] || ./build.sh release
+
+# Only ever a dev build (build.sh): a copy under Lun's own identifier is the
+# browser to macOS, and opened it takes the links meant for the Lun in
+# Applications.
+IDENT="$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" build/Lun.app/Contents/Info.plist)"
+if [ "$IDENT" = "com.lunbrowser.lun" ]; then
+  echo "build/Lun.app has Lun's own identifier: build a dev build first (./build.sh)" >&2
+  exit 1
+fi
+
 if [ "${1:-}" != "again" ]; then
   rm -rf "$HOME/Library/Application Support/Lun ($WORLD)"
   defaults delete "$SUITE" 2>/dev/null || true
-  # Store.probeStore(1), the fixed identifier of the world's website data.
-  rm -rf "$HOME/Library/WebKit/com.lunbrowser.lun/WebsiteDataStore/$STORE"
+  # Store.probeStore(1), the fixed identifier of the world's website data,
+  # where WebKit keeps the app's: a folder named for its identifier.
+  rm -rf "$HOME/Library/WebKit/$IDENT/WebsiteDataStore/$STORE"
   echo "world \"$WORLD\" wiped"
 fi
-
-[ -d "build/Lun.app" ] || ./build.sh release
 
 # A world the bench is going to drive opens hidden. A test run that comes to
 # the front trips the probe's own guard, which hides the app and then refuses

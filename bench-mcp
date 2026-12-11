@@ -60,7 +60,11 @@ ROOT = Path(__file__).resolve().parent
 APP = str(ROOT / "build" / "Lun.app")
 HOME = os.path.expanduser("~")
 SUPPORT = f"{HOME}/Library/Application Support"
-WEBKIT = f"{HOME}/Library/WebKit/com.lunbrowser.lun"
+sys.path.insert(0, str(ROOT / "Tests"))
+import copy_apart  # noqa: E402
+# Never a copy of the real Lun: it would take the links meant for it.
+copy_apart.check(APP)
+WEBKIT = copy_apart.webkit(APP)
 LEASES = f"{HOME}/Library/Caches/com.lunbrowser.lun.bench-mcp"
 REAL = f"{SUPPORT}/Search"
 FIRST_SPACE = "00000000-0000-0000-0000-000000000001"
