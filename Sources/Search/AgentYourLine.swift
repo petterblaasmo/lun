@@ -15,6 +15,8 @@ struct AgentYourLine: View {
 
     @ObservedObject var tab: Tab
     @ObservedObject var session: AgentSession
+    /// A hairline over it; not right under a page, which has its own (DevFoot).
+    var ruled = true
     @ObservedObject private var ask = AgentAsk.shared
     @Environment(\.spaceTint) private var tint
 
@@ -61,7 +63,7 @@ struct AgentYourLine: View {
                 Self.wash(tint, asking: question != nil)
             }
         }
-        .overlay(alignment: .top) { Palette.hairline.frame(height: 1) }
+        .overlay(alignment: .top) { if ruled { Palette.hairline.frame(height: 1) } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(question == nil ? "\(session.client), \(status)" : "\(session.client) asks before submitting")
     }

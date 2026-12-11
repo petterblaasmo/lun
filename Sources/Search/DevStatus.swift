@@ -69,20 +69,32 @@ struct DevFoot: View {
                     .allowsHitTesting(false)
                 VStack(spacing: 0) {
                     if let agent {
-                        AgentYourLine(tab: tab, session: agent)
+                        AgentYourLine(tab: tab, session: agent, ruled: false)
                             .frame(height: AgentYourLine.height)
                     }
                     if dev {
                         if let kind = mode.panel(for: tab) {
-                            DevPanelView(tab: tab, kind: kind)
+                            DevPanelView(tab: tab, kind: kind, ruled: agent != nil)
                                 .frame(height: DevPanel.height)
                         }
-                        DevStatusLine(browser: browser, tab: tab, viewport: page.size, corner: corner)
+                        DevStatusLine(browser: browser, tab: tab, viewport: page.size, corner: corner,
+                                      ruled: agent != nil || mode.panel(for: tab) != nil)
                             .frame(height: DevStatusLine.height)
                     }
                 }
                 .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: corner, bottomTrailingRadius: corner,
                                                   style: .continuous))
+            }
+            // The first piece's hairline goes round the page's corners
+            // with it: straight across, it cut what they stand on off from
+            // the rest of the foot.
+            .overlay(alignment: .top) {
+                PageFootEdge(corner: corner)
+                    .fill(agent == nil && mode.panel(for: tab) != nil ? LabColours.line : Palette.hairline,
+                          style: FillStyle(eoFill: true))
+                    .frame(height: corner + PageFootEdge.width)
+                    .clipped()
+                    .allowsHitTesting(false)
             }
             .frame(width: page.width)
             .offset(x: page.minX, y: page.maxY - corner)
@@ -104,6 +116,26 @@ private struct PageFoot: Shape {
     }
 }
 
+/// A hairline along the outside of a page's rounded foot: the page's shape
+/// taken out of the same one a hairline larger, filled even-odd. Straight
+/// across for a page without corners.
+private struct PageFootEdge: Shape {
+    static let width: CGFloat = 1
+    let corner: CGFloat
+
+    func path(in rect: CGRect) -> Path {
+        func foot(out: CGFloat) -> Path {
+            let radius = corner > 0 ? corner + out : 0
+            return UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
+                .path(in: CGRect(x: rect.minX - out, y: rect.minY - corner * 2,
+                                 width: rect.width + out * 2, height: corner * 3 + out))
+        }
+        var path = foot(out: Self.width)
+        path.addPath(foot(out: 0))
+        return path
+    }
+}
+
 /// What the line counts, for a page with a recorder: quiet, in the
 /// window's own colours, the numbers that matter in ink and a problem in
 /// red only while there is one.
@@ -114,6 +146,8 @@ struct DevStatusLine: View {
     @ObservedObject var tab: Tab
     let viewport: CGSize
     let corner: CGFloat
+    /// A hairline over it; not right under a page, which has its own (DevFoot).
+    var ruled = true
     /// The counts to draw at once, for a picture of the line.
     var shown: LabTally?
     @ObservedObject private var mode = DevMode.shared
@@ -172,7 +206,7 @@ struct DevStatusLine: View {
         .padding(.trailing, 4 + corner / 3)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.ground)
-        .overlay(alignment: .top) { Palette.hairline.frame(height: 1) }
+        .overlay(alignment: .top) { if ruled { Palette.hairline.frame(height: 1) } }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .task(id: tab.id) { await count() }
         .accessibilityElement(children: .contain)
