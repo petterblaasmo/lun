@@ -71,10 +71,10 @@ final class OmniboxTransitionTests: XCTestCase {
     }
 
     /// Settings › The field in the middle of the window: an empty tab's
-    /// field on the window's centre too, at the page's height, and the keys
-    /// still its; an empty side of a pair keeps its own (#919). The window
-    /// is never shown.
-    func testBlankFieldUsesTheWindowCentreWhenAsked() async throws {
+    /// field, drawn by the window too, is in the middle of the page beside
+    /// the column, where the page's own is, and the keys still its; an empty
+    /// side of a pair keeps its own (#919). The window is never shown.
+    func testBlankFieldDrawnByTheWindowIsInTheMiddleOfThePage() async throws {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
@@ -112,7 +112,7 @@ final class OmniboxTransitionTests: XCTestCase {
 
         // The text field sits a little right of its card's middle, after the
         // card's icon: the same inset wherever the card is, so it is measured
-        // from the card centred on the window, the same with the column on
+        // from the card centred on the page, the same with the column on
         // either side.
         var insets: [CGFloat] = []
         for side in [SidebarPosition.left, .right] {
@@ -125,11 +125,11 @@ final class OmniboxTransitionTests: XCTestCase {
             prefs.fieldOnWindow = true
             try await Task.sleep(for: .milliseconds(450))
             let windowField = try fieldFrame()
-            insets.append(windowField.midX - content.bounds.midX)
-            XCTAssertEqual(pageField.midX - windowField.midX, (side == .left ? column : -column) / 2, accuracy: 2)
+            insets.append(windowField.midX - content.bounds.midX - (side == .left ? column : -column) / 2)
+            XCTAssertEqual(windowField.midX, pageField.midX, accuracy: 2)
             XCTAssertEqual(windowField.midY, pageField.midY, accuracy: 2)
         }
-        XCTAssertEqual(insets[0], insets[1], accuracy: 2, "centred on the window, whichever side the column is on")
+        XCTAssertEqual(insets[0], insets[1], accuracy: 2, "centred on the page, whichever side the column is on")
 
         browser.newTab()
         try await Task.sleep(for: .milliseconds(400))
