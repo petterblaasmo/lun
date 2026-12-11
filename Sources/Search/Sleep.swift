@@ -509,7 +509,7 @@ enum KeptSession {
 
     /// Publish the captured state only if the tab actually goes to sleep.
     static func remember(_ storage: String?, for tab: Tab, in browser: Browser) {
-        let open = Set((browser.tabs + browser.parkedTabs).map(\.id))
+        let open = Set((browser.tabs + browser.parkedTabs + browser.leftPages).map(\.id))
         kept = kept.filter { open.contains($0.key) }
         kept[tab.id] = storage
     }
@@ -605,7 +605,7 @@ enum KeptPlace {
     }
 
     static func remember(_ place: String?, for tab: Tab, in browser: Browser) {
-        let open = Set((browser.tabs + browser.parkedTabs).map(\.id))
+        let open = Set((browser.tabs + browser.parkedTabs + browser.leftPages).map(\.id))
         kept = kept.filter { open.contains($0.key) }
         kept[tab.id] = place
     }
