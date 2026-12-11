@@ -64,6 +64,59 @@ final class LiveGlassDrawnTests: XCTestCase {
         }
     }
 
+    /// A switch, seen through the glass itself: the pane for the tab picked
+    /// is at its row from the start, never at one between, and the last
+    /// tab's is taken away. One pane is left, on the row.
+    func testTheGlassDoesNotCrossTheRowsBetween() async throws {
+        guard #available(macOS 26, *) else { throw XCTSkip("Liquid Glass is from macOS 26") }
+        _ = NSApplication.shared
+        let reduce = Motion.testReduceMotion
+        Motion.testReduceMotion = false
+        defer { Motion.testReduceMotion = reduce }
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        browser.welcoming = false
+        browser.newsShowing = false
+        browser.prefs.liquidTabs = true
+        browser.prefs.defaultSidebar = true
+        browser.prefs.glass = false
+        for word in ["One", "Two", "Three", "Four", "Five", "Six"] {
+            if browser.tabs.last?.isBlank == false { browser.newTab() }
+            browser.tabs.last?.restore(url: URL(string: "about:blank#\(word)")!, title: word)
+        }
+        func row() throws -> CGRect { try XCTUnwrap(SideBar.liveRows[browser.activeID ?? UUID()]) }
+        browser.select(try XCTUnwrap(browser.tabs.first { $0.title == "One" }))
+        _ = try await draw(browser, name: "switch-before", dark: true)
+        let host = try XCTUnwrap(browser.window?.contentView)
+        func panes() -> [CGRect] {
+            func all(_ view: NSView) -> [NSView] { [view] + view.subviews.flatMap(all) }
+            return all(host).filter { $0 is NSGlassEffectView && $0.frame.height < 60 }.map { $0.convert($0.bounds, to: host) }
+        }
+        let from = try row()
+        XCTAssertEqual(panes().count, 1)
+        browser.select(try XCTUnwrap(browser.tabs.first { $0.title == "Six" }))
+        var seen: [CGRect] = []
+        var most = 0
+        for _ in 0..<60 {
+            try await Task.sleep(for: .milliseconds(8))
+            let now = panes()
+            most = max(most, now.count)
+            seen += now
+        }
+        let to = try row()
+        XCTAssertGreaterThan(abs(to.midY - from.midY), 100, "rows apart")
+        XCTAssertEqual(most, 2, "the last tab's pane fades as the new one comes")
+        for pane in seen {
+            let near = min(abs(pane.midY - from.midY), abs(pane.midY - to.midY))
+            XCTAssertLessThanOrEqual(near, Motion.lensIn.short + 1, "\(pane) is between \(from) and \(to)")
+        }
+        let left = panes()
+        XCTAssertEqual(left.count, 1)
+        XCTAssertEqual(try XCTUnwrap(left.first).midY, to.midY, accuracy: 1)
+        XCTAssertEqual(try XCTUnwrap(left.first).width, to.width, accuracy: 1)
+        print("lens seen:", Set(seen.map { Int($0.midY.rounded()) }).sorted(), "rows:", from.midY, to.midY)
+    }
+
     private func draw(_ browser: Browser, name: String, dark: Bool) async throws -> NSBitmapImageRep {
         let window = windows.first { ($0.contentView as? NSHostingView<ContentView>)?.rootView.browser === browser }
             ?? NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 760, height: 420),

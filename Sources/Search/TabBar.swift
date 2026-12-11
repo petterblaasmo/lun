@@ -14,7 +14,7 @@ struct TabBar: View {
 
     @Namespace private var pill
     /// The live tab's glass, when it is glass (LiquidTab.swift).
-    @StateObject private var lens = LensMotion()
+    @StateObject private var lens = LensPanes()
     /// The height the tabs and the bar's buttons take, centred in the bar:
     /// above and below it the bar is title bar (see DragStrip.band).
     @MainActor static var band: CGFloat { Shared.prefs.cards ? Metrics.standingTab : 30 }
@@ -214,7 +214,7 @@ struct TabBar: View {
                                 .frame(height: TabBar.band)
                                 // The live tab as a pane of Liquid Glass, held
                                 // to the run (LiquidTab.swift).
-                                .liveLens(browser, motion: lens, spills: .vertical)
+                                .liveLens(browser, panes: lens, spills: .vertical)
                                 .onAppear {
                                     revealedSpace = browser.spaceID
                                     reveal(reader, in: geo.size.width)
