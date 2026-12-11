@@ -40,17 +40,16 @@ struct Omnibox: View {
 
     /// How wide it is on a page this size.
     static func width(in page: CGSize) -> CGFloat { min(width, max(0, page.width - 28)) }
-    /// How wide it is, and how far from the middle, centred on a window
+    /// How wide it is, and how far from the window's middle, on a window
     /// this wide with the column `clear` wide down one side and the page's
-    /// card `far` from the other edge: in the middle while it misses the
-    /// column, then kept 14 pt off it and narrowed to the page beside it,
-    /// as far in from both its edges (#1286). Positive moves it right.
+    /// card `far` from the other edge: in the middle of the page beside the
+    /// column, 14 pt in from its edges at least (#1286), and of the window
+    /// with no column. On the window's own middle the field stood visibly
+    /// to one side of the page it lies on. Positive moves it right.
     static func place(across window: CGFloat, clear: CGFloat, far: CGFloat = 0, onRight: Bool = false) -> (width: CGFloat, shift: CGFloat) {
-        let whole = width(in: CGSize(width: window, height: 0))
-        guard clear > 0, (window - whole) / 2 < clear + 14 else { return (whole, 0) }
-        let narrowed = min(whole, max(0, window - clear - far - 28))
-        let shift = max(0, clear + 14 - (window - narrowed) / 2)
-        return (narrowed, onRight ? -shift : shift)
+        guard clear > 0 else { return (width(in: CGSize(width: window, height: 0)), 0) }
+        let shift = (clear - far) / 2
+        return (width(in: CGSize(width: window - clear - far, height: 0)), onRight ? -shift : shift)
     }
     /// How far down a page this size its top edge is: in the upper part, as
     /// Spotlight's, with room under it for the list.
@@ -74,8 +73,8 @@ struct Omnibox: View {
     /// (AddressLine.swift), which stands where the line is.
     var listOnly: CGFloat?
 
-    /// Drawn by the window, centred on all of it, for Settings › The field
-    /// in the middle of the window (idea 753).
+    /// Drawn by the window, over all of it, for Settings › The field in the
+    /// middle of the window (idea 753).
     var high = false
     /// The column beside it, for a field drawn on the whole window: how
     /// wide, on which side, and how far the page's card is from the other

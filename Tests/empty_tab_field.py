@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""An empty tab's field keeps off the column in a narrow window (#1396), and
-stands where ⌘T's field does (#1286).
+"""An empty tab's field keeps off the column in a narrow window (#1396), is in
+the middle of the page beside it, and stands where ⌘T's field does (#1286).
 
 Build first (`./build.sh`), then `python3 Tests/empty_tab_field.py`. Uses the
 split suite's harness: hidden, nothing shown, everything removed afterwards.
@@ -25,6 +25,7 @@ import split_view as sv  # noqa: E402
 sv.use("empty-tab-field")
 PICTURES = os.environ.get("EMPTY_TAB_FIELD_PICTURES")
 WIDTH = 640  # Omnibox.width
+GAP = 8  # Between the page's card and the window's edge (Chrome's farGap)
 WINDOWS = (640, 752, 900, 1000, 1500)
 t = sv.T()
 
@@ -109,17 +110,17 @@ try:
     over = walk(room, "over")
 
     for (side, window), (left, right) in empty.items():
-        middle = (window - WIDTH) / 2
         where = f"{window} wide, column " + (side if side == "folded" else f"on the {side}")
         at = f"{left:.0f} to {right:.0f}"
         if side == "left":
             t.ok(f"{where}: off the column ({at}, column to {wide:.0f})", left >= wide + 13.5, left - wide)
         if side == "right":
             t.ok(f"{where}: off the column ({at}, column from {window - wide:.0f})", right <= window - wide - 13.5, window - wide - right)
-        if side == "folded" or window == 1500:
-            card = min(WIDTH, window - 28)
-            t.ok(f"{where}: in the middle of the window ({at})",
-                 abs(left - (window - card) / 2) < 1 and abs(right - (window + card) / 2) < 1, (left, right, middle))
+        # The page's card: the window but for the column and the gap past it.
+        start, end = {"left": (wide, window - GAP), "right": (GAP, window - wide), "folded": (0, window)}[side]
+        card, middle = min(WIDTH, end - start - 28), (start + end) / 2
+        t.ok(f"{where}: in the middle of the page ({at})",
+             abs(left - (middle - card / 2)) < 1 and abs(right - (middle + card / 2)) < 1, (left, right, middle))
         there = over[side, window]
         t.ok(f"{where}: where ⌘T's field stands", abs(left - there[0]) < 1 and abs(right - there[1]) < 1, (left, right, there))
 finally:
