@@ -101,6 +101,7 @@ final class AgentDone: ObservableObject {
     var state: [[String: Any]] {
         all.map { done in
             ["client": done.client, "left": done.left.map { Bench.short($0) }, "line": done.line,
+             "asleep": done.left.filter(\.asleep).map { Bench.short($0) },
              "summary": done.summary.text(client: done.client, left: done.left.count),
              "sentence": done.summary.sentence(left: done.left.count), "summaryOpen": done.summaryOpen]
         }
