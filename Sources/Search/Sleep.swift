@@ -35,7 +35,15 @@ import WebKit
 // chosen. The look reads the wait each time, so it follows the switch at once.
 //
 // When macOS says memory is short, the wait shrinks, whatever was chosen: to
-// five minutes on a warning, to nothing when it is critical.
+// five minutes on a warning, to nothing when it is critical, for as long as
+// it says so (Pressure), and the pages holding most go first. A page holding
+// a great deal waits five minutes at any time (Heavy).
+//
+// A page an agent left open signed in as you (AgentDone) is a tab out of
+// sight too, in no row: it sleeps by the same clock, counted from when the
+// agent went or you last looked at it in the stage, and wakes when you pick
+// it there. An agent let go after five idle minutes left a Figma file
+// holding seven gigabytes for as long as its Done stayed in the column.
 //
 // A page that played sound and was paused, a track on SoundCloud or a
 // podcast, waits at least Later's two hours from when it was last heard:
@@ -112,8 +120,10 @@ extension Browser {
         let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
         source.setEventHandler { [weak self] in
             MainActor.assumeIsolated {
+                // At once, rather than at the next look: the look after it
+                // asks the kernel itself (Pressure.now).
                 guard let self, let event = self.pressure?.data else { return }
-                self.sleepIdle(within: event.contains(.critical) ? 0 : 5 * 60)
+                self.sleepIdle(pressure: event.contains(.critical) ? .critical : .warning)
             }
         }
         source.resume()
@@ -121,20 +131,49 @@ extension Browser {
     }
 
     /// Every tab that has gone long enough without being looked at, the one
-    /// left longest first.
-    func sleepIdle(within given: TimeInterval? = nil) {
+    /// left longest first; short of memory, the one holding most first.
+    /// `within`, for the bench and the tests: that wait for every tab, as
+    /// under pressure.
+    func sleepIdle(within given: TimeInterval? = nil, pressure: Pressure = .now) {
         guard prefs.sleepsTabs else { return }
-        let wait = given ?? Browser.sleepAfter
-        let now = Date()
-        // The rows of the other spaces too: parked is not the same as used.
-        let idle = (tabs + parkedTabs)
-            .filter { leftLongEnough($0, wait, pressed: given != nil, now: now) && awake(because: $0) == nil }
-            .sorted { $0.touched < $1.touched }
+        let pressed = given != nil || pressure != .normal
+        let idle = idleTabs(within: given, pressure: pressure)
+        let waits = Dictionary(idle.map { ($0.tab.id, $0.wait) }, uniquingKeysWith: { first, _ in first })
         // Looked at since the list was made, while the ones before it slept:
         // not idle any more.
-        sleepInTurn(idle) { [weak self] tab in
-            self?.leftLongEnough(tab, wait, pressed: given != nil) == true
+        sleepInTurn(idle.map { $0.tab }) { [weak self] tab in
+            guard let wait = waits[tab.id] else { return false }
+            return self?.leftLongEnough(tab, wait, pressed: pressed) == true
         }
+    }
+
+    /// The tabs `sleepIdle` asks to sleep, in the order it asks them, each
+    /// with the wait it was held to: the pace chosen, the pressure's while
+    /// memory is short, and five minutes for a page holding a great deal
+    /// (Heavy), whichever is shortest.
+    func idleTabs(within given: TimeInterval? = nil, pressure: Pressure = .now,
+                  now: Date = Date()) -> [(tab: Tab, wait: TimeInterval, weight: UInt64)] {
+        let pressed = given != nil || pressure != .normal
+        let line = Heavy.line()
+        // The rows of the other spaces too: parked is not the same as used.
+        var idle: [(tab: Tab, wait: TimeInterval, weight: UInt64)] = []
+        for tab in tabs + parkedTabs + leftPages where awake(because: tab) == nil {
+            let weight = Heavy.weight(of: tab) ?? 0
+            let wait = given ?? Browser.sleepWait(chosen: Browser.sleepAfter, pressure: pressure, heavy: weight >= line)
+            if leftLongEnough(tab, wait, pressed: pressed, now: now) { idle.append((tab, wait, weight)) }
+        }
+        // One at a time (sleepInTurn), so the order is what comes back
+        // first: with memory short, the most of it.
+        return pressed
+            ? idle.sorted { $0.weight != $1.weight ? $0.weight > $1.weight : $0.tab.touched < $1.tab.touched }
+            : idle.sorted { $0.tab.touched < $1.tab.touched }
+    }
+
+    /// How long a tab waits out of sight before it sleeps: the wait chosen,
+    /// no longer than the pressure's while memory is short, nor than
+    /// Heavy's for a page holding a great deal.
+    static func sleepWait(chosen: TimeInterval, pressure: Pressure, heavy: Bool) -> TimeInterval {
+        min(chosen, pressure.wait ?? chosen, heavy ? Heavy.wait : chosen)
     }
 
     /// One after another, not all at once: each is pictured at the screen's
@@ -241,17 +280,30 @@ extension Browser {
     func awake(because tab: Tab, leaving: Bool = false, byHand: Bool = false) -> String? {
         // With the last window closed (`shut`) nothing is on screen.
         if !shut, !leaving, visibleTabIDs.contains(tab.id) { return "on screen" }
+        // A page an agent left: on screen while you watch it in the stage.
+        let left = leftByAgent(tab)
+        if left, AgentLab.shared.hosted === tab || AgentWatch.shared.shown(tab.id) { return "on screen" }
         if tab.pin != nil, let kept = pinKept(tab) {
             // By hand, only a site that may notify keeps it, as elsewhere.
             if !(byHand && kept == "pinned") { return kept }
             if mayNotify(tab) { return "pinned, and its site may send notifications" }
         }
-        if tab.bench { return "a bench tab" }
+        if tab.bench, !left { return "a bench tab" }
         if tab.isBlank { return "blank" }
         if tab.asleep { return "already asleep" }
         guard tab.built != nil else { return "no page" }
         if tab.loading { return "still loading" }
         return busy(tab)
+    }
+
+    /// The pages agents left open here signed in as you, each under its
+    /// Done (AgentDone): nobody works in them any more, and they are in no
+    /// row to be looked at.
+    var leftPages: [Tab] { AgentDone.shared.dones(in: self).flatMap(\.left) }
+
+    /// Whether a tab is one of them.
+    func leftByAgent(_ tab: Tab) -> Bool {
+        tab.asYou && AgentDone.shared.dones(in: self).contains { $0.pages.contains(tab.id) }
     }
 
     /// Tabs › Put to Sleep: the tab in front let go of, as its own menu's
@@ -457,7 +509,7 @@ enum KeptSession {
 
     /// Publish the captured state only if the tab actually goes to sleep.
     static func remember(_ storage: String?, for tab: Tab, in browser: Browser) {
-        let open = Set((browser.tabs + browser.parkedTabs).map(\.id))
+        let open = Set((browser.tabs + browser.parkedTabs + browser.leftPages).map(\.id))
         kept = kept.filter { open.contains($0.key) }
         kept[tab.id] = storage
     }
@@ -553,7 +605,7 @@ enum KeptPlace {
     }
 
     static func remember(_ place: String?, for tab: Tab, in browser: Browser) {
-        let open = Set((browser.tabs + browser.parkedTabs).map(\.id))
+        let open = Set((browser.tabs + browser.parkedTabs + browser.leftPages).map(\.id))
         kept = kept.filter { open.contains($0.key) }
         kept[tab.id] = place
     }
