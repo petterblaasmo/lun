@@ -3431,6 +3431,8 @@ private struct SideRow: View, Equatable {
     }
 
     @State private var hovering = false
+    /// On the cross itself: the rest of the row steps back (TabCross).
+    @State private var overCross = false
     @State private var selectedOnPress = false
     @State private var shake: CGFloat = 0
     @State private var pressed = false
@@ -3467,6 +3469,8 @@ private struct SideRow: View, Equatable {
     /// pointer is on it. Fixed off (RetiredSettings): asleep or awake, a
     /// row looks the same, as in Arc.
     private var dim: Bool { prefs.dimsSleepingTabs && tab.asleep && !live && !hovering && !putAway }
+    /// The cross's key, set into the row's end: laid out 7 points from it.
+    private var crossKey: CrossKey { .fitted(height: layout.sideRow, middle: 14.5) }
 
     var body: some View {
         let _ = Bench.count("row")
@@ -3518,6 +3522,7 @@ private struct SideRow: View, Equatable {
                                 size: prefs.sideTitle, colour: ink, roomy: true, dim: putAway || dim, live: live)
                 }
             }
+            .stepsBack(overCross && hovering && closable)
             // Pushed to the leading edge by its frame, not a Spacer: the
             // row's spacing before a Spacer kept the title 8 points further
             // from the right edge than the icon is from the left, and a long
@@ -3556,7 +3561,7 @@ private struct SideRow: View, Equatable {
                 // The cross takes this place while the pointer is here; the
                 // speaker moves one place in, clear of the cross's reach.
                 .opacity(hovering && !speaker ? 0 : 1)
-                .padding(.trailing, hovering && speaker ? 23 : 0)
+                .padding(.trailing, hovering && speaker ? max(23, crossKey.end - 6) : 0)
             }
         }
         .padding(.trailing, status || peeking ? 7 : 0)
@@ -3572,34 +3577,28 @@ private struct SideRow: View, Equatable {
                     Rectangle()
                     LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
                         .frame(width: 16)
-                    Color.clear.frame(width: 26)
+                    Color.clear.frame(width: crossKey.end + 6)
                 }
             }
         }
         .overlay(alignment: .trailing) {
             if !editing {
-                ZStack {
-                    if hovering && closable {
-                        // A pinned row is put down, not closed (see
-                        // Browser.close), and says so, as Arc's does; so is
-                        // a grouped tab's page while it is open (closeTab).
-                        // Put down, its cross takes the pin away.
-                        Image(systemName: end.symbol)
-                            .font(.system(size: 9.5, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                            .frame(width: 15, height: 15)
-                            .transition(.opacity)
-                    }
-                }
-                .frame(width: 15, height: 15)
-                .overlay {
+                // A pinned row is put down, not closed (see Browser.close),
+                // and says so, as Arc's does; so is a grouped tab's page
+                // while it is open (closeTab). Put down, its cross takes
+                // the pin away.
+                let key = crossKey
+                let reach = max(30, key.end + 1)
+                TabCross(shown: hovering && closable, symbol: end.symbol, glyph: 9.5, key: key, over: $overCross) { down in
                     Color.clear
-                        .frame(width: 30, height: layout.sideRow)
+                        .frame(width: reach, height: layout.sideRow)
                         .contentShape(Rectangle())
+                        .modifier(Pressing(down: down))
                         .onTapGesture {
                             guard hovering && closable else { return }
                             if end == .removePin { browser.removePin(tab) } else { close() }
                         }
+                        .offset(x: (30 - reach) / 2)
                 }
                 .padding(.trailing, 7)
             }

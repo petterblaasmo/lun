@@ -1101,6 +1101,8 @@ private struct TabPill: View, Equatable {
     }
 
     @State private var hovering = false
+    /// On the cross itself: the rest of the tab steps back (TabCross).
+    @State private var overCross = false
     @State private var shake: CGFloat = 0
     @State private var pressed = false
     /// The press just made picked this tab (TabPress): the release has then
@@ -1160,6 +1162,11 @@ private struct TabPill: View, Equatable {
     /// lets its page go, and the cross only shows under the pointer.
     private var crossSymbol: String { browser.putsAway(tab) ? "minus" : "xmark" }
     private var crossHelp: String { browser.putsAway(tab) ? "Put Away" : "Close Tab" }
+
+    /// The cross's key, as tall as the pill or the card's tab leaves room for.
+    private var crossKey: CrossKey {
+        .fitted(height: stands ? TabBar.band : 28, middle: Metrics.tabTrail + Metrics.tabCloseSlot / 2)
+    }
 
     /// A pinned tab is a square, an edited one is a field, everything else is
     /// its share of what is left.
@@ -1273,13 +1280,8 @@ private struct TabPill: View, Equatable {
         if compact {
             ZStack {
                 if live && hovering {
-                    Image(systemName: crossSymbol)
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(Palette.muted)
-                        .frame(width: 15, height: 15)
-                        .background(Palette.fill, in: Circle())
-                        .help(crossHelp)
-                        .transition(.opacity)
+                    // The cross, drawn over this with what takes its press.
+                    Color.clear
                 } else if let number = shortcutNumbers[tab.id] {
                     TabShortcutNumber(number: number)
                 } else if tab.loading {
@@ -1294,8 +1296,11 @@ private struct TabPill: View, Equatable {
             // The cross alone; the rest of the tab still edits its address.
             .overlay {
                 if live {
-                    CloseClick(armed: hovering, act: close)
-                        .frame(width: 22, height: 22)
+                    TabCross(shown: hovering, symbol: crossSymbol, key: CrossKey(side: 22, corner: 7), over: $overCross) { down in
+                        CloseClick(armed: hovering, pressing: { down.wrappedValue = $0 }, act: close)
+                            .frame(width: 22, height: 22)
+                            .help(crossHelp)
+                    }
                 }
             }
             .padding(.vertical, 6)
@@ -1311,40 +1316,43 @@ private struct TabPill: View, Equatable {
                 TabAddressField(browser: browser)
                     .frame(height: 16)
             } else {
-                if !tab.isBlank || prefs.glyph == .icons {
-                    Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: Metrics.tabMark, dim: dim,
-                         contrast: prefs.highContrastText, globe: prefs.glyph == .icons)
-                        .overlay(alignment: .bottomTrailing) { AgentMark(tab: tab) }
+                Group {
+                    if !tab.isBlank || prefs.glyph == .icons {
+                        Mark(icon: prefs.glyph == .icons ? tab.icon : nil, letter: tab.monogram, size: Metrics.tabMark, dim: dim,
+                             contrast: prefs.highContrastText, globe: prefs.glyph == .icons)
+                            .overlay(alignment: .bottomTrailing) { AgentMark(tab: tab) }
+                    }
+                    if tab.bench, !tab.agent {
+                        // A script's tab, not yours.
+                        Image(systemName: "flask")
+                            .font(.system(size: 9))
+                            .foregroundStyle(colour.opacity(0.7))
+                            .help("Opened by a script")
+                    }
+                    if tab.shy {
+                        // Quiet, and only on the tabs that keep nothing.
+                        Image(systemName: "eye.slash")
+                            .font(.system(size: 9))
+                            .foregroundStyle(colour.opacity(0.7))
+                    }
+                    if tab.recording {
+                        // An extension recording from this page (RecordingIndicator).
+                        Image(systemName: "record.circle")
+                            .font(.system(size: 10))
+                            .foregroundStyle(colour.opacity(0.8))
+                            .help("Recording")
+                    }
+                    // The camera and the microphone the page has, each to pause
+                    // (CaptureSign.swift).
+                    CaptureSign(tab: tab, colour: colour)
+                    // A window the page asked for was refused (BlockedPopups).
+                    PopupSign(browser: browser, tab: tab, colour: colour)
+                    // The page is translated (Translate.swift).
+                    TranslateSign(tab: tab, colour: colour)
+                    TitleAtRest(label: tab.label, rest: rest, shown: atRest, hovering: hovering,
+                                size: 13, colour: colour, roomy: false, dim: dim, live: live, record: tab.id)
                 }
-                if tab.bench, !tab.agent {
-                    // A script's tab, not yours.
-                    Image(systemName: "flask")
-                        .font(.system(size: 9))
-                        .foregroundStyle(colour.opacity(0.7))
-                        .help("Opened by a script")
-                }
-                if tab.shy {
-                    // Quiet, and only on the tabs that keep nothing.
-                    Image(systemName: "eye.slash")
-                        .font(.system(size: 9))
-                        .foregroundStyle(colour.opacity(0.7))
-                }
-                if tab.recording {
-                    // An extension recording from this page (RecordingIndicator).
-                    Image(systemName: "record.circle")
-                        .font(.system(size: 10))
-                        .foregroundStyle(colour.opacity(0.8))
-                        .help("Recording")
-                }
-                // The camera and the microphone the page has, each to pause
-                // (CaptureSign.swift).
-                CaptureSign(tab: tab, colour: colour)
-                // A window the page asked for was refused (BlockedPopups).
-                PopupSign(browser: browser, tab: tab, colour: colour)
-                // The page is translated (Translate.swift).
-                TranslateSign(tab: tab, colour: colour)
-                TitleAtRest(label: tab.label, rest: rest, shown: atRest, hovering: hovering,
-                            size: 13, colour: colour, roomy: false, dim: dim, live: live, record: tab.id)
+                .stepsBack(overCross)
             }
 
             Spacer(minLength: Metrics.tabSpring)
@@ -1359,7 +1367,7 @@ private struct TabPill: View, Equatable {
             HStack(spacing: 0) {
                 if speaker {
                     Speaker(tab: tab)
-                        .padding(.trailing, hovering ? 8 : 0)
+                        .padding(.trailing, hovering ? max(8, crossKey.end - Metrics.tabTrail - Metrics.tabCloseSlot + 2) : 0)
                         .transition(.opacity)
                 }
 
@@ -1367,15 +1375,7 @@ private struct TabPill: View, Equatable {
                 // One slot doing two jobs: the cross when the pointer is here, the
                 // ring while the page is still coming, never both.
                 ZStack {
-                    if hovering {
-                        Image(systemName: crossSymbol)
-                            .font(.system(size: 8, weight: .semibold))
-                            .foregroundStyle(Palette.muted)
-                            .frame(width: 15, height: 15)
-                            .background(Palette.fill, in: Circle())
-                            .help(crossHelp)
-                            .transition(.opacity)
-                    } else if tab.loading {
+                    if tab.loading, !hovering {
                         Ring().transition(.opacity)
                     }
                 }
@@ -1390,8 +1390,14 @@ private struct TabPill: View, Equatable {
                 // cross shows (see CloseClick).
                 .overlay {
                     if !editing {
-                        CloseClick(armed: hovering, act: close)
-                            .frame(width: 30, height: 28)
+                        let key = crossKey
+                        let reach = max(30, key.end + 1)
+                        TabCross(shown: hovering, symbol: crossSymbol, key: key, over: $overCross) { down in
+                            CloseClick(armed: hovering, pressing: { down.wrappedValue = $0 }, act: close)
+                                .frame(width: reach, height: max(28, key.side))
+                                .offset(x: (30 - reach) / 2)
+                                .help(hovering ? crossHelp : "")
+                        }
                     }
                 }
                 .animation(nil, value: hovering)
@@ -2812,6 +2818,9 @@ struct CloseClick: NSViewRepresentable {
     let armed: Bool
     /// The tab whose cross it is, for a test to find it by.
     var tab: UUID? = nil
+    /// Told when a release now would close the tab, and when it no longer
+    /// would: the button up, or moved off with it down.
+    var pressing: ((Bool) -> Void)? = nil
     let act: () -> Void
 
     func makeNSView(context: Context) -> NSView { Cross() }
@@ -2819,6 +2828,7 @@ struct CloseClick: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         (view as? Cross)?.armed = armed
         (view as? Cross)?.tab = tab
+        (view as? Cross)?.pressing = pressing
         (view as? Cross)?.act = act
     }
 
@@ -2829,8 +2839,16 @@ struct CloseClick: NSViewRepresentable {
     final class Cross: NSView {
         var armed = false
         var tab: UUID?
+        var pressing: ((Bool) -> Void)?
         var act: () -> Void = {}
         private var pressed = false
+        private var told = false
+
+        private func tell(_ down: Bool) {
+            guard down != told else { return }
+            told = down
+            pressing?(down)
+        }
 
         /// Never the window's to drag from: the press is the cross's.
         override var mouseDownCanMoveWindow: Bool { false }
@@ -2847,6 +2865,12 @@ struct CloseClick: NSViewRepresentable {
         override func mouseDown(with event: NSEvent) {
             pressed = true
             CloseClick.pressedAt = event.timestamp
+            tell(true)
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard pressed else { return }
+            tell(bounds.contains(convert(event.locationInWindow, from: nil)))
         }
 
         /// On the release, and only if it is still over the cross: a press
@@ -2854,6 +2878,7 @@ struct CloseClick: NSViewRepresentable {
         override func mouseUp(with event: NSEvent) {
             guard pressed else { return }
             pressed = false
+            tell(false)
             if bounds.contains(convert(event.locationInWindow, from: nil)) { act() }
         }
     }

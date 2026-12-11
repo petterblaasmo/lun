@@ -183,6 +183,8 @@ private struct SplitTabHalf: View {
     let pill: Namespace.ID
     @Binding var hovered: Tab.ID?
     @State private var selectedOnPress = false
+    /// On the cross itself: the rest of the half steps back (TabCross).
+    @State private var overCross = false
 
     private var hovering: Bool { hovered == tab.id }
     private var title: String { tab.label.isEmpty ? "New Tab" : tab.label }
@@ -299,6 +301,7 @@ private struct SplitTabHalf: View {
     private var row: some View {
         HStack(spacing: stacked ? 8 : 5) {
             titleContent
+                .stepsBack(overCross && hovering)
                 .padding(.leading, stacked ? 10 : 0)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .frame(height: stacked ? height : 16)
@@ -375,15 +378,15 @@ private struct SplitTabHalf: View {
     }
 
     private var closeButton: some View {
-        Image(systemName: "xmark")
-            .font(.system(size: 8, weight: .semibold))
-            .foregroundStyle(Palette.muted)
-            .frame(width: 15, height: 15)
-            .background(hovering ? Palette.fill : .clear, in: Circle())
-            .opacity(hovering ? 1 : 0)
-            .overlay {
-                CloseClick(armed: hovering, tab: tab.id) { browser.closeTab(tab) }
-                    .frame(width: 26, height: stacked ? height : Self.pillHeight)
-            }
+        // Across the top the halves are short of room: a smaller key, clear
+        // of the title.
+        let key = stacked ? CrossKey.fitted(height: height, middle: 14.5)
+            : .fitted(height: Self.pillHeight, middle: 11.5, largest: 20)
+        let reach = stacked ? max(26, 2 * (key.end - 14.5)) : 26
+        return TabCross(shown: hovering, symbol: "xmark", key: key, over: $overCross) { down in
+            CloseClick(armed: hovering, tab: tab.id, pressing: { down.wrappedValue = $0 }) { browser.closeTab(tab) }
+                .frame(width: reach, height: stacked ? height : Self.pillHeight)
+        }
+        .padding(.leading, stacked ? max(0, key.end - 30) : 0)
     }
 }
