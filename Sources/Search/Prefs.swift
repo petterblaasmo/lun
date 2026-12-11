@@ -169,6 +169,36 @@ enum SidebarDefault {
     }
 }
 
+/// What ⌘T does when the settings have no line for it. The field raised
+/// over the page you are on, as in Arc and Zen, for a Lun opened for the
+/// first time (11 Dec 2026): a new tab is then no page of its own, and the
+/// blank one is only what a window with nothing open shows. A tab of its
+/// own before that, and nobody already using Lun sees ⌘T change with an
+/// update: `settle` writes the old way down for them, once, before the
+/// setting is first read, as SidebarDefault does for the tabs' place.
+enum NewTabDefault {
+    /// Set at the first launch of a build that knows the new default (see
+    /// SidebarDefault.settledKey).
+    static let settledKey = "newtab.settled"
+
+    /// The floating field, except in a test world: the hidden suites were
+    /// written against ⌘T opening a tab and set `newtab.floating` when they
+    /// want the field.
+    static func fresh(testing: Bool) -> Bool { !testing }
+
+    /// One time only. A Lun that ran before this build, with no line for
+    /// what ⌘T does, opened a tab: that is written down, so the new default
+    /// never reaches it. A choice already made is left as it is.
+    static func settle(_ store: UserDefaults, testing: Bool, ranBefore: Bool) {
+        guard !store.bool(forKey: NewTabDefault.settledKey) else { return }
+        store.set(true, forKey: NewTabDefault.settledKey)
+        guard fresh(testing: testing), store.object(forKey: "newtab.floating") == nil else { return }
+        if ranBefore || SidebarDefault.traces.contains(where: { store.object(forKey: $0) != nil }) {
+            store.set(false, forKey: "newtab.floating")
+        }
+    }
+}
+
 @MainActor
 final class Preferences: ObservableObject {
     private let store = Store.settings
@@ -1436,8 +1466,9 @@ final class Preferences: ObservableObject {
     }
     /// ⌘T raises the field over the page you are on, as in Arc, and a tab is
     /// only made once Return sends it somewhere. Escape, ⌘W or a click
-    /// outside puts the field away and leaves you where you were. Off unless
-    /// asked for.
+    /// outside puts the field away and leaves you where you were. On for a
+    /// Lun opened for the first time, off for one from before unless asked
+    /// for (NewTabDefault).
     @Published var floatingNewTab: Bool {
         didSet { store.set(floatingNewTab, forKey: "newtab.floating") }
     }
@@ -1744,7 +1775,8 @@ final class Preferences: ObservableObject {
         // On for everyone who never touched it (Drice, 25 Nov 2026).
         commandBar = store.object(forKey: "commandbar") as? Bool ?? true
         handoff = store.bool(forKey: "handoff")
-        floatingNewTab = store.bool(forKey: "newtab.floating")
+        NewTabDefault.settle(store, testing: Store.testing, ranBefore: SidebarDefault.ranBefore(in: Store.folder))
+        floatingNewTab = store.object(forKey: "newtab.floating") as? Bool ?? NewTabDefault.fresh(testing: Store.testing)
         newTabEveryTime = store.bool(forKey: "tabs.newEveryTime")
         fieldOnWindow = store.bool(forKey: "field.window")
         fieldHidesPage = store.bool(forKey: "field.hidesPage")

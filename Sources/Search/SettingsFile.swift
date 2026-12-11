@@ -134,7 +134,7 @@ enum SettingsFile {
         // Notes the app keeps, not choices: the welcome walked through, what
         // a launch settled once, the kind of build passkeys were last set
         // under, the update hidden from the window.
-        "welcomed", SidebarDefault.settledKey, "passkeys.for", "passkeys.entitled", UpdateNotice.hiddenKey,
+        "welcomed", SidebarDefault.settledKey, NewTabDefault.settledKey, "passkeys.for", "passkeys.entitled", UpdateNotice.hiddenKey,
         // Where things were left: the column narrowed to its strip, the
         // widths the column and the side panel were dragged to, the last
         // answers to Which Space.
