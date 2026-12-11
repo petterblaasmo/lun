@@ -2124,18 +2124,36 @@ final class AgentControl: ObservableObject {
                         throw AgentRefusal(code: "bad_request", message: "device is for a headless tab of your own",
                                            hint: "Leave out live, or leave out device.")
                     }
-                    // A page of its own like the rest, under its card, but
-                    // in your space's store: signed in as you are.
                     let size = AgentRules.viewport(width: nil, height: nil)
-                    let tab = browser.openAgentPage(url, store: Spaces.store(for: browser.spaceID), load: false)
-                    tab.asYou = true
+                    // The page it left here on this address before it was
+                    // let go (AgentDone): that one again, as it was, rather
+                    // than the page a second time beside it.
+                    let left = request["new"] as? Bool == true
+                        ? nil : AgentDone.shared.left(by: session.client, on: url, in: browser)
+                    let tab: Tab
+                    if let left {
+                        tab = left.tab
+                        AgentDone.shared.takeBack(tab, from: left.done)
+                        // One that slept since has its page again.
+                        tab.wake()
+                    } else {
+                        // A page of its own like the rest, under its card,
+                        // but in your space's store: signed in as you are.
+                        tab = browser.openAgentPage(url, store: Spaces.store(for: browser.spaceID), load: false)
+                        tab.asYou = true
+                    }
+                    let taken = left != nil
                     session.own.insert(tab.id)
                     note(tab, ["do": "viewport", "width": Int(size.width), "height": Int(size.height)])
                     note(tab, ["do": "goto", "url": url.absoluteString])
                     PageRoom.headless.house(tab, size: size)
                     work(on: tab, session)
-                    tab.go(to: Browser.page(url))
-                    settle(tab, session, timeout: request["timeout"] as? Double ?? 20, answer)
+                    if !taken { tab.go(to: Browser.page(url)) }
+                    settle(tab, session, timeout: request["timeout"] as? Double ?? 20) { out in
+                        var out = out
+                        if taken { out["note"] = "The tab you left on this address, as it was. open_tab with new: true opens another." }
+                        answer(out)
+                    }
                 } else {
                     var store = headlessStore(session)
                     var named: String?

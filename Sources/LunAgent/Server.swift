@@ -560,6 +560,8 @@ final class MCPServer {
                  + "connections instead, so a sign-in lasts (the person can sign in for you with show_tab). live: true "
                  + "opens it signed in as the person is, in their cookies and storage: evaluate, storage and the developer "
                  + "tools are refused there, and it stays for them, under your card's Done, when you disconnect. "
+                 + "A live tab you left on the same address is used again, as it was, rather than opened twice; "
+                 + "new: true opens another. "
                  + "device lays a headless tab out as a named device: its size and user agent at once (" + devices + "); "
                  + "width and height given too win over the device's. "
                  + "If the person let you use their dev servers and one of their dev tabs is on the same server "
