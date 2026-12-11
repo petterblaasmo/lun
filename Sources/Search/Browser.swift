@@ -6452,6 +6452,7 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func select(_ tab: Tab, floatPrevious: Bool = true, unfoldGroup: Bool = true) {
+        // trial: a change inside a function, for timing the build
         // Watching an agent's page here: back to your tab (AgentLab).
         AgentLab.shared.leave(in: self)
         // Paused from the player and gone to: the pause is the page's now,
