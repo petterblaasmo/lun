@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.4.9
+
+- A fix for Lun quitting on macOS 26 when its window was resized while something in it moved.
+- A page out of sight that holds more than a twelfth of the Mac's memory sleeps after five minutes, not the wait chosen in Settings. While macOS says memory is short, every tab out of sight sleeps sooner, the heaviest first.
+- On macOS 26, Lun lets macOS offer codes from Messages and Mail in a page's fields again.
+- With the pointer on a tab's ×, a key shows under it and the rest of the tab steps back, so you see what is about to close.
+- With tabs as icons only, every tab has its × on hover, not only the one you're on.
+- The Liquid Glass under the tab you're on settles into place instead of travelling past the tabs between.
+- Resting the pointer on a tab or pin no longer opens a picture of its page.
+- Blank tabs and Lun's own pages lie on a deeper ground with a hint of the space's colour.
+- Back, forward and reload are larger.
+- A bookmark menu stays open when you ⌘-click a bookmark, so you can open several.
+- Show Back History and Show Forward History are commands, and can have keys of their own in Settings › Shortcuts.
+- In a new Lun, ⌘T raises the floating field over the page. A Lun already in use keeps its ⌘T.
+- Darken Pages That Stay Light works in Peek and Little Lun the first time you see a site.
+- An extension's redirect with an optional part in its pattern goes to the right address.
+- Webflow staging sites (name.webflow.io) are in Developer Mode by themselves, and the line over the developer footer follows the page's corners.
+- A coding agent that comes back to a page it left signed in as you gets that tab again, not a second copy.
+
 ## 0.4.8
 
 - A pin or tab wears only its own account's unread count. An icon a page changes stays with the profile or space it was drawn for.
