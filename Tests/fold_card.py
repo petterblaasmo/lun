@@ -13,9 +13,8 @@ running 216 points past the window's right edge both ways; folded, a gap
 and round corners stayed round the page; and the buttons, on an animation
 of their own, ran a frame or two ahead of the column.
 
-The page is again laid out once and held through the slide
-(Browser.holdPage), now with the card cut where it is in the window, so
-nothing of the card runs past the window's edge.
+Now the card is cut where it is in the window, so nothing of it runs past
+the window's edge, and the page is laid out in it as it goes (PageRide).
 """
 import os, sys, time, json
 from pathlib import Path

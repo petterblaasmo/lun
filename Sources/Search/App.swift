@@ -731,7 +731,7 @@ private final class WeakWindow {
 
 struct ContentView: View {
     @ObservedObject var browser: Browser
-    /// ⌘S holding the page still (Browser.holdPage).
+    /// ⌘S holding the stage at one size (Browser.holdPage).
     @ObservedObject private var hold: FoldHold
 
     init(browser: Browser) {
@@ -1126,7 +1126,7 @@ struct ContentView: View {
     /// carried by half the difference, so it stays in the card's middle.
     /// The column's edge is being dragged: the page keeps to that edge.
     private var edgeHeld: Bool { edges.side != nil }
-    /// ⌘S sliding the column, the page held still (Browser.holdPage).
+    /// ⌘S sliding the column, the stage held at one size (Browser.holdPage).
     private var foldHeld: Bool { hold.on && !edgeHeld }
     /// Where the page is laid out in the window, not animated: what the
     /// card is cut from while the page is held.
