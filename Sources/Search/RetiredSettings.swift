@@ -145,6 +145,10 @@ enum RetiredSettings {
         // "on" written that day goes too.
         ("tabs.sleep.dim", false), ("tabs.closeGoesBack", true), ("tabs.lazy", true), ("tabs.shortcuts", true),
         ("tabs.newAfterLast", true), ("tabs.clickRenames", true), ("pins.list", true), ("pins.colour", true),
+        // The card with a picture of a tab's page on hover, off (10 Dec
+        // 2026): it covered the page for a tab only passed over. A pinned
+        // square says its name in a tooltip instead.
+        ("pins.preview", false),
         // Browsing (1 Dec 2026): Return takes the top suggestion, full
         // screen stays on this desktop, Esc twice leaves it, the floating
         // video minimizes, the site's own Markdown is read, Hide Elements
@@ -195,7 +199,7 @@ enum RetiredSettings {
         "home.theme", "home.theme.image", "home.tuning", "home.shuffle",
         // Tabs & Spaces (see `rows`).
         "tabs.sleep", SleepPace.key, "tabs.switcherLeavesOutPins", "tabs.closeWindow",
-        "field.closesTab", "tabs.mirror", "spaces.commandNumbers", "home.tiles", "pins.preview",
+        "field.closesTab", "tabs.mirror", "spaces.commandNumbers", "home.tiles",
         // Browsing (see `rows`).
         "links.peek", "links.peekClick", "float.leave", "float.away", "meet.pip", "translate.target", "pageZoom",
         "pages.capture", "pages.capture.copyOnly", "autoscroll",
