@@ -9,9 +9,14 @@ name: CI
 # second build job, and full runs for every merge to main, queued behind
 # each other for half an hour.
 #
-# Built once, then tested on four Macs at a time from what was built: each
-# test class runs in a process of its own (scripts/ci/tests.py), so one class
-# that leaves something behind can't fail the next. A class that fails is run
+# Built once, from what the last build on main left (.build, kept in the
+# cache): only what changed since is compiled. A checkout stamps every file
+# with now, which the compiler takes for a change, so each file is first
+# given a time made from its contents (scripts/ci/mtimes.py).
+#
+# Then tested on four Macs at a time from what was built: each test class
+# runs in a process of its own (scripts/ci/tests.py), two at a time on each
+# Mac, so one class that leaves something behind can't fail the next. A class that fails is run
 # again alone; a test that only failed once is flagged as flaky, not failed,
 # and the tests listed in Tests/known-failures.txt are warnings with their
 # reason. Red means a test failed twice, by itself.
@@ -32,6 +37,10 @@ on:
   schedule:
     - cron: "41 3 * * *"
   workflow_dispatch:
+    inputs:
+      jobs:
+        description: Test classes at a time on each Mac
+        default: "2"
 
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
@@ -51,6 +60,17 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+      - name: The same time for the same file
+        id: tools
+        run: |
+          python3 scripts/ci/mtimes.py
+          echo "swift=$(swift --version 2>&1 | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+      - name: What the last build left
+        uses: actions/cache/restore@v4
+        with:
+          path: .build
+          key: build-${{ steps.tools.outputs.swift }}-${{ github.sha }}
+          restore-keys: build-${{ steps.tools.outputs.swift }}-
       - name: Build everything
         run: |
           swift --version
@@ -60,6 +80,16 @@ jobs:
             exit 1
           fi
           tail -1 build.log
+          echo "compiled: $(grep -c "Compiling\|Emitting module" build.log || true) steps"
+      - name: Keep the build for the next
+        # Main's only (and a run by hand's): a pull request can read main's
+        # cache and its own, and ten of them saving theirs would push main's
+        # out of the 10 GB the repository has.
+        if: github.event_name != 'pull_request'
+        uses: actions/cache/save@v4
+        with:
+          path: .build
+          key: build-${{ steps.tools.outputs.swift }}-${{ github.sha }}
       - name: List the tests
         if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
         run: swift test list --skip-build > tests.txt && wc -l < tests.txt
@@ -101,7 +131,7 @@ jobs:
           name: products
       - run: tar -xzf products.tgz
       - name: Unit tests, one class at a time
-        run: python3 scripts/ci/tests.py --list tests.txt --bundle "$(find .build -maxdepth 4 -name tests.xctest | head -1)" --shard ${{ matrix.shard }} --of 4
+        run: python3 scripts/ci/tests.py --list tests.txt --bundle "$(find .build -maxdepth 4 -name tests.xctest | head -1)" --shard ${{ matrix.shard }} --of 4 --jobs ${{ inputs.jobs || 2 }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
