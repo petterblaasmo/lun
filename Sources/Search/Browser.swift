@@ -558,8 +558,8 @@ final class Browser: NSObject, ObservableObject {
     /// already has the room, the column has not moved yet (see
     /// Browser.toggleFold).
     @Published var foldingAway = false
-    /// ⌘S sliding the column: the page held at the larger of its two
-    /// sizes, laid out once rather than at every frame (Browser.holdPage).
+    /// ⌘S sliding the column: the window's stage held at the larger of its
+    /// two sizes, its pages going with the card in it (Browser.holdPage).
     /// Its own object, watched by the window's stage alone: the rest of
     /// the window has nothing to do when it starts or ends.
     let foldHold = FoldHold()

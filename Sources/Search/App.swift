@@ -731,7 +731,7 @@ private final class WeakWindow {
 
 struct ContentView: View {
     @ObservedObject var browser: Browser
-    /// ⌘S holding the page still (Browser.holdPage).
+    /// ⌘S holding the stage at one size (Browser.holdPage).
     @ObservedObject private var hold: FoldHold
 
     init(browser: Browser) {
@@ -791,15 +791,15 @@ struct ContentView: View {
             // strip, not behind them — a page sliding beneath floating chrome
             // is a browser showing off, and it costs a compositing pass.
             //
-            // When ⌘S slides the column or the strip, the page is held at
-            // the larger of its two sizes and the card alone moves, cutting
-            // it (Browser.holdPage): laid out once as the column starts going
-            // away, once as it lands coming back. Laid out at every frame of
-            // the slide, a heavy page kept WebKit 10 to 20 frames behind,
-            // the column skipping frames and the page snapping into place
-            // after it. WebKit draws a new size a frame or more late, and
-            // the stage keeps that drawing against the edge that stays
-            // meanwhile (PinnedDrawing).
+            // When ⌘S slides the column or the strip, this stage is held at
+            // the larger of its two sizes (Browser.holdPage), so nothing
+            // here is laid out again, and the pages in it go with the card:
+            // each is given a new size as soon as WebKit has drawn it at
+            // the last, and one too slow for that is carried along at the
+            // size it has (PageRide). Given every frame's size, a heavy page
+            // kept WebKit 10 to 20 frames behind, the column skipping frames
+            // and the page snapping into place after it; held still and
+            // only cut, it took no part in the slide at all.
             //
             // With the tabs down the side the page is a card on the window's
             // ground: a gap on the far side and along the bottom here, at the
@@ -861,8 +861,8 @@ struct ContentView: View {
                 // edge has moved (ColumnDragTests).
                 //
                 // Nor while ⌘S slides the column (Browser.holdPage): the
-                // page holds still where it was laid out, and the card
-                // alone moves, cutting it.
+                // stage holds still where it was laid out, and puts its
+                // pages where the card is itself (PaneStage.Ride).
                 .modifier(PixelOffset(offset: foldHeld ? .zero
                                         : CGSize(width: edgeHeld ? (sideOnRight ? farGap : chrome.width)
                                                                  : (cardLeading - cardTrailing) / 2,
@@ -888,7 +888,7 @@ struct ContentView: View {
                 .modifier(CardClip(card: pageInsets, corner: cardCorner, scale: displayScale,
                                    on: cards || topCard || foldHeld || (edgeHeld && sideOnRight && browser.glassUnder),
                                    squareTop: topCard || rowsInCard, centred: !edgeHeld, cut: revealed,
-                                   laid: foldHeld ? laidInsets : nil))
+                                   laid: foldHeld ? laidInsets : nil, goal: pageInsets))
 
             // An extension's side panel, on the side away from the column
             // (see SidePanel.swift); two pages in Split View share what's left.
@@ -1126,7 +1126,7 @@ struct ContentView: View {
     /// carried by half the difference, so it stays in the card's middle.
     /// The column's edge is being dragged: the page keeps to that edge.
     private var edgeHeld: Bool { edges.side != nil }
-    /// ⌘S sliding the column, the page held still (Browser.holdPage).
+    /// ⌘S sliding the column, the stage held at one size (Browser.holdPage).
     private var foldHeld: Bool { hold.on && !edgeHeld }
     /// Where the page is laid out in the window, not animated: what the
     /// card is cut from while the page is held.
