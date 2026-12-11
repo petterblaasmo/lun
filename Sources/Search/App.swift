@@ -2202,9 +2202,9 @@ struct ContentView: View {
     /// Search's keys are Search's. The keys that make and close tabs and move
     /// between them stay Search's first, as Chrome keeps them its own.
     ///
-    /// ⌘K is always Search's, on every page: the way to any open page is
-    /// the one key that must never be taken (Drice; #238). Slack, X, GitHub
-    /// and ChatGPT use it themselves, and given it first they kept it.
+    /// ⌘K was Search's on every page, since Slack, X, GitHub and ChatGPT
+    /// kept it when given it first. A second press now gets Search Tabs on
+    /// those (PressAgain), so their own ⌘K menus have the first.
     ///
     /// ⌘← and ⌘→ are Search's too while nothing is being typed: WebKit takes
     /// them to scroll the page sideways and never hands them back, so
@@ -2236,7 +2236,7 @@ struct ContentView: View {
     }
 
     /// The keys a page never gets first, whatever it is doing: making,
-    /// closing and moving between tabs, ⌘K, and ⌘R. Google Sheets takes ⌘R
+    /// closing and moving between tabs, and ⌘R. Google Sheets takes ⌘R
     /// for Fill Right, and given it first kept it, so the page never
     /// reloaded (#500); Safari reloads. With Reload Page's key cleared in
     /// Settings › Shortcuts the key is freed before it gets here, and is
@@ -2244,7 +2244,6 @@ struct ContentView: View {
     static func keptFromPage(_ key: String, shifted: Bool, option: Bool) -> Bool {
         (key == "t") || (key == "w") || (key == "n" && shifted)
             || ((key == "[" || key == "]" || key == "{" || key == "}") && shifted)
-            || (key == "k" && !shifted)
             || (key == "r" && !shifted && !option)
     }
 

@@ -91,6 +91,7 @@ final class PressAgainTests: XCTestCase {
         XCTAssertEqual(PressAgain.command(for: KeyCombo("s"))?.id, "view.fold")
         XCTAssertEqual(PressAgain.command(for: KeyCombo("s", shift: true))?.id, "view.sidebar")
         XCTAssertEqual(PressAgain.command(for: KeyCombo("f"))?.id, "edit.find")
+        XCTAssertEqual(PressAgain.command(for: KeyCombo("k"))?.id, "tabs.search")
         XCTAssertEqual(PressAgain.command(for: KeyCombo("r", option: true))?.id, "view.reader")
         ShortcutStore.shared.assign(KeyCombo("s", option: true), to: "view.fold")
         defer { ShortcutStore.shared.resetAll() }
@@ -107,12 +108,25 @@ final class PressAgainTests: XCTestCase {
                        "This page uses ⌘F. Press again for Find on Page")
     }
 
-    // MARK: - in a window, with a page that takes ⌘S
+    // MARK: - in a window, with a page that takes the key
 
     /// A page whose keydown listener calls preventDefault on ⌘S, as Google
     /// Docs does: the first ⌘S is the page's and the line comes up; the
     /// second folds the column and never reaches the page.
     func testAPageThatTakesTheKeyGivesItUpOnTheSecondPress() async throws {
+        try await pressedTwice("s", code: 1, line: "uses ⌘S. Press again for Hide Sidebar or Tab Bar") { $0.folded }
+    }
+
+    /// The same for ⌘K, which Slack and GitHub open a menu of their own
+    /// with: the second press raises Search Tabs over it.
+    func testAPageWithItsOwnCommandKGetsItFirst() async throws {
+        try await pressedTwice("k", code: 40, line: "uses ⌘K. Press again for Search Tabs") { $0.summoning }
+    }
+
+    /// Presses ⌘ and `chars` twice on a page that takes it. `state` is what
+    /// Lun's command changes: not by the first press, by the second.
+    private func pressedTwice(_ chars: String, code: UInt16, line: String,
+                              state: (Browser) -> Bool) async throws {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 900, height: 600),
@@ -142,7 +156,7 @@ final class PressAgainTests: XCTestCase {
             <script>
             window.saw = [];
             addEventListener('keydown', e => {
-              if (e.metaKey && e.key === 's') { saw.push('s'); e.preventDefault(); }
+              if (e.metaKey && e.key === '\(chars)') { saw.push(e.key); e.preventDefault(); }
             }, true);
             </script>
             """, baseURL: URL(string: "https://docs.example.com/d/1"))
@@ -157,27 +171,27 @@ final class PressAgainTests: XCTestCase {
         func saw() async throws -> [String] {
             try await web.evaluateJavaScript("saw") as? [String] ?? []
         }
-        let folded = browser.folded
+        let before = state(browser)
         let start = ProcessInfo.processInfo.systemUptime
 
-        let first = try key("s", code: 1, at: start, window: window.windowNumber)
-        XCTAssertTrue(take(first) === first, "the first ⌘S goes on to the page")
+        let first = try key(chars, code: code, at: start, window: window.windowNumber)
+        XCTAssertTrue(take(first) === first, "the first press goes on to the page")
         _ = web.performKeyEquivalent(with: first)
         for _ in 0..<50 where browser.announcement == nil {
             try await Task.sleep(for: .milliseconds(20))
         }
         let page = try await saw()
-        XCTAssertEqual(page, ["s"])
-        XCTAssertEqual(browser.folded, folded, "the page had it, not Lun")
-        XCTAssertTrue(browser.announcement?.hasSuffix("uses ⌘S. Press again for Hide Sidebar or Tab Bar") == true,
+        XCTAssertEqual(page, [chars])
+        XCTAssertEqual(state(browser), before, "the page had it, not Lun")
+        XCTAssertTrue(browser.announcement?.hasSuffix(line) == true,
                       browser.announcement ?? "no line")
 
-        let second = try key("s", code: 1, at: start + 0.7, window: window.windowNumber)
-        XCTAssertNil(take(second), "the second ⌘S is Lun's")
-        XCTAssertNotEqual(browser.folded, folded, "the column folded")
+        let second = try key(chars, code: code, at: start + 0.7, window: window.windowNumber)
+        XCTAssertNil(take(second), "the second press is Lun's")
+        XCTAssertNotEqual(state(browser), before, "Lun's command ran")
         XCTAssertNil(browser.announcement, "the line is taken down once it has done what it said")
         try await Task.sleep(for: .milliseconds(300))
         let after = try await saw()
-        XCTAssertEqual(after, ["s"], "the page never had the second")
+        XCTAssertEqual(after, [chars], "the page never had the second")
     }
 }
