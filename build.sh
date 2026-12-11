@@ -3,11 +3,12 @@
 # asked, the disk image people install it from and the ZIP the updater
 # fetches.
 #
-#   ./build.sh                 debug-free release build, ad-hoc signed: runs here
-#   SEARCH_DEV=1 ./build.sh    the same as a dev build: yellow icon, named for
-#                              the branch (Lun-split-view from
+#   ./build.sh                 debug-free release build, ad-hoc signed: runs
+#                              here, as a dev build: an app of its own to
+#                              macOS, with a yellow icon, named for the
+#                              branch (Lun-split-view from
 #                              claude/split-view-4a6927)
-#   SEARCH_DEV=1 SEARCH_FEATURE=name ./build.sh
+#   SEARCH_FEATURE=name ./build.sh
 #                              the same, named Lun-name
 #   ./build.sh release dmg     + build/Lun.dmg, build/Lun.zip and
 #                                build/appcast.json, signed with Developer ID
@@ -72,20 +73,30 @@ if [ -n "${SEARCH_APP:-}" ]; then
   APP="$SEARCH_APP"
 fi
 NAME="Lun"
-# Asked for with SEARCH_DEV=1, a dev build, on a yellow plate and named for
-# the feature it's built from: "Lun-split-view" in the menu bar, the Dock
-# and ⌘Tab, so it's never taken for the installed app beside it, or for the
-# dev build from another worktree. Only the name people see changes. The
-# bundle id stays, so it shares the real app's settings, and so does the
-# folder, build/Lun.app, which fresh.sh and the tests open. Not by
-# default: a plain ./build.sh is also the Search people here use every day
-# and the release candidates. What goes in a DMG or a ZIP is never one.
+# Every build but what goes in a DMG or a ZIP is a dev build: on a yellow
+# plate and named for the feature it's built from, "Lun-split-view" in the
+# menu bar, the Dock and ⌘Tab, so it's never taken for the installed app
+# beside it, or for the dev build from another worktree. And an app of its
+# own to macOS: an identifier of its own and no claim on links or files.
+# Under Lun's own identifier every copy built here was the browser to
+# Launch Services, which keeps each one it has seen opened: 278 of them on
+# one Mac (11 Dec 2026), and a link clicked in Mail went to whichever was
+# running, a hidden test run included, and was lost there. It keeps
+# nothing of the real app's either: opened by hand it is in a world of its
+# own (Store.devBuild). The folder stays build/Lun.app, which fresh.sh and
+# the tests open. Lun's own identifier is only for a release's build.
 case "${SEARCH_DEV:-}" in
   0|1) DEV="$SEARCH_DEV" ;;
-  "") DEV=0 ;;
+  "") [ "$STEP" = "app" ] && DEV=1 || DEV=0 ;;
   *) echo "SEARCH_DEV is 0 or 1, not “$SEARCH_DEV”" >&2; exit 1 ;;
 esac
 [ "$STEP" != "app" ] && [ "$DEV" = 1 ] && { echo "a dev build doesn't go in a DMG" >&2; exit 1; }
+[ "$STEP" = "app" ] && [ "$DEV" = 0 ] && {
+  echo "only what goes in a DMG has Lun's own identifier (./build.sh release dmg): a copy with it takes the links meant for the Lun in Applications" >&2
+  exit 1
+}
+APPID="com.lunbrowser.lun"
+[ "$DEV" = 1 ] && APPID="com.lunbrowser.lun.dev"
 SHOWN="$NAME"
 if [ "$DEV" = 1 ]; then
   # The feature: SEARCH_FEATURE, or the branch's last part, without the
@@ -334,7 +345,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleName</key><string>$NAME</string>
   <key>CFBundleDisplayName</key><string>$NAME</string>
   <key>CFBundleExecutable</key><string>$NAME</string>
-  <key>CFBundleIdentifier</key><string>com.lunbrowser.lun</string>
+  <key>CFBundleIdentifier</key><string>$APPID</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$BUILD</string>
@@ -472,6 +483,12 @@ if [ "$DEV" = 1 ]; then
   printf '"CFBundleDisplayName" = "%s";\n"CFBundleName" = "%s";\n' "$SHOWN" "$SHOWN" \
     > "$APP/Contents/Resources/en.lproj/InfoPlist.strings"
   /usr/libexec/PlistBuddy -c "Add :LSHasLocalizedDisplayName bool true" "$APP/Contents/Info.plist"
+  # No browser to macOS: it owns no scheme and no kind of file, exports no
+  # type and picks up no Handoff, so nothing is ever sent to it or opened
+  # with it, and it is never offered as the default browser.
+  for KEY in CFBundleURLTypes CFBundleDocumentTypes UTExportedTypeDeclarations NSUserActivityTypes; do
+    /usr/libexec/PlistBuddy -c "Delete :$KEY" "$APP/Contents/Info.plist"
+  done
 fi
 
 # Signing. A Developer ID certificate, when there is one, with the hardened
@@ -492,7 +509,8 @@ if [ "$STEP" = "ship" ] && [ ! -f "Search.provisionprofile" ] && [ -z "${SEARCH_
   echo "ship: Search.provisionprofile is missing here (it's git-ignored: copy it from the main checkout)" >&2
   exit 1
 fi
-if [ -f "Search.provisionprofile" ]; then
+# Never in a dev build: the profile is for Lun's own identifier.
+if [ "$DEV" != 1 ] && [ -f "Search.provisionprofile" ]; then
   cp "Search.provisionprofile" "$APP/Contents/embedded.provisionprofile"
   # Signed only with what the profile carries: an entitlement the profile
   # doesn't grant is an app that won't open. Passkeys need Apple's approval
