@@ -1274,6 +1274,8 @@ final class AgentControl: ObservableObject {
         // in one go from there (AgentDone).
         let headless = session.browser?.agentPages.filter { session.own.contains($0.id) } ?? []
         let asYou = headless.filter(\.asYou)
+        // Left from now: the clock they sleep by starts here (Sleep).
+        for tab in asYou { tab.touch(looked: false) }
         if was == .allowed, let browser = session.browser {
             // Where each tab it worked in is, for a step with no address.
             let host: (Tab.ID) -> String? = { id in

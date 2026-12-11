@@ -419,6 +419,11 @@ final class AgentLab: NSObject, ObservableObject {
             return true
         }
         if let hosted, hosted !== tab, AgentWatch.shared.held(hosted.id) { return false }
+        // A page its agent left, asleep since (Sleep): its page again, in
+        // the room at the size an agent's page has, before it is shown.
+        if tab.agent, tab.wake() {
+            PageRoom.headless.house(tab, size: AgentRules.viewport(width: nil, height: nil))
+        }
         let web = tab.web
         guard web.window === PageRoom.headless.window || web.window === PageRoom.shared.window || stages(web) else { return false }
         if let hosted, hosted !== tab { release(hosted.id, staying: true) }
@@ -463,6 +468,8 @@ final class AgentLab: NSObject, ObservableObject {
         if tab.web.window?.firstResponder === tab.web { tab.web.window?.makeFirstResponder(nil) }
         hosted = nil
         client = nil
+        // Looked at until now: a page its agent left sleeps by this (Sleep).
+        if tab.agent { tab.touch() }
         if picked == id { picked = nil }
         follow(nil)
         view.stage.show(nil)
