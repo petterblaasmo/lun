@@ -1546,6 +1546,9 @@ struct CardEdge: ViewModifier {
     /// the white of the page meets the window's grey on a sharp line. Zero
     /// keeps the soft card other cards are (the side panel, downloads).
     var scale: CGFloat = 0
+    /// The window whose page this is, for the deep ground under the rows
+    /// above a page that lies on it (DeepUnder). None for other cards.
+    var page: Browser? = nil
 
     // One shape of view, on or off: a page whose view were rebuilt as the
     // card comes and goes (the tabs across the top, a video taking the
@@ -1565,6 +1568,7 @@ struct CardEdge: ViewModifier {
                         .fill(on ? Palette.ground : .clear)
                         .shadow(color: .black.opacity(on ? CardEdge.shadow : 0), radius: 6, y: 1)
                 }
+                if on, let page { DeepUnder(browser: page).clipShape(shape) }
             }
             .overlay {
                 shape

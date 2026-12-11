@@ -1531,6 +1531,32 @@ struct PageGround: View {
     }
 }
 
+/// The deep ground under what stands above the page in its card (the
+/// address row, the tab standing on the card), where the tab in front lies
+/// on it: one surface from the row down, where the row's own grey was a
+/// lighter band across the top of a deep page. Nothing over a web page, or
+/// a blank tab under a wall of the user's (HomeTheme): the card's ground
+/// shows there, as it did.
+struct DeepUnder: View {
+    @ObservedObject var browser: Browser
+
+    var body: some View {
+        if let tab = browser.active { Front(tab: tab, prefs: browser.prefs, browser: browser) }
+    }
+
+    /// Watches the tab: it goes from blank to a page of the web without
+    /// the window announcing anything.
+    private struct Front: View {
+        @ObservedObject var tab: Tab
+        @ObservedObject var prefs: Preferences
+        let browser: Browser
+
+        var body: some View {
+            if tab.liesDeep(walled: prefs.homeTheme != .off) { PageGround(browser: browser) }
+        }
+    }
+}
+
 struct SpaceDot: View {
     @ObservedObject var browser: Browser
     @Environment(\.greys) private var greys
