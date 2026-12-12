@@ -3954,6 +3954,11 @@ final class Bench {
                     answer(["error": "settings set ID VALUE: unknown id or value"]); return
                 }
             }
+            // "query": words for the Settings tab's Find a setting, taken up
+            // the next time that tab is shown (Tests/manage_profiles.py).
+            if let query = request["query"] as? String, let tab = browser.pageTab(.settings) {
+                browser.settingsQueries[tab.id] = query.isEmpty ? nil : query
+            }
             var reply: [String: Any] = ["values": SettingsIndex.values(browser.prefs),
                                         "settingsPage": browser.settingsPage.rawValue]
             if let words = request["find"] as? String {
