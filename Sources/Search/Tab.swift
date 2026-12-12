@@ -534,6 +534,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // A new document: whatever the old one waited for under its field
         // went with it.
         if let built { Passkeys.shared.forget(built) }
+        // Its sign-in frame too: the new page speaks for its own boxes.
+        signInFrameLeft()
         // What was paused from the tab went with the old page's tracks, and
         // what it waited for with the old page.
         dropWaiting()
@@ -1898,6 +1900,50 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// (ApplePasswordsOffer). Set before `fieldFocused` by FormRelay.
     var fieldFrameHost: String?
 
+    /// A sign-in frame of another origin on the page's own site has the
+    /// caret in a sign-in box (FormRelay.sameSite): a pick fills that frame,
+    /// and the page's own "no box here", about the frame's element, isn't
+    /// heard.
+    private(set) var signInFrame: WKFrameInfo?
+    var signInFrameFocused: Bool { signInFrame != nil }
+
+    func signInFrameLeft() {
+        guard signInFrame != nil else { return }
+        signInFrame = nil
+        fieldFrameHost = nil
+    }
+
+    /// The sign-in frame's word about the box with the caret: where it is in
+    /// the frame, or nothing once the caret has left it.
+    func signInFrameFocus(_ frame: WKFrameInfo, body: [String: Any]) {
+        guard let inner = body["rect"] as? [String: Double],
+              let x = inner["x"], let y = inner["y"], let w = inner["w"], let h = inner["h"]
+        else {
+            guard signInFrame != nil else { return }
+            signInFrameLeft()
+            fieldFocused(nil)
+            return
+        }
+        cardFrameLeft()
+        fieldFrame = nil
+        signInFrame = frame
+        let origin = frame.securityOrigin
+        let passwords = body["passwords"] as? Bool ?? true, name = body["name"] as? Bool ?? false
+        let wide = body["wide"] as? Bool ?? true, code = body["code"] as? Bool ?? false
+        // Where the frame sits on the page, asked of the page: a frame of
+        // another origin can't see it.
+        built?.evaluateInSearch("window.__officeForms && window.__officeForms.frameBox()") { [weak self] at in
+            MainActor.assumeIsolated {
+                guard let self, let place = at as? [String: Double], let held = self.signInFrame,
+                      held.securityOrigin.host == origin.host, held.securityOrigin.port == origin.port
+                else { return }
+                self.fieldFrameHost = origin.host
+                self.fieldFocused(CGRect(x: x + (place["x"] ?? 0), y: y + (place["y"] ?? 0), width: w, height: h),
+                                  passwords: passwords, name: name, wide: wide, code: code)
+            }
+        }
+    }
+
     // MARK: cards (Cards.swift)
 
     /// The frame the card box with the caret is in: the page's own (nil
@@ -1935,6 +1981,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             return
         }
         cardFrameFocused = true
+        signInFrameLeft()
         // The same frame, told by its origin and address (a message brings a
         // new WKFrameInfo each time).
         let same: (WKFrameInfo) -> Bool = { $0.securityOrigin.host == origin.host && $0.securityOrigin.port == origin.port
@@ -2167,11 +2214,25 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             guard let known = Self.origin(of: page) else { done?(false); return }
             origin = known
         }
-        let arguments = values.merging(["origin": origin]) { own, _ in own }
-        web.callInSearch("""
+        let body = """
             if (origin && location.origin !== origin) return false;
             return !!(window.__officeForms && window.__officeForms.\(call));
-            """, arguments: arguments) { done?(($0 as? Bool) ?? false) }
+            """
+        // The box is in a sign-in frame of the page's site: filled there,
+        // in that frame alone, while it is still of the origin it spoke
+        // from and the page is still the one the list was made for.
+        if let frame = signInFrame {
+            let at = frame.securityOrigin
+            guard page == nil || Self.origin(of: pageAddress) == origin,
+                  FormRelay.sameSite(scheme: at.protocol, host: at.host, as: pageAddress)
+            else { done?(false); return }
+            let own = CardGate.origin(scheme: at.protocol, host: at.host, port: at.port)
+            web.callAsyncJavaScript(body, arguments: values.merging(["origin": own]) { mine, _ in mine },
+                                    in: frame, in: Web.world) { done?(((try? $0.get()) as? Bool) ?? false) }
+            return
+        }
+        let arguments = values.merging(["origin": origin]) { own, _ in own }
+        web.callInSearch(body, arguments: arguments) { done?(($0 as? Bool) ?? false) }
     }
 
     /// Your card's details, picked from under a box for one, into the
