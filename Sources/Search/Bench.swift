@@ -4990,6 +4990,17 @@ final class Bench {
                         "groups": browser.tabGroups.map(\.name)])
                 return
             }
+            // "folder": a pinned folder by name, as its menu's Move Folder to Space.
+            if let name = request["folder"] as? String, let index = request["index"] as? Int,
+               browser.spaces.indices.contains(index - 1) {
+                guard let folder = browser.pinFolders.first(where: { $0.name == name }) else {
+                    answer(["error": "no folder “\(name)”"]); return
+                }
+                browser.move(pinFolder: folder.id, toSpace: browser.spaces[index - 1].id)
+                answer(["space": browser.spaces[index - 1].name, "tabs": browser.tabs.map(Bench.short),
+                        "folders": browser.pinFolders.map(\.name)])
+                return
+            }
             guard let id = request["id"] as? String, let index = request["index"] as? Int,
                   let tab = browser.tabs.first(where: { Bench.short($0) == id }),
                   browser.spaces.indices.contains(index - 1)
