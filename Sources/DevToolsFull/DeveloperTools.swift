@@ -282,6 +282,7 @@ final class DeveloperToolsSession: ObservableObject {
         DeveloperIssuesModel.closed(self)
         DeveloperLiveMetricsModel.closed(self)
         DeveloperSessionModels.closed(self)
+        sourceMaps.stop()
         stopPicking(clearHighlight: false)
         pump?.cancel()
         operations?.cancel()

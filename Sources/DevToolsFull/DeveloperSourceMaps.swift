@@ -65,11 +65,32 @@ final class DeveloperSourceMaps {
     private var fetched: [String: String] = [:]
     /// Bumped when the page navigates, so a map read for the old page is dropped.
     private var generation = 0
+    /// The page's map reads, cancelled when it navigates or the tools
+    /// close, so the queue skips their maps rather than parse them for no
+    /// one. A finished one is dropped as it ends.
+    private var reads: [UUID: Task<Void, Never>] = [:]
     /// Every load made, for the Developer resources drawer tool.
     let resourceLog = DeveloperResourceLog()
 
     init(session: DeveloperToolsSession) {
         self.session = session
+    }
+
+    /// The page navigated or the tools closed: the reads under way are
+    /// cancelled, and what they bring back is dropped.
+    func stop() {
+        generation += 1
+        reads.values.forEach { $0.cancel() }
+        reads = [:]
+    }
+
+    /// A read kept until it ends, for `stop` to cancel.
+    private func track(_ work: @escaping @MainActor () async -> Void) {
+        let id = UUID()
+        reads[id] = Task { [weak self] in
+            await work()
+            self?.reads[id] = nil
+        }
     }
 
     private static func key(_ url: String) -> String {
@@ -93,7 +114,7 @@ final class DeveloperSourceMaps {
         case "Page.frameNavigated":
             guard let frame = params["frame"] as? [String: Any], (frame["parentId"] as? String)?.isEmpty != false else { return }
             // A new document: its scripts parse again and bring their maps.
-            generation += 1
+            stop()
             attached = [:]
             scripts = [:]
             loading = []
@@ -153,9 +174,15 @@ final class DeveloperSourceMaps {
     func noteSource(_ resource: SourceResource, text: String) {
         let css = resource.type == "Stylesheet"
         guard css ? Self.cssEnabled : (resource.type == "Script" && Self.javaScriptEnabled),
-              attached[Self.key(resource.url)] == nil, !loading.contains(Self.key(resource.url)),
-              let reference = DeveloperSourceMapURL.comment(in: String(text.suffix(4_000_000))) else { return }
-        load(url: resource.url, reference: reference, css: css, startLine: 0, startColumn: 0)
+              attached[Self.key(resource.url)] == nil, !loading.contains(Self.key(resource.url)) else { return }
+        let generation = generation
+        track { [weak self] in
+            // Off the main thread, but not behind the page's maps on their queue.
+            guard let reference = await Task.detached(priority: .userInitiated, operation: {
+                      DeveloperSourceMapURL.comment(in: String(text.suffix(4_000_000)))
+                  }).value, let self, self.generation == generation else { return }
+            self.load(url: resource.url, reference: reference, css: css, startLine: 0, startColumn: 0)
+        }
     }
 
     /// The editor's Add source map…: the map at an address the user gave
@@ -174,18 +201,22 @@ final class DeveloperSourceMaps {
     }
 
     private func load(_ script: Script) {
-        if script.mapURL.lowercased() == "data:" {
+        // A whole data: URL isn't lowercased to see it isn't the bare scheme.
+        if script.mapURL.utf8.count == 5, script.mapURL.lowercased() == "data:" {
             // The event stream keeps no data: URL's body; the script's own
             // last comment has it.
             let key = Self.key(script.url)
             guard attached[key] == nil, !loading.contains(key), let session else { return }
             let generation = generation
-            Task { [weak self] in
+            track { [weak self] in
                 let reply = try? await session.command("Debugger.getScriptSource", ["scriptId": script.id],
                                                        targetID: script.targetID)
                 guard let self, self.generation == generation,
-                      let text = reply?["scriptSource"] as? String,
-                      let reference = DeveloperSourceMapURL.comment(in: String(text.suffix(64 << 20))) else { return }
+                      let text = reply?["scriptSource"] as? String else { return }
+                // The script is as large as the map it carries: searched off the main thread.
+                guard let reference = await DeveloperSourceMapQueue.shared.run({
+                          Task.isCancelled ? nil : DeveloperSourceMapURL.comment(in: String(text.suffix(64 << 20)))
+                      }), self.generation == generation else { return }
                 self.load(url: script.url, reference: reference, css: false,
                           startLine: script.startLine, startColumn: script.startColumn)
             }
@@ -198,32 +229,39 @@ final class DeveloperSourceMaps {
         let key = Self.key(url)
         guard attached[key] == nil, loading.insert(key).inserted else { return }
         let generation = generation
-        let isData = reference.lowercased().hasPrefix("data:")
+        // An inline map's address is the whole map: only its scheme is lowercased.
+        let isData = reference.prefix(5).lowercased() == "data:"
         let record = resourceLog.begin(url: isData ? reference : DeveloperSourceMapURL.resolve(reference, against: url),
                                        initiator: url, kind: .sourceMap)
-        Task { [weak self] in
+        track { [weak self] in
             guard let self else { return }
             defer { if self.generation == generation { self.loading.remove(key) } }
             var read: Int?
             do {
-                let text: String
-                let mapURL: String?
-                if isData {
-                    guard let decoded = DeveloperSourceMapURL.decodeData(reference) else {
-                        self.resourceLog.fail(record, error: "The data: URL couldn’t be decoded.")
-                        return
-                    }
-                    text = decoded
-                    mapURL = nil
-                } else {
+                var fetched: String?
+                var mapURL: String?
+                if !isData {
                     let address = DeveloperSourceMapURL.resolve(reference, against: url)
-                    text = try await self.fetch(address)
+                    fetched = try await self.fetch(address)
                     mapURL = address
+                    guard self.generation == generation else { return }
                 }
-                read = text.utf8.count
+                // Decoded and parsed off the main thread, one map at a time.
+                let decoded = await DeveloperSourceMapQueue.shared.run { [fetched, mapURL] () -> (Int, Result<DeveloperSourceMap, Error>)? in
+                    // A page that navigated cancelled this read: its map isn't wanted.
+                    guard !Task.isCancelled, let text = fetched ?? DeveloperSourceMapURL.decodeData(reference),
+                          !Task.isCancelled else { return nil }
+                    return (text.utf8.count, Result { try DeveloperSourceMap(text: text, mapURL: mapURL, scriptURL: url) })
+                }
+                // The page may have navigated while it parsed.
                 guard self.generation == generation else { return }
-                let map = try DeveloperSourceMap(text: text, mapURL: mapURL, scriptURL: url)
-                self.resourceLog.finish(record, bytes: text.utf8.count)
+                guard let (bytes, parsed) = decoded else {
+                    self.resourceLog.fail(record, error: "The data: URL couldn’t be decoded.")
+                    return
+                }
+                read = bytes
+                let map = try parsed.get()
+                self.resourceLog.finish(record, bytes: bytes)
                 guard !map.sources.isEmpty else { return }
                 self.attached[key] = Attached(url: url, css: css, startLine: startLine, startColumn: startColumn, map: map)
                 self.changed()
