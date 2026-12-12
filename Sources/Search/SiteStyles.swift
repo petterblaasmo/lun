@@ -13,6 +13,10 @@ import SwiftUI
 // styles.json, is read once into the site's own CSS; styles.json is left
 // as it was. `on` is Settings' old switch, fixed on now (RetiredSettings):
 // off, every page goes without and every Boost is kept.
+//
+// CSS for every site (#1480, Safari's Style Sheet) is Boost's Code too,
+// kept under `everySite` in the same file: first on every website's page,
+// so a site's own CSS wins over it, and not on a site whose Boost is off.
 
 @MainActor
 final class SiteStyles: ObservableObject {
@@ -20,6 +24,9 @@ final class SiteStyles: ObservableObject {
 
     /// The element the sheet lives in, apart from the one that hides things.
     static let element = "office-style"
+
+    /// The key CSS for every site is kept under: no website's host.
+    static let everySite = "*"
 
     /// Off, pages get nothing at all.
     var on = false {
@@ -49,14 +56,22 @@ final class SiteStyles: ObservableObject {
     /// only for a website.
     static func host(of url: URL?) -> String? { Dusk.host(of: url) }
 
-    /// What a page of this site is to wear: nothing while the switch is off.
+    /// What a page of this site is to wear: CSS for every site, then the
+    /// site's own. Nothing while the switch is off, and nothing at all on a
+    /// site whose Boost is off.
     func css(on host: String?) -> String? {
-        guard on, let host, let sheet = byHost[host]?.sheet, !sheet.isEmpty else { return nil }
-        return sheet
+        guard on, let host, host != Self.everySite, !isOff(host) else { return nil }
+        let sheet = [byHost[Self.everySite]?.css ?? "", byHost[host]?.sheet ?? ""]
+            .filter { !$0.isEmpty }
+            .joined(separator: "\n")
+        return sheet.isEmpty ? nil : sheet
     }
 
-    /// The CSS written for a site, on or off.
+    /// The CSS written for a site, on or off; `everySite`, for every one.
     func written(on host: String) -> String { byHost[host]?.css ?? "" }
+
+    /// Whether there is CSS for every site.
+    var styledEverywhere: Bool { !written(on: Self.everySite).isEmpty }
 
     /// The colour a page of this site is taken toward: none while the
     /// switch is off, or the site's Boost is.
@@ -102,7 +117,8 @@ final class SiteStyles: ObservableObject {
     /// Whether a site has anything changed by its Boost, and worn.
     func boosted(_ host: String?) -> Bool { host.map { byHost[$0].map { !$0.off } ?? false } ?? false }
 
-    var hosts: [String] { byHost.keys.sorted() }
+    /// The sites with a Boost, not the CSS for every site.
+    var hosts: [String] { byHost.keys.filter { $0 != Self.everySite }.sorted() }
 
     /// Nothing but whitespace is no CSS.
     func set(_ css: String, on host: String) {
@@ -118,7 +134,7 @@ final class SiteStyles: ObservableObject {
         guard byHost[host] != kept else { return }
         byHost[host] = kept
         save()
-        changed.send(host)
+        changed.send(host == Self.everySite ? nil : host)
     }
 
     func remove(on host: String) { set(Boost(), on: host) }
