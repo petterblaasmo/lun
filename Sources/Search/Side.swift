@@ -2349,6 +2349,9 @@ struct SideBar: View {
                 .frame(height: members.isEmpty && ghost == nil
                        ? (icons ? GroupHeading.compactHeight : GroupHeading.height) : nil)
         }
+        // A group carried by its heading: the line where it would land,
+        // over this block or under all it holds (GroupLanding).
+        .overlay { GroupLandingLine(group: group.id) }
         .padding(.leading, icons ? 0 : Metrics.nestInset(browser.groupDepth(group.id)))
     }
 
