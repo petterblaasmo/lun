@@ -69,6 +69,8 @@ def main():
         sv.cmd({"do": "group", "name": "Work", "colour": 5})
         sv.sp("select", id=made[2])
         for appearance in ("light", "dark"):
+            # The column takes the appearance a frame late: a picture first.
+            shot("warm", appearance)
             rest, rest_file = shot("rest", appearance)
             over, over_file = shot("over-work", appearance, groupLanding=["Work", False])
             under, under_file = shot("under-work", appearance, groupLanding=["Work", True])
