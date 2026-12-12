@@ -27,6 +27,16 @@ enum LibraryPlace: String, CaseIterable, Identifiable {
         case .archive: return "Archive"
         }
     }
+
+    /// Its sign along the top: in a column 248 points wide the three
+    /// names don't fit side by side, and "Downloads" was cut short.
+    var symbol: String {
+        switch self {
+        case .media: return "photo.on.rectangle"
+        case .downloads: return "arrow.down.circle"
+        case .archive: return "archivebox"
+        }
+    }
 }
 
 enum Library {
@@ -128,7 +138,8 @@ struct LibraryPanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 2) {
-                Text("Library")
+                // The place shown; the door below says Library.
+                Text(browser.libraryPlace.title)
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader)
@@ -139,7 +150,7 @@ struct LibraryPanel: View {
                 Door(icon: "xmark", help: "Close", act: close)
             }
             .padding(.leading, 6)
-            Segmented(options: LibraryPlace.allCases.map { ($0, $0.title) }, selection: place, wide: true)
+            Segmented(options: LibraryPlace.allCases.map { ($0, $0.symbol) }, selection: place, wide: true, symbols: \.title)
             Hunt(text: $hunt, prompt: "Search", focus: $hunting)
             ScrollView {
                 shown
