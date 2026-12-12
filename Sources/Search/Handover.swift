@@ -66,8 +66,7 @@ enum Handover {
     /// Work <url>` from a script. `open` hands a running app nothing after
     /// --args, so it takes -n, which starts this second Lun to pass them on.
     /// Each address goes to the running Lun in an Apple Event of its own
-    /// with the profile's id, sent by LaunchServices without bringing
-    /// anything forward; that Lun opens it in the profile and comes to the
+    /// with the profile's id (send), which brings nothing forward; that Lun opens it in the profile and comes to the
     /// front for none of it. A profile the running Lun doesn't have is an
     /// error, and nothing opens: never in some other profile, and never one
     /// made for it, as a launch's --profile would (that is for a launch's
@@ -89,31 +88,52 @@ enum Handover {
             }
             id = profile.id
         }
-        guard let app = running?.bundleURL else { return refuse("The Lun that is running couldn't be found.") }
+        guard let running, let app = running.bundleURL else { return refuse("The Lun that is running couldn't be found.") }
         var failed = false
-        for link in links {
+        for link in links where !send(link, profile: id, to: running.processIdentifier, app: app) { failed = true }
+        return failed ? EXIT_FAILURE : EXIT_SUCCESS
+    }
+
+    /// One link to the running Lun: straight to its process, which is the
+    /// one sure way to reach it. Started by `open -n`, this Lun is an
+    /// instance of the app to LaunchServices too, and an event handed to
+    /// LaunchServices for "the app" came back here, to be lost as this
+    /// one stops. Should the straight way be refused, LaunchServices
+    /// after all, which finds the other when this Lun was started from
+    /// its executable. Neither brings anything forward.
+    private static func send(_ link: URL, profile: UUID, to pid: pid_t, app: URL) -> Bool {
+        do {
+            _ = try event(link, profile: profile, to: pid).sendEvent(options: [.waitForReply, .neverInteract], timeout: 5)
+            return true
+        } catch {
+            let refused = (error as NSError).code
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = false
             configuration.addsToRecentItems = false
             configuration.promptsUserIfNeeded = false
-            configuration.appleEvent = event(link, profile: id)
+            configuration.appleEvent = event(link, profile: profile)
+            var passed = false
             let done = DispatchSemaphore(value: 0)
-            NSWorkspace.shared.openApplication(at: app, configuration: configuration) { _, error in
+            NSWorkspace.shared.openApplication(at: app, configuration: configuration) { opened, error in
                 if let error {
-                    fputs("Lun: couldn't pass \(link.absoluteString) on: \(error.localizedDescription)\n", stderr)
-                    failed = true
+                    fputs("Lun: couldn't pass \(link.absoluteString) on (\(refused)): \(error.localizedDescription)\n", stderr)
+                } else if opened?.processIdentifier == getpid() {
+                    fputs("Lun: couldn't pass \(link.absoluteString) on (\(refused)): it came back to this Lun\n", stderr)
+                } else {
+                    passed = true
                 }
                 done.signal()
             }
-            if done.wait(timeout: .now() + 5) == .timedOut { failed = true }
+            return done.wait(timeout: .now() + 5) == .success && passed
         }
-        return failed ? EXIT_FAILURE : EXIT_SUCCESS
     }
 
-    /// A link's Apple Event, as another app sends it, and the profile it is for.
-    static func event(_ link: URL, profile: UUID) -> NSAppleEventDescriptor {
+    /// A link's Apple Event, as another app sends it, and the profile it is
+    /// for: to the process `pid`, or with no address, for LaunchServices.
+    static func event(_ link: URL, profile: UUID, to pid: pid_t? = nil) -> NSAppleEventDescriptor {
         let event = NSAppleEventDescriptor(eventClass: AEEventClass(kInternetEventClass), eventID: AEEventID(kAEGetURL),
-                                           targetDescriptor: nil, returnID: AEReturnID(kAutoGenerateReturnID),
+                                           targetDescriptor: pid.map(NSAppleEventDescriptor.init(processIdentifier:)),
+                                           returnID: AEReturnID(kAutoGenerateReturnID),
                                            transactionID: AETransactionID(kAnyTransactionID))
         event.setParam(NSAppleEventDescriptor(string: link.absoluteString), forKeyword: AEKeyword(keyDirectObject))
         event.setParam(NSAppleEventDescriptor(string: profile.uuidString), forKeyword: profileKeyword)

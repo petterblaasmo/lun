@@ -12,6 +12,7 @@ the profile named, in any case, and nowhere else; a profile there isn't
 is an error and opens nothing; the first Lun stays hidden and behind the
 whole time, with no window on screen.
 """
+import hashlib
 import os
 import subprocess
 import sys
@@ -23,6 +24,9 @@ import split_view as sv  # noqa: E402
 
 sv.use("profile-link")
 EXE = sv.APP + "/Contents/MacOS/Lun"
+# A folder named with --user-data-dir has settings of its own, named after
+# it (Store.settingsSuite).
+DATA_SUITE = "com.lunbrowser.lun.data." + hashlib.sha256(sv.SUPPORT.encode()).hexdigest()
 
 
 def windows():
@@ -44,9 +48,9 @@ def frontmost():
 
 
 def hidden(pid):
-    out = subprocess.run(["lsappinfo", "info", "-only", "isHidden", "-app", f"pid={pid}"],
-                         capture_output=True, text=True).stdout
-    return "true" in out.lower()
+    asn = subprocess.run(["lsappinfo", "find", f"pid={pid}"], capture_output=True, text=True).stdout.strip()
+    out = subprocess.run(["lsappinfo", "info", "-only", "hidden", asn], capture_output=True, text=True).stdout
+    return '"Hidden"=true' in out
 
 
 def second(*args):
@@ -71,6 +75,9 @@ def main():
     t = sv.T()
     sv.setup()
     os.makedirs(sv.SUPPORT, exist_ok=True)
+    subprocess.run(["defaults", "delete", DATA_SUITE], capture_output=True)
+    for k in ["bench", "welcomed"]:
+        subprocess.run(["defaults", "write", DATA_SUITE, k, "-bool", "true"])
     before = sv.running()
     subprocess.run(["open", "-n", "-g", "-j", "--env", f"SEARCH_PROBE={sv.W}", "--env", "SEARCH_TAKES_LINKS=1", sv.APP,
                     "--args", "--user-data-dir", sv.SUPPORT, "--profile", "uat", f"{sv.BASE}/at-launch"])
@@ -82,6 +89,8 @@ def main():
     sv.started.update((sv.running() - before) & sv.holding())
     pids = sv.pids()
     if len(pids) != 1:
+        for p in sv.running() - before:
+            subprocess.run(["kill", p])
         sys.exit(f"expected one probe, found {pids}")
     pid = pids[0]
     try:
@@ -120,6 +129,7 @@ def main():
         t.ok("every second Lun has gone", sv.running() - before == {pid}, sv.running() - before)
     finally:
         sv.finish()
+        subprocess.run(["defaults", "delete", DATA_SUITE], capture_output=True)
     t.done()
     sys.exit(1 if t.failed else 0)
 
