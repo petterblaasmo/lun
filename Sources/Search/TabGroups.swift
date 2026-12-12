@@ -323,6 +323,9 @@ private struct GroupHeadingShared: ViewModifier {
                 }
                 Divider()
                 Button("Ungroup Tabs") { browser.removeTabGroup(group.id) }
+                // Out of the row with its pages let go, kept to bring back
+                // from Put-Away Groups (#1407).
+                Button("Put Group Away") { browser.putGroupAway(group.id) }
                 Button("Close Group") { browser.closeTabGroup(group.id) }
             }
             .popover(isPresented: $choosingColour,
