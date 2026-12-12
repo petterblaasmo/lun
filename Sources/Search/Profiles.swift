@@ -53,6 +53,21 @@ final class Profiles: ObservableObject {
 
     func profile(_ id: UUID) -> Profile { list.first { $0.id == id } ?? .personal }
 
+    /// The profile called `name`, its case aside: how --profile finds one
+    /// (LaunchProfile, Handover.toProfile).
+    nonisolated static func named(_ name: String, in list: [Profile]) -> Profile? {
+        list.first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
+    }
+
+    /// The profiles listed in `folder`, only read: for a second Lun, which
+    /// touches nothing of the folder another Lun has (Handover), not even to
+    /// set a damaged list aside as `read` does. Personal is always one.
+    nonisolated static func listed(in folder: URL) -> [Profile] {
+        let saved = (try? Data(contentsOf: folder.appendingPathComponent("profiles.json")))
+            .flatMap { try? JSONDecoder().decode([Profile].self, from: $0) } ?? []
+        return saved.contains(where: \.isPersonal) ? saved : [.personal] + saved
+    }
+
     // MARK: - the file
 
     private nonisolated static var file: URL { Store.file("profiles.json") }
