@@ -87,7 +87,11 @@ final class FolderToSpaceTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
         let browser = Browser(record: WindowRecord())
         browser.leaveFiles()
-        let (usesSpaces, listsPins, pinFolders) = (browser.prefs.usesSpaces, browser.prefs.listsPins, browser.prefs.pinFolders)
+        let (usesSpaces, listsPins, pinFolders, sidebar) = (browser.prefs.usesSpaces, browser.prefs.listsPins,
+                                                             browser.prefs.pinFolders, browser.prefs.defaultSidebar)
+        // The pinned rows, and so their folders, are only in the side column:
+        // the runner's own default may be the strip across the top.
+        browser.prefs.defaultSidebar = true
         browser.prefs.usesSpaces = true
         browser.prefs.listsPins = true
         browser.prefs.pinFolders = true
@@ -107,6 +111,7 @@ final class FolderToSpaceTests: XCTestCase {
             browser.prefs.usesSpaces = usesSpaces
             browser.prefs.listsPins = listsPins
             browser.prefs.pinFolders = pinFolders
+            browser.prefs.defaultSidebar = sidebar
         }
         body(browser, other.id)
     }
