@@ -677,6 +677,8 @@ struct BoostCode: View {
             .padding(.horizontal, 2)
         }
         .onAppear {
+            // At what there is: every site's, while this site has none.
+            everySite = styles.written(on: host).isEmpty && styles.styledEverywhere
             text = styles.written(on: key)
             typing = true
         }
