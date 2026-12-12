@@ -12476,7 +12476,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // be turned on a moment later, and a tab that then has to wait for a
         // fetch looks broken.
         Favicons.shared.fetch(for: tab)
-        guard !tab.shy, !tab.bench else { return }
+        // History kept no more (Prefs.keepsHistory): nothing below is
+        // written down, the searches sites teach included.
+        guard !tab.shy, !tab.bench, prefs.keepsHistory else { return }
         history(of: tab).record(url, title: tab.title)
         // An address you typed that sent you to another site — twitter.com
         // to x.com — is kept too, as Chrome keeps it, so its first letters

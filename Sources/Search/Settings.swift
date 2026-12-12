@@ -1210,9 +1210,10 @@ struct SettingsPanel: View {
         // and Cookies went at the press, with no way back.
         // History asks how far back as well (HistoryRange.swift).
         // Export… beside it: the history saved before it is cleared
-        // (HistoryExport.swift).
+        // (HistoryExport.swift). Keep no history before both (#1244).
         case "clear.history":
             HStack(spacing: 8) {
+                HistoryKeeping(prefs: prefs)
                 Pill("Export…") { browser.exportHistory() }
                 Pill("Clear…") { HistoryClearing.ask(in: browser) }
             }
