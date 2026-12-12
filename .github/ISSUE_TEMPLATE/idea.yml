@@ -1,6 +1,6 @@
 name: Idea
 description: Something Lun could do, or do better
-labels: [idea]
+labels: [idea, triage]
 body:
   - type: textarea
     id: what
