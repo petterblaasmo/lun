@@ -117,6 +117,7 @@ struct SearchApp: App {
                         }
                         Divider()
                         Button("New Profile…") { ProfileMenu.askNew() }
+                        Button("Manage Profiles…") { browser.showSetting("profiles") }
                     }
                 }
                 Button("New Tab") { browser.launch() }
