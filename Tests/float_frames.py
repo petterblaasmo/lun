@@ -84,8 +84,11 @@ def serve(folder):
 def wait(check, within=10):
     end = time.time() + within
     while time.time() < end:
-        if check():
-            return True
+        try:
+            if check():
+                return True
+        except RuntimeError:
+            pass  # not loaded yet
         time.sleep(0.25)
     return False
 
