@@ -1,1 +1,1 @@
-Lun 0.4.9: a fix for Lun quitting while its window is resized on macOS 26, pages that hold gigabytes sleep sooner, codes from Messages and Mail can be offered on the page again, and the × shows which tab it closes.
+Lun 0.4.10: videos in embedded players, shadow roots and other Lun windows float, a page that refuses picture in picture gets Lun's own floating window, Discord's video floats on its own, and YouTube's sponsored rows are hidden.
