@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.10
+
+- A video in an embedded player (a YouTube or Vimeo embed on another site) or inside a shadow root floats with ⇧⌘P, and on its own when you leave the tab.
+- Moving to another Lun window floats the video too, not only another tab, and it lands again when you come back.
+- When a page refuses macOS picture in picture, the video goes to Lun's own floating window instead of staying behind.
+- A Discord video floats on its own, not with the whole page around it.
+- YouTube's sponsored products, promoted videos and banner ads are hidden, without blocking anything YouTube checks for.
+
 ## 0.4.9
 
 - A fix for Lun quitting on macOS 26 when its window was resized while something in it moved.

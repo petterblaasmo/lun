@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.10",
+            date: "13 December",
+            headline: "The video comes with you.",
+            lead: "Videos in embedded players float too, to another tab or another Lun window, and YouTube's sponsored rows are gone.",
+            painting: "dahl-sognefjord-900.webp",
+            hero: Picture(light: "float-light.jpg", dark: "float-dark.jpg"),
+            features: [
+                Feature(symbol: "pip", title: "Embeds float too", keys: ["⇧", "⌘", "P"], line: "for any video on the page"),
+                Feature(symbol: "macwindow.on.rectangle", title: "Across windows", line: "Floats on leaving the window"),
+                Feature(symbol: "nosign", title: "Fewer YouTube ads", line: "Sponsored rows hidden"),
+            ],
+            more: ["Discord's video floats alone", "A floating window when PiP is refused"]
+        ),
+        Release(
             version: "0.4.9",
             date: "11 December",
             headline: "See what you're closing.",
             lead: "The tab steps back when you point at its ×, pages that hold gigabytes sleep sooner, and bookmark menus stay open.",
             painting: "thaulow-river-900.webp",
-            hero: Picture(light: "cross-light.jpg", dark: "cross-dark.jpg"),
             features: [
                 Feature(symbol: "xmark.square", title: "A key under the ×", line: "And an × on every icon"),
                 Feature(symbol: "memorychip", title: "Heavy pages let go", line: "Asleep after five minutes unseen"),
