@@ -14,7 +14,7 @@ fails the run, unless it is listed in Tests/known-failures.txt, which is
 reported as a warning with its reason, so the list can only shrink.
 
 The classes are spread over the shards by how long each took last time
-(Tests/ci-times.json, written by the Unit tests job from every shard's times)
+(the newest ci-times the Unit tests job recorded, over Tests/ci-times.json)
 or, for a class not in it, by how many tests it has.
 """
 

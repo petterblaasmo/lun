@@ -40,6 +40,8 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 permissions:
+  # actions: read, for the times the last run recorded.
+  actions: read
   contents: read
 
 jobs:
@@ -63,6 +65,31 @@ jobs:
       - name: List the tests
         if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
         run: swift test list --skip-build > tests.txt && wc -l < tests.txt
+      - name: Times for the split
+        if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
+        # The newest times any run recorded, over the ones in the repository:
+        # a class missing from that run (a shard cancelled, a class just
+        # added) keeps its older time. Taken once, here, so all four shards
+        # split the same list the same way.
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/artifacts?name=ci-times&per_page=20" \
+            --jq '[.artifacts[] | select(.expired | not)][0].workflow_run.id // empty' || true)
+          if [ -n "$run" ] && gh run download "$run" --repo "$GITHUB_REPOSITORY" -n ci-times -D latest-times; then
+            echo "Times from run $run"
+          else
+            echo "No recorded times: the repository's"
+          fi
+          python3 - <<'PY'
+          import json, pathlib
+          times = json.loads(pathlib.Path("Tests/ci-times.json").read_text())
+          latest = pathlib.Path("latest-times/ci-times.json")
+          if latest.exists():
+              times.update(json.loads(latest.read_text()))
+          json.dump(times, open("times.json", "w"), indent=1, sort_keys=True)
+          print(f"{len(times)} classes, {sum(times.values()):.0f} s in all")
+          PY
       - name: Pack what the tests need
         if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
         # The bundle's name is the toolchain's to choose (SearchTests or
@@ -74,7 +101,7 @@ jobs:
           echo "$bundle"
           test -n "$bundle"
           ln -s "$(basename "$bundle")" "$bin/tests.xctest"
-          tar -czf products.tgz tests.txt "$bin/tests.xctest" "$bundle"
+          tar -czf products.tgz tests.txt times.json "$bin/tests.xctest" "$bundle"
           ls -la products.tgz
       - uses: actions/upload-artifact@v4
         if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
@@ -101,7 +128,7 @@ jobs:
           name: products
       - run: tar -xzf products.tgz
       - name: Unit tests, one class at a time
-        run: python3 scripts/ci/tests.py --list tests.txt --bundle "$(find .build -maxdepth 4 -name tests.xctest | head -1)" --shard ${{ matrix.shard }} --of 4
+        run: python3 scripts/ci/tests.py --list tests.txt --bundle "$(find .build -maxdepth 4 -name tests.xctest | head -1)" --times times.json --shard ${{ matrix.shard }} --of 4
       - uses: actions/upload-artifact@v4
         if: always()
         with:
