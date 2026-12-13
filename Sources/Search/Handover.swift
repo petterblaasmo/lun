@@ -72,8 +72,9 @@ enum Handover {
     /// made for it, as a launch's --profile would (that is for a launch's
     /// window, this for a sign-in that must land where it belongs). Read
     /// from the folder's list, only read. Nil when the command line asks
-    /// for none of this; otherwise how this launch ends.
-    static func toProfile(arguments: [String], folder: URL, running: NSRunningApplication?) -> Int32? {
+    /// for none of this; otherwise how this launch ends. `alerts` off for
+    /// the unit tests, where a modal alert would wait for a click forever.
+    static func toProfile(arguments: [String], folder: URL, running: NSRunningApplication?, alerts: Bool = true) -> Int32? {
         let links = ProfileLaunchArguments.links(arguments)
         guard !links.isEmpty else { return nil }
         let id: UUID
@@ -81,14 +82,14 @@ enum Handover {
         case .success(nil):
             return nil
         case .failure(let problem):
-            return refuse(problem.localizedDescription)
+            return refuse(problem.localizedDescription, alert: alerts)
         case .success(let name?):
             guard let profile = Profiles.named(name, in: Profiles.listed(in: folder)) else {
-                return refuse("There is no profile called “\(name)”. Nothing was opened.")
+                return refuse("There is no profile called “\(name)”. Nothing was opened.", alert: alerts)
             }
             id = profile.id
         }
-        guard let running, let app = running.bundleURL else { return refuse("The Lun that is running couldn't be found.") }
+        guard let running, let app = running.bundleURL else { return refuse("The Lun that is running couldn't be found.", alert: alerts) }
         var failed = false
         for link in links where !send(link, profile: id, to: running.processIdentifier, app: app) { failed = true }
         return failed ? EXIT_FAILURE : EXIT_SUCCESS
@@ -143,9 +144,9 @@ enum Handover {
     /// Said on stderr, for the script, and in an alert, as a launch's
     /// --profile given wrongly is (Links.applicationWillFinishLaunching):
     /// `open` shows nobody this launch's stderr. A test run's is stderr alone.
-    private static func refuse(_ problem: String) -> Int32 {
+    private static func refuse(_ problem: String, alert shown: Bool) -> Int32 {
         fputs("Lun: \(problem)\n", stderr)
-        if !Store.testing {
+        if shown, !Store.testing {
             let alert = NSAlert()
             alert.messageText = "Lun couldn't open the link in the profile asked for"
             alert.informativeText = problem

@@ -69,15 +69,15 @@ final class HandoverTests: XCTestCase {
         try JSONEncoder().encode([Profile(id: UUID(), name: "uat", home: UUID())])
             .write(to: folder.appendingPathComponent("profiles.json"))
 
-        XCTAssertNil(Handover.toProfile(arguments: ["Lun", "https://a.example/"], folder: folder, running: nil),
+        XCTAssertNil(Handover.toProfile(arguments: ["Lun", "https://a.example/"], folder: folder, running: nil, alerts: false),
                      "no --profile: the plain handover")
-        XCTAssertNil(Handover.toProfile(arguments: ["Lun", "--profile", "uat"], folder: folder, running: nil),
+        XCTAssertNil(Handover.toProfile(arguments: ["Lun", "--profile", "uat"], folder: folder, running: nil, alerts: false),
                      "no link: the plain handover")
-        XCTAssertEqual(Handover.toProfile(arguments: ["Lun", "--profile", "prod", "https://a.example/"], folder: folder, running: nil),
+        XCTAssertEqual(Handover.toProfile(arguments: ["Lun", "--profile", "prod", "https://a.example/"], folder: folder, running: nil, alerts: false),
                        EXIT_FAILURE, "a profile there isn't")
         XCTAssertEqual(Handover.toProfile(arguments: ["Lun", "--profile", "uat", "--profile=uat", "https://a.example/"],
-                                          folder: folder, running: nil), EXIT_FAILURE)
-        XCTAssertEqual(Handover.toProfile(arguments: ["Lun", "--profile", "UAT", "https://a.example/"], folder: folder, running: nil),
+                                          folder: folder, running: nil, alerts: false), EXIT_FAILURE)
+        XCTAssertEqual(Handover.toProfile(arguments: ["Lun", "--profile", "UAT", "https://a.example/"], folder: folder, running: nil, alerts: false),
                        EXIT_FAILURE, "found, but no running Lun to send it to")
     }
 
