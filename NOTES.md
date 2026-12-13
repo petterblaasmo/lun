@@ -1,1 +1,1 @@
-Lun 0.4.10: videos in embedded players, shadow roots and other Lun windows float, a page that refuses picture in picture gets Lun's own floating window, Discord's video floats on its own, and YouTube's sponsored rows are hidden.
+Lun 0.4.11: sign-in suggestions in a same-site sign-in frame such as App Store Connect's, extension managers that can turn extensions on and off, and large source maps that no longer stall Lun.

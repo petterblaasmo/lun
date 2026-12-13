@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.11
+
+- Sign-in suggestions appear in a sign-in frame from the same site, such as the one on App Store Connect, and picking an account fills that frame only.
+- An extension manager can turn other extensions on and off from its popup, and the change is kept.
+- Developer Tools Full reads large source maps without stalling Lun, and a large map fetched from its server loads.
+
 ## 0.4.10
 
 - A video in an embedded player (a YouTube or Vimeo embed on another site) or inside a shadow root floats with ⇧⌘P, and on its own when you leave the tab.
