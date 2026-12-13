@@ -6864,6 +6864,21 @@ enum ExtensionShims {
         return url
     }
 
+    /// The extension and the state management.setEnabled(id, enabled) asks
+    /// for, or Chrome's refusal: without "management", for one not
+    /// installed, or without a true or false.
+    static func managementSwitch(_ args: [Any], granted: Set<String>, installed: [String]) throws -> (id: String, on: Bool) {
+        guard granted.contains("management") else {
+            throw Unsupported(what: "The extension never asked for \u{201C}management\u{201D}")
+        }
+        let target = args.first as? String ?? ""
+        guard installed.contains(target) else { throw Unsupported(what: "Failed to find extension with id \(target).") }
+        guard args.count > 1, let on = args[1] as? Bool else {
+            throw Unsupported(what: "management.setEnabled needs true or false")
+        }
+        return (target, on)
+    }
+
     static func allowed(_ id: String, context: WKWebExtensionContext) -> Set<String> {
         let asked = (context.webExtension.manifest["permissions"] as? [Any] ?? []).compactMap { $0 as? String }
         return Set(asked + (Store.settings.stringArray(forKey: "extensions.granted.\(id)") ?? []))
@@ -7201,8 +7216,15 @@ enum ExtensionShims {
             var all: [[String: Any]] = []
             for item in owner.installed { all.append(await managementInfo(item.id, owner: owner)) }
             return all
-        case "management.setEnabled", "management.uninstallSelf":
-            throw Unsupported(what: "Extensions are turned on and off in Settings › Extensions")
+        case "management.setEnabled":
+            // An extension manager turns the others on and off from its
+            // popup (#1218): the same switch as Settings › Extensions, kept
+            // across launches. As in Chrome, only with "management".
+            let (target, on) = try managementSwitch(args, granted: allowed(id, context: context), installed: owner.installed.map(\.id))
+            if owner.installed.first(where: { $0.id == target })?.enabled != on { owner.setEnabled(target, on) }
+            return nil
+        case "management.uninstallSelf":
+            throw Unsupported(what: "Extensions are removed in Settings › Extensions")
 
         // MARK: language
         case "i18n.detectLanguage":
