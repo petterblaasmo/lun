@@ -114,7 +114,7 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
-- `dahl-sognefjord-900.jpg`: Winter at the Sognefjord, by Johan Christian Dahl, 1827.
+- `dahl-sognefjord-900.webp`: Winter at the Sognefjord, by Johan Christian Dahl, 1827.
   https://commons.wikimedia.org/wiki/File:Johan_Christian_Dahl_-_Winter_at_the_Sognefjord_-_NG.M.03138_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `thaulow-river-900.webp`: Freezing River, by Frits Thaulow, about 1892.
   https://commons.wikimedia.org/wiki/File:Frits_Thaulow_-_Freezing_river_(c._1892).jpg

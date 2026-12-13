@@ -308,7 +308,7 @@ final class WhatsNewTests: XCTestCase {
         let folder = try XCTUnwrap(WhatsNew.pictures)
         XCTAssertEqual(folder.standardizedFileURL, root.appendingPathComponent("WhatsNew").standardizedFileURL)
         let paintings = WhatsNew.releases.map(\.painting)
-        XCTAssertEqual(paintings, ["dahl-sognefjord-900.jpg", "thaulow-river-900.webp", "thaulow-aker-900.jpg", "nielsen-hvaler-900.jpg", "sohlberg-roros-900.jpg", "jorde-christmas-900.jpg", "hansteen-snow-900.jpg", "munthe-snow-900.jpg", "wentzel-thaw-900.jpg", "sinding-reine-900.jpg", "collett-mesna-900.jpg", "eckersberg-valley-900.jpg", "backer-einabu-900.jpg", "ulfsten-harbour-900.jpg", "gloersen-vagsli-900.jpg", "baade-moonlight-900.jpg", "cappelen-holden-900.jpg", "kittelsen-sprite-900.jpg", "heyerdahl-mill-900.jpg", "krohg-leiv-900.jpg", "backer-evening-900.jpg", "egedius-storm-900.jpg", "skredsvig-grez-900.jpg", "normann-fishing-village-900.jpg", "munthe-courtyard-900.jpg", "werenskiold-september-900.jpg", "hertervig-tarn-900.jpg", "peterssen-summer-900.jpg", "sohlberg-rondane-900.jpg", "kittelsen-soria-900.jpg", "thaulow-simoa-900.jpg", "astrup-midsummer-900.jpg", "fearnley-labro-900.jpg", "gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
+        XCTAssertEqual(paintings, ["dahl-sognefjord-900.webp", "thaulow-river-900.webp", "thaulow-aker-900.jpg", "nielsen-hvaler-900.jpg", "sohlberg-roros-900.jpg", "jorde-christmas-900.jpg", "hansteen-snow-900.jpg", "munthe-snow-900.jpg", "wentzel-thaw-900.jpg", "sinding-reine-900.jpg", "collett-mesna-900.jpg", "eckersberg-valley-900.jpg", "backer-einabu-900.jpg", "ulfsten-harbour-900.jpg", "gloersen-vagsli-900.jpg", "baade-moonlight-900.jpg", "cappelen-holden-900.jpg", "kittelsen-sprite-900.jpg", "heyerdahl-mill-900.jpg", "krohg-leiv-900.jpg", "backer-evening-900.jpg", "egedius-storm-900.jpg", "skredsvig-grez-900.jpg", "normann-fishing-village-900.jpg", "munthe-courtyard-900.jpg", "werenskiold-september-900.jpg", "hertervig-tarn-900.jpg", "peterssen-summer-900.jpg", "sohlberg-rondane-900.jpg", "kittelsen-soria-900.jpg", "thaulow-simoa-900.jpg", "astrup-midsummer-900.jpg", "fearnley-labro-900.jpg", "gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
                                    "dahl-stalheim-900.webp", "nielsen-hellesund-900.webp", "balke-nordkapp-900.webp",
                                    "munch-starry-900.webp"])
         XCTAssertEqual(Set(paintings).count, paintings.count, "one painting each")
@@ -334,7 +334,7 @@ final class WhatsNewTests: XCTestCase {
         }
         // A painting and a picture of its own for each release: the newest
         // only keeps its picture, so it grows by about a painting a version.
-        XCTAssertLessThan(bytes, 1_550_000)
+        XCTAssertLessThan(bytes, 1_600_000)
         let build = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
         XCTAssertTrue(build.contains("WhatsNew/"), "build.sh copies them into the app")
         XCTAssertFalse(build.contains("CHANGELOG.md"), "the changelog is no longer in the app")

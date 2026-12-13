@@ -102,7 +102,7 @@ enum WhatsNew {
             date: "13 December",
             headline: "The video comes with you.",
             lead: "Videos in embedded players float too, to another tab or another Lun window, and YouTube's sponsored rows are gone.",
-            painting: "dahl-sognefjord-900.jpg",
+            painting: "dahl-sognefjord-900.webp",
             hero: Picture(light: "float-light.jpg", dark: "float-dark.jpg"),
             features: [
                 Feature(symbol: "pip", title: "Embeds float too", keys: ["⇧", "⌘", "P"], line: "for any video on the page"),
