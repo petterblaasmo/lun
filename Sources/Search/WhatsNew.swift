@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.4.11",
+            date: "13 December",
+            headline: "Signed in, wherever the box is.",
+            lead: "Passwords are offered in a same-site sign-in frame, extension managers switch extensions, and big source maps load quietly.",
+            painting: "fearnley-winter-900.webp",
+            hero: Picture(light: "signin-light.jpg", dark: "signin-dark.jpg"),
+            features: [
+                Feature(symbol: "key", title: "Sign-in frames", line: "Suggestions on App Store Connect"),
+                Feature(symbol: "puzzlepiece.extension", title: "Extension managers", line: "Switch extensions on and off"),
+                Feature(symbol: "curlybraces", title: "Big source maps", line: "Read without stalling Lun"),
+            ],
+            more: ["Fills only the frame it came from", "A fetched source map loads"]
+        ),
+        Release(
             version: "0.4.10",
             date: "13 December",
             headline: "The video comes with you.",
             lead: "Videos in embedded players float too, to another tab or another Lun window, and YouTube's sponsored rows are gone.",
             painting: "dahl-sognefjord-900.webp",
-            hero: Picture(light: "float-light.jpg", dark: "float-dark.jpg"),
             features: [
                 Feature(symbol: "pip", title: "Embeds float too", keys: ["⇧", "⌘", "P"], line: "for any video on the page"),
                 Feature(symbol: "macwindow.on.rectangle", title: "Across windows", line: "Floats on leaving the window"),
