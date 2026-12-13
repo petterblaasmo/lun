@@ -552,6 +552,26 @@ enum YouTubeAds {
     /// blocks anyway; the video's own reports go out as before.
     static let standInPattern = #"/^https?:\/\/(?:googleads\.g\.doubleclick\.net\/pagead\/id|(?:[^\/]+\.)?youtube\.com(?:\/api\/stats\/ads|\/pagead\/|\/ptracking|\/api\/stats\/qoe\?.*adformat=))/"#
 
+    /// YouTube's ad slots outside the player: sponsored products and
+    /// promoted videos in search results, the home feed's ad tiles, the ad
+    /// beside a watch page, its companion and the ads panel. They come in
+    /// the page's own data from YouTube's servers, so no request rule stops
+    /// them, and taking them out of that data would leave holes the page's
+    /// layout code trips over. Each is a renderer YouTube uses for an ad and
+    /// nothing else (`ytm-` and the bare `ad-slot-renderer` on m.youtube.com);
+    /// hiding them sends nothing and fails nothing YouTube tests for a
+    /// blocker. A home tile holding an ad goes whole, or the grid keeps an
+    /// empty cell.
+    static let slots = [
+        "ytd-ad-slot-renderer", "ytd-in-feed-ad-layout-renderer", "ytd-display-ad-renderer",
+        "ytd-promoted-sparkles-web-renderer", "ytd-promoted-video-renderer", "ytd-search-pyv-renderer",
+        "ytd-statement-banner-renderer", "ytd-companion-slot-renderer", "ytd-action-companion-ad-renderer",
+        "ytd-player-legacy-desktop-watch-ads-renderer", "#masthead-ad", "#player-ads",
+        "ytd-engagement-panel-section-list-renderer[target-id=\"engagement-panel-ads\"]",
+        "ytd-rich-item-renderer:has(ytd-ad-slot-renderer)",
+        "ad-slot-renderer", "ytm-promoted-sparkles-web-renderer", "ytm-companion-ad-renderer",
+    ]
+
     static func filter(path: String) -> String {
         "^https?://([^/]+\\.)?youtube\\.com" + path.replacingOccurrences(of: ".", with: "\\.")
     }
@@ -579,6 +599,10 @@ enum YouTubeAds {
         rules.append([
             "trigger": ["url-filter": "^https?://static\\.doubleclick\\.net/instream/ad_status\\.js", "if-domain": youtube],
             "action": ["type": "ignore-previous-rules"],
+        ])
+        rules.append([
+            "trigger": ["url-filter": ".*", "if-domain": youtube],
+            "action": ["type": "css-display-none", "selector": slots.joined(separator: ", ")],
         ])
         return rules
     }

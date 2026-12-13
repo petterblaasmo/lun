@@ -455,7 +455,10 @@ final class YouTubeAdsTests: XCTestCase {
     }
 
     func testRulesBlockAdPathsAndNeverTheVideo() throws {
-        let filters = YouTubeAds.rules.compactMap { ($0["trigger"] as? [String: Any])?["url-filter"] as? String }
+        // The page's hiding rule matches every address; it blocks none.
+        let filters = YouTubeAds.rules
+            .filter { ($0["action"] as? [String: Any])?["type"] as? String != "css-display-none" }
+            .compactMap { ($0["trigger"] as? [String: Any])?["url-filter"] as? String }
         let patterns = try filters.map { try NSRegularExpression(pattern: $0) }
         func blocked(_ url: String) -> Bool {
             patterns.contains { $0.firstMatch(in: url, range: NSRange(url.startIndex..., in: url)) != nil }
@@ -474,6 +477,25 @@ final class YouTubeAdsTests: XCTestCase {
                     "https://www.youtube.com/watch?v=pagead", "https://i.ytimg.com/vi/x/hqdefault.jpg",
                     "https://example.com/api/stats/ads", "https://notyoutube.com/pagead/x"] {
             XCTAssertFalse(blocked(url), url)
+        }
+    }
+
+    /// Search's sponsored products and the feed's ad tiles are hidden on
+    /// YouTube only (#1491), and never a plain video tile.
+    func testAdSlotsOutsideThePlayerAreHiddenOnYouTubeOnly() throws {
+        let hiding = YouTubeAds.rules.filter { ($0["action"] as? [String: Any])?["type"] as? String == "css-display-none" }
+        XCTAssertEqual(hiding.count, 1)
+        let rule = try XCTUnwrap(hiding.first)
+        let trigger = try XCTUnwrap(rule["trigger"] as? [String: Any])
+        XCTAssertEqual(trigger["if-domain"] as? [String], ["*youtube.com", "*youtube-nocookie.com"])
+        let selectors = try XCTUnwrap((rule["action"] as? [String: Any])?["selector"] as? String)
+            .components(separatedBy: ", ")
+        for slot in ["ytd-ad-slot-renderer", "ytd-display-ad-renderer", "ytd-in-feed-ad-layout-renderer",
+                     "ytd-rich-item-renderer:has(ytd-ad-slot-renderer)"] {
+            XCTAssertTrue(selectors.contains(slot), slot)
+        }
+        for tile in ["ytd-rich-item-renderer", "ytd-video-renderer", "ytd-compact-video-renderer", "ytd-item-section-renderer"] {
+            XCTAssertFalse(selectors.contains(tile), tile)
         }
     }
 
