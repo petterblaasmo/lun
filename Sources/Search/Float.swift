@@ -2061,11 +2061,22 @@ enum Isolate {
       changes.observe(document.documentElement, {
         childList: true, subtree: true, attributes: true, attributeFilter: ['data-office-float']
       });
+      // And the root's class. Discord writes its root's class whole from its
+      // own state, and as its page lost the keys to the little window it
+      // wrote it again without this one: every rule above went with it, and
+      // the window showed the whole page, laid out at its size (#1469). Put
+      // back before the next frame is drawn, not on the quarter second.
+      var root = document.documentElement;
+      var rooted = new MutationObserver(function () {
+        if (!root.classList.contains('office-floating')) root.classList.add('office-floating');
+      });
+      rooted.observe(root, { attributes: true, attributeFilter: ['class'] });
       // Media events don't bubble: caught on the way down.
       document.addEventListener('playing', remark, true);
       window.__officeFloatWatch = setInterval(remark, 2000);
       window.__officeFloatUnwatch = function () {
         changes.disconnect();
+        rooted.disconnect();
         clearTimeout(queued);
         document.removeEventListener('playing', remark, true);
         window.__officeFloatUnwatch = null;
