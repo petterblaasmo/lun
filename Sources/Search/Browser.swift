@@ -9310,7 +9310,7 @@ final class Browser: NSObject, ObservableObject {
         let current = spaceFloat.finish(request)
         guard current, (tabs + parkedTabs).contains(where: { $0 === tab }),
               !visibleTabIDs.contains(tab.id), !floater.showing, pictured == nil else {
-            tab.built?.evaluateInSearch(system ? NativePiP.off : Isolate.off)
+            if system { tab.pictureOff() } else { tab.built?.evaluateInSearch(Isolate.off) }
             return false
         }
         return true
@@ -9356,9 +9356,33 @@ final class Browser: NSObject, ObservableObject {
         liftAway()
     }
 
-    /// The window, left in view when the app was left, has gone out of sight.
+    /// Another of Lun's windows made the main one in this one's place: its
+    /// video comes along, as from a tab left behind (Settings › Float the
+    /// video on its own), once this window is out of sight under the other
+    /// or on another desktop, as for another app (appLeft). Before, only a
+    /// tab or the whole app left floated it, and going to a second window
+    /// left the video behind (#1193). Home as this one is the main window
+    /// again (appBack).
+    func windowLeft(for other: NSWindow?) {
+        guard prefs.floatsOnLeave, spaceFloat.pending == nil, !floater.showing, pictured == nil,
+              let other, other !== window, Browsers.all.contains(where: { $0.window === other }) else { return }
+        stopAwayWatch()
+        if let window, window.occlusionState.contains(.visible) {
+            awayWatch = NotificationCenter.default.addObserver(
+                forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated { self?.outOfSight() }
+            }
+            return
+        }
+        liftAway()
+    }
+
+    /// The window, left in view when the app or the window was left, has
+    /// gone out of sight.
     private func outOfSight() {
-        guard !NSApp.isActive, let window, !window.occlusionState.contains(.visible) else { return }
+        guard !NSApp.isActive || NSApp.mainWindow !== window, let window,
+              !window.occlusionState.contains(.visible) else { return }
         stopAwayWatch()
         liftAway()
     }
@@ -9430,8 +9454,12 @@ final class Browser: NSObject, ObservableObject {
     private(set) var pictured: Tab.ID?
 
     /// The video playing in `tab` into picture in picture (NativePiP).
-    /// `toggle`: ⇧⌘P, which also brings one back.
-    private func picture(_ tab: Tab?, quietly: Bool, toggle: Bool = false, otherwise: Tab? = nil, spaceRequest: UUID? = nil) {
+    /// `toggle`: ⇧⌘P, which also brings one back. `borrowed`: Lun's own
+    /// window is the choice, and found no video it can take (lifted): one
+    /// in another site's frame, or in a shadow root. Such a page is let into
+    /// picture in picture for it, and one refused there has nowhere else
+    /// to go.
+    private func picture(_ tab: Tab?, quietly: Bool, toggle: Bool = false, otherwise: Tab? = nil, spaceRequest: UUID? = nil, borrowed: Bool = false) {
         guard let tab, !tab.isBlank, !tab.asleep, tab.web.fullscreenState == .notInFullscreen else {
             if let otherwise { picture(otherwise, quietly: quietly, toggle: toggle, spaceRequest: spaceRequest) }
             else if let spaceRequest { _ = spaceFloat.finish(spaceRequest) }
@@ -9442,28 +9470,50 @@ final class Browser: NSObject, ObservableObject {
             else if let spaceRequest { _ = spaceFloat.finish(spaceRequest) }
             return
         }
-        tab.web.evaluateInSearch(NativePiP.script(toggle: toggle)) { [weak self, weak tab] answer in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                guard let tab else {
-                    if let spaceRequest { _ = self.spaceFloat.finish(spaceRequest) }
-                    return
-                }
-                switch answer as? String {
-                case "in":
-                    if self.finishSpaceFloat(spaceRequest, tab: tab, system: true) { self.pictured = tab.id }
-                case "out":
-                    if let spaceRequest { _ = self.spaceFloat.finish(spaceRequest) }
-                    if self.pictured == tab.id { self.pictured = nil }
-                case "refused":
-                    if let spaceRequest { _ = self.spaceFloat.finish(spaceRequest) }
-                    if !quietly { self.announce("This page keeps its video to itself") }
-                default:
-                    if let otherwise { return self.picture(otherwise, quietly: quietly, toggle: toggle, spaceRequest: spaceRequest) }
-                    if let spaceRequest { _ = self.spaceFloat.finish(spaceRequest) }
-                    if !quietly { self.announce("Nothing is playing here") }
-                }
+        if borrowed { NativePiP.allow(tab.web.configuration.preferences, on: true) }
+        let script = NativePiP.script(toggle: toggle, playingOnly: borrowed)
+        askPicture(tab, script: script) { [weak self, weak tab] answer in
+            guard let self else { return }
+            guard let tab else {
+                if let spaceRequest { _ = self.spaceFloat.finish(spaceRequest) }
+                return
             }
+            switch answer {
+            case "in":
+                if self.finishSpaceFloat(spaceRequest, tab: tab, system: true) { self.pictured = tab.id }
+            case "out":
+                if let spaceRequest { _ = self.spaceFloat.finish(spaceRequest) }
+                if self.pictured == tab.id { self.pictured = nil }
+            case "refused" where !borrowed:
+                // A page that keeps its video out of picture in picture
+                // (disablePictureInPicture, a player that blocks it) floats
+                // in Lun's own window instead (#1193). It had only said so.
+                self.lift(tab, quietly: quietly, spaceRequest: spaceRequest, own: true)
+            case "refused":
+                if let spaceRequest { _ = self.spaceFloat.finish(spaceRequest) }
+                if !quietly { self.announce("This page keeps its video to itself") }
+            default:
+                if let otherwise { return self.picture(otherwise, quietly: quietly, toggle: toggle, spaceRequest: spaceRequest) }
+                if let spaceRequest { _ = self.spaceFloat.finish(spaceRequest) }
+                if !quietly { self.announce("Nothing is playing here") }
+            }
+        }
+    }
+
+    /// `script` in the page and, finding no video there, in the frames below
+    /// it that played, the latest first: an embedded player from another
+    /// site (YouTube's or Vimeo's on a blog, a course's) is a frame of its
+    /// own, out of reach of the page's script, and nothing floated (#1193).
+    private func askPicture(_ tab: Tab, script: String, then: @escaping @MainActor (String?) -> Void) {
+        let web = tab.web
+        func next(_ answer: String?, _ frames: ArraySlice<WKFrameInfo>) {
+            guard answer == nil || answer == "none", let frame = frames.first else { return then(answer) }
+            web.evaluateJavaScript(script, in: frame, in: Web.world) { result in
+                MainActor.assumeIsolated { next(try? result.get() as? String, frames.dropFirst()) }
+            }
+        }
+        web.evaluateInSearch(script) { answer in
+            MainActor.assumeIsolated { next(answer as? String, ArraySlice(tab.playedFrames.reversed())) }
         }
     }
 
@@ -9471,7 +9521,7 @@ final class Browser: NSObject, ObservableObject {
     func unpicture() {
         guard let id = pictured else { return }
         pictured = nil
-        (tabs + parkedTabs).first { $0.id == id }?.web.evaluateInSearch(NativePiP.off)
+        (tabs + parkedTabs).first { $0.id == id }?.pictureOff()
     }
 
     /// The button at the top right of macOS's picture in picture, back to the
@@ -9515,10 +9565,12 @@ final class Browser: NSObject, ObservableObject {
     /// moves house — into a small window that stays above everything.
     /// `otherwise`: the other page of a pair, tried when this one has
     /// nothing playing.
-    private func lift(_ tab: Tab?, quietly: Bool, otherwise: Tab? = nil, spaceRequest: UUID? = nil) {
+    /// `own`: Lun's window whatever the choice, for a video picture in
+    /// picture was refused (picture).
+    private func lift(_ tab: Tab?, quietly: Bool, otherwise: Tab? = nil, spaceRequest: UUID? = nil, own: Bool = false) {
         // One floating video at a time: one still in Search's window from
         // before picture in picture was chosen stays the only one out.
-        if prefs.floatStyle == .system {
+        if prefs.floatStyle == .system, !own {
             guard !floater.showing else { return }
             return picture(tab, quietly: quietly, otherwise: otherwise, spaceRequest: spaceRequest)
         }
@@ -9588,7 +9640,7 @@ final class Browser: NSObject, ObservableObject {
             let picture = Float.kept(found, in: tab.web)
             guard picture != nil || alone != nil else { return }
             went = true
-            lifted(tab, shot: shot, alone: alone ?? nil, picture: picture, found: found, quietly: quietly, otherwise: otherwise, spaceRequest: spaceRequest)
+            lifted(tab, shot: shot, alone: alone ?? nil, picture: picture, found: found, quietly: quietly, otherwise: otherwise, spaceRequest: spaceRequest, own: own)
             stage?.letGo(tab.web)
         }
         tab.web.takeSnapshot(with: picture) { image, _ in
@@ -9620,9 +9672,15 @@ final class Browser: NSObject, ObservableObject {
 
     /// The page isolated, or not, and pictured as it was before: into the
     /// little window, or on to the other page of a pair.
-    private func lifted(_ tab: Tab, shot: NSImage?, alone: NSImage?, picture: NSRect?, found answer: Any?, quietly: Bool, otherwise: Tab?, spaceRequest: UUID? = nil) {
+    private func lifted(_ tab: Tab, shot: NSImage?, alone: NSImage?, picture: NSRect?, found answer: Any?, quietly: Bool, otherwise: Tab?, spaceRequest: UUID? = nil, own: Bool = false) {
         guard let found = answer as? [String: Any], found["floating"] as? Bool == true else {
             if let otherwise { return lift(otherwise, quietly: quietly, spaceRequest: spaceRequest) }
+            // None in the page itself that Lun's window can take: one in
+            // another site's frame, or in a shadow root, goes into macOS's
+            // picture in picture instead (#1193). Lun's window shows the
+            // page's own document, and a frame from elsewhere is out of its
+            // reach. Not for one sent here because it refused that.
+            if !own { return self.picture(tab, quietly: quietly, toggle: !quietly, spaceRequest: spaceRequest, borrowed: true) }
             if let spaceRequest { _ = spaceFloat.finish(spaceRequest) }
             if !quietly { announce("Nothing is playing here") }
             return
