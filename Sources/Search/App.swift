@@ -1609,6 +1609,16 @@ struct ContentView: View {
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeMainNotification)) { note in
                 if let window, (note.object as? NSWindow) === window { browser.appBack(in: window) }
             }
+            // Another of Lun's windows in front: the video comes along
+            // (Browser.windowLeft). Asked once AppKit has a main window
+            // again, and not when the whole app was left (appLeft).
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignMainNotification)) { note in
+                guard let window = ours(note) else { return }
+                DispatchQueue.main.async {
+                    guard NSApp.isActive, NSApp.mainWindow !== window else { return }
+                    browser.windowLeft(for: NSApp.mainWindow)
+                }
+            }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
                 if browser.prefs.keepsWindow, browser.tabs.contains(where: \.immersed) { immersing() }
                 browser.desktopChanged()

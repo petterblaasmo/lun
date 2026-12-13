@@ -69,4 +69,46 @@ final class NativePiPTests: XCTestCase {
         let modes = try await web.evaluateJavaScript("[window.song.webkitPresentationMode, window.film.webkitPresentationMode]") as? [String]
         XCTAssertEqual(modes, ["inline", "picture-in-picture"], "the film goes, not the larger video with no picture")
     }
+
+    /// A player built as a web component keeps its video in a shadow root,
+    /// out of querySelectorAll's reach: it is found there too, and put back
+    /// from there (#1193). ⇧⌘P with Lun's window chosen (`playingOnly`)
+    /// takes only one playing, as Lun's window does.
+    func testAVideoInAShadowRootIsFound() async throws {
+        let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+        let stand = """
+        window.stand = function (paused) {
+          var host = document.createElement('div');
+          (document.body || document.documentElement).appendChild(host);
+          var inner = host.attachShadow({ mode: 'open' }).appendChild(document.createElement('div'));
+          var deeper = inner.attachShadow({ mode: 'open' });
+          var v = document.createElement('video');
+          Object.defineProperties(v, {
+            paused: { value: paused }, ended: { value: false }, readyState: { value: 4 },
+            videoWidth: { value: 320 }, videoHeight: { value: 180 },
+            webkitPresentationMode: { value: 'inline', writable: true },
+            webkitSupportsPresentationMode: { value: function () { return true; } },
+            webkitSetPresentationMode: { value: function (mode) { this.webkitPresentationMode = mode; } }
+          });
+          v.style.cssText = 'width:300px;height:200px;display:block';
+          deeper.appendChild(v);
+          return v;
+        };
+        window.still = window.stand(true);
+        true;
+        """
+        _ = try await web.evaluateJavaScript(stand)
+        let held = try await web.evaluateJavaScript(NativePiP.script(toggle: true, playingOnly: true)) as? String
+        XCTAssertEqual(held, "none", "a paused one stays, with Lun's window chosen")
+        let paused = try await web.evaluateJavaScript(NativePiP.script(toggle: true)) as? String
+        XCTAssertEqual(paused, "in", "by hand, a paused one goes, as in Safari")
+        _ = try await web.evaluateJavaScript(NativePiP.off)
+        _ = try await web.evaluateJavaScript("window.film = window.stand(false); true;")
+        let said = try await web.evaluateJavaScript(NativePiP.script(toggle: true, playingOnly: true)) as? String
+        XCTAssertEqual(said, "in")
+        let mode = try await web.evaluateJavaScript("window.film.webkitPresentationMode") as? String
+        XCTAssertEqual(mode, "picture-in-picture")
+        let back = try await web.evaluateJavaScript(NativePiP.off) as? String
+        XCTAssertEqual(back, "out", "put back from inside the shadow root")
+    }
 }

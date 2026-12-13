@@ -1304,6 +1304,23 @@ final class Bench {
             guard let tab = page(request, in: browser) else { answer(missing(request)); return }
             guard let js = request["js"] as? String else { answer(["error": "eval needs js"]); return }
             house(tab)
+            // "frames": in Search's world of each frame below the page that
+            // played (Tab.playedFrames), an answer each.
+            if request["frames"] as? Bool == true {
+                let frames = tab.playedFrames
+                var values = [Any](repeating: NSNull(), count: frames.count), left = frames.count
+                guard left > 0 else { answer(["value": [Any]()]); return }
+                for (i, frame) in frames.enumerated() {
+                    tab.web.evaluateJavaScript(js, in: frame, in: Web.world) { result in
+                        MainActor.assumeIsolated {
+                            values[i] = Bench.plain(try? result.get())
+                            left -= 1
+                            if left == 0 { answer(["value": values]) }
+                        }
+                    }
+                }
+                return
+            }
             // Search's own world is where its page scripts live (see Web.world).
             if request["world"] as? String == "search" {
                 tab.web.evaluateJavaScript(js, in: nil, in: Web.world) { result in
@@ -5232,7 +5249,12 @@ final class Bench {
                         unsafeBitCast(tab.web.method(for: occlusion), to: Setter.self)(tab.web, occlusion, false)
                     }
                 }
-                browser.appLeft()
+                if request["to"] as? String == "window" {
+                    // Another of Lun's windows made the main one (windowLeft).
+                    browser.windowLeft(for: Browsers.all.last { $0 !== browser }?.window)
+                } else {
+                    browser.appLeft()
+                }
             // A hidden probe's window is never the one in front: taken as that.
             case "back": browser.appBack(in: browser.window)
             default: break
@@ -5396,6 +5418,7 @@ final class Bench {
                 browser.toggleFloat()
                 DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 1)) {
                     answer(["showing": browser.floater.showing, "floating": browser.tabs.first { $0.id == browser.floating }.map(Bench.short) ?? "",
+                            "pictured": browser.tabs.first { $0.id == browser.pictured }.map(Bench.short) ?? "",
                             "window": Browsers.all.firstIndex { $0 === browser }.map { $0 + 1 } ?? 0])
                 }
                 return
