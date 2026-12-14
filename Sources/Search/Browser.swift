@@ -352,6 +352,11 @@ final class Browser: NSObject, ObservableObject {
     /// bookmark, its name and folder, as ⇧⌘B opens it.
     @Published var bookmarkCard: Bookmark.ID?
 
+    /// The Library over the column, off its door at the foot (Library.swift).
+    @Published var libraryOpen = false
+    /// The Library's place last shown in this window.
+    @Published var libraryPlace: LibraryPlace = .media
+
     /// The keys back to the address field, as a new tab gives them: from
     /// a new tab's tiles, on Escape (HomeTiles.swift).
     func giveFieldTheKeys() {
