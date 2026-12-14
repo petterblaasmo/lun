@@ -3324,7 +3324,7 @@ private struct PinSquare: View, Equatable {
         .modifier(ModifiedTabClick { browser.extendTabSelection(to: tab, modifiers: $0) })
         .modifier(OptionClick { if !lettering { browser.optionClick(tab) } })
         // Put down, like ⌘W: close() is what knows a pin isn't removed.
-        .overlay { MiddleClick { browser.close(tab) } }
+        .overlay { MiddleClick(tap: true) { browser.close(tab) } }
         .onHover { on in
             hovering = on
             // A glance at its page, when it is asked for (PinPreview.swift).
@@ -3626,7 +3626,7 @@ private struct SideRow: View, Equatable {
         })
         .modifier(ModifiedTabClick { if interactive && !editing { browser.extendTabSelection(to: tab, modifiers: $0) } })
         .modifier(OptionClick { if interactive && !editing { browser.optionClick(tab) } })
-        .overlay { if interactive { MiddleClick(act: close) } }
+        .overlay { if interactive { MiddleClick(tap: true, act: close) } }
         .onHover(perform: hover)
         .modifier(PinPreview.Row(id: tab.id, on: interactive && hovering))
         .onAppear { if interactive { Bench.rowAppeared(tab.id, hover: hover) } }
