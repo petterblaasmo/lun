@@ -100,7 +100,7 @@ struct SettingsPanel: View {
             switch name.lowercased() {
             case "downloads": return .general
             case "themes": return .appearance
-            case "spaces", "pins": return .tabs
+            case "spaces", "pins", "profiles": return .tabs
             case "passwords": return .privacy
             case "shortcuts": return .keyboard
             case "mouse": return .browsing
@@ -1435,10 +1435,10 @@ struct SettingsPanel: View {
                 if prefs.fillsCards { SavedCardsSettings(browser: browser).under() }
             }
         case "profiles":
-            if !searched {
-                ProfileList(browser: browser)
-                    .under()
-            }
+            // Found too: its Rename… and Delete… are what "rename profile"
+            // and "delete profile" are looking for.
+            ProfileList(browser: browser)
+                .under()
             // Profiles in one window, folded in: only with more than one.
             if Profiles.shared.several {
                 Rule()

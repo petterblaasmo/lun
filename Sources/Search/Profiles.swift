@@ -299,7 +299,8 @@ struct ProfileBadge: View {
     }
 }
 
-/// The badge's menu: every profile, this window's checked, then New Profile….
+/// The badge's menu: every profile, this window's checked, then New
+/// Profile… and Manage Profiles….
 @MainActor
 enum ProfileMenu {
     private final class Action: NSObject {
@@ -328,6 +329,9 @@ enum ProfileMenu {
         }
         items.append(.separator())
         items.append(item("New Profile…") { askNew() })
+        // Rename… and Delete… are in Settings, under Profiles: with spaces
+        // off nothing else leads there.
+        items.append(item("Manage Profiles…") { [weak browser] in browser?.showSetting("profiles") })
         return items
     }
 
