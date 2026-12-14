@@ -115,3 +115,47 @@ final class AgentSetupTests: XCTestCase {
                        "#!/bin/sh\nexec '/Users/x/Lun'\\''s apps/Lun.app/Contents/Helpers/lun' \"$@\"\n")
     }
 }
+
+/// What Lun runs itself after developer tools are first downloaded
+/// (AgentAutoSetup): Settings' own lines, for the agents that lack Lun.
+@MainActor
+final class AgentAutoSetupTests: XCTestCase {
+    private let path = "/Applications/Lun.app/Contents/Helpers/lun"
+
+    func testRunsSettingsLineForEachAgentWithoutLun() {
+        let claude = AgentAutoSetup.Found(id: "claude", name: "Claude Code", has: false)
+        let codex = AgentAutoSetup.Found(id: "codex", name: "Codex", has: false)
+        XCTAssertEqual(AgentAutoSetup.line(for: claude, helper: path), AgentSetup.pluginLine)
+        XCTAssertEqual(AgentAutoSetup.line(for: codex, helper: path), "codex mcp add lun -- \(path) mcp")
+    }
+
+    func testLeavesAnAgentThatHasLun() {
+        XCTAssertNil(AgentAutoSetup.line(for: .init(id: "claude", name: "Claude Code", has: true), helper: path))
+        XCTAssertNil(AgentAutoSetup.line(for: .init(id: "codex", name: "Codex", has: true), helper: path))
+    }
+
+    func testSkipsAMarketplaceAddedAlready() {
+        let claude = AgentAutoSetup.Found(id: "claude", name: "Claude Code", has: false, marketplace: true)
+        XCTAssertEqual(AgentAutoSetup.line(for: claude, helper: path), AgentSetup.pluginInstallLine)
+        // A copy elsewhere adds its own path; no marketplace in that line.
+        let elsewhere = "/Users/x/Builds/Lun.app/Contents/Helpers/lun"
+        XCTAssertEqual(AgentAutoSetup.line(for: claude, helper: elsewhere), "claude mcp add --scope user lun -- \(elsewhere) mcp")
+    }
+
+    func testReadsThePluginListAfterAnyLeadingLine() {
+        let json = "Checking…\n[{\"id\": \"lun@lun\"}, {\"id\": \"cure@cure\"}]"
+        XCTAssertEqual(AgentAutoSetup.ids(json, key: "id"), ["lun@lun", "cure@cure"])
+        XCTAssertEqual(AgentAutoSetup.ids("not json", key: "id"), [])
+    }
+
+    func testFindsLunInCodexConfig() {
+        XCTAssertTrue(AgentAutoSetup.codexHasLun(toml: "model = \"x\"\n\n[mcp_servers.lun]\ncommand = \"/a/lun\"\n"))
+        XCTAssertTrue(AgentAutoSetup.codexHasLun(toml: "  [mcp_servers.\"lun\"]\n"))
+        XCTAssertFalse(AgentAutoSetup.codexHasLun(toml: "[mcp_servers.lunar]\n[mcp_servers.other]\n"))
+    }
+
+    func testNamesTheAppsInOneLine() {
+        XCTAssertEqual(AgentAutoSetup.list(["Claude Code"]), "Claude Code")
+        XCTAssertEqual(AgentAutoSetup.list(["Claude Code", "Codex"]), "Claude Code and Codex")
+    }
+}
