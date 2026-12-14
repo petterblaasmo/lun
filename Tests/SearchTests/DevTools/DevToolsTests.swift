@@ -8,8 +8,8 @@ import SearchPluginAPI
 private typealias PageTab = Search.Tab
 
 /// Developer tools packages, headless, in a window that is never shown.
-/// With nothing installed Search is as it was. Developer Tools Lite,
-/// installed from a local feed, works on real pages from a loopback server:
+/// With nothing installed Search is as it was. Developer Tools, installed
+/// from a local feed, works on real pages from a loopback server:
 /// Lighthouse flags what a bad page gets wrong and not a good one; a
 /// recorded form flow plays back; the device toolbar's size and location
 /// reach the page; a hostile page sees and reaches nothing of it. Removed,
@@ -17,7 +17,7 @@ private typealias PageTab = Search.Tab
 /// a wrong API version are each refused, leaving nothing behind.
 ///
 /// Needs the package built first: SEARCH_TEST_DEVTOOLS names a folder with
-/// DevToolsLite-<arch>-<version>.zip and DevToolsLite.entry.json, as
+/// DevToolsFull-<arch>-<version>.zip and DevToolsFull.entry.json, as
 /// `SEARCH_SIGN_IDENTITY=- ./build.sh release devtools` makes in build/devtools.
 /// The package, once loaded, stays for the run: the tests are in order.
 @MainActor
@@ -110,13 +110,13 @@ final class DevToolsTests: XCTestCase {
         // A hash that isn't the package's.
         try await refused(offer(["sha256": String(repeating: "0", count: 64)]), "isn't what the feed lists")
         // An API version this Search doesn't speak, either way.
-        try await refused(offer(["api": SearchDevToolsAPI.version + 1]), "Update Search")
+        try await refused(offer(["api": SearchDevToolsAPI.version + 1]), "Update Lun")
         try await refused(offer(["api": SearchDevToolsAPI.version - 1]), "Update the package")
         // An executable that isn't the one the feed lists.
         try await refused(offer(["binary": String(repeating: "a", count: 64)]), "isn't the one the feed lists")
         // A hidden entry anywhere in the ZIP, AppleDouble "._" files
         // included, even with the hash and size the feed lists.
-        for hidden in ["DevToolsLite.bundle/Contents/.extra", "DevToolsLite.bundle/Contents/MacOS/._DevToolsLite", ".DS_Store"] {
+        for hidden in ["DevToolsFull.bundle/Contents/.extra", "DevToolsFull.bundle/Contents/MacOS/._DevToolsFull", ".DS_Store"] {
             let folder = scratch.appendingPathComponent("hidden-\(UUID().uuidString)")
             try DevToolsPackages.unzip(zip, into: folder)
             try Data("x".utf8).write(to: folder.appendingPathComponent(hidden))
@@ -135,7 +135,7 @@ final class DevToolsTests: XCTestCase {
         // Developer ID, for any team.
         let unpacked = scratch.appendingPathComponent("unpacked")
         try DevToolsPackages.unzip(zip, into: unpacked)
-        let bundle = unpacked.appendingPathComponent("DevToolsLite.bundle")
+        let bundle = unpacked.appendingPathComponent("DevToolsFull.bundle")
         let good = try XCTUnwrap(offer([:]))
         XCTAssertNoThrow(try DevToolsPackages.verify(bundle, offer: good, release: false))
         XCTAssertThrowsError(try DevToolsPackages.verify(bundle, offer: good, release: true)) {
@@ -147,7 +147,7 @@ final class DevToolsTests: XCTestCase {
             XCTAssertEqual($0 as? DevToolsPackages.Refused, .signature)
         }
         // A byte changed in the executable after it was checked.
-        let executable = bundle.appendingPathComponent("Contents/MacOS/DevToolsLite")
+        let executable = bundle.appendingPathComponent("Contents/MacOS/DevToolsFull")
         var code = try Data(contentsOf: executable)
         code[code.count / 3] ^= 0xFF
         try code.write(to: executable)
@@ -179,18 +179,19 @@ final class DevToolsTests: XCTestCase {
         packages.offered = []
     }
 
-    // MARK: - 3. Lite: installed, used, removed
+    // MARK: - 3. Installed, used, removed
 
-    func test3LiteInstallsWorksAndRemoves() async throws {
+    func test3InstallsWorksAndRemoves() async throws {
         let (_, offer) = try localPackage()
-        let lite = try XCTUnwrap(offer([:]))
-        packages.offered = [lite]
-        packages.install("lite")
-        try await waitUntil(timeout: 30) { self.packages.states["lite"] == .idle && self.packages.installed["lite"] != nil }
-        let place = DevToolsPackages.folder.appendingPathComponent("lite/1")
-        XCTAssertTrue(FileManager.default.fileExists(atPath: place.appendingPathComponent("DevToolsLite.bundle/Contents/MacOS/DevToolsLite").path))
+        let package = try XCTUnwrap(offer([:]))
+        packages.offered = [package]
+        packages.install("full")
+        try await waitUntil(timeout: 30) { self.packages.states["full"] == .idle && self.packages.installed["full"] != nil }
+        let place = DevToolsPackages.folder.appendingPathComponent("full/3")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: place.appendingPathComponent("DevToolsFull.bundle/Contents/MacOS/DevToolsFull").path))
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: DevToolsPackages.folder.path).filter { $0.hasPrefix(".staging") }, [])
-        XCTAssertEqual(packages.primary?.offer.menu.map(\.title), ["Lighthouse", "Recorder", "Device Toolbar"])
+        XCTAssertEqual(packages.primary?.offer.menu.map(\.title),
+                       ["Developer Tools", "Console", "Inspect Element", "Lighthouse", "Recorder", "Device Toolbar"])
         XCTAssertTrue(DevToolsPackages.idle, "installed isn't loaded: nothing runs until first use")
 
         // Lighthouse: the bad page's faults flagged, the good page clean.
@@ -243,14 +244,14 @@ final class DevToolsTests: XCTestCase {
         let files = FileManager.default
         let staging = DevToolsPackages.folder.appendingPathComponent(".staging-\(UUID().uuidString)")
         try files.createDirectory(at: staging.appendingPathComponent("out"), withIntermediateDirectories: true)
-        let temporary = DevToolsPackages.temporaryFolder("lite")
+        let temporary = DevToolsPackages.temporaryFolder("full")
         try files.createDirectory(at: temporary, withIntermediateDirectories: true)
         try Data("x".utf8).write(to: temporary.appendingPathComponent("preview.mp4"))
-        packages.remove("lite")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: DevToolsPackages.folder.appendingPathComponent("lite").path))
+        packages.remove("full")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: DevToolsPackages.folder.appendingPathComponent("full").path))
         XCTAssertFalse(files.fileExists(atPath: staging.path), "a staging folder left over goes")
         XCTAssertFalse(files.fileExists(atPath: temporary.path), "the package's temporary folder goes")
-        XCTAssertEqual(packages.states["lite"], .removedLoaded)
+        XCTAssertEqual(packages.states["full"], .removedLoaded)
         XCTAssertNil(packages.primary, "no Developer menu")
         XCTAssertTrue(packages.installed.isEmpty, "after a restart, nothing is there to load")
         packages.offered = []
@@ -410,7 +411,7 @@ final class DevToolsTests: XCTestCase {
             throw XCTSkip("SEARCH_TEST_DEVTOOLS names no built package")
         }
         let built = URL(fileURLWithPath: folder)
-        let data = try Data(contentsOf: built.appendingPathComponent("DevToolsLite.entry.json"))
+        let data = try Data(contentsOf: built.appendingPathComponent("DevToolsFull.entry.json"))
         var entry = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
         let zip = scratch.appendingPathComponent(try XCTUnwrap(entry["file"] as? String))
         try FileManager.default.copyItem(at: built.appendingPathComponent(zip.lastPathComponent), to: zip)
@@ -447,7 +448,7 @@ final class DevToolsTests: XCTestCase {
     }
 
     private func perform(_ command: String, _ arguments: [String: Any], _ tab: PageTab) async throws -> [String: Any] {
-        let plugin = try XCTUnwrap(packages.plugin("lite"), "the package loads: \(String(describing: packages.states["lite"]))")
+        let plugin = try XCTUnwrap(packages.plugin("full"), "the package loads: \(String(describing: packages.states["full"]))")
         return await withCheckedContinuation { done in
             plugin.perform(command, arguments: arguments, webView: tab.web) { done.resume(returning: $0) }
         }
@@ -473,7 +474,7 @@ final class DevToolsTests: XCTestCase {
     }
 
     private func inTools(_ tab: PageTab, _ body: String) async throws -> Any? {
-        let world = WKContentWorld.world(name: "Search Developer lite")
+        let world = WKContentWorld.world(name: "Search Developer full")
         return try await tab.web.callAsyncJavaScript(body, arguments: [:], in: nil, contentWorld: world)
     }
 

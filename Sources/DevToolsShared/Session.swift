@@ -3,9 +3,9 @@ import SearchPluginAPI
 import SwiftUI
 import WebKit
 
-// What Developer Tools Lite and Full share, compiled into each package
-// (each has this folder linked in as Shared/): Lighthouse, the Recorder and
-// the device toolbar, one DevToolsSession per tab that has one of them open.
+// Lighthouse, the Recorder and the device toolbar, compiled into the
+// Developer Tools package (linked in as Shared/): one DevToolsSession per
+// tab that has one of them open.
 
 /// Lighthouse, the Recorder or the device toolbar.
 enum DevTool: String, CaseIterable, Identifiable {

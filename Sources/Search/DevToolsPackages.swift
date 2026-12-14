@@ -157,7 +157,7 @@ final class DevToolsPackages: ObservableObject {
 
     static var folder: URL { Store.folder.appendingPathComponent("DevTools", isDirectory: true) }
 
-    /// Where a package keeps temporary files (Developer Tools Full's
+    /// Where a package keeps temporary files (Developer Tools'
     /// media previews): named for its identifier, deleted on Remove.
     nonisolated static func temporaryFolder(_ id: String) -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(identifierPrefix + id, isDirectory: true)

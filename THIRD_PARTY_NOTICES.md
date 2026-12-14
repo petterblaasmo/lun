@@ -206,7 +206,7 @@ the app at Contents/Resources/WhatsNew/.
 - `munch-starry-900.webp`: Starry Night, by Edvard Munch, 1893.
   https://commons.wikimedia.org/wiki/File:%27Starry_Night%27_by_Edvard_Munch,_1893,_Getty_Center.JPG
 
-## Developer Tools Lite (Sources/DevToolsLite)
+## Developer Tools: Lighthouse, Recorder and device toolbar (Sources/DevToolsShared)
 
 ### Lighthouse
 
@@ -249,10 +249,7 @@ Physiologically-based Model for Simulation of Color Vision Deficiency",
 IEEE TVCG 15(6), 2009, at full severity.
 
 
-## Developer Tools Full (Sources/DevToolsFull)
-
-Full carries Lite's Lighthouse, Recorder and device toolbar, the same
-sources (Sources/DevToolsShared), under the notices above.
+## Developer Tools (Sources/DevToolsFull)
 
 ### Chromium DevTools
 
