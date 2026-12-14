@@ -1323,8 +1323,8 @@ struct ContentView: View {
         .ignoresSafeArea()
     }
 
-    /// The column beside a field centred on the window, for it to keep off
-    /// (Omnibox.place): none while it is folded away.
+    /// The column beside a field drawn on the whole window, which stands in
+    /// the middle of the page next to it (Omnibox.place): none while it is folded away.
     private var fieldColumn: (width: CGFloat, far: CGFloat, onRight: Bool) {
         sidebar ? (sideWidth, farGap, sideOnRight) : (0, 0, sideOnRight)
     }
@@ -1333,7 +1333,7 @@ struct ContentView: View {
     /// own whenever a tab has nowhere to be yet.
     @ViewBuilder
     private var field: some View {
-        // SplitStage draws the fields in its panes. The ones centred on the
+        // SplitStage draws the fields in its panes. The ones over the whole
         // window are drawn here instead, one of them only, for the keys.
         if browser.fieldOnWindow {
             // Settings › The field in the middle of the window: over the
@@ -1341,8 +1341,7 @@ struct ContentView: View {
             Omnibox(browser: browser, over: true, high: true, column: fieldColumn)
         } else if browser.prefs.splitView, browser.blankFieldOnWindow {
             // An empty tab's tiles stay with its field: the page's height,
-            // the whole window's width (#919), off the column as ⌘T's is
-            // (#1396).
+            // placed beside the column as ⌘T's is (#919, #1396).
             ZStack {
                 if browser.fieldShowing {
                     CursorGround()

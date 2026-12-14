@@ -1,9 +1,8 @@
 import XCTest
 @testable import Search
 
-/// ⌘T's and ⌘L's field drawn on the whole window stays in the middle while
-/// it misses the column, and in a narrow window keeps off it rather than
-/// covering it (#1286).
+/// ⌘T's, ⌘L's and an empty tab's field stand in the middle of the page
+/// beside the column, and never over the column (#1286).
 final class FieldOffColumnTests: XCTestCase {
     /// The field's left and right edges on a window this wide.
     private func edges(_ window: CGFloat, clear: CGFloat, far: CGFloat = 8, onRight: Bool = false) -> (CGFloat, CGFloat) {
@@ -12,10 +11,13 @@ final class FieldOffColumnTests: XCTestCase {
         return (left, left + place.width)
     }
 
-    func testWideWindowKeepsTheFieldInTheMiddle() {
-        let place = Omnibox.place(across: 1400, clear: 240)
-        XCTAssertEqual(place.width, Omnibox.width)
-        XCTAssertEqual(place.shift, 0)
+    func testWideWindowPutsTheFieldInTheMiddleOfThePage() {
+        for onRight in [false, true] {
+            let place = Omnibox.place(across: 1400, clear: 240, far: 8, onRight: onRight)
+            XCTAssertEqual(place.width, Omnibox.width)
+            let (left, right) = edges(1400, clear: 240, onRight: onRight)
+            XCTAssertEqual(left - (onRight ? 8 : 240), 1400 - (onRight ? 240 : 8) - right, accuracy: 0.001)
+        }
     }
 
     func testNoColumnKeepsTheFieldInTheMiddle() {

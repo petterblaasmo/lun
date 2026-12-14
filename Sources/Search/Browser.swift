@@ -722,13 +722,13 @@ final class Browser: NSObject, ObservableObject {
     /// See active. Let go of whenever the row changes.
     private var activeHit: Tab?
     var fieldShowing: Bool { editing || active?.isBlank ?? true }
-    /// The field is up over a page, centred on the whole window (Settings ›
+    /// The field is up over a page, and over the whole window (Settings ›
     /// The field in the middle of the window, idea 753): drawn by the
     /// window rather than by the page's pane.
     var fieldOnWindow: Bool {
         prefs.fieldOnWindow && editing && !editingInline && active.map { !$0.isBlank } ?? false
     }
-    /// An empty tab's field on the window's centre too (#919). An empty side
+    /// An empty tab's field where that one stands too (#919). An empty side
     /// of a pair keeps its own, so it is clear where typing opens a page.
     var blankFieldOnWindow: Bool {
         prefs.fieldOnWindow && active?.isBlank == true && activeSplit == nil && pageAhead == nil
