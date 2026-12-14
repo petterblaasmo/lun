@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import JavaScriptCore
 import SwiftUI
 import XCTest
@@ -66,6 +67,43 @@ final class SiteStylesTests: XCTestCase {
 
         again.remove(on: "example.com")
         XCTAssertTrue(again.hosts.isEmpty)
+    }
+
+    /// CSS for every site (#1480): first on every website, a site's own
+    /// after it, none on a site whose Boost is off, and never a site.
+    func testCSSForEverySiteComesFirstOnEverySite() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("site-every-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("boosts.json")
+        let styles = SiteStyles(file: file)
+        styles.on = true
+        var sent: [String?] = []
+        let watching = styles.changed.sink { sent.append($0) }
+        defer { watching.cancel() }
+
+        styles.set("p { color: red }", on: SiteStyles.everySite)
+        XCTAssertEqual(sent, [nil], "every open page restyled")
+        XCTAssertTrue(styles.styledEverywhere)
+        XCTAssertEqual(styles.hosts, [], "not a site")
+        XCTAssertEqual(styles.css(on: "anywhere.example"), "p { color: red }")
+        XCTAssertNil(styles.css(on: SiteStyles.everySite))
+        XCTAssertNil(styles.css(on: nil))
+
+        styles.set("p { color: blue }", on: "example.com")
+        XCTAssertEqual(styles.css(on: "example.com"), "p { color: red }\np { color: blue }", "the site's own wins")
+
+        styles.set(Boost(off: true), on: "plain.example")
+        XCTAssertNil(styles.css(on: "plain.example"), "off for the site: as its makers made it")
+
+        styles.writeNow()
+        XCTAssertEqual(SiteStyles(file: file).written(on: SiteStyles.everySite), "p { color: red }")
+
+        styles.on = false
+        XCTAssertNil(styles.css(on: "anywhere.example"))
+        styles.on = true
+        styles.remove(on: SiteStyles.everySite)
+        XCTAssertFalse(styles.styledEverywhere)
+        XCTAssertNil(styles.css(on: "anywhere.example"))
     }
 
     func testTurningTheSettingOffKeepsTheStyles() {
