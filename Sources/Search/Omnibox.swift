@@ -553,8 +553,15 @@ private struct FieldTint: View {
     @ObservedObject var browser: Browser
     @Environment(\.colorScheme) private var scheme
 
+    /// Clear under the wash, always: the card is drawn as this view's
+    /// background, and a space with no colour leaves the wash empty, which
+    /// SwiftUI gives no background at all. A dark window's field was then
+    /// only the breath's blur, with no card under it.
     var body: some View {
-        if scheme == .dark { SpaceWash(browser, hint: true) } else { Color.clear }
+        ZStack {
+            Color.clear
+            if scheme == .dark { SpaceWash(browser, hint: true) }
+        }
     }
 }
 
