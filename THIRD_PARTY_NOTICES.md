@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `munch-winter-900.webp`: Winter, by Edvard Munch, 1899.
+  https://commons.wikimedia.org/wiki/File:Edvard_Munch_-_Winter_-_NG.M.00570_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `fearnley-winter-900.webp`: Winter Landscape, by Thomas Fearnley, 1829.
   https://commons.wikimedia.org/wiki/File:Thomas_Fearnley_-_Vinterlandskap_(1829).jpg
 - `dahl-sognefjord-900.webp`: Winter at the Sognefjord, by Johan Christian Dahl, 1827.

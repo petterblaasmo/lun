@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.0
+
+- Put Group Away, in a tab group's menu, takes the group and its tabs out of the column and lets their pages go. Put-Away Groups, in the column's menu and the History menu, brings one back, kept across relaunches.
+- Move Folder to Space, in a pinned folder's menu, takes the folder with the folders and pins in it to another space. Dropping a folder's heading on a space's button does the same.
+- Dragging a tab group by its heading shows a line where it will land, and the last tab in a coloured group has room under it.
+- Holding ⌥ as you drop a tab or a tab group leaves a copy there and the original where it was.
+- A three-finger tap on a tab closes it, as the middle button does, when the trackpad's Look Up is set to a three-finger tap.
+- Manage Profiles…, under New Profile… in the Profile menus, opens Settings at Profiles, and Find a setting finds Rename and Delete.
+- ⌘K goes to a site's own ⌘K menu first, like ⌘F; press it again for Search Tabs.
+- The floating new tab field sits in the middle of the page, and in a dark window it wears a hint of the space's colour.
+
 ## 0.4.11
 
 - Sign-in suggestions appear in a sign-in frame from the same site, such as the one on App Store Connect, and picking an account fills that frame only.

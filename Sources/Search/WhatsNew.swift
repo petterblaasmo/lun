@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.5.0",
+            date: "14 December",
+            headline: "Groups put away, folders moved.",
+            lead: "Put a tab group away and bring it back later, move a pin folder to another space, and see where a dragged group lands.",
+            painting: "munch-winter-900.webp",
+            hero: Picture(light: "groups-light.jpg", dark: "groups-dark.jpg"),
+            features: [
+                Feature(symbol: "tray.and.arrow.down", title: "Put groups away", line: "Back from Put-Away Groups"),
+                Feature(symbol: "folder", title: "Folders between spaces", line: "Move Folder to Space"),
+                Feature(symbol: "hand.tap", title: "Three-finger tap", line: "Closes the tab under it"),
+            ],
+            more: ["A line where a dragged group lands", "⌥-drag leaves a copy", "Manage Profiles…", "⌘K goes to the page first"]
+        ),
+        Release(
             version: "0.4.11",
             date: "13 December",
             headline: "Signed in, wherever the box is.",
             lead: "Passwords are offered in a same-site sign-in frame, extension managers switch extensions, and big source maps load quietly.",
             painting: "fearnley-winter-900.webp",
-            hero: Picture(light: "signin-light.jpg", dark: "signin-dark.jpg"),
             features: [
                 Feature(symbol: "key", title: "Sign-in frames", line: "Suggestions on App Store Connect"),
                 Feature(symbol: "puzzlepiece.extension", title: "Extension managers", line: "Switch extensions on and off"),
