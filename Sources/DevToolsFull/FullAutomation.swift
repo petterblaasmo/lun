@@ -195,6 +195,46 @@ enum FullAutomation {
             }
             return ["nodes": entry.snapshot.nodeCount]
 
+        // Lighthouse, the Recorder and the device toolbar: the tab's own
+        // session (Shared/), opened with "open" and its item.
+        case "lighthouse.run":
+            guard let model = plugin.sharedSession(web, making: false)?.lighthouse else { return ["error": "Lighthouse isn't open"] }
+            if let mode = (arguments["mode"] as? String).flatMap(LighthouseMode.init) { model.mode = mode }
+            if let form = (arguments["form"] as? String).flatMap(LighthouseFormFactor.init) { model.form = form }
+            if let wanted = arguments["categories"] as? [String] { model.categories = Set(wanted.compactMap(LighthouseCategory.init)) }
+            model.run()
+            while model.running { try? await Task.sleep(nanoseconds: 50_000_000) }
+            guard let report = model.report else { return ["error": model.notice ?? "no report"] }
+            return ["report": LighthouseJSON.object(report)]
+        case "recorder.record":
+            let shared = plugin.sharedSession(web, making: false)
+            shared?.recorder.record()
+            return ["state": "\(shared?.recorder.state ?? .idle)"]
+        case "recorder.stop":
+            let shared = plugin.sharedSession(web, making: false)
+            shared?.recorder.stop()
+            return ["steps": shared?.recorder.recording.steps.map(\.json) ?? []]
+        case "recorder.steps":
+            let shared = plugin.sharedSession(web, making: false)
+            return ["steps": shared?.recorder.recording.steps.map(\.json) ?? [], "recording": shared?.recorder.state == .recording]
+        case "recorder.import":
+            guard let recorder = plugin.sharedSession(web, making: false)?.recorder else { return ["error": "Recorder isn't open"] }
+            recorder.load((arguments["json"] as? String).map { Data($0.utf8) })
+            return recorder.notice.map { ["error": $0] } ?? ["steps": recorder.recording.steps.map(\.json)]
+        case "recorder.play":
+            guard let recorder = plugin.sharedSession(web, making: false)?.recorder else { return ["error": "Recorder isn't open"] }
+            recorder.play()
+            while recorder.busy { try? await Task.sleep(nanoseconds: 50_000_000) }
+            switch recorder.state {
+            case .played: return ["state": "played"]
+            case .failed(let index, let why): return ["state": "failed", "step": index, "error": why]
+            default: return ["state": "stopped"]
+            }
+        case "device.set":
+            guard let device = plugin.sharedSession(web, making: false)?.device else { return ["error": "Device toolbar isn't open"] }
+            device.set(arguments)
+            return ["on": device.on, "width": device.size.width, "height": device.size.height]
+
         default:
             return ["error": "unknown command"]
         }
