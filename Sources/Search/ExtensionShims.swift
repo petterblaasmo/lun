@@ -7012,7 +7012,7 @@ enum ExtensionShims {
                  "referringVisitId": "0", "transition": "link"]
             }
         case "history.addUrl":
-            if let url = ((first as? [String: Any])?["url"] as? String).flatMap(URL.init(string:)) {
+            if browser.prefs.keepsHistory, let url = ((first as? [String: Any])?["url"] as? String).flatMap(URL.init(string:)) {
                 browser.history.record(url, title: "")
             }
             return nil
