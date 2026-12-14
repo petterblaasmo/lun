@@ -109,7 +109,7 @@ enum WhatsNew {
                 Feature(symbol: "folder", title: "Folders between spaces", line: "Move Folder to Space"),
                 Feature(symbol: "hand.tap", title: "Three-finger tap", line: "Closes the tab under it"),
             ],
-            more: ["A line where a dragged group lands", "⌥-drag leaves a copy", "Manage Profiles…", "⌘K goes to the page first"]
+            more: ["A line where a dragged group lands", "Manage Profiles…", "⌘K goes to the page first"]
         ),
         Release(
             version: "0.4.11",
