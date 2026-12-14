@@ -168,19 +168,18 @@ enum GroupTree {
     /// after another (dropPlace, not into it): over the group it would go
     /// in front of, or under the last drawn group of the one it would
     /// follow, whatever that one holds. `shown`: the groups drawn, in
-    /// order. Nil where it would land where it already is, unless it is
-    /// `copying` (a copy lands beside it), or out of sight.
+    /// order. Nil where it would land where it already is, or out of sight.
     static func landingLine(of dropped: UUID, parent: UUID?, before: UUID?, shown: [TabGroup],
-                            in groups: [TabGroup], copying: Bool = false) -> (group: UUID, below: Bool)? {
+                            in groups: [TabGroup]) -> (group: UUID, below: Bool)? {
         guard let own = groups.first(where: { $0.id == dropped }) else { return nil }
+        let siblings = groups.filter { $0.parent == own.parent && $0.id != dropped }
         let ownNext = groups.firstIndex { $0.id == dropped }.flatMap { at in
             groups[(at + 1)...].first { $0.parent == own.parent }?.id
         }
-        if !copying, parent == own.parent, before == ownNext { return nil }
+        if parent == own.parent, before == ownNext { return nil }
         let drawn = Set(shown.map(\.id))
         if let before { return drawn.contains(before) ? (before, false) : nil }
-        // Moved, it gives its own place up; a copy lands after it.
-        let level = groups.filter { $0.parent == parent && (copying || $0.id != dropped) }
+        let level = parent == own.parent ? siblings : groups.filter { $0.parent == parent && $0.id != dropped }
         guard let last = level.last else { return nil }
         let tree = Set(subtree(of: last.id, in: groups))
         return shown.last { tree.contains($0.id) }.map { ($0.id, true) }
