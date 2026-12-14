@@ -16,6 +16,8 @@ struct SearchApp: App {
     @ObservedObject private var profiles = Profiles.shared
     /// Only for History's tabs on your other devices (Sync with iCloud).
     @ObservedObject private var icloud = ICloudSync.shared
+    /// Only for History's Put-Away Groups (PutAwayGroups.swift).
+    @ObservedObject private var putAway = PutAwayGroups.shared
     /// Only for Help › Search for iPhone…, for now (IPhoneAsk.swift).
     @ObservedObject private var iphoneAsk = IPhoneAskWatch.shared
     /// Links from other apps, and the Dock icon.
@@ -540,6 +542,15 @@ struct SearchApp: App {
                             } label: {
                                 MenuLine(title: browser.closedTitle(for: ghost), url: ghost.url)
                             }
+                        }
+                    }
+                }
+                // Groups put away from the space in front (#1407).
+                let kept = browser.prefs.usesTabGroups && !browser.isPrivate ? putAway.kept(in: browser.spaceID) : []
+                if !kept.isEmpty {
+                    Section("Put-Away Groups") {
+                        ForEach(kept) { group in
+                            Button(group.name) { browser.bringBack(group.id) }
                         }
                     }
                 }

@@ -4956,6 +4956,16 @@ final class Bench {
             } else if request["close"] as? Bool == true {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.closeTabGroup(group.id)
+            } else if request["putAway"] as? Bool == true {
+                // Put Group Away, from its heading's menu (#1407).
+                guard let group else { answer(["error": "no group “\(named)”"]); return }
+                browser.putGroupAway(group.id)
+            } else if request["bringBack"] as? Bool == true {
+                // One picked from Put-Away Groups, by its name.
+                guard let kept = PutAwayGroups.shared.kept(in: browser.spaceID).first(where: { $0.name == named }) else {
+                    answer(["error": "no group “\(named)” put away"]); return
+                }
+                browser.bringBack(kept.id)
             } else if let all = request["all"] as? String {
                 // Fold All Groups / Unfold All Groups, from the View menu's
                 // item or the space's menu ("via": "view" or "space"), or
@@ -4996,7 +5006,7 @@ final class Bench {
                     "on": browser.prefs.usesTabGroups, "groups": browser.tabGroups.map { group in
                 ["id": String(group.id.uuidString.prefix(8)).lowercased(), "name": group.name, "collapsed": group.collapsed,
                  "colour": group.colour ?? 0, "tabs": browser.tabs(in: group.id).map(Bench.short)] as [String: Any]
-            }])
+            }, "putAway": PutAwayGroups.shared.kept(in: browser.spaceID).map(\.name)])
 
         case "tospace":
             // Move to Space from a tab's menu, to the Nth space. Test runs only.

@@ -7850,6 +7850,73 @@ final class Browser: NSObject, ObservableObject {
         writeSession(now: true)
     }
 
+    /// Put Group Away, in a group's menu (#1407): the group, the groups
+    /// inside it and their tabs out of the row, every page let go, kept in
+    /// PutAwayGroups until brought back. Not a close: nothing for ⇧⌘T, which
+    /// would bring back a second copy of what the list still holds.
+    func putGroupAway(_ id: UUID) {
+        guard prefs.usesTabGroups, !isPrivate, let group = tabGroups.first(where: { $0.id == id }) else { return }
+        let inside = GroupTree.subtree(of: id, in: tabGroups)
+        let closing = Set(inside)
+        let going = tabs.filter { $0.pin == nil && $0.groupID.map(closing.contains) == true }
+        var groups = tabGroups.filter { closing.contains($0.id) }
+        if let at = groups.firstIndex(where: { $0.id == id }) { groups[at].parent = nil }
+        var shape = session(going, active: nil, groups: groups, splits: splits)
+        // A group holding only a group is kept, as a fresh start keeps it.
+        shape.groups = GroupTree.holding(groups, named: Set(shape.tabs.compactMap(\.groupID)))
+        // Only empty or private pages: nothing to bring back.
+        guard !shape.tabs.isEmpty else { return }
+        PutAwayGroups.shared.add(.init(id: id, name: group.name, space: spaceID, at: Date(), shape: shape))
+        // The window stays, on a new tab, when these were its only tabs.
+        if !tabs.contains(where: { tab in tab.pin == nil && !going.contains { $0 === tab } }) { newTab() }
+        var batch: UUID?
+        closingTogether(.group) { closing in
+            batch = closing
+            for tab in going where !visibleTabIDs.contains(tab.id) { close(tab) }
+            for tab in going where visibleTabIDs.contains(tab.id) { close(tab) }
+        }
+        if let batch { ghosts.removeAll { $0.batch == batch } }
+        if let last = Browser.lastClose, !ghosts.contains(where: { $0.id == last.ghost }) { Browser.lastClose = nil }
+        for member in inside.reversed() where tabGroups.contains(where: { $0.id == member }) { removeTabGroup(member) }
+        removeEmptyGroup(group.parent)
+        dropClosedGroups()
+        writeSession(now: true)
+        announce("Put \(group.name) Away")
+    }
+
+    /// A group put away, back at the end of the row as it was, open, its
+    /// tabs asleep as last session's are, and you on its first.
+    func bringBack(_ id: UUID) {
+        guard prefs.usesTabGroups, !isPrivate,
+              PutAwayGroups.shared.all.contains(where: { $0.id == id && $0.space == spaceID }),
+              let kept = PutAwayGroups.shared.take(id) else { return }
+        var shape = kept.shape
+        // A group of the same identity still in the row (one twinned from
+        // another window, say) keeps it: these come back as groups of their own.
+        var ids: [UUID: UUID] = [:]
+        for group in shape.groups ?? [] { ids[group.id] = tabGroups.contains { $0.id == group.id } ? UUID() : group.id }
+        let groups = (shape.groups ?? []).map { group -> TabGroup in
+            var group = group
+            group.id = ids[group.id] ?? group.id
+            group.parent = group.parent.flatMap { ids[$0] }
+            if group.id == ids[kept.id] { group.collapsed = false }
+            return group
+        }
+        shape.tabs = shape.tabs.map { entry in
+            var entry = entry
+            entry.groupID = entry.groupID.flatMap { ids[$0] }
+            return entry
+        }
+        let row = restoreRow(shape, space: spaceID, groups: groups)
+        guard !row.tabs.isEmpty else { return }
+        tabGroups = GroupTree.ordered(tabGroups + groups)
+        tabs += row.tabs
+        splits += row.splits.filter { Browser.holds($0, in: tabs) }
+        arrangeGroupedTabs()
+        if let first = row.tabs.first { select(first) }
+        writeSession(now: true)
+    }
+
     /// Before a tab closes: its group, if this is its last tab, and each
     /// group around that one left holding nothing, remembered for ⇧⌘T at
     /// their places (closedGroups).
