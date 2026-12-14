@@ -1,1 +1,1 @@
-Lun 0.4.11: sign-in suggestions in a same-site sign-in frame such as App Store Connect's, extension managers that can turn extensions on and off, and large source maps that no longer stall Lun.
+Lun 0.5.0: tab groups put away and brought back later, pinned folders that move to another space, a line where a dragged group lands a three-finger tap that closes a tab, and Manage Profiles….
