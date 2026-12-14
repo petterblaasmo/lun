@@ -6098,6 +6098,13 @@ final class Bench {
                       let folder = browser.pinFolders.first(where: { $0.name == name }) else { continue }
                 PinFolderHeading.painted[folder.id] = NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
             }
+            // "groupLanding": [name, below], the line a group carried by its
+            // heading would land at (GroupLanding), none for a name no group
+            // has: a hidden run makes no system drag to show it.
+            if let landing = request["groupLanding"] as? [Any], landing.count == 2 {
+                let group = browser.tabGroups.first { $0.name == landing[0] as? String }
+                GroupLanding.shared.show(group.map { GroupLanding.Line(group: $0.id, below: landing[1] as? Bool == true) })
+            }
             if request["stage"] as? Bool == true, !FoldFrames.stage(window) { answer(["error": "the window would have shown"]); return }
             // "reduceMotion": the Mac's Reduce Motion as this run should see
             // it (true, false, or null for the Mac's own), kept afterwards.

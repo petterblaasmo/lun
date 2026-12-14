@@ -164,6 +164,27 @@ enum GroupTree {
         return (group.id, nil)
     }
 
+    /// Where the line shows down the column for a group let go before or
+    /// after another (dropPlace, not into it): over the group it would go
+    /// in front of, or under the last drawn group of the one it would
+    /// follow, whatever that one holds. `shown`: the groups drawn, in
+    /// order. Nil where it would land where it already is, or out of sight.
+    static func landingLine(of dropped: UUID, parent: UUID?, before: UUID?, shown: [TabGroup],
+                            in groups: [TabGroup]) -> (group: UUID, below: Bool)? {
+        guard let own = groups.first(where: { $0.id == dropped }) else { return nil }
+        let siblings = groups.filter { $0.parent == own.parent && $0.id != dropped }
+        let ownNext = groups.firstIndex { $0.id == dropped }.flatMap { at in
+            groups[(at + 1)...].first { $0.parent == own.parent }?.id
+        }
+        if parent == own.parent, before == ownNext { return nil }
+        let drawn = Set(shown.map(\.id))
+        if let before { return drawn.contains(before) ? (before, false) : nil }
+        let level = parent == own.parent ? siblings : groups.filter { $0.parent == parent && $0.id != dropped }
+        guard let last = level.last else { return nil }
+        let tree = Set(subtree(of: last.id, in: groups))
+        return shown.last { tree.contains($0.id) }.map { ($0.id, true) }
+    }
+
     /// A group taken away (Ungroup Tabs): the groups it held go up into
     /// the group that held it, where it was.
     static func removing(_ id: UUID, from groups: [TabGroup]) -> [TabGroup] {

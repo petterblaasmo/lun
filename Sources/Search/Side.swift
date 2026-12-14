@@ -1322,6 +1322,7 @@ struct SideBar: View {
         // of them under its heading, and the gap after it.
         let headings = CGFloat(grouped.count) * (heading + SideBar.gap)
             + CGFloat(grouped.filter(\.isEmpty).count) * SideBar.gap
+            + (prefs.usesTabGroups ? browser.shownTabGroups.reduce(0) { $0 + washFoot($1, rows: !browser.visibleTabs(in: $1).isEmpty) } : 0)
         let loose = CGFloat(rows.count) * (rowHeight + SideBar.gap) + CGFloat(pairs) * rowHeight + headings
         // Without the New Tab row, a double-click where it was opens one
         // (DragStrip), as under it.
@@ -1984,7 +1985,8 @@ struct SideBar: View {
                 // Its heading, the gap under it and its rows, each a gap
                 // apart: an empty stack of rows still has the gap before it.
                 add(group.id, .group(group, members: members, ghost: ghost),
-                    heading + SideBar.gap + max(0, lines.reduce(0, +) - SideBar.gap))
+                    heading + SideBar.gap + max(0, lines.reduce(0, +) - SideBar.gap)
+                        + washFoot(group, rows: !members.isEmpty || ghost != nil))
             }
         }
         // Under the groups: Clear keeps them, as it keeps the pins, so
@@ -2359,11 +2361,15 @@ struct SideBar: View {
             GroupHeading(browser: browser, group: group, compact: icons)
             groupRows(group, members: members, ghost: ghost)
         }
+        .padding(.bottom, washFoot(group, rows: !members.isEmpty || ghost != nil))
         .background(alignment: .top) {
             groupWash(group.colour)
                 .frame(height: members.isEmpty && ghost == nil
                        ? (icons ? GroupHeading.compactHeight : GroupHeading.height) : nil)
         }
+        // A group carried by its heading: the line where it would land,
+        // over this block or under all it holds (GroupLanding).
+        .overlay { GroupLandingLine(group: group.id) }
         .padding(.leading, icons ? 0 : Metrics.nestInset(browser.groupDepth(group.id)))
     }
 
@@ -2533,6 +2539,12 @@ struct SideBar: View {
 
     private func groupRowInset(_ group: TabGroup) -> CGFloat {
         !icons && Spaces.wash(group.colour, dark: colourScheme == .dark) != nil ? Self.groupInset : 0
+    }
+
+    /// Room under a coloured group's last tab, as at its trailing edge:
+    /// without it, that tab picked out sat flush on the wash's foot (#1487).
+    private func washFoot(_ group: TabGroup, rows: Bool) -> CGFloat {
+        rows ? groupRowInset(group) : 0
     }
 
     // MARK: - carried between the pins and the tabs
