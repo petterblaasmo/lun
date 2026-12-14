@@ -75,6 +75,9 @@ struct SideBar: View {
     @State private var folderMoving: UUID?
     /// Where a folder carried by its heading would go (PinTree.folderPlace).
     @State private var folderMove: PinTree.FolderPlace?
+    /// Another space's button at the foot that a folder carried by its
+    /// heading is over: let go there, it moves to that space (#1471).
+    @State private var folderSpace: UUID?
     /// Whether this space's rows fit under the pins without scrolling: set
     /// only when the answer changes, from the room under the pins and what
     /// the rows add up to, which are kept where changing them draws nothing.
@@ -1763,12 +1766,22 @@ struct SideBar: View {
             }
         }
         if folderMoving != folder.id { folderMoving = folder.id }
+        // Over another space's button: that space lights up, and no place
+        // among the rows shows.
+        let over = spaceButton(at: columnPoint(point, from: .listed))
+            .flatMap { browser.takesPinFolderToSpace(folder.id, $0) ? $0 : nil }
+        if over != folderSpace {
+            if folderSpace == nil { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            withAnimation(Motion.settle) { folderSpace = over }
+        }
+        if over != nil { place = nil }
         if folderMove != place { withAnimation(Motion.settle) { folderMove = place } }
         return true
     }
 
     private func folderMoveLand(_ folder: PinFolder, _ point: CGPoint?) -> Bool {
         let place = folderMove
+        let space = folderSpace
         pinLineFrames.rest = nil
         // Its lines given their room back, the ghost gone and the folder
         // moved in one change, which leaves every line where it was drawn.
@@ -1777,7 +1790,12 @@ struct SideBar: View {
         withAnimation(Motion.settle) {
             folderMoving = nil
             folderMove = nil
-            if point != nil, let place { browser.movePinFolder(folder.id, to: place) }
+            folderSpace = nil
+            if point != nil, let space {
+                browser.move(pinFolder: folder.id, toSpace: space)
+            } else if point != nil, let place {
+                browser.movePinFolder(folder.id, to: place)
+            }
         }
         return true
     }
@@ -2651,17 +2669,23 @@ struct SideBar: View {
     /// to Space would take there (#684). Only the foot's buttons: up in
     /// the lights' row they are out of the column's reach.
     private func spaceTarget(for tab: Tab, at point: CGPoint) -> UUID? {
-        guard doorsFoot, !stripUp, !frames.spaces.isEmpty else { return nil }
-        let inWindow = CGPoint(x: point.x + frames.origin.x, y: point.y + frames.origin.y)
-        guard let id = PinDrop.space(at: inWindow, buttons: frames.spaces),
-              browser.takesToSpace(tab, id) else { return nil }
+        guard let id = spaceButton(at: point), browser.takesToSpace(tab, id) else { return nil }
         return id
     }
 
-    /// The space whose button lights up for the tab held over it.
+    /// The space whose button at the foot is under `point` (the column's
+    /// space), whatever is carried.
+    private func spaceButton(at point: CGPoint) -> UUID? {
+        guard doorsFoot, !stripUp, !frames.spaces.isEmpty else { return nil }
+        let inWindow = CGPoint(x: point.x + frames.origin.x, y: point.y + frames.origin.y)
+        return PinDrop.space(at: inWindow, buttons: frames.spaces)
+    }
+
+    /// The space whose button lights up for the tab, or the folder, held
+    /// over it.
     private var spaceLit: UUID? {
         if case .space(let id)? = crossing?.target { return id }
-        return nil
+        return folderSpace
     }
 
     /// With no pinned row yet, and no folder, their block is drawn at no

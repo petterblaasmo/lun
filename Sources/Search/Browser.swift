@@ -7408,6 +7408,92 @@ final class Browser: NSObject, ObservableObject {
         offerRule(after: members, to: destination.id)
     }
 
+    /// Folder menu › Move Folder to Space (#1471): a pinned folder, the
+    /// folders inside it and their pins, in their order, into another
+    /// space, where it is the same folder — its name, folded or not, a live
+    /// folder's feed — at the top of the rows there, after that space's own
+    /// folders. As Move Group to Space: a space with other sign-ins asks
+    /// first only when a page has unsaved form entries, once for the folder.
+    /// A pin that can't change space (an extension's page, one out in the
+    /// little window) stays, at the top of the rows here.
+    func move(pinFolder id: UUID, toSpace target: UUID, then: (() -> Void)? = nil) {
+        guard takesPinFolderToSpace(id, target), let destination = spaces.first(where: { $0.id == target }) else { return }
+        let inside = pinFolderSubtree(id)
+        let members = tabs.filter { $0.pin != nil && $0.listed && !$0.everywhere && !$0.bench
+            && $0.pinFolder.map(inside.contains) == true
+            && $0.address.flatMap({ Browser.extensionHost(of: $0) }) == nil }
+        let from = spaceID
+        let complete: () -> Void = { [weak self] in
+            guard let self, self.spaceID == from, self.pinFolders.contains(where: { $0.id == id }) else { return }
+            self.finishPinFolderMove(id, inside, members.filter { tab in self.tabs.contains { $0.id == tab.id } },
+                                     to: destination)
+            then?()
+        }
+        let store = Spaces.store(for: target)
+        guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
+        var unsaved = false
+        let asked = DispatchGroup()
+        for tab in members where !tab.shy && tab.store !== store {
+            asked.enter()
+            tab.unsaved { if $0 { unsaved = true }; asked.leave() }
+        }
+        asked.notify(queue: .main) {
+            guard unsaved else { return complete() }
+            Ask.sure(
+                "Move Folder?",
+                detail: "A page in this folder has unsaved form entries. The folder will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
+                confirm: "Move",
+                then: complete
+            )
+        }
+    }
+
+    /// Whether Move Folder to Space would take folder `id` to space
+    /// `target`: also whether its heading let go on that space's button
+    /// at the foot of the column moves it there.
+    func takesPinFolderToSpace(_ id: UUID, _ target: UUID) -> Bool {
+        showsSpaces && prefs.pinFolders && target != spaceID && spaces.contains { $0.id == target }
+            && pinFolders.contains { $0.id == id }
+    }
+
+    private func finishPinFolderMove(_ id: UUID, _ inside: Set<UUID>, _ members: [Tab], to destination: Space) {
+        let folders = pinFolders
+        guard let folder = folders.first(where: { $0.id == id }) else { return }
+        // Its folders there before its pins, so each pin arriving finds its
+        // own. The outer one at the top, keeping no pins above it: under
+        // that space's last folder there (PinTree.interleaved). The ones
+        // inside keep theirs, the same pins, which go with them.
+        var going = folders.filter { inside.contains($0.id) }
+        if let outer = going.firstIndex(where: { $0.id == id }) {
+            going[outer].parent = nil
+            going[outer].pinsAbove = nil
+        }
+        PinFolders.set(destination.id, PinFolders.folders(destination.id).filter { !inside.contains($0.id) } + going, from: self)
+        if let editing = editingPinFolder, inside.contains(editing) { editingPinFolder = nil }
+        // The page on screen goes with the folder: the nearest one staying
+        // comes to the front, as for a group.
+        if let activeID, members.contains(where: { $0.id == activeID }) {
+            let ids = Set(members.map(\.id))
+            let at = tabs.firstIndex { $0.id == activeID } ?? 0
+            let after = tabs[at...].first { !ids.contains($0.id) && standsInRow($0) }
+            let before = tabs[..<at].last { !ids.contains($0.id) && standsInRow($0) }
+            if let next = after ?? before { select(next, floatPrevious: false) }
+        }
+        for tab in members { finishMove(tab, toSpace: destination.id, pinFolder: tab.pinFolder, quietly: true) }
+        // What stays is at the top of the rows, as when a folder is deleted.
+        for tab in tabs + LittleWindow.parked(beside: self, space: spaceID)
+        where tab.pinFolder.map(inside.contains) == true {
+            tab.pinFolder = nil
+        }
+        objectWillChange.send()
+        PinFolders.set(spaceID, folders.filter { !inside.contains($0.id) }, from: self)
+        arrangePinFolders()
+        writeSession(now: true)
+        if let row = parked[destination.id] { writeSession(now: true, space: destination.id, row: row) }
+        announce("Moved \(folder.name) to \(destination.name)")
+        if !members.isEmpty { offerRule(after: members, to: destination.id) }
+    }
+
     /// Move to Space with several tabs picked: each goes as Move to Space
     /// takes one, and a space with other sign-ins asks first only when a
     /// page has unsaved form entries, once for all of them.
@@ -7481,7 +7567,8 @@ final class Browser: NSObject, ObservableObject {
     }
 
     @discardableResult
-    private func finishMove(_ tab: Tab, toSpace id: UUID, group: TabGroup? = nil, quietly: Bool = false) -> Bool {
+    private func finishMove(_ tab: Tab, toSpace id: UUID, group: TabGroup? = nil, pinFolder: UUID? = nil,
+                            quietly: Bool = false) -> Bool {
         guard prefs.usesSpaces, id != spaceID,
               let destination = spaces.first(where: { $0.id == id }),
               let index = tabs.firstIndex(where: { $0.id == tab.id })
@@ -7522,8 +7609,9 @@ final class Browser: NSObject, ObservableObject {
         // change, a change to the shared pins, or a relaunch before the space
         // was opened) found it in no list and closed it.
         // Squares ahead of rows there too (see Browser.tiered).
-        // Its folder stays behind, as its group does: at the top of the rows there.
-        tab.pinFolder = nil
+        // Its folder stays behind, as its group does: at the top of the rows
+        // there — unless the whole folder is going (Move Folder to Space).
+        tab.pinFolder = pinFolder
         if tab.pin != nil, !tab.everywhere, let pin = pinDefs([tab]).first {
             let defs = Pins.defs(id).filter { $0.id != pin.id } + [pin]
             Pins.set(id, defs.filter { $0.listed != true } + defs.filter { $0.listed == true }, from: self)
