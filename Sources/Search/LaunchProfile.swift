@@ -3,7 +3,10 @@ import Foundation
 // `--profile Work` or `--profile=Work` on the command line: this launch's
 // first window opens in that profile, made if there is none of that name
 // (#695). One launch's choice only: the profile the app comes back to next
-// time is left as it was.
+// time is left as it was. Web addresses after it open there, in tabs of
+// that window (Links.quietly). Given to a second Lun while one is running
+// (`open -n -g -a Lun --args --profile Work <url>`), they go to that one,
+// quietly, and only to a profile it already has (Handover.toProfile, #1479).
 
 enum ProfileLaunchArguments {
     enum ParseError: Error, Equatable, LocalizedError {
@@ -49,6 +52,23 @@ enum ProfileLaunchArguments {
         }
         return .success(selected)
     }
+
+    /// The web addresses on the command line, in order: what
+    /// `--profile NAME <url>` opens in that profile (#1479). The name after
+    /// --profile is never one, nor is anything but http and https with a
+    /// host.
+    static func links(_ arguments: [String]) -> [URL] {
+        var links: [URL] = []
+        var index = 1
+        while index < arguments.count {
+            let argument = arguments[index]
+            index += argument == "--profile" ? 2 : 1
+            guard let url = URL(string: argument), let scheme = url.scheme?.lowercased(),
+                  scheme == "http" || scheme == "https", !(url.host ?? "").isEmpty else { continue }
+            links.append(url)
+        }
+        return links
+    }
 }
 
 @MainActor
@@ -70,8 +90,7 @@ enum LaunchProfile {
             break
         case .success(let name?):
             let profiles = Profiles.shared
-            let profile = profiles.list.first { $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }
-                ?? profiles.add(named: name)
+            let profile = Profiles.named(name, in: profiles.list) ?? profiles.add(named: name)
             profileID = profile.id
         }
     }

@@ -56,6 +56,106 @@ enum Handover {
         _ = done.wait(timeout: .now() + 5)
     }
 
+    /// The parameter of a link's Apple Event that names the profile it opens
+    /// in, by its id: Lun's own ('LPrf'). A link with it opens there
+    /// quietly (Links.quietly).
+    static let profileKeyword: AEKeyword = 0x4C50_7266
+
+    /// `--profile NAME` and web addresses on this launch's command line,
+    /// with another Lun running (#1479): `open -n -g -a Lun --args --profile
+    /// Work <url>` from a script. `open` hands a running app nothing after
+    /// --args, so it takes -n, which starts this second Lun to pass them on.
+    /// Each address goes to the running Lun in an Apple Event of its own
+    /// with the profile's id (send), which brings nothing forward; that Lun opens it in the profile and comes to the
+    /// front for none of it. A profile the running Lun doesn't have is an
+    /// error, and nothing opens: never in some other profile, and never one
+    /// made for it, as a launch's --profile would (that is for a launch's
+    /// window, this for a sign-in that must land where it belongs). Read
+    /// from the folder's list, only read. Nil when the command line asks
+    /// for none of this; otherwise how this launch ends. `alerts` off for
+    /// the unit tests, where a modal alert would wait for a click forever.
+    static func toProfile(arguments: [String], folder: URL, running: NSRunningApplication?, alerts: Bool = true) -> Int32? {
+        let links = ProfileLaunchArguments.links(arguments)
+        guard !links.isEmpty else { return nil }
+        let id: UUID
+        switch ProfileLaunchArguments.parse(arguments) {
+        case .success(nil):
+            return nil
+        case .failure(let problem):
+            return refuse(problem.localizedDescription, alert: alerts)
+        case .success(let name?):
+            guard let profile = Profiles.named(name, in: Profiles.listed(in: folder)) else {
+                return refuse("There is no profile called “\(name)”. Nothing was opened.", alert: alerts)
+            }
+            id = profile.id
+        }
+        guard let running, let app = running.bundleURL else { return refuse("The Lun that is running couldn't be found.", alert: alerts) }
+        var failed = false
+        for link in links where !send(link, profile: id, to: running.processIdentifier, app: app) { failed = true }
+        return failed ? EXIT_FAILURE : EXIT_SUCCESS
+    }
+
+    /// One link to the running Lun: straight to its process, which is the
+    /// one sure way to reach it. Started by `open -n`, this Lun is an
+    /// instance of the app to LaunchServices too, and an event handed to
+    /// LaunchServices for "the app" came back here, to be lost as this
+    /// one stops. Should the straight way be refused, LaunchServices
+    /// after all, which finds the other when this Lun was started from
+    /// its executable. Neither brings anything forward.
+    private static func send(_ link: URL, profile: UUID, to pid: pid_t, app: URL) -> Bool {
+        do {
+            _ = try event(link, profile: profile, to: pid).sendEvent(options: [.waitForReply, .neverInteract], timeout: 5)
+            return true
+        } catch {
+            let refused = (error as NSError).code
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = false
+            configuration.addsToRecentItems = false
+            configuration.promptsUserIfNeeded = false
+            configuration.appleEvent = event(link, profile: profile)
+            var passed = false
+            let done = DispatchSemaphore(value: 0)
+            NSWorkspace.shared.openApplication(at: app, configuration: configuration) { opened, error in
+                if let error {
+                    fputs("Lun: couldn't pass \(link.absoluteString) on (\(refused)): \(error.localizedDescription)\n", stderr)
+                } else if opened?.processIdentifier == getpid() {
+                    fputs("Lun: couldn't pass \(link.absoluteString) on (\(refused)): it came back to this Lun\n", stderr)
+                } else {
+                    passed = true
+                }
+                done.signal()
+            }
+            return done.wait(timeout: .now() + 5) == .success && passed
+        }
+    }
+
+    /// A link's Apple Event, as another app sends it, and the profile it is
+    /// for: to the process `pid`, or with no address, for LaunchServices.
+    static func event(_ link: URL, profile: UUID, to pid: pid_t? = nil) -> NSAppleEventDescriptor {
+        let event = NSAppleEventDescriptor(eventClass: AEEventClass(kInternetEventClass), eventID: AEEventID(kAEGetURL),
+                                           targetDescriptor: pid.map(NSAppleEventDescriptor.init(processIdentifier:)),
+                                           returnID: AEReturnID(kAutoGenerateReturnID),
+                                           transactionID: AETransactionID(kAnyTransactionID))
+        event.setParam(NSAppleEventDescriptor(string: link.absoluteString), forKeyword: AEKeyword(keyDirectObject))
+        event.setParam(NSAppleEventDescriptor(string: profile.uuidString), forKeyword: profileKeyword)
+        return event
+    }
+
+    /// Said on stderr, for the script, and in an alert, as a launch's
+    /// --profile given wrongly is (Links.applicationWillFinishLaunching):
+    /// `open` shows nobody this launch's stderr. A test run's is stderr alone.
+    private static func refuse(_ problem: String, alert shown: Bool) -> Int32 {
+        fputs("Lun: \(problem)\n", stderr)
+        if shown, !Store.testing {
+            let alert = NSAlert()
+            alert.messageText = "Lun couldn't open the link in the profile asked for"
+            alert.informativeText = problem
+            alert.alertStyle = .warning
+            alert.runModal()
+        }
+        return EXIT_FAILURE
+    }
+
     /// The launch's own events, taken in before Lun would have: its handlers
     /// aren't there yet, and these stand in for them, so nothing of Lun's
     /// runs. Events are only taken off the queue, never sent on.

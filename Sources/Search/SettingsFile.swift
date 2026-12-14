@@ -110,6 +110,7 @@ enum SettingsFile {
         // Privacy and passwords.
         bool("shield", \.shielded),
         bool("privacy.cookieBanners", \.refusesCookieBanners),
+        bool("history.keep", \.keepsHistory),
         sites("privacy.popupSites", \.popupSites),
         siteLists("privacy.appSites", \.appSites),
         bool("passwords.save", \.savesPasswords),
