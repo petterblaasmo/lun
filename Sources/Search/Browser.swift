@@ -9022,6 +9022,82 @@ final class Browser: NSObject, ObservableObject {
              keepingHistory: current == url && source.store === store ? history : nil)
     }
 
+    /// Where a tab stood as it was picked up with ⌥ held (Carried): let go
+    /// somewhere else in the row, a copy lands there and the tab stays
+    /// (#1487), as ⌥ copies a file Finder drags.
+    struct DragCopy {
+        let tab: Tab.ID
+        let index: Int
+        /// The tab after it, which it goes back in front of.
+        let before: Tab.ID?
+        let group: UUID?
+    }
+
+    /// Nil without ⌥, or for a tab that isn't copied: a pin, a half of a
+    /// pair, one of several picked, a page with no address.
+    func dragCopy(of tab: Tab) -> DragCopy? {
+        guard NSEvent.modifierFlags.contains(.option), tab.pin == nil, !tab.bench, tab.address != nil,
+              split(for: tab) == nil, !(selectedTabIDs.count > 1 && selectedTabIDs.contains(tab.id)),
+              let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return nil }
+        return DragCopy(tab: tab.id, index: index, before: tabs.indices.contains(index + 1) ? tabs[index + 1].id : nil,
+                        group: tab.groupID)
+    }
+
+    /// Let go: moved in the row or into another group, the copy takes the
+    /// place it landed and the tab goes back where it was. Let go where it
+    /// was, pinned, or taken to another space or window: nothing is copied.
+    func letGo(_ copy: DragCopy) {
+        guard let tab = tabs.first(where: { $0.id == copy.tab }), tab.pin == nil,
+              let landed = tabs.firstIndex(where: { $0.id == tab.id }),
+              landed != copy.index || tab.groupID != copy.group,
+              let made = copyPage(of: tab) else { return }
+        var row = tabs.filter { $0.id != made.id }
+        guard let at = row.firstIndex(where: { $0.id == tab.id }) else { return }
+        made.groupID = tab.groupID
+        tab.groupID = copy.group
+        row[at] = made
+        let back = copy.before.map { id in row.firstIndex { $0.id == id } ?? min(copy.index, row.count) } ?? row.count
+        row.insert(tab, at: back)
+        tabs = row
+        writeSession(now: true)
+    }
+
+    /// A group's heading let go with ⌥ held: a copy of the group, the
+    /// groups inside it and their tabs, at `parent`/`before` as moving it
+    /// there would put it (nestTabGroup), the group itself left as it is.
+    func copyTabGroup(_ id: UUID, into parent: UUID?, before: UUID?) {
+        guard prefs.usesTabGroups, tabGroups.contains(where: { $0.id == id }) else { return }
+        let tree = GroupTree.subtree(of: id, in: tabGroups)
+        var copies: [UUID: UUID] = [:]
+        for old in tabGroups where tree.contains(old.id) {
+            copies[old.id] = UUID()
+        }
+        for old in tabGroups where tree.contains(old.id) {
+            guard let new = copies[old.id] else { continue }
+            tabGroups.append(TabGroup(id: new, name: old.name, collapsed: old.collapsed, colour: old.colour,
+                                      parent: old.id == id ? nil : old.parent.flatMap { copies[$0] }))
+        }
+        for tab in tabs where tab.pin == nil {
+            guard let group = tab.groupID, let new = copies[group], let made = copyPage(of: tab, atEnd: true) else { continue }
+            made.groupID = new
+        }
+        arrangeGroupedTabs()
+        if let made = copies[id] {
+            nestTabGroup(made, into: parent, before: before)
+            for new in copies.values { removeEmptyGroup(new) }
+        }
+        writeSession(now: true)
+    }
+
+    /// The same page in a tab of its own, its Back and Forward too, as
+    /// Duplicate makes it, behind the one in front.
+    private func copyPage(of source: Tab, atEnd: Bool = false) -> Tab? {
+        guard let url = source.address else { return nil }
+        let hasHistory = source.built.map { $0.url == url && ($0.canGoBack || $0.canGoForward) } ?? true
+        let history = hasHistory && !url.isFileURL ? source.keepsake.map(Keepsake.init) : nil
+        return open(url, foreground: false, atEnd: atEnd, from: source, keepingHistory: history)
+    }
+
     /// ⌘⇧V, when nothing is being typed. What is in the clipboard, if it is a
     /// place — or a search — in the tab you're on.
     func pasteAndGo() {
