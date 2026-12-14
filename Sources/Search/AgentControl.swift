@@ -58,7 +58,9 @@ import WebKit
 // those, every frame, and whatever can't be read. Secret-looking values are
 // taken out of the addresses it is given. No cookies, no storage, nothing
 // from the keychain, no camera, microphone, screen, location or
-// notifications, and no offer to save a password it signed in with. No
+// notifications, and no offer to save a password it signed in with. A
+// passkey only through the Mac's own sheet, which asks you each time
+// (Passkeys.forAgent). No
 // files chosen and no downloads, unless you picked a folder for it in the
 // question, and then only that folder's (AgentFiles); no address but http
 // and https: not
@@ -720,6 +722,13 @@ final class AgentControl: ObservableObject {
     /// window the agent found it in (PageHandover.swift), so the handle still
     /// answers there.
     func knows(_ id: Tab.ID) -> Bool { sessions.contains { $0.pages.values.contains(id) } }
+    /// Whether a page of an allowed agent's own asks a passkey here, and the
+    /// window it works in, where the Mac's sheet comes up (Passkeys.forAgent).
+    func passkeyWindow(for tab: Tab) -> (allowed: Bool, window: NSWindow?) {
+        guard tab.agent, let session = sessions.first(where: { $0.consent.state == .allowed && $0.own.contains(tab.id) })
+        else { return (false, nil) }
+        return (true, session.browser?.window)
+    }
     /// No more than this many at once.
     static let crowd = 8
     /// The allowed agents working in a window, each with its card, pill or
