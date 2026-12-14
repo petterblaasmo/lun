@@ -1,1 +1,1 @@
-Lun 0.5.0: tab groups put away and brought back later, pinned folders that move to another space, a line where a dragged group lands a three-finger tap that closes a tab, and Manage Profiles….
+Lun 0.5.1: a Library for downloads, pictures and archived tabs, a history you can stop keeping while staying signed in, CSS for every site in Boost, and links opened in a profile from a script.
