@@ -154,8 +154,8 @@ macOS 14 or later, and Xcode with Swift 6.
 | | |
 |---|---|
 | `swift build` | Debug build |
-| `./build.sh` | A double-clickable app in `build/` |
-| `SEARCH_DEV=1 ./build.sh` | The same with a yellow icon, named for the branch |
+| `./build.sh` | A dev build in `build/`: a yellow icon, and an app of its own to macOS |
+| `SEARCH_FEATURE=name ./build.sh` | The same, named Lun-name instead of for the branch |
 | `./fresh.sh` | Opens the app in a test world, apart from your own data |
 | `swift test` | Unit tests |
 | `./bench` | Drives a running app from the shell |
