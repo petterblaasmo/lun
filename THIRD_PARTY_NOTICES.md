@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `backer-lamplight-900.webp`: Homework by Lamp Light, by Harriet Backer, 1890.
+  https://commons.wikimedia.org/wiki/File:Harriet_Backer-Ved_lampelys.jpg
 - `munch-winter-900.webp`: Winter, by Edvard Munch, 1899.
   https://commons.wikimedia.org/wiki/File:Edvard_Munch_-_Winter_-_NG.M.00570_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `fearnley-winter-900.webp`: Winter Landscape, by Thomas Fearnley, 1829.
@@ -206,7 +208,7 @@ the app at Contents/Resources/WhatsNew/.
 - `munch-starry-900.webp`: Starry Night, by Edvard Munch, 1893.
   https://commons.wikimedia.org/wiki/File:%27Starry_Night%27_by_Edvard_Munch,_1893,_Getty_Center.JPG
 
-## Developer Tools Lite (Sources/DevToolsLite)
+## Developer Tools: Lighthouse, Recorder and device toolbar (Sources/DevToolsShared)
 
 ### Lighthouse
 
@@ -249,10 +251,7 @@ Physiologically-based Model for Simulation of Color Vision Deficiency",
 IEEE TVCG 15(6), 2009, at full severity.
 
 
-## Developer Tools Full (Sources/DevToolsFull)
-
-Full carries Lite's Lighthouse, Recorder and device toolbar, the same
-sources (Sources/DevToolsShared), under the notices above.
+## Developer Tools (Sources/DevToolsFull)
 
 ### Chromium DevTools
 

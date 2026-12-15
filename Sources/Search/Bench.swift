@@ -7408,6 +7408,9 @@ final class Bench {
             if let on = request["downloads"] as? Bool { browser.hoarding = on }
             if let on = request["archive"] as? Bool { browser.archiving = on }
             if let on = request["bookmarks"] as? Bool { browser.bookmarking = on }
+            // The Library over the column, and which of its places.
+            if let text = request["libraryPlace"] as? String, let place = LibraryPlace(rawValue: text) { browser.libraryPlace = place }
+            if let on = request["library"] as? Bool { browser.libraryOpen = on }
             // The Bring things over sheet: on, off, on at a browser by name,
             // or on for the extensions alone, as Settings › Extensions opens it.
             if let text = request["import"] as? String {

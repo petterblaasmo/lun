@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.5.1",
+            date: "14 December",
+            headline: "A Library, and no history kept.",
+            lead: "Downloads, pictures and archived tabs in one Library, a history you can stop keeping, and CSS for every site.",
+            painting: "backer-lamplight-900.webp",
+            hero: Picture(light: "library-light.jpg", dark: "library-dark.jpg"),
+            features: [
+                Feature(symbol: "photo.on.rectangle", title: "Library", line: "Media, downloads, archived tabs"),
+                Feature(symbol: "clock.badge.xmark", title: "Keep no history", line: "And stay signed in"),
+                Feature(symbol: "paintbrush", title: "CSS for every site", line: "In Boost's Code"),
+            ],
+            more: ["Open a link in a profile from a script"]
+        ),
+        Release(
             version: "0.5.0",
             date: "14 December",
             headline: "Groups put away, folders moved.",
             lead: "Put a tab group away and bring it back later, move a pin folder to another space, and see where a dragged group lands.",
             painting: "munch-winter-900.webp",
-            hero: Picture(light: "groups-light.jpg", dark: "groups-dark.jpg"),
             features: [
                 Feature(symbol: "tray.and.arrow.down", title: "Put groups away", line: "Back from Put-Away Groups"),
                 Feature(symbol: "folder", title: "Folders between spaces", line: "Move Folder to Space"),

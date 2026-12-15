@@ -187,7 +187,7 @@ final class ReduceAnimationsTests: XCTestCase {
         let literal = #"\.(easeOut|easeIn|easeInOut|linear|spring|timingCurve|interactiveSpring|bouncy|smooth|snappy)\("#
         XCTAssertEqual(try lines(matching: literal, in: "Search", except: "Design.swift"), [],
                        "Use a member of Motion, or add one")
-        for package in ["DevToolsFull", "DevToolsShared", "DevToolsLite"] {
+        for package in ["DevToolsFull", "DevToolsShared"] {
             XCTAssertEqual(try lines(matching: literal, in: package, except: "Shims.swift"), [],
                            "Use a member of the package's Motion (Shims.swift), or add one")
         }

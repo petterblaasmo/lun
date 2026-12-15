@@ -409,7 +409,7 @@ struct DeveloperToolsContext {
     let tools: DeveloperTools
     let shell: DeveloperToolsShell
 
-    /// The tab's device toolbar (Shared/DeviceToolbar.swift), as Lite has it.
+    /// The tab's device toolbar (Shared/DeviceToolbar.swift).
     var viewportEnabled: Bool { session.web.flatMap { FullPlugin.current?.sharedSession($0, making: false) }?.device.on ?? false }
     func toggleViewport() { if let web = session.web { FullPlugin.current?.open("device", webView: web) } }
 

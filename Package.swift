@@ -11,7 +11,6 @@ let package = Package(
         .executable(name: "lun", targets: ["LunAgent"]),
         // A developer tools package: downloaded on request, never in the
         // app (build.sh devtools, DevToolsPackages.swift).
-        .library(name: "DevToolsLite", type: .dynamic, targets: ["DevToolsLite"]),
         .library(name: "DevToolsFull", type: .dynamic, targets: ["DevToolsFull"]),
         // The Dock tile plug-in, Contents/PlugIns/LunDockTile.docktileplugin
         // (build.sh): Lun's chosen icon in the Dock while Lun isn't running.
@@ -24,17 +23,9 @@ let package = Package(
             path: "Sources/SearchPluginAPI",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-        .target(
-            name: "DevToolsLite",
-            dependencies: ["SearchPluginAPI"],
-            path: "Sources/DevToolsLite",
-            // What build.sh puts in the feed for it, not code.
-            exclude: ["package.json"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
-        ),
-        // Developer Tools Full: the Chrome-style panels. Its Lighthouse,
-        // Recorder and device toolbar are Lite's, the same sources compiled
-        // into each (Sources/DevToolsShared, linked in as Shared/).
+        // Developer Tools: the Chrome-style panels, with Lighthouse, the
+        // Recorder and the device toolbar (Sources/DevToolsShared, linked in
+        // as Shared/).
         // Lighthouse's audits and scripts are Lun's too, for an agent's
         // headless pages (Sources/AuditShared, linked into Shared/ and into
         // Lun as AuditShared/). Its link

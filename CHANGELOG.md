@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.1
+
+- The Library, from the button at the foot of the column, gathers pictures and videos, downloads and archived tabs in one card over the column, with a search field. A file opens with a click or drags out; an archived tab comes back in the current space.
+- Keep no history, in Clear History in Settings and on the History page, stops Lun recording the pages you visit, address-field suggestions from them and the tabs it archives, while cookies and sign-ins stay. History already kept stays until you clear it.
+- Boost's Code has Every Site next to This Site: CSS there applies on every site, before each site's own, and Open File… reads it from a .css file. A site with Boost off gets none of it.
+- `open -n -g -a Lun --args --profile NAME <url>` opens the link in that profile of the running Lun, without bringing Lun forward. A profile Lun doesn't have is an error, and nothing opens.
+
 ## 0.5.0
 
 - Put Group Away, in a tab group's menu, takes the group and its tabs out of the column and lets their pages go. Put-Away Groups, in the column's menu and the History menu, brings one back, kept across relaunches.
