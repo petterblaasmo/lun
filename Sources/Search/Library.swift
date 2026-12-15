@@ -137,7 +137,11 @@ extension Browser {
         get { librarySlide.coming }
         set {
             librarySlide.coming = newValue
+            // A slide or a stroke on its way there goes no further.
+            let moving = librarySlide.place == .moving
+            if moving { SwipeGlide.pause() }
             placeLibrary(newValue ? .open : .away)
+            if moving { spaceSwipe = 0 }
         }
     }
 
