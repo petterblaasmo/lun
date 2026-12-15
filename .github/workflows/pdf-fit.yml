@@ -1,0 +1,27 @@
+name: PDF fit test
+# Scratch, for #1582: one test class on the runner's macOS, with and without the fix.
+on:
+  push:
+    branches: [scratch/pdf-fit-test]
+permissions:
+  contents: read
+jobs:
+  fit:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-26-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - run: sw_vers -productVersion; uname -m; swift build --build-tests 2>&1 | tail -3
+      - name: With the fix
+        run: swift test --skip-build --filter PDFBehindFitTests 2>&1 | grep -E "PDFFIT|error|passed|failed"
+      - name: Without it
+        if: always()
+        run: |
+          sed -i '' 's/PageView(frame: NSRect(origin: .zero, size: PageView.lastSize), configuration: configuration)/PageView(frame: .zero, configuration: configuration)/' Sources/Search/Tab.swift
+          git diff --stat
+          swift build --build-tests 2>&1 | tail -3
+          swift test --skip-build --filter PDFBehindFitTests 2>&1 | grep -E "PDFFIT|error|passed|failed" || true

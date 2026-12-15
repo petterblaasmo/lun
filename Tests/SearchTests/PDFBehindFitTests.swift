@@ -110,7 +110,9 @@ final class PDFBehindFitTests: XCTestCase {
         try await Task.sleep(nanoseconds: 2_500_000_000)
         if behind { show() }
         try await Task.sleep(nanoseconds: 1_500_000_000)
-        return try await span(web)
+        let share = try await span(web)
+        print("PDFFIT behind \(behind) share \(share) frame \(web.frame.size) zoom \(web.pageZoom) magnification \(web.magnification) last \(PageView.lastSize) scale \(shown.backingScaleFactor)")
+        return share
     }
 
     /// Against the same PDF opened in front, not a width of its own: how much
