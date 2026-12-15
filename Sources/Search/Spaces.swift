@@ -1022,14 +1022,17 @@ extension Browser {
         let colours = swipeColours ?? !(Motion.reduced || Motion.light)
         swipeColours = colours
         guard colours else { return swipeStill() }
-        let travelled = -spaceSwipe / page
+        // The Library is the last page that way, pulled a little past its
+        // place by the fingers or not.
+        let library = librarySlide.place == .moving
+        let travelled = library ? max(-spaceSwipe / page, -1) : -spaceSwipe / page
         let slot = Int(travelled.rounded(.down))
         let toward = travelled - CGFloat(slot)
         let near = pageDrawn(at: slot), far = pageDrawn(at: slot + 1)
         guard let either = near ?? far else { return swipeStill() }
         func space(_ at: Int) -> UUID? { spaces.indices.contains(at) ? spaces[at].id : nil }
         let ends = SwipeEnds(near: space(near ?? either), far: space(far ?? either),
-                             nearAt: near ?? either - 1, farAt: far ?? either + 1)
+                             nearAt: near ?? (library ? either : either - 1), farAt: far ?? either + 1)
         // In steps, however slowly the fingers go: each one told is the
         // washes drawn again, and a wash this faint has fewer shades to go
         // through than that.
@@ -1086,6 +1089,8 @@ extension Browser {
     /// "New Space…": the card for a new space, in the column or the bar.
     func askForSpace(then onCreated: ((Space) -> Void)? = nil) {
         afterSpaceCreated = onCreated
+        // The card comes in where the Library stands.
+        if libraryOpen { libraryOpen = false }
         // In place, where the next space would come in, in the column or the
         // bar alike; a question only while the tabs are folded out of sight.
         if !folded || peeking {
@@ -2108,7 +2113,8 @@ private struct SpaceButton: View {
 
     var body: some View {
         Button {
-            if current { SpaceMenu.show(for: browser) } else { browser.goToSpace(space.id) }
+            // With the Library in front of it, back to it.
+            if current, !browser.libraryOpen { SpaceMenu.show(for: browser) } else { browser.goToSpace(space.id) }
         } label: {
             // A dot of its colour, the one on screen a size up with a ring
             // round it (SpaceMark). Its icon is in the menu and its name in
