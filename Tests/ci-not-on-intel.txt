@@ -26,6 +26,3 @@ NewTabPageCrossTests  # hangs in testANewTabPageThatGoesStraightToASiteLandsTher
 AgentQuestionTests  # testTheQuestionIsDrawnWithTheHousesControls: the ground is drawn 0.152 where 0.09 is wanted
 ExtensionPageScriptTests  # testAScriptFindsChromeOnlyWhileItRuns: the page's script never ran
 DevTabRecorderTests  # testRecordedAgainAfterLettingGo: never recorded, twice in a row in one run of three
-#
-# Too slow there, not broken: 3072-bit arithmetic in an unoptimised build.
-ApplePasswordsTests  # stopped at ten minutes
