@@ -70,13 +70,15 @@ final class InternationalAddressTests: XCTestCase {
         }
     }
 
-    func testCuttingAndDraggingTheWholeAddressGiveTheRealOne() throws {
+    func testDraggingTheWholeAddressOutGivesTheRealOne() throws {
         let field = AddressField.Field(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100),
                               styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentView?.addSubview(field)
+        // As AddressField makes it: the cell hands its direction to the editor.
+        field.cell?.baseWritingDirection = .leftToRight
         field.stringValue = "blåbær.no"
         let page = try XCTUnwrap(URL(string: "https://xn--blbr-roah.no/"))
         field.copyExpandedAddress = { Address.copied($0, selection: $1, from: page) }
@@ -86,14 +88,14 @@ final class InternationalAddressTests: XCTestCase {
         let board = NSPasteboard(name: NSPasteboard.Name("InternationalAddressTests-\(getpid())"))
         defer { board.releaseGlobally() }
 
+        // As AppKit asks for a drag: every type the editor says it writes.
         editor.selectAll(nil)
-        board.declareTypes([.string], owner: nil)
-        XCTAssertTrue(editor.writeSelection(to: board, type: .string))
+        XCTAssertTrue(editor.writeSelection(to: board, types: editor.writablePasteboardTypes))
         XCTAssertEqual(board.string(forType: .string), page.absoluteString)
+        XCTAssertNil(board.data(forType: .rtf), "the rich text would have the spelling shown")
 
         editor.setSelectedRange(NSRange(location: 0, length: 6))
-        board.declareTypes([.string], owner: nil)
-        XCTAssertTrue(editor.writeSelection(to: board, type: .string))
+        XCTAssertTrue(editor.writeSelection(to: board, types: editor.writablePasteboardTypes))
         XCTAssertEqual(board.string(forType: .string), "blåbær")
     }
 

@@ -1338,22 +1338,33 @@ class WebsiteAddressField: RoomyField {
 private final class AddressEditor: NSTextView {
     weak var field: WebsiteAddressField?
 
+    /// What goes for the selection when it isn't what is shown.
+    private var expanded: String? { field?.copyExpandedAddress?(string, selectedRange()) }
+
     override func copy(_ sender: Any?) {
-        guard let field,
-              let text = field.copyExpandedAddress?(string, selectedRange()) else {
-            return super.copy(sender)
-        }
+        guard let text = expanded else { return super.copy(sender) }
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(text, forType: .string)
     }
 
-    /// Cut and dragged out, which AppKit writes through here, as copied.
-    override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
-        guard type == .string, let text = field?.copyExpandedAddress?(string, selectedRange()) else {
-            return super.writeSelection(to: board, type: type)
-        }
-        return board.setString(text, forType: type)
+    override func cut(_ sender: Any?) {
+        guard expanded != nil else { return super.cut(sender) }
+        copy(sender)
+        delete(sender)
+    }
+
+    /// AppKit's own name for plain text as a text view writes it, dragged
+    /// out or handed to a service. Asked for `.string`, a text view writes
+    /// nothing.
+    static let plain = NSPasteboard.PasteboardType("NSStringPboardType")
+
+    /// Dragged out as copied, and as plain text alone: the rich text beside
+    /// it would still have the spelling shown.
+    override func writeSelection(to board: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard let text = expanded else { return super.writeSelection(to: board, types: types) }
+        board.declareTypes([Self.plain], owner: nil)
+        return board.setString(text, forType: Self.plain)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
