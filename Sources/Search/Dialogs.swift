@@ -432,8 +432,13 @@ extension Browser {
     private func pageProcessEnded(_ webView: WKWebView, _ end: PageEnd) {
         cancelDisplay(for: webView)
         if let asking = certificateTab(for: webView) { dropCertificateAsks(for: asking.id) }
-        guard let tab = ownTab(for: webView) else { return }
+        // A peek's and another space's page too (popupTab), not only the
+        // row's and the small windows': those stayed white (#1561).
+        guard let tab = popupTab(for: webView) else { return }
         dropQuestions(for: tab.id)
+        // Questions held for when it's shown went with the page: shown later,
+        // they would come up over the one loaded again.
+        heldDialogs.removeValue(forKey: tab.id)?.forEach { $0.dismiss() }
         let host = tab.address?.host() ?? ""
         // An extension's page shares its process with the extension's
         // worker: its ports to apps on the Mac went with it.
@@ -444,9 +449,12 @@ extension Browser {
         // white page with a button on it — unless it keeps dying (see
         // recoverFromCrash). Behind another tab: the moment you come back to it.
         // A small window in view is on screen too; one that isn't loads
-        // again as it comes forward (LittleWindow.lookedAt).
+        // again as it comes forward (LittleWindow.lookedAt). So is a peek,
+        // unless it is hidden behind another tab (followPeek).
+        let onScreen = visibleTabIDs.contains(tab.id) || LittleWindow.holding(tab.id)?.inView == true
+            || (tab === peekTab && peekInFront)
         let outcome: String
-        if visibleTabIDs.contains(tab.id) || LittleWindow.holding(tab.id)?.inView == true, !tab.isBlank {
+        if onScreen, !tab.isBlank {
             outcome = tab.recoverFromCrash(end) ? "loaded again" : "kept dying, left for Try again"
         } else {
             tab.stale = true

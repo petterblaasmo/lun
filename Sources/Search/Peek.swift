@@ -48,6 +48,8 @@ extension Browser {
             settleCapture(for: page)
             if let web = page.built { cancelDisplay(for: web) }
         }
+        // Its page went while it was hidden (pageProcessEnded): back now.
+        if shown, page.stale { page.revive() }
         if shown, let held = heldDialogs.removeValue(forKey: page.id) {
             DispatchQueue.main.async { held.forEach { $0.present() } }
         }

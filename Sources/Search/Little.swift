@@ -219,6 +219,10 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     static func rehome(from leaving: Browser, to heir: Browser) {
         for little in open where little.browser === leaving {
             little.browser = heir
+            // Its page answers to the window that has it now, or nobody hears
+            // it crash. Only the delegate: prepare would undo what this
+            // window set on the tab after it (leave, onZoom).
+            little.tab.delegate = heir
             if let space = little.liftedSpace, !heir.spaces.contains(where: { $0.id == space }) {
                 little.liftedSpace = heir.spaceID
             }
