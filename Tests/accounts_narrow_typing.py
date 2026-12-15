@@ -54,7 +54,7 @@ PAGES = {
 main{width:340px;margin:0 auto;padding-top:96px}h1{font-size:22px;margin:0 0 20px}label{display:block;margin:0 0 14px}
 input{display:block;box-sizing:border-box;width:100%;height:38px;margin-top:6px;padding:0 10px;font:14px -apple-system;
 border:1px solid light-dark(#ccc,#555);border-radius:8px;background:light-dark(#fff,#2a2a2c);color:inherit;outline:none}
-button{width:100%;height:38px;border:0;border-radius:8px;background:light-dark(#222,#eee);color:light-dark(#fff,#222);font:600 14px -apple-system}</style>
+button{width:100%;height:38px;margin-top:56px;border:0;border-radius:8px;background:light-dark(#222,#eee);color:light-dark(#fff,#222);font:600 14px -apple-system}</style>
 <main><h1>Sign in to Fjord Mail</h1><form action="/done" method="post">
 <label>Email<input id="box" name="email" type="email" autocomplete="username"></label>
 <label>Password<input id="pass" name="password" type="password" autocomplete="current-password"></label>
@@ -125,7 +125,7 @@ def picture(name):
 
 def pictures():
     os.makedirs(PICTURES, exist_ok=True)
-    sv.cmd({"do": "resize", "width": 900, "height": 560, "steps": 1})
+    sv.cmd({"do": "resize", "width": 900, "height": 600, "steps": 1})
     tab = open_page("/login")
     focus(tab, "box"); picture("empty")
     key(tab, "an"); picture("typed")
