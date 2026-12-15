@@ -218,7 +218,7 @@ struct LibraryGlyph: View {
                 Image(systemName: "square.stack")
                     .font(.system(size: 12.5))
                     .foregroundStyle(tint)
-                    .scaleEffect(coming ? 0.72 : 1)
+                    .scaleEffect(coming ? 0.78 : 1)
                     .transition(.opacity)
             }
             if coming {
