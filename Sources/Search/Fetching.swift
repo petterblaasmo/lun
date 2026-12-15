@@ -728,6 +728,10 @@ struct FetchDoor: View {
     /// both copies hear the list being asked for: the hidden one standing the
     /// card beside a button nobody sees put it at the column's top (#1350).
     let live: Bool
+    /// The Library's door at the column's foot (LibraryDoor), which
+    /// downloads show on, and whether the Library is in; nil for the
+    /// downloads' own button. A click is the Library's, the rest the same.
+    let library: Bool?
     @Environment(\.greys) private var greys
 
     @State private var hovering = false
@@ -741,12 +745,13 @@ struct FetchDoor: View {
         weak var view: NSView?
     }
 
-    init(browser: Browser, fetches: Fetches, arrowEdge: Edge = .bottom, live: Bool = true) {
+    init(browser: Browser, fetches: Fetches, arrowEdge: Edge = .bottom, live: Bool = true, library: Bool? = nil) {
         self.browser = browser
         self.fetches = fetches
         self.prefs = browser.prefs
         self.arrowEdge = arrowEdge
         self.live = live
+        self.library = library
     }
 
     /// Whether it is in the row, for those that make room for it. Its list
@@ -768,13 +773,26 @@ struct FetchDoor: View {
     var body: some View {
         // Always there with Settings › Downloads › Always show the downloads
         // button: an arrow at rest, the circle while a file comes in.
-        if Self.shows(fetches, prefs, hanging: browser.downloadsHanging) {
+        if library != nil || Self.shows(fetches, prefs, hanging: browser.downloadsHanging) {
             Button {
+                if library != nil {
+                    // The card goes: the Library has the same files.
+                    if live { _ = browser.downloadsHover.clicked() }
+                    browser.downloadsHanging = false
+                    browser.toggleLibrary()
+                    return
+                }
                 // The card the pointer brought in stays for the click.
                 if live, browser.downloadsHover.clicked() { return }
                 browser.showDownloads(toggles: true)
             } label: {
-                FetchGlyph(fetches: fetches, rest: hovering ? Palette.ink : Palette.muted, check: checking)
+                Group {
+                    if let library {
+                        LibraryGlyph(fetches: fetches, tint: library || hovering ? Palette.ink : greys.muted, check: checking)
+                    } else {
+                        FetchGlyph(fetches: fetches, rest: hovering ? Palette.ink : Palette.muted, check: checking)
+                    }
+                }
                 // A quick file's ring is gone before anyone looks, and people
                 // click again. A timeline rather than a state set and set back:
                 // it rests at 1 however it ends, a second download only takes
@@ -794,13 +812,15 @@ struct FetchDoor: View {
                     // A door's hover (Door), on any ground: an opaque grey
                     // stood darker than its neighbours' on glass (idea 1034).
                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(hovering ? greys.hover : .clear)
+                        .fill(library == true ? greys.wash : hovering ? greys.hover : .clear)
                 )
                 .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.plain)
             .hovers($hovering)
-            .shortcutHelp("Downloads", "history.downloads")
+            .shortcutHelp(library == nil ? "Downloads" : "Library", library == nil ? "history.downloads" : nil)
+            .accessibilityLabel(library == nil ? "Downloads" : "Library")
+            .accessibilityAddTraits(library == true ? .isSelected : [])
             // Resting on it brings the card in, as Arc's shelf comes
             // (DownloadsHover); the copy nobody sees hears nothing.
             .background(ButtonSpot(hovered: { on in

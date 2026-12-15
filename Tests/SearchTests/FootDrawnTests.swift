@@ -153,8 +153,8 @@ final class FootDrawnTests: XCTestCase {
                 let ground = CGPoint(x: 70, y: band + 13)
                 let lead = ink(rep, in: CGRect(x: 10, y: band + 4, width: 22, height: 18), against: ground)
                 let end = ink(rep, in: CGRect(x: FootDrawnTests.width - 32, y: band + 4, width: 22, height: 18), against: ground)
-                XCTAssertGreaterThan(lead, 0.3, "\(name): Bookmarks at the leading end")
-                XCTAssertGreaterThan(end, 0.3, "\(name): Downloads at the trailing end")
+                XCTAssertGreaterThan(lead, 0.3, "\(name): the Library at the leading end")
+                XCTAssertGreaterThan(end, 0.3, "\(name): the + at the trailing end")
             }
         }
     }

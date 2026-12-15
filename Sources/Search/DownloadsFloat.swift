@@ -408,7 +408,8 @@ final class DownloadsHover {
     convenience init(_ browser: Browser) {
         self.init(
             canShow: { [weak browser] in
-                guard let browser, browser.prefs.downloadsOpening == .popover else { return false }
+                // Not over the Library, which lists them itself.
+                guard let browser, browser.prefs.downloadsOpening == .popover, !browser.libraryOpen else { return false }
                 return !browser.fetches.entries.isEmpty || !browser.loot.kept.isEmpty
             },
             isShown: { [weak browser] in browser?.downloadsHanging == true },

@@ -419,10 +419,9 @@ final class SwipeBlendTests: XCTestCase {
         }
     }
 
-    /// The ring stands round the lit button's dot, and goes from button to
-    /// button with the rows, always round a dot, squeezed or not: a quarter
-    /// of the way to the next space, still mostly round the first, the
-    /// next one's only coming; three quarters, mostly round the next.
+    /// The pill is on the dot of the space on screen, and passes from dot to
+    /// dot with the rows, squeezed or not: each drawn out as far as its
+    /// space is in sight.
     func testTheMarkGoesWithTheRows() async throws {
         // Four spaces and the +, 22 wide, 2 between: a button every 24 points.
         let width: CGFloat = 118
@@ -430,18 +429,23 @@ final class SwipeBlendTests: XCTestCase {
                         width: width, height: 26, dark: false)
         try await Task.sleep(for: .milliseconds(200))
         defer { close(host) }
-        XCTAssertEqual(try ring(host), 11, accuracy: 1, "round the first")
+        func check(_ first: CGFloat, _ second: CGFloat, _ what: String, line: UInt = #line) throws {
+            XCTAssertEqual(try dot(host, at: 11), first, accuracy: 1, "\(what): the first", line: line)
+            XCTAssertEqual(try dot(host, at: 35), second, accuracy: 1, "\(what): the second", line: line)
+        }
+        try check(18, 8, "at rest")
         browser.spaceSwipe = -0.25 * page
-        XCTAssertEqual(try ring(host), 11, accuracy: 1, "a quarter of the way")
+        try check(15.5, 10.5, "a quarter of the way")
         browser.spaceSwipe = -0.75 * page
-        XCTAssertEqual(try ring(host), 35, accuracy: 1, "three quarters of the way")
+        try check(10.5, 15.5, "three quarters of the way")
         browser.spaceComing = ids[1]
         browser.comingSlot = 1
         browser.spaceSwipe = -page
-        XCTAssertEqual(try ring(host), 35, accuracy: 1, "round the second, before it is taken")
+        try check(8, 18, "there, before it is taken")
         SpaceSwipe.shared.land(browser)
         browser.spaceSwipe = 0
-        XCTAssertEqual(try ring(host), 35, accuracy: 1, "and after")
+        try await Task.sleep(for: .milliseconds(400))
+        try check(8, 18, "and after")
     }
 
     /// For the eye: the column mid-swipe, as it was and as it is, light and
@@ -573,21 +577,18 @@ final class SwipeBlendTests: XCTestCase {
         return (Double(c.redComponent), Double(c.blueComponent))
     }
 
-    /// Where the ring's middle is along the buttons, in points: between its
-    /// two sides, dark on the white the buttons are drawn on here, above
-    /// the dots.
-    private func ring(_ host: NSView) throws -> CGFloat {
+    /// How long the dot of the button whose middle is at `x` is drawn, in
+    /// points: what isn't the white the buttons are drawn on here, on the
+    /// row's middle line.
+    private func dot(_ host: NSView, at x: CGFloat) throws -> CGFloat {
         let rep = try shot(host)
         let scale = CGFloat(rep.pixelsWide) / host.bounds.width
-        // Half a point inside the ring's top, where no dot reaches.
-        let y = Int((13 - 8.5 + 0.75) * scale)
-        let dark = (0..<rep.pixelsWide).filter { x in
+        let y = Int(13 * scale)
+        let inked = (Int((x - 11) * scale)..<Int((x + 11) * scale)).filter { x in
             guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
-            return c.redComponent + c.greenComponent + c.blueComponent < 1.8
+            return c.redComponent + c.greenComponent + c.blueComponent < 2.6
         }
-        let first = try XCTUnwrap(dark.first, "the ring is drawn")
-        let last = try XCTUnwrap(dark.last)
-        return CGFloat(first + last + 1) / 2 / scale
+        return CGFloat(inked.count) / scale
     }
 
     /// The column, or the bar across the top, as the window has them, on

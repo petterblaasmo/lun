@@ -354,8 +354,11 @@ final class Browser: NSObject, ObservableObject {
 
     /// The Library, the page before the column's first space (Library.swift).
     let librarySlide = LibrarySlide()
-    /// The Library's place last shown in this window.
-    @Published var libraryPlace: LibraryPlace = .media
+    /// The Library's place shown in this window, where the next window's
+    /// and the next launch's opens too.
+    @Published var libraryPlace = LibraryPlace.kept {
+        didSet { if libraryPlace != oldValue { LibraryPlace.kept = libraryPlace } }
+    }
 
     /// The keys back to the address field, as a new tab gives them: from
     /// a new tab's tiles, on Escape (HomeTiles.swift).

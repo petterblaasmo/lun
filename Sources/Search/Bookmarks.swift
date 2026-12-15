@@ -1231,34 +1231,47 @@ struct BookmarkDoor: View {
     var body: some View {
         Group {
             if let tab = browser.active {
-                Kept(browser: browser, bookmarks: browser.bookmarks, tab: tab)
+                Watched(bookmarks: browser.bookmarks, tab: tab) { BookmarkDoor.door(browser, kept: $0) }
             } else {
                 BookmarkDoor.door(browser, kept: false)
             }
         }
-        .popover(isPresented: $browser.bookmarksOpen, hangingFrom: arrowEdge) {
-            if let id = browser.bookmarkCard {
-                BookmarkCard(browser: browser, bookmarks: browser.bookmarks, id: id)
-            } else {
-                BookmarksDropdown(browser: browser, bookmarks: browser.bookmarks)
-            }
-        }
+        .modifier(BookmarkHang(browser: browser, edge: arrowEdge))
     }
 
-    fileprivate static func door(_ browser: Browser, kept: Bool) -> some View {
+    private static func door(_ browser: Browser, kept: Bool) -> some View {
         Door(icon: kept ? "bookmark.fill" : "bookmark", help: "Bookmarks") { browser.toggleBookmarks() }
     }
 
     /// Watches the tab for where it goes and the bookmarks for what is
     /// kept, so the button fills and empties with either.
-    private struct Kept: View {
-        let browser: Browser
+    struct Watched<Content: View>: View {
         let bookmarks: Bookmarks
         @ObservedObject var tab: Tab
+        @ViewBuilder let content: (Bool) -> Content
 
         var body: some View {
-            BookmarkDoor.door(browser, kept: tab.address.map(bookmarks.contains) ?? false)
+            content(tab.address.map(bookmarks.contains) ?? false)
         }
+    }
+}
+
+/// What hangs off the bookmark button, or off the Library's door at the
+/// column's foot, where the bookmarks are in the Library: the card for one
+/// bookmark, or the list.
+struct BookmarkHang: ViewModifier {
+    @ObservedObject var browser: Browser
+    let edge: Edge
+
+    func body(content: Content) -> some View {
+        content
+            .popover(isPresented: $browser.bookmarksOpen, hangingFrom: edge) {
+                if let id = browser.bookmarkCard {
+                    BookmarkCard(browser: browser, bookmarks: browser.bookmarks, id: id)
+                } else {
+                    BookmarksDropdown(browser: browser, bookmarks: browser.bookmarks)
+                }
+            }
     }
 }
 

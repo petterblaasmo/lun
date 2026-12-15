@@ -21,11 +21,7 @@ enum ColumnMenu {
         menu.autoenablesItems = false
         @discardableResult
         func add(_ title: String, _ run: @escaping () -> Void) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: #selector(Do.go), keyEquivalent: "")
-            let does = Do(run)
-            item.target = does
-            // The target is weak: the item keeps it.
-            item.representedObject = does
+            let item = ColumnMenu.item(title, run)
             menu.addItem(item)
             return item
         }
@@ -78,6 +74,40 @@ enum ColumnMenu {
             browser?.tuning = true
         }
         return menu
+    }
+
+    /// What the + at the column's foot makes (NewSpaceButton): a space, a
+    /// folder or a tab, each where this window has them. Off the Library
+    /// first, for what is made to be seen.
+    static func making(for browser: Browser) -> NSMenu {
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        if browser.prefs.usesSpaces, !browser.isPrivate {
+            menu.addItem(item("New Space…") { [weak browser] in browser?.askForSpace() })
+        }
+        if browser.layout.showsPinFolders, !browser.isPrivate, !browser.websitePopup {
+            menu.addItem(item("New Folder") { [weak browser] in
+                guard let browser else { return }
+                if browser.libraryOpen { SpaceSwipe.shared.closeLibrary(browser) }
+                _ = browser.newPinFolder()
+            })
+        }
+        if menu.numberOfItems > 0 { menu.addItem(.separator()) }
+        menu.addItem(item("New Tab") { [weak browser] in
+            guard let browser else { return }
+            if browser.libraryOpen { SpaceSwipe.shared.closeLibrary(browser) }
+            browser.launch()
+        })
+        return menu
+    }
+
+    private static func item(_ title: String, _ run: @escaping () -> Void) -> NSMenuItem {
+        let item = NSMenuItem(title: title, action: #selector(Do.go), keyEquivalent: "")
+        let does = Do(run)
+        item.target = does
+        // The target is weak: the item keeps it.
+        item.representedObject = does
+        return item
     }
 
     /// An address on the clipboard, if that is what it holds: a link, or a
