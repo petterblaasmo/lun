@@ -1,7 +1,6 @@
 name: Scratch
 
-# Not for main: the test classes an Intel Mac has not yet run, to find the
-# ones that hang there (Tests/ci-not-on-intel.txt).
+# Not for main: why drawing a file's icon hangs on GitHub's Intel Macs.
 on:
   push:
     branches: ["scratch/**"]
@@ -10,12 +9,39 @@ permissions:
   contents: read
 
 jobs:
-  intel:
-    name: The classes Intel has not run yet
+  icons:
+    name: Why icons hang on Intel
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
+      - name: The icon calls alone
+        run: |
+          mkdir -p out
+          swiftc -O scratch/icons.swift -o icons
+          ./icons > out/icons-1.txt 2>&1 & pid=$!
+          for _ in $(seq 90); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          if kill -0 $pid 2>/dev/null; then echo "still going after 90 s"; sudo sample $pid 3 -file out/icons-1.sample.txt > /dev/null 2>&1; kill -9 $pid; fi
+          cat out/icons-1.txt
+      - name: What the Mac is doing
+        run: |
+          top -l 2 -n 12 -o cpu -stats pid,command,cpu,time,state | tail -13
+          ps aux | grep -i "icon" | grep -v grep || true
+          system_profiler SPDisplaysDataType | head -30
+          for p in iconservicesagent iconservicesd; do
+            id=$(pgrep -n "$p" || true)
+            if [ -n "$id" ]; then sudo sample "$id" 3 -file "out/$p.sample.txt" > /dev/null 2>&1 || true; fi
+          done
+          /usr/bin/log show --last 4m --style compact --predicate 'process CONTAINS "iconservices" OR subsystem CONTAINS "iconservices"' 2>/dev/null | tail -60 > out/icon.log || true
+          tail -25 out/icon.log | cut -c1-260
+      - name: The same, the icon service started afresh
+        run: |
+          sudo killall -9 iconservicesagent iconservicesd 2>&1 || true
+          sleep 3
+          ./icons > out/icons-2.txt 2>&1 & pid=$!
+          for _ in $(seq 90); do kill -0 $pid 2>/dev/null || break; sleep 1; done
+          if kill -0 $pid 2>/dev/null; then echo "still going after 90 s"; kill -9 $pid; fi
+          cat out/icons-2.txt
       - id: tools
         run: |
           python3 scripts/ci/mtimes.py
@@ -26,36 +52,16 @@ jobs:
           key: build-${{ steps.tools.outputs.swift }}-${{ github.sha }}
           restore-keys: build-${{ steps.tools.outputs.swift }}-
       - name: Build everything
+        run: swift build --build-tests > build.log 2>&1 || { tail -40 build.log; exit 1; }
+      - name: Where each class is stuck
         run: |
-          started=$(date +%s)
-          if ! swift build --build-tests > build.log 2>&1; then
-            grep -E "error:" build.log | sort -u | head -50
-            tail -40 build.log
-            exit 1
-          fi
-          tail -1 build.log
-          echo "compiled: $(grep -c "Compiling\|Emitting module" build.log || true) steps in $(( $(date +%s) - started )) s"
-      - name: The classes not yet seen, and the ones left out
-        run: |
-          swift test list --skip-build > tests.txt
-          python3 - <<'PY'
-          from pathlib import Path
-          every = {line.split(".", 1)[1].split("/")[0] for line in Path("tests.txt").read_text().splitlines()
-                   if line.startswith("SearchTests.")}
-          seen = set(Path("Tests/scratch-seen-on-intel.txt").read_text().split())
-          left_out = {line.partition("#")[0].strip() for line in Path("Tests/ci-not-on-intel.txt").read_text().splitlines()} - {""}
-          mine = sorted((every - seen) | left_out)
-          Path("classes.txt").write_text("\n".join(mine) + "\n")
-          print(len(every), "classes,", len(every - seen), "not yet seen,", len(left_out), "left out")
-          PY
-      - name: Unit tests, a hang stopped at four minutes
-        run: |
-          sed -i '' 's/^CLASS_LIMIT = 600$/CLASS_LIMIT = 240/' scripts/ci/tests.py
           bundle=$(find "$(swift build --show-bin-path)/" -maxdepth 1 -name "*.xctest" | head -1)
-          python3 scripts/ci/tests.py --list tests.txt --bundle "$bundle" --classes classes.txt --skip Tests/ci-not-on-intel.txt --jobs 3
+          for cls in SiteIconsTests AgentSetupTests ImportIconsTests DownloadsOpeningTests DownloadsPageDrawnTests AppIconTests DownloadLifecycleTests NewTabPageCrossTests; do
+            bash scratch/stuck.sh "$bundle" "$cls"
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: tests-1
-          path: ci-out/
+          name: stuck
+          path: out/
           retention-days: 3
