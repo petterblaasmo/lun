@@ -124,10 +124,12 @@ def mac(runs: list[dict]) -> tuple[str, str, bool]:
     # other. With Macs to spare, GitHub has none of that kind to give. A job
     # it has promised a Mac holds one of the five places while it waits, so
     # a queue of Apple silicon jobs also keeps Intel ones from starting.
-    # With more runs than were looked at, Macs may be busy in the rest: no
-    # telling, and the run that is then dropped for want of a Mac is started
-    # again on Intel (above) and leaves the note for the others.
-    spare = len(runs) <= LOOKED_AT and busy < MACS
+    # A run counts as running only while one of its jobs is, and those runs
+    # come first: all the busy Macs were counted unless there are more such
+    # runs than were looked at. Then there is no telling, and the run that
+    # is dropped for want of a Mac is started again on Intel (above) and
+    # leaves the note for the others.
+    spare = sum(run["status"] == "in_progress" for run in runs) <= LOOKED_AT and busy < MACS
     if spare and waited[SILICON] >= KEPT_WAITING and waited[INTEL] < waited[SILICON]:
         return INTEL, (f"a job has waited {waited[SILICON] / 60:.0f} min for Apple silicon with "
                        f"{MACS - busy} Macs to spare: Intel"), True
