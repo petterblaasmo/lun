@@ -211,9 +211,9 @@ final class FrameZoomTests: XCTestCase {
           document.body.appendChild(f);
         }
         function ask() {
-          got = {};
-          [].forEach.call(document.querySelectorAll('iframe'), function (f) { f.contentWindow.postMessage('say', '*'); });
+          [].forEach.call(document.querySelectorAll('iframe'), function (f) { if (!(f.id in got)) f.contentWindow.postMessage('say', '*'); });
         }
+        function answered() { return Object.keys(got).length === document.querySelectorAll('iframe').length; }
         </script></body></html>
         """
 
@@ -272,25 +272,35 @@ final class FrameZoomTests: XCTestCase {
             return read.compactMapValues { ($0 as? NSNumber)?.intValue }
         }
 
-        /// What each frame measures its box as, asked now.
+        /// What each frame measures its box as, asked now. Every frame is
+        /// waited for, five seconds at most: on a busy Mac an answer can take
+        /// longer than any short wait, and it was thrown away by the next ask.
         func boxes() async throws -> [String: Double] {
-            _ = try await web.evaluateJavaScript("ask(); true")
-            try await Task.sleep(nanoseconds: 120_000_000)
+            _ = try await web.evaluateJavaScript("got = {}; true")
+            for turn in 0..<200 {
+                // The ones still silent are asked again twice a second.
+                if turn % 20 == 0 { _ = try await web.evaluateJavaScript("ask(); true") }
+                if try await web.evaluateJavaScript("answered()") as? Bool == true { break }
+                try await Task.sleep(nanoseconds: 25_000_000)
+            }
             let text = try await web.evaluateJavaScript("JSON.stringify(got)") as? String ?? "{}"
             let read = try JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] ?? [:]
             return read.compactMapValues { ($0 as? NSNumber)?.doubleValue }
         }
 
         /// The same once every frame in `ids` has answered and is right, or
-        /// as it stands once `wait` is up. A frame missing from the answer
-        /// is no answer: it comes back as it was last heard, or not at all.
+        /// as it stands once `wait` is up and they were asked three times:
+        /// on a busy Mac the first answer alone can take all of `wait`.
         func settled(_ ids: [String]) async throws -> [String: Double] {
             var last: [String: Double] = [:]
             let until = Date().addingTimeInterval(Page.wait)
+            var asked = 0
             repeat {
+                if asked > 0 { try await Task.sleep(nanoseconds: 100_000_000) }
                 last = try await boxes().filter { ids.contains($0.key) }
+                asked += 1
                 if Page.right(last, all: ids) { break }
-            } while Date() < until
+            } while Date() < until || asked < 3
             return last
         }
 
