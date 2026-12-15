@@ -4,8 +4,10 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 // The Library, as Arc's (#1236, upstream Search #2213): what you fetched and
-// what Lun put away, in one card over the column, opened from the door at
-// its foot. Nothing new is kept for it: the files are the downloads list
+// what Lun put away, as the page before the column's first space. Two
+// fingers sideways past that space bring it, following the fingers as a
+// space does (SpaceSwipe), and so does the door at the column's foot, from
+// any space. Nothing new is kept for it: the files are the downloads list
 // (Loot.kept) and whatever else lies in the Downloads folder, the tabs are
 // the archive's (Archive). The Downloads page and Archived Tabs are still
 // where each is managed; this is the place to find one again quickly.
@@ -92,26 +94,137 @@ enum Library {
     }
 }
 
+/// Where the Library stands in a window's column. Kept apart from the
+/// browser, for the few views that show it: published there, each swipe to
+/// it drew the whole window again as the fingers set off.
+final class LibrarySlide: ObservableObject {
+    enum Place {
+        case away
+        /// In sight and moving, a page before the rows: where the fingers
+        /// or the slide have them (Browser.spaceSwipe).
+        case moving
+        /// In the rows' place, them out of sight.
+        case open
+    }
+
+    @Published fileprivate(set) var place = Place.away
+    /// Open, or on its way to be: what the door at the foot shows and its
+    /// next press turns round.
+    @Published fileprivate(set) var coming = false
+}
+
 extension Browser {
+    /// The Library in the column's place, or on its way there. Set, it is
+    /// there or gone at once (toggleLibrary slides it).
+    var libraryOpen: Bool {
+        get { librarySlide.coming }
+        set {
+            librarySlide.coming = newValue
+            placeLibrary(newValue ? .open : .away)
+        }
+    }
+
     /// The door at the foot: the Library in, or out again.
     func toggleLibrary() {
-        if !libraryOpen, bookmarksOpen { bookmarksOpen = false }
-        libraryOpen.toggle()
+        if librarySlide.coming { SpaceSwipe.shared.closeLibrary(self) } else { SpaceSwipe.shared.openLibrary(self) }
+    }
+
+    func libraryComes(_ comes: Bool) {
+        if librarySlide.coming != comes { librarySlide.coming = comes }
+    }
+
+    func placeLibrary(_ place: LibrarySlide.Place) {
+        let was = librarySlide.place
+        guard place != was else { return }
+        librarySlide.place = place
+        // Moving, it has the place before the rows, which from any space but
+        // the first is another space's in the map (mapSlot): out of its way,
+        // and back once it stands. Not told from the first, where nothing is
+        // there: the map drawn again held the rows back from the fingers.
+        guard was == .moving || place == .moving, spaces.first?.id != spaceID || profileBeyond(-1) != nil else { return }
+        mapDrawn.value += 1
+        besideDrawn.value += 1
     }
 }
 
 /// The door at the column's foot that brings the Library in.
 struct LibraryDoor: View {
-    @ObservedObject var browser: Browser
+    let browser: Browser
+    @ObservedObject private var slide: LibrarySlide
+
+    init(browser: Browser) {
+        self.browser = browser
+        slide = browser.librarySlide
+    }
 
     var body: some View {
-        Door(icon: "square.stack", on: browser.libraryOpen, help: "Library") { browser.toggleLibrary() }
+        Door(icon: "square.stack", on: slide.coming, help: "Library") { browser.toggleLibrary() }
     }
 }
 
-/// The Library itself: a card over the column, as tall as the column has
-/// room for between its top row and its foot. Its places along the top,
-/// the field under them, and what the place holds.
+/// Content made again only as the Library comes and goes.
+struct LibrarySided<Content: View>: View {
+    @ObservedObject var slide: LibrarySlide
+    @ViewBuilder var content: (LibrarySlide.Place) -> Content
+
+    var body: some View { content(slide.place) }
+}
+
+/// The column's own rows, out of sight and out of reach while the Library
+/// stands in their place. On its way, the swipe has them in the map
+/// (SwipeHides).
+struct LibraryHides: ViewModifier {
+    @ObservedObject var slide: LibrarySlide
+    /// False in the column of icons, which has no Library.
+    let shows: Bool
+
+    func body(content: Content) -> some View {
+        let hidden = shows && slide.place == .open
+        content
+            .opacity(hidden ? 0 : 1)
+            .allowsHitTesting(!hidden)
+            .accessibilityHidden(hidden)
+    }
+}
+
+/// The Library as a page of the column: a page before the rows while they
+/// move, in their place once it is open.
+struct LibraryPage: View {
+    let browser: Browser
+    @ObservedObject var slide: LibrarySlide
+    let width: CGFloat
+    let inset: CGFloat
+
+    var body: some View {
+        if slide.place != .away {
+            LibraryPanel(browser: browser)
+                .padding(.horizontal, inset)
+                .frame(width: width)
+                .modifier(LibraryShift(offset: browser.spaceSwipeOffset, slide: slide, width: width))
+                // Let a press through while it moves: to the fingers.
+                .allowsHitTesting(slide.place == .open)
+                // With Reduce Motion it fades, as nothing slides.
+                .transition(Motion.reduced ? .opacity : .identity)
+        }
+    }
+}
+
+/// Moved with the rows, its own page's width before them.
+private struct LibraryShift: ViewModifier {
+    @ObservedObject var offset: SwipeOffset
+    @ObservedObject var slide: LibrarySlide
+    let width: CGFloat
+    @Environment(\.displayScale) private var scale
+
+    func body(content: Content) -> some View {
+        // On the screen's own pixels, as the rows are (SwipeShift).
+        content.offset(x: slide.place == .moving ? ((offset.value - width) * scale).rounded() / scale : 0)
+    }
+}
+
+/// The Library itself, straight on the column's ground as a space's rows
+/// are: its places along the top, the field under them, and what the place
+/// holds.
 struct LibraryPanel: View {
     @ObservedObject var browser: Browser
     @ObservedObject var loot: Loot
@@ -133,13 +246,12 @@ struct LibraryPanel: View {
         Binding(get: { browser.libraryPlace }, set: { browser.libraryPlace = $0 })
     }
 
-    private func close() { browser.libraryOpen = false }
+    private func close() { SpaceSwipe.shared.closeLibrary(browser) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 2) {
-                // The place shown; the door below says Library.
-                Text(browser.libraryPlace.title)
+                Text("Library")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader)
@@ -147,9 +259,8 @@ struct LibraryPanel: View {
                 Door(icon: "folder", help: "Open the Downloads Folder") {
                     NSWorkspace.shared.open(browser.downloadsFolder)
                 }
-                Door(icon: "xmark", help: "Close", act: close)
             }
-            .padding(.leading, 6)
+            .padding(.leading, 8)
             Segmented(options: LibraryPlace.allCases.map { ($0, $0.symbol) }, selection: place, wide: true, symbols: \.title)
             Hunt(text: $hunt, prompt: "Search", focus: $hunting)
             ScrollView {
@@ -159,9 +270,9 @@ struct LibraryPanel: View {
             }
             .scrollIndicators(.never)
         }
-        .padding(8)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .elevated(.float, in: RoundedRectangle(cornerRadius: Radius.float, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Library")
         .onExitCommand(perform: close)
         .task(id: loot.kept.map(\.path) + [browser.downloadsFolder.path]) {
             let kept = loot.kept

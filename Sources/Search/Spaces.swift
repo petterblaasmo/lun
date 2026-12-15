@@ -817,6 +817,11 @@ extension Browser {
     func goToSpace(_ id: UUID) {
         let shown = spaceComing ?? spaceID
         let glides = !Motion.reduced && (!NSApp.isHidden || SpaceSwipe.glidesHidden)
+        // Off the Library: back to the space under it, or on past it to
+        // another, the Library carried out ahead of both.
+        if libraryOpen {
+            if id == shown || !glides { SpaceSwipe.shared.closeLibrary(self) } else { SpaceSwipe.shared.liftLibrary(self) }
+        }
         guard prefs.usesSpaces, id != shown, !makingSpace, glides,
               let to = spaces.firstIndex(where: { $0.id == id }),
               let here = spaces.firstIndex(where: { $0.id == shown })
@@ -966,6 +971,8 @@ extension Browser {
     /// further along (⌃1–⌃9), drawn where comingSlot says, and the one that
     /// lies there out of the way.
     func mapSlot(_ index: Int, from at: Int) -> Int {
+        // The Library has the place before the rows (placeLibrary).
+        if index < at, librarySlide.place == .moving { return 1000 }
         guard let coming = spaceComing, let from = spaces.firstIndex(where: { $0.id == coming }),
               comingSlot != from - at else { return index - at }
         if index == from { return comingSlot }
@@ -981,6 +988,8 @@ extension Browser {
     func pageDrawn(at slot: Int) -> Int? {
         let at = makingSpace ? spaces.count : (spaces.firstIndex { $0.id == spaceID } ?? 0)
         guard slot != 0 else { return at }
+        // The Library: no space's colour, so the one on screen keeps its own.
+        if slot < 0, librarySlide.place == .moving { return nil }
         let coming = spaceComing.flatMap { id in spaces.firstIndex { $0.id == id } }
         if !layout.sidebar {
             guard abs(slot) == 1 else { return nil }
