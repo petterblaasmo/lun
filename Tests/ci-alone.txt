@@ -1,0 +1,12 @@
+# Test classes CI runs with nothing beside them, after the rest
+# (scripts/ci/tests.py). Each failed beside other classes and passed alone
+# on the runner, two runs out of two or with the same miss both times: they
+# wait on a page's inspector or a download for a set time, and a busy Mac
+# is late. One per line, then # and what it missed.
+AgentLabTests  # the agent's click on a button never landed
+DevContextTests  # the recorder's answer never came
+DevPanelTests  # the recorder's rows never came
+DevTabRecorderTests  # never recorded the first time
+DownloadLifecycleTests  # timed out waiting for the download
+ExtensionPageScriptTests  # the page's script never ran
+WakeLatencyTests  # the page was asked for on the timer's tick, not as the view landed

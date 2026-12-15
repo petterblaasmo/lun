@@ -69,6 +69,30 @@ final class NestedTabGroupsTests: XCTestCase {
         XCTAssertNil(GroupTree.dropPlace(of: a.id, at: 12, height: height, on: inner, in: all + [inner]))
     }
 
+    func testTheLandingLineStandsWhereAHeadingLetGoWouldGo() {
+        let a = group("A"), b = group("B"), inner = group("Inner", in: b.id), c = group("C")
+        let all = GroupTree.ordered([a, b, inner, c])
+        // Before B: over B.
+        let before = GroupTree.landingLine(of: c.id, parent: nil, before: b.id, shown: all, in: all)
+        XCTAssertEqual(before?.group, b.id)
+        XCTAssertEqual(before?.below, false)
+        // After C, the last at the top: under C.
+        let last = GroupTree.landingLine(of: a.id, parent: nil, before: nil, shown: all, in: all)
+        XCTAssertEqual(last?.group, c.id)
+        XCTAssertEqual(last?.below, true)
+        // Where it already is: nothing to show.
+        XCTAssertNil(GroupTree.landingLine(of: a.id, parent: nil, before: b.id, shown: all, in: all))
+        XCTAssertNil(GroupTree.landingLine(of: c.id, parent: nil, before: nil, shown: all, in: all))
+        // After B, which holds Inner, with nothing after it: under Inner.
+        let folded = [a, b, inner]
+        let under = GroupTree.landingLine(of: a.id, parent: nil, before: nil, shown: folded, in: folded)
+        XCTAssertEqual(under?.group, inner.id)
+        XCTAssertEqual(under?.below, true)
+        // Inner out of sight, B folded: under B.
+        let hidden = GroupTree.landingLine(of: a.id, parent: nil, before: nil, shown: [a, b], in: folded)
+        XCTAssertEqual(hidden?.group, b.id)
+    }
+
     func testAGroupAroundAGroupIsKeptWhileWhatItHoldsIs() {
         let outer = group("Outer"), inner = group("Inner", in: outer.id), empty = group("Empty")
         XCTAssertEqual(GroupTree.holding([outer, inner, empty], named: [inner.id]).map(\.id), [outer.id, inner.id])

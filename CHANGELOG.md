@@ -1,5 +1,36 @@
 # Changelog
 
+## 0.5.1
+
+- The Library, from the button at the foot of the column, gathers pictures and videos, downloads and archived tabs in one card over the column, with a search field. A file opens with a click or drags out; an archived tab comes back in the current space.
+- Keep no history, in Clear History in Settings and on the History page, stops Lun recording the pages you visit, address-field suggestions from them and the tabs it archives, while cookies and sign-ins stay. History already kept stays until you clear it.
+- Boost's Code has Every Site next to This Site: CSS there applies on every site, before each site's own, and Open File… reads it from a .css file. A site with Boost off gets none of it.
+- `open -n -g -a Lun --args --profile NAME <url>` opens the link in that profile of the running Lun, without bringing Lun forward. A profile Lun doesn't have is an error, and nothing opens.
+
+## 0.5.0
+
+- Put Group Away, in a tab group's menu, takes the group and its tabs out of the column and lets their pages go. Put-Away Groups, in the column's menu and the History menu, brings one back, kept across relaunches.
+- Move Folder to Space, in a pinned folder's menu, takes the folder with the folders and pins in it to another space. Dropping a folder's heading on a space's button does the same.
+- Dragging a tab group by its heading shows a line where it will land, and the last tab in a coloured group has room under it.
+- A three-finger tap on a tab closes it, as the middle button does, when the trackpad's Look Up is set to a three-finger tap.
+- Manage Profiles…, under New Profile… in the Profile menus, opens Settings at Profiles, and Find a setting finds Rename and Delete.
+- ⌘K goes to a site's own ⌘K menu first, like ⌘F; press it again for Search Tabs.
+- The floating new tab field sits in the middle of the page, and in a dark window it wears a hint of the space's colour.
+
+## 0.4.11
+
+- Sign-in suggestions appear in a sign-in frame from the same site, such as the one on App Store Connect, and picking an account fills that frame only.
+- An extension manager can turn other extensions on and off from its popup, and the change is kept.
+- Developer Tools Full reads large source maps without stalling Lun, and a large map fetched from its server loads.
+
+## 0.4.10
+
+- A video in an embedded player (a YouTube or Vimeo embed on another site) or inside a shadow root floats with ⇧⌘P, and on its own when you leave the tab.
+- Moving to another Lun window floats the video too, not only another tab, and it lands again when you come back.
+- When a page refuses macOS picture in picture, the video goes to Lun's own floating window instead of staying behind.
+- A Discord video floats on its own, not with the whole page around it.
+- YouTube's sponsored products, promoted videos and banner ads are hidden, without blocking anything YouTube checks for.
+
 ## 0.4.9
 
 - A fix for Lun quitting on macOS 26 when its window was resized while something in it moved.

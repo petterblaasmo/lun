@@ -35,6 +35,41 @@ final class ProfilesTests: XCTestCase {
         XCTAssertEqual(ProfileLaunchArguments.parse(["Lun", "--profile", "Work", "--profile=Home"]), .failure(.repeated))
     }
 
+    /// The web addresses `--profile NAME <url>` opens there (#1479): never
+    /// the name, never anything but http and https with a host.
+    func testLaunchProfileLinksAreTheWebAddresses() {
+        XCTAssertEqual(ProfileLaunchArguments.links([
+            "Lun", "--profile", "https://named.example/", "https://a.example/x?y=1", "-NSDocumentRevisionsDebugMode", "YES",
+            "--profile=Work", "HTTP://b.example", "mailto:a@example.com", "file:///tmp/a.html", "https:///nohost", "Work",
+        ]).map(\.absoluteString), ["https://a.example/x?y=1", "HTTP://b.example"])
+        XCTAssertEqual(ProfileLaunchArguments.links(["https://program.example/"]), [], "the first argument is the program")
+    }
+
+    /// The list a second Lun reads, only read: Personal always one of it,
+    /// renamed or not, and a damaged file left where it is (#1479).
+    func testListedProfilesAreOnlyRead() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let file = folder.appendingPathComponent("profiles.json")
+        XCTAssertEqual(Profiles.listed(in: folder), [.personal], "no file is Personal alone")
+
+        let uat = Profile(id: UUID(), name: "uat", home: UUID())
+        try JSONEncoder().encode([uat]).write(to: file)
+        XCTAssertEqual(Profiles.listed(in: folder), [.personal, uat])
+        XCTAssertEqual(Profiles.named("UAT", in: Profiles.listed(in: folder)), uat, "a name in any case")
+        XCTAssertNil(Profiles.named("prod", in: Profiles.listed(in: folder)))
+
+        let renamed = Profile(id: Profile.personalID, name: "Me", home: Space.firstID)
+        try JSONEncoder().encode([uat, renamed]).write(to: file)
+        XCTAssertEqual(Profiles.named("me", in: Profiles.listed(in: folder))?.id, Profile.personalID)
+        XCTAssertNil(Profiles.named("Personal", in: Profiles.listed(in: folder)))
+
+        try Data("not json".utf8).write(to: file)
+        XCTAssertEqual(Profiles.listed(in: folder), [.personal])
+        XCTAssertEqual(try Data(contentsOf: file), Data("not json".utf8), "nothing set aside")
+    }
+
     func testLaunchProfileFindsOrMakesTheProfile() throws {
         let existing = Profiles.shared.add(named: "Launch Existing")
         var made: UUID?

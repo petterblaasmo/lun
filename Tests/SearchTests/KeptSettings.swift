@@ -145,6 +145,7 @@ enum KeptSettings {
         keep("showsAddress", \.showsAddress)
         keep("tabClickAddressOnly", \.tabClickAddressOnly)
         keep("tabClickKeepsName", \.tabClickKeepsName)
+        keep("keepsHistory", \.keepsHistory)
         keep("shielded", \.shielded)
         keep("keepsSignIns", \.keepsSignIns)
         keep("sendsPrivacySignal", \.sendsPrivacySignal)

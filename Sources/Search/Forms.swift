@@ -36,11 +36,18 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         else { return }
         MainActor.assumeIsolated {
             // A frame only ever says where the caret is, and only a frame of
-            // the page's own origin (the script runs in no other). Anything
-            // else from a frame — a sign-in sent, a full screen — is not its
-            // to say, and is dropped.
+            // the page's own origin, or a sign-in frame of the page's own
+            // site (the script runs in no other). Anything else from a
+            // frame — a sign-in sent, a full screen — is not its to say,
+            // and is dropped.
             if !message.frameInfo.isMainFrame {
-                guard kind == "focus", Self.sameOrigin(message.frameInfo.securityOrigin, as: tab?.pageAddress) else { return }
+                guard kind == "focus" else { return }
+                let origin = message.frameInfo.securityOrigin
+                if !Self.sameOrigin(origin, as: tab?.pageAddress) {
+                    guard Self.sameSite(scheme: origin.protocol, host: origin.host, as: tab?.pageAddress) else { return }
+                    tab?.signInFrameFocus(message.frameInfo, body: body)
+                    return
+                }
             }
             switch kind {
             case "cardSent":
@@ -71,10 +78,13 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
                 // The page's own word: the box with the caret is here, not in
                 // a payment frame of another origin (CardRelay).
                 let card = body["card"] as? String
-                if body["rect"] is [String: Double] || card != nil { tab?.cardFrameLeft() }
-                // A payment frame has the caret: the page's "nothing here"
-                // is about the frame's element, and isn't heard.
-                if !(body["rect"] is [String: Double]), tab?.cardFrameFocused == true {
+                if body["rect"] is [String: Double] || card != nil {
+                    tab?.cardFrameLeft()
+                    tab?.signInFrameLeft()
+                }
+                // A payment or sign-in frame has the caret: the page's
+                // "nothing here" is about the frame's element, and isn't heard.
+                if !(body["rect"] is [String: Double]), tab?.cardFrameFocused == true || tab?.signInFrameFocused == true {
                     let typing = body["typing"] as? Bool ?? false
                     if tab?.typing != typing { tab?.typing = typing }
                     break
@@ -114,6 +124,20 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
     /// a port left out standing for the scheme's own.
     nonisolated static func sameOrigin(_ origin: WKSecurityOrigin, as page: URL?) -> Bool {
         sameOrigin(scheme: origin.protocol, host: origin.host, port: origin.port, as: page)
+    }
+
+    /// Whether a frame of another origin may hang the page's sign-in list
+    /// from its boxes: an https frame of an https page on the same site
+    /// (registrable domain), as App Store Connect's page puts Apple's
+    /// sign-in from idmsa.apple.com in a frame (#1364). A frame of any
+    /// other site is never looked at.
+    nonisolated static func sameSite(scheme: String, host: String, as page: URL?,
+                                     isSuffix: ((String) -> Bool)? = Passkeys.publicSuffix.map { test in { test($0 as CFString) } })
+        -> Bool {
+        guard scheme.lowercased() == "https", page?.scheme?.lowercased() == "https",
+              let pageHost = page?.host()?.lowercased(), !pageHost.isEmpty, !host.isEmpty
+        else { return false }
+        return Registrable.sameSite(host, pageHost, isSuffix: isSuffix)
     }
 
     nonisolated static func sameOrigin(scheme: String, host: String, port: Int, as page: URL?) -> Bool {
@@ -254,13 +278,31 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // page's fill reaches it (inFrame). A frame of anywhere else is never
       // looked at, offered anything or filled. A frame only hangs the list
       // from its boxes: what a sign-in sends is the page's to watch.
+      //
+      // Save for a sign-in frame of the page's own site (`remote`): an
+      // https frame right under an https page, both under one domain, as
+      // App Store Connect puts Apple's sign-in from idmsa.apple.com in a
+      // frame. It hangs the list from its sign-in boxes alone, and is
+      // filled by the browser in its own frame (Tab.signInFrame). The
+      // domain is only roughly matched here, to keep the script out of
+      // other sites' frames; FormRelay.sameSite decides.
       var framed = window !== window.top;
+      var remote = false;
       if (framed) {
         try {
           for (var w = window; w !== w.top; w = w.parent) {
-            if (!w.frameElement || w.location.origin !== w.parent.location.origin) return;
+            if (!w.frameElement || w.location.origin !== w.parent.location.origin) throw 0;
           }
-        } catch (err) { return; }
+        } catch (err) {
+          try {
+            var ancestors = location.ancestorOrigins;
+            if (location.protocol !== 'https:' || window.parent !== window.top || !ancestors || ancestors.length !== 1) return;
+            var parentSite = new URL(ancestors[0]);
+            var tail = function (host) { return host.toLowerCase().split('.').slice(-2).join('.'); };
+            if (parentSite.protocol !== 'https:' || parentSite.hostname.indexOf('.') < 0 || tail(parentSite.hostname) !== tail(location.hostname)) return;
+            remote = true;
+          } catch (e) { return; }
+        }
       }
 
       // Fields that hold a secret, kept in Search's own world where no page
@@ -1298,10 +1340,11 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         if (scrolled !== true || judged.el !== el) {
           var seen = judge(el);
           var coded = !seen && codeBox(el);
-          var c = !seen && !coded ? cardsOn() : null;
+          // A sign-in frame of another origin: its sign-in boxes alone.
+          var c = !seen && !coded && !remote ? cardsOn() : null;
           var card = c ? c.verdict(el) : null;
           judged = { el: el, verdict: seen, code: coded, sure: coded && saysCode(el), card: card,
-                     contact: !seen && !coded && !card && window.__officeContacts === true ? contactBox(el) : null };
+                     contact: !seen && !coded && !card && !remote && window.__officeContacts === true ? contactBox(el) : null };
           if (coded) codeAt = el;
         }
         var verdict = judged.verdict;
@@ -1318,13 +1361,17 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         var name = !!(verdict && verdict.name);
         var wide = code ? judged.sure : !verdict || verdict.wide;
         if (passwords || code || contact || card || forPasskeys(el)) {
-          var r = el.getBoundingClientRect(), at = framed ? offset() : { x: 0, y: 0 };
+          // A sign-in frame of another origin can't see where it sits on
+          // the page: its box is said within it, and the page adds that.
+          var r = el.getBoundingClientRect(), at = framed && !remote ? offset() : { x: 0, y: 0 };
           if (at && r.width > 0 && r.height > 0) rect = { x: r.left + at.x, y: r.top + at.y, w: r.width, h: r.height };
         }
         var typing = editable(el);
         // A frame the caret has left says nothing: where it went speaks,
-        // and would be talked over.
-        if (framed && !rect && !document.hasFocus()) return;
+        // and would be talked over. Unless it is a sign-in frame of
+        // another origin: the page doesn't speak for that one's boxes
+        // (FormRelay), so it says the caret left.
+        if (framed && !remote && !rect && !document.hasFocus()) return;
         var now = typing + (rect ? ' ' + passwords + ' ' + name + ' ' + wide + ' ' + code + ' ' + contact + ' ' + card + ' ' + rect.x + ' ' + rect.y + ' ' + rect.w + ' ' + rect.h : '');
         if (scrolled === true && now === said) return;
         said = now;

@@ -40,17 +40,16 @@ struct Omnibox: View {
 
     /// How wide it is on a page this size.
     static func width(in page: CGSize) -> CGFloat { min(width, max(0, page.width - 28)) }
-    /// How wide it is, and how far from the middle, centred on a window
+    /// How wide it is, and how far from the window's middle, on a window
     /// this wide with the column `clear` wide down one side and the page's
-    /// card `far` from the other edge: in the middle while it misses the
-    /// column, then kept 14 pt off it and narrowed to the page beside it,
-    /// as far in from both its edges (#1286). Positive moves it right.
+    /// card `far` from the other edge: in the middle of the page beside the
+    /// column, 14 pt in from its edges at least (#1286), and of the window
+    /// with no column. On the window's own middle the field stood visibly
+    /// to one side of the page it lies on. Positive moves it right.
     static func place(across window: CGFloat, clear: CGFloat, far: CGFloat = 0, onRight: Bool = false) -> (width: CGFloat, shift: CGFloat) {
-        let whole = width(in: CGSize(width: window, height: 0))
-        guard clear > 0, (window - whole) / 2 < clear + 14 else { return (whole, 0) }
-        let narrowed = min(whole, max(0, window - clear - far - 28))
-        let shift = max(0, clear + 14 - (window - narrowed) / 2)
-        return (narrowed, onRight ? -shift : shift)
+        guard clear > 0 else { return (width(in: CGSize(width: window, height: 0)), 0) }
+        let shift = (clear - far) / 2
+        return (width(in: CGSize(width: window - clear - far, height: 0)), onRight ? -shift : shift)
     }
     /// How far down a page this size its top edge is: in the upper part, as
     /// Spotlight's, with room under it for the list.
@@ -74,8 +73,8 @@ struct Omnibox: View {
     /// (AddressLine.swift), which stands where the line is.
     var listOnly: CGFloat?
 
-    /// Drawn by the window, centred on all of it, for Settings › The field
-    /// in the middle of the window (idea 753).
+    /// Drawn by the window, over all of it, for Settings › The field in the
+    /// middle of the window (idea 753).
     var high = false
     /// The column beside it, for a field drawn on the whole window: how
     /// wide, on which side, and how far the page's card is from the other
@@ -201,7 +200,7 @@ struct Omnibox: View {
             // Present or gone, not always-on-and-hidden: the rows keep the
             // appear and disappear they had.
             if listed {
-                Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, 20)
+                Rectangle().fill(Palette.rule).frame(height: 1).padding(.horizontal, 20)
                 rows(large: true)
                     .padding(8)
                     .transition(.opacity)
@@ -221,7 +220,9 @@ struct Omnibox: View {
                     // picture as a white or dark smudge (idea 952).
                     UnlessThemed(over: over) { Breath() }
 
-                    Color.clear.elevated(.float, in: shape, glass: browser.panelGlass)
+                    FieldTint(browser: browser)
+                        .clipShape(shape)
+                        .elevated(.float, in: shape, glass: browser.panelGlass)
                 }
             }
             .overlay {
@@ -313,7 +314,7 @@ struct Omnibox: View {
         ForEach(Array(browser.offers.enumerated()), id: \.element.id) { index, offer in
             // A line between the places and the words to search for.
             if index > 0, offer.kind.isWords != browser.offers[index - 1].kind.isWords {
-                Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, large ? 12 : 10).padding(.vertical, 6)
+                Rectangle().fill(Palette.rule).frame(height: 1).padding(.horizontal, large ? 12 : 10).padding(.vertical, 6)
             }
             Row(offer: offer, picked: browser.picked == index, typed: browser.typed, large: large)
                 .contentShape(Rectangle())
@@ -418,10 +419,10 @@ struct Omnibox: View {
             .background {
                 if picked {
                     RoundedRectangle(cornerRadius: large ? 12 : 10, style: .continuous)
-                        .fill(Palette.wash)
+                        .fill(Palette.fill)
                 } else if hovering {
                     RoundedRectangle(cornerRadius: large ? 12 : 10, style: .continuous)
-                        .fill(Palette.hover)
+                        .fill(Palette.chip)
                 }
             }
             .onHover { hovering = $0 }
@@ -505,7 +506,7 @@ private struct SiteChip: View {
         }
         .padding(.horizontal, 8)
         .frame(height: 22)
-        .background(Palette.wash, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
+        .background(Palette.fill, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Searching \(site.name)")
     }
@@ -528,16 +529,32 @@ private struct SiteOfferRow: View {
                 .foregroundStyle(Palette.muted)
                 .padding(.horizontal, 6)
                 .frame(height: 18)
-                .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
+                .overlay(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).strokeBorder(Palette.rule, lineWidth: 1))
         }
         .padding(.horizontal, 10)
         .frame(height: 36)
         .background {
-            if hovering { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.hover) }
+            if hovering { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Palette.chip) }
         }
         .hovers($hovering)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Search \(site.name), press Tab")
+    }
+}
+
+/// The space's colour over the field's card in a dark window, as the page
+/// under it wears it (PageGround): plain, the card was a cold grey patch on
+/// a page with a warm or coloured hint. In a light window the card stays
+/// white, the page's hint round it. What is drawn on the card is ink let
+/// through (fill, chip, rule), so it keeps its step from the colour. Watches
+/// the window itself, as PageGround's hint does: handed it alone, the card
+/// kept the colour of the space it was made in.
+private struct FieldTint: View {
+    @ObservedObject var browser: Browser
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if scheme == .dark { SpaceWash(browser, hint: true) } else { Color.clear }
     }
 }
 

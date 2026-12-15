@@ -352,6 +352,11 @@ final class Browser: NSObject, ObservableObject {
     /// bookmark, its name and folder, as ⇧⌘B opens it.
     @Published var bookmarkCard: Bookmark.ID?
 
+    /// The Library over the column, off its door at the foot (Library.swift).
+    @Published var libraryOpen = false
+    /// The Library's place last shown in this window.
+    @Published var libraryPlace: LibraryPlace = .media
+
     /// The keys back to the address field, as a new tab gives them: from
     /// a new tab's tiles, on Escape (HomeTiles.swift).
     func giveFieldTheKeys() {
@@ -722,13 +727,13 @@ final class Browser: NSObject, ObservableObject {
     /// See active. Let go of whenever the row changes.
     private var activeHit: Tab?
     var fieldShowing: Bool { editing || active?.isBlank ?? true }
-    /// The field is up over a page, centred on the whole window (Settings ›
+    /// The field is up over a page, and over the whole window (Settings ›
     /// The field in the middle of the window, idea 753): drawn by the
     /// window rather than by the page's pane.
     var fieldOnWindow: Bool {
         prefs.fieldOnWindow && editing && !editingInline && active.map { !$0.isBlank } ?? false
     }
-    /// An empty tab's field on the window's centre too (#919). An empty side
+    /// An empty tab's field where that one stands too (#919). An empty side
     /// of a pair keeps its own, so it is clear where typing opens a page.
     var blankFieldOnWindow: Bool {
         prefs.fieldOnWindow && active?.isBlank == true && activeSplit == nil && pageAhead == nil
@@ -7408,6 +7413,92 @@ final class Browser: NSObject, ObservableObject {
         offerRule(after: members, to: destination.id)
     }
 
+    /// Folder menu › Move Folder to Space (#1471): a pinned folder, the
+    /// folders inside it and their pins, in their order, into another
+    /// space, where it is the same folder — its name, folded or not, a live
+    /// folder's feed — at the top of the rows there, after that space's own
+    /// folders. As Move Group to Space: a space with other sign-ins asks
+    /// first only when a page has unsaved form entries, once for the folder.
+    /// A pin that can't change space (an extension's page, one out in the
+    /// little window) stays, at the top of the rows here.
+    func move(pinFolder id: UUID, toSpace target: UUID, then: (() -> Void)? = nil) {
+        guard takesPinFolderToSpace(id, target), let destination = spaces.first(where: { $0.id == target }) else { return }
+        let inside = pinFolderSubtree(id)
+        let members = tabs.filter { $0.pin != nil && $0.listed && !$0.everywhere && !$0.bench
+            && $0.pinFolder.map(inside.contains) == true
+            && $0.address.flatMap({ Browser.extensionHost(of: $0) }) == nil }
+        let from = spaceID
+        let complete: () -> Void = { [weak self] in
+            guard let self, self.spaceID == from, self.pinFolders.contains(where: { $0.id == id }) else { return }
+            self.finishPinFolderMove(id, inside, members.filter { tab in self.tabs.contains { $0.id == tab.id } },
+                                     to: destination)
+            then?()
+        }
+        let store = Spaces.store(for: target)
+        guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
+        var unsaved = false
+        let asked = DispatchGroup()
+        for tab in members where !tab.shy && tab.store !== store {
+            asked.enter()
+            tab.unsaved { if $0 { unsaved = true }; asked.leave() }
+        }
+        asked.notify(queue: .main) {
+            guard unsaved else { return complete() }
+            Ask.sure(
+                "Move Folder?",
+                detail: "A page in this folder has unsaved form entries. The folder will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
+                confirm: "Move",
+                then: complete
+            )
+        }
+    }
+
+    /// Whether Move Folder to Space would take folder `id` to space
+    /// `target`: also whether its heading let go on that space's button
+    /// at the foot of the column moves it there.
+    func takesPinFolderToSpace(_ id: UUID, _ target: UUID) -> Bool {
+        showsSpaces && prefs.pinFolders && target != spaceID && spaces.contains { $0.id == target }
+            && pinFolders.contains { $0.id == id }
+    }
+
+    private func finishPinFolderMove(_ id: UUID, _ inside: Set<UUID>, _ members: [Tab], to destination: Space) {
+        let folders = pinFolders
+        guard let folder = folders.first(where: { $0.id == id }) else { return }
+        // Its folders there before its pins, so each pin arriving finds its
+        // own. The outer one at the top, keeping no pins above it: under
+        // that space's last folder there (PinTree.interleaved). The ones
+        // inside keep theirs, the same pins, which go with them.
+        var going = folders.filter { inside.contains($0.id) }
+        if let outer = going.firstIndex(where: { $0.id == id }) {
+            going[outer].parent = nil
+            going[outer].pinsAbove = nil
+        }
+        PinFolders.set(destination.id, PinFolders.folders(destination.id).filter { !inside.contains($0.id) } + going, from: self)
+        if let editing = editingPinFolder, inside.contains(editing) { editingPinFolder = nil }
+        // The page on screen goes with the folder: the nearest one staying
+        // comes to the front, as for a group.
+        if let activeID, members.contains(where: { $0.id == activeID }) {
+            let ids = Set(members.map(\.id))
+            let at = tabs.firstIndex { $0.id == activeID } ?? 0
+            let after = tabs[at...].first { !ids.contains($0.id) && standsInRow($0) }
+            let before = tabs[..<at].last { !ids.contains($0.id) && standsInRow($0) }
+            if let next = after ?? before { select(next, floatPrevious: false) }
+        }
+        for tab in members { finishMove(tab, toSpace: destination.id, pinFolder: tab.pinFolder, quietly: true) }
+        // What stays is at the top of the rows, as when a folder is deleted.
+        for tab in tabs + LittleWindow.parked(beside: self, space: spaceID)
+        where tab.pinFolder.map(inside.contains) == true {
+            tab.pinFolder = nil
+        }
+        objectWillChange.send()
+        PinFolders.set(spaceID, folders.filter { !inside.contains($0.id) }, from: self)
+        arrangePinFolders()
+        writeSession(now: true)
+        if let row = parked[destination.id] { writeSession(now: true, space: destination.id, row: row) }
+        announce("Moved \(folder.name) to \(destination.name)")
+        if !members.isEmpty { offerRule(after: members, to: destination.id) }
+    }
+
     /// Move to Space with several tabs picked: each goes as Move to Space
     /// takes one, and a space with other sign-ins asks first only when a
     /// page has unsaved form entries, once for all of them.
@@ -7481,7 +7572,8 @@ final class Browser: NSObject, ObservableObject {
     }
 
     @discardableResult
-    private func finishMove(_ tab: Tab, toSpace id: UUID, group: TabGroup? = nil, quietly: Bool = false) -> Bool {
+    private func finishMove(_ tab: Tab, toSpace id: UUID, group: TabGroup? = nil, pinFolder: UUID? = nil,
+                            quietly: Bool = false) -> Bool {
         guard prefs.usesSpaces, id != spaceID,
               let destination = spaces.first(where: { $0.id == id }),
               let index = tabs.firstIndex(where: { $0.id == tab.id })
@@ -7522,8 +7614,9 @@ final class Browser: NSObject, ObservableObject {
         // change, a change to the shared pins, or a relaunch before the space
         // was opened) found it in no list and closed it.
         // Squares ahead of rows there too (see Browser.tiered).
-        // Its folder stays behind, as its group does: at the top of the rows there.
-        tab.pinFolder = nil
+        // Its folder stays behind, as its group does: at the top of the rows
+        // there — unless the whole folder is going (Move Folder to Space).
+        tab.pinFolder = pinFolder
         if tab.pin != nil, !tab.everywhere, let pin = pinDefs([tab]).first {
             let defs = Pins.defs(id).filter { $0.id != pin.id } + [pin]
             Pins.set(id, defs.filter { $0.listed != true } + defs.filter { $0.listed == true }, from: self)
@@ -7847,6 +7940,73 @@ final class Browser: NSObject, ObservableObject {
         // innermost first, and the group that held it if it is now empty.
         for member in inside.reversed() where tabGroups.contains(where: { $0.id == member }) { removeTabGroup(member) }
         removeEmptyGroup(parent)
+        writeSession(now: true)
+    }
+
+    /// Put Group Away, in a group's menu (#1407): the group, the groups
+    /// inside it and their tabs out of the row, every page let go, kept in
+    /// PutAwayGroups until brought back. Not a close: nothing for ⇧⌘T, which
+    /// would bring back a second copy of what the list still holds.
+    func putGroupAway(_ id: UUID) {
+        guard prefs.usesTabGroups, !isPrivate, let group = tabGroups.first(where: { $0.id == id }) else { return }
+        let inside = GroupTree.subtree(of: id, in: tabGroups)
+        let closing = Set(inside)
+        let going = tabs.filter { $0.pin == nil && $0.groupID.map(closing.contains) == true }
+        var groups = tabGroups.filter { closing.contains($0.id) }
+        if let at = groups.firstIndex(where: { $0.id == id }) { groups[at].parent = nil }
+        var shape = session(going, active: nil, groups: groups, splits: splits)
+        // A group holding only a group is kept, as a fresh start keeps it.
+        shape.groups = GroupTree.holding(groups, named: Set(shape.tabs.compactMap(\.groupID)))
+        // Only empty or private pages: nothing to bring back.
+        guard !shape.tabs.isEmpty else { return }
+        PutAwayGroups.shared.add(.init(id: id, name: group.name, space: spaceID, at: Date(), shape: shape))
+        // The window stays, on a new tab, when these were its only tabs.
+        if !tabs.contains(where: { tab in tab.pin == nil && !going.contains { $0 === tab } }) { newTab() }
+        var batch: UUID?
+        closingTogether(.group) { closing in
+            batch = closing
+            for tab in going where !visibleTabIDs.contains(tab.id) { close(tab) }
+            for tab in going where visibleTabIDs.contains(tab.id) { close(tab) }
+        }
+        if let batch { ghosts.removeAll { $0.batch == batch } }
+        if let last = Browser.lastClose, !ghosts.contains(where: { $0.id == last.ghost }) { Browser.lastClose = nil }
+        for member in inside.reversed() where tabGroups.contains(where: { $0.id == member }) { removeTabGroup(member) }
+        removeEmptyGroup(group.parent)
+        dropClosedGroups()
+        writeSession(now: true)
+        announce("Put \(group.name) Away")
+    }
+
+    /// A group put away, back at the end of the row as it was, open, its
+    /// tabs asleep as last session's are, and you on its first.
+    func bringBack(_ id: UUID) {
+        guard prefs.usesTabGroups, !isPrivate,
+              PutAwayGroups.shared.all.contains(where: { $0.id == id && $0.space == spaceID }),
+              let kept = PutAwayGroups.shared.take(id) else { return }
+        var shape = kept.shape
+        // A group of the same identity still in the row (one twinned from
+        // another window, say) keeps it: these come back as groups of their own.
+        var ids: [UUID: UUID] = [:]
+        for group in shape.groups ?? [] { ids[group.id] = tabGroups.contains { $0.id == group.id } ? UUID() : group.id }
+        let groups = (shape.groups ?? []).map { group -> TabGroup in
+            var group = group
+            group.id = ids[group.id] ?? group.id
+            group.parent = group.parent.flatMap { ids[$0] }
+            if group.id == ids[kept.id] { group.collapsed = false }
+            return group
+        }
+        shape.tabs = shape.tabs.map { entry in
+            var entry = entry
+            entry.groupID = entry.groupID.flatMap { ids[$0] }
+            return entry
+        }
+        let row = restoreRow(shape, space: spaceID, groups: groups)
+        guard !row.tabs.isEmpty else { return }
+        tabGroups = GroupTree.ordered(tabGroups + groups)
+        tabs += row.tabs
+        splits += row.splits.filter { Browser.holds($0, in: tabs) }
+        arrangeGroupedTabs()
+        if let first = row.tabs.first { select(first) }
         writeSession(now: true)
     }
 
@@ -12534,7 +12694,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // be turned on a moment later, and a tab that then has to wait for a
         // fetch looks broken.
         Favicons.shared.fetch(for: tab)
-        guard !tab.shy, !tab.bench else { return }
+        // History kept no more (Prefs.keepsHistory): nothing below is
+        // written down, the searches sites teach included.
+        guard !tab.shy, !tab.bench, prefs.keepsHistory else { return }
         history(of: tab).record(url, title: tab.title)
         // An address you typed that sent you to another site — twitter.com
         // to x.com — is kept too, as Chrome keeps it, so its first letters

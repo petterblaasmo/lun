@@ -1,7 +1,7 @@
 import XCTest
 @testable import Search
 
-/// The column's foot as Arc's: Bookmarks at one end, the spaces in the
+/// The column's foot as Arc's: Bookmarks and the Library at one end, the spaces in the
 /// middle, Downloads at the other, and the extensions moved out of it, by
 /// the address or right of reload.
 @MainActor
@@ -47,9 +47,9 @@ final class SideFootTests: XCTestCase {
 
     // MARK: - the foot's order
 
-    func testBookmarksFirstTheSpacesBetweenDownloadsLast() {
+    func testBookmarksAndTheLibraryFirstTheSpacesBetweenDownloadsLast() {
         let row = SideFoot.row(laidOut().defaultLayout, isPrivate: false, extensions: false)
-        XCTAssertEqual(row.lead, [.bookmarks])
+        XCTAssertEqual(row.lead, [.bookmarks, .library])
         XCTAssertEqual(row.middle, [.spaces])
         XCTAssertEqual(row.end, [.downloads])
     }
@@ -71,9 +71,9 @@ final class SideFootTests: XCTestCase {
         prefs.hidesProfileDoor = false
         let row = SideFoot.row(prefs.defaultLayout, isPrivate: false, extensions: false)
         if prefs.showsProfileDoor {
-            XCTAssertEqual(row.lead, [.profile, .bookmarks], "the profile before Bookmarks")
+            XCTAssertEqual(row.lead, [.profile, .bookmarks, .library], "the profile before Bookmarks")
         } else {
-            XCTAssertEqual(row.lead, [.bookmarks], "one profile: no badge")
+            XCTAssertEqual(row.lead, [.bookmarks, .library], "one profile: no badge")
         }
         XCTAssertEqual(row.middle, [.spaceDot])
         XCTAssertEqual(SideFoot.row(prefs.defaultLayout, isPrivate: true, extensions: false).middle, [.privateMark])
@@ -83,7 +83,7 @@ final class SideFootTests: XCTestCase {
         let prefs = laidOut()
         prefs.usesSpaces = false
         let row = SideFoot.row(prefs.defaultLayout, isPrivate: false, extensions: false)
-        XCTAssertEqual(row.lead, [.bookmarks])
+        XCTAssertEqual(row.lead, [.bookmarks, .library])
         XCTAssertEqual(row.middle, [])
         XCTAssertEqual(row.end, [.downloads])
     }
@@ -94,7 +94,7 @@ final class SideFootTests: XCTestCase {
         XCTAssertTrue(prefs.defaultLayout.toolbar)
         XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: 248, fullScreen: false), .elsewhere)
         let row = SideFoot.row(prefs.defaultLayout, isPrivate: false, extensions: false)
-        XCTAssertEqual(row.lead, [.bookmarks])
+        XCTAssertEqual(row.lead, [.bookmarks, .library])
         XCTAssertEqual(row.middle, [.spaces])
         XCTAssertEqual(row.end, [], "Downloads are in the row above the page")
     }

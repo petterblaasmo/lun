@@ -3971,6 +3971,11 @@ final class Bench {
                     answer(["error": "settings set ID VALUE: unknown id or value"]); return
                 }
             }
+            // "query": words for the Settings tab's Find a setting, taken up
+            // the next time that tab is shown (Tests/manage_profiles.py).
+            if let query = request["query"] as? String, let tab = browser.pageTab(.settings) {
+                browser.settingsQueries[tab.id] = query.isEmpty ? nil : query
+            }
             var reply: [String: Any] = ["values": SettingsIndex.values(browser.prefs),
                                         "settingsPage": browser.settingsPage.rawValue]
             if let words = request["find"] as? String {
@@ -4951,6 +4956,16 @@ final class Bench {
             } else if request["close"] as? Bool == true {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.closeTabGroup(group.id)
+            } else if request["putAway"] as? Bool == true {
+                // Put Group Away, from its heading's menu (#1407).
+                guard let group else { answer(["error": "no group “\(named)”"]); return }
+                browser.putGroupAway(group.id)
+            } else if request["bringBack"] as? Bool == true {
+                // One picked from Put-Away Groups, by its name.
+                guard let kept = PutAwayGroups.shared.kept(in: browser.spaceID).first(where: { $0.name == named }) else {
+                    answer(["error": "no group “\(named)” put away"]); return
+                }
+                browser.bringBack(kept.id)
             } else if let all = request["all"] as? String {
                 // Fold All Groups / Unfold All Groups, from the View menu's
                 // item or the space's menu ("via": "view" or "space"), or
@@ -4991,7 +5006,7 @@ final class Bench {
                     "on": browser.prefs.usesTabGroups, "groups": browser.tabGroups.map { group in
                 ["id": String(group.id.uuidString.prefix(8)).lowercased(), "name": group.name, "collapsed": group.collapsed,
                  "colour": group.colour ?? 0, "tabs": browser.tabs(in: group.id).map(Bench.short)] as [String: Any]
-            }])
+            }, "putAway": PutAwayGroups.shared.kept(in: browser.spaceID).map(\.name)])
 
         case "tospace":
             // Move to Space from a tab's menu, to the Nth space. Test runs only.
@@ -5005,6 +5020,17 @@ final class Bench {
                 browser.move(group: group.id, toSpace: browser.spaces[index - 1].id)
                 answer(["space": browser.spaces[index - 1].name, "tabs": browser.tabs.map(Bench.short),
                         "groups": browser.tabGroups.map(\.name)])
+                return
+            }
+            // "folder": a pinned folder by name, as its menu's Move Folder to Space.
+            if let name = request["folder"] as? String, let index = request["index"] as? Int,
+               browser.spaces.indices.contains(index - 1) {
+                guard let folder = browser.pinFolders.first(where: { $0.name == name }) else {
+                    answer(["error": "no folder “\(name)”"]); return
+                }
+                browser.move(pinFolder: folder.id, toSpace: browser.spaces[index - 1].id)
+                answer(["space": browser.spaces[index - 1].name, "tabs": browser.tabs.map(Bench.short),
+                        "folders": browser.pinFolders.map(\.name)])
                 return
             }
             guard let id = request["id"] as? String, let index = request["index"] as? Int,
@@ -6071,6 +6097,13 @@ final class Bench {
                 guard rgb.count == 3, let name = entry[0] as? String,
                       let folder = browser.pinFolders.first(where: { $0.name == name }) else { continue }
                 PinFolderHeading.painted[folder.id] = NSColor(srgbRed: rgb[0], green: rgb[1], blue: rgb[2], alpha: 1)
+            }
+            // "groupLanding": [name, below], the line a group carried by its
+            // heading would land at (GroupLanding), none for a name no group
+            // has: a hidden run makes no system drag to show it.
+            if let landing = request["groupLanding"] as? [Any], landing.count == 2 {
+                let group = browser.tabGroups.first { $0.name == landing[0] as? String }
+                GroupLanding.shared.show(group.map { GroupLanding.Line(group: $0.id, below: landing[1] as? Bool == true) })
             }
             if request["stage"] as? Bool == true, !FoldFrames.stage(window) { answer(["error": "the window would have shown"]); return }
             // "reduceMotion": the Mac's Reduce Motion as this run should see
@@ -7375,6 +7408,9 @@ final class Bench {
             if let on = request["downloads"] as? Bool { browser.hoarding = on }
             if let on = request["archive"] as? Bool { browser.archiving = on }
             if let on = request["bookmarks"] as? Bool { browser.bookmarking = on }
+            // The Library over the column, and which of its places.
+            if let text = request["libraryPlace"] as? String, let place = LibraryPlace(rawValue: text) { browser.libraryPlace = place }
+            if let on = request["library"] as? Bool { browser.libraryOpen = on }
             // The Bring things over sheet: on, off, on at a browser by name,
             // or on for the extensions alone, as Settings › Extensions opens it.
             if let text = request["import"] as? String {

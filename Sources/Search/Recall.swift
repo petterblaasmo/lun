@@ -208,6 +208,7 @@ struct HistoryPanel: View {
         VStack(alignment: .leading, spacing: 10) {
             Card {
                 Line("History", historyDetail) {
+                    HistoryKeeping(prefs: browser.prefs)
                     let scopes = browser.historyScopes
                     if !scopes.isEmpty {
                         PopUp("Clear history in", shows: scopes.first { $0.space == clearsIn }?.name ?? "All Spaces", selection: $clearsIn) {
