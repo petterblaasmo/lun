@@ -107,7 +107,7 @@ jobs:
     name: ${{ needs.plan.outputs.mode != 'build' && needs.plan.outputs.shards == '[]' && 'Build and test' || 'Build' }}
     needs: plan
     runs-on: ${{ needs.plan.outputs.mac }}
-    # An Intel Mac with no build to start from takes 18 minutes to build and
+    # An Intel Mac with no build to start from takes 20 to 25 minutes to build and
     # then has every class to run.
     timeout-minutes: 90
     steps:
@@ -214,7 +214,8 @@ jobs:
   spare:
     # Main's build for the Intel Macs too, so that the day GitHub runs short
     # of Apple silicon a pull request sent to Intel starts from a build and
-    # not from nothing (18 minutes). Nothing waits for it or fails with it.
+    # not from nothing (20 to 25 minutes against five and a half). Nothing
+    # waits for it or fails with it.
     name: Build for Intel
     needs: plan
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.plan.outputs.mac != 'macos-26-intel'
@@ -249,8 +250,10 @@ jobs:
           key: build-${{ steps.tools.outputs.swift }}-${{ github.sha }}
 
   shard:
-    # A full run with Macs to spare: the tests, spread over several.
-    name: Tests ${{ matrix.shard }}/${{ needs.plan.outputs.of }}
+    # A full run with Macs to spare: the tests, spread over several. Named
+    # without the part's number: GitHub adds it, and a run that skips this
+    # job would show the expression itself.
+    name: Tests
     needs: [plan, build]
     if: needs.plan.outputs.shards != '[]'
     runs-on: ${{ needs.plan.outputs.mac }}

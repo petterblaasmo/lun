@@ -47,8 +47,8 @@ MACS = 5
 # run at a time, so this is under two minutes on the Mac.
 BUDGET = 300
 # A job that has waited this long for a Mac, with Macs to spare, is one
-# GitHub has none for. Not sooner: an Intel Mac takes about five minutes
-# longer to build the same change.
+# GitHub has none for. Not sooner: an Intel Mac takes about three minutes
+# longer to build the same change (five and a half against two and a half).
 KEPT_WAITING = 300
 # Runs whose jobs are read to see who is running and who is waiting: each
 # costs a request, of the thousand an hour GitHub gives a repository's runs.
