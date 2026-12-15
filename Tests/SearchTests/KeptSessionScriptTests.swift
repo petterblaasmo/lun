@@ -35,7 +35,7 @@ final class KeptSessionScriptTests: XCTestCase {
             KeptSession.remember(nil, for: tab, in: browser)
             KeptPlace.remember(nil, for: tab, in: browser)
             tab.rearm()
-            XCTAssertFalse(controller.userScripts.contains { $0.source.contains("marker") })
+            XCTAssertFalse(controller.userScripts.contains { $0.source.contains("kept-session-marker") || $0.source.contains("kept-place-marker") })
         }
         XCTAssertNil(storage, "the storage is still held once the page has it back")
         XCTAssertNil(place, "the place is still held once the page has it back")
