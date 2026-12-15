@@ -198,11 +198,14 @@ jobs:
         run: |
           bundle=$(find "$(swift build --show-bin-path)/" -maxdepth 1 -name "*.xctest" | head -1)
           test -n "$bundle"
+          # A few classes hang on GitHub's Intel Macs: left out there, and said so.
+          skip=()
+          if [ "$RUNNER_ARCH" = X64 ]; then skip=(--skip Tests/ci-not-on-intel.txt); fi
           if [ "$MODE" = quick ]; then
             tr ' ' '\n' <<< "$CLASSES" > classes.txt
-            python3 scripts/ci/tests.py --list tests.txt --bundle "$bundle" --classes classes.txt --jobs ${{ inputs.jobs || 3 }}
+            python3 scripts/ci/tests.py --list tests.txt --bundle "$bundle" --classes classes.txt --jobs ${{ inputs.jobs || 3 }} "${skip[@]}"
           else
-            python3 scripts/ci/tests.py --list tests.txt --bundle "$bundle" --times times.json --jobs ${{ inputs.jobs || 3 }}
+            python3 scripts/ci/tests.py --list tests.txt --bundle "$bundle" --times times.json --jobs ${{ inputs.jobs || 3 }} "${skip[@]}"
           fi
       - uses: actions/upload-artifact@v4
         if: always() && needs.plan.outputs.mode != 'build' && needs.plan.outputs.shards == '[]'
@@ -269,7 +272,10 @@ jobs:
           name: products
       - run: tar -xzf products.tgz
       - name: Unit tests, one class at a time
-        run: python3 scripts/ci/tests.py --list tests.txt --bundle "$(find .build -maxdepth 4 -name tests.xctest | head -1)" --times times.json --shard ${{ matrix.shard }} --of ${{ needs.plan.outputs.of }} --jobs ${{ inputs.jobs || 3 }}
+        run: |
+          skip=()
+          if [ "$RUNNER_ARCH" = X64 ]; then skip=(--skip Tests/ci-not-on-intel.txt); fi
+          python3 scripts/ci/tests.py --list tests.txt --bundle "$(find .build -maxdepth 4 -name tests.xctest | head -1)" --times times.json --shard ${{ matrix.shard }} --of ${{ needs.plan.outputs.of }} --jobs ${{ inputs.jobs || 3 }} "${skip[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
