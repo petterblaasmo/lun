@@ -408,7 +408,9 @@ struct ImportPanel: View {
                 Rule()
             }
             Checked("Bookmarks", preview?.hasBookmarks == false ? "None in \(source.name)" : "In a “\(source.name)” folder, or at the top if you have none yet"
-                        + (preview?.marksAskKey == true ? ". macOS asks for \(source.name)'s keychain key" : ""),
+                        // On a line of its own: a wider row would cost the page
+                        // its two columns.
+                        + (preview?.marksAskKey == true ? "\nmacOS asks for \(source.name)'s keychain key" : ""),
                     // A count without the ones behind the key would be wrong.
                     count: preview?.marksAskKey == true ? nil : counted(preview?.bookmarks),
                     on: $wantsBookmarks, none: preview?.hasBookmarks == false)
