@@ -504,15 +504,25 @@ final class PinnedDrawing {
     private var slow = false
 
     func startRide() {
+        asked = nil
         lates = 0
         took = 0
         slow = false
     }
 
+    /// Another page in this stage: what is known of the last one, and
+    /// WebKit's clip lifted round it, are not this one's.
+    func newPage() {
+        startRide()
+        letGo(rest: nil)
+        givenUp = nil
+    }
+
     /// Where `web` goes in `stage`, and the size it is laid out at, as ⌘S's
     /// slide takes it along; nil once the slide is over and WebKit has
     /// drawn the page at its size, or where there is nothing to go by.
-    func place(_ web: WKWebView, in stage: NSView, riding ride: PageRide, over: Bool) -> (shift: CGFloat, size: CGSize)? {
+    /// `landed`: when the slide was over, nil while it goes.
+    func place(_ web: WKWebView, in stage: NSView, riding ride: PageRide, landed: CFTimeInterval?) -> (shift: CGFloat, size: CGSize)? {
         guard let window = stage.window, !window.inLiveResize, let root = web.layer, let clip = Self.frameClip(web) else {
             asked = nil
             return nil
@@ -531,13 +541,29 @@ final class PinnedDrawing {
                 self.asked = nil
             }
             if lates > 1 || now - asked > PageRide.stuck { slow = true }
+        } else if !done {
+            // Not drawn yet as the slide took it up, a tab just chosen:
+            // timed from here, or it would be waited for and never be slow.
+            asked = now
         }
-        // Given up on a second after the slide, as `place` does.
-        if over, near(drawn, bounds) || (asked.map { now - $0 > 1 } ?? false) {
-            asked = nil
-            return nil
+        if let landed {
+            if near(drawn, bounds) {
+                asked = nil
+                return nil
+            }
+            // Given up on a second after the slide, whatever was asked of it
+            // when: a page whose drawing never takes its view's size was
+            // asked for nothing new, and was watched for good. Left in its
+            // place, not kept against an edge from before the slide, which
+            // sent it across by the column's width for a second more.
+            if now - landed > 1 {
+                asked = nil
+                rest = stage.convert(stage.bounds, to: nil)
+                givenUp = (bounds, drawn)
+                return nil
+            }
         }
-        let size = over ? bounds : ride.size(asked: web.frame.size, drawn: done, slow: slow, stage: bounds, took: took)
+        let size = landed != nil ? bounds : ride.size(asked: web.frame.size, drawn: done, slow: slow, stage: bounds, took: took)
         if !near(size, web.frame.size) { asked = now }
         // From two frames and a half late to four more.
         let behind = slow ? 1 : asked.map { min(1, max(0, (now - $0 - PageRide.lead) / 0.035)) } ?? 0
@@ -973,7 +999,12 @@ final class StageView: NSView {
         }
         if leftFullScreen?.fullscreenState == .notInFullscreen { leftFullScreen = nil }
         wanted = page
-        if chosen { bringHome() }
+        if chosen {
+            let clipped = pinned.clipsStage
+            pinned.newPage()
+            if clipped { applyCard() }
+            bringHome()
+        }
         settle()
     }
 
@@ -1042,6 +1073,11 @@ final class StageView: NSView {
         // come back before that (see Tab.immersed), the page comes home at
         // its own size and is laid out once.
         if let web = wanted as? WKWebView, web.fullscreenState != .notInFullscreen {
+            // ⌘S's slide has no more to do with a page WebKit has taken:
+            // its clip and its place are WebKit's until it is back.
+            let clipped = pinned.clipsStage
+            pinned.letGo(rest: nil)
+            if clipped { applyCard() }
             for view in subviews where view !== web && Self.isPlaceholder(view) && view.frame != bounds {
                 view.frame = bounds
             }
@@ -1184,7 +1220,7 @@ final class StageView: NSView {
         } else if !(docked && subviews.contains(where: Self.isInspector)) {
             let clipped = pinned.clipsStage
             if let riding, let web = wanted as? WKWebView,
-               let place = pinned.place(web, in: self, riding: riding, over: landed) {
+               let place = pinned.place(web, in: self, riding: riding, landed: landed) {
                 // From the top, as WebKit draws it.
                 web.frame = CGRect(x: place.shift, y: isFlipped ? 0 : bounds.height - place.size.height,
                                    width: place.size.width, height: place.size.height)
@@ -1212,26 +1248,31 @@ final class StageView: NSView {
     /// ⌘S's slide taking the page along, and whether the column has landed:
     /// kept after that until WebKit has drawn the page at its size.
     private var riding: PageRide?
-    private var landed = false
+    private var landed: CFTimeInterval?
 
     func ride(_ ride: PageRide?) {
         if let ride {
-            if riding == nil || landed { pinned.startRide() }
+            if riding == nil || landed != nil { pinned.startRide() }
             riding = ride
-            landed = false
+            landed = nil
             needsLayout = true
-        } else if riding != nil, !landed {
+        } else if riding != nil, landed == nil {
             riding?.left = 0
-            landed = true
+            landed = CACurrentMediaTime()
             if !(wanted is WKWebView) { endRide() }
             needsLayout = true
+            // A page that draws nothing more wakes nothing to give it up.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.05) { [weak self] in
+                guard let self, self.riding != nil, self.landed != nil else { return }
+                self.needsLayout = true
+            }
         }
     }
 
     /// Over, the column landed and the page drawn: what is kept unseen here
     /// (`hold`) takes its size now.
     private func endRide() {
-        guard landed, riding != nil else { return }
+        guard landed != nil, riding != nil else { return }
         riding = nil
         if !calls.isEmpty { needsLayout = true }
     }
