@@ -58,6 +58,11 @@ final class EscapeStopsLoadingTests: XCTestCase {
         var until = Date().addingTimeInterval(10)
         while !tab.loading, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         try XCTSkipUnless(tab.loading, "the page never started loading here")
+        // Loading is said from the moment the page is asked for. Until its
+        // process is up and has begun, which takes a busy Mac half a second,
+        // WebKit stops nothing it is told to and goes on saying it loads.
+        while tab.extensionReturn.navigation == nil, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        XCTAssertNotNil(tab.extensionReturn.navigation, "the page's process never began the load")
 
         // On its way to the page: the page may want it, to close a pop-up
         // of its own, and the load goes on.
