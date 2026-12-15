@@ -58,4 +58,36 @@ final class HandoverTests: XCTestCase {
                        ["a.html", "b.html", "c.html"])
         XCTAssertEqual(collector.urls.first?.absoluteString, "https://example.com/x")
     }
+
+    /// `--profile NAME <url>` given to a second Lun (#1479): passed on only
+    /// for a profile the folder has, and a command line without both is the
+    /// plain handover's.
+    func testLinksForAProfileOnlyGoToOneThereIs() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try JSONEncoder().encode([Profile(id: UUID(), name: "uat", home: UUID())])
+            .write(to: folder.appendingPathComponent("profiles.json"))
+
+        XCTAssertNil(Handover.toProfile(arguments: ["Lun", "https://a.example/"], folder: folder, running: nil, alerts: false),
+                     "no --profile: the plain handover")
+        XCTAssertNil(Handover.toProfile(arguments: ["Lun", "--profile", "uat"], folder: folder, running: nil, alerts: false),
+                     "no link: the plain handover")
+        XCTAssertEqual(Handover.toProfile(arguments: ["Lun", "--profile", "prod", "https://a.example/"], folder: folder, running: nil, alerts: false),
+                       EXIT_FAILURE, "a profile there isn't")
+        XCTAssertEqual(Handover.toProfile(arguments: ["Lun", "--profile", "uat", "--profile=uat", "https://a.example/"],
+                                          folder: folder, running: nil, alerts: false), EXIT_FAILURE)
+        XCTAssertEqual(Handover.toProfile(arguments: ["Lun", "--profile", "UAT", "https://a.example/"], folder: folder, running: nil, alerts: false),
+                       EXIT_FAILURE, "found, but no running Lun to send it to")
+    }
+
+    /// What the running Lun is sent: the link, and the profile by its id.
+    func testALinksEventNamesItsProfile() {
+        let id = UUID()
+        let event = Handover.event(URL(string: "https://a.example/sign-in?t=1")!, profile: id)
+        XCTAssertEqual(event.eventClass, AEEventClass(kInternetEventClass))
+        XCTAssertEqual(event.eventID, AEEventID(kAEGetURL))
+        XCTAssertEqual(event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue, "https://a.example/sign-in?t=1")
+        XCTAssertEqual(event.paramDescriptor(forKeyword: Handover.profileKeyword)?.stringValue, id.uuidString)
+    }
 }

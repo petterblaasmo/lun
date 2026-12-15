@@ -352,6 +352,11 @@ final class Browser: NSObject, ObservableObject {
     /// bookmark, its name and folder, as ⇧⌘B opens it.
     @Published var bookmarkCard: Bookmark.ID?
 
+    /// The Library over the column, off its door at the foot (Library.swift).
+    @Published var libraryOpen = false
+    /// The Library's place last shown in this window.
+    @Published var libraryPlace: LibraryPlace = .media
+
     /// The keys back to the address field, as a new tab gives them: from
     /// a new tab's tiles, on Escape (HomeTiles.swift).
     func giveFieldTheKeys() {
@@ -12689,7 +12694,9 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // be turned on a moment later, and a tab that then has to wait for a
         // fetch looks broken.
         Favicons.shared.fetch(for: tab)
-        guard !tab.shy, !tab.bench else { return }
+        // History kept no more (Prefs.keepsHistory): nothing below is
+        // written down, the searches sites teach included.
+        guard !tab.shy, !tab.bench, prefs.keepsHistory else { return }
         history(of: tab).record(url, title: tab.title)
         // An address you typed that sent you to another site — twitter.com
         // to x.com — is kept too, as Chrome keeps it, so its first letters

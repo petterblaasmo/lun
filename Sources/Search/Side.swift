@@ -548,7 +548,18 @@ struct SideBar: View {
             .animation(Motion.settle, value: agentHere)
             .animation(Motion.settle, value: agentDoneHere)
             .animation(Motion.settle, value: updateHere)
+
+            // The Library, over the rows from under the top row down to the
+            // foot, which stays to put it away again (Library.swift).
+            if browser.libraryOpen, !icons {
+                LibraryPanel(browser: browser)
+                    .padding(.horizontal, Metrics.sideInset - 2)
+                    .padding(.top, top)
+                    .padding(.bottom, footHeight)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .bottom)))
+            }
         }
+        .animation(Motion.settle, value: browser.libraryOpen)
         .onChange(of: width) { _, _ in settleDoors() }
         .onChange(of: live == nil) { _, _ in settleDoors() }
         // Bench "edgetime": the edge held at a width, or let go (nil).
@@ -2954,11 +2965,12 @@ struct SideFoot: View {
                 if browser.isPrivate { PrivateMark() } else if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser, names: false) }
                 if layout.footDownloads { FetchDoor(browser: browser, fetches: fetches, arrowEdge: .bottom, live: live) }
                 if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: .bottom) }
+                LibraryDoor(browser: browser)
                 SpaceButtons(browser: browser)
                 if !layout.toolbar { ExtensionSlot(browser: browser, edge: .bottom, room: room, puzzle: !prefs.hidesExtensionsDoor, live: live) }
             }
         } else {
-            // Three parts, as Arc's foot: Bookmarks at one end, the spaces
+            // Three parts, as Arc's foot: Bookmarks and the Library at one end, the spaces
             // in the middle of the column, Downloads at the other end. The
             // two ends share what the middle leaves equally, so the middle
             // stays centred whatever each end holds. The extensions are by
@@ -2998,6 +3010,9 @@ struct SideFoot: View {
     /// One of the foot's doors, in a row.
     enum Part: Hashable {
         case profile, bookmarks
+        /// The Library over the column (Library.swift). Not in the column
+        /// of icons, which has no room to lay it over.
+        case library
         /// The private window's mark, the space's dot or a button per space.
         case privateMark, spaceDot, spaces
         case extensions
@@ -3014,6 +3029,7 @@ struct SideFoot: View {
         let buttons = prefs.showsSpaceButtons && spaceButtons
         if prefs.showsProfileDoor { lead.append(.profile) }
         if !prefs.hidesBookmarksDoor { lead.append(.bookmarks) }
+        lead.append(.library)
         if isPrivate { middle.append(.privateMark) } else if prefs.usesSpaces && !buttons { middle.append(.spaceDot) }
         if buttons { middle.append(.spaces) }
         if extensions { end.append(.extensions) }
@@ -3032,6 +3048,7 @@ struct SideFoot: View {
         switch part {
         case .profile: ProfileBadge(browser: browser)
         case .bookmarks: BookmarkDoor(browser: browser, arrowEdge: outward)
+        case .library: LibraryDoor(browser: browser)
         case .privateMark: PrivateMark()
         case .spaceDot: SpaceDot(browser: browser)
         case .spaces: SpaceButtons(browser: browser, squeezes: true)
@@ -3054,7 +3071,7 @@ struct SideFoot: View {
     /// The doors that always show, and downloads, side by side: what the
     /// lights' row must have to take them (SideBar.doorsUp).
     @MainActor static func keptWidth(_ prefs: TabLayout, spaces: Int = 0) -> CGFloat {
-        var kept = (prefs.footDownloads ? 1 : 0) + spaces  // downloads and a button per space
+        var kept = (prefs.footDownloads ? 1 : 0) + spaces + 1  // downloads, a button per space and the Library
         if prefs.footPuzzle { kept += 1 }  // the puzzle
         if !prefs.hidesBookmarksDoor { kept += 1 }
         if prefs.usesSpaces && !prefs.showsSpaceButtons { kept += 1 }  // the dot
@@ -3099,6 +3116,7 @@ struct SideFoot: View {
         let door: CGFloat = 26 + 2
         let buttons = buttonsShown
         var kept = buttons ? SpaceButtons.count(prefs, browser.everySpace) : 0  // the spaces' buttons
+        kept += 1  // the Library
         if layout.footPuzzle { kept += 1 }  // the puzzle
         if !prefs.hidesBookmarksDoor { kept += 1 }
         if prefs.usesSpaces && !buttons { kept += 1 }  // the dot

@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `backer-lamplight-900.webp`: Homework by Lamp Light, by Harriet Backer, 1890.
+  https://commons.wikimedia.org/wiki/File:Harriet_Backer-Ved_lampelys.jpg
 - `munch-winter-900.webp`: Winter, by Edvard Munch, 1899.
   https://commons.wikimedia.org/wiki/File:Edvard_Munch_-_Winter_-_NG.M.00570_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `fearnley-winter-900.webp`: Winter Landscape, by Thomas Fearnley, 1829.
