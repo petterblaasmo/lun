@@ -94,9 +94,33 @@ final class PDFBehindFitTests: XCTestCase {
         XCTAssertEqual(PageView.lastSize, before)
     }
 
-    func testAPDFLoadedBehindFitsTheWindowWhenShown() async throws {
+    /// How wide a PDF's pages come out in the window, opened in a tab in
+    /// front or in one behind that is shown once the PDF is there.
+    private func share(of url: URL, behind: Bool, in shown: NSWindow) async throws -> Double {
+        let size = try XCTUnwrap(shown.contentView).bounds.size
+        let tab = Tab()
+        let web = tab.web
+        defer { web.removeFromSuperview() }
+        func show() {
+            shown.contentView?.addSubview(web)
+            web.frame = NSRect(origin: .zero, size: size)
+        }
+        if !behind { show() }
+        web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
+        try await Task.sleep(nanoseconds: 2_500_000_000)
+        if behind { show() }
+        try await Task.sleep(nanoseconds: 1_500_000_000)
+        return try await span(web)
+    }
+
+    /// Against the same PDF opened in front, not a width of its own: how much
+    /// of the window WebKit fills with it differs between macOS versions
+    /// (26.7.3 leaves more room beside a PDF of several pages than 26.6.1).
+    func testAPDFLoadedBehindIsAsWideAsOneOpenedInFront() async throws {
         let size = NSSize(width: 1000, height: 700)
         let shown = window(size)
+        // In dark, the viewer's own ground is as dark as the pages.
+        shown.appearance = NSAppearance(named: .aqua)
         browser.window = shown
         defer { shown.close() }
         let seed = PageView(frame: .zero, configuration: WKWebViewConfiguration())
@@ -106,15 +130,9 @@ final class PDFBehindFitTests: XCTestCase {
 
         let url = try pdf()
         defer { try? FileManager.default.removeItem(at: url) }
-        let tab = Tab()
-        let web = tab.web
-        web.loadFileURL(url, allowingReadAccessTo: url.deletingLastPathComponent())
-        try await Task.sleep(nanoseconds: 2_500_000_000)
-        shown.contentView?.addSubview(web)
-        web.frame = NSRect(origin: .zero, size: size)
-        defer { web.removeFromSuperview() }
-        try await Task.sleep(nanoseconds: 1_500_000_000)
-        let share = try await span(web)
-        XCTAssertGreaterThan(share, 0.8, "the pages fill the window's width, not a thin strip (\(share))")
+        let front = try await share(of: url, behind: false, in: shown)
+        let behind = try await share(of: url, behind: true, in: shown)
+        XCTAssertGreaterThan(front, 0.3, "the PDF is there at all")
+        XCTAssertEqual(behind, front, accuracy: 0.05, "as wide as in front, not a thin strip")
     }
 }
