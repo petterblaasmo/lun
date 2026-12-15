@@ -2748,11 +2748,15 @@ enum TabClick {
     static let watching: Any? = NSEvent.addLocalMonitorForEvents(
         matching: [.leftMouseDown, .leftMouseUp, .leftMouseDragged]
     ) { event in
-        MainActor.assumeIsolated {
-            TabClick.last = (event.modifierFlags, event.timestamp)
-            if event.type == .leftMouseDown { TabClick.down = (event.clickCount, event.timestamp) }
-        }
+        MainActor.assumeIsolated { TabClick.note(event) }
         return event
+    }
+
+    /// The bench's hand tells its events itself: handed straight to a
+    /// window, they pass no monitor.
+    static func note(_ event: NSEvent) {
+        last = (event.modifierFlags, event.timestamp)
+        if event.type == .leftMouseDown { down = (event.clickCount, event.timestamp) }
     }
 
     static var flags: NSEvent.ModifierFlags {
