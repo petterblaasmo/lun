@@ -6925,7 +6925,14 @@ final class Browser: NSObject, ObservableObject {
     /// Settings › Tabs › Keep the window when its last tab closes is on: then
     /// the tab stays, as in Arc, and ⇧⌘W is how the window goes (idea 1102).
     private func closeEmptyWindow(_ tab: Tab) {
-        if prefs.keepWindowAfterLast { keepEmpty(tab) } else { NSApp.keyWindow?.performClose(nil) }
+        if keepsEmptyTab { keepEmpty(tab) } else { NSApp.keyWindow?.performClose(nil) }
+    }
+
+    /// Whether the window's last tab, an empty one, stays when it is closed:
+    /// also in a window with other spaces, which all went with the window
+    /// when the empty tab of one was closed (#1548).
+    var keepsEmptyTab: Bool {
+        prefs.keepWindowAfterLast || (showsSpaces && !isPopup && spaces.count > 1)
     }
 
     /// Everything but this one. Pinned tabs are put down rather than removed —
