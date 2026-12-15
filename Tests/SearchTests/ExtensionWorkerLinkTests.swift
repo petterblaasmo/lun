@@ -15,13 +15,59 @@ final class ExtensionWorkerLinkTests: XCTestCase {
         try? FileManager.default.removeItem(at: root)
     }
 
-    private func package(worker: String) throws -> URL {
-        let folder = root.appendingPathComponent("package")
+    private func package(worker: String, version: Int = 3, background: [String: Any] = [:]) throws -> URL {
+        let folder = root.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let manifest: [String: Any] = ["manifest_version": 3, "name": "Made Up", "version": "1.0",
-                                       "background": ["service_worker": worker]]
+        let manifest: [String: Any] = ["manifest_version": version, "name": "Made Up", "version": "1.0",
+                                       "background": background.merging(["service_worker": worker]) { _, new in new }]
         try JSONSerialization.data(withJSONObject: manifest).write(to: folder.appendingPathComponent("manifest.json"))
         return folder
+    }
+
+    /// A background that makes keys and opens a database runs as a page,
+    /// where WebKit can store a CryptoKey (#1384); any other stays what it
+    /// was written to be, and preparing again changes nothing.
+    func testOnlyABackgroundThatStoresKeysRunsAsAPage() throws {
+        let worker = "worker.js", keys = "indexedDB.open('made up'); crypto.subtle.generateKey({});\n"
+        let shim = ExtensionShims.file, entry = ExtensionShims.backgroundEntry
+        let cases: [(name: String, version: Int, background: [String: Any], source: String, scripts: [String]?)] = [
+            ("classic", 3, [:], keys, [shim, worker]),
+            ("module", 3, ["type": "module"], keys, [shim, entry]),
+            ("a database alone", 3, [:], "indexedDB.open('made up');", nil),
+            ("keys alone", 3, [:], "crypto.subtle.generateKey({});", nil),
+            ("a digest isn't a key", 3, [:], "indexedDB.open('made up'); crypto.subtle.digest('SHA-256', x);", nil),
+            ("a worker's own event", 3, [:], keys + "self.addEventListener('activate', () => {});", nil),
+            ("a worker's own method", 3, [:], keys + "self.skipWaiting();", nil),
+            ("imported scripts", 3, [:], keys + "importScripts('more.js');", nil),
+            ("asks for a worker", 3, ["preferred_environment": ["service_worker"]], keys, nil),
+            ("has a page", 3, ["page": "background.html"], keys, nil),
+            ("has scripts of its own", 3, ["scripts": ["own.js"]], keys, [shim, "own.js"]),
+            ("Manifest V2", 2, [:], keys, nil),
+        ]
+        for (name, version, background, source, scripts) in cases {
+            let folder = try package(worker: worker, version: version, background: background)
+            try source.write(to: folder.appendingPathComponent(worker), atomically: true, encoding: .utf8)
+            for generation in [0, 1] {
+                try ExtensionShims.prepare(folder, fresh: generation == 0, workerGeneration: generation)
+                let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: folder.appendingPathComponent("manifest.json"))) as? [String: Any])
+                let prepared = try XCTUnwrap(manifest["background"] as? [String: Any])
+                XCTAssertEqual(prepared["scripts"] as? [String], scripts, name)
+                XCTAssertEqual(prepared["service_worker"] as? String, worker, name)
+            }
+        }
+    }
+
+    /// The module's entry checks that it is the background before any of the
+    /// extension's own code, in a module nothing else on the page imports.
+    func testAModuleBackgroundChecksWhereItRunsFirst() throws {
+        let folder = try package(worker: "/js/worker.js", background: ["type": "module"])
+        try FileManager.default.createDirectory(at: folder.appendingPathComponent("js"), withIntermediateDirectories: true)
+        try "indexedDB.open('made up'); crypto.subtle.importKey();\n".write(to: folder.appendingPathComponent("js/worker.js"), atomically: true, encoding: .utf8)
+        try ExtensionShims.prepare(folder, fresh: true)
+        XCTAssertEqual(try String(contentsOf: folder.appendingPathComponent(ExtensionShims.backgroundEntry), encoding: .utf8),
+                       "import \"/\(ExtensionShims.backgroundGuard)\";\nimport \"/js/worker.js\";\n")
+        let check = try String(contentsOf: folder.appendingPathComponent(ExtensionShims.backgroundGuard), encoding: .utf8)
+        XCTAssertTrue(check.contains("getBackgroundPage() === globalThis") && check.contains("throw"))
     }
 
     func testWorkerLinkInsidePackageBecomesShimmedCopy() throws {
