@@ -196,6 +196,11 @@ def main():
         t.ok("disconnected", ac.until(lambda: ac.agents().get("sessions") == 0, 10), ac.agents())
 
         # ---- remembered with your dev servers: lun context, before each prompt
+        if not ac.agents().get("usable"):
+            # Everything below keeps an agent in this world's keychain
+            # item, which only a build with Lun's profile has: no dev build.
+            print("  SKIP remembered: this build has nowhere safe to keep an agent")
+            sys.exit(1 if t.failed else 0)
         st = ac.agents("trust", client="Claude Code", requirement=requirement, dev=True)
         t.ok("remembered in this world's keychain", st.get("usable") is True and len(st.get("trusted", [])) == 1, st)
         start = time.time()

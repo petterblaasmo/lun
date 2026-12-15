@@ -1258,7 +1258,7 @@ private struct TabPill: View, Equatable {
         })
         .modifier(ModifiedTabClick { if !editing { browser.extendTabSelection(to: tab, modifiers: $0) } })
         .modifier(OptionClick { if !editing { browser.optionClick(tab) } })
-        .overlay { MiddleClick(act: close) }
+        .overlay { MiddleClick(tap: true, act: close) }
         .onHover { hovering = $0 }
         .contextMenu { TabMenu(browser: browser, tab: tab, close: close) }
         .help(pinned || compact ? tab.label : "")
@@ -2899,6 +2899,11 @@ struct MiddleClick: NSViewRepresentable {
     /// bookmarks bar, opened all at once as Chrome does (idea 959). Every
     /// other left click goes through to what is under it.
     var command = false
+    /// A three-finger tap taken too, as the middle button (#1474): a tab's
+    /// row, where a laptop has no middle button. macOS sends that tap as
+    /// Look Up (`quickLook(with:)`) when the trackpad is set to it; a
+    /// bookmark or a back button keeps Look Up's own nothing.
+    var tap = false
     let act: () -> Void
 
     func makeNSView(context: Context) -> NSView { Catch() }
@@ -2906,22 +2911,39 @@ struct MiddleClick: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {
         (view as? Catch)?.act = act
         (view as? Catch)?.command = command
+        (view as? Catch)?.tap = tap
     }
 
     final class Catch: NSView {
         var act: () -> Void = {}
         var command = false
+        var tap = false
         private var pressed = false
 
-        /// Whether it takes this event: the middle button's, or with
-        /// `command` a ⌘-click's.
-        static func takes(_ event: NSEvent?, command: Bool) -> Bool {
+        /// Whether it takes this event: the middle button's, with `command`
+        /// a ⌘-click's, with `tap` a three-finger tap's.
+        static func takes(_ event: NSEvent?, command: Bool, tap: Bool = false) -> Bool {
             guard let event else { return false }
-            switch event.type {
+            // The button's number only where there is one: other events
+            // (Look Up's, a key's) throw when asked for it.
+            let other = event.type == .otherMouseDown || event.type == .otherMouseUp
+            return takes(event.type, button: other ? event.buttonNumber : 0,
+                         flags: event.modifierFlags, command: command, tap: tap)
+        }
+
+        /// The same, from what the event says: an NSEvent of Look Up's type
+        /// can't be made in a test.
+        static func takes(_ type: NSEvent.EventType, button: Int, flags: NSEvent.ModifierFlags,
+                          command: Bool, tap: Bool) -> Bool {
+            switch type {
             case .otherMouseDown, .otherMouseUp:
-                return event.buttonNumber == 2
+                return button == 2
             case .leftMouseDown, .leftMouseUp:
-                return command && event.modifierFlags.intersection([.command, .shift, .option, .control]) == .command
+                return command && flags.intersection([.command, .shift, .option, .control]) == .command
+            case .quickLook:
+                // Only the tap's own event: a force click's Look Up comes
+                // with a left press, which goes on to the tab as before.
+                return tap
             default:
                 return false
             }
@@ -2930,8 +2952,15 @@ struct MiddleClick: NSViewRepresentable {
         /// Asked about every event that lands on the tab, the pointer moving
         /// over it included; the one being delivered is the one to judge by.
         override func hitTest(_ point: NSPoint) -> NSView? {
-            guard Catch.takes(NSApp.currentEvent, command: command) else { return nil }
+            guard Catch.takes(NSApp.currentEvent, command: command, tap: tap) else { return nil }
             return super.hitTest(point)
+        }
+
+        /// A tap has no press to take back: it closes at once, as its
+        /// release would.
+        override func quickLook(with event: NSEvent) {
+            guard tap, event.type == .quickLook else { return super.quickLook(with: event) }
+            act()
         }
 
         override func otherMouseDown(with event: NSEvent) {

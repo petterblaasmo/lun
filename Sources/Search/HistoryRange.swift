@@ -1,4 +1,5 @@
 import AppKit
+import SwiftUI
 
 // Clear History by how far back, as Safari offers it: the last hour, today,
 // today and yesterday, or all of it (#351). The History menu and Settings ›
@@ -81,4 +82,20 @@ enum HistoryClearing {
                         choice: .init(label: "Clear:", options: HistoryRange.allCases.map(\.title),
                                       picked: HistoryRange.allCases.firstIndex(of: lastChosen) ?? 0))
     }
+}
+
+/// Keep history or keep none (#1244), beside Clear… in Settings › Privacy
+/// and on History's own: the clear that never has to be made. Cookies and
+/// sign-ins stay either way, which is what a private tab can't give.
+struct HistoryKeeping: View {
+    @ObservedObject var prefs: Preferences
+
+    var body: some View {
+        PopUp("Keep history", shows: HistoryKeeping.title(prefs.keepsHistory), selection: $prefs.keepsHistory) {
+            Text(HistoryKeeping.title(true)).tag(true)
+            Text(HistoryKeeping.title(false)).tag(false)
+        }
+    }
+
+    static func title(_ keeps: Bool) -> String { keeps ? "Keep history" : "Keep no history" }
 }

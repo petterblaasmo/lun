@@ -16,6 +16,8 @@ struct SearchApp: App {
     @ObservedObject private var profiles = Profiles.shared
     /// Only for History's tabs on your other devices (Sync with iCloud).
     @ObservedObject private var icloud = ICloudSync.shared
+    /// Only for History's Put-Away Groups (PutAwayGroups.swift).
+    @ObservedObject private var putAway = PutAwayGroups.shared
     /// Only for Help › Search for iPhone…, for now (IPhoneAsk.swift).
     @ObservedObject private var iphoneAsk = IPhoneAskWatch.shared
     /// Links from other apps, and the Dock icon.
@@ -117,6 +119,7 @@ struct SearchApp: App {
                         }
                         Divider()
                         Button("New Profile…") { ProfileMenu.askNew() }
+                        Button("Manage Profiles…") { browser.showSetting("profiles") }
                     }
                 }
                 Button("New Tab") { browser.launch() }
@@ -539,6 +542,15 @@ struct SearchApp: App {
                             } label: {
                                 MenuLine(title: browser.closedTitle(for: ghost), url: ghost.url)
                             }
+                        }
+                    }
+                }
+                // Groups put away from the space in front (#1407).
+                let kept = browser.prefs.usesTabGroups && !browser.isPrivate ? putAway.kept(in: browser.spaceID) : []
+                if !kept.isEmpty {
+                    Section("Put-Away Groups") {
+                        ForEach(kept) { group in
+                            Button(group.name) { browser.bringBack(group.id) }
                         }
                     }
                 }
@@ -1323,8 +1335,8 @@ struct ContentView: View {
         .ignoresSafeArea()
     }
 
-    /// The column beside a field centred on the window, for it to keep off
-    /// (Omnibox.place): none while it is folded away.
+    /// The column beside a field drawn on the whole window, which stands in
+    /// the middle of the page next to it (Omnibox.place): none while it is folded away.
     private var fieldColumn: (width: CGFloat, far: CGFloat, onRight: Bool) {
         sidebar ? (sideWidth, farGap, sideOnRight) : (0, 0, sideOnRight)
     }
@@ -1333,7 +1345,7 @@ struct ContentView: View {
     /// own whenever a tab has nowhere to be yet.
     @ViewBuilder
     private var field: some View {
-        // SplitStage draws the fields in its panes. The ones centred on the
+        // SplitStage draws the fields in its panes. The ones over the whole
         // window are drawn here instead, one of them only, for the keys.
         if browser.fieldOnWindow {
             // Settings › The field in the middle of the window: over the
@@ -1341,8 +1353,7 @@ struct ContentView: View {
             Omnibox(browser: browser, over: true, high: true, column: fieldColumn)
         } else if browser.prefs.splitView, browser.blankFieldOnWindow {
             // An empty tab's tiles stay with its field: the page's height,
-            // the whole window's width (#919), off the column as ⌘T's is
-            // (#1396).
+            // placed beside the column as ⌘T's is (#919, #1396).
             ZStack {
                 if browser.fieldShowing {
                     CursorGround()
@@ -1608,6 +1619,16 @@ struct ContentView: View {
             }
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeMainNotification)) { note in
                 if let window, (note.object as? NSWindow) === window { browser.appBack(in: window) }
+            }
+            // Another of Lun's windows in front: the video comes along
+            // (Browser.windowLeft). Asked once AppKit has a main window
+            // again, and not when the whole app was left (appLeft).
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didResignMainNotification)) { note in
+                guard let window = ours(note) else { return }
+                DispatchQueue.main.async {
+                    guard NSApp.isActive, NSApp.mainWindow !== window else { return }
+                    browser.windowLeft(for: NSApp.mainWindow)
+                }
             }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
                 if browser.prefs.keepsWindow, browser.tabs.contains(where: \.immersed) { immersing() }
@@ -2202,9 +2223,9 @@ struct ContentView: View {
     /// Search's keys are Search's. The keys that make and close tabs and move
     /// between them stay Search's first, as Chrome keeps them its own.
     ///
-    /// ⌘K is always Search's, on every page: the way to any open page is
-    /// the one key that must never be taken (Drice; #238). Slack, X, GitHub
-    /// and ChatGPT use it themselves, and given it first they kept it.
+    /// ⌘K was Search's on every page, since Slack, X, GitHub and ChatGPT
+    /// kept it when given it first. A second press now gets Search Tabs on
+    /// those (PressAgain), so their own ⌘K menus have the first.
     ///
     /// ⌘← and ⌘→ are Search's too while nothing is being typed: WebKit takes
     /// them to scroll the page sideways and never hands them back, so
@@ -2236,7 +2257,7 @@ struct ContentView: View {
     }
 
     /// The keys a page never gets first, whatever it is doing: making,
-    /// closing and moving between tabs, ⌘K, and ⌘R. Google Sheets takes ⌘R
+    /// closing and moving between tabs, and ⌘R. Google Sheets takes ⌘R
     /// for Fill Right, and given it first kept it, so the page never
     /// reloaded (#500); Safari reloads. With Reload Page's key cleared in
     /// Settings › Shortcuts the key is freed before it gets here, and is
@@ -2244,7 +2265,6 @@ struct ContentView: View {
     static func keptFromPage(_ key: String, shifted: Bool, option: Bool) -> Bool {
         (key == "t") || (key == "w") || (key == "n" && shifted)
             || ((key == "[" || key == "]" || key == "{" || key == "}") && shifted)
-            || (key == "k" && !shifted)
             || (key == "r" && !shifted && !option)
     }
 

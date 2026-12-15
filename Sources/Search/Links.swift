@@ -231,6 +231,12 @@ final class Links: NSObject, NSApplicationDelegate {
                 Browsers.putAway()
                 Links.launched = true
                 LinkChooserPanel.shared.launched()
+                // Web addresses after --profile: in that profile's window,
+                // the one this launch opened (LaunchProfile.swift).
+                if let profile = LaunchProfile.profileID {
+                    let links = ProfileLaunchArguments.links(CommandLine.arguments)
+                    if !links.isEmpty { Links.onceShown { for url in links { Links.quietly(url, profile: profile) } } }
+                }
             }
         }
         // What an import left in the temporary folder when Search stopped
@@ -273,6 +279,14 @@ final class Links: NSObject, NSApplicationDelegate {
         // A test run takes nothing from outside it: an address from another
         // app would bring a window forward. The bench hands links in itself.
         guard Links.live else { return }
+        // One a second Lun sent on for a profile (Handover.toProfile):
+        // there, with nothing brought forward.
+        if let profile = event.paramDescriptor(forKeyword: Handover.profileKeyword)?.stringValue {
+            guard let text = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
+                  let url = Address.link(text) else { return }
+            MainActor.assumeIsolated { Links.quietly(url, profile: UUID(uuidString: profile)) }
+            return
+        }
         guard let text = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
               let url = Address.link(text), Links.takes(url)
         else { return }
@@ -287,6 +301,35 @@ final class Links: NSObject, NSApplicationDelegate {
                 """)
         }
         Links.take(url, sender: sender?.localizedName, pid: sender?.processIdentifier, app: sender?.bundleIdentifier)
+    }
+
+    /// A link for a profile, by its id: from `--profile NAME <url>` on a
+    /// command line, this launch's or a second Lun's passed on (#1479). A
+    /// tab of a window of that profile, the one already open or one made
+    /// out of sight, as a small window's is: in front there only when that
+    /// window isn't on screen, so a window you are looking at keeps its
+    /// tab. Its page loads, with the profile's sign-ins. Nothing comes
+    /// forward, neither the app nor the window, and nothing asks: a script
+    /// sends these, unattended. Only a web address, and only into a profile
+    /// there is: one gone since it was sent opens nowhere, not elsewhere.
+    @MainActor
+    static func quietly(_ url: URL, profile id: UUID?) {
+        guard ["http", "https"].contains(url.scheme?.lowercased() ?? ""),
+              let id, Profiles.shared.list.contains(where: { $0.id == id }) else {
+            log.notice("link for a profile Lun hasn't got; opened nowhere")
+            return
+        }
+        // Before the first window, there is no telling yet whether that
+        // window is the profile's.
+        guard launched else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { quietly(url, profile: id) }
+            return
+        }
+        Store.network()
+        let browser = Browsers.outOfSight(profile: id)
+        let seen = browser.window.map { $0.isVisible && !$0.isMiniaturized } ?? false
+        browser.open(url, foreground: !seen, atEnd: true)
+        log.notice("link for a profile lands \(seen ? "behind" : "in front", privacy: .public); window \(describe(browser), privacy: .public)")
     }
 
     /// The app a link was clicked in, for the panel that asks which space it

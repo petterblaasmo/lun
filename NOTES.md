@@ -1,1 +1,1 @@
-Lun 0.4.9: a fix for Lun quitting while its window is resized on macOS 26, pages that hold gigabytes sleep sooner, codes from Messages and Mail can be offered on the page again, and the × shows which tab it closes.
+Lun 0.5.1: a Library for downloads, pictures and archived tabs, a history you can stop keeping while staying signed in, CSS for every site in Boost, and links opened in a profile from a script.

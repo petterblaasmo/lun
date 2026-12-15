@@ -55,7 +55,7 @@ def fnv(name):
 H = fnv(b.W)
 # WebKit's own store for this world's extensions, rules included: emptied
 # first, so no rule from an earlier run is there.
-CONTROLLER = Path(os.path.expanduser(f"~/Library/WebKit/com.lunbrowser.lun/WebExtensions/5E4C{H >> 16:04X}-{H & 0xFFFF:04X}-4000-8000-000000000002"))
+CONTROLLER = Path(f"{b.WEBKIT}/WebExtensions/5E4C{H >> 16:04X}-{H & 0xFFFF:04X}-4000-8000-000000000002")
 
 
 class Server(BaseHTTPRequestHandler):

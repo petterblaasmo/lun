@@ -75,6 +75,9 @@ struct SideBar: View {
     @State private var folderMoving: UUID?
     /// Where a folder carried by its heading would go (PinTree.folderPlace).
     @State private var folderMove: PinTree.FolderPlace?
+    /// Another space's button at the foot that a folder carried by its
+    /// heading is over: let go there, it moves to that space (#1471).
+    @State private var folderSpace: UUID?
     /// Whether this space's rows fit under the pins without scrolling: set
     /// only when the answer changes, from the room under the pins and what
     /// the rows add up to, which are kept where changing them draws nothing.
@@ -545,7 +548,18 @@ struct SideBar: View {
             .animation(Motion.settle, value: agentHere)
             .animation(Motion.settle, value: agentDoneHere)
             .animation(Motion.settle, value: updateHere)
+
+            // The Library, over the rows from under the top row down to the
+            // foot, which stays to put it away again (Library.swift).
+            if browser.libraryOpen, !icons {
+                LibraryPanel(browser: browser)
+                    .padding(.horizontal, Metrics.sideInset - 2)
+                    .padding(.top, top)
+                    .padding(.bottom, footHeight)
+                    .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .bottom)))
+            }
         }
+        .animation(Motion.settle, value: browser.libraryOpen)
         .onChange(of: width) { _, _ in settleDoors() }
         .onChange(of: live == nil) { _, _ in settleDoors() }
         // Bench "edgetime": the edge held at a width, or let go (nil).
@@ -1319,6 +1333,7 @@ struct SideBar: View {
         // of them under its heading, and the gap after it.
         let headings = CGFloat(grouped.count) * (heading + SideBar.gap)
             + CGFloat(grouped.filter(\.isEmpty).count) * SideBar.gap
+            + (prefs.usesTabGroups ? browser.shownTabGroups.reduce(0) { $0 + washFoot($1, rows: !browser.visibleTabs(in: $1).isEmpty) } : 0)
         let loose = CGFloat(rows.count) * (rowHeight + SideBar.gap) + CGFloat(pairs) * rowHeight + headings
         // Without the New Tab row, a double-click where it was opens one
         // (DragStrip), as under it.
@@ -1763,12 +1778,22 @@ struct SideBar: View {
             }
         }
         if folderMoving != folder.id { folderMoving = folder.id }
+        // Over another space's button: that space lights up, and no place
+        // among the rows shows.
+        let over = spaceButton(at: columnPoint(point, from: .listed))
+            .flatMap { browser.takesPinFolderToSpace(folder.id, $0) ? $0 : nil }
+        if over != folderSpace {
+            if folderSpace == nil { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            withAnimation(Motion.settle) { folderSpace = over }
+        }
+        if over != nil { place = nil }
         if folderMove != place { withAnimation(Motion.settle) { folderMove = place } }
         return true
     }
 
     private func folderMoveLand(_ folder: PinFolder, _ point: CGPoint?) -> Bool {
         let place = folderMove
+        let space = folderSpace
         pinLineFrames.rest = nil
         // Its lines given their room back, the ghost gone and the folder
         // moved in one change, which leaves every line where it was drawn.
@@ -1777,7 +1802,12 @@ struct SideBar: View {
         withAnimation(Motion.settle) {
             folderMoving = nil
             folderMove = nil
-            if point != nil, let place { browser.movePinFolder(folder.id, to: place) }
+            folderSpace = nil
+            if point != nil, let space {
+                browser.move(pinFolder: folder.id, toSpace: space)
+            } else if point != nil, let place {
+                browser.movePinFolder(folder.id, to: place)
+            }
         }
         return true
     }
@@ -1966,7 +1996,8 @@ struct SideBar: View {
                 // Its heading, the gap under it and its rows, each a gap
                 // apart: an empty stack of rows still has the gap before it.
                 add(group.id, .group(group, members: members, ghost: ghost),
-                    heading + SideBar.gap + max(0, lines.reduce(0, +) - SideBar.gap))
+                    heading + SideBar.gap + max(0, lines.reduce(0, +) - SideBar.gap)
+                        + washFoot(group, rows: !members.isEmpty || ghost != nil))
             }
         }
         // Under the groups: Clear keeps them, as it keeps the pins, so
@@ -2341,11 +2372,15 @@ struct SideBar: View {
             GroupHeading(browser: browser, group: group, compact: icons)
             groupRows(group, members: members, ghost: ghost)
         }
+        .padding(.bottom, washFoot(group, rows: !members.isEmpty || ghost != nil))
         .background(alignment: .top) {
             groupWash(group.colour)
                 .frame(height: members.isEmpty && ghost == nil
                        ? (icons ? GroupHeading.compactHeight : GroupHeading.height) : nil)
         }
+        // A group carried by its heading: the line where it would land,
+        // over this block or under all it holds (GroupLanding).
+        .overlay { GroupLandingLine(group: group.id) }
         .padding(.leading, icons ? 0 : Metrics.nestInset(browser.groupDepth(group.id)))
     }
 
@@ -2517,6 +2552,12 @@ struct SideBar: View {
         !icons && Spaces.wash(group.colour, dark: colourScheme == .dark) != nil ? Self.groupInset : 0
     }
 
+    /// Room under a coloured group's last tab, as at its trailing edge:
+    /// without it, that tab picked out sat flush on the wash's foot (#1487).
+    private func washFoot(_ group: TabGroup, rows: Bool) -> CGFloat {
+        rows ? groupRowInset(group) : 0
+    }
+
     // MARK: - carried between the pins and the tabs
 
     /// The block a carried tab's point is measured in.
@@ -2651,17 +2692,23 @@ struct SideBar: View {
     /// to Space would take there (#684). Only the foot's buttons: up in
     /// the lights' row they are out of the column's reach.
     private func spaceTarget(for tab: Tab, at point: CGPoint) -> UUID? {
-        guard doorsFoot, !stripUp, !frames.spaces.isEmpty else { return nil }
-        let inWindow = CGPoint(x: point.x + frames.origin.x, y: point.y + frames.origin.y)
-        guard let id = PinDrop.space(at: inWindow, buttons: frames.spaces),
-              browser.takesToSpace(tab, id) else { return nil }
+        guard let id = spaceButton(at: point), browser.takesToSpace(tab, id) else { return nil }
         return id
     }
 
-    /// The space whose button lights up for the tab held over it.
+    /// The space whose button at the foot is under `point` (the column's
+    /// space), whatever is carried.
+    private func spaceButton(at point: CGPoint) -> UUID? {
+        guard doorsFoot, !stripUp, !frames.spaces.isEmpty else { return nil }
+        let inWindow = CGPoint(x: point.x + frames.origin.x, y: point.y + frames.origin.y)
+        return PinDrop.space(at: inWindow, buttons: frames.spaces)
+    }
+
+    /// The space whose button lights up for the tab, or the folder, held
+    /// over it.
     private var spaceLit: UUID? {
         if case .space(let id)? = crossing?.target { return id }
-        return nil
+        return folderSpace
     }
 
     /// With no pinned row yet, and no folder, their block is drawn at no
@@ -2918,11 +2965,12 @@ struct SideFoot: View {
                 if browser.isPrivate { PrivateMark() } else if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser, names: false) }
                 if layout.footDownloads { FetchDoor(browser: browser, fetches: fetches, arrowEdge: .bottom, live: live) }
                 if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: .bottom) }
+                LibraryDoor(browser: browser)
                 SpaceButtons(browser: browser)
                 if !layout.toolbar { ExtensionSlot(browser: browser, edge: .bottom, room: room, puzzle: !prefs.hidesExtensionsDoor, live: live) }
             }
         } else {
-            // Three parts, as Arc's foot: Bookmarks at one end, the spaces
+            // Three parts, as Arc's foot: Bookmarks and the Library at one end, the spaces
             // in the middle of the column, Downloads at the other end. The
             // two ends share what the middle leaves equally, so the middle
             // stays centred whatever each end holds. The extensions are by
@@ -2962,6 +3010,9 @@ struct SideFoot: View {
     /// One of the foot's doors, in a row.
     enum Part: Hashable {
         case profile, bookmarks
+        /// The Library over the column (Library.swift). Not in the column
+        /// of icons, which has no room to lay it over.
+        case library
         /// The private window's mark, the space's dot or a button per space.
         case privateMark, spaceDot, spaces
         case extensions
@@ -2978,6 +3029,7 @@ struct SideFoot: View {
         let buttons = prefs.showsSpaceButtons && spaceButtons
         if prefs.showsProfileDoor { lead.append(.profile) }
         if !prefs.hidesBookmarksDoor { lead.append(.bookmarks) }
+        lead.append(.library)
         if isPrivate { middle.append(.privateMark) } else if prefs.usesSpaces && !buttons { middle.append(.spaceDot) }
         if buttons { middle.append(.spaces) }
         if extensions { end.append(.extensions) }
@@ -2996,6 +3048,7 @@ struct SideFoot: View {
         switch part {
         case .profile: ProfileBadge(browser: browser)
         case .bookmarks: BookmarkDoor(browser: browser, arrowEdge: outward)
+        case .library: LibraryDoor(browser: browser)
         case .privateMark: PrivateMark()
         case .spaceDot: SpaceDot(browser: browser)
         case .spaces: SpaceButtons(browser: browser, squeezes: true)
@@ -3018,7 +3071,7 @@ struct SideFoot: View {
     /// The doors that always show, and downloads, side by side: what the
     /// lights' row must have to take them (SideBar.doorsUp).
     @MainActor static func keptWidth(_ prefs: TabLayout, spaces: Int = 0) -> CGFloat {
-        var kept = (prefs.footDownloads ? 1 : 0) + spaces  // downloads and a button per space
+        var kept = (prefs.footDownloads ? 1 : 0) + spaces + 1  // downloads, a button per space and the Library
         if prefs.footPuzzle { kept += 1 }  // the puzzle
         if !prefs.hidesBookmarksDoor { kept += 1 }
         if prefs.usesSpaces && !prefs.showsSpaceButtons { kept += 1 }  // the dot
@@ -3063,6 +3116,7 @@ struct SideFoot: View {
         let door: CGFloat = 26 + 2
         let buttons = buttonsShown
         var kept = buttons ? SpaceButtons.count(prefs, browser.everySpace) : 0  // the spaces' buttons
+        kept += 1  // the Library
         if layout.footPuzzle { kept += 1 }  // the puzzle
         if !prefs.hidesBookmarksDoor { kept += 1 }
         if prefs.usesSpaces && !buttons { kept += 1 }  // the dot
@@ -3324,7 +3378,7 @@ private struct PinSquare: View, Equatable {
         .modifier(ModifiedTabClick { browser.extendTabSelection(to: tab, modifiers: $0) })
         .modifier(OptionClick { if !lettering { browser.optionClick(tab) } })
         // Put down, like ⌘W: close() is what knows a pin isn't removed.
-        .overlay { MiddleClick { browser.close(tab) } }
+        .overlay { MiddleClick(tap: true) { browser.close(tab) } }
         .onHover { on in
             hovering = on
             // A glance at its page, when it is asked for (PinPreview.swift).
@@ -3626,7 +3680,7 @@ private struct SideRow: View, Equatable {
         })
         .modifier(ModifiedTabClick { if interactive && !editing { browser.extendTabSelection(to: tab, modifiers: $0) } })
         .modifier(OptionClick { if interactive && !editing { browser.optionClick(tab) } })
-        .overlay { if interactive { MiddleClick(act: close) } }
+        .overlay { if interactive { MiddleClick(tap: true, act: close) } }
         .onHover(perform: hover)
         .modifier(PinPreview.Row(id: tab.id, on: interactive && hovering))
         .onAppear { if interactive { Bench.rowAppeared(tab.id, hover: hover) } }

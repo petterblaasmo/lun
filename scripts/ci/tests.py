@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
 """Runs one shard of the unit tests on CI, each test class in a process of its own.
 
-    scripts/ci/tests.py --list tests.txt --shard 1 --of 4
+    scripts/ci/tests.py --list tests.txt --shard 1 --of 4 --jobs 2
 
 Why one process per class: a class that leaves something behind (a window,
 a preference, the app's activation policy, a page still loading) can no
 longer fail the classes after it, so a red run means a test failed by itself.
 Starting a process costs well under a second.
 
-A class that fails is run once more, alone. A test that passes the second
+With --jobs, that many classes run at a time, the longest first: each has a
+world of its own (TestWorld, named for its process), and most of a class's
+time is spent waiting, not working. The classes in Tests/ci-alone.txt run
+after the rest with nothing beside them.
+
+A class that fails is run once more, after everything else, with nothing
+beside it. A test that passes the second
 time is reported as flaky (a warning, not a failure). One that fails twice
 fails the run, unless it is listed in Tests/known-failures.txt, which is
 reported as a warning with its reason, so the list can only shrink.
@@ -19,6 +25,7 @@ or, for a class not in it, by how many tests it has.
 """
 
 import argparse
+import concurrent.futures
 import json
 import os
 import re
@@ -54,10 +61,14 @@ def classes(listing: Path) -> dict[str, int]:
     return counts
 
 
-def shards(counts: dict[str, int], times: dict[str, float], of: int) -> list[list[str]]:
+def shards(counts: dict[str, int], times: dict[str, float], of: int,
+           jobs: int = 1, apart: frozenset[str] = frozenset()) -> list[list[str]]:
     """The classes spread over `of` shards, the longest first, each to the
-    shard with the least so far. The same input always gives the same split."""
-    weight = {c: times.get(c, n * GUESS_PER_TEST) for c, n in counts.items()}
+    shard with the least so far. The same input always gives the same split.
+    A class that runs beside `jobs - 1` others takes that much less of its
+    shard's time; one that runs alone takes all of its own."""
+    weight = {c: times.get(c, n * GUESS_PER_TEST) / (1 if c in apart else max(1, jobs))
+              for c, n in counts.items()}
     order = sorted(weight, key=lambda c: (-weight[c], c))
     load = [0.0] * of
     out: list[list[str]] = [[] for _ in range(of)]
@@ -83,8 +94,16 @@ def known(path: Path) -> dict[str, str]:
     return out
 
 
-def run(cls: str, bundle: Path, log) -> dict:
-    """Runs one class alone. What failed, whether it crashed, how long it took."""
+def alone(path: Path) -> set[str]:
+    """The classes that run with nothing beside them, one to a line."""
+    if not path.exists():
+        return set()
+    return {line.partition("#")[0].strip() for line in path.read_text().splitlines()} - {""}
+
+
+def run(cls: str, bundle: Path) -> dict:
+    """Runs one class in a process of its own. What failed, whether it
+    crashed, how long it took, and what it printed."""
     started = time.monotonic()
     proc = subprocess.Popen(["xcrun", "xctest", "-XCTest", f"{MODULE}.{cls}", str(bundle)],
                             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
@@ -102,7 +121,6 @@ def run(cls: str, bundle: Path, log) -> dict:
     timer.start()
     assert proc.stdout
     for line in proc.stdout:
-        log.write(line)
         lines.append(line)
         line = line.rstrip("\n")
         if (m := FAILURE.match(line)):
@@ -123,7 +141,7 @@ def run(cls: str, bundle: Path, log) -> dict:
         what = f"timed out after {CLASS_LIMIT} s" if timed_out else f"the test process ended with code {proc.returncode}"
         failures.append({"file": "", "line": "0", "cls": cls, "test": running or "(before its first test)",
                          "message": what, "tail": "".join(lines[-30:])})
-    return {"failures": failures, "crashed": crashed, "took": took, "finished": finished}
+    return {"failures": failures, "crashed": crashed, "took": took, "finished": finished, "lines": lines}
 
 
 def unique(failures: list[dict]) -> list[dict]:
@@ -158,56 +176,89 @@ def main() -> int:
     ap.add_argument("--bundle", type=Path, default=ROOT / ".build/debug/SearchTests.xctest")
     ap.add_argument("--times", type=Path, default=ROOT / "Tests/ci-times.json")
     ap.add_argument("--known", type=Path, default=ROOT / "Tests/known-failures.txt")
+    ap.add_argument("--alone", type=Path, default=ROOT / "Tests/ci-alone.txt")
+    ap.add_argument("--jobs", type=int, default=1, help="how many classes run at a time")
     ap.add_argument("--out", type=Path, default=ROOT / "ci-out")
     ap.add_argument("--only", help="run just these classes, comma-separated (to try it locally)")
     args = ap.parse_args()
 
     counts = classes(args.list)
     times = json.loads(args.times.read_text()) if args.times.exists() else {}
+    apart = alone(args.alone)
     if args.only:
         mine = args.only.split(",")
     else:
-        mine = shards(counts, times, args.of)[args.shard - 1]
+        mine = shards(counts, times, args.of, args.jobs, frozenset(apart))[args.shard - 1]
     expected = known(args.known)
     args.out.mkdir(parents=True, exist_ok=True)
 
-    print(f"Shard {args.shard} of {args.of}: {len(mine)} classes, {sum(counts.get(c, 0) for c in mine)} tests", flush=True)
+    print(f"Shard {args.shard} of {args.of}: {len(mine)} classes, {sum(counts.get(c, 0) for c in mine)} tests, "
+          f"{args.jobs} at a time", flush=True)
     took: dict[str, float] = {}
     real: list[dict] = []
     flaky: list[dict] = []
     expected_seen: list[dict] = []
+    began = time.monotonic()
+    # The longest first, so the last to finish is a short one.
+    weight = {c: times.get(c, counts.get(c, 1) * GUESS_PER_TEST) for c in mine}
+    order = sorted(mine, key=lambda c: (-weight[c], c))
+    together = [c for c in order if c not in apart] if args.jobs > 1 else []
+    singly = [c for c in order if c not in together]
+    firsts: dict[str, dict] = {}
     with open(args.out / f"shard-{args.shard}.log", "w") as log:
-        for cls in mine:
-            print(f"::group::{cls}", flush=True)
-            first = run(cls, args.bundle, log)
-            took[cls] = round(first["took"], 1)
-            outcome = "passed"
-            if first["failures"]:
-                again = run(cls, args.bundle, log)
-                failed_again = {(f["cls"], f["test"]) for f in again["failures"]}
-                for f in first["failures"]:
-                    key = f"{f['cls']}/{f['test']}"
-                    if (f["cls"], f["test"]) not in failed_again:
-                        flaky.append(f)
-                    elif key in expected or f"{f['cls']}" in expected:
-                        expected_seen.append({**f, "why": expected.get(key) or expected.get(f["cls"])})
-                    else:
-                        real.append(f)
-                # Failed only the second time: as real as the first.
-                firsts = {(f["cls"], f["test"]) for f in first["failures"]}
-                for f in again["failures"]:
-                    if (f["cls"], f["test"]) not in firsts:
-                        flaky.append(f)
-                outcome = "failed" if any(f["cls"] == cls for f in real) else "flaky or known"
-            print(f"{cls}: {outcome} in {first['took']:.1f} s", flush=True)
+        def said(cls: str, result: dict, note: str) -> None:
+            # A class's lines together, when it is done: several run at once.
+            log.writelines(result["lines"])
+            log.flush()
+            print(f"::group::{cls}{note}", flush=True)
+            sys.stdout.writelines(result["lines"][-200:] if result["failures"] else result["lines"][-3:])
             print("::endgroup::", flush=True)
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, args.jobs)) as pool:
+            running = {pool.submit(run, cls, args.bundle): cls for cls in together}
+            for done in concurrent.futures.as_completed(running):
+                cls = running[done]
+                firsts[cls] = done.result()
+                said(cls, firsts[cls], "")
+                if not firsts[cls]["failures"]:
+                    print(f"{cls}: passed in {firsts[cls]['took']:.1f} s", flush=True)
+        for cls in singly:
+            firsts[cls] = run(cls, args.bundle)
+            said(cls, firsts[cls], "")
+            if not firsts[cls]["failures"]:
+                print(f"{cls}: passed in {firsts[cls]['took']:.1f} s", flush=True)
+        for cls in order:
+            first = firsts[cls]
+            took[cls] = round(first["took"], 1)
+            if not first["failures"]:
+                continue
+            again = run(cls, args.bundle)
+            said(cls, again, ", again")
+            failed_again = {(f["cls"], f["test"]) for f in again["failures"]}
+            for f in first["failures"]:
+                key = f"{f['cls']}/{f['test']}"
+                if (f["cls"], f["test"]) not in failed_again:
+                    flaky.append({**f, "beside": cls in together})
+                elif key in expected or f"{f['cls']}" in expected:
+                    expected_seen.append({**f, "why": expected.get(key) or expected.get(f["cls"])})
+                else:
+                    real.append(f)
+            # Failed only the second time: as real as the first.
+            failed_first = {(f["cls"], f["test"]) for f in first["failures"]}
+            for f in again["failures"]:
+                if (f["cls"], f["test"]) not in failed_first:
+                    flaky.append(f)
+            outcome = "failed" if any(f["cls"] == cls for f in real) else "flaky or known"
+            print(f"{cls}: {outcome} in {first['took']:.1f} s, again in {again['took']:.1f} s", flush=True)
+    wall = round(time.monotonic() - began, 1)
 
     real, flaky, expected_seen = unique(real), unique(flaky), unique(expected_seen)
     for f in real:
         annotate("error", f"{f['cls']}.{f['test']}", f, f["message"] + ("\n" + f["tail"] if f.get("tail") else ""))
     for f in flaky:
         annotate("warning", f"Flaky: {f['cls']}.{f['test']}", f,
-                 "Failed, then passed when its class ran again: " + f["message"])
+                 ("Failed beside other classes, then passed alone: " if f.get("beside") else
+                  "Failed, then passed when its class ran again: ") + f["message"])
     for f in expected_seen:
         annotate("warning", f"Known failure: {f['cls']}.{f['test']}", f, f"{f['why']} (Tests/known-failures.txt)")
     # Failed, even if only once, is not passing.
@@ -218,14 +269,14 @@ def main() -> int:
     (args.out / f"times-{args.shard}.json").write_text(json.dumps(took, indent=1, sort_keys=True))
     result = {"shard": args.shard, "classes": len(mine), "real": real, "flaky": flaky,
               "known": expected_seen, "known_passing": passing_now,
-              "seconds": round(sum(took.values()), 1)}
+              "seconds": round(sum(took.values()), 1), "wall": wall, "jobs": args.jobs}
     (args.out / f"result-{args.shard}.json").write_text(json.dumps(result, indent=1))
 
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as s:
             s.write(f"### Shard {args.shard} of {args.of}\n\n")
-            s.write(f"{len(mine)} classes in {result['seconds']} s: "
+            s.write(f"{len(mine)} classes in {wall} s ({result['seconds']} s of tests, {args.jobs} at a time): "
                     f"{len(real)} failed, {len(flaky)} flaky, {len(expected_seen)} known.\n\n")
             if real or flaky or expected_seen:
                 s.write("| Test | | Message |\n|---|---|---|\n")
@@ -238,7 +289,7 @@ def main() -> int:
                 s.write("Listed as known failures but passed: " + ", ".join(f"`{k}`" for k in passing_now) +
                         ". Take them off Tests/known-failures.txt.\n\n")
     print(f"Shard {args.shard}: {len(real)} failed, {len(flaky)} flaky, {len(expected_seen)} known, "
-          f"{result['seconds']} s", flush=True)
+          f"{wall} s ({result['seconds']} s of tests)", flush=True)
     return 1 if real else 0
 
 

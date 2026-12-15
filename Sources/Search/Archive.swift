@@ -148,7 +148,7 @@ extension Browser {
     /// address as the tab knows it, asleep or not; Search's own pages are
     /// one click away already.
     func archive(_ tab: Tab) {
-        guard !tab.shy, let url = tab.address ?? tab.page?.url, InternalPage(url: url) == nil,
+        guard !tab.shy, prefs.keepsHistory, let url = tab.address ?? tab.page?.url, InternalPage(url: url) == nil,
               ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else { return }
         archive.add(url, title: tab.title)
     }

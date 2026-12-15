@@ -85,6 +85,11 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 APP = str(ROOT / "build" / "Lun.app")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copy_apart  # noqa: E402
+# Never a copy of the real Lun: it would take the links meant for it.
+copy_apart.check(APP)
+WEBKIT = copy_apart.webkit(APP)
 W = "blocker-bench"
 HOME = os.path.expanduser("~")
 SUPPORT = f"{HOME}/Library/Application Support/Lun ({W})"

@@ -31,6 +31,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILT = ROOT / "build" / "Lun.app"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import copy_apart  # noqa: E402
+# Never a copy of the real Lun: it would take the links meant for it.
+copy_apart.check(BUILT)
 HOME = os.path.expanduser("~")
 ID = "com.lunbrowser.lun.textcheck"
 W = f"tr-{hashlib.sha1(str(ROOT).encode()).hexdigest()[:8]}"

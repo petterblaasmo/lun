@@ -45,16 +45,36 @@ enum NativePiP {
         for web in Web.pages.allObjects { allow(web.configuration.preferences) }
     }
 
+    /// Every video in the document, those inside open shadow roots too: a
+    /// player built as a web component keeps its video in one, where
+    /// querySelectorAll doesn't reach, and nothing was found (#1193).
+    /// Defines `videosIn(root)` for the script after it.
+    static let videosIn = """
+    function videosIn(root) {
+      var found = Array.prototype.slice.call(root.querySelectorAll('video'));
+      var all = root.querySelectorAll('*');
+      for (var i = 0; i < all.length; i++) {
+        if (all[i].shadowRoot) found = found.concat(videosIn(all[i].shadowRoot));
+      }
+      return found;
+    }
+    """
+
     /// The largest video playing that has a picture, into picture in
     /// picture. `toggle`: one already there comes back instead. Answers
-    /// "in", "out", "none" (no video playing) or "refused".
-    static func script(toggle: Bool) -> String {
+    /// "in", "out", "none" (no video playing) or "refused". Run in the
+    /// page and, finding none there, in each frame below it that played
+    /// (Browser.picture): an embedded player from another site.
+    /// `playingOnly`: ⇧⌘P with Lun's window chosen, which floats only a
+    /// video playing, finding none Lun's window can take (Browser.lifted).
+    static func script(toggle: Bool, playingOnly: Bool = false) -> String {
         // Leaving a tab or the app, only a video somebody watches (see
         // Isolate.real). ⇧⌘P takes any.
         (toggle ? "" : Isolate.real) + """
         (function () {
+          \(videosIn)
           var toggle = \(toggle ? "true" : "false");
-          var videos = document.querySelectorAll('video');
+          var videos = videosIn(document);
           for (var i = 0; i < videos.length; i++) {
             var v = videos[i];
             if (v.webkitPresentationMode === 'picture-in-picture') {
@@ -82,7 +102,7 @@ enum NativePiP {
           }
           // By hand, a paused video can go too, as in Safari: the largest
           // one with a picture.
-          if (!best && toggle) {
+          if (!best && toggle && !\(playingOnly ? "true" : "false")) {
             for (var k = 0; k < videos.length; k++) {
               var u = videos[k];
               if (u.readyState < 2 || !u.videoWidth || !u.videoHeight) continue;
@@ -100,7 +120,8 @@ enum NativePiP {
     /// Back into the page, whatever is in picture in picture there.
     static let off = """
     (function () {
-      var videos = document.querySelectorAll('video'), out = false;
+      \(videosIn)
+      var videos = videosIn(document), out = false;
       for (var i = 0; i < videos.length; i++) {
         if (videos[i].webkitPresentationMode === 'picture-in-picture') {
           try { videos[i].webkitSetPresentationMode('inline'); out = true; } catch (e) {}

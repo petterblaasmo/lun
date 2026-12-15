@@ -3,6 +3,9 @@
 permissions (#1431): with "management", getAll() lists every installed
 extension, the calling one included, and get(id) finds any of them; without
 it, getSelf() still answers but getAll() and get() of another are refused.
+With it, setEnabled(id, false) turns another one off as Settings ›
+Extensions does, and setEnabled(id, true) back on (#1218, Extension
+Manager's switches); without it, setEnabled is refused.
 
 Build first (`./build.sh`), then `python3 Tests/extension_management.py`. A
 copy of build/Lun.app under a bundle id of its own, hidden, in a world of
@@ -82,6 +85,26 @@ def ask(ext_id, other_id):
     return {}
 
 
+SWITCH = """(async () => { let r;
+  try { await chrome.management.setEnabled(%s, %s); r = 'done'; } catch (e) { r = 'threw: ' + (e && e.message || e); }
+  window.__switched = r; })(); 1"""
+
+
+def switch(ext_id, other_id, on):
+    page = sv.cmd({"do": "ext-page", "id": ext_id, "path": "page.html"})["id"]
+    time.sleep(2)
+    sv.ev(page, SWITCH % (json.dumps(other_id), json.dumps(on)))
+    for _ in range(30):
+        got = sv.ev(page, "window.__switched || null")
+        if got: return got
+        time.sleep(0.3)
+    return None
+
+
+def state(name):
+    return next((x for x in sv.cmd({"do": "extensions"})["extensions"] if x["name"] == name), {})
+
+
 def main():
     t = sv.T()
     sv.APP = probe_copy()
@@ -121,6 +144,20 @@ def main():
         t.ok("…and get() of another is refused", str(got.get("other")).startswith("threw"), got.get("other"))
         t.ok("…while get() of its own id answers", isinstance(got.get("mine"), dict) and got["mine"].get("id") == plain["id"],
              got.get("mine"))
+
+        said = switch(plain["id"], manager["id"], False)
+        t.ok("without management, setEnabled() is refused", str(said).startswith("threw"), said)
+        t.ok("…and the other stays on", state("Manager").get("enabled") is True, state("Manager"))
+        said = switch(manager["id"], plain["id"], False)
+        time.sleep(1)
+        t.ok("with management, setEnabled(id, false) answers", said == "done", said)
+        t.ok("…and turns that one off", state("Plain").get("enabled") is False and not state("Plain").get("loaded"), state("Plain"))
+        said = switch(manager["id"], sleeper["id"], True)
+        for _ in range(20):
+            if state("Sleeper").get("loaded"): break
+            time.sleep(0.5)
+        t.ok("setEnabled(id, true) turns a turned-off one on and loads it",
+             said == "done" and state("Sleeper").get("enabled") is True and state("Sleeper").get("loaded") is True, (said, state("Sleeper")))
     finally:
         sv.finish()
         for kind in ("WebKit", "Caches", "HTTPStorages"):
