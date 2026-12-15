@@ -283,6 +283,8 @@ struct LibraryPage: View {
         if slide.place != .away {
             LibraryPanel(browser: browser)
                 .padding(.horizontal, inset)
+                // A long list is cut short of the foot's buttons.
+                .padding(.bottom, 8)
                 .frame(width: width)
                 .modifier(LibraryShift(offset: browser.spaceSwipeOffset, slide: slide, width: width))
                 // Let a press through while it moves: to the fingers.
