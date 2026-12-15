@@ -82,16 +82,22 @@ def run(page):
             near = round(header[0] - f["slot"][0], 1)
             far = round(header[0] + header[2] - (f["slot"][0] + f["slot"][2]), 1)
             seen.append((f["t"], near, far, header[2]))
-        off = [s for s in seen if abs(s[1]) > 70]
+        # Growing, a page that keeps up is asked for a size ahead, the rest
+        # of it under the column (PageRide.lead): 60 to 100 points at most,
+        # where one held still is the column's whole width under it.
+        off = [s for s in seen if abs(s[1]) > (110 if not busy and not p["was"] else 70)]
         t.ok(f"{name}: the page moves with the column", not off, off[:6])
         if not busy:
             off = [s for s in seen if abs(s[2]) > 3]
             t.ok(f"{name}: the header's far end stays at the card's", len(off) <= 2, off[:6])
+            short = [s for s in seen if s[2] < -3]
+            t.ok(f"{name}: nothing bare at the card's far edge", not short, short[:6])
         sizes = p["pageWidths"]
         t.ok(f"{name}: " + ("laid out once or twice, not at every frame" if busy else "laid out as the column goes"),
              len(sizes) <= 3 if busy else len(sizes) >= 8, sizes)
         frame = 1000 / (a["hz"] or 60)
-        t.ok(f"{name}: the column moves on every frame", p["p95"] <= frame + 1, (p["p95"], frame))
+        t.ok(f"{name}: the column moves on every frame", p["p95"] <= frame + 1 and p["tickP95"] <= frame + 1,
+             (p["p95"], p["tickP95"], frame))
         t.ok(f"{name}: in its place once drawn", abs(seen[-1][1]) < 1 and abs(seen[-1][2]) < 1, seen[-1])
 
 
