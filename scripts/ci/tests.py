@@ -2,6 +2,10 @@
 """Runs one shard of the unit tests on CI, each test class in a process of its own.
 
     scripts/ci/tests.py --list tests.txt --shard 1 --of 4 --jobs 2
+    scripts/ci/tests.py --list tests.txt --classes classes.txt --jobs 3
+
+The second is a draft pull request's quick run: only the classes
+scripts/ci/affected.py picked for the change, on the Mac that built it.
 
 Why one process per class: a class that leaves something behind (a window,
 a preference, the app's activation policy, a page still loading) can no
@@ -180,6 +184,7 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=1, help="how many classes run at a time")
     ap.add_argument("--out", type=Path, default=ROOT / "ci-out")
     ap.add_argument("--only", help="run just these classes, comma-separated (to try it locally)")
+    ap.add_argument("--classes", type=Path, help="run just the classes in this file, one to a line (a quick run)")
     args = ap.parse_args()
 
     counts = classes(args.list)
@@ -187,13 +192,16 @@ def main() -> int:
     apart = alone(args.alone)
     if args.only:
         mine = args.only.split(",")
+    elif args.classes:
+        # A class the change took away is on the list and no longer here.
+        mine = sorted(set(args.classes.read_text().split()) & set(counts))
     else:
         mine = shards(counts, times, args.of, args.jobs, frozenset(apart))[args.shard - 1]
     expected = known(args.known)
     args.out.mkdir(parents=True, exist_ok=True)
 
-    print(f"Shard {args.shard} of {args.of}: {len(mine)} classes, {sum(counts.get(c, 0) for c in mine)} tests, "
-          f"{args.jobs} at a time", flush=True)
+    part = f"Quick run: {len(mine)} of {len(counts)}" if args.classes else f"Shard {args.shard} of {args.of}: {len(mine)}"
+    print(f"{part} classes, {sum(counts.get(c, 0) for c in mine)} tests, {args.jobs} at a time", flush=True)
     took: dict[str, float] = {}
     real: list[dict] = []
     flaky: list[dict] = []
@@ -275,7 +283,8 @@ def main() -> int:
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as s:
-            s.write(f"### Shard {args.shard} of {args.of}\n\n")
+            s.write("### Quick run: the classes picked for this change\n\n" if args.classes else
+                    f"### Shard {args.shard} of {args.of}\n\n")
             s.write(f"{len(mine)} classes in {wall} s ({result['seconds']} s of tests, {args.jobs} at a time): "
                     f"{len(real)} failed, {len(flaky)} flaky, {len(expected_seen)} known.\n\n")
             if real or flaky or expected_seen:
