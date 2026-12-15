@@ -461,7 +461,7 @@ struct Omnibox: View {
         /// The site's first letter, as History's lines wear it: an open
         /// tab's row leads with its title, so the address is asked instead.
         private var letter: String {
-            let host = offer.url.host().map(Address.withoutWWW) ?? ""
+            let host = offer.url.host().map { Address.withoutWWW(Hosts.display($0)) } ?? ""
             return host.first.map { String($0).uppercased() } ?? "•"
         }
     }
@@ -800,12 +800,18 @@ struct AddressField: NSViewRepresentable {
         field.pasteAndGo = { [weak coordinator = context.coordinator] url in
             coordinator?.browser.submit(address: url)
         }
+        field.copyExpandedAddress = { [weak coordinator = context.coordinator] text, selection in
+            coordinator?.browser.copiedFieldAddress(text, selection: selection)
+        }
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: size)
         field.textColor = Palette.NS.ink
         field.lineBreakMode = .byClipping
+        // An Arabic or Hebrew name at the start would otherwise turn the
+        // whole address round, its labels read in another order.
+        field.cell?.baseWritingDirection = .leftToRight
         field.cell?.usesSingleLineMode = true
         field.cell?.wraps = false
         // Scrolls with the caret, so a long address can be read and edited
@@ -1314,6 +1320,7 @@ class WebsiteAddressField: RoomyField {
         // This initializer builds the text storage and layout machinery.
         let editor = AddressEditor(frame: .zero)
         editor.isFieldEditor = true
+        editor.baseWritingDirection = .leftToRight
         editor.field = self
         return editor
     }()
@@ -1339,6 +1346,14 @@ private final class AddressEditor: NSTextView {
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(text, forType: .string)
+    }
+
+    /// Cut and dragged out, which AppKit writes through here, as copied.
+    override func writeSelection(to board: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == .string, let text = field?.copyExpandedAddress?(string, selectedRange()) else {
+            return super.writeSelection(to: board, type: type)
+        }
+        return board.setString(text, forType: type)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {
