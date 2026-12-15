@@ -23,19 +23,26 @@ sv.use("reload-hung-page")
 t = sv.T()
 
 
+left = []
+
+
 def answers(id, js, within=3):
-    """The page's answer, or None when it gives none in time."""
-    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as c:
-        c.settimeout(within)
-        try:
-            c.connect(sv.SOCK); c.sendall(json.dumps({"do": "eval", "id": id, "js": js}).encode() + b"\n")
-            data = b""
-            while b"\n" not in data:
-                ch = c.recv(65536)
-                if not ch: break
-                data += ch
-        except socket.timeout:
-            return None
+    """The page's answer, or None when it gives none in time. A question left
+    unanswered keeps its socket: the bench answers it as the page's process
+    ends, and writing to one closed would end the copy under test."""
+    c = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    c.settimeout(within)
+    data = b""
+    try:
+        c.connect(sv.SOCK); c.sendall(json.dumps({"do": "eval", "id": id, "js": js}).encode() + b"\n")
+        while b"\n" not in data:
+            ch = c.recv(65536)
+            if not ch: break
+            data += ch
+    except socket.timeout:
+        left.append(c)
+        return None
+    c.close()
     return json.loads(data.split(b"\n", 1)[0] or b"{}").get("value")
 
 
