@@ -1851,12 +1851,15 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             scripts += UserScripts.shared.scripts(for: url ?? pageAddress, shy: shy)
         }
         // A woken page's sessionStorage, back before its scripts (KeptSession).
+        // Not through `add`: Armed keeps the last script each line asked
+        // for, and up to 512 KB of a page's storage stayed there after the
+        // page had it back, and after its tab had closed.
         if let kept = KeptSession.script(for: self) {
-            add(kept, .atDocumentStart, mainFrameOnly: true, in: Web.world)
+            scripts.append(WKUserScript(source: kept, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Web.world))
         }
         // Its place in a part of the page that scrolls by itself (KeptPlace).
         if let place = KeptPlace.script(for: self) {
-            add(place, .atDocumentStart, mainFrameOnly: true, in: Web.world)
+            scripts.append(WKUserScript(source: place, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Web.world))
         }
         // Only while a developer tools package has a tool open on this tab
         // (DevToolsPackages.swift).
