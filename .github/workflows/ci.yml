@@ -1,35 +1,45 @@
 name: CI
 
-# Every pull request: does everything build, and do the unit tests pass.
-# Every push to main: does it build (the pull request ran the tests); the
-# tests run on main once a night, and by hand.
+# A draft pull request: one Mac builds it and runs the test classes the
+# change is most likely to break ("Quick tests", minutes after the push).
+# A pull request marked ready: every class ("Unit tests"). So is the nightly
+# run of main and a run by hand. A push to main only builds, and leaves the
+# build for the pull requests after it to start from.
 #
-# GitHub gives this account five Macs at a time, so a pull request asks for
-# five: one builds everything and packs the tests, four test from that. A
-# second build job, and full runs for every merge to main, queued behind
-# each other for half an hour.
+# Why not every class on every push: GitHub gives this account five Macs at
+# a time, often fewer, and the whole suite is 45 minutes of tests. Twenty
+# drafts pushed in a morning then waited an hour and a half for each other.
+# A quick run costs a quarter of a full one, and waits for one Mac, once.
+#
+# The Plan job decides which it is, before any Mac is asked for
+# (scripts/ci/plan.py, on Linux, which starts in seconds): quick or full,
+# which classes (scripts/ci/affected.py), how many Macs a full run's tests
+# are spread over (four when nothing else is running, one when many are),
+# and which Macs: Apple silicon, or Intel when GitHub is keeping jobs
+# waiting for Apple silicon.
 #
 # Built once, from what the last build on main left (.build, kept in the
 # cache): only what changed since is compiled. A checkout stamps every file
 # with now, which the compiler takes for a change, so each file is first
 # given a time made from its contents (scripts/ci/mtimes.py).
 #
-# Then tested on four Macs at a time from what was built: each test class
-# runs in a process of its own (scripts/ci/tests.py), three at a time on each
-# Mac, so one class that leaves something behind can't fail the next. A class that fails is run
-# again alone; a test that only failed once is flagged as flaky, not failed,
-# and the tests listed in Tests/known-failures.txt are warnings with their
-# reason. Red means a test failed twice, by itself.
+# Each test class runs in a process of its own (scripts/ci/tests.py), three
+# at a time on each Mac, so one class that leaves something behind can't
+# fail the next. A class that fails is run again alone; a test that only
+# failed once is flagged as flaky, not failed, and the tests listed in
+# Tests/known-failures.txt are warnings with their reason. Red means a test
+# failed twice, by itself.
 #
-# A pull request stacked on another branch only builds: its tests run once
-# it targets main (retargeted.yml starts them when the branch below merges),
-# so a stack of ten asks for ten Macs, not fifty.
+# A pull request stacked on another branch gets quick runs, measured from
+# the branch below it; every class runs once it targets main (retargeted.yml
+# starts that when the branch below merges).
 #
 # A change that only touches text (Markdown, pictures, the issue templates),
 # the old site, or the hidden probes (Tests/*.py, run by hand, not here)
 # runs nothing.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     paths-ignore: ["**/*.md", "docs/**", "site/**", "Tests/*.py", ".github/ISSUE_TEMPLATE/**", "LICENSE"]
   push:
     branches: [main]
@@ -45,21 +55,49 @@ on:
 concurrency:
   group: ci-${{ github.event_name }}-${{ github.ref }}
   # A newer push replaces the run on the older one, on a pull request and on
-  # main alike: only the newest main needs to build.
+  # main alike: only the newest main needs to build. Marking a draft ready
+  # replaces its quick run with the full one the same way.
   cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'push' }}
 
 permissions:
-  # actions: read, for the times the last run recorded.
+  # actions: read, for what else is running and the times the last run recorded.
   actions: read
   contents: read
 
 jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      classes: ${{ steps.plan.outputs.classes }}
+      shards: ${{ steps.plan.outputs.shards }}
+      of: ${{ steps.plan.outputs.of }}
+      mac: ${{ steps.plan.outputs.mac }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # A pull request's merge commit and what it merges into: the
+          # change is what lies between them.
+          fetch-depth: 2
+      - name: What this run is
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ github.event.pull_request.draft }}
+          BASE: ${{ github.base_ref }}
+        run: python3 scripts/ci/plan.py
+
   build:
     # Everything compiles: the app, the developer tools packages, the tests.
-    # A push to main stops here.
+    # A push to main stops there. A quick run, and a full one with Macs in
+    # short supply, goes on to test on this Mac: asking for another would
+    # mean waiting for one again.
     name: Build
-    runs-on: macos-26
-    timeout-minutes: 30
+    needs: plan
+    runs-on: ${{ needs.plan.outputs.mac }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - name: The same time for the same file
@@ -84,23 +122,23 @@ jobs:
           tail -1 build.log
           echo "compiled: $(grep -c "Compiling\|Emitting module" build.log || true) steps"
       - name: Keep the build for the next
-        # Main's only (and a run by hand's): a pull request can read main's
-        # cache and its own, and ten of them saving theirs would push main's
-        # out of the 10 GB the repository has.
-        if: github.event_name != 'pull_request'
+        # Main's only: a pull request can read main's cache and its own, and
+        # every branch saving its own would push main's out of the 10 GB
+        # the repository has.
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
         uses: actions/cache/save@v4
         with:
           path: .build
           key: build-${{ steps.tools.outputs.swift }}-${{ github.sha }}
       - name: List the tests
-        if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
+        if: needs.plan.outputs.mode != 'build'
         run: swift test list --skip-build > tests.txt && wc -l < tests.txt
       - name: Times for the split
-        if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
-        # The newest times any run recorded, over the ones in the repository:
-        # a class missing from that run (a shard cancelled, a class just
-        # added) keeps its older time. Taken once, here, so all four shards
-        # split the same list the same way.
+        if: needs.plan.outputs.mode == 'full'
+        # The newest times any full run recorded, over the ones in the
+        # repository: a class missing from that run (a shard cancelled, a
+        # class just added) keeps its older time. Taken once, here, so every
+        # shard splits the same list the same way.
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -121,7 +159,7 @@ jobs:
           print(f"{len(times)} classes, {sum(times.values()):.0f} s in all")
           PY
       - name: Pack what the tests need
-        if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
+        if: needs.plan.outputs.shards != '[]'
         # The bundle's name is the toolchain's to choose (SearchTests or
         # SearchPackageTests): whichever was made, as tests.xctest.
         run: |
@@ -134,23 +172,44 @@ jobs:
           tar -czf products.tgz tests.txt times.json "$bin/tests.xctest" "$bundle"
           ls -la products.tgz
       - uses: actions/upload-artifact@v4
-        if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
+        if: needs.plan.outputs.shards != '[]'
         with:
           name: products
           path: products.tgz
           retention-days: 1
           compression-level: 0
+      - name: Unit tests on this Mac, one class at a time
+        if: needs.plan.outputs.mode != 'build' && needs.plan.outputs.shards == '[]'
+        env:
+          MODE: ${{ needs.plan.outputs.mode }}
+          CLASSES: ${{ needs.plan.outputs.classes }}
+        run: |
+          bundle=$(find "$(swift build --show-bin-path)/" -maxdepth 1 -name "*.xctest" | head -1)
+          test -n "$bundle"
+          if [ "$MODE" = quick ]; then
+            tr ' ' '\n' <<< "$CLASSES" > classes.txt
+            python3 scripts/ci/tests.py --list tests.txt --bundle "$bundle" --classes classes.txt --jobs ${{ inputs.jobs || 3 }}
+          else
+            python3 scripts/ci/tests.py --list tests.txt --bundle "$bundle" --times times.json --jobs ${{ inputs.jobs || 3 }}
+          fi
+      - uses: actions/upload-artifact@v4
+        if: always() && needs.plan.outputs.mode != 'build' && needs.plan.outputs.shards == '[]'
+        with:
+          name: tests-1
+          path: ci-out/
+          retention-days: 7
 
   shard:
-    name: Tests ${{ matrix.shard }}/4
-    needs: build
-    if: github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
-    runs-on: macos-26
+    # A full run with Macs to spare: the tests, spread over several.
+    name: Tests ${{ matrix.shard }}/${{ needs.plan.outputs.of }}
+    needs: [plan, build]
+    if: needs.plan.outputs.shards != '[]'
+    runs-on: ${{ needs.plan.outputs.mac }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(needs.plan.outputs.shards) }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
@@ -158,7 +217,7 @@ jobs:
           name: products
       - run: tar -xzf products.tgz
       - name: Unit tests, one class at a time
-        run: python3 scripts/ci/tests.py --list tests.txt --bundle "$(find .build -maxdepth 4 -name tests.xctest | head -1)" --times times.json --shard ${{ matrix.shard }} --of 4 --jobs ${{ inputs.jobs || 3 }}
+        run: python3 scripts/ci/tests.py --list tests.txt --bundle "$(find .build -maxdepth 4 -name tests.xctest | head -1)" --times times.json --shard ${{ matrix.shard }} --of ${{ needs.plan.outputs.of }} --jobs ${{ inputs.jobs || 3 }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -167,10 +226,11 @@ jobs:
           retention-days: 7
 
   tests:
-    # The one check to look at: green when every shard is.
-    name: Unit tests
-    needs: shard
-    if: always() && github.event_name != 'push' && (github.event_name != 'pull_request' || github.base_ref == 'main')
+    # The one check to look at. "Quick tests" on a draft: the classes picked
+    # for the change passed. "Unit tests": every class did.
+    name: ${{ needs.plan.outputs.mode == 'quick' && 'Quick tests' || 'Unit tests' }}
+    needs: [plan, build, shard]
+    if: always() && needs.plan.outputs.mode != 'build'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -181,6 +241,8 @@ jobs:
           merge-multiple: true
           path: ci-out
       - name: Times for the next split
+        # A full run's only: a quick run has times for the classes it picked.
+        if: needs.plan.outputs.mode == 'full'
         run: |
           python3 - <<'EOF'
           import glob, json
@@ -191,11 +253,14 @@ jobs:
           print(f"{len(times)} classes, {sum(times.values()):.0f} s in all")
           EOF
       - uses: actions/upload-artifact@v4
+        if: needs.plan.outputs.mode == 'full'
         with:
           name: ci-times
           path: ci-times.json
           retention-days: 30
-      - name: Every shard passed
+      - name: Everything passed
         run: |
-          echo "Shards: ${{ needs.shard.result }}"
-          test "${{ needs.shard.result }}" = success
+          echo "Plan: ${{ needs.plan.result }}, build: ${{ needs.build.result }}, shards: ${{ needs.shard.result }}"
+          test "${{ needs.plan.result }}" = success
+          test "${{ needs.build.result }}" = success
+          test "${{ needs.shard.result }}" = success || test "${{ needs.shard.result }}" = skipped
