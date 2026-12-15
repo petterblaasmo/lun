@@ -64,7 +64,10 @@ try:
         on = 1 if name == "away" else -1
         t.ok(f"{name}: never back the other way", all((b - a) * on >= 0 for a, b in zip(widths, widths[1:])), widths)
         off = max(abs(f["page"][0] - f["slot"][0]) for f in tr if "page" in f and "slot" in f)
-        t.ok(f"{name}: the page moves with the column", off <= 70, off)
+        # As far as a late page is let trail (PageRide.trail): where 150
+        # points of what is left of the slide meet what the column has gone
+        # of its 250. Held still, the page is all 250 off.
+        t.ok(f"{name}: the page moves with the column", off <= 95, off)
         rest = max(f["column"] for f in tr)
         lag = max(abs(f["lights"] - (f["column"] - rest)) for f in tr if not f["lightsHidden"])
         t.ok(f"{name}: the buttons ride the column's frames", lag <= 9, lag)

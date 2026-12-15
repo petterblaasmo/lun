@@ -85,7 +85,8 @@ def run(page):
         # Growing, a page that keeps up is asked for a size ahead, the rest
         # of it under the column (PageRide.lead): 60 to 100 points at most,
         # where one held still is the column's whole width under it.
-        off = [s for s in seen if abs(s[1]) > (110 if not busy and not p["was"] else 70)]
+        # Narrowing, a late one trails by up to 94 (PageRide.trail).
+        off = [s for s in seen if abs(s[1]) > (95 if p["was"] else 70 if busy else 110)]
         t.ok(f"{name}: the page moves with the column", not off, off[:6])
         if not busy:
             off = [s for s in seen if abs(s[2]) > 3]

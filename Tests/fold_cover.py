@@ -45,8 +45,11 @@ def check(label, slides=True):
     if not slides:
         t.ok(f"{label}: the room the page grew into was covered", a.get("covers", 0) >= 1, a.get("covers"))
     if slides:
-        # From the first pass the page has grown in, as it slides.
-        grown = [p for p in passes if p["folded"] and p["page"] > a["pageBefore"] + 0.5]
+        # From the first pass the column has moved in: the page is asked
+        # for its next size before that (PageRide.lead), with nothing bare.
+        at = [p["column"] for p in passes if isinstance(p.get("column"), (int, float))]
+        grown = [p for p in passes if p["folded"] and p["page"] > a["pageBefore"] + 0.5
+                 and isinstance(p.get("column"), (int, float)) and p["column"] < at[0] - 0.5]
         t.ok(f"{label}: covered while the column slides",
              bool(grown) and grown[0]["covered"] >= 1, [(p["at"], round(p["page"]), p["covered"]) for p in passes][:12])
     t.ok(f"{label}: the cover goes once the page is drawn", a.get("coveredAfter") == 0, a.get("coveredAfter"))
