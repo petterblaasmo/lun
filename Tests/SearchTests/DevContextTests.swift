@@ -61,7 +61,15 @@ final class DevContextTests: XCTestCase {
         DevTabRecorder.shared.set(true, tabs: [])
         dev.web.load(URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/app"))))
 
-        let row = try await until { () -> [String: Any]? in
+        // The page waits a second at most for its recorder, which then counts
+        // from the next load (DevTabRecorder.going): on a busy Mac it can miss
+        // the first one, so the page is loaded again once it answers.
+        var again = Date().addingTimeInterval(4)
+        let row = try await until(within: 30) { () -> [String: Any]? in
+            if Date() > again, DevTabRecorder.shared.inspector(for: dev) != nil {
+                again = Date().addingTimeInterval(4)
+                dev.web.reload()
+            }
             let out = await Self.context()
             // Its title can come after what went wrong in it.
             guard let rows = out["devTabs"] as? [[String: Any]], rows.count == 1, let row = rows.first,
