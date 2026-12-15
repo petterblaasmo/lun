@@ -63,7 +63,14 @@ final class DragCopyTests: XCTestCase {
                                 group: tab.groupID, groups: browser.tabGroups)
     }
 
-    private func pages(_ tabs: [Tab]) -> [String] { tabs.map { $0.address?.fragment ?? "" } }
+    /// Which page each is on, by the number after its "#". Awake, WebKit
+    /// says about:blank#1 as about:blank%231; a web address keeps its "#".
+    private func pages(_ tabs: [Tab]) -> [String] {
+        tabs.map { tab in
+            let parts = (tab.address?.absoluteString ?? "").replacingOccurrences(of: "%23", with: "#").split(separator: "#")
+            return parts.count == 2 ? String(parts[1]) : ""
+        }
+    }
 
     // MARK: - a tab
 
