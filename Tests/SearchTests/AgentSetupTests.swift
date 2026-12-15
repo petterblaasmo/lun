@@ -158,4 +158,90 @@ final class AgentAutoSetupTests: XCTestCase {
         XCTAssertEqual(AgentAutoSetup.list(["Claude Code"]), "Claude Code")
         XCTAssertEqual(AgentAutoSetup.list(["Claude Code", "Codex"]), "Claude Code and Codex")
     }
+
+    // MARK: - what it says
+
+    func testAsksToTurnAgentsOnAndNamesEachAppItAddsLunTo() throws {
+        let both = try XCTUnwrap(AgentAutoSetup.question(on: false, adding: ["Claude Code", "Codex"]))
+        XCTAssertEqual(both.title, "Let coding agents use Lun?")
+        XCTAssertTrue(both.detail?.contains("adds itself to Claude Code and Codex on this Mac") == true)
+        let none = try XCTUnwrap(AgentAutoSetup.question(on: false, adding: []))
+        XCTAssertFalse(none.detail?.contains("adds itself") == true, "nothing is added, so nothing is said to be")
+    }
+
+    func testWithAgentsOnOnlyAsksAboutAppsThatLackLun() {
+        XCTAssertNil(AgentAutoSetup.question(on: true, adding: []))
+        XCTAssertEqual(AgentAutoSetup.question(on: true, adding: ["Codex"])?.title, "Add Lun to Codex?")
+    }
+
+    /// The place it sends you to is where Settings has the agents.
+    func testNamesTheSettingsPageAgentsAreOn() throws {
+        let item = try XCTUnwrap(SettingsIndex.items.first { $0.id == "agents" })
+        let group = try XCTUnwrap(SettingsIndex.group(item.group))
+        XCTAssertEqual(AgentAutoSetup.place, "Settings › \(group.page.title) › \(group.title)")
+    }
+
+    func testSaysWhichAppFailedAndWhy() {
+        let said = AgentAutoSetup.report([
+            ("Claude Code", .init(ok: true)),
+            ("Codex", .init(ok: false, output: "Adding…", errors: "\u{1b}[31merror:\u{1b}[0m config.toml is read-only\n")),
+        ])
+        XCTAssertEqual(said.title, "Lun couldn't add itself to Codex")
+        XCTAssertTrue(said.detail?.hasPrefix("Lun is in Claude Code. ") == true)
+        XCTAssertTrue(said.detail?.hasSuffix("Codex: error: config.toml is read-only") == true, said.detail ?? "")
+    }
+
+    // MARK: - running the lines
+
+    /// A folder to be the home of stand-ins for `claude` and `codex`.
+    private func home(_ commands: [String: String]) throws -> [String: String] {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("auto-setup-\(UUID().uuidString)")
+        let bin = home.appendingPathComponent("bin")
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: home) }
+        for (name, script) in commands {
+            let file = bin.appendingPathComponent(name)
+            try "#!/bin/sh\n\(script)\n".write(to: file, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
+        }
+        return ["HOME": home.path, "PATH": bin.path]
+    }
+
+    func testFindsTheAgentsThatAreHere() throws {
+        XCTAssertEqual(AgentAutoSetup.detect(try home([:])), [])
+        let without = try home(["claude": "[ \"$1 $2\" = \"mcp get\" ] && exit 1; echo '[]'", "codex": "exit 0"])
+        XCTAssertEqual(AgentAutoSetup.detect(without), [.init(id: "claude", name: "Claude Code", has: false),
+                                                        .init(id: "codex", name: "Codex", has: false)])
+        let with = try home(["claude": "echo '[{\"id\": \"lun@lun\", \"name\": \"lun\"}]'"])
+        XCTAssertEqual(AgentAutoSetup.detect(with), [.init(id: "claude", name: "Claude Code", has: true, marketplace: true)])
+    }
+
+    func testReadsCodexsOwnFolder() {
+        XCTAssertEqual(AgentAutoSetup.codexConfig(["HOME": "/h"]).path, "/h/.codex/config.toml")
+        XCTAssertEqual(AgentAutoSetup.codexConfig(["HOME": "/h", "CODEX_HOME": "/c"]).path, "/c/config.toml")
+    }
+
+    /// An interactive shell prints what it likes before `env` does.
+    func testReadsTheEnvironmentAfterTheShellsOwnWords() {
+        let said = "Welcome=back\n\u{1b}[32mhi\u{1b}[0m\nPATH=/a:/b\0NOTE=one\ntwo=2\0EMPTY=\0"
+        XCTAssertEqual(AgentAutoSetup.variables(said), ["PATH": "/a:/b", "NOTE": "one\ntwo=2", "EMPTY": ""])
+    }
+
+    /// Something a shell's start-up left running holds its output open; the
+    /// answer is still there as soon as the shell is done.
+    func testDoesntWaitForWhatAShellLeftRunning() {
+        let began = Date()
+        let result = AgentAutoSetup.run("/bin/sleep 20 & echo done", ["HOME": "/", "PATH": ""])
+        XCTAssertTrue(result.ok)
+        XCTAssertEqual(result.output, "done\n")
+        XCTAssertLessThan(Date().timeIntervalSince(began), 10)
+    }
+
+    func testStopsACommandThatTakesTooLong() {
+        let began = Date()
+        let result = AgentAutoSetup.run("/bin/sleep 20 && echo done", ["HOME": "/", "PATH": ""], timeout: 1)
+        XCTAssertFalse(result.ok)
+        XCTAssertTrue(result.why.contains("longer than 1 seconds"), result.why)
+        XCTAssertLessThan(Date().timeIntervalSince(began), 10)
+    }
 }

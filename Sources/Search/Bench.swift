@@ -6403,7 +6403,36 @@ final class Bench {
             // `close` its tools there, `load` an installed one (its checks
             // run again). Always what is offered, installed, loaded and why
             // one failed, and whether the release checks apply.
+            // `agents` is the question after the first download
+            // (AgentAutoSetup): asked with "home", a folder whose bin holds
+            // stand-ins for `claude` and `codex`, never yours; then without
+            // it, the question that is up, drawn to "path" and answered with
+            // "answer". (`press` with "sheet" gives it a key.)
             guard Store.testing else { answer(["error": "devtools only works on a --test run"]); return }
+            if request["action"] as? String == "agents" {
+                if let home = request["home"] as? String {
+                    AgentAutoSetup.environmentForTest = ["HOME": home, "PATH": home + "/bin"]
+                    AgentAutoSetup.offer()
+                    answer(["offered": true])
+                    return
+                }
+                guard let sheet = Links.window?.attachedSheet as? QuestionSheet, let card = sheet.contentView else {
+                    answer(["up": false, "on": browser.prefs.agents,
+                            "asked": Store.settings.bool(forKey: AgentAutoSetup.askedKey)])
+                    return
+                }
+                if let path = request["path"] as? String {
+                    sheet.appearance = browser.window?.effectiveAppearance
+                    card.layoutSubtreeIfNeeded()
+                    guard let drawn = card.bitmapImageRepForCachingDisplay(in: card.bounds) else { answer(["error": "nothing drawn"]); return }
+                    card.cacheDisplay(in: card.bounds, to: drawn)
+                    try? drawn.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                }
+                answer(["up": true, "title": sheet.question.title, "detail": sheet.question.detail ?? "",
+                        "confirm": sheet.question.confirm, "cancel": sheet.question.cancel ?? ""])
+                if let yes = request["answer"] as? Bool { sheet.question.answer(yes) }
+                return
+            }
             let packages = DevToolsPackages.shared
             let id = request["id"] as? String ?? ""
             switch request["action"] as? String {
