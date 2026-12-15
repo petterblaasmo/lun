@@ -2834,7 +2834,8 @@ struct ContentView: View {
             // unused (pageFirst): a document or a drawing keeps its own
             // undo. Not in a panel or another window.
             // The same for a move of tabs into a folder or a group, or out
-            // of one (Browser.lastMove): all of them back in one step.
+            // of one, and for tabs put side by side or a divider let go
+            // (Browser.lastMove): all of them back in one step.
             guard browser.prefs.undoReopensTab, let window, event.window === window else { return false }
             if browser.canUndoMove {
                 browser.undoMove()
