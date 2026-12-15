@@ -20,17 +20,22 @@ final class QuitConfirmationTests: XCTestCase {
         Links.downloading = { Shared.fetches.downloading }
     }
 
-    /// Lun decides: asked only while a download comes in, the switch gone
-    /// whatever it held (RetiredSettings).
-    func testAsksOnlyWhileADownloadComesIn() {
+    /// Lun decides: always asked, the switch gone whatever it held
+    /// (RetiredSettings). Return quits when nothing is coming in.
+    func testAsksEvenWithNoDownload() {
         XCTAssertNil(SettingsIndex.item("quit.confirm"))
         XCTAssertTrue(RetiredSettings.keys.contains(Preferences.confirmQuitKey))
         Links.downloading = { false }
-        Store.settings.set(true, forKey: Preferences.confirmQuitKey)
+        Store.settings.set(false, forKey: Preferences.confirmQuitKey)
         defer { Store.settings.removeObject(forKey: Preferences.confirmQuitKey) }
-        XCTAssertTrue(Links.shouldQuit())
-        XCTAssertNil(NSApp.modalWindow)
-        XCTAssertFalse(Shared.fetches.downloading, "nothing coming in")
+        XCTAssertFalse(answer("Cancel"))
+        XCTAssertFalse(answer { self.press(keyCode: 53, "\u{1b}") })
+        XCTAssertTrue(answer {
+            let question = (NSApp.modalWindow as? QuestionSheet)?.question
+            XCTAssertEqual(question?.returnCancels, false)
+            XCTAssertEqual(question?.destructive, false)
+            self.press(keyCode: 36, "\r")
+        })
     }
 
     func testCancelDeclinesQuitAndCanAskAgain() {

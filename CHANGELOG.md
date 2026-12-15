@@ -19,6 +19,7 @@
 
 ## 0.4.11
 
+- ⌘Q and Quit Lun ask before closing the browser, so a stray ⌘Q doesn't quit.
 - Sign-in suggestions appear in a sign-in frame from the same site, such as the one on App Store Connect, and picking an account fills that frame only.
 - An extension manager can turn other extensions on and off from its popup, and the change is kept.
 - Developer Tools Full reads large source maps without stalling Lun, and a large map fetched from its server loads.
