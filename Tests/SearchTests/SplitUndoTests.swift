@@ -152,6 +152,10 @@ final class SplitUndoTests: XCTestCase {
         let (browser, t) = setUpRow()
         browser.pin(t[1])
         browser.pin(t[2], listed: true)
+        // A pin takes its title for good the first time its page is awake
+        // (settlePinTitle), which a split wakes it for and no undo takes back.
+        t[1].pinTitle = "1"
+        t[2].pinTitle = "2"
         browser.select(t[0])
         Browser.lastMove = nil
         browser.writeSession(now: true)
