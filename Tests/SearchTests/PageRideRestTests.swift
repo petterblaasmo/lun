@@ -58,7 +58,12 @@ final class PageRideRestTests: XCTestCase {
     /// a page of no width or less.
     func testTwoPagesInAWindowTooNarrowWithTheColumn() throws {
         let pair = try stages(pages: 2)
-        for away in [true, false] { try slide(pair, scale: 2, column: 400, right: false, away: away, window: 560) }
+        for away in [true, false, true] {
+            try slide(pair, scale: 2, column: 400, right: false, away: away, window: 560)
+            for staged in [pair.slid, pair.still] {
+                XCTAssertEqual(staged.webs.filter { $0.superview != nil }.count, away ? 2 : 1, away ? "away" : "back")
+            }
+        }
     }
 
     private struct Staged {
@@ -122,7 +127,12 @@ final class PageRideRestTests: XCTestCase {
             one.layoutSubtreeIfNeeded()
         }
         for (web, other) in zip(pair.slid.webs, pair.still.webs) {
-            let slot = try XCTUnwrap(web.superview, what), plain = try XCTUnwrap(other.superview, what)
+            // No room for it beside the other: taken off its slot (PaneStage.feed).
+            guard let plain = other.superview else {
+                XCTAssertNil(web.superview, what)
+                continue
+            }
+            let slot = try XCTUnwrap(web.superview, what)
             XCTAssertEqual(slot.isHidden, plain.isHidden, what)
             guard !plain.isHidden else { continue }
             XCTAssertEqual(slot.frame, plain.frame, what)
