@@ -88,6 +88,16 @@ jobs:
           DRAFT: ${{ github.event.pull_request.draft }}
           BASE: ${{ github.base_ref }}
         run: python3 scripts/ci/plan.py
+      - name: A note that Apple silicon is short
+        # For the runs of the next hour (scripts/ci/plan.py).
+        if: steps.plan.outputs.short == 'true'
+        run: date -u +%FT%TZ > silicon-short.txt
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.short == 'true'
+        with:
+          name: silicon-short
+          path: silicon-short.txt
+          retention-days: 1
 
   build:
     # Everything compiles: the app, the developer tools packages, the tests.
@@ -198,6 +208,43 @@ jobs:
           name: tests-1
           path: ci-out/
           retention-days: 7
+
+  spare:
+    # Main's build for the Intel Macs too, so that the day GitHub runs short
+    # of Apple silicon a pull request sent to Intel starts from a build and
+    # not from nothing (18 minutes). Nothing waits for it or fails with it.
+    name: Build for Intel
+    needs: plan
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.plan.outputs.mac != 'macos-26-intel'
+    runs-on: macos-26-intel
+    continue-on-error: true
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: The same time for the same file
+        id: tools
+        run: |
+          python3 scripts/ci/mtimes.py
+          echo "swift=$(swift --version 2>&1 | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+      - name: What the last build left
+        uses: actions/cache/restore@v4
+        with:
+          path: .build
+          key: build-${{ steps.tools.outputs.swift }}-${{ github.sha }}
+          restore-keys: build-${{ steps.tools.outputs.swift }}-
+      - name: Build everything
+        run: |
+          if ! swift build --build-tests > build.log 2>&1; then
+            grep -E "error:" build.log | sort -u | head -50
+            tail -40 build.log
+            exit 1
+          fi
+          tail -1 build.log
+      - name: Keep the build for the next
+        uses: actions/cache/save@v4
+        with:
+          path: .build
+          key: build-${{ steps.tools.outputs.swift }}-${{ github.sha }}
 
   shard:
     # A full run with Macs to spare: the tests, spread over several.
