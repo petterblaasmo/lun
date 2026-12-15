@@ -15,10 +15,17 @@ final class SplitHairlineTests: XCTestCase {
         host.appearance = NSAppearance(named: dark ? .darkAqua : .aqua)
         host.frame = NSRect(x: 0, y: 0, width: side, height: side)
         host.layoutSubtreeIfNeeded()
-        let rep = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))
+        // In sRGB, and its bytes as they are: the view's own bitmap mixes a
+        // see-through grey at gamma 1.8, lighter than any screen shows it.
+        let plain = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(side), pixelsHigh: Int(side),
+                                                   bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                   colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        let rep = try XCTUnwrap(plain.retagging(with: .sRGB))
         host.cacheDisplay(in: host.bounds, to: rep)
-        let c = rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB) ?? .clear
-        return (c.redComponent + c.greenComponent + c.blueComponent) / 3
+        var pixel = [Int](repeating: 0, count: 4)
+        rep.getPixel(&pixel, atX: rep.pixelsWide / 2, y: rep.pixelsHigh / 2)
+        XCTAssertEqual(pixel[3], 255, "drawn all through")
+        return CGFloat(pixel[0] + pixel[1] + pixel[2]) / 3 / 255
     }
 
     private let grounds: [(String, Greys, Color)] = [("white", .white, Palette.ground), ("frame", .frame, Palette.frame)]
