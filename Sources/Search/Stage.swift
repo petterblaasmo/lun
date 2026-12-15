@@ -398,11 +398,14 @@ struct PageRide {
     /// Twice over this, or once over `stuck`, and the page is a slow one.
     static let slow: CFTimeInterval = 0.045
     static let stuck: CFTimeInterval = 0.09
-    /// How far ahead a growing page is asked for: two frames and a half at
-    /// 120 Hz, what most pages take, or what this one took the last time,
-    /// and a frame more.
-    static let lead: CFTimeInterval = 0.02
+    /// What most pages take over a size: two frames and a half at 120 Hz.
+    static let usual: CFTimeInterval = 0.02
     static let frame: CFTimeInterval = 1.0 / 120
+    /// How far ahead a growing page is asked for, at least: a size is seen
+    /// until the next is drawn, so it has to last for that one too. Asked
+    /// only as far ahead as one takes, a page was up to 60 points short at
+    /// the far edge as the column went, a header's end off with it.
+    static let lead: CFTimeInterval = 0.035
     /// How far the page's drawing may trail the moving edge, at the start:
     /// three frames' worth, and less for a page that isn't keeping up.
     static let trail: CGFloat = 150
@@ -421,11 +424,29 @@ struct PageRide {
     /// the rest of it goes with the edge that moves, until at the end it is
     /// against that edge altogether. `behind`, 0 to 1, is how sure it is
     /// that the page isn't keeping up, and lets go of the first edge sooner.
+    ///
+    /// A page that keeps up as it grows is ahead of its stage: what it is
+    /// too wide stays under the column, and its far end where it belongs.
     func shift(drawn: CGFloat, width: CGFloat, behind: CGFloat) -> CGFloat {
         guard leading else { return 0 }
         let late = width - drawn
+        if late < 0, goal.width >= width, behind < 1 { return late }
         let trail = (Self.trail + (Self.slowTrail - Self.trail) * behind) * left
         return min(min(trail, Self.bare), max(-trail, late))
+    }
+
+    /// How much of what is `left` of ⌘S's spring (Motion.docking, damped all
+    /// the way) goes in the next `time` seconds. From the card's pace alone,
+    /// nothing as it starts and rising after, the first sizes were short.
+    static func gone(of left: CGFloat, in time: CFTimeInterval) -> CGFloat {
+        guard left > 0.001, left <= 1 else { return 0 }
+        func rest(_ x: Double) -> Double { (1 + x) * exp(-x) }
+        var low = 0.0, high = 12.0
+        for _ in 0..<24 {
+            let middle = (low + high) / 2
+            if rest(middle) > Double(left) { low = middle } else { high = middle }
+        }
+        return 1 - CGFloat(rest(low + time * 2 * .pi / Motion.dockResponse)) / left
     }
 
     /// The size to lay the page out at now, given the one it last was asked
@@ -438,7 +459,8 @@ struct PageRide {
         // a size behind, a bare strip ran along the column's edge. What is
         // too wide is cut, which is how it is left going narrower.
         guard goal.width > stage.width else { return stage }
-        let ahead = min(1, pace * CGFloat(max(Self.lead, took + Self.frame)))
+        let soon = max(Self.lead, took * 1.5 + Self.frame)
+        let ahead = min(1, max(pace * CGFloat(soon), Self.gone(of: left, in: soon)))
         // Never back: the card slowing down, what is ahead of it now is
         // short of what was asked for a moment ago.
         // In whole points, as every other size of the page is: between
@@ -499,21 +521,30 @@ final class PinnedDrawing {
     /// How long WebKit took over the last size it was asked for.
     private var took: CFTimeInterval = 0
     /// The page isn't keeping up with this slide. Found out afresh each
-    /// time: kept for the next, one busy moment had a page carried along
-    /// for good, its one long step slower to draw than the short ones.
+    /// time the page narrows, and kept for the next time it grows and no
+    /// longer: there a slow page has the rest of its room bare until it is
+    /// drawn, and one size on the way first had it wait twice as long. Kept
+    /// for good, one busy moment had a page carried along ever after, its
+    /// one long step slower to draw than the short ones.
     private var slow = false
+    private var growing = false
+    private var slowNarrowing = false
 
-    func startRide() {
+    func startRide(growing: Bool) {
+        if !self.growing { slowNarrowing = slow }
+        self.growing = growing
         asked = nil
         lates = 0
         took = 0
-        slow = false
+        slow = growing && slowNarrowing
     }
 
     /// Another page in this stage: what is known of the last one, and
     /// WebKit's clip lifted round it, are not this one's.
     func newPage() {
-        startRide()
+        slow = false
+        slowNarrowing = false
+        startRide(growing: false)
         letGo(rest: nil)
         givenUp = nil
     }
@@ -565,8 +596,8 @@ final class PinnedDrawing {
         }
         let size = landed != nil ? bounds : ride.size(asked: web.frame.size, drawn: done, slow: slow, stage: bounds, took: took)
         if !near(size, web.frame.size) { asked = now }
-        // From two frames and a half late to four more.
-        let behind = slow ? 1 : asked.map { min(1, max(0, (now - $0 - PageRide.lead) / 0.035)) } ?? 0
+        // From two frames and a half late to three more.
+        let behind = slow ? 1 : asked.map { min(1, max(0, (now - $0 - PageRide.usual) / 0.025)) } ?? 0
         let scale = window.backingScaleFactor
         shift = (ride.shift(drawn: drawn.width, width: bounds.width, behind: behind) * scale).rounded() / scale
         // The drawing may reach past the view either way: the stage cuts it.
@@ -1252,7 +1283,7 @@ final class StageView: NSView {
 
     func ride(_ ride: PageRide?) {
         if let ride {
-            if riding == nil || landed != nil { pinned.startRide() }
+            if riding == nil || landed != nil { pinned.startRide(growing: ride.goal.width > bounds.width) }
             riding = ride
             landed = nil
             needsLayout = true

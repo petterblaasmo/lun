@@ -11,6 +11,10 @@ final class PageRideTests: XCTestCase {
         let ride = PageRide(goal: wide, left: 0.8, leading: true)
         XCTAssertEqual(ride.shift(drawn: 1030, width: 1050, behind: 0), PageRide.bare)
         XCTAssertEqual(ride.shift(drawn: 1070, width: 1050, behind: 0), -20)
+        // However far ahead it was asked for, while it keeps up.
+        XCTAssertEqual(PageRide(goal: wide, left: 0.3, leading: true).shift(drawn: 1240, width: 1150, behind: 0.5), -90)
+        // Not a slow one, laid out at its last size at once: it goes along.
+        XCTAssertEqual(PageRide(goal: wide, left: 0.5, leading: true).shift(drawn: 1250, width: 1100, behind: 1), -24)
     }
 
     func testWiderThanItsDrawingItLeavesNoGapByTheColumn() {
@@ -33,21 +37,31 @@ final class PageRideTests: XCTestCase {
         XCTAssertEqual(ride.size(asked: wide, drawn: true, slow: false, stage: stage), stage)
     }
 
-    func testGrowingItIsAskedALittleAheadAndNeverPastTheEnd() {
+    func testGrowingItIsAskedAheadAndNeverPastTheEnd() {
         let stage = CGSize(width: 1100, height: 800)
-        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 10)
-            .size(asked: narrow, drawn: true, slow: false, stage: stage).width, 1130)
-        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 6.15)
-            .size(asked: narrow, drawn: true, slow: false, stage: stage).width, 1119)
-        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 100)
-            .size(asked: narrow, drawn: true, slow: false, stage: stage), wide)
+        func width(asked: CGFloat = 1000, left: CGFloat = 0.6, pace: CGFloat = 0, took: Double = 0) -> CGFloat {
+            PageRide(goal: wide, left: left, leading: true, pace: pace)
+                .size(asked: CGSize(width: asked, height: 800), drawn: true, slow: false, stage: stage, took: took).width
+        }
+        // Where the card will be 35 ms on: 150 points to go, 41.8% of them gone by then.
+        XCTAssertEqual(width(), 1163)
+        // Whole points, and quicker than the spring, as the card goes.
+        XCTAssertEqual(width(pace: 20.3), 1207)
+        XCTAssertEqual(width(pace: 100), wide.width)
         // Nor back from what it was asked a moment ago.
-        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 5)
-            .size(asked: CGSize(width: 1140, height: 800), drawn: true, slow: false, stage: stage).width, 1140)
-        // A page that took longer is asked further ahead: 30 ms and a frame
-        // more is 57.5 points on, rounded up.
-        XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 10)
-            .size(asked: narrow, drawn: true, slow: false, stage: stage, took: 0.03).width, 1158)
+        XCTAssertEqual(width(asked: 1190), 1190)
+        // A page that took longer is asked further ahead.
+        XCTAssertGreaterThan(width(took: 0.03), width())
+        for left in [1, 0.9, 0.5, 0.1, 0.01, 0.0001] as [CGFloat] {
+            XCTAssertLessThanOrEqual(width(left: left, took: 0.04), wide.width)
+        }
+    }
+
+    func testWhatIsLeftOfTheSlide() {
+        // As it starts it has no speed, and still some way to go soon.
+        XCTAssertEqual(PageRide.gone(of: 1, in: 0.035), 0.208, accuracy: 0.002)
+        XCTAssertEqual(PageRide.gone(of: 0.6, in: 0), 0, accuracy: 0.001)
+        XCTAssertEqual(PageRide.gone(of: 0, in: 0.035), 0)
     }
 
     func testASlowPageIsLaidOutOnce() {
