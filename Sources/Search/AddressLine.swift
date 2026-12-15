@@ -203,6 +203,9 @@ struct AddressLine: View {
                                 }
                         }
                     }
+                    // Dropped in a Finder folder it is a .webloc (#1529).
+                    // Above the page a press carried off moves the window.
+                    .dragsAddress(of: tab, when: !movesWindow)
                 } else {
                     Ask()
                 }
@@ -242,6 +245,7 @@ struct AddressLine: View {
             // Not while the card is open over it, which takes its own presses.
             .overlay { if movesWindow { DragOrClick(armed: !editing) { press() } } }
             .onTapGesture { press() }
+            .keepsOwnAddress(of: tab, in: browser, when: inColumn)
             .shortcutHelp("Type an address or a search", "file.openAddress")
             // The button waits for the pointer.
             .contextMenu {
