@@ -25,9 +25,14 @@ final class ReloadKeyFirstTests: XCTestCase {
         XCTAssertTrue(ContentView.keptFromPage("w", shifted: true, option: false))
         XCTAssertTrue(ContentView.keptFromPage("n", shifted: true, option: false))
         XCTAssertTrue(ContentView.keptFromPage("[", shifted: true, option: false))
-        XCTAssertTrue(ContentView.keptFromPage("k", shifted: false, option: false))
         XCTAssertFalse(ContentView.keptFromPage("f", shifted: false, option: false))
         XCTAssertFalse(ContentView.keptFromPage("[", shifted: false, option: false))
+    }
+
+    /// Slack, GitHub and others have a menu of their own on ⌘K: theirs on
+    /// the first press, Search Tabs on the second (PressAgain).
+    func testSearchTabsIsThePagesFirst() {
+        XCTAssertFalse(ContentView.keptFromPage("k", shifted: false, option: false))
     }
 
     /// Cleared in Settings › Shortcuts, ⌘R is freed before the page's turn

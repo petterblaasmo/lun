@@ -37,9 +37,11 @@ import Security
 // - Verification codes go the same way: which accounts have one is asked for
 //   when the caret is in a box for a code, the code once you pick its account,
 //   and macOS may ask for Touch ID then. Never kept.
-// - Never in a private tab, never over plain http, never in a frame (the
-//   form script is the main frame's only), and only for the site the page is
-//   on: an account the helper keeps for another site is not offered.
+// - Never in a private tab, never over plain http, never in a frame of
+//   another site (a sign-in frame of the page's own site, as App Store
+//   Connect's from idmsa.apple.com, is the page's: FormRelay.sameSite), and
+//   only for the site the page is on: an account the helper keeps for
+//   another site is not offered.
 //
 // The helper is the one on the system volume, checked to be signed by Apple
 // as that helper before it is run: a file somewhere else claiming the name

@@ -215,7 +215,7 @@ struct BoostPanel: View {
                         turned.off.toggle()
                         styles.set(turned, on: host)
                     }
-                    .disabled(boost.isEmpty && curtain.veils(on: host).isEmpty && !boost.off)
+                    .disabled(boost.isEmpty && curtain.veils(on: host).isEmpty && !boost.off && !styles.styledEverywhere)
                 }
                 if section == .advanced {
                     BoostFiner(colour: boost.colour, draft: draft, preview: { styles.preview($0, on: host) }) { tint in
@@ -235,7 +235,7 @@ struct BoostPanel: View {
                 BoostLine(title: "Zap", detail: Text(curtain.veils(on: host).isEmpty ? "" : "\(curtain.veils(on: host).count)").monospacedDigit(),
                      help: "What is hidden on this site") { browser.boostSection = .zap }
                 BoostLine(title: "Code", detail: Text("{}").font(.system(size: 13, weight: .semibold, design: .monospaced)),
-                     strong: !boost.css.isEmpty, help: "Your own CSS for this site") { browser.boostSection = .code }
+                     strong: !boost.css.isEmpty || styles.styledEverywhere, help: "Your own CSS for this site or every site") { browser.boostSection = .code }
             }
             .padding(16)
             VStack(spacing: 0) {
@@ -621,18 +621,28 @@ private struct BoostShareButton: View {
 
 // MARK: - code
 
-/// Code: your own CSS for the site, after the rest of the Boost. Kept a
-/// moment after the last key, so a half-typed rule isn't sent to every
-/// open page of the site on each letter.
+/// Code: your own CSS for the site, after the rest of the Boost; or, with
+/// Every Site, CSS for every website (#1480), worn before each site's own.
+/// Kept a moment after the last key, so a half-typed rule isn't sent to
+/// every open page on each letter. A .css file can be read in, as Safari's
+/// Style Sheet setting takes one; what it held is then kept here.
 struct BoostCode: View {
     let host: String
     @ObservedObject private var styles = SiteStyles.shared
+    @State private var everySite = false
     @State private var text = ""
     @State private var pending: DispatchWorkItem?
     @FocusState private var typing: Bool
 
+    /// Where what is typed is kept: the site, or every site.
+    private var key: String { everySite ? SiteStyles.everySite : host }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                BoostKey(title: "This Site", on: !everySite, help: "Your own CSS for this site") { scope(false) }
+                BoostKey(title: "Every Site", on: everySite, help: "Your own CSS for every site") { scope(true) }
+            }
             ZStack(alignment: .topLeading) {
                 if text.isEmpty {
                     Text("body { … }")
@@ -652,32 +662,62 @@ struct BoostCode: View {
             }
             .frame(height: 260)
             .background(Palette.fill, in: RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
-            Text("For every page of this site, after the rest of the boost.")
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.muted)
-                .padding(.leading, 2)
+            HStack(alignment: .firstTextBaseline) {
+                Text(everySite ? "For every page of every site, before each site’s own."
+                               : "For every page of this site, after the rest of the boost.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.muted)
+                Spacer(minLength: 8)
+                Button("Open File…", action: openFile)
+                    .buttonStyle(.plain)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                    .help("Read CSS in from a .css file")
+            }
+            .padding(.horizontal, 2)
         }
         .onAppear {
-            text = styles.written(on: host)
+            // At what there is: every site's, while this site has none.
+            everySite = styles.written(on: host).isEmpty && styles.styledEverywhere
+            text = styles.written(on: key)
             typing = true
         }
         .onChange(of: text) { _, now in
-            guard now != styles.written(on: host) else { return }
+            guard now != styles.written(on: key) else { return }
             pending?.cancel()
-            let work = DispatchWorkItem { [host] in
-                var boost = SiteStyles.shared.boost(on: host)
+            let work = DispatchWorkItem { [key] in
+                var boost = SiteStyles.shared.boost(on: key)
                 boost.css = now
                 boost.off = false
-                SiteStyles.shared.set(boost, on: host)
+                SiteStyles.shared.set(boost, on: key)
             }
             pending = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
         }
-        .onChange(of: styles.written(on: host)) { _, now in
+        .onChange(of: styles.written(on: key)) { _, now in
             // Reset, or a change from elsewhere, while the page is up.
             if pending == nil || now.isEmpty, now != text { text = now }
         }
         .onDisappear(perform: settle)
+    }
+
+    /// The site's CSS or every site's, what was typed kept first.
+    private func scope(_ every: Bool) {
+        guard every != everySite else { return }
+        settle()
+        everySite = every
+        text = styles.written(on: key)
+        typing = true
+    }
+
+    /// A .css file's text into the editor, kept as if typed.
+    private func openFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: "css") ?? .plainText]
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url,
+              let css = try? String(contentsOf: url, encoding: .utf8) else { return }
+        text = css
     }
 
     /// What was typed, kept now rather than in a moment.
@@ -685,9 +725,9 @@ struct BoostCode: View {
         guard let work = pending else { return }
         work.cancel()
         pending = nil
-        var boost = styles.boost(on: host)
+        var boost = styles.boost(on: key)
         boost.css = text
-        styles.set(boost, on: host)
+        styles.set(boost, on: key)
     }
 }
 

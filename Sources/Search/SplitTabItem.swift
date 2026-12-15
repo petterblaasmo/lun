@@ -235,7 +235,7 @@ private struct SplitTabHalf: View {
                 }
             }
             .overlay {
-                if interactive { MiddleClick { browser.closeTab(tab) } }
+                if interactive { MiddleClick(tap: true) { browser.closeTab(tab) } }
             }
             .onHover { over in
                 if over { hovered = tab.id }

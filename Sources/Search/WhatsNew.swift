@@ -98,12 +98,64 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.5.1",
+            date: "14 December",
+            headline: "A Library, and no history kept.",
+            lead: "Downloads, pictures and archived tabs in one Library, a history you can stop keeping, and CSS for every site.",
+            painting: "backer-lamplight-900.webp",
+            hero: Picture(light: "library-light.jpg", dark: "library-dark.jpg"),
+            features: [
+                Feature(symbol: "photo.on.rectangle", title: "Library", line: "Media, downloads, archived tabs"),
+                Feature(symbol: "clock.badge.xmark", title: "Keep no history", line: "And stay signed in"),
+                Feature(symbol: "paintbrush", title: "CSS for every site", line: "In Boost's Code"),
+            ],
+            more: ["Open a link in a profile from a script"]
+        ),
+        Release(
+            version: "0.5.0",
+            date: "14 December",
+            headline: "Groups put away, folders moved.",
+            lead: "Put a tab group away and bring it back later, move a pin folder to another space, and see where a dragged group lands.",
+            painting: "munch-winter-900.webp",
+            features: [
+                Feature(symbol: "tray.and.arrow.down", title: "Put groups away", line: "Back from Put-Away Groups"),
+                Feature(symbol: "folder", title: "Folders between spaces", line: "Move Folder to Space"),
+                Feature(symbol: "hand.tap", title: "Three-finger tap", line: "Closes the tab under it"),
+            ],
+            more: ["A line where a dragged group lands", "Manage Profiles…", "⌘K goes to the page first"]
+        ),
+        Release(
+            version: "0.4.11",
+            date: "13 December",
+            headline: "Signed in, wherever the box is.",
+            lead: "Passwords are offered in a same-site sign-in frame, extension managers switch extensions, and big source maps load quietly.",
+            painting: "fearnley-winter-900.webp",
+            features: [
+                Feature(symbol: "key", title: "Sign-in frames", line: "Suggestions on App Store Connect"),
+                Feature(symbol: "puzzlepiece.extension", title: "Extension managers", line: "Switch extensions on and off"),
+                Feature(symbol: "curlybraces", title: "Big source maps", line: "Read without stalling Lun"),
+            ],
+            more: ["Fills only the frame it came from", "A fetched source map loads"]
+        ),
+        Release(
+            version: "0.4.10",
+            date: "13 December",
+            headline: "The video comes with you.",
+            lead: "Videos in embedded players float too, to another tab or another Lun window, and YouTube's sponsored rows are gone.",
+            painting: "dahl-sognefjord-900.webp",
+            features: [
+                Feature(symbol: "pip", title: "Embeds float too", keys: ["⇧", "⌘", "P"], line: "for any video on the page"),
+                Feature(symbol: "macwindow.on.rectangle", title: "Across windows", line: "Floats on leaving the window"),
+                Feature(symbol: "nosign", title: "Fewer YouTube ads", line: "Sponsored rows hidden"),
+            ],
+            more: ["Discord's video floats alone", "A floating window when PiP is refused"]
+        ),
+        Release(
             version: "0.4.9",
             date: "11 December",
             headline: "See what you're closing.",
             lead: "The tab steps back when you point at its ×, pages that hold gigabytes sleep sooner, and bookmark menus stay open.",
             painting: "thaulow-river-900.webp",
-            hero: Picture(light: "cross-light.jpg", dark: "cross-dark.jpg"),
             features: [
                 Feature(symbol: "xmark.square", title: "A key under the ×", line: "And an × on every icon"),
                 Feature(symbol: "memorychip", title: "Heavy pages let go", line: "Asleep after five minutes unseen"),

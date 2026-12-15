@@ -35,8 +35,9 @@ case "$MODE" in
   *) echo "usage: ./dev.sh [once|fresh|stop]" >&2; exit 1 ;;
 esac
 
-# The dev copy's process, found by its own binary's path: the real Lun has
-# the same bundle identifier, so asking by identifier could reach it.
+# The dev copy's process, found by its own binary's path: every dev build
+# on this Mac has the same bundle identifier, so asking by identifier could
+# reach another checkout's.
 running() {
   pgrep -f "$PWD/$APP/Contents/MacOS/Lun" || true
 }
@@ -96,7 +97,7 @@ if [ "$MODE" = fresh ]; then
   done
   STORE=$(printf '5E4C%04X-%04X-4000-8000-000000000001' $((HASH >> 16)) $((HASH & 0xFFFF)))
   defaults delete "$SUITE" 2>/dev/null || true
-  rm -rf "$HOME/Library/WebKit/com.lunbrowser.lun/WebsiteDataStore/$STORE"
+  rm -rf "$HOME/Library/WebKit/com.lunbrowser.lun.dev/WebsiteDataStore/$STORE"
   echo "world \"$WORLD\" wiped"
 fi
 

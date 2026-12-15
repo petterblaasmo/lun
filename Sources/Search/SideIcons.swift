@@ -262,7 +262,7 @@ struct IconTile: View, Equatable {
         })
         .modifier(ModifiedTabClick { if interactive { browser.extendTabSelection(to: tab, modifiers: $0) } })
         .modifier(OptionClick { if interactive { browser.optionClick(tab) } })
-        .overlay { if interactive { MiddleClick(act: close) } }
+        .overlay { if interactive { MiddleClick(tap: true, act: close) } }
         .onHover { over in hovering = over }
         // Begun again for another tab in this tile, and for one just picked:
         // the second of two quick clicks must not meet its cross.

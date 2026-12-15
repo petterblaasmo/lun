@@ -95,9 +95,15 @@ final class InstanceLock {
             case .owner(let lock):
                 held = lock
             case .alreadyRunning(let pid):
+                let running = pid.flatMap(NSRunningApplication.init(processIdentifier:))
+                // Links for a profile, from a script: passed on quietly,
+                // and nothing brought forward (#1479).
+                if let status = Handover.toProfile(arguments: CommandLine.arguments, folder: root, running: running) {
+                    exit(status)
+                }
                 // What this launch was asked to open goes to that Lun too
                 // (Handover), without anything here being read or written.
-                Handover.forward(to: pid.flatMap(NSRunningApplication.init(processIdentifier:)))
+                Handover.forward(to: running)
                 fputs("Lun: another Lun\(pid.map { " (process \($0))" } ?? "") has \(root.path) open; brought it forward.\n", stderr)
                 exit(EXIT_SUCCESS)
             }

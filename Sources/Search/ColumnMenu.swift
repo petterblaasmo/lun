@@ -44,6 +44,22 @@ enum ColumnMenu {
             if key.control { mask.insert(.control) }
             reopen.keyEquivalentModifierMask = mask
         }
+        // Groups put away from this space (#1407), the newest first: where
+        // there is no group to right-click, this is where one is looked for.
+        let kept = browser.prefs.usesTabGroups && !browser.isPrivate ? PutAwayGroups.shared.kept(in: browser.spaceID) : []
+        if !kept.isEmpty {
+            let item = NSMenuItem(title: "Put-Away Groups", action: nil, keyEquivalent: "")
+            let groups = NSMenu()
+            for group in kept {
+                let back = NSMenuItem(title: group.name, action: #selector(Do.go), keyEquivalent: "")
+                let does = Do { [weak browser] in browser?.bringBack(group.id) }
+                back.target = does
+                back.representedObject = does
+                groups.addItem(back)
+            }
+            item.submenu = groups
+            menu.addItem(item)
+        }
         if !strip, browser.layout.showsPinFolders, !browser.websitePopup {
             add("New Folder") { [weak browser] in _ = browser?.newPinFolder() }
             add("New Live Folder…") { [weak browser] in

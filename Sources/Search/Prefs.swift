@@ -750,6 +750,13 @@ final class Preferences: ObservableObject {
     @Published var clearKeepsFront: Bool {
         didSet { store.set(clearKeepsFront, forKey: "tabs.clearKeepsFront") }
     }
+    /// History's Keep (#1244): off, no page is written down — not in
+    /// History, the address field's endings or the tabs Lun puts away —
+    /// while cookies and sign-ins stay, as a private tab's never do. On
+    /// unless turned off.
+    @Published var keepsHistory: Bool {
+        didSet { store.set(keepsHistory, forKey: "history.keep") }
+    }
     /// The ad blocker. On unless turned off; there is nothing else to it.
     @Published var shielded: Bool {
         didSet { store.set(shielded, forKey: "shield") }
@@ -1684,6 +1691,7 @@ final class Preferences: ObservableObject {
         tabClickKeepsName = store.bool(forKey: "tabs.clickKeepsName")
         tabClickRenames = store.bool(forKey: "tabs.clickRenames")
         clearKeepsFront = store.bool(forKey: "tabs.clearKeepsFront")
+        keepsHistory = store.object(forKey: "history.keep") as? Bool ?? true
         shielded = store.object(forKey: "shield") as? Bool ?? true
         let keeps = store.bool(forKey: "sites.keep")
         keepsSignIns = keeps

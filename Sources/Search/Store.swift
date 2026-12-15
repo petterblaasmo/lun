@@ -22,8 +22,29 @@ enum Store {
     /// which is a fresh dictionary of every variable at each call (13 MB
     /// allocated and freed again in ten seconds at 400 tabs), and still
     /// read each time, as a unit test sets SEARCH_PROBE before its world.
-    static var testing: Bool { getenv("SEARCH_PROBE") != nil || fromBuildFolder }
+    ///
+    /// A dev build is one too, however it is opened: see `devBuild`.
+    static var testing: Bool { getenv("SEARCH_PROBE") != nil || fromBuildFolder || devBuild }
     private static let fromBuildFolder = Bundle.main.executablePath?.contains("/.build/") == true
+
+    /// Lun's own identifier: only a release's build has it (build.sh).
+    static let ownIdentifier = "com.lunbrowser.lun"
+    /// Every other build's. An app of its own to macOS, which then never
+    /// hands it a link meant for the Lun in Applications.
+    static let devIdentifier = "com.lunbrowser.lun.dev"
+    /// A dev build: never the browser somebody is using. Opened with no
+    /// world named (a double-click in the Finder) it is in the world "dev",
+    /// where ./dev.sh keeps its own, and not in the real Lun's folder.
+    static let devBuild = Bundle.main.bundleIdentifier == devIdentifier
+
+    /// The world for what SEARCH_PROBE asks: nothing, 1 and "test" are the
+    /// test world, or "dev" in a dev build nobody named a world for.
+    static func world(asked: String?, dev: Bool) -> String {
+        let name = (asked ?? "").lowercased()
+            .filter { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "-" }
+        if asked == nil, dev { return "dev" }
+        return name.isEmpty || name == "1" || name == "test" ? "test" : name
+    }
 
     /// Which test world a test run lives in. SEARCH_PROBE=1, or a run from
     /// the build folder, is the test world, "Lun (test)". SEARCH_PROBE=
@@ -33,9 +54,7 @@ enum Store {
     /// never borrow each other's. Nil for the browser somebody is using.
     static let world: String? = {
         guard testing else { return nil }
-        let asked = (ProcessInfo.processInfo.environment["SEARCH_PROBE"] ?? "").lowercased()
-            .filter { ($0.isASCII && ($0.isLetter || $0.isNumber)) || $0 == "-" }
-        return asked.isEmpty || asked == "1" || asked == "test" ? "test" : asked
+        return world(asked: ProcessInfo.processInfo.environment["SEARCH_PROBE"], dev: devBuild)
     }()
 
     /// A test run there to be weighed and timed rather than driven
@@ -215,9 +234,12 @@ enum Store {
     /// container of its own too, so it can use WebKit's default store and
     /// extension configuration — the ones the real browser uses, which
     /// differ from stores made by identifier in how long extension workers
-    /// are let live.
-    static var ownContainer: Bool {
-        (Bundle.main.bundleIdentifier ?? "") != "com.lunbrowser.lun"
+    /// are let live. Not a dev build, whose worlds all share its container
+    /// and so keep stores of their own in it, as they did under Lun's own.
+    static var ownContainer: Bool { ownContainer(Bundle.main.bundleIdentifier) }
+
+    static func ownContainer(_ identifier: String?) -> Bool {
+        identifier != ownIdentifier && identifier != devIdentifier
     }
 
     /// The fixed identifiers of a test world's WebKit stores: 1 for websites,

@@ -114,6 +114,14 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `backer-lamplight-900.webp`: Homework by Lamp Light, by Harriet Backer, 1890.
+  https://commons.wikimedia.org/wiki/File:Harriet_Backer-Ved_lampelys.jpg
+- `munch-winter-900.webp`: Winter, by Edvard Munch, 1899.
+  https://commons.wikimedia.org/wiki/File:Edvard_Munch_-_Winter_-_NG.M.00570_-_National_Museum_of_Art,_Architecture_and_Design.jpg
+- `fearnley-winter-900.webp`: Winter Landscape, by Thomas Fearnley, 1829.
+  https://commons.wikimedia.org/wiki/File:Thomas_Fearnley_-_Vinterlandskap_(1829).jpg
+- `dahl-sognefjord-900.webp`: Winter at the Sognefjord, by Johan Christian Dahl, 1827.
+  https://commons.wikimedia.org/wiki/File:Johan_Christian_Dahl_-_Winter_at_the_Sognefjord_-_NG.M.03138_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `thaulow-river-900.webp`: Freezing River, by Frits Thaulow, about 1892.
   https://commons.wikimedia.org/wiki/File:Frits_Thaulow_-_Freezing_river_(c._1892).jpg
 - `thaulow-aker-900.jpg`: Winter, Vestre Aker, by Frits Thaulow, 1886.
