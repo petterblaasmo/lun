@@ -51,8 +51,8 @@ enum RetiredSettings {
         // only while a file came in, and with no row to turn it on the list
         // was behind ⇧⌘J, the History menu and a typed command alone.
         "downloads.button",
-        // General, cut to its choices (1 Dec 2026). Asked before quitting
-        // only while a download comes in (Links.shouldQuit); screenshots
+        // General, cut to its choices (1 Dec 2026). Always asked before
+        // quitting (Links.shouldQuit); screenshots
         // left where the Mac puts them; the last session back at launch.
         "quit.confirm", "downloads.screenshots", "start.fresh",
         // Sync Macs through a folder: Sync with iCloud does it. The code

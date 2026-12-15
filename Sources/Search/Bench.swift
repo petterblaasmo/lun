@@ -4665,6 +4665,12 @@ final class Bench {
                 answer(["pinch": Double(pinch), "peek": browser.peekTab?.address?.absoluteString ?? ""])
                 return
             }
+            // "look": its page's process and what it says went wrong.
+            if request["look"] as? Bool == true {
+                let page = browser.peekTab
+                answer(["process": page?.built.flatMap(Stuck.process).map(Int.init) ?? 0, "failure": page?.failure ?? ""])
+                return
+            }
             // "js": run in the peek's page, in front or hidden.
             if let js = request["js"] as? String {
                 guard let page = browser.peekTab?.built else { answer(["error": "no peek"]); return }

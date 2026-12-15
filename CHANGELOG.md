@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.2
+
+- ⌘Q and Quit Lun ask before closing the browser, so a stray ⌘Q doesn't quit.
+- Reload brings back a page that has stopped answering: Lun ends it and loads it afresh. On a page you haven't touched since it stopped, it takes a second ⌘R.
+- A page that crashes in a peek loads again, or offers Try Again when it keeps crashing, and so does one in a small window or another space.
+- An alert from a tab behind, such as a calendar's reminder, no longer freezes a call in a tab opened from it. The message shows when you go to its tab.
+- Closing a space's last, empty tab keeps the window and your other spaces. ⇧⌘W closes the window.
+- ⌘T brings a minimised window back from the Dock.
+- A PDF opened in a tab behind fits the window when you go to it.
+- Printing leaves the layout to macOS and the print dialog, and no longer changes the print settings for the next page.
+- A damaged extension file or source map is refused instead of quitting Lun. Developer Tools Full 1.2 has the fix too.
+- The new tab's field keeps its card in a dark window on a space with no colour.
+
 ## 0.5.1
 
 - The Library, from the button at the foot of the column, gathers pictures and videos, downloads and archived tabs in one card over the column, with a search field. A file opens with a click or drags out; an archived tab comes back in the current space.

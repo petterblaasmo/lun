@@ -66,10 +66,20 @@ final class DevPanelTests: XCTestCase {
         tab.web.load(URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/app"))))
 
         let panel = DevPanel()
-        let problems = try await until { () -> [DevPanel.Row]? in
+        // The page waits a second at most for its recorder, which then counts
+        // from the next load (DevTabRecorder.going): on a busy Mac it can miss
+        // the first one, so the page is loaded again once it answers.
+        var again = Date().addingTimeInterval(4)
+        let problems = try await until(within: 30) { () -> [DevPanel.Row]? in
             await panel.load(tab, .problems)
-            return panel.rows.contains { $0.mark == "GET" } && panel.rows.contains { $0.text.contains("chat config missing") }
-                ? panel.rows : nil
+            if panel.rows.contains(where: { $0.mark == "GET" }), panel.rows.contains(where: { $0.text.contains("chat config missing") }) {
+                return panel.rows
+            }
+            if Date() > again, DevTabRecorder.shared.inspector(for: tab) != nil {
+                again = Date().addingTimeInterval(4)
+                tab.web.reload()
+            }
+            return nil
         }
         XCTAssertTrue(problems.allSatisfy(\.bad), "only errors and failed requests: \(problems)")
         XCTAssertFalse(problems.contains { $0.text.contains("hello") || $0.text.contains("careful") })

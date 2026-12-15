@@ -6565,9 +6565,15 @@ final class Browser: NSObject, ObservableObject {
     /// ⌘T or ⇧⌘N with every window closed. The menus then act on the window
     /// closed last, which is kept while the app runs, and the new tab was
     /// made there unseen until a click on the Dock icon brought the window
-    /// back. The window comes back first, as ⌘N brings it.
+    /// back. The window comes back first, as ⌘N brings it. Minimised, it
+    /// comes out of the Dock for the same reason (#1527).
     private func comeBackIfShut() {
-        if shut, !isPopup, !tucked { Browsers.show(self) }
+        guard !isPopup, !tucked else { return }
+        if shut {
+            Browsers.show(self)
+        } else if let window, window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
     }
 
     /// Whether Close Tab puts this tab away rather than closing it: a page
@@ -6925,7 +6931,14 @@ final class Browser: NSObject, ObservableObject {
     /// Settings › Tabs › Keep the window when its last tab closes is on: then
     /// the tab stays, as in Arc, and ⇧⌘W is how the window goes (idea 1102).
     private func closeEmptyWindow(_ tab: Tab) {
-        if prefs.keepWindowAfterLast { keepEmpty(tab) } else { NSApp.keyWindow?.performClose(nil) }
+        if keepsEmptyTab { keepEmpty(tab) } else { NSApp.keyWindow?.performClose(nil) }
+    }
+
+    /// Whether the window's last tab, an empty one, stays when it is closed:
+    /// also in a window with other spaces, which all went with the window
+    /// when the empty tab of one was closed (#1548).
+    var keepsEmptyTab: Bool {
+        prefs.keepWindowAfterLast || (showsSpaces && !isPopup && spaces.count > 1)
     }
 
     /// Everything but this one. Pinned tabs are put down rather than removed —
@@ -9222,10 +9235,13 @@ final class Browser: NSObject, ObservableObject {
     /// one: a page's own print() in a frame prints that frame, as in Safari.
     /// The frame's printing is outside the public framework, so it is asked
     /// for first, and a WebKit without it prints the whole page.
+    ///
+    /// A copy of the shared settings, with nothing forced on it, as Safari
+    /// hands WebKit: it lays out, sizes and places the pages itself. Fitting
+    /// the width and aligning left on top of that could cut off the left
+    /// side on macOS 27 (#1558).
     static func printing(_ web: WKWebView, frame: AnyObject? = nil) -> NSPrintOperation {
-        let info = NSPrintInfo.shared
-        info.horizontalPagination = .fit
-        info.isHorizontallyCentered = false
+        let info = NSPrintInfo.shared.copy() as! NSPrintInfo
         let forFrame = NSSelectorFromString("_printOperationWithPrintInfo:forFrame:")
         let job: NSPrintOperation
         if let frame, web.responds(to: forFrame) {
@@ -9234,7 +9250,6 @@ final class Browser: NSObject, ObservableObject {
         } else {
             job = web.printOperation(with: info)
         }
-        job.view?.frame = web.bounds
         return job
     }
 

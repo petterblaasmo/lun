@@ -143,12 +143,27 @@ extension Browser {
         if let page = agentPages.first(where: { $0.built === webView }) {
             return AgentControl.shared.hold(page, kind: "alert", message: message) { _, _ in completionHandler() }
         }
+        // WebKit runs a page and the pages it opened in one process, and an
+        // alert waiting for its answer stops them all: Google Meet, joined
+        // from Calendar, froze at Calendar's reminder until you went to its
+        // tab (#1559). An alert has no answer to give, so with a call in its
+        // process the page goes on at once, and the message is shown as before.
+        let answered = Dialogs.stopsCall(process: Stuck.process(of: webView), calls: Self.callProcesses)
+        if answered { completionHandler() }
+        let done: () -> Void = answered ? {} : completionHandler
         if let tab = paneAsking(webView) {
-            return askInPane(tab, frame: frame, message: message, kind: .alert) { _, _ in completionHandler() }
+            return askInPane(tab, frame: frame, message: message, kind: .alert) { _, _ in done() }
         }
         ask(from: webView, show: {
-            Dialogs.show(Dialogs.question(from: frame, saying: message, cancel: nil), over: webView) { _ in completionHandler() }
-        }, drop: completionHandler)
+            Dialogs.show(Dialogs.question(from: frame, saying: message, cancel: nil), over: webView) { _ in done() }
+        }, drop: done)
+    }
+
+    /// The WebKit processes of the pages on a call (Tab.onCall), in every
+    /// window: a page opened from another window's tab can share its process.
+    private static var callProcesses: [pid_t] {
+        let tabs = Browsers.all.flatMap { $0.tabs + $0.parkedTabs + [$0.peekTab].compactMap { $0 } }
+        return (tabs + LittleWindow.all.map(\.tab)).filter(\.onCall).compactMap { $0.built.flatMap(Stuck.process) }
     }
 
     func webView(
@@ -417,8 +432,13 @@ extension Browser {
     private func pageProcessEnded(_ webView: WKWebView, _ end: PageEnd) {
         cancelDisplay(for: webView)
         if let asking = certificateTab(for: webView) { dropCertificateAsks(for: asking.id) }
-        guard let tab = ownTab(for: webView) else { return }
+        // A peek's and another space's page too (popupTab), not only the
+        // row's and the small windows': those stayed white (#1561).
+        guard let tab = popupTab(for: webView) else { return }
         dropQuestions(for: tab.id)
+        // Questions held for when it's shown went with the page: shown later,
+        // they would come up over the one loaded again.
+        heldDialogs.removeValue(forKey: tab.id)?.forEach { $0.dismiss() }
         let host = tab.address?.host() ?? ""
         // An extension's page shares its process with the extension's
         // worker: its ports to apps on the Mac went with it.
@@ -429,9 +449,12 @@ extension Browser {
         // white page with a button on it — unless it keeps dying (see
         // recoverFromCrash). Behind another tab: the moment you come back to it.
         // A small window in view is on screen too; one that isn't loads
-        // again as it comes forward (LittleWindow.lookedAt).
+        // again as it comes forward (LittleWindow.lookedAt). So is a peek,
+        // unless it is hidden behind another tab (followPeek).
+        let onScreen = visibleTabIDs.contains(tab.id) || LittleWindow.holding(tab.id)?.inView == true
+            || (tab === peekTab && peekInFront)
         let outcome: String
-        if visibleTabIDs.contains(tab.id) || LittleWindow.holding(tab.id)?.inView == true, !tab.isBlank {
+        if onScreen, !tab.isBlank {
             outcome = tab.recoverFromCrash(end) ? "loaded again" : "kept dying, left for Try again"
         } else {
             tab.stale = true
@@ -442,6 +465,13 @@ extension Browser {
 }
 
 enum Dialogs {
+    /// Whether a page waiting on an alert would stop a call: one of the
+    /// pages on a call runs in its WebKit process.
+    static func stopsCall(process: pid_t?, calls: [pid_t]) -> Bool {
+        guard let process else { return false }
+        return calls.contains(process)
+    }
+
     /// Bad certificates that were accepted, each with its site, for this
     /// launch only. See `excuse`.
     static var excused = Set<String>()

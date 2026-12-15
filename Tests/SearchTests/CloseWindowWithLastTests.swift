@@ -96,6 +96,36 @@ final class CloseWindowWithLastTests: XCTestCase {
         XCTAssertFalse(browser.tabs.contains { $0.id == only.id })
     }
 
+    /// #1548: the empty tab of one space, closed, took the window and every
+    /// other space with it. It stays while the window shows other spaces; with
+    /// one space, or spaces off, the window goes as before.
+    func testASpacesLastEmptyTabStaysWhileThereAreOtherSpaces() {
+        let (uses, spaces, keeps) = (browser.prefs.usesSpaces, browser.spaces, browser.prefs.keepWindowAfterLast)
+        defer {
+            browser.prefs.usesSpaces = uses
+            browser.spaces = spaces
+            browser.prefs.keepWindowAfterLast = keeps
+        }
+        browser.prefs.keepWindowAfterLast = false
+        let first = Space(id: browser.spaceID, name: "First", colour: 1)
+        browser.prefs.usesSpaces = true
+        browser.spaces = [first]
+        XCTAssertFalse(browser.keepsEmptyTab, "one space: the window goes")
+
+        browser.spaces = [first, Space(id: UUID(), name: "Second", colour: 2)]
+        XCTAssertTrue(browser.keepsEmptyTab)
+        let blank = Tab(configuration: Web.configuration(space: browser.spaceID))
+        browser.showRow([blank], active: blank.id)
+        browser.typed = "half a word"
+        browser.closeFront()
+        XCTAssertEqual(window.closes, 0)
+        XCTAssertEqual(browser.tabs.map(\.id), [blank.id])
+        XCTAssertEqual(browser.typed, "", "its field is emptied, as a new tab's")
+
+        browser.prefs.usesSpaces = false
+        XCTAssertFalse(browser.keepsEmptyTab, "spaces off: the window goes")
+    }
+
     func testOnOtherTabsLeaveTheWindow() {
         browser.prefs.closesWindowWithLast = true
         let (one, two) = (page("one"), page("two"))

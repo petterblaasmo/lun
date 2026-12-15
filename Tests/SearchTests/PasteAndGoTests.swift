@@ -72,7 +72,11 @@ final class PasteAndGoTests: XCTestCase {
             window.contentView = nil
             window.close()
         }
-        try await Task.sleep(for: .milliseconds(400))
+        // The field takes the caret once it is laid out: a busy Mac has been
+        // seen to need longer than any one short wait.
+        for _ in 0..<200 where !(window.firstResponder is NSTextView) {
+            try await Task.sleep(for: .milliseconds(25))
+        }
         let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
         let delegate: AnyObject? = editor.delegate
         let field = try XCTUnwrap(delegate as? AddressField.Field)

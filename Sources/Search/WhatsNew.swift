@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.5.2",
+            date: "16 December",
+            headline: "Stuck pages come back.",
+            lead: "Reload revives a page that stopped answering, crashed peeks load again, and ⌘Q asks before quitting.",
+            painting: "balke-lighthouse-900.webp",
+            hero: Picture(light: "quit-light.jpg", dark: "quit-dark.jpg"),
+            features: [
+                Feature(symbol: "arrow.clockwise", title: "Reload a stuck page", line: "It starts afresh"),
+                Feature(symbol: "power", title: "Quit asks first", line: "No more stray ⌘Q"),
+                Feature(symbol: "video", title: "Calls keep going", line: "Through a calendar's alert"),
+            ],
+            more: ["⌘T brings back a minimised window", "PDFs fit the window", "Spaces stay when one's last tab closes"]
+        ),
+        Release(
             version: "0.5.1",
             date: "14 December",
             headline: "A Library, and no history kept.",
             lead: "Downloads, pictures and archived tabs in one Library, a history you can stop keeping, and CSS for every site.",
             painting: "backer-lamplight-900.webp",
-            hero: Picture(light: "library-light.jpg", dark: "library-dark.jpg"),
             features: [
                 Feature(symbol: "photo.on.rectangle", title: "Library", line: "Media, downloads, archived tabs"),
                 Feature(symbol: "clock.badge.xmark", title: "Keep no history", line: "And stay signed in"),

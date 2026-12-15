@@ -74,15 +74,18 @@ final class Links: NSObject, NSApplicationDelegate {
     /// Whether a download is coming in, the one time Quit asks first.
     @MainActor static var downloading: () -> Bool = { Shared.fetches.downloading }
 
-    /// Only the user's Quit command asks, and only while a download is
-    /// coming in, which quitting would stop: Lun decides, where a switch
+    /// The user's Quit command (⌘Q or Quit Lun) always asks, so a stray ⌘Q
+    /// beside ⌘W doesn't close the browser: Lun decides, where a switch
     /// asked every time or never (RetiredSettings). Updater and system
     /// termination still go straight through the existing cleanup below.
     @MainActor static func shouldQuit() -> Bool {
         guard !askingToQuit else { return false }
-        guard downloading() else { return true }
         askingToQuit = true
         defer { askingToQuit = false }
+        guard downloading() else {
+            return Question("Quit Lun?", detail: "Your windows and tabs open again next time.",
+                            confirm: "Quit").run()
+        }
         // Return and Escape both keep Lun open: only a click on Quit stops the download.
         return Question("Quit Lun?", detail: "A download is still coming in. Quitting stops it.",
                         confirm: "Quit", destructive: true, returnCancels: true).run()

@@ -208,6 +208,28 @@ enum Web {
         }
     }
 
+    /// Ends `web`'s page process if WebKit says it has stopped answering (its
+    /// own timer, the one behind Safari's "This webpage is not responding").
+    /// True if it was ended. Pages of the same site sharing that process were
+    /// stuck with it, and load again as they are next shown
+    /// (Browser.pageProcessEnded).
+    @MainActor static func endIfHung(_ web: WKWebView) -> Bool {
+        let ask = "_webProcessIsResponsive", end = NSSelectorFromString("_killWebContentProcessAndResetState")
+        guard web.responds(to: end), !closed(web) else { return false }
+        let answering: Bool
+        if let told = answersInTest {
+            answering = told(web)
+        } else {
+            guard web.responds(to: NSSelectorFromString(ask)) else { return false }
+            answering = web.value(forKey: ask) as? Bool ?? true
+        }
+        guard !answering else { return false }
+        web.perform(end)
+        return true
+    }
+    /// What WebKit's timer would say, for the unit tests.
+    @MainActor static var answersInTest: ((WKWebView) -> Bool)?
+
     /// Whether a view's page has been closed: it has no process any more.
     /// For the bench (Tests/closed_process.py).
     @MainActor static func closed(_ web: WKWebView) -> Bool {
@@ -1425,7 +1447,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // extension can hand over one of its own.
         FrameRate.apply(to: configuration.preferences)
         ClickIDs.apply(to: configuration.preferences, shy: shy)
-        let web = PageView(frame: .zero, configuration: configuration)
+        // Made at the size pages last had in a window, not at none: WebKit's
+        // PDF viewer fits the pages to the width it first lays them out at
+        // and keeps that scale, so a PDF opened in a tab behind stayed a thin
+        // strip (#1560).
+        let web = PageView(frame: NSRect(origin: .zero, size: PageView.lastSize), configuration: configuration)
         // The trackpad pinch is WebKit's own: it magnifies what is on screen
         // and lets you move around inside it, the way pinching does everywhere
         // else on a Mac. ⌘+ and ⌘- are the other thing — they lay the page out
@@ -2927,6 +2953,16 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // the reload.
         guard !wake() else { return }
         reader = false
+        // A page whose process has stopped answering: a reload is one more
+        // message it never reads, and only quitting Lun brought YouTube back
+        // (#1512). Its process is ended, as Safari's Reload does, and the
+        // page loads in a new one.
+        if let built, let again = (failure != nil ? failedAt : nil) ?? address ?? built.url, Web.endIfHung(built) {
+            failure = nil
+            dead = false
+            loadAndVerify(again)
+            return
+        }
         // Try again where it failed, not the page underneath (idea 1080).
         // The failure stays up until that load arrives or fails again.
         if let failedAt, failure != nil, built != nil {
@@ -4120,12 +4156,21 @@ final class PageView: WKWebView {
     /// point wide on whole pixels. From upstream Search #1723.
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
+        if newSize.width >= 320, newSize.height >= 240, newSize != PageView.lastSize,
+           Browsers.browser(for: window) != nil, !seenScaled {
+            PageView.lastSize = newSize
+        }
         for view in subviews where view.autoresizingMask.contains([.width, .height]) && view.frame != bounds {
             let off = [view.frame.minX - bounds.minX, view.frame.minY - bounds.minY,
                        view.frame.maxX - bounds.maxX, view.frame.maxY - bounds.maxY]
             if off.allSatisfy({ abs($0) < 1.5 }), seenScaled { view.frame = bounds }
         }
     }
+
+    /// The size the last page in a browser window was given, which a tab's
+    /// new page is made at until its stage sizes it (Tab.build). Not a small
+    /// window's, the floating video's or an agent's: a tab is never that size.
+    static var lastSize = NSSize(width: 1200, height: 800)
 
     /// Seen at another size than its own, as a peek is while it grows in.
     private var seenScaled: Bool {
