@@ -44,9 +44,10 @@ final class PageRideTests: XCTestCase {
         // Nor back from what it was asked a moment ago.
         XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 5)
             .size(asked: CGSize(width: 1140, height: 800), drawn: true, slow: false, stage: stage).width, 1140)
-        // A page that took longer is asked further ahead.
+        // A page that took longer is asked further ahead: 30 ms and a frame
+        // more is 57.5 points on, rounded up.
         XCTAssertEqual(PageRide(goal: wide, left: 0.6, leading: true, pace: 10)
-            .size(asked: narrow, drawn: true, slow: false, stage: stage, took: 0.0317).width, 1160)
+            .size(asked: narrow, drawn: true, slow: false, stage: stage, took: 0.03).width, 1158)
     }
 
     func testASlowPageIsLaidOutOnce() {
