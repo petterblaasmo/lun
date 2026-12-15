@@ -263,7 +263,7 @@ def main():
             sv.cmd({"do": "close", "id": tab})
     finally:
         sv.finish()
-        subprocess.run(["security", "delete-generic-password", "-s", "com.apple.WebKit.WebCrypto.master+" + BUNDLE], capture_output=True)
+        subprocess.run(["security", "delete-generic-password", "-a", "com.apple.WebKit.WebCrypto.master+" + BUNDLE], capture_output=True)
         for kind in ("WebKit", "Caches", "HTTPStorages"):
             shutil.rmtree(Path.home() / "Library" / kind / BUNDLE, ignore_errors=True)
         shutil.rmtree(work, ignore_errors=True)
