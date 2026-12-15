@@ -104,10 +104,12 @@ jobs:
     # A push to main stops there. A quick run, and a full one with Macs in
     # short supply, goes on to test on this Mac: asking for another would
     # mean waiting for one again.
-    name: Build
+    name: ${{ needs.plan.outputs.mode != 'build' && needs.plan.outputs.shards == '[]' && 'Build and test' || 'Build' }}
     needs: plan
     runs-on: ${{ needs.plan.outputs.mac }}
-    timeout-minutes: 60
+    # An Intel Mac with no build to start from takes 18 minutes to build and
+    # then has every class to run.
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
       - name: The same time for the same file
