@@ -1,0 +1,26 @@
+name: Scratch
+on:
+  push:
+    branches: ["scratch/**"]
+permissions:
+  contents: read
+jobs:
+  look:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - id: tools
+        run: |
+          python3 scripts/ci/mtimes.py
+          echo "swift=$(swift --version 2>&1 | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+          defaults read com.apple.universalaccess reduceMotion || true
+      - uses: actions/cache/restore@v4
+        with:
+          path: .build
+          key: build-${{ steps.tools.outputs.swift }}-${{ github.sha }}
+          restore-keys: build-${{ steps.tools.outputs.swift }}-
+      - run: swift build --build-tests 2>&1 | tail -30
+      - run: |
+          b=$(find .build -maxdepth 4 -name "*.xctest" | head -1)
+          for c in EscapeStopsLoadingTests DownloadsOpeningTests PeekSkeletonTests; do xcrun xctest -XCTest SearchTests.$c "$b" 2>&1 | tail -80 || true; done

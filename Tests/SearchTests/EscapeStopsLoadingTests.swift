@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import XCTest
 @testable import Search
 
@@ -62,8 +63,14 @@ final class EscapeStopsLoadingTests: XCTestCase {
         // On its way to the page: the page may want it, to close a pop-up
         // of its own, and the load goes on.
         let escape = key(53)
+        func look(_ at: String) {
+            print("LOOK \(at): tab.loading \(tab.loading) web.isLoading \(tab.web.isLoading) url \(String(describing: tab.web.url)) progress \(tab.web.estimatedProgress) quieted \(PageView.quieted) popup \(browser.popupTab(for: tab.web) === tab) delegate \(tab.web.navigationDelegate === browser) up \(ProcessInfo.processInfo.systemUptime)")
+        }
+        look("before")
         tab.web.keyDown(with: escape)
+        look("escape given")
         RunLoop.main.run(until: Date().addingTimeInterval(0.2))
+        look("escape given, 0.2 s later")
         XCTAssertTrue(tab.loading, "Escape on its way to the page stops nothing")
 
         // A letter handed back unused stops nothing either.
@@ -75,9 +82,43 @@ final class EscapeStopsLoadingTests: XCTestCase {
 
         // Handed back unused, as WebKit sends a key back up: the page stops,
         // as a click on the ✕ in place of reload does.
+        look("before handing back")
         tab.web.keyDown(with: escape)
+        look("handed back")
         until = Date().addingTimeInterval(5)
         while tab.loading, Date() < until { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+        look("after the wait")
         XCTAssertFalse(tab.loading, "Escape the page didn't use stops it")
+        tab.stop()
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        look("tab.stop() by hand")
+        tab.web.stopLoading()
+        RunLoop.main.run(until: Date().addingTimeInterval(2))
+        look("web.stopLoading() by hand")
+    }
+
+    /// WebKit alone: a plain view on a server that never answers, stopped.
+    func testPlainViewStops() throws {
+        let server = socket(AF_INET, SOCK_STREAM, 0)
+        defer { close(server) }
+        var address = sockaddr_in()
+        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        address.sin_family = sa_family_t(AF_INET)
+        address.sin_addr.s_addr = inet_addr("127.0.0.1")
+        var size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { Darwin.bind(server, $0, size) } }
+        _ = Darwin.listen(server, 8)
+        _ = withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(server, $0, &size) } }
+        let port = UInt16(bigEndian: address.sin_port)
+        for wait in [0.05, 0.5, 2.0] {
+            let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 400, height: 400))
+            web.load(URLRequest(url: URL(string: "http://127.0.0.1:\(port)/hangs")!))
+            RunLoop.main.run(until: Date().addingTimeInterval(wait))
+            let before = web.isLoading
+            web.stopLoading()
+            let at = web.isLoading
+            RunLoop.main.run(until: Date().addingTimeInterval(1))
+            print("LOOK plain \(wait): before \(before), at once \(at), 1 s later \(web.isLoading)")
+        }
     }
 }
