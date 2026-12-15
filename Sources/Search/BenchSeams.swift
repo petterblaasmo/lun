@@ -68,6 +68,13 @@ enum BenchSeams {
                 return unsafeBitCast(old, to: Flag.self)(me, #selector(getter: NSWindow.isMiniaturized))
             } as @convention(block) (AnyObject) -> Bool
         }
+        // Out of the Dock as told: the window was never really in it.
+        override(#selector(NSWindow.deminiaturize(_:)), "v@:@") { old in
+            { (me: AnyObject, sender: AnyObject?) in
+                if me === BenchSeams.target, BenchSeams.minimized != nil { BenchSeams.minimized = false; return }
+                unsafeBitCast(old, to: Send.self)(me, #selector(NSWindow.deminiaturize(_:)), sender)
+            } as @convention(block) (AnyObject, AnyObject?) -> Void
+        }
         override(#selector(NSWindow.sendEvent(_:)), "v@:@") { old in
             { (me: AnyObject, event: NSEvent) in
                 if me === BenchSeams.target, event.type == .keyDown, event.keyCode == 53 { BenchSeams.escapes += 1 }
