@@ -23,7 +23,8 @@ mac      Which of GitHub's Macs to ask for: Apple silicon, or Intel when
          job it has found none for in 15 minutes).
 short    `true` when Apple silicon was just seen to be short. The Plan job
          then leaves a note (an artifact, `silicon-short`) that the runs of
-         the next hour go by, so that they don't each find out by waiting.
+         the next hour go by, until one of those Macs comes for a job again,
+         so that they don't each find out by waiting.
 """
 
 from __future__ import annotations
@@ -49,8 +50,9 @@ BUDGET = 300
 # GitHub has none for. Not sooner: an Intel Mac takes about five minutes
 # longer to build the same change.
 KEPT_WAITING = 300
-# Runs whose jobs are read to see who is waiting: each costs a request.
-LOOKED_AT = 12
+# Runs whose jobs are read to see who is running and who is waiting: each
+# costs a request, of the thousand an hour GitHub gives a repository's runs.
+LOOKED_AT = 30
 # Seconds a seen shortage is gone by. After that one run asks for Apple
 # silicon again, and the rest hear how it went.
 REMEMBERED = 3600
@@ -106,6 +108,8 @@ def mac(runs: list[dict]) -> tuple[str, str, bool]:
 
     busy = 0
     waited = {SILICON: 0.0, INTEL: 0.0}
+    # Seconds since an Apple silicon Mac last came for a job.
+    came = float("inf")
     for run in runs[:LOOKED_AT]:
         for job in api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]:
             if not kind(job):
@@ -114,16 +118,27 @@ def mac(runs: list[dict]) -> tuple[str, str, bool]:
                 busy += 1
             elif job["status"] == "queued":
                 waited[kind(job)] = max(waited[kind(job)], seconds_since(job["created_at"]))
-    if busy >= MACS:
-        return SILICON, f"all {MACS} Macs are busy: Apple silicon, the faster to build", False
-    if waited[SILICON] >= KEPT_WAITING and waited[INTEL] < waited[SILICON]:
+            if kind(job) == SILICON and (job["status"] == "in_progress" or job.get("steps")):
+                came = min(came, seconds_since(job["started_at"]))
+    # With all five busy a wait says nothing: the jobs are waiting for each
+    # other. With Macs to spare, GitHub has none of that kind to give. A job
+    # it has promised a Mac holds one of the five places while it waits, so
+    # a queue of Apple silicon jobs also keeps Intel ones from starting.
+    # With more runs than were looked at, Macs may be busy in the rest: no
+    # telling, and the run that is then dropped for want of a Mac is started
+    # again on Intel (above) and leaves the note for the others.
+    spare = len(runs) <= LOOKED_AT and busy < MACS
+    if spare and waited[SILICON] >= KEPT_WAITING and waited[INTEL] < waited[SILICON]:
         return INTEL, (f"a job has waited {waited[SILICON] / 60:.0f} min for Apple silicon with "
                        f"{MACS - busy} Macs to spare: Intel"), True
 
+    # The note an earlier run left, unless an Apple silicon Mac has come
+    # since: then they are back, and Intel would only be the slower build.
     noted = api(f"repos/{repo}/actions/artifacts?name=silicon-short&per_page=1")["artifacts"]
-    if noted and not noted[0]["expired"] and seconds_since(noted[0]["created_at"]) < REMEMBERED:
-        ago = seconds_since(noted[0]["created_at"]) / 60
-        return INTEL, f"Apple silicon was short {ago:.0f} min ago: Intel", False
+    if noted and not noted[0]["expired"]:
+        ago = seconds_since(noted[0]["created_at"])
+        if ago < REMEMBERED and came > ago:
+            return INTEL, f"Apple silicon was short {ago / 60:.0f} min ago: Intel", False
     return SILICON, "Apple silicon", False
 
 
