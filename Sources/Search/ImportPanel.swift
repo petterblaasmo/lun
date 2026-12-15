@@ -465,7 +465,7 @@ struct ImportPanel: View {
         var parts: [String] = []
         if let choices = profiles[source.id], choices.count > 1 { parts.append("\(choices.count) profiles") }
         // What it has; a kind it has none of isn't worth a word.
-        if preview.marksAskKey { parts.append("bookmarks") } else if preview.bookmarks > 0 { parts.append(count(preview.bookmarks, "bookmark")) }
+        if preview.marksAskKey { parts.append(parts.isEmpty ? "Bookmarks" : "bookmarks") } else if preview.bookmarks > 0 { parts.append(count(preview.bookmarks, "bookmark")) }
         for (n, one) in [(preview.places, "place"), (preview.passwords, "password")] where n > 0 {
             parts.append(count(n, one))
         }
