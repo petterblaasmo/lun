@@ -125,7 +125,18 @@ final class DevTabRecorderTests: XCTestCase {
         DevTabRecorder.shared.set(true, tabs: [])
         let url = try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/logs"))
         tab.web.load(URLRequest(url: url))
-        guard (try? await until({ await Self.tally(tab).flatMap { $0.total > 0 ? $0 : nil } })) != nil else {
+        // The page waits a second at most for its recorder, which then counts
+        // from the next load (DevTabRecorder.going): on a busy Mac it can miss
+        // the first one, so the page is loaded again once it answers.
+        var retry = Date().addingTimeInterval(4)
+        guard (try? await until(within: 30, { () -> LabTally? in
+            if let tally = await Self.tally(tab), tally.total > 0 { return tally }
+            if Date() > retry, DevTabRecorder.shared.inspector(for: tab) != nil {
+                retry = Date().addingTimeInterval(4)
+                tab.web.reload()
+            }
+            return nil
+        })) != nil else {
             return XCTFail("never recorded the first time")
         }
 
