@@ -1,0 +1,18 @@
+name: PDF width probe
+# Scratch, for #1582: what WebKit on the runner's macOS fits a PDF to.
+on:
+  push:
+    branches: [scratch/pdf-width-probe]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-26-intel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: swiftc -O main.swift -o probe
+      - run: bash run.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: shots, path: shot-*.png }
