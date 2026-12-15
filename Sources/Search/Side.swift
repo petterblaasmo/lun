@@ -3052,8 +3052,9 @@ struct SideFoot: View {
         case .profile: ProfileBadge(browser: browser)
         case .library:
             // Downloads above the page have a button of their own there.
-            LibraryDoor(browser: browser, fetches: layout.footDownloads ? fetches : nil, arrowEdge: outward, live: live)
-                .modifier(BookmarkHang(browser: browser, edge: outward))
+            // What hangs off it stands over it, clear of the spaces beside it.
+            LibraryDoor(browser: browser, fetches: layout.footDownloads ? fetches : nil, arrowEdge: .top, live: live)
+                .modifier(BookmarkHang(browser: browser, edge: .top))
         case .privateMark: PrivateMark()
         case .spaceDot: SpaceDot(browser: browser)
         case .spaces: SpaceButtons(browser: browser, squeezes: true, plus: false)

@@ -8,7 +8,8 @@ reaches an AppKit tracking area there, so bench `downloads-hover` hands the
 button's and the card's views their mouseEntered and mouseExited as AppKit
 would. The window is staged off every screen first: the card stands by its
 button, so it is off every screen too. With PICTURES=<folder>, the card over
-its button is pictured there in light and dark.
+its button is pictured there in light and dark. Once with the tabs across
+the top, once with them in the column, where the Library's door has it.
 """
 import os
 import subprocess
@@ -33,10 +34,11 @@ def hover(**f):
         return {"error": str(e), "card": False, "hanging": False, "passing": False}
 
 
-try:
+def suite(where, sidebar):
+    print(where)
     # As the app has them (RetiredSettings.fixed, not applied on test runs):
     # the button always there, and Downloads opening as its card.
-    sv.setup(**{"downloads.button": True})
+    sv.setup(sidebar=sidebar, **{"downloads.button": True})
     subprocess.run(["defaults", "write", sv.SUITE, "downloads.open", "-string", "popover"])
     sv.launch()
     sv.page("page")
@@ -95,9 +97,15 @@ try:
         for look in ["light", "dark"]:
             hover(appearance=look); time.sleep(0.5)
             hover(enter="button"); time.sleep(REST + 0.6)
-            st = hover(picture=f"{pictures}/card-{look}.png")
+            st = hover(picture=f"{pictures}/{where}-{look}.png")
             t.ok(f"pictured in {look}", "picture" in st, st)
             hover(exit="button"); time.sleep(GRACE + 0.3)
+
+
+try:
+    suite("bar", False)
+    # On the Library's door, at the foot of the column.
+    suite("column", True)
 finally:
     t.done(); sv.finish()
 sys.exit(1 if t.failed else 0)
