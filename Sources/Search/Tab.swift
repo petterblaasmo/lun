@@ -208,6 +208,28 @@ enum Web {
         }
     }
 
+    /// Ends `web`'s page process if WebKit says it has stopped answering (its
+    /// own timer, the one behind Safari's "This webpage is not responding").
+    /// True if it was ended. Pages of the same site sharing that process were
+    /// stuck with it, and load again as they are next shown
+    /// (Browser.pageProcessEnded).
+    @MainActor static func endIfHung(_ web: WKWebView) -> Bool {
+        let ask = "_webProcessIsResponsive", end = NSSelectorFromString("_killWebContentProcessAndResetState")
+        guard web.responds(to: end), !closed(web) else { return false }
+        let answering: Bool
+        if let told = answersInTest {
+            answering = told(web)
+        } else {
+            guard web.responds(to: NSSelectorFromString(ask)) else { return false }
+            answering = web.value(forKey: ask) as? Bool ?? true
+        }
+        guard !answering else { return false }
+        web.perform(end)
+        return true
+    }
+    /// What WebKit's timer would say, for the unit tests.
+    @MainActor static var answersInTest: ((WKWebView) -> Bool)?
+
     /// Whether a view's page has been closed: it has no process any more.
     /// For the bench (Tests/closed_process.py).
     @MainActor static func closed(_ web: WKWebView) -> Bool {
@@ -2927,6 +2949,16 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // the reload.
         guard !wake() else { return }
         reader = false
+        // A page whose process has stopped answering: a reload is one more
+        // message it never reads, and only quitting Lun brought YouTube back
+        // (#1512). Its process is ended, as Safari's Reload does, and the
+        // page loads in a new one.
+        if let built, let again = (failure != nil ? failedAt : nil) ?? address ?? built.url, Web.endIfHung(built) {
+            failure = nil
+            dead = false
+            loadAndVerify(again)
+            return
+        }
         // Try again where it failed, not the page underneath (idea 1080).
         // The failure stays up until that load arrives or fails again.
         if let failedAt, failure != nil, built != nil {
