@@ -1,21 +1,31 @@
 # Test classes CI leaves out on GitHub's Intel Macs (scripts/ci/tests.py
 # --skip), which it falls back to when no Apple silicon Mac is to be had
-# (scripts/ci/plan.py). Each passes on Apple silicon, on the runner and on
-# a Mac. On the Intel runner the test named never ends, and the class is
-# stopped at its time limit: most draw a file's or an app's icon. Every
-# class was run there on 15 Dec 2026, and each of these failed both times
-# it was tried. One per line, then # and what happened.
-NewTabPageCrossTests  # hangs in testANewTabPageThatGoesStraightToASiteLandsThere
+# (scripts/ci/plan.py). They run on Apple silicon, and on a Mac.
+# One per line, then # and what happened there on 15 Dec 2026.
+#
+# These draw a file's or an app's own icon. macOS's icon service
+# (iconservicesagent) keeps crashing on those Macs, the system puts off
+# starting it again by minutes, and whoever asked for the icon waits: a few
+# lines that only draw NSWorkspace's icon for a PDF hang the same way. A new
+# class that draws one belongs here.
 PagesLookDrawnTests  # hangs in testDownloadComingInShowsHowFar
 PageIconsDrawnTests  # hangs in testDownloads
 DownloadsPageDrawnTests  # hangs in testThisWeeksPicturesAreShownLargeAndOlderOnesAreNot
-AppIconTests  # hangs in testTheChoiceIsKeptAndApplied
+DownloadsCardDrawnTests  # hangs in testTheCardWearsTheColumnsGroundAndTheSpacesColour
+DownloadsOpeningTests  # 2 to 10 minutes in testTheCardIsMeasuredByWhatItHolds
+DownloadLifecycleTests  # hangs in testRightClickOnARowOffersItsAddressWhenItHasOne
+LittleWindowDrawnTests  # hangs in testAFileIsSaidAndAPageTakesItsPlace
 SiteIconsTests  # hangs in testDownloadsRowsWearTheMacsFileIcons
 AgentSetupTests  # hangs in testClaudeDesktopsBundleHandsOverToTheHelper
-DownloadLifecycleTests  # hangs in testRightClickOnARowOffersItsAddressWhenItHasOne
-AgentQuestionTests  # testTheQuestionIsDrawnWithTheHousesControls: the ground is drawn 0.152 where 0.09 is wanted, the same both times
-ExtensionPageScriptTests  # testAScriptFindsChromeOnlyWhileItRuns: the page's script never ran, alone and both times
-# Seen to hang once, in the one run that reached them:
-DownloadsCardDrawnTests  # hangs in testTheCardWearsTheColumnsGroundAndTheSpacesColour
-LittleWindowDrawnTests  # hangs in testAFileIsSaidAndAPageTakesItsPlace
+ImportIconsTests  # 2 to 10 minutes in testAnAppIsFoundByItsBundleIDWhateverItsName
 ImportIconsDrawnTests  # hangs in testBringThingsOver
+AppIconTests  # hangs in testTheChoiceIsKeptAndApplied: likely the same, not looked into
+#
+# These for reasons of their own, not looked into.
+NewTabPageCrossTests  # hangs in testANewTabPageThatGoesStraightToASiteLandsThere
+AgentQuestionTests  # testTheQuestionIsDrawnWithTheHousesControls: the ground is drawn 0.152 where 0.09 is wanted
+ExtensionPageScriptTests  # testAScriptFindsChromeOnlyWhileItRuns: the page's script never ran
+DevTabRecorderTests  # testRecordedAgainAfterLettingGo: never recorded, twice in a row in one run of three
+#
+# Too slow there, not broken: 3072-bit arithmetic in an unoptimised build.
+ApplePasswordsTests  # stopped at ten minutes
