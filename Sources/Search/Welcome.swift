@@ -503,7 +503,19 @@ struct WelcomePanel: View {
                 }
             }
             if wantsBookmarks {
-                bookmarks += browser.takeBookmarks(from: source, profile: profile).added
+                // Off the main thread: Brave's are behind its key, and macOS
+                // asks for it once, with the passwords.
+                group.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let read = source.bookmarkRead(profile: profile)
+                    DispatchQueue.main.async {
+                        bookmarks += browser.takeBookmarks(from: source, profile: profile, read: read).added
+                        if read.locked {
+                            troubles.append("\(source.name)'s bookmarks: macOS didn't hand over the key. Allow it and try again.")
+                        }
+                        group.leave()
+                    }
+                }
             }
             if wantsHistory {
                 group.enter()

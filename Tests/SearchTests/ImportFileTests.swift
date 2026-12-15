@@ -10,6 +10,61 @@ final class ImportFileTests: XCTestCase {
         TestWorld.enter()
     }
 
+    /// Brave 1.101 and later: the encrypted file is the one read, the plain
+    /// one beside it is out of date and never stands in for it (#1570).
+    func testEncryptedBookmarksAreReadAndTheOldFileIsNot() throws {
+        let root = try makeTemporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let profile = try makeProfile("Default", under: root)
+        let source = Chromium.Source(name: "Fixture", folder: "", service: UUID().uuidString,
+                                     account: "Fixture", app: "", rootOverride: root)
+        let keyFile = root.appendingPathComponent("Safe Storage")
+        let encrypted = profile.appendingPathComponent("EncryptedBookmarks2")
+
+        // Before Brave moved them: the plain file, and no key asked for.
+        try writeChromiumBookmarks([chromiumURL("Old", "https://old.example/")], to: profile)
+        let asks = Chromium.keyAsks
+        let plain = Chromium.bookmarkRead(in: source)
+        XCTAssertEqual(plain.nodes.map(\.title), ["Old"])
+        XCTAssertTrue(plain.complete)
+        XCTAssertFalse(plain.locked)
+        XCTAssertFalse(Chromium.preview(of: source, profile: "Default").marksAskKey)
+
+        // v10 AES-CBC with the key "bookmark-fixture", over the SHA-256 of
+        // the JSON and the JSON: one bookmark, https://current.example/.
+        try XCTUnwrap(Data(base64Encoded:
+            "djEwnOZ3UnqWivY+njOc8qFM72Y5avu9jtnXUUIkrxIpxyTH8uJDEsF9GX18zBp8kEBWI9OX6rL86o7LPlP6rU0A/SvjTkdZ7h/mmNGNyaxvQrXg0HKbtNsrpWBB6V5QBgho9Fv/0U8Zde1ATxOqRiVSJDC0OjVLllasy/4QUoQOvVoCmedmlOfOTbastefDw0ie"
+        )).write(to: encrypted)
+        let preview = Chromium.preview(of: source, profile: "Default")
+        XCTAssertTrue(preview.marksAskKey)
+        XCTAssertTrue(preview.hasBookmarks)
+        XCTAssertEqual(preview.bookmarks, 0, "the old file isn't counted for them")
+        XCTAssertEqual(Chromium.keyAsks, asks, "counting never asks for the key")
+
+        // macOS says no: nothing, rather than the old ones in silence.
+        let refused = Chromium.bookmarkRead(in: source)
+        XCTAssertTrue(refused.nodes.isEmpty)
+        XCTAssertTrue(refused.locked)
+        XCTAssertFalse(refused.complete, "Replace then takes nothing out")
+
+        // And yes the next time, which asks again.
+        try "bookmark-fixture".write(to: keyFile, atomically: true, encoding: .utf8)
+        let found = Chromium.bookmarkRead(in: source)
+        XCTAssertEqual(found.nodes.map(\.url), ["https://current.example/"])
+        XCTAssertTrue(found.complete)
+        XCTAssertFalse(found.locked)
+        XCTAssertEqual(Chromium.keyAsks, asks + 2)
+
+        try Data("broken".utf8).write(to: encrypted)
+        let broken = Chromium.bookmarkRead(in: source)
+        XCTAssertTrue(broken.nodes.isEmpty)
+        XCTAssertTrue(broken.locked)
+
+        // A profile with the encrypted file alone is a profile.
+        try FileManager.default.removeItem(at: profile.appendingPathComponent("Bookmarks"))
+        XCTAssertEqual(source.profiles.map(\.lastPathComponent), ["Default"])
+    }
+
     func testBookmarksParserKeepsNetscapeFoldersAndDecodedTitles() {
         let html = #"""
         <DL><p>

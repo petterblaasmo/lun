@@ -19,6 +19,11 @@ import CommonCrypto
 // error, or worse, its attention.
 
 enum Chromium {
+    /// Where Brave 1.101 and later keeps its bookmarks, encrypted as its
+    /// passwords are. The plain "Bookmarks" it kept before stays beside it,
+    /// no longer written to.
+    static let encryptedBookmarks = "EncryptedBookmarks2"
+
     struct Source: Identifiable, Hashable {
         let name: String
         /// Under ~/Library/Application Support.
@@ -74,7 +79,7 @@ enum Chromium {
                         if error == nil { error = failure }
                     }
                 }
-                return ["Login Data", "Bookmarks", "History", "Extensions"].contains {
+                return ["Login Data", "Bookmarks", Chromium.encryptedBookmarks, "History", "Extensions"].contains {
                     file($0, in: folder).map { FileManager.default.fileExists(atPath: $0.path) } ?? false
                 }
             }
@@ -323,7 +328,8 @@ enum Chromium {
     // MARK: - what they kept
 
     /// The other browser's bookmarks: the bar first, then anything filed
-    /// elsewhere, folders and all. Chromium keeps them as one JSON file.
+    /// elsewhere, folders and all. Chromium keeps them as one JSON file,
+    /// and Brave now keeps that file encrypted.
     static func bookmarks(in source: Source, profile: String? = nil) -> [Bookmark] {
         bookmarkRead(in: source, profile: profile).nodes
     }
@@ -333,11 +339,28 @@ enum Chromium {
     /// read. A profile with no Bookmarks file has none — Chromium writes it
     /// with the first — and reads cleanly. Replace takes nothing out unless
     /// this is true (#375).
-    static func bookmarkRead(in source: Source, profile: String? = nil) -> (nodes: [Bookmark], complete: Bool) {
+    ///
+    /// A profile with an encrypted file is read from that and never from the
+    /// plain one beside it, which is out of date: without the key, or with
+    /// `asking` false, it has nothing to give, and `locked` says so (#1570).
+    static func bookmarkRead(in source: Source, profile: String? = nil, asking: Bool = true) -> ImportSource.BookmarkRead {
         var out: [Bookmark] = []
         let profiles = source.profiles(only: profile)
         var complete = !profiles.isEmpty
+        var locked = false
+        lazy var key = asking ? storageKey(source) : nil
         for profile in profiles {
+            if keepsEncrypted(source, in: profile) {
+                guard let key, let blob = try? source.data(encryptedBookmarks, in: profile),
+                      let roots = encryptedRoots(blob, key: key)
+                else {
+                    complete = false
+                    locked = true
+                    continue
+                }
+                out += nodes(of: roots)
+                continue
+            }
             guard let marks = source.file("Bookmarks", in: profile) else { complete = false; continue }
             guard FileManager.default.fileExists(atPath: marks.path) else { continue }
             guard let data = try? source.data("Bookmarks", in: profile),
@@ -347,17 +370,41 @@ enum Chromium {
                 complete = false
                 continue
             }
-            if let bar = roots["bookmark_bar"] as? [String: Any] {
-                out += nodes(in: bar["children"] as? [[String: Any]] ?? [])
-            }
-            for key in ["other", "synced"] {
-                if let more = roots[key] as? [String: Any] {
-                    let kids = nodes(in: more["children"] as? [[String: Any]] ?? [])
-                    if !kids.isEmpty { out.append(.folder(key == "other" ? "Other" : "Mobile", kids)) }
-                }
+            out += nodes(of: roots)
+        }
+        return (out, complete, locked)
+    }
+
+    /// Whether a profile's bookmarks are behind the browser's key. Not for
+    /// a browser whose key isn't known here: its plain file is all there is.
+    private static func keepsEncrypted(_ source: Source, in profile: URL) -> Bool {
+        guard source.importsPasswords, let file = source.file(encryptedBookmarks, in: profile) else { return false }
+        return FileManager.default.fileExists(atPath: file.path)
+    }
+
+    /// The bookmarks in an encrypted file: the same JSON, behind a hash of
+    /// it thirty-two bytes long.
+    private static func encryptedRoots(_ blob: Data, key: [UInt8]) -> [String: Any]? {
+        guard let plain = opened(blob, key: key) else { return nil }
+        for json in [plain.dropFirst(32), plain] {
+            if let top = try? JSONSerialization.jsonObject(with: Data(json)) as? [String: Any],
+               let roots = top["roots"] as? [String: Any] { return roots }
+        }
+        return nil
+    }
+
+    private static func nodes(of roots: [String: Any]) -> [Bookmark] {
+        var out: [Bookmark] = []
+        if let bar = roots["bookmark_bar"] as? [String: Any] {
+            out += nodes(in: bar["children"] as? [[String: Any]] ?? [])
+        }
+        for key in ["other", "synced"] {
+            if let more = roots[key] as? [String: Any] {
+                let kids = nodes(in: more["children"] as? [[String: Any]] ?? [])
+                if !kids.isEmpty { out.append(.folder(key == "other" ? "Other" : "Mobile", kids)) }
             }
         }
-        return (out, complete)
+        return out
     }
 
     private static func nodes(in raw: [[String: Any]]) -> [Bookmark] {
@@ -493,7 +540,8 @@ enum Chromium {
     /// from the files alone: bookmarks counted from the file, places up to
     /// the limit, and passwords as rows with something in them that aren't
     /// a site marked never. No key is asked for and nothing is decrypted,
-    /// so it never prompts — safeStorage is not called from here.
+    /// so it never prompts — safeStorage is not called from here. Bookmarks
+    /// behind the key can't be counted: `marksAskKey` says they are there.
     static func preview(of source: Source, profile: String?, limit: Int = 3000) -> ImportSource.Preview {
         let files = source.profiles(only: profile)
         let places = files.reduce(0) { sum, folder in
@@ -507,7 +555,8 @@ enum Chromium {
             sum + count("SELECT COUNT(*) FROM logins WHERE blacklisted_by_user = 0 AND length(password_value) > 0", in: file)
         }
         return ImportSource.Preview(
-            bookmarks: Bookmarks.count(bookmarks(in: source, profile: profile)),
+            bookmarks: Bookmarks.count(bookmarkRead(in: source, profile: profile, asking: false).nodes),
+            marksAskKey: files.contains { keepsEncrypted(source, in: $0) },
             places: min(limit, places),
             passwords: passwords,
             extensions: extensions(in: source, profile: profile),
@@ -1421,12 +1470,21 @@ enum ImportSource: Identifiable, Hashable {
         bookmarkRead(profile: profile).nodes
     }
 
-    /// The bookmarks, and whether every profile read cleanly.
-    func bookmarkRead(profile: String? = nil) -> (nodes: [Bookmark], complete: Bool) {
+    /// `locked`: some were behind the browser's key and couldn't be read.
+    typealias BookmarkRead = (nodes: [Bookmark], complete: Bool, locked: Bool)
+
+    /// The bookmarks, and whether every profile read cleanly. Brave's are
+    /// behind its key: macOS asks, and this waits for the answer, so not on
+    /// the main thread where anyone is looking.
+    func bookmarkRead(profile: String? = nil) -> BookmarkRead {
         switch self {
         case .chromium(let s): return Chromium.bookmarkRead(in: s, profile: profile)
-        case .mozilla(let s): return Mozilla.bookmarkRead(in: s, profile: profile)
-        case .webkit(let s): return WebKitBrowser.bookmarkRead(in: s, profile: profile)
+        case .mozilla(let s):
+            let read = Mozilla.bookmarkRead(in: s, profile: profile)
+            return (read.nodes, read.complete, false)
+        case .webkit(let s):
+            let read = WebKitBrowser.bookmarkRead(in: s, profile: profile)
+            return (read.nodes, read.complete, false)
         }
     }
 
@@ -1552,7 +1610,7 @@ enum ImportSource: Identifiable, Hashable {
         case .chromium(let s):
             if let last = s.localState.last.first(where: ids.contains) { return last }
             func touched(_ folder: URL) -> Date {
-                ["History", "Bookmarks", "Login Data"].compactMap {
+                ["History", "Bookmarks", Chromium.encryptedBookmarks, "Login Data"].compactMap {
                     (try? folder.appendingPathComponent($0).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
                 }.max() ?? .distantPast
             }
@@ -1573,6 +1631,9 @@ enum ImportSource: Identifiable, Hashable {
     /// asked for, never a password decrypted.
     struct Preview: Equatable {
         var bookmarks = 0
+        /// Some are behind the browser's key, and not in the count.
+        var marksAskKey = false
+        var hasBookmarks: Bool { bookmarks > 0 || marksAskKey }
         var places = 0
         var passwords = 0
         /// Chrome Web Store ids, for a Chromium browser.

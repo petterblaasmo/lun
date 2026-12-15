@@ -446,9 +446,13 @@ final class Browser: NSObject, ObservableObject {
     /// an empty browser, and taking out what came before for it lost
     /// bookmarks for good (#375). Then what came before stays, what could be
     /// read is added as usual, and `kept` says so.
+    ///
+    /// `read`: what was read from it already, off the main thread, since
+    /// reading Brave's waits for macOS to ask about its key.
     @discardableResult
-    func takeBookmarks(from source: ImportSource, profile: String? = nil, replacing: Bool = false) -> (added: Int, already: Int, kept: Bool) {
-        let read = source.bookmarkRead(profile: profile)
+    func takeBookmarks(from source: ImportSource, profile: String? = nil, replacing: Bool = false,
+                       read: ImportSource.BookmarkRead? = nil) -> (added: Int, already: Int, kept: Bool) {
+        let read = read ?? source.bookmarkRead(profile: profile)
         let found = read.nodes
         var kept = false
         if replacing, let earlier = ImportRecords.of(source.name), !earlier.bookmarkIDs.isEmpty {
@@ -463,6 +467,7 @@ final class Browser: NSObject, ObservableObject {
         ImportRecords.note(source.name, bookmarks: ids, bookmarks: count)
         announce(
             kept ? "Couldn't read all of \(source.name)'s bookmarks: what came from it before was kept"
+                : read.locked ? "Couldn't read all of \(source.name)'s bookmarks: allow macOS to hand over its key and try again"
                 : Bookmarks.count(found) == 0 ? "No bookmarks in \(source.name)"
                 : count == 0 ? "The bookmarks from \(source.name) were all here already"
                 : already == 0 ? "\(count) bookmarks from \(source.name)"

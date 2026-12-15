@@ -582,18 +582,24 @@ extension Chromium {
     /// takes both passwords and spaces asks once.
     static func storageKey(_ source: Source) -> [UInt8]? {
         // Held while macOS asks, so a second read waiting on the first
-        // takes its answer rather than asking again.
+        // takes its answer rather than asking again, a no as much as a yes.
+        let came = Date()
         keyLock.lock()
         defer { keyLock.unlock() }
         let name = source.service + "\u{0}" + source.account
         if let kept = keptKeys[name], Date().timeIntervalSince(kept.at) < 60 { return kept.key }
-        guard let passphrase = safeStoragePassphrase(source) else { return nil }
+        if let refused = refusedKeys[name], refused >= came { return nil }
+        guard let passphrase = safeStoragePassphrase(source) else {
+            refusedKeys[name] = Date()
+            return nil
+        }
         let key = stretchedKey(passphrase)
         keptKeys[name] = (key, Date())
         return key
     }
 
     nonisolated(unsafe) private static var keptKeys: [String: (key: [UInt8], at: Date)] = [:]
+    nonisolated(unsafe) private static var refusedKeys: [String: Date] = [:]
     private static let keyLock = NSLock()
 }
 
