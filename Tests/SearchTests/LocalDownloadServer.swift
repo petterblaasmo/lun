@@ -157,6 +157,15 @@ final class LocalDownloadServer {
             return
         }
 
+        if request.path == "/moved.bin" {
+            let headers = "HTTP/1.1 302 Found\r\n"
+                + "Location: /landed.bin\r\n"
+                + "Content-Length: 0\r\n"
+                + "Connection: close\r\n\r\n"
+            _ = sendAll(client, Data(headers.utf8))
+            return
+        }
+
         let start = Self.rangeStart(request.range)
         let lower = min(max(0, start), payload.count)
         let status = start > 0 ? "206 Partial Content" : "200 OK"
