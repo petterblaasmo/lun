@@ -2,6 +2,10 @@
 """Runs one shard of the unit tests on CI, each test class in a process of its own.
 
     scripts/ci/tests.py --list tests.txt --shard 1 --of 4 --jobs 2
+    scripts/ci/tests.py --list tests.txt --classes classes.txt --jobs 3
+
+The second is a draft pull request's quick run: only the classes
+scripts/ci/affected.py picked for the change, on the Mac that built it.
 
 Why one process per class: a class that leaves something behind (a window,
 a preference, the app's activation policy, a page still loading) can no
@@ -13,6 +17,10 @@ world of its own (TestWorld, named for its process), and most of a class's
 time is spent waiting, not working. The classes in Tests/ci-alone.txt run
 after the rest with nothing beside them.
 
+With --skip, the classes in that file are left out and named in the
+summary: Tests/ci-not-on-intel.txt on GitHub's Intel Macs, which CI falls
+back to when no Apple silicon one is to be had (scripts/ci/plan.py).
+
 A class that fails is run once more, after everything else, with nothing
 beside it. A test that passes the second
 time is reported as flaky (a warning, not a failure). One that fails twice
@@ -20,7 +28,7 @@ fails the run, unless it is listed in Tests/known-failures.txt, which is
 reported as a warning with its reason, so the list can only shrink.
 
 The classes are spread over the shards by how long each took last time
-(Tests/ci-times.json, written by the Unit tests job from every shard's times)
+(the newest ci-times the Unit tests job recorded, over Tests/ci-times.json)
 or, for a class not in it, by how many tests it has.
 """
 
@@ -94,8 +102,8 @@ def known(path: Path) -> dict[str, str]:
     return out
 
 
-def alone(path: Path) -> set[str]:
-    """The classes that run with nothing beside them, one to a line."""
+def listed(path: Path) -> set[str]:
+    """The classes a file names, one to a line, with why after a #."""
     if not path.exists():
         return set()
     return {line.partition("#")[0].strip() for line in path.read_text().splitlines()} - {""}
@@ -180,20 +188,29 @@ def main() -> int:
     ap.add_argument("--jobs", type=int, default=1, help="how many classes run at a time")
     ap.add_argument("--out", type=Path, default=ROOT / "ci-out")
     ap.add_argument("--only", help="run just these classes, comma-separated (to try it locally)")
+    ap.add_argument("--classes", type=Path, help="run just the classes in this file, one to a line (a quick run)")
+    ap.add_argument("--skip", type=Path, help="leave out the classes in this file (the ones this kind of Mac cannot run)")
     args = ap.parse_args()
 
     counts = classes(args.list)
     times = json.loads(args.times.read_text()) if args.times.exists() else {}
-    apart = alone(args.alone)
+    apart = listed(args.alone)
     if args.only:
         mine = args.only.split(",")
+    elif args.classes:
+        # A class the change took away is on the list and no longer here.
+        mine = sorted(set(args.classes.read_text().split()) & set(counts))
     else:
         mine = shards(counts, times, args.of, args.jobs, frozenset(apart))[args.shard - 1]
+    left_out = sorted(set(mine) & listed(args.skip)) if args.skip else []
+    mine = [c for c in mine if c not in left_out]
     expected = known(args.known)
     args.out.mkdir(parents=True, exist_ok=True)
 
-    print(f"Shard {args.shard} of {args.of}: {len(mine)} classes, {sum(counts.get(c, 0) for c in mine)} tests, "
-          f"{args.jobs} at a time", flush=True)
+    part = f"Quick run: {len(mine)} of {len(counts)}" if args.classes else f"Shard {args.shard} of {args.of}: {len(mine)}"
+    print(f"{part} classes, {sum(counts.get(c, 0) for c in mine)} tests, {args.jobs} at a time", flush=True)
+    if left_out:
+        print(f"Not run on this Mac ({args.skip.name}): {', '.join(left_out)}", flush=True)
     took: dict[str, float] = {}
     real: list[dict] = []
     flaky: list[dict] = []
@@ -268,14 +285,15 @@ def main() -> int:
 
     (args.out / f"times-{args.shard}.json").write_text(json.dumps(took, indent=1, sort_keys=True))
     result = {"shard": args.shard, "classes": len(mine), "real": real, "flaky": flaky,
-              "known": expected_seen, "known_passing": passing_now,
+              "known": expected_seen, "known_passing": passing_now, "left_out": left_out,
               "seconds": round(sum(took.values()), 1), "wall": wall, "jobs": args.jobs}
     (args.out / f"result-{args.shard}.json").write_text(json.dumps(result, indent=1))
 
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
     if summary:
         with open(summary, "a") as s:
-            s.write(f"### Shard {args.shard} of {args.of}\n\n")
+            s.write("### Quick run: the classes picked for this change\n\n" if args.classes else
+                    f"### Shard {args.shard} of {args.of}\n\n")
             s.write(f"{len(mine)} classes in {wall} s ({result['seconds']} s of tests, {args.jobs} at a time): "
                     f"{len(real)} failed, {len(flaky)} flaky, {len(expected_seen)} known.\n\n")
             if real or flaky or expected_seen:
@@ -285,6 +303,8 @@ def main() -> int:
                         message = f["message"].replace("|", "\\|")[:200]
                         s.write(f"| `{f['cls']}.{f['test']}` | {kind} | {message} |\n")
                 s.write("\n")
+            if left_out:
+                s.write(f"Not run on this Mac (Tests/{args.skip.name}): " + ", ".join(f"`{c}`" for c in left_out) + ".\n\n")
             if passing_now:
                 s.write("Listed as known failures but passed: " + ", ".join(f"`{k}`" for k in passing_now) +
                         ". Take them off Tests/known-failures.txt.\n\n")

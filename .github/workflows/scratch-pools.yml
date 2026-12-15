@@ -1,7 +1,7 @@
 name: Scratch
 
-# Not for main: which of GitHub's Macs come when asked for, and how long the
-# build and the whole test suite take on one Intel Mac.
+# Not for main: the test classes an Intel Mac has not yet run, to find the
+# ones that hang there (Tests/ci-not-on-intel.txt).
 on:
   push:
     branches: ["scratch/**"]
@@ -11,9 +11,9 @@ permissions:
 
 jobs:
   intel:
-    name: A small change built on an Intel Mac
+    name: The classes Intel has not run yet
     runs-on: macos-26-intel
-    timeout-minutes: 90
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       - id: tools
@@ -35,3 +35,27 @@ jobs:
           fi
           tail -1 build.log
           echo "compiled: $(grep -c "Compiling\|Emitting module" build.log || true) steps in $(( $(date +%s) - started )) s"
+      - name: The classes not yet seen, and the ones left out
+        run: |
+          swift test list --skip-build > tests.txt
+          python3 - <<'PY'
+          from pathlib import Path
+          every = {line.split(".", 1)[1].split("/")[0] for line in Path("tests.txt").read_text().splitlines()
+                   if line.startswith("SearchTests.")}
+          seen = set(Path("Tests/scratch-seen-on-intel.txt").read_text().split())
+          left_out = {line.partition("#")[0].strip() for line in Path("Tests/ci-not-on-intel.txt").read_text().splitlines()} - {""}
+          mine = sorted((every - seen) | left_out)
+          Path("classes.txt").write_text("\n".join(mine) + "\n")
+          print(len(every), "classes,", len(every - seen), "not yet seen,", len(left_out), "left out")
+          PY
+      - name: Unit tests, a hang stopped at four minutes
+        run: |
+          sed -i '' 's/^CLASS_LIMIT = 600$/CLASS_LIMIT = 240/' scripts/ci/tests.py
+          bundle=$(find "$(swift build --show-bin-path)/" -maxdepth 1 -name "*.xctest" | head -1)
+          python3 scripts/ci/tests.py --list tests.txt --bundle "$bundle" --classes classes.txt --skip Tests/ci-not-on-intel.txt --jobs 3
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: tests-1
+          path: ci-out/
+          retention-days: 3

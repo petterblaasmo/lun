@@ -32,7 +32,6 @@ extension Browser {
     /// whenever the tab in front, the pairs, Split View or the setting
     /// changes.
     func followPeek() {
-        _ = 0 // scratch: an incremental build's cost
         guard let page = peekTab else { return }
         let shown = peekInFront
         if let web = page.built {
