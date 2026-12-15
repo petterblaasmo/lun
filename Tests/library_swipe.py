@@ -31,8 +31,10 @@ def world():
                   open(f"{sv.SUPPORT}/{name}", "w"))
 
 
-def stroke(**f):
-    r = sv.cmd({"do": "spacestroke", "glide": 0, **f})
+def stroke(dx, **f):
+    """`dx` in points as the rows move. AppKit reads the bench's own events
+    at eight times the distance they were made with."""
+    r = sv.cmd({"do": "spacestroke", "glide": 0, "dx": dx / 8, **f})
     time.sleep(0.6)
     return r
 
@@ -57,19 +59,19 @@ def main():
         t.ok("a whole page, and no further", abs(far - r["width"]) < 2, (far, r["width"]))
         t.ok("then the rows are back in their place under it", r["samples"][-1][1] == 0, r["samples"][-1])
 
-        r = stroke(dx=20, steps=10, ms=600)
+        r = stroke(dx=40, steps=10, ms=600)
         t.ok("further the same way: it stays", (r["library"], r["space"]) == ("open", 0), (r["library"], r["space"]))
-        r = stroke(dx=-20, steps=10, ms=600)
+        r = stroke(dx=-40, steps=10, ms=600)
         t.ok("a little way off it: it stays", (r["library"], r["space"]) == ("open", 0), (r["library"], r["space"]))
         r = stroke(dx=-130, steps=10, ms=150)
         t.ok("back: the first space, not the one after", (r["library"], r["space"]) == ("away", 0), (r["library"], r["space"]))
 
-        r = stroke(dx=20, steps=10, ms=600)
+        r = stroke(dx=40, steps=10, ms=600)
         t.ok("a short stroke toward it: back to the rows", (r["library"], r["samples"][-1][1]) == ("away", 0), r["library"])
-        r = stroke(dx=30, steps=4, ms=45)
+        r = stroke(dx=45, steps=5, ms=50)
         t.ok("a flick brings it", r["library"] == "open", r["library"])
 
-        r = stroke(dx=-30, steps=4, ms=45)
+        r = stroke(dx=-45, steps=5, ms=50)
         t.ok("a flick puts it away", (r["library"], r["space"]) == ("away", 0), (r["library"], r["space"]))
         r = stroke(dx=-130, steps=10, ms=150)
         t.ok("on to the second space as before", (r["library"], r["space"]) == ("away", 1), (r["library"], r["space"]))
