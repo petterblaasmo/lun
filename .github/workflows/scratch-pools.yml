@@ -1,0 +1,69 @@
+name: Scratch
+
+# Not for main: which of GitHub's Macs come when asked for, and how long the
+# build and the whole test suite take on one Intel Mac.
+on:
+  push:
+    branches: ["scratch/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Probe ${{ matrix.mac }}
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        mac: [macos-26, macos-15, macos-26-intel, macos-15-intel]
+    steps:
+      - run: |
+          sw_vers
+          uname -m
+          sysctl -n hw.ncpu hw.memsize machdep.cpu.brand_string
+          swift --version
+          xcodebuild -version
+          ls -d /Applications/Xcode*
+
+  intel:
+    name: Whole suite on one Intel Mac
+    runs-on: macos-26-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - id: tools
+        run: |
+          python3 scripts/ci/mtimes.py
+          echo "swift=$(swift --version 2>&1 | shasum | cut -c1-12)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: .build
+          key: build-${{ steps.tools.outputs.swift }}-${{ github.sha }}
+          restore-keys: build-${{ steps.tools.outputs.swift }}-
+      - name: Build everything
+        run: |
+          started=$(date +%s)
+          if ! swift build --build-tests > build.log 2>&1; then
+            grep -E "error:" build.log | sort -u | head -50
+            tail -40 build.log
+            exit 1
+          fi
+          tail -1 build.log
+          echo "compiled: $(grep -c "Compiling\|Emitting module" build.log || true) steps in $(( $(date +%s) - started )) s"
+      - uses: actions/cache/save@v4
+        with:
+          path: .build
+          key: build-${{ steps.tools.outputs.swift }}-${{ github.sha }}
+      - run: swift test list --skip-build > tests.txt && wc -l < tests.txt
+      - name: Every class, four at a time
+        run: |
+          bundle=$(find "$(swift build --show-bin-path)/" -maxdepth 1 -name "*.xctest" | head -1)
+          python3 scripts/ci/tests.py --list tests.txt --bundle "$bundle" --shard 1 --of 1 --jobs 4
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: intel
+          path: ci-out/
+          retention-days: 7
