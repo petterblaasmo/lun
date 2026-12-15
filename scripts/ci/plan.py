@@ -21,6 +21,10 @@ mac      Which of GitHub's Macs to ask for: Apple silicon, or Intel when
          jobs asking for Apple silicon are being kept waiting with Macs to
          spare (GitHub runs short of them for days at a time, and drops a
          job it has found none for in 15 minutes).
+short    `true` when Apple silicon was just seen to be short. The Plan job
+         then leaves a note (an artifact, `silicon-short`) that the runs of
+         the next hour go by, until one of those Macs comes for a job again,
+         so that they don't each find out by waiting.
 """
 
 from __future__ import annotations
@@ -43,10 +47,15 @@ MACS = 5
 # run at a time, so this is under two minutes on the Mac.
 BUDGET = 300
 # A job that has waited this long for a Mac, with Macs to spare, is one
-# GitHub has none for.
-KEPT_WAITING = 180
-# Runs whose jobs are read to see who is waiting: each costs a request.
-LOOKED_AT = 12
+# GitHub has none for. Not sooner: an Intel Mac takes about three minutes
+# longer to build the same change (five and a half against two and a half).
+KEPT_WAITING = 300
+# Runs whose jobs are read to see who is running and who is waiting: each
+# costs a request, of the thousand an hour GitHub gives a repository's runs.
+LOOKED_AT = 30
+# Seconds a seen shortage is gone by. After that one run asks for Apple
+# silicon again, and the rest hear how it went.
+REMEMBERED = 3600
 
 
 def api(path: str) -> dict:
@@ -73,28 +82,66 @@ def shards(running: int) -> list[int]:
     return []
 
 
-def mac(runs: list[dict]) -> tuple[str, str]:
-    """The Macs to ask for, and why."""
+def kind(job: dict) -> str | None:
+    return next((label for label in (INTEL, SILICON) if label in job["labels"]), None)
+
+
+def seconds_since(stamp: str) -> float:
+    then = datetime.strptime(stamp[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
+    return time.time() - then.timestamp()
+
+
+def mac(runs: list[dict]) -> tuple[str, str, bool]:
+    """The Macs to ask for, why, and whether Apple silicon was just seen
+    to be short."""
     repo = os.environ["GITHUB_REPOSITORY"]
-    now = time.time()
+
+    # Started again because no Mac came (rerun.yml): not the same kind twice.
+    attempt = int(os.environ.get("GITHUB_RUN_ATTEMPT", "1"))
+    if attempt > 1:
+        last = api(f"repos/{repo}/actions/runs/{os.environ['GITHUB_RUN_ID']}/attempts/{attempt - 1}/jobs?per_page=100")
+        never = {kind(job) for job in last["jobs"] if job["conclusion"] == "cancelled" and not job["steps"]} - {None}
+        if never == {SILICON}:
+            return INTEL, "no Apple silicon Mac came the last time this run asked: Intel", True
+        if never == {INTEL}:
+            return SILICON, "no Intel Mac came the last time this run asked: Apple silicon", False
+
     busy = 0
     waited = {SILICON: 0.0, INTEL: 0.0}
+    # Seconds since an Apple silicon Mac last came for a job.
+    came = float("inf")
     for run in runs[:LOOKED_AT]:
         for job in api(f"repos/{repo}/actions/runs/{run['id']}/jobs?per_page=100")["jobs"]:
-            kind = next((label for label in (INTEL, SILICON) if label in job["labels"]), None)
-            if not kind:
+            if not kind(job):
                 continue
             if job["status"] == "in_progress":
                 busy += 1
             elif job["status"] == "queued":
-                since = datetime.strptime(job["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-                waited[kind] = max(waited[kind], now - since.timestamp())
-    if busy >= MACS:
-        return SILICON, f"all {MACS} Macs are busy: Apple silicon, the faster to build"
-    if waited[SILICON] >= KEPT_WAITING > waited[INTEL]:
+                waited[kind(job)] = max(waited[kind(job)], seconds_since(job["created_at"]))
+            if kind(job) == SILICON and (job["status"] == "in_progress" or job.get("steps")):
+                came = min(came, seconds_since(job["started_at"]))
+    # With all five busy a wait says nothing: the jobs are waiting for each
+    # other. With Macs to spare, GitHub has none of that kind to give. A job
+    # it has promised a Mac holds one of the five places while it waits, so
+    # a queue of Apple silicon jobs also keeps Intel ones from starting.
+    # A run counts as running only while one of its jobs is, and those runs
+    # come first: all the busy Macs were counted unless there are more such
+    # runs than were looked at. Then there is no telling, and the run that
+    # is dropped for want of a Mac is started again on Intel (above) and
+    # leaves the note for the others.
+    spare = sum(run["status"] == "in_progress" for run in runs) <= LOOKED_AT and busy < MACS
+    if spare and waited[SILICON] >= KEPT_WAITING and waited[INTEL] < waited[SILICON]:
         return INTEL, (f"a job has waited {waited[SILICON] / 60:.0f} min for Apple silicon with "
-                       f"{MACS - busy} Macs to spare: Intel")
-    return SILICON, "Apple silicon"
+                       f"{MACS - busy} Macs to spare: Intel"), True
+
+    # The note an earlier run left, unless an Apple silicon Mac has come
+    # since: then they are back, and Intel would only be the slower build.
+    noted = api(f"repos/{repo}/actions/artifacts?name=silicon-short&per_page=1")["artifacts"]
+    if noted and not noted[0]["expired"]:
+        ago = seconds_since(noted[0]["created_at"])
+        if ago < REMEMBERED and came > ago:
+            return INTEL, f"Apple silicon was short {ago / 60:.0f} min ago: Intel", False
+    return SILICON, "Apple silicon", False
 
 
 def main() -> int:
@@ -119,10 +166,10 @@ def main() -> int:
 
     try:
         runs = others()
-        which, why = mac(runs)
+        which, why, short = mac(runs)
     except (subprocess.CalledProcessError, KeyError, ValueError) as error:
         # GitHub not answering is no reason not to test.
-        runs, which, why = [], SILICON, f"Apple silicon (couldn't see what else is running: {error})"
+        runs, which, why, short = [], SILICON, f"Apple silicon (couldn't see what else is running: {error})", False
     spread = shards(len(runs)) if mode == "full" else []
     said.append(f"{len(runs)} other runs waiting or running; Macs: {why}.")
     if mode == "full":
@@ -131,7 +178,8 @@ def main() -> int:
 
     for line in said:
         print(line, flush=True)
-    out = {"mode": mode, "classes": classes, "shards": json.dumps(spread), "of": str(len(spread) or 1), "mac": which}
+    out = {"mode": mode, "classes": classes, "shards": json.dumps(spread), "of": str(len(spread) or 1), "mac": which,
+           "short": "true" if short else "false"}
     if (path := os.environ.get("GITHUB_OUTPUT")):
         with open(path, "a") as f:
             f.writelines(f"{key}={value}\n" for key, value in out.items())
