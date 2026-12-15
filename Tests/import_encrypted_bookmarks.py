@@ -62,7 +62,7 @@ def main():
             sv.page("page")
             for look in ("light", "dark"):
                 sv.cmd({"do": "ui", "look": look, "import": "Brave"}); time.sleep(1.5)
-                sv.cmd({"do": "layershot", "path": f"{PICTURES}/brave-{look}", "frames": 1, "stage": True})
+                sv.cmd({"do": "layershot", "path": f"{PICTURES}/brave-{look}", "frames": 1, "stage": True, "wide": True})
             sv.cmd({"do": "ui", "look": "light", "import": "off"}); time.sleep(0.5)
 
         out = sv.cmd({"do": "import", "from": "Brave", "what": ["bookmarks"]}).get("bookmarks", {})
