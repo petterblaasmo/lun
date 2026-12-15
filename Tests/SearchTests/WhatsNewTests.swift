@@ -88,7 +88,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testEachVersionsDateAsItCameOut() {
         XCTAssertEqual(WhatsNew.releases.map(\.date),
-                       ["15 December", "14 December", "14 December", "13 December", "13 December", "11 December", "10 December", "10 December", "9 December", "9 December", "9 December", "9 December", "8 December", "7 December", "7 December", "7 December", "7 December", "6 December", "6 December", "6 December", "6 December", "6 December", "6 December", "5 December", "5 December", "4 December", "4 December", "4 December", "4 December", "4 December", "3 December", "3 December", "3 December", "2 December", "2 December", "1 December", "1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
+                       ["16 December", "14 December", "14 December", "13 December", "13 December", "11 December", "10 December", "10 December", "9 December", "9 December", "9 December", "9 December", "8 December", "7 December", "7 December", "7 December", "7 December", "6 December", "6 December", "6 December", "6 December", "6 December", "6 December", "5 December", "5 December", "4 December", "4 December", "4 December", "4 December", "4 December", "3 December", "3 December", "3 December", "2 December", "2 December", "1 December", "1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
     }
 
     func testTheMockedUpCardsSayWhatTheMockupSays() throws {

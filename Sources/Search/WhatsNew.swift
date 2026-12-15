@@ -99,7 +99,7 @@ enum WhatsNew {
     static let releases: [Release] = [
         Release(
             version: "0.5.2",
-            date: "15 December",
+            date: "16 December",
             headline: "Stuck pages come back.",
             lead: "Reload revives a page that stopped answering, crashed peeks load again, and ⌘Q asks before quitting.",
             painting: "balke-lighthouse-900.webp",
