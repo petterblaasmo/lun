@@ -289,10 +289,12 @@ struct DevChip: View {
 /// A site in Developer Mode, in the address field: the code symbol in the
 /// field's muted ink, as small as the not-secure mark on its other side.
 struct DevMark: View {
+    @Environment(\.greys) private var greys
+
     var body: some View {
         Image(systemName: "chevron.left.forwardslash.chevron.right")
             .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(greys.muted)
             .fixedSize()
             .help("Developer Mode: a site on this Mac, or one you turned it on for")
             .accessibilityLabel("Developer Mode")

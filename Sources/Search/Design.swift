@@ -232,6 +232,14 @@ struct Greys {
     /// The faintest ink, New tab's, the same way: on Vivid the opaque grey
     /// all but vanished into the colour.
     let faint: Color
+    /// A split's outline and the lines between its pages, let through: on
+    /// the plain ground Palette.hairline as it looks over a tile, where on
+    /// glass the opaque one was a solid near-white line (#1539). Beside the
+    /// page's card in a light window it is a touch lighter than the tile,
+    /// so there it is white.
+    let hairlineOnTile: Color
+    /// The same over the split you're on (`raised`).
+    let hairlineOnRaised: Color
 
     // Black in a light window, white in a dark one, at the strength that
     // lands on the same grey as Palette's over the ground they lie on (the
@@ -242,12 +250,15 @@ struct Greys {
                              tile: shade(0.055, 0.06), tileHover: shade(0.085, 0.095), pinLive: shade(0.11, 0.14),
                              washOnTile: shade(0.0294, 0.0342), hoverOnTile: shade(0.02, 0.025),
                              raised: shade(0.07, 0.08), lifts: false,
-                             muted: shade(0.647, 0.5955), faint: shade(0.17, 0.236))
+                             muted: shade(0.647, 0.5955), faint: shade(0.17, 0.236),
+                             hairlineOnTile: shade(0.037, 0.044), hairlineOnRaised: shade(0.0215, 0.023))
     static let frame = Greys(wash: shade(0.07, 0.08), hover: shade(0.04, 0.05),
                              tile: shade(0.065, 0.08), tileHover: shade(0.095, 0.115), pinLive: shade(0.11, 0.14),
                              washOnTile: shade(0.0324, 0.0452), hoverOnTile: shade(0.02, 0.025),
                              raised: paper, lifts: true,
-                             muted: shade(0.631, 0.611), faint: shade(0.1309, 0.2649))
+                             muted: shade(0.631, 0.611), faint: shade(0.1309, 0.2649),
+                             hairlineOnTile: pair(NSColor(white: 1, alpha: 0.16), NSColor(white: 1, alpha: 0.06)),
+                             hairlineOnRaised: pair(NSColor(white: 0, alpha: 0.09), NSColor(white: 0, alpha: 0.022)))
 
     /// White in a light window, in a dark one what 14% of white does to the
     /// column under it.
@@ -256,9 +267,12 @@ struct Greys {
     })
 
     private static func shade(_ light: CGFloat, _ dark: CGFloat) -> Color {
+        pair(NSColor(white: 0, alpha: light), NSColor(white: 1, alpha: dark))
+    }
+
+    private static func pair(_ light: NSColor, _ dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                ? NSColor(white: 1, alpha: dark) : NSColor(white: 0, alpha: light)
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
         })
     }
 }
