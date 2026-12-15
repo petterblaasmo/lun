@@ -4685,13 +4685,28 @@ enum ExtensionShims {
         }
         return r;
       };
+      // Asked of the pattern as a rule would carry it: widened (see `widen`),
+      // and where WebKit refuses that, as the pieces `spread` splits it into,
+      // every one of which it has to take. uBlock Origin Lite asks this of
+      // each of its regex rules and drops the ones refused, so a rule with a
+      // choice never got as far as `spread` (#1563). One whose groups are to
+      // be counted (requireCapturing) isn't split where a split would
+      // renumber them, so there the whole pattern's answer stands.
+      const regexSupported = async (options, original) => {
+        const ask = (o) => Promise.resolve(original(o)).then((r) => r || { isSupported: false, reason: "syntaxError" },
+          () => ({ isSupported: false, reason: "syntaxError" }));
+        if (!options || typeof options.regex !== "string") return ask(options);
+        const regex = widen(options.regex, false), whole = await ask({ ...options, regex });
+        if (whole.isSupported || !expands(regex, new Set())) return whole;
+        const pieces = expandRegex(regex);
+        if (!pieces || !pieces.length || (options.requireCapturing && pieces.groupsInChoices)) return whole;
+        const answers = await Promise.all(pieces.map((piece) => ask({ ...options, regex: piece })));
+        return answers.every((r) => r.isSupported) ? { isSupported: true } : whole;
+      };
       if (dnr && typeof dnr.isRegexSupported === "function") {
         const original = dnr.isRegexSupported.bind(dnr);
         put(dnr, "isRegexSupported", (options, callback) => {
-          // Asked of the pattern as a rule would carry it (see `widen`).
-          if (options && typeof options.regex === "string") options = { ...options, regex: widen(options.regex, false) };
-          const p = Promise.resolve(original(options)).then((r) => r || { isSupported: false, reason: "syntaxError" },
-            () => ({ isSupported: false, reason: "syntaxError" }));
+          const p = regexSupported(options, original);
           if (typeof callback !== "function") return p;
           p.then((r) => callback(r));
         });
