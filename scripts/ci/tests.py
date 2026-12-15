@@ -24,7 +24,8 @@ back to when no Apple silicon one is to be had (scripts/ci/plan.py).
 A class that fails is run once more, after everything else, with nothing
 beside it. A test that passes the second
 time is reported as flaky (a warning, not a failure). One that fails twice
-fails the run, unless it is listed in Tests/known-failures.txt, which is
+fails the run, and so does a class stopped or crashed both times, in
+whichever test. Unless it is listed in Tests/known-failures.txt, which is
 reported as a warning with its reason, so the list can only shrink.
 
 The classes are spread over the shards by how long each took last time
@@ -252,9 +253,12 @@ def main() -> int:
             again = run(cls, args.bundle)
             said(cls, again, ", again")
             failed_again = {(f["cls"], f["test"]) for f in again["failures"]}
+            # Stopped, or crashed, both times: the tests after that never ran
+            # either time, whichever test it was in. Not flaky: not passed.
+            never_ended = first["crashed"] and again["crashed"]
             for f in first["failures"]:
                 key = f"{f['cls']}/{f['test']}"
-                if (f["cls"], f["test"]) not in failed_again:
+                if (f["cls"], f["test"]) not in failed_again and not never_ended:
                     flaky.append({**f, "beside": cls in together})
                 elif key in expected or f"{f['cls']}" in expected:
                     expected_seen.append({**f, "why": expected.get(key) or expected.get(f["cls"])})
