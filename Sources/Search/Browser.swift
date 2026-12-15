@@ -6565,9 +6565,15 @@ final class Browser: NSObject, ObservableObject {
     /// ⌘T or ⇧⌘N with every window closed. The menus then act on the window
     /// closed last, which is kept while the app runs, and the new tab was
     /// made there unseen until a click on the Dock icon brought the window
-    /// back. The window comes back first, as ⌘N brings it.
+    /// back. The window comes back first, as ⌘N brings it. Minimised, it
+    /// comes out of the Dock for the same reason (#1527).
     private func comeBackIfShut() {
-        if shut, !isPopup, !tucked { Browsers.show(self) }
+        guard !isPopup, !tucked else { return }
+        if shut {
+            Browsers.show(self)
+        } else if let window, window.isMiniaturized {
+            window.deminiaturize(nil)
+        }
     }
 
     /// Whether Close Tab puts this tab away rather than closing it: a page
