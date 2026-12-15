@@ -487,9 +487,16 @@ final class PaneStage: NSView {
         return TabSplit.even(tabs.count)
     }
 
-    /// Room for `count` pages side by side, none narrower than `narrowest`.
+    /// Where the pages are laid out: the stage, or the card as ⌘S slides it.
+    private var area: CGRect { ride.map { Self.inset(bounds, $0.now) } ?? bounds }
+    /// Where that is once the slide is over.
+    private var goalArea: CGRect { ride.map { Self.inset(bounds, $0.goal) } ?? bounds }
+
+    /// Room for `count` pages side by side, none narrower than `narrowest`:
+    /// on ⌘S's way and at its end both, or two pages in a window with room
+    /// for them only while the column is away were given widths below zero.
     private func fits(_ count: Int) -> Bool {
-        bounds.width - CGFloat(max(0, count - 1)) * Self.gutter >= CGFloat(count) * Self.narrowest
+        min(area.width, goalArea.width) - CGFloat(max(0, count - 1)) * Self.gutter >= CGFloat(count) * Self.narrowest
     }
 
     /// Two or more pages side by side, with room enough for all.
@@ -516,12 +523,12 @@ final class PaneStage: NSView {
 
     override func layout() {
         super.layout()
-        let area = ride.map { Self.inset(bounds, $0.now) } ?? bounds
+        let area = self.area
         var frames: [CGRect] = Array(repeating: .zero, count: tabs.count)
         var grew = false // see backPages
         let lines = dividers
         // Each page's size once the slide is over.
-        let goal = ride.map { Self.inset(bounds, $0.goal) } ?? bounds
+        let goal = goalArea
         let goals = paired ? self.widths(room: room(in: goal)) : tabs.map { _ in goal.width }
         if paired {
             let widths = self.widths(room: room(in: area))
@@ -638,7 +645,7 @@ final class PaneStage: NSView {
     }
 
     /// The pages' width between the dividers.
-    private var room: CGFloat { room(in: bounds) }
+    private var room: CGFloat { room(in: area) }
     private func room(in area: CGRect) -> CGFloat { area.width - CGFloat(max(0, tabs.count - 1)) * Self.gutter }
 
     /// Neither page narrower than `narrowest` while both are on screen.
@@ -687,7 +694,7 @@ final class PaneStage: NSView {
         // the others stay as they are.
         let start = CGFloat(shares[..<index].reduce(0, +)) * room + CGFloat(index) * Self.gutter
         let both = CGFloat(shares[index] + shares[index + 1]) * room
-        var left = clampLeft(x - Self.gutter / 2 - start, room: both)
+        var left = clampLeft(x - area.minX - Self.gutter / 2 - start, room: both)
         let even = both / 2
         if snapped {
             if abs(left - even) > Self.unsnap { snapped = false } else { left = even }
