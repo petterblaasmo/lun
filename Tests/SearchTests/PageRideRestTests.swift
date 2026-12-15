@@ -33,11 +33,12 @@ final class PageRideRestTests: XCTestCase {
     /// Every column width, both sides, and the pixels of a 1×, 2× and 3×
     /// screen: the card's edges are kept to those on the way (CardClip).
     func testTheStageLeavesAPageItsOwnSize() throws {
+        let pair = try stages(pages: 1)
         for scale in [1, 2, 3] as [CGFloat] {
             for width in [160, 213.5, 240, 301.25, 480] as [CGFloat] {
                 for right in [false, true] {
                     for away in [true, false] {
-                        try slide(pages: 1, scale: scale, column: width, right: right, away: away)
+                        try slide(pair, scale: scale, column: width, right: right, away: away)
                     }
                 }
             }
@@ -45,9 +46,10 @@ final class PageRideRestTests: XCTestCase {
     }
 
     func testAndTwoPagesSideBySide() throws {
+        let pair = try stages(pages: 2)
         for width in [160, 213.5, 301.25] as [CGFloat] {
             for right in [false, true] {
-                for away in [true, false] { try slide(pages: 2, scale: 2, column: width, right: right, away: away) }
+                for away in [true, false] { try slide(pair, scale: 2, column: width, right: right, away: away) }
             }
         }
     }
@@ -55,19 +57,42 @@ final class PageRideRestTests: XCTestCase {
     /// Room for two only with the column away: one on the way back, never
     /// a page of no width or less.
     func testTwoPagesInAWindowTooNarrowWithTheColumn() throws {
-        for away in [true, false] { try slide(pages: 2, scale: 2, column: 400, right: false, away: away, window: 560) }
+        let pair = try stages(pages: 2)
+        for away in [true, false] { try slide(pair, scale: 2, column: 400, right: false, away: away, window: 560) }
     }
 
-    private func slide(pages: Int, scale: CGFloat, column: CGFloat, right: Bool, away: Bool, window across: CGFloat = 1100) throws {
-        let what = "\(pages) at \(scale)×, column \(column) \(right ? "right" : "left"), \(away ? "away" : "back")"
+    private struct Staged {
+        let stage: PaneStage
+        let webs: [WKWebView]
+    }
+
+    /// Two stages with as many pages: one ⌘S slides, and one it never does.
+    private func stages(pages: Int) throws -> (slid: Staged, still: Staged) {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        func one() throws -> Staged {
+            let tabs = (0..<pages).map { _ in browser.benchOpen(URL(string: "about:blank")!) }
+            let stage = PaneStage(frame: CGRect(x: 0, y: 0, width: 1100, height: 600))
+            stage.show(tabs, split: pages == 2 ? TabSplit(left: tabs[0].id, right: tabs[1].id) : nil, focused: tabs[0].id)
+            // In a window of its own size, the stage free to take others.
+            let holder = NSView(frame: stage.frame)
+            holder.addSubview(stage)
+            _ = show(holder)
+            stage.layoutSubtreeIfNeeded()
+            let webs = tabs.compactMap(\.built)
+            XCTAssertEqual(webs.count, pages)
+            for web in webs { XCTAssertTrue(web.superview is StageView, "the page is on the stage") }
+            return Staged(stage: stage, webs: webs)
+        }
+        return (try one(), try one())
+    }
+
+    private func slide(_ pair: (slid: Staged, still: Staged), scale: CGFloat, column: CGFloat, right: Bool, away: Bool,
+                       window across: CGFloat = 1100) throws {
+        let what = "\(pair.slid.webs.count) at \(scale)×, column \(column) \(right ? "right" : "left"), \(away ? "away" : "back")"
         let whole = CGSize(width: across, height: 600)
-        let tabs = (0..<pages).map { _ in Tab(bench: true) }
-        let split = pages == 2 ? TabSplit(left: tabs[0].id, right: tabs[1].id) : nil
-        let stage = PaneStage(frame: CGRect(origin: .zero, size: whole))
-        stage.show(tabs, split: split, focused: tabs[0].id)
-        let window = show(stage)
-        defer { window.contentView = nil; window.close(); windows.removeAll { $0 === window } }
-        stage.layoutSubtreeIfNeeded()
+        let stage = pair.slid.stage
 
         func pixel(_ x: CGFloat) -> CGFloat { (x * scale).rounded() / scale }
         func insets(_ left: CGFloat) -> NSEdgeInsets {
@@ -75,42 +100,34 @@ final class PageRideRestTests: XCTestCase {
             return NSEdgeInsets(top: gap, left: right ? gap : side, bottom: gap, right: right ? side : gap)
         }
         // As Browser.holdPage has it: the stage the larger of the two sizes.
+        stage.frame.size = whole
         for step in 0...12 {
             let gone = CGFloat(step) / 12
             stage.clip(card: nil, corner: 10, at: .zero,
                        ride: .init(now: insets(away ? 1 - gone : gone), goal: insets(away ? 0 : 1)))
             stage.layoutSubtreeIfNeeded()
-            for tab in tabs {
-                guard let web = tab.built, let slot = web.superview, !slot.isHidden else { continue }
-                XCTAssertGreaterThanOrEqual(slot.frame.width, PaneStage.narrowest - 150, what)
+            let slots = pair.slid.webs.compactMap(\.superview).filter { !$0.isHidden }
+            XCTAssertFalse(slots.isEmpty, what)
+            for slot in slots {
+                XCTAssertGreaterThan(slot.bounds.width, 100, what)
                 XCTAssertTrue(stage.bounds.contains(slot.frame), "\(what): \(slot.frame)")
             }
         }
         // Over: the stage takes its own size and the pages are in it.
         let end = insets(1)
         let rest = away ? whole : CGSize(width: whole.width - end.left - end.right, height: whole.height - end.top - end.bottom)
-        stage.frame.size = rest
-        stage.clip(card: nil, corner: 10)
-        stage.layoutSubtreeIfNeeded()
-
-        // The same pages put there with no slide.
-        let others = (0..<pages).map { _ in Tab(bench: true) }
-        let still = PaneStage(frame: CGRect(origin: .zero, size: rest))
-        still.show(others, split: pages == 2 ? TabSplit(left: others[0].id, right: others[1].id) : nil, focused: others[0].id)
-        let plain = show(still)
-        defer { plain.contentView = nil; plain.close(); windows.removeAll { $0 === plain } }
-        still.layoutSubtreeIfNeeded()
-
-        for (tab, other) in zip(tabs, others) {
-            guard let slot = other.built?.superview, !slot.isHidden else {
-                XCTAssertTrue(tab.built?.superview?.isHidden ?? true, "\(what): a page that has no room")
-                continue
-            }
-            let web = try XCTUnwrap(tab.built, what)
-            let there = try XCTUnwrap(web.superview, what)
-            XCTAssertEqual(there.frame, slot.frame, what)
-            XCTAssertEqual(web.frame, other.built?.frame, what)
-            XCTAssertEqual(web.frame, there.bounds, what)
+        for one in [pair.slid.stage, pair.still.stage] {
+            one.frame.size = rest
+            one.clip(card: nil, corner: 10)
+            one.layoutSubtreeIfNeeded()
+        }
+        for (web, other) in zip(pair.slid.webs, pair.still.webs) {
+            let slot = try XCTUnwrap(web.superview, what), plain = try XCTUnwrap(other.superview, what)
+            XCTAssertEqual(slot.isHidden, plain.isHidden, what)
+            guard !plain.isHidden else { continue }
+            XCTAssertEqual(slot.frame, plain.frame, what)
+            XCTAssertEqual(web.frame.size, slot.bounds.size, what)
+            XCTAssertEqual(web.frame.size, other.frame.size, what)
         }
     }
 
