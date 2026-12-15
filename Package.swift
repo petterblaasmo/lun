@@ -60,9 +60,18 @@ let package = Package(
             path: "Sources/LunDockTile",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // The arithmetic of Apple Passwords' pairing: numbers of 3072 bits
+        // and powers modulo one. Optimised in a debug build too, where it
+        // is otherwise 120 times slower: a second for each power, and the
+        // tests that pair took five and a half minutes of every CI run.
+        .target(
+            name: "SRPMath",
+            path: "Sources/SRPMath",
+            swiftSettings: [.swiftLanguageMode(.v5), .unsafeFlags(["-O"])]
+        ),
         .executableTarget(
             name: "Search",
-            dependencies: ["SearchPluginAPI", "LunIcon"],
+            dependencies: ["SearchPluginAPI", "LunIcon", "SRPMath"],
             path: "Sources/Search",
             // Same reasoning as the canvas app next door: the whole interface is
             // main-thread by nature, and Swift 6's strict isolation buys nothing
@@ -84,7 +93,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SearchTests",
-            dependencies: ["Search", "NoWindows"],
+            dependencies: ["Search", "NoWindows", "SRPMath"],
             path: "Tests/SearchTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         )
