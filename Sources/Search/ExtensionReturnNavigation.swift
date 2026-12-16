@@ -5,7 +5,7 @@ import WebKit
 /// Keep native navigation provenance for a redirect from a still-blank tab.
 @MainActor
 final class ExtensionReturnNavigation {
-    private var navigation: WKNavigation?
+    private(set) var navigation: WKNavigation?
     private var serverOrigin: URL?
     private var candidate: URL?
     /// The http(s) site the page was last sent to, for a rule's redirect.

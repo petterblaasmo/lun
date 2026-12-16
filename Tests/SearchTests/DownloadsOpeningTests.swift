@@ -224,6 +224,10 @@ final class DownloadsOpeningTests: XCTestCase {
     /// small step, ending where asked (idea 897). Staged far off every
     /// screen, never in front of anything.
     func testTheWindowResizesInSmallSteps() async throws {
+        // Whatever the Mac running the tests has chosen: GitHub's have
+        // Reduce Motion on, and the window then goes there in one step.
+        Motion.testReduceMotion = false
+        defer { Motion.testReduceMotion = nil }
         let panel = NSPanel(contentRect: NSRect(x: -30000, y: -30000, width: 380, height: 150),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false
