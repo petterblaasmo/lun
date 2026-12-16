@@ -345,8 +345,12 @@ struct SideBar: View {
             // A right-click anywhere in the column with nothing of its own
             // there — under the tabs, between groups, the band at the top,
             // round the foot's buttons — brings up the column's menu.
-            DragStrip(reserved: 0, below: browser.makingSpace ? .greatestFiniteMagnitude : rowsEnd, onDoubleClick: browser.newTab,
-                      menu: browser.makingSpace ? nil : columnMenu)
+            // Nor under the Library.
+            LibrarySided(slide: browser.librarySlide) { place in
+                let covered = browser.makingSpace || (place == .open && !icons)
+                DragStrip(reserved: 0, below: covered ? .greatestFiniteMagnitude : rowsEnd, onDoubleClick: browser.newTab,
+                          menu: covered ? nil : columnMenu)
+            }
 
             // The band the lights sit in is this mode's title bar: the window
             // is dragged by it and a double-click fills the screen with it,
@@ -548,18 +552,7 @@ struct SideBar: View {
             .animation(Motion.settle, value: agentHere)
             .animation(Motion.settle, value: agentDoneHere)
             .animation(Motion.settle, value: updateHere)
-
-            // The Library, over the rows from under the top row down to the
-            // foot, which stays to put it away again (Library.swift).
-            if browser.libraryOpen, !icons {
-                LibraryPanel(browser: browser)
-                    .padding(.horizontal, Metrics.sideInset - 2)
-                    .padding(.top, top)
-                    .padding(.bottom, footHeight)
-                    .transition(.opacity.combined(with: .scale(scale: 0.98, anchor: .bottom)))
-            }
         }
-        .animation(Motion.settle, value: browser.libraryOpen)
         .onChange(of: width) { _, _ in settleDoors() }
         .onChange(of: live == nil) { _, _ in settleDoors() }
         // Bench "edgetime": the edge held at a width, or let go (nil).
@@ -751,6 +744,7 @@ struct SideBar: View {
             } else {
                 page(spaceAt, pill: pill)
                     .modifier(SwipeHides(side: browser.swipeSide))
+                    .modifier(LibraryHides(slide: browser.librarySlide, shows: !icons))
             }
             // Apart from this space's own rows: those, made again as the
             // swipe set off and as it ended, held the rows back from the
@@ -797,6 +791,15 @@ struct SideBar: View {
             // in made it so, and the column, centred, lost its top and its foot
             // until the swipe was done (#1024).
             .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            // The Library, the page before the first space, in all the room
+            // the rows have. Not in the column of icons, too narrow for it.
+            .overlay(alignment: .topLeading) {
+                if !icons {
+                    LibraryPage(browser: browser, slide: browser.librarySlide, width: width, inset: inset)
+                        .clipShape(RowsBand(inset: onFrame && corner == 0 ? inset : 0))
+                        .padding(.horizontal, -inset)
+                }
+            }
     }
 
     /// The map: every space's rows, for the swipe to move along. Drawn
@@ -838,7 +841,8 @@ struct SideBar: View {
         let at = spaceAt
         return ZStack(alignment: .topLeading) {
             ForEach([-1, 1], id: \.self) { step in
-                if let other = browser.neighbour(step) {
+                // The Library has the place before the rows (placeLibrary).
+                if step > 0 || browser.librarySlide.place != .moving, let other = browser.neighbour(step) {
                     let slot = step > 0 ? browser.spaces.count - at : -1 - at
                     mapPage(other.space, row: other.row, owner: other.owner)
                         .modifier(SwipeShift(offset: offset, by: CGFloat(slot) * width, across: true, park: width))
@@ -3010,8 +3014,8 @@ struct SideFoot: View {
     /// One of the foot's doors, in a row.
     enum Part: Hashable {
         case profile, bookmarks
-        /// The Library over the column (Library.swift). Not in the column
-        /// of icons, which has no room to lay it over.
+        /// The Library (Library.swift). Not in the column of icons, which
+        /// has no room for it.
         case library
         /// The private window's mark, the space's dot or a button per space.
         case privateMark, spaceDot, spaces

@@ -352,8 +352,8 @@ final class Browser: NSObject, ObservableObject {
     /// bookmark, its name and folder, as ⇧⌘B opens it.
     @Published var bookmarkCard: Bookmark.ID?
 
-    /// The Library over the column, off its door at the foot (Library.swift).
-    @Published var libraryOpen = false
+    /// The Library, the page before the column's first space (Library.swift).
+    let librarySlide = LibrarySlide()
     /// The Library's place last shown in this window.
     @Published var libraryPlace: LibraryPlace = .media
 
@@ -3959,6 +3959,8 @@ final class Browser: NSObject, ObservableObject {
         get { spaceSwipeOffset.value }
         set {
             spaceSwipeOffset.value = newValue
+            // The rows back in their place, or past it: no sight of it left.
+            if newValue <= 0, librarySlide.place == .moving { placeLibrary(.away) }
             let side = newValue > 0 ? 1 : newValue < 0 ? -1 : 0
             if side != swipeSide.value { swipeSide.value = side }
             swipeShown()

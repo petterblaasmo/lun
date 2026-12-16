@@ -817,6 +817,11 @@ extension Browser {
     func goToSpace(_ id: UUID) {
         let shown = spaceComing ?? spaceID
         let glides = !Motion.reduced && (!NSApp.isHidden || SpaceSwipe.glidesHidden)
+        // Off the Library: back to the space under it, or on past it to
+        // another, the Library carried out ahead of both.
+        if libraryOpen {
+            if id == shown || !glides { SpaceSwipe.shared.closeLibrary(self) } else { SpaceSwipe.shared.liftLibrary(self) }
+        }
         guard prefs.usesSpaces, id != shown, !makingSpace, glides,
               let to = spaces.firstIndex(where: { $0.id == id }),
               let here = spaces.firstIndex(where: { $0.id == shown })
@@ -966,6 +971,8 @@ extension Browser {
     /// further along (⌃1–⌃9), drawn where comingSlot says, and the one that
     /// lies there out of the way.
     func mapSlot(_ index: Int, from at: Int) -> Int {
+        // The Library has the place before the rows (placeLibrary).
+        if index < at, librarySlide.place == .moving { return 1000 }
         guard let coming = spaceComing, let from = spaces.firstIndex(where: { $0.id == coming }),
               comingSlot != from - at else { return index - at }
         if index == from { return comingSlot }
@@ -981,6 +988,8 @@ extension Browser {
     func pageDrawn(at slot: Int) -> Int? {
         let at = makingSpace ? spaces.count : (spaces.firstIndex { $0.id == spaceID } ?? 0)
         guard slot != 0 else { return at }
+        // The Library: no space's colour, so the one on screen keeps its own.
+        if slot < 0, librarySlide.place == .moving { return nil }
         let coming = spaceComing.flatMap { id in spaces.firstIndex { $0.id == id } }
         if !layout.sidebar {
             guard abs(slot) == 1 else { return nil }
@@ -1013,14 +1022,17 @@ extension Browser {
         let colours = swipeColours ?? !(Motion.reduced || Motion.light)
         swipeColours = colours
         guard colours else { return swipeStill() }
-        let travelled = -spaceSwipe / page
+        // The Library is the last page that way, pulled a little past its
+        // place by the fingers or not.
+        let library = librarySlide.place == .moving
+        let travelled = library ? max(-spaceSwipe / page, -1) : -spaceSwipe / page
         let slot = Int(travelled.rounded(.down))
         let toward = travelled - CGFloat(slot)
         let near = pageDrawn(at: slot), far = pageDrawn(at: slot + 1)
         guard let either = near ?? far else { return swipeStill() }
         func space(_ at: Int) -> UUID? { spaces.indices.contains(at) ? spaces[at].id : nil }
         let ends = SwipeEnds(near: space(near ?? either), far: space(far ?? either),
-                             nearAt: near ?? either - 1, farAt: far ?? either + 1)
+                             nearAt: near ?? (library ? either : either - 1), farAt: far ?? either + 1)
         // In steps, however slowly the fingers go: each one told is the
         // washes drawn again, and a wash this faint has fewer shades to go
         // through than that.
@@ -1077,6 +1089,8 @@ extension Browser {
     /// "New Space…": the card for a new space, in the column or the bar.
     func askForSpace(then onCreated: ((Space) -> Void)? = nil) {
         afterSpaceCreated = onCreated
+        // The card comes in where the Library stands.
+        if libraryOpen { libraryOpen = false }
         // In place, where the next space would come in, in the column or the
         // bar alike; a question only while the tabs are folded out of sight.
         if !folded || peeking {
@@ -2099,7 +2113,8 @@ private struct SpaceButton: View {
 
     var body: some View {
         Button {
-            if current { SpaceMenu.show(for: browser) } else { browser.goToSpace(space.id) }
+            // With the Library in front of it, back to it.
+            if current, !browser.libraryOpen { SpaceMenu.show(for: browser) } else { browser.goToSpace(space.id) }
         } label: {
             // A dot of its colour, the one on screen a size up with a ring
             // round it (SpaceMark). Its icon is in the menu and its name in
