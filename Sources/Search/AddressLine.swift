@@ -96,12 +96,14 @@ struct AddressLine: View {
 
     /// What an empty line says, there to be typed over.
     private struct Ask: View {
+        @Environment(\.greys) private var greys
+
         var body: some View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(greys.muted)
             Text("Search or enter address")
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(greys.muted)
                 .lineLimit(1)
         }
     }
@@ -186,11 +188,11 @@ struct AddressLine: View {
                             .accessibilityLabel("Not secure")
                     }
                     HStack(spacing: 0) {
-                        AtRestLine(rest: rest, size: 13, ink: Palette.ink, dim: Palette.muted, says: false, weight: .regular)
+                        AtRestLine(rest: rest, size: 13, ink: Palette.ink, dim: greys.muted, says: false, weight: .regular)
                             .layoutPriority(1)
                         if lit || row, let path {
                             Text(path)
-                                .foregroundStyle(Palette.muted)
+                                .foregroundStyle(greys.muted)
                                 .lineLimit(1)
                                 .fixedSize()
                                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
