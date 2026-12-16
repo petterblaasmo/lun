@@ -105,9 +105,9 @@ enum WhatsNew {
             painting: "astrup-kollen-900.webp",
             hero: Picture(light: "swipe-light.jpg", dark: "swipe-dark.jpg"),
             features: [
-                Feature(symbol: "sidebar.left", title: "A smoother sidebar", keys: ["⌘", "S"], line: "the page moves along"),
+                Feature(symbol: "sidebar.left", title: "A smoother sidebar", line: "The page moves along on ⌘S"),
                 Feature(symbol: "plus.square.on.square", title: "Copy a tab or group", line: "Hold ⌥ as you drop it"),
-                Feature(symbol: "arrow.uturn.backward", title: "Undo a split", keys: ["⌘", "Z"], line: "every tab stays open"),
+                Feature(symbol: "arrow.uturn.backward", title: "Undo a split", line: "⌘Z, and every tab stays open"),
             ],
             more: ["Brave's current bookmarks", "Addresses with æ, ø and å", "Voice search on pages"]
         ),
