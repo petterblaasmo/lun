@@ -1,1 +1,1 @@
-Lun 0.5.3: accounts narrow as you type, Bitwarden no longer piles up in open tabs, uBlock Origin Lite blocks more, and extensions' downloads keep their names.
+Lun 0.6.0: the Library is one swipe from your first space, ⌥-drag copies a tab or group, ⌘Z undoes a split, the page slides along with the sidebar, and Brave's current bookmarks come over.

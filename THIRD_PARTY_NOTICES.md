@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
 the app at Contents/Resources/WhatsNew/.
 
+- `astrup-kollen-900.webp`: The Fell (Kollen), by Nikolai Astrup, 1906, cropped.
+  https://commons.wikimedia.org/wiki/File:Kollen_(The_Fell)_by_Nikolai_Astrup,_1906,_Bergen_Kunstmuseum.JPG
 - `backer-blue-900.webp`: Blue Interior, by Harriet Backer, 1883, cropped.
   https://commons.wikimedia.org/wiki/File:Harriet_Backer_-_Blue_Interior_-_Google_Art_Project.jpg
 - `balke-lighthouse-900.webp`: Lighthouse on the Norwegian Coast, by Peder Balke, about 1855.

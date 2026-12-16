@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.0
+
+- Swipe past the first space and the Library comes in as a page of the column, following your fingers. The same swipe back puts it away, and its button slides it in from any space.
+- The row under the column is the Library, the spaces and a +, which makes a new space, folder or tab. Bookmarks are a tab in the Library, and a file coming in shows on the Library's button.
+- ⌘S moves the page along with the sidebar, where it stood still and snapped into place at the end.
+- Hold ⌥ while you drop a tab or a tab group to copy it there; the original stays where it was.
+- ⌘Z right after a split takes it apart again with every tab still open, and right after the divider is dragged it puts the sizes back.
+- Drag a page's address into a Finder folder to save it as a .webloc named after the page.
+- The address field shows blåbær.no as it is written, not as xn--blbr-roah.no. A name that could pass for another site's keeps the xn-- form.
+- Import from Brave reads the bookmarks Brave uses now, which it keeps encrypted, not the old file it leaves behind. macOS asks for Brave's key once, for these and the passwords together.
+- Google's voice search and other sites' dictation can ask to listen, where they were turned down at once.
+- Developer Tools is one package. Lite is gone: all it had was in Full already, and a Lite you have stays until you remove it. The first time you download it, Lun offers to let Claude Code and Codex use Lun and adds itself to them.
+- On a Liquid Glass column, a split's outline and the quiet text in split tabs and the address line let through what is behind them.
+
 ## 0.5.3
 
 - The accounts under a sign-in's name field narrow as you type, as in Safari, whatever the case or accents. Picking one replaces what you had typed. A password field is never read.

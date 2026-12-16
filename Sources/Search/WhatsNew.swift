@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.0",
+            date: "16 December",
+            headline: "The Library, a swipe away.",
+            lead: "Swipe past your first space for bookmarks, downloads and pictures. Copy a tab as you drag it, and take a split back.",
+            painting: "astrup-kollen-900.webp",
+            hero: Picture(light: "swipe-light.jpg", dark: "swipe-dark.jpg"),
+            features: [
+                Feature(symbol: "sidebar.left", title: "A smoother sidebar", keys: ["⌘", "S"], line: "the page moves along"),
+                Feature(symbol: "plus.square.on.square", title: "Copy a tab or group", line: "Hold ⌥ as you drop it"),
+                Feature(symbol: "arrow.uturn.backward", title: "Undo a split", keys: ["⌘", "Z"], line: "every tab stays open"),
+            ],
+            more: ["Brave's current bookmarks", "Addresses with æ, ø and å", "Voice search on pages"]
+        ),
+        Release(
             version: "0.5.3",
             date: "16 December",
             headline: "Sign-ins that keep up.",
             lead: "The right account as you type, and extensions that take less memory, block more and keep their downloads' names.",
             painting: "backer-blue-900.webp",
-            hero: Picture(light: "accounts-light.jpg", dark: "accounts-dark.jpg"),
             features: [
                 Feature(symbol: "person.text.rectangle", title: "Accounts as you type", line: "Only those that match"),
                 Feature(symbol: "puzzlepiece.extension", title: "Better extensions", line: "Bitwarden, uBlock Origin Lite"),
