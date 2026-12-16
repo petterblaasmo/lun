@@ -29,6 +29,10 @@ enum ExtensionShims {
     /// The name native messages to the browser itself go to.
     static let application = "search"
     nonisolated static let file = "search-shim.js"
+    /// What starts a module background that runs as a page (see
+    /// `storesKeys`), and the check it makes before the extension's own code.
+    nonisolated static let backgroundEntry = "search-background-entry.js"
+    nonisolated static let backgroundGuard = "search-background-guard.js"
     /// What content scripts carry instead: the shim up to the point where a
     /// content script's run of it returns, so the same code with nothing
     /// after it. A frame parses whatever its content scripts carry, every
@@ -40,6 +44,32 @@ enum ExtensionShims {
     /// Search's passkey patch, put first in every script an extension runs in
     /// a page's own world (see Passkeys.swift, and `first` in the script).
     nonisolated static let passkeys = "search-passkeys.js"
+    /// Written after the passkey patch in an extension's copy of it, so a
+    /// page's own world gets it only where an extension runs a script there.
+    /// WebKit has no requestIdleCallback (reverted, bug 287681), where every
+    /// page in Chrome has, and the isolated worlds' fallback in `script`
+    /// never reaches this world: Video Speed Controller's page script hands
+    /// each DOM change to it, and threw on every one (#1526). A page that
+    /// has WebKit's own, or one it brought itself, keeps it.
+    nonisolated static let pageIdle = """
+    (function () {
+      if (typeof window.requestIdleCallback === 'function') return;
+      var pending = new Set();
+      window.requestIdleCallback = function (callback) {
+        var id = setTimeout(function () {
+          pending.delete(id);
+          var start = Date.now();
+          callback({ didTimeout: false, timeRemaining: function () { return Math.max(0, 50 - (Date.now() - start)); } });
+        }, 1);
+        pending.add(id);
+        return id;
+      };
+      window.cancelIdleCallback = function (id) {
+        if (pending.delete(id)) clearTimeout(id);
+      };
+    })();
+
+    """
     /// Put before a file an extension injects with scripting.executeScript
     /// in its isolated world, where no shim runs: only `storageGuard`.
     nonisolated static let guardFile = "search-guard.js"
@@ -58,9 +88,9 @@ enum ExtensionShims {
     nonisolated static let stamp = ".search-shim"
     /// Raised when `prepare` changes what it does to a package, so that
     /// extensions prepared before are prepared again.
-    nonisolated private static let preparation = "9"
+    nonisolated private static let preparation = "10"
     nonisolated static let version: String = {
-        SHA256.hash(data: Data((script + PasskeyRelay.page + preparation).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + (Store.testing ? "-test" : "")
+        SHA256.hash(data: Data((script + PasskeyRelay.page + pageIdle + preparation).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + (Store.testing ? "-test" : "")
     }()
 
     /// Chrome's least for a Manifest V3 extension's own pages, whatever its
@@ -127,7 +157,7 @@ enum ExtensionShims {
         let script = shim(for: folder).replacingOccurrences(of: "__SEARCH_WORKER_GENERATION__", with: String(workerGeneration))
         try script.write(to: folder.appendingPathComponent(file), atomically: true, encoding: .utf8)
         try contentShim(script).write(to: folder.appendingPathComponent(contentFile), atomically: true, encoding: .utf8)
-        try PasskeyRelay.page.write(to: folder.appendingPathComponent(passkeys), atomically: true, encoding: .utf8)
+        try (PasskeyRelay.page + "\n" + pageIdle).write(to: folder.appendingPathComponent(passkeys), atomically: true, encoding: .utf8)
         try (storageGuard + "\"\(guardMark)\";\n").write(to: folder.appendingPathComponent(guardFile), atomically: true, encoding: .utf8)
 
         // Native messaging is how the shim reaches the browser; user scripts
@@ -172,6 +202,23 @@ enum ExtensionShims {
                     while source.hasPrefix(first) { source.removeFirst(first.count) }
                     let module = (background["type"] as? String) == "module"
                     try (module ? first + source : marker + "\n" + script + "\n" + ender + "\n" + source).write(to: path, atomically: true, encoding: .utf8)
+                    if runsAsPage(background, manifest: manifest, source: source) {
+                        if module {
+                            // Not the worker's file by name: an older WebKit
+                            // runs a page's second module script although the
+                            // first one threw, and importing a module that
+                            // threw once already throws nothing there. So the
+                            // check is a module only the entry imports, ahead
+                            // of the extension's own.
+                            let entry = "/" + worker.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                            try onlyInBackground.write(to: folder.appendingPathComponent(backgroundGuard), atomically: true, encoding: .utf8)
+                            try "import \"/\(backgroundGuard)\";\nimport \"\(entry)\";\n"
+                                .write(to: folder.appendingPathComponent(backgroundEntry), atomically: true, encoding: .utf8)
+                            background["scripts"] = [backgroundEntry]
+                        } else {
+                            background["scripts"] = [worker]
+                        }
+                    }
                 }
             }
             // Scripts, alone or beside a worker — WebKit runs them as a page
@@ -326,6 +373,51 @@ enum ExtensionShims {
             try? written.write(to: url, options: .atomic)
         }
     }
+
+    /// Whether a background that names a service worker runs as a page
+    /// instead. In a worker, WebKit seals a CryptoKey for IndexedDB, and
+    /// opens a stored one, by asking the main thread it is itself on, and
+    /// never gets an answer (see the shim's guard). A page has no such hop.
+    /// WebKit takes `scripts` before `service_worker` and runs them in a
+    /// background page it unloads when idle as it does a worker, with the
+    /// same origin, the same IndexedDB and WebKit's own keys: the key is
+    /// never exported, copied or made extractable.
+    ///
+    /// Only where the background's own file both makes keys and opens a
+    /// database, and names nothing only a worker has. Any other stays the
+    /// worker it was written to be, behind the guard. Nor one that says
+    /// which of the two it wants.
+    nonisolated private static func runsAsPage(_ background: [String: Any], manifest: [String: Any], source: String) -> Bool {
+        guard manifest["manifest_version"] as? Int == 3, background["page"] == nil, background["preferred_environment"] == nil,
+              let worker = background["service_worker"] as? String,
+              !worker.hasPrefix("//"), worker.range(of: #"^[A-Za-z0-9_./-]+$"#, options: .regularExpression) != nil
+        else { return false }
+        // Prepared before, it names what an earlier preparation put there.
+        if let scripts = background["scripts"] as? [String], scripts != [file, worker], scripts != [file, backgroundEntry] { return false }
+        return storesKeys(source)
+    }
+
+    nonisolated static func storesKeys(_ source: String) -> Bool {
+        let range = NSRange(source.startIndex..., in: source)
+        let names = { (expression: NSRegularExpression) in expression.firstMatch(in: source, range: range) != nil }
+        return names(makesKeyExpression) && names(databaseExpression) && !names(workerOnlyExpression)
+    }
+
+    nonisolated private static let databaseExpression = try! NSRegularExpression(pattern: #"\bindexedDB\b"#)
+    nonisolated private static let makesKeyExpression = try! NSRegularExpression(pattern: #"\bsubtle\s*\.\s*(?:generateKey|importKey|deriveKey|unwrapKey)\s*\("#)
+    nonisolated private static let workerOnlyExpression = try! NSRegularExpression(
+        pattern: #"\b(?:importScripts|ServiceWorkerGlobalScope|skipWaiting|clients|registration|oninstall|onactivate|onfetch|onpush)\b|\baddEventListener\s*\(\s*['"](?:install|activate|fetch|push|sync|message|notificationclick)['"]"#)
+
+    /// The generated background page has an address, and an extension that
+    /// lets sites frame all its files lets them frame that one too: opened
+    /// anywhere but in the view WebKit runs it in, it would be a second
+    /// background. The shim makes the same check for a classic script.
+    nonisolated private static let onlyInBackground = """
+    let background = false;
+    try { background = (globalThis.chrome || globalThis.browser).extension.getBackgroundPage() === globalThis; } catch (e) {}
+    if (!background) throw new Error("The background page can only run in its own view.");
+
+    """
 
     /// An extension page with the shim's tag as the first thing in its head,
     /// before any script of its own. A page with no `<head>` tag gets it
@@ -758,6 +850,20 @@ enum ExtensionShims {
       const { URL, FileReader, Response, Blob, File, DOMException, HTMLImageElement, HTMLAnchorElement, Element,
               HTMLIFrameElement, ReadableStream, atob, btoa, CryptoKey, WeakRef } = root;
       const chrome = root.chrome || root.browser;
+      // Whether this is the page WebKit runs as the extension's background.
+      const isBackgroundPage = () => {
+        try { return chrome.extension.getBackgroundPage() === root; } catch (e) { return false; }
+      };
+      // Its address opened anywhere else — a tab, or a site's frame where an
+      // extension lets sites frame all its files — would run the background
+      // a second time. Thrown before anything else, so a classic background,
+      // which carries this in front of its own code, stops here.
+      if (root.location && root.location.protocol === "chrome-extension:" && typeof document !== "undefined") {
+        let path = root.location.pathname;
+        try { path = decodeURIComponent(path); } catch (e) {}
+        if (path === "/_generated_background_page.html" && !isBackgroundPage())
+          throw new Error("The background page can only run in its own view.");
+      }
       // A page's own world, where an extension's MAIN-world script runs with
       // this before it, has no extension APIs. Nothing to mend there, and
       // nothing may be left there for a page to see: Safari leaves nothing.
@@ -1103,6 +1209,12 @@ enum ExtensionShims {
       // calls sendResponse or returns true. So the extension's listeners are
       // gathered behind a single one of WebKit's that follows Chrome's rule.
       const worker = typeof ServiceWorkerGlobalScope !== "undefined" && root instanceof ServiceWorkerGlobalScope;
+      // When this worker, page or content script began: a worker WebKit
+      // started again begins afresh (see scripting.executeScript).
+      const shimStarted = Date.now();
+      // When its button, a line of its menu or one of its keys was last
+      // pressed here (the click events, `quick` in mendArgs).
+      let lastGesture = 0;
       // The extension's declarativeNetRequest rules that change request
       // headers, as it wrote them ("updateSessionRules:<id>",
       // "updateDynamicRules:<id>", and "static:<ruleset>:<id>" for its
@@ -1205,10 +1317,7 @@ enum ExtensionShims {
       }
       // The extension's background, whichever WebKit runs: the worker, or a
       // page — it picks the page when a manifest names scripts as well.
-      const background = worker || (!inContent && typeof document !== "undefined" && (() => {
-        try { return chrome.extension && typeof chrome.extension.getBackgroundPage === "function" && chrome.extension.getBackgroundPage() === root; }
-        catch (e) { return false; }
-      })());
+      const background = worker || (!inContent && typeof document !== "undefined" && isBackgroundPage());
       const manifest = (() => { try { return runtime.getManifest(); } catch (e) { return {}; } })();
       const backgroundPage = manifest.background || {};
       const hasWorker = !!(backgroundPage.service_worker || backgroundPage.scripts || backgroundPage.page);
@@ -4576,13 +4685,28 @@ enum ExtensionShims {
         }
         return r;
       };
+      // Asked of the pattern as a rule would carry it: widened (see `widen`),
+      // and where WebKit refuses that, as the pieces `spread` splits it into,
+      // every one of which it has to take. uBlock Origin Lite asks this of
+      // each of its regex rules and drops the ones refused, so a rule with a
+      // choice never got as far as `spread` (#1563). One whose groups are to
+      // be counted (requireCapturing) isn't split where a split would
+      // renumber them, so there the whole pattern's answer stands.
+      const regexSupported = async (options, original) => {
+        const ask = (o) => Promise.resolve(original(o)).then((r) => r || { isSupported: false, reason: "syntaxError" },
+          () => ({ isSupported: false, reason: "syntaxError" }));
+        if (!options || typeof options.regex !== "string") return ask(options);
+        const regex = widen(options.regex, false), whole = await ask({ ...options, regex });
+        if (whole.isSupported || !expands(regex, new Set())) return whole;
+        const pieces = expandRegex(regex);
+        if (!pieces || !pieces.length || (options.requireCapturing && pieces.groupsInChoices)) return whole;
+        const answers = await Promise.all(pieces.map((piece) => ask({ ...options, regex: piece })));
+        return answers.every((r) => r.isSupported) ? { isSupported: true } : whole;
+      };
       if (dnr && typeof dnr.isRegexSupported === "function") {
         const original = dnr.isRegexSupported.bind(dnr);
         put(dnr, "isRegexSupported", (options, callback) => {
-          // Asked of the pattern as a rule would carry it (see `widen`).
-          if (options && typeof options.regex === "string") options = { ...options, regex: widen(options.regex, false) };
-          const p = Promise.resolve(original(options)).then((r) => r || { isSupported: false, reason: "syntaxError" },
-            () => ({ isSupported: false, reason: "syntaxError" }));
+          const p = regexSupported(options, original);
           if (typeof callback !== "function") return p;
           p.then((r) => callback(r));
         });
@@ -5280,6 +5404,55 @@ enum ExtensionShims {
         // WebKit answers with an entry for each file in each frame, so the
         // guard's own entries, which carry its mark, are taken out again.
         const mark = "\#(guardMark)";
+        const run = (injection) => Promise.resolve(executeScript({ ...injection, files: ["\#(guardFile)", ...injection.files] }))
+          .then((results) => Array.isArray(results) ? results.filter((r) => !(r && r.result === mark)) : results);
+        // A worker WebKit put to sleep and started again runs its start-up
+        // code again, and an extension that injects its files into every open
+        // page as it starts (Bitwarden's 1.8 MB autofill script, into every
+        // frame of every tab) sends them all once more. Chrome does the same,
+        // and the copy is soon gone. Here each copy stays as long as the page
+        // is open: 7.6 GB for a tab left open for a day, measured in Search
+        // (#1562). So for the first half minute after a worker starts, a
+        // frame whose document already ran the same files from this load of
+        // the extension is left out. A small probe in the extension's own
+        // world of that frame says, and notes the files as it answers.
+        //
+        // Only for files worth it (the browser weighs them, see
+        // "scripting.repeat"): an extension woken by a page's event may mean
+        // to run a small file there once more. Not when you have just used
+        // the extension (its button, its menu, its page), whose click may
+        // mean the same; not in the page's own (MAIN) world, nor where the
+        // extension names the documents itself.
+        const probe = function (key) {
+          const slot = Symbol.for("search.injectedFiles");
+          let seen = globalThis[slot];
+          if (!seen || typeof seen.has !== "function") {
+            seen = new Set();
+            try { Object.defineProperty(globalThis, slot, { value: seen }); } catch (e) { return { key, had: false }; }
+          }
+          const had = seen.has(key);
+          seen.add(key);
+          return { key, had };
+        };
+        // The probe's answers, a frame each, or null to inject as asked.
+        const repeated = async (injection) => {
+          const target = injection.target;
+          if (!background || Date.now() - shimStarted > 30000 || Date.now() - lastGesture < 10000) return null;
+          if (!target || typeof target !== "object" || !Number.isInteger(target.tabId) || target.documentIds !== undefined) return null;
+          let load;
+          try { load = await native("scripting.repeat", [injection.files.map(String)]); } catch (e) { return null; }
+          if (typeof load !== "string" || !load) return null;
+          const key = load + "\n" + injection.files.map((f) => String(f).replace(/^\/+/, "")).join("\n");
+          const where = { tabId: target.tabId };
+          if (Array.isArray(target.frameIds)) where.frameIds = target.frameIds;
+          else if (target.allFrames) where.allFrames = true;
+          let answers;
+          try { answers = await executeScript({ target: where, world: "ISOLATED", injectImmediately: true, func: probe, args: [key] }); }
+          catch (e) { return null; }
+          if (!Array.isArray(answers) || !answers.length) return null;
+          return answers.every((a) => a && Number.isInteger(a.frameId) && a.result && a.result.key === key && typeof a.result.had === "boolean")
+            ? answers : null;
+        };
         put(chrome.scripting, "executeScript", (...args) => {
           const injection = args[0];
           if (!injection || typeof injection !== "object" || !Array.isArray(injection.files) || !injection.files.length
@@ -5288,8 +5461,16 @@ enum ExtensionShims {
             return executeScript(...args);
           }
           const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
-          const p = Promise.resolve(executeScript({ ...injection, files: ["\#(guardFile)", ...injection.files] }))
-            .then((results) => Array.isArray(results) ? results.filter((r) => !(r && r.result === mark)) : results);
+          const p = repeated(injection).then((answers) => {
+            if (!answers) return run(injection);
+            const fresh = answers.filter((a) => !a.result.had).map((a) => a.frameId);
+            const skipped = answers.filter((a) => a.result.had)
+              .map((a) => a.documentId === undefined ? { frameId: a.frameId } : { frameId: a.frameId, documentId: a.documentId });
+            if (!skipped.length) return run(injection);
+            if (!fresh.length) return skipped;
+            return run({ ...injection, target: { tabId: injection.target.tabId, frameIds: fresh } })
+              .then((results) => [...(Array.isArray(results) ? results : []), ...skipped]);
+          });
           if (!callback) return p;
           p.then((r) => callback(r), (e) => withLastError(e, callback));
         });
@@ -5594,6 +5775,7 @@ enum ExtensionShims {
             const state = new Map();
             const w = function (...args) {
               if (skip && skip(args)) return;
+              if (quick) lastGesture = Date.now();
               const run = () => { if (told) told(args, state); return listener.apply(this, args); };
               const pending = mend(positions.map((i) => args[i]), quick);
               if (!pending && (quick || !held)) return run();
@@ -7434,6 +7616,18 @@ enum ExtensionShims {
             return nil
 
         // MARK: script injection and user scripts
+        // Which load of the extension a worker just started again belongs to,
+        // for the files it injects as it starts (see the shim's
+        // executeScript): a frame that ran them in this load isn't sent them
+        // again. Nil for files too small for a copy more to matter, while you
+        // have just used the extension, whose click may mean to run a file
+        // once more, and once it is unloaded.
+        case "scripting.repeat":
+            let used = [Extensions.clicked[id], Extensions.pressed[id], Extensions.touched[id]].compactMap { $0 }.max()
+            guard owner.contexts[id] === context, context.isLoaded, used.map({ Date().timeIntervalSince($0) >= 10 }) ?? true,
+                  let loaded = owner.loadedAt[id],
+                  worthSkipping(first as? [String] ?? [], in: Extensions.folder(for: id)) else { return nil }
+            return String(loaded.timeIntervalSinceReferenceDate)
         case "scripting.file":
             return try scriptingFile(first as? String ?? "", arguments: args.dropFirst().first as? [Any] ?? [], in: Extensions.folder(for: id))
         case "userScripts.file":
@@ -7843,6 +8037,16 @@ enum ExtensionShims {
     }
 
     // MARK: - the side panel
+
+    /// Whether a frame that already ran these files is better off without a
+    /// copy more: 100 KB of them together. Bitwarden's are 230 KB at least
+    /// and 1.8 MB at most; the small files an extension runs again in a page
+    /// each time something happens there are under it, and run as asked.
+    nonisolated static func worthSkipping(_ names: [String], in folder: URL) -> Bool {
+        names.compactMap { inside($0, of: folder) }
+            .compactMap { (try? FileManager.default.attributesOfItem(atPath: $0.path))?[.size] as? Int }
+            .reduce(0, +) >= 100_000
+    }
 
     /// A function sent by an extension page inside a website's frame cannot
     /// survive the JSON message to its worker. Write it as a file for WebKit's

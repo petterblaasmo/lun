@@ -1039,12 +1039,12 @@ struct ContentView: View {
                 // Outside the `if`: on the bar itself nothing carried it in.
                 .animation(Motion.settle, value: browser.finding)
                 .overlay(alignment: .topLeading) {
-                    if let asked = browser.suggesting, asked.tab == tab.id {
+                    if let asked = browser.suggestionShown, asked.tab == tab.id {
                         AccountList(browser: browser, asked: asked)
                             .transition(.opacity)
                     }
                 }
-                .animation(Motion.quick, value: browser.suggesting)
+                .animation(Motion.quick, value: browser.suggestionShown)
                 .overlay(alignment: .topLeading) {
                     if let pairing = browser.applePairing, pairing.tab == tab.id {
                         ApplePairingCard(browser: browser, apple: browser.applePasswords, pairing: pairing)
@@ -2335,7 +2335,7 @@ struct ContentView: View {
             browser.boosting == nil && !browser.bookmarksOpen &&
             !browser.veiling && !browser.summoning && !browser.makingSpace &&
             !browser.peekInFront && browser.editingTab == nil &&
-            browser.asking == nil && browser.offering == nil && browser.cardOffering == nil && browser.suggesting == nil
+            browser.asking == nil && browser.offering == nil && browser.cardOffering == nil && browser.suggestionShown == nil
     }
 
     /// The keys of the top row, by where they sit rather than what they type.
@@ -2440,7 +2440,7 @@ struct ContentView: View {
         // sends its form, and ↑ moves the caret as it always did.
         // A word still being composed (Japanese, Chinese, Korean input) keeps
         // ↓, ↑ and Return for its own candidates.
-        if browser.suggesting != nil, let page = event.window?.firstResponder as? PageView,
+        if browser.suggestionShown != nil, let page = event.window?.firstResponder as? PageView,
            !((page as AnyObject as? NSTextInputClient)?.hasMarkedText() ?? false),
            flags.intersection([.command, .option, .control]).isEmpty {
             let shifted = flags.contains(.shift)
@@ -2476,7 +2476,7 @@ struct ContentView: View {
             }
             // The same panels in the same order as ⌘W (Browser.closeFront).
             if browser.closePanel() { return true }
-            if browser.suggesting != nil {
+            if browser.suggestionShown != nil {
                 browser.dropChoice()
                 return true
             }

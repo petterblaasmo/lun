@@ -108,9 +108,6 @@ enum Swipe {
       if (window.visualViewport) {
         window.visualViewport.addEventListener('scroll', function () { mark(document.documentElement, true); }, { passive: true });
       }
-      // The boxes under the pointer that scroll that way and are at their
-      // edge: free only if they were resting there.
-      var edges = [];
 
       function rootCanScroll() {
         var html = getComputedStyle(document.documentElement).overflowX;
@@ -119,7 +116,9 @@ enum Swipe {
         return effective !== 'hidden' && effective !== 'clip';
       }
 
-      function taken(e) {
+      // `edges` is given the boxes under the pointer that scroll that way and
+      // are at their edge: free only if they were resting there.
+      function taken(e, edges) {
         var el = e.target;
         if (el && el.nodeType !== 1) el = el.parentElement;
         while (el) {
@@ -181,10 +180,11 @@ enum Swipe {
 
       window.addEventListener('wheel', function (e) {
         if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
-        edges = [];
         if (rootHolds()) return say(true);
-        if (taken(e)) return say(true);
-        var those = edges;
+        // Only for this event's own check below: kept until the next swipe,
+        // they kept a view the site had since taken off the page.
+        var edges = [];
+        if (taken(e, edges)) return say(true);
         // A whiteboard or a map pans with its own wheel handler and nothing
         // under it has overflow to scroll. Its preventDefault is its claim,
         // as Safari and Chrome read it; it can only be seen once every
@@ -204,7 +204,7 @@ enum Swipe {
         var from = under && under.getBoundingClientRect && under !== document.documentElement ? within() : null;
         setTimeout(function () {
           var panned = from !== null && under.isConnected && Math.abs(within() - from) > 0.5;
-          say(e.defaultPrevented || panned || !resting(those));
+          say(e.defaultPrevented || panned || !resting(edges));
         }, 50);
       }, { passive: true, capture: true });
     })();

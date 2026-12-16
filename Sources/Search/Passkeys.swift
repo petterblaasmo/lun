@@ -293,7 +293,11 @@ final class Passkeys: NSObject {
         // The page in front of you only: a tab behind, a window behind, or
         // Search itself behind doesn't get to bring up the Mac's sheet over
         // what you're looking at. A test run is always behind.
-        guard underField || Store.testing || (NSApp.isActive && caller.window?.isKeyWindow == true) else {
+        // An agent's page is never in front: it is laid out off every screen
+        // (PageRoom). Right after the agent's own click or key in it, its
+        // request comes up in the window the agent works in (see forAgent).
+        let agent = underField ? nil : caller.web.flatMap { Passkeys.forAgent($0, origin: caller.origin) }
+        guard underField || Store.testing || agent != nil || (NSApp.isActive && caller.window?.isKeyWindow == true) else {
             return refuse(answer, "NotAllowedError", "The document is not focused.")
         }
         // A frame from another site can't ask on the page's behalf. One of
@@ -419,11 +423,35 @@ final class Passkeys: NSObject {
                 self.withdrawn = nil
                 return answer(Passkeys.failure("AbortError", "The operation was aborted."))
             }
-            self.begin(requests, token: token, in: caller.window, answer: answer)
+            if let agent {
+                // The sheet asks you, over the agent's window, brought
+                // forward so the sheet isn't left behind whatever you were in.
+                NSApp.activate()
+                agent.window?.makeKeyAndOrderFront(nil)
+            }
+            self.begin(requests, token: token, in: agent.map { $0.window } ?? caller.window, answer: answer)
             self.prfKey = Passkeys.pageKey(body)
         }
         // macOS's question is about the Mac's own passkeys, not a key's.
         if keysOnly { start() } else { Passkeys.ensure(start) }
+    }
+
+    /// A request from a page of an agent's own (headless, or live as you),
+    /// let through where it is checked for being in front: only from a page
+    /// of an agent still allowed, and only right after its own click or key
+    /// in that very frame — a page asking on its own as it loads gets no
+    /// sheet. Nothing signs in without you: the Mac's sheet asks every time,
+    /// with Touch ID or your password, in the window the agent works in.
+    /// `window` is nil while that window is closed; the sheet then finds one.
+    struct ForAgent { let window: NSWindow? }
+
+    static func forAgent(_ web: WKWebView, origin: WKSecurityOrigin) -> ForAgent? {
+        guard let tab = PopupGestureRelay.tab(for: web), tab.agent,
+              let frame = PopupGesture.originKey(scheme: origin.protocol, host: origin.host, port: origin.port),
+              tab.popupGesture.recent(in: frame)
+        else { return nil }
+        let found = AgentControl.shared.passkeyWindow(for: tab)
+        return found.allowed ? ForAgent(window: found.window) : nil
     }
 
     /// With passkeys off, whether a security key can still be asked for: in

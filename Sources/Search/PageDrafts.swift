@@ -36,6 +36,11 @@ final class PageDrafts: NSObject, WKScriptMessageHandler {
     static let script = """
     (() => {
       if (globalThis.__officeDrafts) return;
+      // Held weakly: on a site that swaps its views without loading a page,
+      // a field held here kept the whole view it was in. The marker, seen
+      // only in Search's world, finds a field's reference again and stays
+      // on it for as long as it is on the page.
+      const marker = Symbol();
       const fields = new Set();
       let registered = false;
       function eligible(el) {
@@ -49,15 +54,17 @@ final class PageDrafts: NSObject, WKScriptMessageHandler {
       }
       document.addEventListener('input', event => {
         const el = event.target;
-        if (!event.isTrusted || !el || fields.has(el)) return;
+        if (!event.isTrusted || !el || fields.has(el[marker])) return;
         if (!eligible(el)) return;
-        for (const old of fields) if (!old.isConnected) fields.delete(old);
-        fields.add(el);
+        for (const old of fields) if (!old.deref()?.isConnected) fields.delete(old);
+        el[marker] = new WeakRef(el);
+        fields.add(el[marker]);
         register();
       }, true);
       globalThis.__officeDrafts = () => {
-        for (const el of fields) {
-          if (!el.isConnected || !eligible(el)) continue;
+        for (const ref of fields) {
+          const el = ref.deref();
+          if (!el?.isConnected || !eligible(el)) continue;
           if (el.isContentEditable ? el.textContent.trim() :
               el.value.trim() && el.value !== el.defaultValue) return true;
         }

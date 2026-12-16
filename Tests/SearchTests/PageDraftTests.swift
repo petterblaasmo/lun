@@ -9,6 +9,45 @@ final class PageDraftTests: XCTestCase {
         super.setUp()
     }
 
+    /// Fields are held weakly (the view one went with has to be able to
+    /// go): a draft still counts for as long as it is on the page.
+    func testReplacingAnEditorKeepsOnlyTheDraftStillOnThePage() async throws {
+        _ = NSApplication.shared
+        let configuration = WKWebViewConfiguration()
+        configuration.websiteDataStore = .nonPersistent()
+        let tab = Tab(configuration: configuration)
+        defer { tab.close() }
+        let web = tab.web
+        let url = try XCTUnwrap(URL(string: "https://draft.example/"))
+        tab.setAddressOptimistically(url)
+        web.loadHTMLString("<title>Editors</title><main><div contenteditable></div></main><textarea></textarea>", baseURL: url)
+        let deadline = Date().addingTimeInterval(5)
+        while (web.title != "Editors" || web.isLoading) && Date() < deadline {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+
+        func check(_ js: String, unsaved expected: Bool, line: UInt = #line) async throws {
+            _ = try await web.evaluateJavaScript(js + "; 0")
+            let draft = await withCheckedContinuation { c in tab.unsaved { c.resume(returning: $0) } }
+            XCTAssertEqual(draft, expected, line: line)
+        }
+
+        try await check("""
+            function edit(selector) {
+              document.querySelector(selector).focus();
+              document.execCommand('insertText', false, 'draft');
+            }
+            edit('div');
+            edit('textarea');
+            """, unsaved: true)
+        try await check("document.querySelector('main').remove()", unsaved: true)
+        try await check("document.querySelector('textarea').value = ''", unsaved: false)
+        // The check before found no draft and forgot its fields: the same
+        // one, typed in again, counts again.
+        try await check("edit('textarea')", unsaved: true)
+        try await check("document.body.replaceChildren()", unsaved: false)
+    }
+
     func testEmbeddedDraftsKeepTabAwakeUntilClearedOrRemoved() async throws {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())

@@ -1358,6 +1358,24 @@ final class Browser: NSObject, ObservableObject {
         /// Return takes as a click on it. None until an arrow is pressed:
         /// Return is the page's until then.
         var lit: Int?
+        /// What is typed in the name box so far: only the accounts whose
+        /// name starts with it are rows (`choices`), as in Safari.
+        var typed = ""
+
+        /// Typed on, or taken back. Other rows under the pointer: the half
+        /// second starts again.
+        mutating func narrow(to typed: String) {
+            guard typed != self.typed else { return }
+            let before = choices
+            self.typed = typed
+            if choices != before { shown = Date() }
+        }
+    }
+
+    /// The list as it is drawn: none while what is typed leaves it no row,
+    /// and back as a letter is taken away.
+    var suggestionShown: Suggesting? {
+        suggesting.flatMap { $0.choices.isEmpty ? nil : $0 }
     }
     /// Set once you have picked, so the list doesn't come straight back for
     /// the box you are still in. Cleared when the caret leaves the boxes.
@@ -1511,8 +1529,10 @@ final class Browser: NSObject, ObservableObject {
         let frameKey = Self.gateFrame(tab.fieldFrame)?.origin ?? "page"
         if let looked, looked.tab == tab.id, looked.host == host, looked.clear == inTheClear, looked.name == name,
            looked.wide == wide, looked.code == code, looked.fill == fill, lookedFrame == frameKey {
-            if var up = suggesting, up.tab == tab.id, up.spot != spot {
+            // A keystroke in it: the same accounts, narrowed.
+            if var up = suggesting, up.tab == tab.id, up.spot != spot || up.typed != tab.fieldTyped {
                 up.spot = spot
+                up.narrow(to: tab.fieldTyped)
                 suggesting = up
             }
             return
@@ -1602,13 +1622,16 @@ final class Browser: NSObject, ObservableObject {
            up.appleConnect == connect, up.apple.isEmpty, up.wide == wide, up.appleOffer == offer,
            up.contacts == contacts, up.box == box, up.cards == cards, up.frame == frame,
            up.page == (contacts.isEmpty && cards.isEmpty ? nil : tab.pageAddress) {
-            suggesting?.spot = spot
+            var moved = up
+            moved.spot = spot
+            moved.narrow(to: tab.fieldTyped)
+            suggesting = moved
             return
         }
         suggesting = Suggesting(tab: tab.id, spot: spot, logins: known, passkeys: passkeys, host: host, clear: inTheClear,
                                 nameOnly: name, appleHost: appleHost, appleConnect: connect, appleOffer: offer, wide: wide,
                                 contacts: contacts, cards: cards, frame: cards.isEmpty ? nil : frame, box: box,
-                                page: contacts.isEmpty && cards.isEmpty ? nil : tab.pageAddress)
+                                page: contacts.isEmpty && cards.isEmpty ? nil : tab.pageAddress, typed: tab.fieldTyped)
         if let offer { applePasswordsOffer.shown(on: offer) }
     }
 
@@ -1691,7 +1714,7 @@ final class Browser: NSObject, ObservableObject {
                 suggesting = up
             } else {
                 suggesting = Suggesting(tab: tab.id, spot: field.spot, logins: [], host: host, clear: false,
-                                        nameOnly: name, apple: apple, appleHost: appleHost)
+                                        nameOnly: name, apple: apple, appleHost: appleHost, typed: tab.fieldTyped)
             }
         }
     }
@@ -12133,6 +12156,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// Active rows stop; paused and failed rows are removed and release their
     /// in-memory resume data and the store they were asked with.
     func cancelDownload(_ entry: FetchEntry) {
+        forgetAsked(entry.request?.url)
         switch entry.state {
         case .downloading:
             guard let operation = fetches.beginStop(entry, action: .cancel) else { return }
@@ -12159,6 +12183,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         operation.download.cancel { resumeData in
             DispatchQueue.main.async {
                 guard let ended = fetches.stopped(operation, resumeData: resumeData) else { return }
+                ended.owner.forgetName(operation.download)
                 ended.owner.relinquish(operation.download)
             }
         }
@@ -12171,7 +12196,16 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         unlisted.remove(ObjectIdentifier(download))
     }
 
+    /// Stopped or failed before it had anywhere to go, a download never took
+    /// the name an extension gave it. Its row can still be tried again, under
+    /// a name of its own, and is the extension's until it goes.
+    private func forgetName(_ download: WKDownload) {
+        guard let asked = download.originalRequest?.url else { return }
+        namedDownloads[asked] = nil
+    }
+
     private func finderCancelled(_ download: WKDownload) {
+        forgetAsked(download.originalRequest?.url)
         guard let operation = fetches.beginFinderStop(download) else { return }
         stopDownload(operation)
     }
@@ -12889,7 +12923,7 @@ extension Browser: WKDownloadDelegate {
         suggestedFilename: String,
         completionHandler: @escaping (URL?) -> Void
     ) {
-        let asked = response.url.flatMap { namedDownloads.removeValue(forKey: $0) }
+        let asked = Browser.takeName(&namedDownloads, asked: download.originalRequest?.url, answered: response.url)
         let chosen = fetches.destination(for: download)
         let name = Browser.fileName(asked ?? suggestedFilename)
         let folders = asked.map(Browser.downloadFolders) ?? []
@@ -12905,6 +12939,7 @@ extension Browser: WKDownloadDelegate {
             if let file { keepDownloadsFolder(file.deletingLastPathComponent(), for: to.deletingLastPathComponent()) }
         }
         guard let file else {
+            forgetAsked(download.originalRequest?.url)
             LittleWindow.fileEnded(download, saved: nil)
             if let ended = fetches.destinationCancelled(download) {
                 ended.owner.relinquish(download)
@@ -12922,6 +12957,21 @@ extension Browser: WKDownloadDelegate {
         if chosen == nil { fetches.entry(for: download)?.inDefaultFolder = !prefs.asksWhereToSave && !askedInstead }
         completionHandler(file)
         announce("Downloading \(file.lastPathComponent)")
+    }
+
+    /// The name an extension asked for is kept under the address it asked
+    /// for, and a redirect answers from another: the asked one goes first.
+    static func takeName(_ named: inout [URL: String], asked: URL?, answered: URL?) -> String? {
+        asked.flatMap { named.removeValue(forKey: $0) } ?? answered.flatMap { named.removeValue(forKey: $0) }
+    }
+
+    /// A download given up for good: what an extension asked of it goes too,
+    /// or your own from the same address would be taken for the extension's.
+    /// For a file made in the extension that address is the whole file.
+    private func forgetAsked(_ address: URL?) {
+        guard let address else { return }
+        namedDownloads[address] = nil
+        if #available(macOS 15.4, *) { ExtensionShims.askedDownloads[address] = nil }
     }
 
     func downloadDidFinish(_ download: WKDownload) {
@@ -13148,6 +13198,7 @@ extension Browser: WKDownloadDelegate {
     ) {
         let entry = fetches.entry(for: download)
         guard let ended = fetches.fail(download, error: error, resumeData: resumeData) else { return }
+        ended.owner.forgetName(download)
         ended.owner.relinquish(download)
         LittleWindow.fileEnded(download, saved: nil)
         if let entry, Browser.movesAfterRefusal(entry, error) {

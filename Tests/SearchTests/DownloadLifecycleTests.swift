@@ -242,6 +242,44 @@ final class DownloadLifecycleTests: XCTestCase {
         XCTAssertTrue(browser.loot.kept.isEmpty)
     }
 
+    /// An extension's downloads.download({url, filename}) whose address
+    /// redirects, as a signed link does.
+    func testANameAskedForIsKeptAcrossARedirect() async throws {
+        let tab = try await openFixturePage()
+        browser.namedDownloads[fixture.url("/moved.bin")] = "Invoices/march.pdf"
+        _ = try await startDownload("/moved.bin", in: tab)
+        try await waitUntil { !browser.loot.kept.isEmpty }
+        XCTAssertEqual(fixture.count("/landed.bin"), 1)
+        XCTAssertEqual(browser.loot.kept.map(\.path), [downloadFolder.appendingPathComponent("Invoices/march.pdf").path])
+        XCTAssertTrue(browser.namedDownloads.isEmpty)
+    }
+
+    @available(macOS 15.4, *)
+    func testWhatAnExtensionAskedGoesWithTheDownload() async throws {
+        let tab = try await openFixturePage()
+        defer { ExtensionShims.askedDownloads = [:] }
+
+        // Cancelled: nothing of it is left.
+        let cancelled = fixture.url("/cancel.bin")
+        browser.namedDownloads[cancelled] = "march.pdf"
+        ExtensionShims.askedDownloads[cancelled] = "saver"
+        let entry = try await startDownload("/cancel.bin", in: tab)
+        browser.cancelDownload(entry)
+        try await waitUntil { browser.fetches.entries.isEmpty && browser.downloading.isEmpty }
+        XCTAssertTrue(browser.namedDownloads.isEmpty)
+        XCTAssertNil(ExtensionShims.askedDownloads[cancelled])
+
+        // Failed: still the extension's while it can be tried again, and no
+        // longer once its row is taken away.
+        let dropped = fixture.url("/retry.bin")
+        ExtensionShims.askedDownloads[dropped] = "saver"
+        let failed = try await startDownload("/retry.bin", in: tab)
+        try await waitUntil { failed.state == .failed }
+        XCTAssertEqual(ExtensionShims.askedDownloads[dropped], "saver")
+        browser.cancelDownload(failed)
+        XCTAssertNil(ExtensionShims.askedDownloads[dropped])
+    }
+
     func testANewDownloadIsCountedOnceAndItsResumeIsNot() async throws {
         let tab = try await openFixturePage()
         // Every window shares one Fetches, so earlier tests have counted too.

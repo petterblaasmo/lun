@@ -50,6 +50,8 @@ FIRST = 1556
 # Upstream's labels for an issue it won't act on, even while it's still open.
 DECLINED = {"duplicate", "invalid", "wontfix"}
 LABEL = "upstream"
+# Every new copy waits for a kind, an area and a release (docs/RELEASES.md).
+TRIAGE = ("triage", "FBCA04", "New: needs a kind, an area and a release")
 STATES = {
     "open": ("upstream: open", "0E8A16", "Still open upstream"),
     "fixed": ("upstream: fixed", "1D76DB", "Closed as done upstream: Lun may still need it"),
@@ -171,7 +173,7 @@ class Writer:
     def write(self, *args, stdin=None):
         if not self.labelled:
             self.labelled = True
-            labels = [(LABEL, "C5DEF5", f"Copied from {UPSTREAM}")] + list(STATES.values())
+            labels = [(LABEL, "C5DEF5", f"Copied from {UPSTREAM}"), TRIAGE] + list(STATES.values())
             for name, color, about in labels:
                 gh("label", "create", name, "-R", REPO, "--color", color,
                    "--description", about, "--force")
@@ -204,7 +206,7 @@ def main():
             print(f"would copy {what}: {title}")
             made += 1
             continue
-        labels = ["--label", LABEL, "--label", STATES["open"][0]]
+        labels = ["--label", LABEL, "--label", STATES["open"][0], "--label", TRIAGE[0]]
         url = writer.write("issue", "create", "-R", REPO, "--title", title, *labels,
                            "--body-file", "-", stdin=copy_body(item)).strip()
         made += 1

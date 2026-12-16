@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.5.3
+
+- The accounts under a sign-in's name field narrow as you type, as in Safari, whatever the case or accents. Picking one replaces what you had typed. A password field is never read.
+- An extension can keep a key it can't export in its own database, so one that guards its sign-in that way can stay signed in.
+- Bitwarden's large script no longer piles up in open tabs each time the extension wakes.
+- uBlock Origin Lite can use more of its regex rules: 163 of the 265 in its default lists, up from 129.
+- Video Speed Controller, and other extensions that work inside the page itself, work on a video added after the page loaded.
+- An extension's download keeps the name it asked for when the site redirects it, and the name of one that failed no longer ends up on your own later download.
+- A page an agent works in can ask for a passkey, right after the agent's own click or key. The Mac asks you each time.
+- Long-open pages let go of fields and boxes they have replaced, and a woken tab's saved storage leaves memory once the page has it back.
+
 ## 0.5.2
 
 - ⌘Q and Quit Lun ask before closing the browser, so a stray ⌘Q doesn't quit.
