@@ -8,6 +8,7 @@ import SwiftUI
 /// Mac's sheet for it. Under a box for your name, email, phone or address,
 /// your card in Contacts, and a click fills the form. ↓ and ↑ light a row
 /// from the keyboard and Return takes it, as a click (App.swift's `take`).
+/// Typing in the name box leaves the accounts whose name starts with it.
 /// It follows the box when the page scrolls, and goes when the caret does.
 /// Many accounts for one site (#1215): the list is no taller than the room
 /// under the box, or above it when there is more room there, and scrolls;
@@ -294,7 +295,11 @@ extension Browser.Suggesting {
 
     /// The rows top to bottom, as drawn and as ↓ walks them.
     var choices: [Choice] {
-        passkeys.map(Choice.passkey) + ownLogins.map(Choice.login) + ownApple.map(Choice.apple)
+        // Accounts there were, and none of them starts with what is typed:
+        // the list goes, the rows that only ask with it.
+        if passkeys.count + logins.count + apple.count > 0,
+           ownPasskeys.isEmpty, !logins.contains(where: { fits($0.user) }), !apple.contains(where: { fits($0.user) }) { return [] }
+        return ownPasskeys.map(Choice.passkey) + ownLogins.map(Choice.login) + ownApple.map(Choice.apple)
             + siteLogins.map(Choice.login) + siteApple.map(Choice.apple) + codes.map(Choice.code)
             + (appleConnect ? [.connect] : []) + (appleOffer != nil ? [.offer] : []) + contacts.map(Choice.contact)
             + cards.map(Choice.card)
@@ -318,13 +323,24 @@ extension Browser.Suggesting {
     /// site's accounts: only when this host has some of its own above them.
     var othersFrom: Int? {
         guard !(ownLogins.isEmpty && ownApple.isEmpty), !(siteLogins.isEmpty && siteApple.isEmpty) else { return nil }
-        return passkeys.count + ownLogins.count + ownApple.count
+        return ownPasskeys.count + ownLogins.count + ownApple.count
     }
 
-    private var ownLogins: [Kept] { logins.filter { Vault.belongs($0.host, to: host, wide: false) } }
-    private var siteLogins: [Kept] { logins.filter { !Vault.belongs($0.host, to: host, wide: false) } }
-    private var ownApple: [AppleLogin] { apple.filter { owns($0) } }
-    private var siteApple: [AppleLogin] { apple.filter { !owns($0) } }
+    private var ownPasskeys: [Passkeys.Offered] { passkeys.filter { fits($0.name) } }
+    private var ownLogins: [Kept] { logins.filter { fits($0.user) && Vault.belongs($0.host, to: host, wide: false) } }
+    private var siteLogins: [Kept] { logins.filter { fits($0.user) && !Vault.belongs($0.host, to: host, wide: false) } }
+    private var ownApple: [AppleLogin] { apple.filter { fits($0.user) && owns($0) } }
+    private var siteApple: [AppleLogin] { apple.filter { fits($0.user) && !owns($0) } }
+
+    private func fits(_ name: String) -> Bool { Self.fits(name, typed: typed) }
+
+    /// Whether an account goes with what is typed in the name box: its name
+    /// starts with it, whatever the case or accents, as in Safari. With
+    /// nothing typed, every account does.
+    static func fits(_ name: String, typed: String) -> Bool {
+        let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        return typed.isEmpty || name.range(of: typed, options: [.anchored, .caseInsensitive, .diacriticInsensitive]) != nil
+    }
 
     private func owns(_ login: AppleLogin) -> Bool {
         appleHost.map { ApplePasswords.belongs(login.sites, to: $0, wide: false) } ?? false

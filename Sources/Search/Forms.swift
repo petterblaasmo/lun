@@ -101,7 +101,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
                     // your card in Contacts, not an account.
                     tab?.fieldFocused(CGRect(x: x, y: y, width: w, height: h), passwords: body["passwords"] as? Bool ?? true,
                                       name: body["name"] as? Bool ?? false, wide: body["wide"] as? Bool ?? true,
-                                      code: body["code"] as? Bool ?? false,
+                                      code: body["code"] as? Bool ?? false, typed: body["typed"] as? String ?? "",
                                       fill: card.map { .card($0, box: body["box"] as? Int ?? 0) }
                                         ?? (body["contact"] as? String).map { .contact($0, box: body["box"] as? Int ?? 0) })
                 } else {
@@ -1103,7 +1103,9 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           if (frame) return frame.fill(user, password);
           var both = pair(active());
           if (!both) return false;
-          if (both.user && !both.user.value) put(both.user, user);
+          // A name already there stays, unless the pick was made from under
+          // its box: what is typed there was only the start of it.
+          if (both.user && (!both.user.value || (user && active() === both.user))) put(both.user, user);
           keepSecret(both.pass);
           touch(both.pass);
           put(both.pass, password);
@@ -1314,7 +1316,48 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
       // What the box the caret is in was judged to be: judged again when the
       // caret moves, not on every frame of a scroll, which only moves it.
-      var judged = { el: null, verdict: null, code: false, sure: false, contact: null, card: null };
+      var judged = { el: null, verdict: null, named: false, typed: '', code: false, sure: false, contact: null, card: null };
+      // What is typed in a sign-in's name box is said to the browser, for
+      // the accounts under it to narrow to. A password never is, so any box
+      // a password may be in counts as a secret here, whatever it looks like
+      // now: a password box, one drawing dots over its text, one that was a
+      // password's at any point (its eye turned on, or a name step's box
+      // the page made into the password step's under the caret), and one
+      // whose own words say it takes one, shown in clear from the start. A
+      // name box wrongly kept back only loses its narrowing.
+      var saysSecret = /passw|passord|passcode|passphrase|pass(?![a-z])|pwd|secret|(^|[^a-z])(pin|mdp)([^a-z]|$)|pin-?[ck]ode|contrase|(^|[^a-z])clave|mot[ _-]?de[ _-]?passe|senha|wachtwoord|l\\u00f6sen|salasana|has\\u0142o|(^|[^a-z])haslo|heslo|geslo|lozinka|jelsz\\u00f3|\\u043f\\u0430\\u0440\\u043e\\u043b|\\u5bc6\\u7801|\\u5bc6\\u78bc|\\u30d1\\u30b9\\u30ef\\u30fc\\u30c9|\\ube44\\ubc00\\ubc88\\ud638|kennwort|parol|adgangskode|kodeord|\\u015fifre|sifre|kata sandi|m\\u1eadt kh\\u1ea9u|\\u0643\\u0644\\u0645\\u0629 \\u0627\\u0644\\u0645\\u0631\\u0648\\u0631|\\u0643\\u0644\\u0645\\u0629 \\u0627\\u0644\\u0633\\u0631|\\u05e1\\u05d9\\u05e1\\u05de|\\u0e23\\u0e2b\\u0e31\\u0e2a\\u0e1c\\u0e48\\u0e32\\u0e19|\\u03ba\\u03c9\\u03b4\\u03b9\\u03ba|\\u092a\\u093e\\u0938\\u0935\\u0930\\u094d\\u0921/;
+      // A box once a secret stays one, even with its dots taken off again.
+      // A set of its own: `secrets` also decides what is kept from agents
+      // and carried over a swap.
+      var onceSecret = new WeakSet();
+      function secretBox(el) {
+        if (onceSecret.has(el)) return true;
+        if (!secretNow(el)) return false;
+        onceSecret.add(el);
+        return true;
+      }
+      function secretNow(el) {
+        if (passwordBox(el) || secrets.has(el)) return true;
+        // Its words, not its autocomplete: a page that marks every box
+        // new-password (blanket) does so on its name box too.
+        if (saysSecret.test(words(el) + ' ' + (el.getAttribute('title') || '').toLowerCase() + ' ' + caption(el))) return true;
+        try {
+          var s = getComputedStyle(el);
+          return (s.webkitTextSecurity || s.getPropertyValue('-webkit-text-security') || 'none') !== 'none';
+        } catch (e) { return true; }
+      }
+      // The name box of a sign-in, and nothing else of it.
+      function nameOf(el, verdict) {
+        if (!verdict || secretBox(el)) return false;
+        var both = pair(el);
+        return !both || both.user === el;
+      }
+      // Asked again before every word about it: one box can be the name step
+      // and then the password step without the caret leaving it.
+      function stillNamed() {
+        if (judged.named && secretBox(judged.el)) { judged.named = false; judged.typed = ''; }
+        return judged.named;
+      }
       // Where a frame's boxes are on the page: its frames' places added up.
       function offset() {
         var x = 0, y = 0;
@@ -1343,7 +1386,12 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           // A sign-in frame of another origin: its sign-in boxes alone.
           var c = !seen && !coded && !remote ? cardsOn() : null;
           var card = c ? c.verdict(el) : null;
-          judged = { el: el, verdict: seen, code: coded, sure: coded && saysCode(el), card: card,
+          // What the name box holds as the caret comes to it. From then on
+          // only a keystroke changes it (the input listener below), not a
+          // click in the box or the page's own writing.
+          var named = nameOf(el, seen);
+          var had = !named ? '' : judged.el === el && judged.named ? judged.typed : String(el.value || '');
+          judged = { el: el, verdict: seen, named: named, typed: had, code: coded, sure: coded && saysCode(el), card: card,
                      contact: !seen && !coded && !card && !remote && window.__officeContacts === true ? contactBox(el) : null };
           if (coded) codeAt = el;
         }
@@ -1367,12 +1415,14 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           if (at && r.width > 0 && r.height > 0) rect = { x: r.left + at.x, y: r.top + at.y, w: r.width, h: r.height };
         }
         var typing = editable(el);
+        // Cut off where no account's name is as long.
+        var typed = rect && stillNamed() ? judged.typed.slice(0, 256) : '';
         // A frame the caret has left says nothing: where it went speaks,
         // and would be talked over. Unless it is a sign-in frame of
         // another origin: the page doesn't speak for that one's boxes
         // (FormRelay), so it says the caret left.
         if (framed && !remote && !rect && !document.hasFocus()) return;
-        var now = typing + (rect ? ' ' + passwords + ' ' + name + ' ' + wide + ' ' + code + ' ' + contact + ' ' + card + ' ' + rect.x + ' ' + rect.y + ' ' + rect.w + ' ' + rect.h : '');
+        var now = typing + (rect ? ' ' + passwords + ' ' + name + ' ' + wide + ' ' + code + ' ' + contact + ' ' + card + ' ' + rect.x + ' ' + rect.y + ' ' + rect.w + ' ' + rect.h + ' ' + typed : '');
         if (scrolled === true && now === said) return;
         said = now;
         if (rect && hungFrom && hungFrom !== el && contactScope(hungFrom) !== contactScope(el)) {
@@ -1389,7 +1439,8 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           code: code,
           contact: contact,
           card: card,
-          box: card ? cards.idOf(el) : contact ? boxId(el) : null
+          box: card ? cards.idOf(el) : contact ? boxId(el) : null,
+          typed: typed
         });
       }
 
@@ -1425,6 +1476,21 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       }
 
       document.addEventListener('focusin', caret, true);
+      // A keystroke in a sign-in's name box: the accounts under it narrow.
+      // Only a real one, never an input event the page makes up, and one in
+      // any other box costs nothing. Read a beat later, not as it lands:
+      // this runs before the page's own listeners, and a page that makes the
+      // box its password's on the first letter would have that letter said.
+      document.addEventListener('input', function (e) {
+        if (!e.isTrusted || !judged.named || boxOf(e) !== judged.el) return;
+        var el = judged.el;
+        if (!stillNamed()) { caret(true); return; }
+        setTimeout(function () {
+          if (judged.el !== el) return;
+          if (stillNamed()) judged.typed = String(el.value || '');
+          caret(true);
+        }, 120);
+      }, true);
       document.addEventListener('focusout', function () { setTimeout(caret, 0); }, true);
       document.addEventListener('mouseup', function () { setTimeout(caret, 0); }, true);
       caret();
