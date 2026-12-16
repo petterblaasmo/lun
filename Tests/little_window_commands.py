@@ -119,9 +119,7 @@ try:
     t.ok("⇧⌘V the page leaves unused is Paste and Go", until(lambda: little()["pages"] == [f"{SITE}/article"]), little()["pages"])
     until(lambda: js("document.readyState") == "complete")
     key("r", "opt")
-    t.ok("⌥⌘R reads the small window's article", until(lambda: js("!!document.querySelector('article')") is False
-         or little()["said"] == ""), little()["said"])
-    t.ok("and says nothing is wrong", little()["said"] != "Nothing to read on this page", little()["said"])
+    t.ok("⌥⌘R reads the small window's article", until(lambda: js("!!document.getElementById('office-reader')")), little()["said"])
     t.ok("the row behind is still as it was", behind() == row, behind())
     little("close"); time.sleep(0.5)
 
