@@ -1824,7 +1824,7 @@ struct SpaceButtons: View {
                     let aside = own ? carry?.offset(of: index - first) ?? 0 : 0
                     let held = carry?.id == space.id
                     SpaceButton(browser: browser, space: space, index: index, own: own,
-                                ends: blend.ends, current: space.id == chosen, vertical: vertical, squeezes: squeezes)
+                                ends: blend.ends, current: space.id == chosen, squeezes: squeezes)
                         .offset(x: vertical ? 0 : aside, y: vertical ? aside : 0)
                         // Under the hand exactly; the others slide.
                         .transaction { if held, carry?.onRow == true { $0.animation = nil } }
@@ -1958,14 +1958,14 @@ struct SpaceCarry: Equatable {
     }
 }
 
-/// A space's dot on its button, drawn out into a pill in the same colour
-/// where the space is the one on screen. Under a swipe the pill goes from
-/// dot to dot with the rows: the one of the space they leave draws in as
-/// the one of the space they bring draws out, where a mark slid along the
-/// row would stand in the gap between two dots halfway. With the Library in
-/// the column no space is, and every one is a dot. On its own, as SwipeShift
-/// is: at each step only the dots are drawn again, the buttons left as they
-/// are.
+/// A space's icon on its button, in its colour: dimmed where the space is
+/// out of sight, whole and on a wash of the colour where it is the one on
+/// screen. Under a swipe the wash goes from icon to icon with the rows: the
+/// one of the space they leave fades as the one of the space they bring
+/// comes, where a mark slid along the row would stand in the gap between two
+/// icons halfway. With the Library in the column no space is on screen, and
+/// every icon is dimmed. On its own, as SwipeShift is: at each step only the
+/// icons are drawn again, the buttons left as they are.
 struct SpaceMark: View {
     @ObservedObject var toward: SwipeToward
     @ObservedObject var slide: LibrarySlide
@@ -1974,19 +1974,20 @@ struct SpaceMark: View {
     let ends: SwipeEnds?
     /// The space on screen, or a click's on its way to.
     let chosen: Bool
-    let fill: Color
-    let vertical: Bool
+    let symbol: String
+    /// The space's colour, if it has one.
+    let tint: Color?
+    let hovering: Bool
+    @Environment(\.greys) private var greys
 
-    /// A dot's width, and how much longer the pill is: short of the gap to
-    /// the next dot with the buttons squeezed to 20 each.
-    static let dot: CGFloat = 8
-    static let longer: CGFloat = 10
+    /// How much of its colour an icon out of sight keeps.
+    static let dimmed: CGFloat = 0.75
 
-    /// How far the dot is drawn out, 0 to 1: the near page's less as the
+    /// How lit the icon is, 0 to 1: the near page's less as the
     /// far one's comes, `toward` of the way from one to the other; the one
     /// on screen whole while nothing moves. Where a page is the card for a
-    /// new space, or nothing, the other keeps its pill; where it is the
-    /// Library, the pill goes as it comes.
+    /// new space, or nothing, the other keeps its wash; where it is the
+    /// Library, the wash goes as it comes.
     static func share(of space: UUID, ends: SwipeEnds?, toward: CGFloat, chosen: Bool, library: LibrarySlide.Place, coming: Bool) -> CGFloat {
         let toward = min(max(toward, 0), 1)
         switch library {
@@ -2005,13 +2006,27 @@ struct SpaceMark: View {
 
     var body: some View {
         let share = SpaceMark.share(of: space, ends: ends, toward: toward.value, chosen: chosen, library: slide.place, coming: slide.coming)
-        let long = SpaceMark.dot + SpaceMark.longer * share
-        Capsule()
-            .fill(fill)
-            .frame(width: vertical ? SpaceMark.dot : long, height: vertical ? long : SpaceMark.dot)
-            // A switch the rows don't carry it through: over to the other
-            // dot as the colour comes. Under a swipe the rows set its pace.
-            .animation(ends == nil ? Motion.quick : nil, value: share)
+        let lit = hovering ? 1 : share
+        ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(tint?.opacity(0.18) ?? greys.wash)
+                .opacity(share)
+            if let tint {
+                icon.foregroundStyle(tint).opacity(SpaceMark.dimmed + (1 - SpaceMark.dimmed) * lit)
+            } else {
+                // No colour to dim: from the doors' grey to ink, one over the other.
+                icon.foregroundStyle(greys.muted).opacity(1 - lit)
+                icon.foregroundStyle(Palette.ink).opacity(lit)
+            }
+        }
+        // A switch the rows don't carry it through: over to the other
+        // icon as the colour comes. Under a swipe the rows set its pace.
+        .animation(ends == nil ? Motion.quick : nil, value: share)
+    }
+
+    /// As the Library's and the + beside it are drawn.
+    private var icon: some View {
+        Image(systemName: symbol).font(.system(size: 12, weight: .medium))
     }
 }
 
@@ -2098,7 +2113,6 @@ private struct SpaceButton: View {
     /// its tip and VoiceOver go by, so none of them changes under the
     /// fingers before the space does.
     let current: Bool
-    var vertical = false
     var squeezes = false
     @State private var hovering = false
 
@@ -2110,16 +2124,17 @@ private struct SpaceButton: View {
             // With the Library in front of it, back to it.
             if current, !browser.libraryOpen { SpaceMenu.show(for: browser) } else { browser.goToSpace(space.id) }
         } label: {
-            // A dot of its colour, the one on screen a pill (SpaceMark).
-            // Its icon is in the menu and its name in the tooltip.
+            // Its icon in its colour, the one on screen on a wash of it
+            // (SpaceMark). Its name is in the tooltip.
             SpaceMark(toward: browser.swipeToward, slide: browser.librarySlide, space: space.id, ends: ends,
-                      chosen: current, fill: space.tint ?? greys.muted, vertical: vertical)
+                      chosen: current, symbol: space.symbol, tint: space.tint, hovering: hovering)
                 .frame(minWidth: squeezes ? 20 : 26, idealWidth: 26, maxWidth: 26, minHeight: 26, maxHeight: 26)
                 .background(
-                    Circle().fill(hovering || dropping ? greys.hover : .clear)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(hovering || dropping ? greys.hover : .clear)
                 )
-                .overlay { if dropping { Circle().strokeBorder(Palette.drop, lineWidth: 1) } }
-                .contentShape(Circle())
+                .overlay { if dropping { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.drop, lineWidth: 1) } }
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         // Where it is, for a tab carried down the column to be let go on

@@ -3,8 +3,8 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// The spaces' dots at the column's foot while the space changes: the pill
-/// of the one on screen is always on its dot, never in the gap between two
+/// The spaces' icons at the column's foot while the space changes: the wash
+/// of the one on screen is always on its button, never in the gap between two
 /// as the rows go from one space to the next. Drawn offscreen in a
 /// borderless window far off every screen; LUN_PICTURES keeps a picture of
 /// the row along a switch, in light and dark.
@@ -29,10 +29,10 @@ final class SpaceDotsDrawnTests: XCTestCase {
         try await super.tearDown()
     }
 
-    /// The dots' shares of the pill, together one pill's worth at every
+    /// The icons' shares of the wash, together one wash's worth at every
     /// step of a swipe: between two spaces, from the first one with nothing
     /// before it, and toward the card past the last.
-    func testThePillIsSharedByTheDotsOfTheTwoSpaces() {
+    func testTheWashIsSharedByTheIconsOfTheTwoSpaces() {
         let a = UUID(), b = UUID(), c = UUID()
         func shares(_ ends: SwipeEnds?, _ toward: CGFloat, chosen: UUID, _ library: LibrarySlide.Place = .away, coming: Bool = false) -> [CGFloat] {
             [a, b, c].map {
@@ -50,7 +50,7 @@ final class SpaceDotsDrawnTests: XCTestCase {
             XCTAssertEqual(shares(out, toward, chosen: b, .moving, coming: true), [0, toward, 0], "b and the Library")
         }
         XCTAssertEqual(shares(nil, 0.4, chosen: c), [0, 0, 1], "nothing moving")
-        XCTAssertEqual(shares(nil, 0, chosen: c, .open, coming: true), [0, 0, 0], "the Library in front: plain dots")
+        XCTAssertEqual(shares(nil, 0, chosen: c, .open, coming: true), [0, 0, 0], "the Library in front: none lit")
         XCTAssertEqual(shares(nil, 0, chosen: c, .moving, coming: true), [0, 0, 0], "on its way in, the rows not told")
         XCTAssertEqual(shares(nil, 0, chosen: c, .moving), [0, 0, 1], "and on its way out")
     }
@@ -88,9 +88,9 @@ final class SpaceDotsDrawnTests: XCTestCase {
         return found
     }
 
-    /// The row of three spaces' dots drawn along a swipe from the first to
+    /// The row of three spaces' icons drawn along a swipe from the first to
     /// the second: nothing in the gap between their buttons at any step.
-    func testNothingBetweenTwoDotsAlongASwitch() async throws {
+    func testNothingBetweenTwoIconsAlongASwitch() async throws {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
@@ -108,8 +108,11 @@ final class SpaceDotsDrawnTests: XCTestCase {
         if let first = browser.spaces.first, browser.spaceID != first.id { browser.switchSpace(to: first.id) }
         defer { browser.spaceSwipe = 0 }
 
-        // Buttons 26 wide, 2 apart: the first two dots at 13 and 41, the
-        // gap between their buttons at 27.
+        for (space, icon) in zip(browser.spaces, ["house", "briefcase", "chevron.left.forwardslash.chevron.right"]) {
+            browser.setSpaceIcon(space.id, to: icon)
+        }
+
+        // Buttons 26 wide, 2 apart: the gap between the first two at 27.
         let size = NSSize(width: 82, height: 26)
         let steps: [CGFloat] = [0, 0.25, 0.5, 0.75, 1]
         for dark in [false, true] {
@@ -118,8 +121,8 @@ final class SpaceDotsDrawnTests: XCTestCase {
                 browser.spaceSwipe = -progress * browser.layout.columnWidth
                 let row = SpaceButtons(browser: browser).fixedSize().background(Palette.ground)
                 let rep = try await draw(row, dark: dark, size: size)
-                let gap = ink(rep, in: CGRect(x: 23, y: 3, width: 8, height: 20), ground: CGPoint(x: 27, y: 1))
-                XCTAssertEqual(gap, 0, "\(dark ? "dark" : "light") at \(progress): drawn between the first two dots")
+                let gap = ink(rep, in: CGRect(x: 26, y: 3, width: 2, height: 20), ground: CGPoint(x: 27, y: 1))
+                XCTAssertEqual(gap, 0, "\(dark ? "dark" : "light") at \(progress): drawn between the first two icons")
                 let image = NSImage(size: rep.size)
                 image.addRepresentation(rep)
                 shots.append((progress, image))
