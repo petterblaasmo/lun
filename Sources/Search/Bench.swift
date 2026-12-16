@@ -4260,6 +4260,24 @@ final class Bench {
             // Reports what Search did and what the page saw. Only on a
             // SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "keyeq only works on a --test run"]); return }
+            // "field": with the caret in one of the app's own text fields,
+            // where it is now; a key without ⌘ ("plain") is typed into it.
+            // Says whether Search took the key or left it to the field.
+            if request["field"] as? Bool == true {
+                guard let window = browser.window, let editor = window.firstResponder as? NSTextView,
+                      let chars = request["chars"] as? String, let code = request["code"] as? Int,
+                      let event = NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: request["plain"] as? Bool == true ? [] : .command,
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                        characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: UInt16(code))
+                else { answer(["error": "keyeq field needs the caret in a text field, the characters and the key code"]); return }
+                let left = ContentView.keyHooks[ObjectIdentifier(browser)]?(event) != nil
+                if left, event.modifierFlags.isEmpty { editor.insertText(chars, replacementRange: editor.selectedRange()) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    answer(["firstPass": left ? "field" : "search", "text": editor.string, "announced": browser.announcement ?? ""])
+                }
+                return
+            }
             guard let tab = browser.active, let web = tab.built, let window = web.window,
                   let chars = request["chars"] as? String, let code = request["code"] as? Int
             else { answer(["error": "keyeq needs a loaded tab, the characters and the key code"]); return }
