@@ -11,6 +11,7 @@ final class WindowMoveDraftTests: XCTestCase {
     private var browsers: [Browser] = []
     private var pages: [Tab] = []
     private var spaces: [Space] = []
+    private var usedSpaces = false
 
     override class func setUp() {
         TestWorld.enter()
@@ -21,16 +22,25 @@ final class WindowMoveDraftTests: XCTestCase {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         spaces = Spaces.read()
+        usedSpaces = Shared.prefs.usesSpaces
+        Shared.prefs.usesSpaces = true
         Ask.testing = false
         Ask.asked = []
     }
 
     override func tearDown() async throws {
-        for browser in browsers where !browser.retired { browser.closeAll() }
+        for browser in browsers {
+            let window = browser.window
+            if Browsers.all.contains(where: { $0 === browser }) { Browsers.discard(browser) }
+            if !browser.retired { browser.closeAll() }
+            browser.window = nil
+            window?.close()
+        }
         for page in pages { page.close() }
         browsers = []
         pages = []
         Spaces.write(spaces)
+        Shared.prefs.usesSpaces = usedSpaces
         Ask.testing = nil
         Ask.asked = []
     }
@@ -69,6 +79,18 @@ final class WindowMoveDraftTests: XCTestCase {
             XCTAssertFalse(web.draftFrames.isEmpty)
         }
         return tab
+    }
+
+    /// A window for it far off every screen, clear and never ordered in,
+    /// known to Browsers as a real one is, for a drag to land in.
+    private func give(_ browser: Browser, windowAt x: CGFloat) {
+        let window = NSWindow(contentRect: NSRect(x: x, y: -20_000, width: 800, height: 500),
+                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.ignoresMouseEvents = true
+        browser.window = window
+        Browsers.register(browser)
     }
 
     /// The pages answer whether they hold a draft a moment later.
@@ -111,6 +133,26 @@ final class WindowMoveDraftTests: XCTestCase {
         try await until { !Ask.asked.isEmpty }
         XCTAssertEqual(Ask.asked, ["Move Tab?"])
         XCTAssertTrue(holds(here, tab))
+    }
+
+    /// Dragged out over the other window, with the tabs picked along with it.
+    func testADragAsksOnceAndCancelLeavesThemAll() async throws {
+        let (here, there) = two()
+        give(here, windowAt: -20_000)
+        give(there, windowAt: -10_000)
+        let one = try await page(in: here, typed: true)
+        let two = try await page(in: here, typed: true)
+        let rest = try await page(in: here, typed: false)
+        here.showRow([rest, one, two], active: one.id)
+        here.extendTabSelection(to: two, modifiers: .command)
+        XCTAssertEqual(here.pickedTabs.map(\.id), [one, two].map(\.id))
+        let row = there.tabs.map(\.id)
+
+        XCTAssertTrue(here.dragOut(one, at: NSPoint(x: -9_600, y: -19_800)), "let go over the other window")
+        try await until { !Ask.asked.isEmpty }
+        XCTAssertEqual(Ask.asked, ["Move Tabs?"])
+        XCTAssertEqual(here.tabs.map(\.id), [rest, one, two].map(\.id))
+        XCTAssertEqual(there.tabs.map(\.id), row)
     }
 
     func testNothingTypedMovesWithoutAsking() async throws {
