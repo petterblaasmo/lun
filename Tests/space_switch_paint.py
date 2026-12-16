@@ -85,8 +85,8 @@ def dot(image, scale):
 
 
 def dot_tint(image, scale):
-    """Blue or orange: the lit button's colour. Every icon is in its space's
-    colour, the others dimmed (SpaceMark), so the lit one outweighs them."""
+    """Blue or orange: the lit button's colour. The others are
+    grey (SpaceMark)."""
     foot = dot(image, scale).convert("RGB")
     lit = [p for p in foot.getdata() if max(p) - min(p) > 80]
     if not lit:

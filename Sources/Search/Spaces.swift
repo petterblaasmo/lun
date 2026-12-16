@@ -1958,13 +1958,14 @@ struct SpaceCarry: Equatable {
     }
 }
 
-/// A space's icon on its button, in its colour: dimmed where the space is
-/// out of sight, whole and on a wash of the colour where it is the one on
-/// screen. Under a swipe the wash goes from icon to icon with the rows: the
+/// A space's icon on its button: in its colour and on a wash of it where the
+/// space is the one on screen, the others all grey alike, coloured or not,
+/// so a coloured space's never reads as the one you're in. Under a swipe the
+/// colour goes from icon to icon with the rows: the
 /// one of the space they leave fades as the one of the space they bring
 /// comes, where a mark slid along the row would stand in the gap between two
 /// icons halfway. With the Library in the column no space is on screen, and
-/// every icon is dimmed. On its own, as SwipeShift is: at each step only the
+/// every icon is grey. On its own, as SwipeShift is: at each step only the
 /// icons are drawn again, the buttons left as they are.
 struct SpaceMark: View {
     @ObservedObject var toward: SwipeToward
@@ -1980,7 +1981,7 @@ struct SpaceMark: View {
     let hovering: Bool
     @Environment(\.greys) private var greys
 
-    /// How much of its colour an icon out of sight keeps.
+    /// How much of the doors' grey an icon at rest has.
     static let dimmed: CGFloat = 0.75
 
     /// How lit the icon is, 0 to 1: the near page's less as the
@@ -2006,18 +2007,14 @@ struct SpaceMark: View {
 
     var body: some View {
         let share = SpaceMark.share(of: space, ends: ends, toward: toward.value, chosen: chosen, library: slide.place, coming: slide.coming)
-        let lit = hovering ? 1 : share
         ZStack {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(tint?.opacity(0.18) ?? greys.wash)
                 .opacity(share)
-            if let tint {
-                icon.foregroundStyle(tint).opacity(SpaceMark.dimmed + (1 - SpaceMark.dimmed) * lit)
-            } else {
-                // No colour to dim: from the doors' grey to ink, one over the other.
-                icon.foregroundStyle(greys.muted).opacity(1 - lit)
-                icon.foregroundStyle(Palette.ink).opacity(lit)
-            }
+            // From the grey to the colour, one over the other.
+            icon.foregroundStyle(hovering ? Palette.ink.opacity(0.7) : greys.muted)
+                .opacity((hovering ? 1 : SpaceMark.dimmed) * (1 - share))
+            icon.foregroundStyle(tint ?? Palette.ink).opacity(share)
         }
         // A switch the rows don't carry it through: over to the other
         // icon as the colour comes. Under a swipe the rows set its pace.
