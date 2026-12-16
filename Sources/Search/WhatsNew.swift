@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.5.3",
+            date: "16 December",
+            headline: "Sign-ins that keep up.",
+            lead: "The right account as you type, extensions that take less and block more, and passkeys for the agents you let in.",
+            painting: "backer-blue-900.webp",
+            hero: Picture(light: "accounts-light.jpg", dark: "accounts-dark.jpg"),
+            features: [
+                Feature(symbol: "person.text.rectangle", title: "Accounts as you type", line: "Only those that match"),
+                Feature(symbol: "puzzlepiece.extension", title: "Better extensions", line: "Bitwarden, uBlock Origin Lite"),
+                Feature(symbol: "person.badge.key", title: "Passkeys for agents", line: "You approve each one"),
+            ],
+            more: ["Video Speed Controller on later videos", "Extensions' downloads keep their names"]
+        ),
+        Release(
             version: "0.5.2",
             date: "16 December",
             headline: "Stuck pages come back.",
             lead: "Reload revives a page that stopped answering, crashed peeks load again, and ⌘Q asks before quitting.",
             painting: "balke-lighthouse-900.webp",
-            hero: Picture(light: "quit-light.jpg", dark: "quit-dark.jpg"),
             features: [
                 Feature(symbol: "arrow.clockwise", title: "Reload a stuck page", line: "It starts afresh"),
                 Feature(symbol: "power", title: "Quit asks first", line: "No more stray ⌘Q"),

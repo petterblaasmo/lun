@@ -1,1 +1,1 @@
-Lun 0.5.2: Reload brings back a stuck page, a crashed peek loads again, a calendar alert no longer freezes your call, and ⌘Q asks before quitting.
+Lun 0.5.3: accounts narrow as you type, Bitwarden no longer piles up in open tabs, uBlock Origin Lite blocks more, and agents can ask for your passkeys.
