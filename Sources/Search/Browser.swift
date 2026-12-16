@@ -7484,24 +7484,11 @@ final class Browser: NSObject, ObservableObject {
             self.finishGroupMove(group, members.filter { tab in self.tabs.contains { $0.id == tab.id } },
                                  groups: going, to: destination)
         }
-        let store = Spaces.store(for: target)
-        guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
-        // Any page with something typed and not sent, asked once.
-        var unsaved = false
-        let asked = DispatchGroup()
-        for tab in members where !tab.shy && tab.store !== store {
-            asked.enter()
-            tab.unsaved { if $0 { unsaved = true }; asked.leave() }
-        }
-        asked.notify(queue: .main) {
-            guard unsaved else { return complete() }
-            Ask.sure(
-                "Move Group?",
-                detail: "A page in this group has unsaved form entries. The group will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
-                confirm: "Move",
-                then: complete
-            )
-        }
+        askUnsaved(
+            members, goingTo: target, "Move Group?",
+            detail: "A page in this group has unsaved form entries. The group will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
+            then: complete
+        )
     }
 
     private func finishGroupMove(_ group: TabGroup, _ members: [Tab], groups: [UUID: TabGroup], to destination: Space) {
@@ -7546,23 +7533,11 @@ final class Browser: NSObject, ObservableObject {
                                      to: destination)
             then?()
         }
-        let store = Spaces.store(for: target)
-        guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
-        var unsaved = false
-        let asked = DispatchGroup()
-        for tab in members where !tab.shy && tab.store !== store {
-            asked.enter()
-            tab.unsaved { if $0 { unsaved = true }; asked.leave() }
-        }
-        asked.notify(queue: .main) {
-            guard unsaved else { return complete() }
-            Ask.sure(
-                "Move Folder?",
-                detail: "A page in this folder has unsaved form entries. The folder will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
-                confirm: "Move",
-                then: complete
-            )
-        }
+        askUnsaved(
+            members, goingTo: target, "Move Folder?",
+            detail: "A page in this folder has unsaved form entries. The folder will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
+            then: complete
+        )
     }
 
     /// Whether Move Folder to Space would take folder `id` to space
@@ -7644,22 +7619,30 @@ final class Browser: NSObject, ObservableObject {
             then?()
             self.offerRule(after: going, to: id)
         }
+        askUnsaved(
+            members, goingTo: id, "Move Tabs?",
+            detail: "A page among these tabs has unsaved form entries. They will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
+            then: complete
+        )
+    }
+
+    /// `move`, for tabs going to space `id` together: at once unless one that
+    /// reopens there, with other sign-ins, has unsaved form entries. Then
+    /// asked first, once for them all, and Cancel moves none.
+    private func askUnsaved(_ moving: [Tab], goingTo id: UUID, _ title: String, detail: String, then move: @escaping () -> Void) {
         let store = Spaces.store(for: id)
-        guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
+        let reopening = moving.filter { !$0.shy && $0.store !== store }
+        guard !reopening.isEmpty else { return move() }
         var unsaved = false
-        let asked = DispatchGroup()
-        for tab in members where !tab.shy && tab.store !== store {
-            asked.enter()
-            tab.unsaved { if $0 { unsaved = true }; asked.leave() }
-        }
-        asked.notify(queue: .main) {
-            guard unsaved else { return complete() }
-            Ask.sure(
-                "Move Tabs?",
-                detail: "A page among these tabs has unsaved form entries. They will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
-                confirm: "Move",
-                then: complete
-            )
+        var waiting = reopening.count
+        for tab in reopening {
+            tab.unsaved { typed in
+                if typed { unsaved = true }
+                waiting -= 1
+                guard waiting == 0 else { return }
+                guard unsaved else { return move() }
+                Ask.sure(title, detail: detail, confirm: "Move", then: move)
+            }
         }
     }
 
@@ -7760,25 +7743,50 @@ final class Browser: NSObject, ObservableObject {
     /// The tab's menu: Move to New Window, or to another window. The tab
     /// goes as it is, page and all, into the other window's row after the
     /// tab it's on, in front there; into a space with other sign-ins it
-    /// reopens with those, as Move to Space does. Not a pin: pins are
-    /// already in every window.
+    /// reopens with those, asking first when a page has unsaved form
+    /// entries, as Move to Space does. Not a pin: pins are already in
+    /// every window.
     func moveToWindow(_ tab: Tab, _ target: Browser?, at point: NSPoint? = nil) {
         moveToWindow([tab], target, at: point)
     }
 
     /// Several tabs carried together: all received before the new window
-    /// opens, so one drag makes one destination and keeps their order.
+    /// opens, so one drag makes one destination and keeps their order. One
+    /// question for them all, and none leaves until it is answered.
     func moveToWindow(_ moving: [Tab], _ target: Browser?, at point: NSPoint? = nil) {
-        guard !moving.isEmpty, target?.isPopup != true else { return }
-        guard moving.allSatisfy({ tab in tab.pin == nil && !tab.bench && tabs.contains(where: { $0.id == tab.id }) }),
-              target !== self,
-              target != nil || tabs.count > 1 || moving.contains(where: { !$0.isBlank }),
-              // A window of another profile is another browser: never there.
-              target.map({ $0.profileID == profileID }) ?? true,
-              // A private tab only ever into a private window, and the
-              // other way round (#352).
-              target.map({ $0.isPrivate == isPrivate }) ?? true
-        else { return }
+        guard canMove(moving, to: target) else { return }
+        // A new window opens in this space: every page is kept.
+        guard let target else { return finishWindowMove(moving, nil, at: point) }
+        let from = spaceID, to = target.spaceID
+        // One every window lists stays here as it is (showTwin).
+        askUnsaved(
+            moving.filter { !sharesTwin($0, with: target) }, goingTo: to, moving.count == 1 ? "Move Tab?" : "Move Tabs?",
+            detail: moving.count == 1
+                ? "This page has unsaved form entries. It will reopen in “\(target.space.name)” with that Space’s sign-ins, so the entries may be lost."
+                : "A page among these tabs has unsaved form entries. They will reopen in “\(target.space.name)” with that Space’s sign-ins, so the entries may be lost."
+        ) { [weak self, weak target] in
+            // Either window may have gone to another space, or closed, and a
+            // tab with it, while the question was up.
+            guard let self, let target, self.spaceID == from, target.spaceID == to, !target.shut, !target.retired else { return }
+            let going = moving.filter { tab in self.tabs.contains { $0 === tab } }
+            guard self.canMove(going, to: target) else { return }
+            self.finishWindowMove(going, target, at: point)
+        }
+    }
+
+    private func canMove(_ moving: [Tab], to target: Browser?) -> Bool {
+        guard !moving.isEmpty, target?.isPopup != true else { return false }
+        return moving.allSatisfy { tab in tab.pin == nil && !tab.bench && tabs.contains(where: { $0.id == tab.id }) }
+            && target !== self
+            && (target != nil || tabs.count > 1 || moving.contains { !$0.isBlank })
+            // A window of another profile is another browser: never there.
+            && target.map { $0.profileID == profileID } ?? true
+            // A private tab only ever into a private window, and the
+            // other way round (#352).
+            && target.map { $0.isPrivate == isPrivate } ?? true
+    }
+
+    private func finishWindowMove(_ moving: [Tab], _ target: Browser?, at point: NSPoint?) {
         let destination = target ?? Browser(record: WindowRecord(space: spaceID), privately: isPrivate)
         for tab in moving {
             // With Same tabs in every window, it is there already: that window

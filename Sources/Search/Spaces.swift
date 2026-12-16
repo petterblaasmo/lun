@@ -2325,6 +2325,8 @@ enum Ask {
     /// A test run's answer to `sure`, in place of a sheet that a probe
     /// started hidden can't show (`ui confirm on|off`). Never set otherwise.
     @MainActor static var testing: Bool?
+    /// What a test run was asked that way, oldest first.
+    @MainActor static var asked: [String] = []
 
     /// `empty`: an empty name is an answer too (a bookmark's, see
     /// Bookmarks.askRename); otherwise it is taken as no answer.
@@ -2377,6 +2379,7 @@ enum Ask {
     /// `returnCancels`: Return is Cancel's, for a yes that can't be undone.
     static func sure(_ title: String, detail: String, confirm: String, returnCancels: Bool = false, then: @escaping () -> Void) {
         if Store.testing, let yes = testing {
+            asked.append(title)
             if yes { then() }
             return
         }
