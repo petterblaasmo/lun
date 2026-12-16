@@ -407,12 +407,17 @@ struct ImportPanel: View {
                         on: $wantsTabs, none: !bringsTabs(source))
                 Rule()
             }
-            Checked("Bookmarks", preview?.bookmarks == 0 ? "None in \(source.name)" : "In a “\(source.name)” folder, or at the top if you have none yet",
-                    count: counted(preview?.bookmarks), on: $wantsBookmarks, none: preview?.bookmarks == 0)
+            Checked("Bookmarks", preview?.hasBookmarks == false ? "None in \(source.name)" : "In a “\(source.name)” folder, or at the top if you have none yet"
+                        // On a line of its own: a wider row would cost the page
+                        // its two columns.
+                        + (preview?.marksAskKey == true ? "\nmacOS asks for \(source.name)'s keychain key" : ""),
+                    // A count without the ones behind the key would be wrong.
+                    count: preview?.marksAskKey == true ? nil : counted(preview?.bookmarks),
+                    on: $wantsBookmarks, none: preview?.hasBookmarks == false)
             // Brought before: only what is new comes, unless what came from
             // it last time is to go first. An import from before this was
             // kept has nothing recorded, and nothing is guessed at.
-            if wantsBookmarks, preview?.bookmarks != 0, let record = ImportRecords.of(source.name) {
+            if wantsBookmarks, preview?.hasBookmarks != false, let record = ImportRecords.of(source.name) {
                 Rule()
                 let recorded = !record.bookmarkIDs.isEmpty
                 Checked("Replace what came from \(source.name) before",
@@ -462,7 +467,8 @@ struct ImportPanel: View {
         var parts: [String] = []
         if let choices = profiles[source.id], choices.count > 1 { parts.append("\(choices.count) profiles") }
         // What it has; a kind it has none of isn't worth a word.
-        for (n, one) in [(preview.bookmarks, "bookmark"), (preview.places, "place"), (preview.passwords, "password")] where n > 0 {
+        if preview.marksAskKey { parts.append(parts.isEmpty ? "Bookmarks" : "bookmarks") } else if preview.bookmarks > 0 { parts.append(count(preview.bookmarks, "bookmark")) }
+        for (n, one) in [(preview.places, "place"), (preview.passwords, "password")] where n > 0 {
             parts.append(count(n, one))
         }
         if preview.session.found > 0 { parts.append(count(preview.session.found, "open tab")) }
@@ -552,7 +558,7 @@ struct ImportPanel: View {
         // a browser with no passwords.
         let preview = previews[key(source, profile)]
         let passwords = wantsPasswords && source.importsPasswords && preview?.passwords != 0
-        let marks = wantsBookmarks && preview?.bookmarks != 0
+        let marks = wantsBookmarks && preview?.hasBookmarks != false
         let places = wantsHistory && preview?.places != 0
         let signIns = wantsSignIns && source.bringsSignIns
         bringing = true
@@ -621,14 +627,33 @@ struct ImportPanel: View {
                 }
             }
         }
-        if marks {
-            let (added, already, kept) = browser.takeBookmarks(from: source, profile: profile, replacing: replaceBookmarks)
+        func landMarks(_ read: ImportSource.BookmarkRead) {
+            let (added, already, kept) = browser.takeBookmarks(from: source, profile: profile, replacing: replaceBookmarks, read: read)
             marksLanded = added + already > 0
             said[1] = kept
                 ? Said(ok: false, text: "Couldn't read all of \(source.name)'s bookmarks: what came from it before was kept, \(added.formatted()) new")
+                : read.locked
+                ? Said(ok: false, text: "\(source.name)'s bookmarks couldn't be read — allow macOS to hand over its key and try again"
+                           + (added > 0 ? ". \(added.formatted()) new came from its other profiles" : ""))
                 : Said(ok: true, text: added == 0 && already == 0 ? "No bookmarks in \(source.name)"
                            : already == 0 ? "\(added.formatted()) bookmarks"
                            : "\(added.formatted()) new bookmarks, \(already.formatted()) already here")
+        }
+        if marks {
+            if preview?.marksAskKey == true {
+                // Off the main thread, where macOS asks for the key: once,
+                // with the passwords.
+                group.enter()
+                DispatchQueue.global(qos: .userInitiated).async {
+                    let read = source.bookmarkRead(profile: profile)
+                    DispatchQueue.main.async {
+                        landMarks(read)
+                        group.leave()
+                    }
+                }
+            } else {
+                landMarks(source.bookmarkRead(profile: profile))
+            }
         }
         if places {
             group.enter()

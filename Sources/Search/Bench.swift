@@ -3668,7 +3668,8 @@ final class Bench {
             guard Store.testing else { answer(["error": "import-preview only works on a --test run"]); return }
             let asked = Chromium.keyAsks
             func counts(_ preview: ImportSource.Preview) -> [String: Any] {
-                ["bookmarks": preview.bookmarks, "places": preview.places, "passwords": preview.passwords,
+                ["bookmarks": preview.bookmarks, "marksAskKey": preview.marksAskKey,
+                 "places": preview.places, "passwords": preview.passwords,
                  "extensions": preview.extensions]
             }
             let found = ImportSource.installed().map { source -> [String: Any] in
