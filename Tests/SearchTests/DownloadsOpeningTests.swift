@@ -115,6 +115,8 @@ final class DownloadsOpeningTests: XCTestCase {
             let places: [(String, Edge, NSRect)] = [
                 ("the row across the top", .bottom,
                  NSRect(origin: NSPoint(x: frame.maxX - 60, y: frame.maxY - 34), size: door)),
+                ("the Library's door at the column's foot", .top,
+                 NSRect(origin: NSPoint(x: 8, y: 10), size: door)),
                 ("the column's foot, on the left", .trailing,
                  NSRect(origin: NSPoint(x: 150, y: 10), size: door)),
                 ("the column's foot, on the right", .leading,

@@ -1743,36 +1743,36 @@ struct SpaceName: View {
 /// always was. Move Left and Move Right stay in the menu, for the keys and
 /// VoiceOver.
 ///
-/// A + after the last of them makes a new space, as New Space… in the
-/// space's menu does: its card comes in (Browser.askForSpace). As in Arc,
-/// where the + follows the spaces' icons; it also gives the foot's row a
-/// door on each side of the spaces. It is not one of the row: never
-/// carried, lit or ringed, nor a place a carried button can land.
+/// In the column of icons a + follows the last of them (NewSpaceButton),
+/// not one of the row: never carried or marked, nor a place a carried
+/// button can land. The foot's row has it at its far end instead, across
+/// from the Library (SideFoot).
 struct SpaceButtons: View {
     @ObservedObject var browser: Browser
-    /// The pages a swipe has in sight: the button of the space more than
-    /// half in sight lit, the mark on its way between theirs (SwipeBlend).
+    /// The pages a swipe has in sight, the mark on its way between their
+    /// buttons (SpaceMark).
     @ObservedObject private var blend: SwipeBlend
     /// One above the other, in the column of icons.
     var vertical = false
     /// Narrower than 26 each, down to 20, where the row has less room than
     /// that: the column's foot, narrowed (idea 1010).
     var squeezes = false
+    /// The + after the last of them.
+    var plus = true
 
     /// Between one button and the next.
     static let gap: CGFloat = 2
     /// Where the foot's buttons are drawn in the window, for the tests.
     @MainActor static var drawnForDrop: [UUID: CGRect] = [:]
-    /// Where the + is drawn in the window, and what its press does, for
-    /// the tests; nil without one.
+    /// Where the + is drawn in the window, for the tests; nil without one.
     @MainActor static var drawnNew: CGRect?
-    @MainActor static var pressNew: (() -> Void)?
 
-    init(browser: Browser, vertical: Bool = false, squeezes: Bool = false) {
+    init(browser: Browser, vertical: Bool = false, squeezes: Bool = false, plus: Bool = true) {
         self.browser = browser
         blend = browser.swipeBlend
         self.vertical = vertical
         self.squeezes = squeezes
+        self.plus = plus
     }
 
     /// The button in hand, nil at rest.
@@ -1792,8 +1792,8 @@ struct SpaceButtons: View {
     /// How many buttons are drawn, the + among them, for the foot to make
     /// room for them. One space still has its button: it is the way to the
     /// menu now that the dot is gone.
-    @MainActor static func count(_ prefs: Preferences, _ spaces: [Space]) -> Int {
-        prefs.showsSpaceButtons ? spaces.count + (makesSpace(prefs, spaces) ? 1 : 0) : 0
+    @MainActor static func count(_ prefs: Preferences, _ spaces: [Space], plus: Bool = true) -> Int {
+        prefs.showsSpaceButtons ? spaces.count + (plus && makesSpace(prefs, spaces) ? 1 : 0) : 0
     }
 
     /// The + after the last space: wherever the spaces have their buttons.
@@ -1811,22 +1811,20 @@ struct SpaceButtons: View {
         let row = browser.everySpace
         // Every button drawn, the + too: in the row's own layout, so it is
         // squeezed as they are, and its length shared among all of them.
-        let drawn = SpaceButtons.count(browser.prefs, row)
+        let drawn = SpaceButtons.count(browser.prefs, row, plus: plus)
         if drawn > 0 {
             let first = row.firstIndex { $0.id == browser.spaces.first?.id } ?? 0
             let layout = vertical ? AnyLayout(VStackLayout(spacing: SpaceButtons.gap)) : AnyLayout(HStackLayout(spacing: SpaceButtons.gap))
             // The one a click is taking you to, or the one on screen, is the
-            // one chosen; under the fingers the lit one goes ahead of it.
+            // one chosen; under the fingers the mark goes ahead of it.
             let chosen = browser.spaceHeading ?? browser.spaceID
-            let ends = blend.ends
-            let lit = ends == nil ? chosen : blend.lit ?? chosen
             layout {
                 ForEach(Array(row.enumerated()), id: \.element.id) { index, space in
                     let own = browser.spaces.indices.contains(index - first)
                     let aside = own ? carry?.offset(of: index - first) ?? 0 : 0
                     let held = carry?.id == space.id
                     SpaceButton(browser: browser, space: space, index: index, own: own,
-                                lit: space.id == lit, current: space.id == chosen, squeezes: squeezes)
+                                ends: blend.ends, current: space.id == chosen, vertical: vertical, squeezes: squeezes)
                         .offset(x: vertical ? 0 : aside, y: vertical ? aside : 0)
                         // Under the hand exactly; the others slide.
                         .transaction { if held, carry?.onRow == true { $0.animation = nil } }
@@ -1836,23 +1834,8 @@ struct SpaceButtons: View {
                         // Another profile's spaces are moved in its window.
                         .highPriorityGesture(drag(space, from: index - first, along: drawn), including: own ? .all : .subviews)
                 }
-                if SpaceButtons.makesSpace(browser.prefs, row) {
+                if plus, SpaceButtons.makesSpace(browser.prefs, row) {
                     NewSpaceButton(browser: browser, squeezes: squeezes)
-                }
-            }
-            // Under the buttons as they are laid out, squeezed or not: on
-            // its way it passes behind the dots, not across them.
-            .background(alignment: .topLeading) {
-                GeometryReader { size in
-                    let litAt = row.firstIndex { $0.id == lit } ?? 0
-                    // With its button while that one is carried along the
-                    // row, or stands aside for another (#247).
-                    let markAside = carry?.offset(of: litAt - first) ?? 0
-                    SpaceMark(toward: browser.swipeToward, ends: ends, count: drawn,
-                              first: first, own: browser.spaces.count, at: litAt, vertical: vertical,
-                              length: vertical ? size.size.height : size.size.width)
-                        .offset(x: vertical ? 0 : markAside, y: vertical ? markAside : 0)
-                        .transaction { if carry?.id == lit, carry?.onRow == true { $0.animation = nil } }
                 }
             }
             .coordinateSpace(.named(SpaceButtons.row))
@@ -1975,65 +1958,60 @@ struct SpaceCarry: Equatable {
     }
 }
 
-/// The ring round the lit button's dot, handed from button to button with
-/// the rows as a swipe or a click moves them, where it was drawn round the
-/// next one once the rows had got there. On its own, as SwipeShift is: the
-/// one view drawn again at each step, the buttons left as they are.
-///
-/// Always round a dot: as the rows go, the ring round the space they leave
-/// fades as the one round the space they bring comes. Slid along the row
-/// with them instead, it stood in the gap between two dots halfway, round
-/// neither of them.
+/// A space's dot on its button, drawn out into a pill in the same colour
+/// where the space is the one on screen. Under a swipe the pill goes from
+/// dot to dot with the rows: the one of the space they leave draws in as
+/// the one of the space they bring draws out, where a mark slid along the
+/// row would stand in the gap between two dots halfway. With the Library in
+/// the column no space is, and every one is a dot. On its own, as SwipeShift
+/// is: at each step only the dots are drawn again, the buttons left as they
+/// are.
 struct SpaceMark: View {
     @ObservedObject var toward: SwipeToward
+    @ObservedObject var slide: LibrarySlide
+    let space: UUID
     /// The pages a swipe has in sight, if one is under way.
     let ends: SwipeEnds?
-    let count: Int
-    /// Where this window's own spaces begin on the row, and how many: a
-    /// swipe goes among them, and SwipeEnds counts from the first.
-    let first: Int
-    let own: Int
-    /// The lit button, where the mark stands while nothing moves.
-    let at: Int
+    /// The space on screen, or a click's on its way to.
+    let chosen: Bool
+    let fill: Color
     let vertical: Bool
-    /// The row's length along the buttons: each as long as the others, 26
-    /// or, squeezed, down to 20.
-    let length: CGFloat
-    @Environment(\.displayScale) private var scale
 
-    /// The buttons the ring is drawn round, on the whole row, and how much
-    /// of it each has: the near page's fading as the far one's comes, `toward`
-    /// of the way from one to the other; the lit one's whole while nothing
-    /// moves. Each a whole button, never a place between two.
-    static func rings(ends: SwipeEnds?, toward: CGFloat, own: Int, first: Int, at: Int) -> [(at: Int, opacity: Double)] {
-        guard let ends else { return [(at, 1)] }
-        let near = first + Int(ends.place(0, count: own).rounded())
-        let far = first + Int(ends.place(1, count: own).rounded())
-        let toward = Double(min(max(toward, 0), 1))
-        if near == far { return [(near, 1)] }
-        return [(near, 1 - toward), (far, toward)]
+    /// A dot's width, and how much longer the pill is: short of the gap to
+    /// the next dot with the buttons squeezed to 20 each.
+    static let dot: CGFloat = 8
+    static let longer: CGFloat = 10
+
+    /// How far the dot is drawn out, 0 to 1: the near page's less as the
+    /// far one's comes, `toward` of the way from one to the other; the one
+    /// on screen whole while nothing moves. Where a page is the card for a
+    /// new space, or nothing, the other keeps its pill; where it is the
+    /// Library, the pill goes as it comes.
+    static func share(of space: UUID, ends: SwipeEnds?, toward: CGFloat, chosen: Bool, library: LibrarySlide.Place, coming: Bool) -> CGFloat {
+        let toward = min(max(toward, 0), 1)
+        switch library {
+        case .open: return 0
+        case .moving:
+            // Not told with the rows (Reduce Motion, a Mac short of power):
+            // over at once, by a fade.
+            guard let ends else { return chosen && !coming ? 1 : 0 }
+            return space == ends.far ? toward : 0
+        case .away: break
+        }
+        guard let ends else { return chosen ? 1 : 0 }
+        guard let near = ends.near, let far = ends.far, near != far else { return space == ends.near ?? ends.far ? 1 : 0 }
+        return space == near ? 1 - toward : space == far ? toward : 0
     }
 
     var body: some View {
-        let side = max(0, (length - SpaceButtons.gap * CGFloat(count - 1)) / CGFloat(max(count, 1)))
-        ZStack(alignment: .topLeading) {
-            ForEach(SpaceMark.rings(ends: ends, toward: toward.value, own: own, first: first, at: at), id: \.at) { ring in
-                // On the screen's own pixels, as the rows are (SwipeShift).
-                let shift = (CGFloat(ring.at) * (side + SpaceButtons.gap) * scale).rounded() / scale
-                Circle()
-                    .strokeBorder(Palette.ink, lineWidth: 1.5)
-                    .frame(width: 17, height: 17)
-                    .frame(width: vertical ? 26 : side, height: vertical ? side : 26)
-                    .offset(x: vertical ? 0 : shift, y: vertical ? shift : 0)
-                    .opacity(ring.opacity)
-                    .transition(.opacity)
-            }
-        }
-        // A switch the rows don't carry it through (a Mac short of power,
-        // Motion.light): over to the other button as the colour comes, by
-        // a fade, as under a swipe. Under a swipe the rows set its pace.
-        .animation(ends == nil ? Motion.quick : nil, value: at)
-        .accessibilityHidden(true)
+        let share = SpaceMark.share(of: space, ends: ends, toward: toward.value, chosen: chosen, library: slide.place, coming: slide.coming)
+        let long = SpaceMark.dot + SpaceMark.longer * share
+        Capsule()
+            .fill(fill)
+            .frame(width: vertical ? SpaceMark.dot : long, height: vertical ? long : SpaceMark.dot)
+            // A switch the rows don't carry it through: over to the other
+            // dot as the colour comes. Under a swipe the rows set its pace.
+            .animation(ends == nil ? Motion.quick : nil, value: share)
     }
 }
 
@@ -2056,36 +2034,52 @@ extension EnvironmentValues {
     }
 }
 
-/// The + after the last space's button (SpaceButtons): a new space, its
-/// card coming in as from New Space… in the space's menu. As large as a
-/// space's button, and squeezed with them.
-private struct NewSpaceButton: View {
+/// The + at the far end of the column's foot, or after the last space's
+/// button in the column of icons: a small menu of what can be made here, a
+/// space, a folder or a tab (ColumnMenu.making). As large as a space's
+/// button, and squeezed with them.
+struct NewSpaceButton: View {
     @Environment(\.greys) private var greys
     let browser: Browser
     var squeezes = false
     @State private var hovering = false
 
-    /// What a press does: the card, as from the space's menu.
-    private var make: () -> Void { { [browser] in browser.askForSpace() } }
+    /// How the menu comes up; a test reads it instead, a menu on screen
+    /// waiting for a hand.
+    @MainActor static var present: (NSMenu, Browser) -> Void = { menu, browser in
+        menu.popUp(atScreen: NSEvent.mouseLocation, over: browser.window)
+    }
+
+    private var make: () -> Void {
+        { [browser] in
+            let menu = ColumnMenu.making(for: browser)
+            // Nothing to choose between: straight to it.
+            if menu.numberOfItems == 1 { menu.performActionForItem(at: 0) } else { NewSpaceButton.present(menu, browser) }
+        }
+    }
 
     var body: some View {
         Button(action: make) {
             Image(systemName: "plus")
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(hovering ? Palette.ink : greys.muted)
                 .frame(minWidth: squeezes ? 20 : 26, idealWidth: 26, maxWidth: 26, minHeight: 26, maxHeight: 26)
-                .background(Circle().fill(hovering ? greys.hover : .clear))
-                .contentShape(Circle())
+                .background(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(hovering ? greys.hover : .clear)
+                )
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
-        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) { [make] in
-            if Store.testing { SpaceButtons.drawnNew = $0; SpaceButtons.pressNew = make }
+        .onGeometryChange(for: CGRect.self, of: { $0.frame(in: .global) }) {
+            if Store.testing { SpaceButtons.drawnNew = $0 }
         }
-        .onDisappear { if Store.testing { SpaceButtons.drawnNew = nil; SpaceButtons.pressNew = nil } }
+        .onDisappear { if Store.testing { SpaceButtons.drawnNew = nil } }
         .onHover { hovering = $0 }
         .animation(Motion.quick, value: hovering)
-        .help("New Space")
-        .accessibilityLabel("New Space")
+        .help("New\u{2026}")
+        .accessibilityLabel("New")
+        .accessibilityHint("A space, a folder or a tab")
     }
 }
 
@@ -2098,13 +2092,13 @@ private struct SpaceButton: View {
     let index: Int
     /// This window's profile's, not another's beside them.
     var own = true
-    /// Drawn as the one on screen: under a swipe, the one more than half
-    /// in sight, ahead of the switch.
-    let lit: Bool
+    /// The pages a swipe has in sight, for its mark (SpaceMark).
+    let ends: SwipeEnds?
     /// The one on screen, or a click's on its way to: what a click on it,
     /// its tip and VoiceOver go by, so none of them changes under the
     /// fingers before the space does.
     let current: Bool
+    var vertical = false
     var squeezes = false
     @State private var hovering = false
 
@@ -2116,12 +2110,10 @@ private struct SpaceButton: View {
             // With the Library in front of it, back to it.
             if current, !browser.libraryOpen { SpaceMenu.show(for: browser) } else { browser.goToSpace(space.id) }
         } label: {
-            // A dot of its colour, the one on screen a size up with a ring
-            // round it (SpaceMark). Its icon is in the menu and its name in
-            // the tooltip.
-            Circle()
-                .fill(space.tint ?? greys.muted)
-                .frame(width: lit ? 10 : 8, height: lit ? 10 : 8)
+            // A dot of its colour, the one on screen a pill (SpaceMark).
+            // Its icon is in the menu and its name in the tooltip.
+            SpaceMark(toward: browser.swipeToward, slide: browser.librarySlide, space: space.id, ends: ends,
+                      chosen: current, fill: space.tint ?? greys.muted, vertical: vertical)
                 .frame(minWidth: squeezes ? 20 : 26, idealWidth: 26, maxWidth: 26, minHeight: 26, maxHeight: 26)
                 .background(
                     Circle().fill(hovering || dropping ? greys.hover : .clear)
@@ -2156,7 +2148,6 @@ private struct SpaceButton: View {
         }
         .onHover { hovering = $0 }
         .animation(Motion.quick, value: hovering)
-        .animation(Motion.quick, value: lit)
         .animation(Motion.quick, value: dropping)
         // Its name and its key as it stands: ⌃N, ⌘N with ⌘1–⌘9 on spaces,
         // or one of yours. The one you're in says its click opens the menu.

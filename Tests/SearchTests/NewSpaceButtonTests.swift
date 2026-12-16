@@ -3,16 +3,17 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// The + after the last space's button at the column's foot (#1344): only
-/// where the spaces have their buttons, counted with them for the foot's
-/// room, drawn after the last of them as large as they are, squeezed with
-/// them, and a click on it brings the card for a new space, as New Space…
-/// in the space's menu does. In windows far off every screen.
+/// The + at the column's foot (#1344): after the spaces in the column of
+/// icons, as large as their buttons and squeezed with them, and at the far
+/// end of the foot's row, where it isn't counted among them. A click on it
+/// brings a menu of what can be made, a space, a folder or a tab, whose
+/// New Space… brings the card for one. In windows far off every screen.
 @MainActor
 final class NewSpaceButtonTests: XCTestCase {
     private var windows: [NSWindow] = []
     private var browsers: [Browser] = []
     private var restore: [() -> Void] = []
+    private let present = NewSpaceButton.present
 
     override class func setUp() {
         TestWorld.enter()
@@ -36,6 +37,7 @@ final class NewSpaceButtonTests: XCTestCase {
             browser.closeAll()
         }
         browsers.removeAll()
+        NewSpaceButton.present = present
         for undo in restore.reversed() { undo() }
         restore.removeAll()
         try await super.tearDown()
@@ -51,7 +53,8 @@ final class NewSpaceButtonTests: XCTestCase {
         while browser.spaces.count < 3 { browser.addSpace(named: "Space \(browser.spaces.count)") }
         let spaces = browser.everySpace
         XCTAssertTrue(SpaceButtons.makesSpace(prefs, spaces), "a regular window with a button per space")
-        XCTAssertEqual(SpaceButtons.count(prefs, spaces), spaces.count + 1, "the foot makes room for the + too")
+        XCTAssertEqual(SpaceButtons.count(prefs, spaces), spaces.count + 1, "the column of icons makes room for the + too")
+        XCTAssertEqual(SpaceButtons.count(prefs, spaces, plus: false), spaces.count, "the row has it at its far end instead")
 
         prefs.spaceButtons = false
         XCTAssertFalse(SpaceButtons.makesSpace(prefs, spaces), "the single dot: its menu has New Space…")
@@ -112,17 +115,37 @@ final class NewSpaceButtonTests: XCTestCase {
 
     // MARK: - a click
 
-    func testAClickBringsTheNewSpaceCardAndMakesNothingYet() async throws {
+    func testAClickBringsTheMenuAndNewSpaceItsCardWithNothingMadeYet() async throws {
+        var shown: NSMenu?
+        NewSpaceButton.present = { menu, _ in shown = menu }
         let (browser, window) = try await row { _ in 600 }
         let before = browser.spaces.map(\.id)
         let plus = try XCTUnwrap(SpaceButtons.drawnNew)
         let at = NSPoint(x: plus.midX, y: window.frame.height - plus.midY)
         try await send(.leftMouseDown, at: at, in: window)
         try await send(.leftMouseUp, at: at, in: window)
+        let menu = try XCTUnwrap(shown, "the menu comes up")
+        XCTAssertFalse(browser.makingSpace, "nothing until a line is chosen")
+        menu.performActionForItem(at: menu.indexOfItem(withTitle: "New Space…"))
         let deadline = Date().addingTimeInterval(3)
         while !browser.makingSpace, Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertTrue(browser.makingSpace, "the new space's card comes in")
         XCTAssertEqual(browser.spaces.map(\.id), before, "nothing made until it is named")
+    }
+
+    func testTheMenuHasWhatTheWindowHas() {
+        let browser = make()
+        let prefs = browser.prefs
+        prefs.usesSpaces = true
+        func titles(_ browser: Browser) -> [String] {
+            ColumnMenu.making(for: browser).items.filter { !$0.isSeparatorItem }.map(\.title)
+        }
+        let folder = browser.layout.showsPinFolders ? ["New Folder"] : []
+        XCTAssertEqual(titles(browser), ["New Space…"] + folder + ["New Tab"])
+        prefs.usesSpaces = false
+        XCTAssertEqual(titles(browser), folder + ["New Tab"], "spaces off")
+        prefs.usesSpaces = true
+        XCTAssertEqual(titles(make(privately: true)), ["New Tab"], "a private window has no spaces and no folders")
     }
 
     // MARK: - helpers

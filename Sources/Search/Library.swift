@@ -14,26 +14,39 @@ import UniformTypeIdentifiers
 
 /// The Library's places, along its top.
 enum LibraryPlace: String, CaseIterable, Identifiable {
+    case bookmarks
+    case downloads
     /// The pictures and films among the files, large.
     case media
-    case downloads
     /// The tabs Lun put away (Archive.swift).
     case archive
 
     var id: Self { self }
 
+    /// The place last shown, in any window: where the Library opens.
+    /// Remembered as a plain key, not a setting: it is chosen in the
+    /// Library itself (as BookmarksLayout is).
+    static let key = "library.place"
+
+    static var kept: LibraryPlace {
+        get { Store.settings.string(forKey: key).flatMap(LibraryPlace.init) ?? .downloads }
+        set { Store.settings.set(newValue.rawValue, forKey: key) }
+    }
+
     var title: String {
         switch self {
+        case .bookmarks: return "Bookmarks"
         case .media: return "Media"
         case .downloads: return "Downloads"
         case .archive: return "Archive"
         }
     }
 
-    /// Its sign along the top: in a column 248 points wide the three
+    /// Its sign along the top: in a column 248 points wide the four
     /// names don't fit side by side, and "Downloads" was cut short.
     var symbol: String {
         switch self {
+        case .bookmarks: return "bookmark"
         case .media: return "photo.on.rectangle"
         case .downloads: return "arrow.down.circle"
         case .archive: return "archivebox"
@@ -111,6 +124,10 @@ final class LibrarySlide: ObservableObject {
     /// Open, or on its way to be: what the door at the foot shows and its
     /// next press turns round.
     @Published fileprivate(set) var coming = false
+
+    /// The bookmark folders open in it, kept from one time it is in to the
+    /// next; nil before the first.
+    var folders: Set<Bookmark.ID>?
 }
 
 extension Browser {
@@ -151,18 +168,81 @@ extension Browser {
     }
 }
 
-/// The door at the column's foot that brings the Library in.
+/// The door at the column's foot that brings the Library in. In the foot's
+/// own row it stands for what the Library took in too: a file coming in is
+/// drawn round it, and resting on it brings the downloads card
+/// (FetchDoor), and the card ⇧⌘B opens for a bookmark hangs off it.
 struct LibraryDoor: View {
     let browser: Browser
     @ObservedObject private var slide: LibrarySlide
+    /// The downloads it shows; nil where they have a button of their own.
+    private let fetches: Fetches?
+    private let edge: Edge
+    private let live: Bool
 
-    init(browser: Browser) {
+    init(browser: Browser, fetches: Fetches? = nil, arrowEdge edge: Edge = .bottom, live: Bool = true) {
         self.browser = browser
         slide = browser.librarySlide
+        self.fetches = fetches
+        self.edge = edge
+        self.live = live
     }
 
     var body: some View {
-        Door(icon: "square.stack", on: slide.coming, help: "Library") { browser.toggleLibrary() }
+        if let fetches {
+            FetchDoor(browser: browser, fetches: fetches, arrowEdge: edge, live: live, library: slide.coming)
+        } else {
+            Door(icon: "square.stack", on: slide.coming, help: "Library") { browser.toggleLibrary() }
+        }
+    }
+}
+
+/// The Library's own sign, and round it how far the files coming in have
+/// got: the ring the downloads button fills with, outside the sign so it is
+/// the same button all along. A check in its place a moment once they are in.
+struct LibraryGlyph: View {
+    @ObservedObject var fetches: Fetches
+    var tint: Color
+    var check = false
+
+    private var coming: Bool { fetches.showing && !fetches.done }
+
+    var body: some View {
+        ZStack {
+            if check {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(Palette.soft)
+                    .transition(.opacity)
+            } else {
+                Image(systemName: "square.stack")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(tint)
+                    .scaleEffect(coming ? 0.78 : 1)
+                    .transition(.opacity)
+            }
+            if coming {
+                if let fraction = fetches.fraction {
+                    ZStack {
+                        Circle()
+                            .stroke(Palette.muted.opacity(0.3), lineWidth: 1.5)
+                        Circle()
+                            .trim(from: 0, to: max(0.02, fraction))
+                            .stroke(Palette.soft, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                            .rotationEffect(.degrees(-90))
+                            .animation(Motion.quick, value: fraction)
+                    }
+                    .frame(width: 20, height: 20)
+                    .transition(.opacity)
+                } else {
+                    // No size given: turning, on Core Animation's time.
+                    Ring(size: 20)
+                        .transition(.opacity)
+                }
+            }
+        }
+        .frame(width: 20, height: 20)
+        .animation(Motion.quick, value: coming)
     }
 }
 
@@ -239,6 +319,8 @@ struct LibraryPanel: View {
     /// The downloads list and the folder, read when it comes in and again
     /// as the list changes.
     @State private var files: [Keep] = []
+    /// The bookmark folders open in the list.
+    @State private var expanded: Set<Bookmark.ID>
     @State private var hunt = ""
     @FocusState private var hunting: Bool
 
@@ -246,6 +328,7 @@ struct LibraryPanel: View {
         self.browser = browser
         loot = browser.loot
         archive = browser.archive
+        _expanded = State(initialValue: browser.librarySlide.folders ?? BookmarksDropdown.opening(browser.bookmarks.roots))
     }
 
     private var place: Binding<LibraryPlace> {
@@ -262,11 +345,10 @@ struct LibraryPanel: View {
                     .foregroundStyle(Palette.ink)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                Door(icon: "folder", help: "Open the Downloads Folder") {
-                    NSWorkspace.shared.open(browser.downloadsFolder)
-                }
+                tools
             }
             .padding(.leading, 8)
+            .frame(height: 26)
             Segmented(options: LibraryPlace.allCases.map { ($0, $0.symbol) }, selection: place, wide: true, symbols: \.title)
             Hunt(text: $hunt, prompt: "Search", focus: $hunting)
             ScrollView {
@@ -289,12 +371,105 @@ struct LibraryPanel: View {
         }
     }
 
+    /// What the place can do beyond its list, beside the title.
+    @ViewBuilder
+    private var tools: some View {
+        switch browser.libraryPlace {
+        case .bookmarks:
+            // The page in front kept, or the card for it if it was already:
+            // it hangs off the Library's door, below.
+            if let tab = browser.active {
+                BookmarkDoor.Watched(bookmarks: browser.bookmarks, tab: tab) { kept in
+                    Door(icon: kept ? "bookmark.fill" : "bookmark", help: kept ? "Edit This Bookmark\u{2026}" : "Add This Page") {
+                        browser.bookmarkCurrent()
+                    }
+                }
+            }
+            Door(icon: "square.and.pencil", help: "Manage Bookmarks\u{2026}") { browser.bookmarking = true }
+        case .downloads, .media:
+            Door(icon: "folder", help: "Open the Downloads Folder") {
+                NSWorkspace.shared.open(browser.downloadsFolder)
+            }
+        case .archive:
+            EmptyView()
+        }
+    }
+
     @ViewBuilder
     private var shown: some View {
         switch browser.libraryPlace {
+        case .bookmarks: bookmarked
         case .media: media
         case .downloads: downloads
         case .archive: archived
+        }
+    }
+
+    // MARK: - bookmarks
+
+    /// The same list the bookmark button opens where there is one, folders
+    /// and all; searched, the sites found, each with where it is kept.
+    @ViewBuilder
+    private var bookmarked: some View {
+        let bookmarks = browser.bookmarks
+        if bookmarks.isEmpty {
+            Nothing("Pages you bookmark show here.")
+        } else if hunt.allSatisfy(\.isWhitespace) {
+            BookmarkOutline(bookmarks: bookmarks, expanded: $expanded, browser: browser) { pick($0) } openInNewTab: {
+                browser.pickBookmark($0, inNewTab: true)
+            }
+            .onChange(of: expanded) { _, now in browser.librarySlide.folders = now }
+        } else {
+            let found = bookmarks.matches(hunt).filter { !$0.node.isFolder }
+            if found.isEmpty {
+                Nothing("Nothing matches.")
+            } else {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(found, id: \.node.id) { hit in
+                        BookmarkRow(node: hit.node, path: hit.path) {
+                            if let url = hit.node.url.flatMap(URL.init(string:)) { pick(url) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A bookmark opened where you are, and the tabs back to see it among.
+    private func pick(_ url: URL) {
+        browser.pickBookmark(url)
+        close()
+    }
+
+    /// A bookmark found: its site's icon, its name, and its folders and site.
+    private struct BookmarkRow: View {
+        let node: Bookmark
+        let path: [String]
+        let open: () -> Void
+
+        private var about: String {
+            [path.joined(separator: " \u{203A} "), node.host ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        }
+
+        var body: some View {
+            RowButton(ground: true, action: open) {
+                HStack(spacing: 10) {
+                    RowIcon(url: node.address, size: 16)
+                        .frame(width: 24, height: 24)
+                    VStack(alignment: .leading, spacing: 1) {
+                        FadingLine(text: node.label)
+                            .font(.system(size: 13))
+                            .foregroundStyle(Palette.ink)
+                        Text(about)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.muted)
+                            .lineLimit(1)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .frame(height: 40)
+            }
+            .help(node.url ?? node.label)
         }
     }
 
