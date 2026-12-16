@@ -7109,8 +7109,9 @@ final class Browser: NSObject, ObservableObject {
         for tab in onScreen where tab.id != activeID { close(tab) }
     }
 
-    /// A link let go of over the tabs becomes a tab among them.
-    func take(_ providers: [NSItemProvider]) -> Bool {
+    /// A link let go of over the tabs becomes a tab among them, `unless` it
+    /// is this one.
+    func take(_ providers: [NSItemProvider], unless own: String? = nil) -> Bool {
         var took = false
         for provider in providers {
             if provider.canLoadObject(ofClass: URL.self) {
@@ -7119,7 +7120,8 @@ final class Browser: NSObject, ObservableObject {
                     // A page decides what a link dragged out of it carries: never
                     // script, nor an extension's page, which would open with
                     // that extension's own powers.
-                    guard let url, !["javascript", "chrome-extension", "webkit-extension"].contains(url.scheme?.lowercased() ?? "")
+                    guard let url, url.absoluteString != own,
+                          !["javascript", "chrome-extension", "webkit-extension"].contains(url.scheme?.lowercased() ?? "")
                     else { return }
                     DispatchQueue.main.async { self.open(url, foreground: true) }
                 }
