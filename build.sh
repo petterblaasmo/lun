@@ -453,6 +453,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <string>Websites you visit can ask to use your camera. Lun asks you the first time each site does and keeps your answer; Settings › Privacy forgets them.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Websites you visit can ask to use your microphone. Lun asks you the first time each site does and keeps your answer; Settings › Privacy forgets them.</string>
+  <!-- Voice search and dictation on pages (webkitSpeechRecognition). In an
+       app without this sentence WebKit turns a page down at once, without
+       asking anyone, and Google's microphone button opens a help page
+       instead. WebKit asks for each site; the microphone is asked for as
+       on any page that wants it (#1568). -->
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Websites you visit can ask to turn what you say into text, such as Google's voice search. Apple's speech recognition does it, and the site gets the text.</string>
   <!-- Location: the first key is the one macOS has always read; the second
        is the one CoreLocation's requestWhenInUseAuthorization documents.
        Same sentence in both. -->
