@@ -29,6 +29,10 @@ enum ExtensionShims {
     /// The name native messages to the browser itself go to.
     static let application = "search"
     nonisolated static let file = "search-shim.js"
+    /// What starts a module background that runs as a page (see
+    /// `storesKeys`), and the check it makes before the extension's own code.
+    nonisolated static let backgroundEntry = "search-background-entry.js"
+    nonisolated static let backgroundGuard = "search-background-guard.js"
     /// What content scripts carry instead: the shim up to the point where a
     /// content script's run of it returns, so the same code with nothing
     /// after it. A frame parses whatever its content scripts carry, every
@@ -58,7 +62,7 @@ enum ExtensionShims {
     nonisolated static let stamp = ".search-shim"
     /// Raised when `prepare` changes what it does to a package, so that
     /// extensions prepared before are prepared again.
-    nonisolated private static let preparation = "9"
+    nonisolated private static let preparation = "10"
     nonisolated static let version: String = {
         SHA256.hash(data: Data((script + PasskeyRelay.page + preparation).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined() + (Store.testing ? "-test" : "")
     }()
@@ -172,6 +176,23 @@ enum ExtensionShims {
                     while source.hasPrefix(first) { source.removeFirst(first.count) }
                     let module = (background["type"] as? String) == "module"
                     try (module ? first + source : marker + "\n" + script + "\n" + ender + "\n" + source).write(to: path, atomically: true, encoding: .utf8)
+                    if runsAsPage(background, manifest: manifest, source: source) {
+                        if module {
+                            // Not the worker's file by name: an older WebKit
+                            // runs a page's second module script although the
+                            // first one threw, and importing a module that
+                            // threw once already throws nothing there. So the
+                            // check is a module only the entry imports, ahead
+                            // of the extension's own.
+                            let entry = "/" + worker.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+                            try onlyInBackground.write(to: folder.appendingPathComponent(backgroundGuard), atomically: true, encoding: .utf8)
+                            try "import \"/\(backgroundGuard)\";\nimport \"\(entry)\";\n"
+                                .write(to: folder.appendingPathComponent(backgroundEntry), atomically: true, encoding: .utf8)
+                            background["scripts"] = [backgroundEntry]
+                        } else {
+                            background["scripts"] = [worker]
+                        }
+                    }
                 }
             }
             // Scripts, alone or beside a worker — WebKit runs them as a page
@@ -326,6 +347,51 @@ enum ExtensionShims {
             try? written.write(to: url, options: .atomic)
         }
     }
+
+    /// Whether a background that names a service worker runs as a page
+    /// instead. In a worker, WebKit seals a CryptoKey for IndexedDB, and
+    /// opens a stored one, by asking the main thread it is itself on, and
+    /// never gets an answer (see the shim's guard). A page has no such hop.
+    /// WebKit takes `scripts` before `service_worker` and runs them in a
+    /// background page it unloads when idle as it does a worker, with the
+    /// same origin, the same IndexedDB and WebKit's own keys: the key is
+    /// never exported, copied or made extractable.
+    ///
+    /// Only where the background's own file both makes keys and opens a
+    /// database, and names nothing only a worker has. Any other stays the
+    /// worker it was written to be, behind the guard. Nor one that says
+    /// which of the two it wants.
+    nonisolated private static func runsAsPage(_ background: [String: Any], manifest: [String: Any], source: String) -> Bool {
+        guard manifest["manifest_version"] as? Int == 3, background["page"] == nil, background["preferred_environment"] == nil,
+              let worker = background["service_worker"] as? String,
+              !worker.hasPrefix("//"), worker.range(of: #"^[A-Za-z0-9_./-]+$"#, options: .regularExpression) != nil
+        else { return false }
+        // Prepared before, it names what an earlier preparation put there.
+        if let scripts = background["scripts"] as? [String], scripts != [file, worker], scripts != [file, backgroundEntry] { return false }
+        return storesKeys(source)
+    }
+
+    nonisolated static func storesKeys(_ source: String) -> Bool {
+        let range = NSRange(source.startIndex..., in: source)
+        let names = { (expression: NSRegularExpression) in expression.firstMatch(in: source, range: range) != nil }
+        return names(makesKeyExpression) && names(databaseExpression) && !names(workerOnlyExpression)
+    }
+
+    nonisolated private static let databaseExpression = try! NSRegularExpression(pattern: #"\bindexedDB\b"#)
+    nonisolated private static let makesKeyExpression = try! NSRegularExpression(pattern: #"\bsubtle\s*\.\s*(?:generateKey|importKey|deriveKey|unwrapKey)\s*\("#)
+    nonisolated private static let workerOnlyExpression = try! NSRegularExpression(
+        pattern: #"\b(?:importScripts|ServiceWorkerGlobalScope|skipWaiting|clients|registration|oninstall|onactivate|onfetch|onpush)\b|\baddEventListener\s*\(\s*['"](?:install|activate|fetch|push|sync|message|notificationclick)['"]"#)
+
+    /// The generated background page has an address, and an extension that
+    /// lets sites frame all its files lets them frame that one too: opened
+    /// anywhere but in the view WebKit runs it in, it would be a second
+    /// background. The shim makes the same check for a classic script.
+    nonisolated private static let onlyInBackground = """
+    let background = false;
+    try { background = (globalThis.chrome || globalThis.browser).extension.getBackgroundPage() === globalThis; } catch (e) {}
+    if (!background) throw new Error("The background page can only run in its own view.");
+
+    """
 
     /// An extension page with the shim's tag as the first thing in its head,
     /// before any script of its own. A page with no `<head>` tag gets it
@@ -758,6 +824,20 @@ enum ExtensionShims {
       const { URL, FileReader, Response, Blob, File, DOMException, HTMLImageElement, HTMLAnchorElement, Element,
               HTMLIFrameElement, ReadableStream, atob, btoa, CryptoKey, WeakRef } = root;
       const chrome = root.chrome || root.browser;
+      // Whether this is the page WebKit runs as the extension's background.
+      const isBackgroundPage = () => {
+        try { return chrome.extension.getBackgroundPage() === root; } catch (e) { return false; }
+      };
+      // Its address opened anywhere else — a tab, or a site's frame where an
+      // extension lets sites frame all its files — would run the background
+      // a second time. Thrown before anything else, so a classic background,
+      // which carries this in front of its own code, stops here.
+      if (root.location && root.location.protocol === "chrome-extension:" && typeof document !== "undefined") {
+        let path = root.location.pathname;
+        try { path = decodeURIComponent(path); } catch (e) {}
+        if (path === "/_generated_background_page.html" && !isBackgroundPage())
+          throw new Error("The background page can only run in its own view.");
+      }
       // A page's own world, where an extension's MAIN-world script runs with
       // this before it, has no extension APIs. Nothing to mend there, and
       // nothing may be left there for a page to see: Safari leaves nothing.
@@ -1205,10 +1285,7 @@ enum ExtensionShims {
       }
       // The extension's background, whichever WebKit runs: the worker, or a
       // page — it picks the page when a manifest names scripts as well.
-      const background = worker || (!inContent && typeof document !== "undefined" && (() => {
-        try { return chrome.extension && typeof chrome.extension.getBackgroundPage === "function" && chrome.extension.getBackgroundPage() === root; }
-        catch (e) { return false; }
-      })());
+      const background = worker || (!inContent && typeof document !== "undefined" && isBackgroundPage());
       const manifest = (() => { try { return runtime.getManifest(); } catch (e) { return {}; } })();
       const backgroundPage = manifest.background || {};
       const hasWorker = !!(backgroundPage.service_worker || backgroundPage.scripts || backgroundPage.page);
