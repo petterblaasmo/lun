@@ -70,3 +70,13 @@ enum Disk {
 
 /// Address.swift names Search's own pages' scheme (see InternalPages.swift).
 enum InternalPage { static let scheme = "search" }
+
+/// AtRest.swift, for Hosts, also asks for the Mac's list of public suffixes
+/// and an extension's new tab page. Neither has a part in the history.
+enum Passkeys { static let publicSuffix: ((CFString) -> Bool)? = nil }
+
+@MainActor
+final class Extensions {
+    static let shared = Extensions()
+    let newTabPage: URL? = nil
+}

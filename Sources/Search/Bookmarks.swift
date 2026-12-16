@@ -192,8 +192,11 @@ final class Bookmarks {
             // Only places to go: a bookmarklet's javascript: is no address.
             guard let url = node.address, ["http", "https", "file"].contains(url.scheme?.lowercased() ?? "") else { return [] }
             let title = node.unnamed ? "" : node.title
-            let lowered = title.lowercased(), address = History.stripped(url.absoluteString)
-            return [Site(name: title, title: lowered, address: address, url: url, findable: lowered + " " + address)]
+            let lowered = title.lowercased(), address = History.stripped(Address.displayed(url))
+            // By its punycode as well, where it is shown in its own letters.
+            let spelled = History.stripped(url.absoluteString)
+            return [Site(name: title, title: lowered, address: address, url: url,
+                         findable: lowered + " " + address + (spelled == address ? "" : " " + spelled))]
         }
     }
 

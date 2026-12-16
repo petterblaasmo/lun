@@ -148,6 +148,23 @@ enum Address {
         return tld.count >= 2 && tld.allSatisfy { $0.isLetter }
     }
 
+    /// A page's address with its host in its own letters, blåbær.no rather
+    /// than xn--blbr-roah.no, where that can't pass for another name
+    /// (Hosts.display). Only the host's spelling changes, and only when the
+    /// address as shown, sent from the field, is that very address again.
+    static func displayed(_ page: URL) -> String {
+        let full = page.absoluteString
+        guard full.range(of: "xn--", options: .caseInsensitive) != nil,
+              let scheme = page.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              let parts = URLComponents(url: page, resolvingAgainstBaseURL: true), parts.string == full,
+              let range = parts.rangeOfHost
+        else { return full }
+        let host = full[range].lowercased(), name = Hosts.display(host)
+        guard name != host else { return full }
+        let shown = full.replacingCharacters(in: range, with: name)
+        return link(shown)?.absoluteString == full ? shown : full
+    }
+
     /// A page's address as the field shows it for editing: something that,
     /// sent as it is, goes back to the same page. The scheme is left off only
     /// when the field would put that very scheme back, and a bare "/" only
@@ -156,7 +173,8 @@ enum Address {
     static func editable(_ page: URL) -> String {
         let full = page.absoluteString
         guard let scheme = page.scheme, full.lowercased().hasPrefix(scheme.lowercased() + "://") else { return full }
-        let short = String(full.dropFirst(scheme.count + 3))
+        let shown = displayed(page)
+        let short = String(shown.dropFirst(scheme.count + 3))
         var candidates = [short]
         if page.path() == "/", page.query() == nil, page.fragment() == nil, short.hasSuffix("/") {
             candidates.insert(String(short.dropLast()), at: 0)
@@ -165,7 +183,7 @@ enum Address {
             guard let back = url(from: candidate) else { continue }
             if back.absoluteString == full || back.absoluteString + "/" == full { return candidate }
         }
-        return full
+        return shown
     }
 
     /// The full address when the whole field shows its shortened form. A
@@ -185,7 +203,10 @@ enum Address {
     /// with the parts nobody reads taken off.
     static func pretty(_ url: URL) -> String {
         guard let host = url.host() else { return url.absoluteString }
-        let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        // Typed in its own letters, a host is all %C3%A5 until the page is there.
+        let name = host.contains("%") || host.contains("xn--")
+            ? Hosts.display(Hosts.ascii(url.host(percentEncoded: false) ?? host)) : host
+        let bare = name.hasPrefix("www.") ? String(name.dropFirst(4)) : name
         let path = url.path()
         return path.isEmpty || path == "/" ? bare : bare + path
     }

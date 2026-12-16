@@ -461,7 +461,7 @@ struct Omnibox: View {
         /// The site's first letter, as History's lines wear it: an open
         /// tab's row leads with its title, so the address is asked instead.
         private var letter: String {
-            let host = offer.url.host().map(Address.withoutWWW) ?? ""
+            let host = offer.url.host().map { Address.withoutWWW(Hosts.display($0)) } ?? ""
             return host.first.map { String($0).uppercased() } ?? "•"
         }
     }
@@ -807,12 +807,18 @@ struct AddressField: NSViewRepresentable {
         field.pasteAndGo = { [weak coordinator = context.coordinator] url in
             coordinator?.browser.submit(address: url)
         }
+        field.copyExpandedAddress = { [weak coordinator = context.coordinator] text, selection in
+            coordinator?.browser.copiedFieldAddress(text, selection: selection)
+        }
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
         field.font = .systemFont(ofSize: size)
         field.textColor = Palette.NS.ink
         field.lineBreakMode = .byClipping
+        // An Arabic or Hebrew name at the start would otherwise turn the
+        // whole address round, its labels read in another order.
+        field.cell?.baseWritingDirection = .leftToRight
         field.cell?.usesSingleLineMode = true
         field.cell?.wraps = false
         // Scrolls with the caret, so a long address can be read and edited
@@ -1321,6 +1327,7 @@ class WebsiteAddressField: RoomyField {
         // This initializer builds the text storage and layout machinery.
         let editor = AddressEditor(frame: .zero)
         editor.isFieldEditor = true
+        editor.baseWritingDirection = .leftToRight
         editor.field = self
         return editor
     }()
@@ -1338,14 +1345,33 @@ class WebsiteAddressField: RoomyField {
 private final class AddressEditor: NSTextView {
     weak var field: WebsiteAddressField?
 
+    /// What goes for the selection when it isn't what is shown.
+    private var expanded: String? { field?.copyExpandedAddress?(string, selectedRange()) }
+
     override func copy(_ sender: Any?) {
-        guard let field,
-              let text = field.copyExpandedAddress?(string, selectedRange()) else {
-            return super.copy(sender)
-        }
+        guard let text = expanded else { return super.copy(sender) }
         let board = NSPasteboard.general
         board.clearContents()
         board.setString(text, forType: .string)
+    }
+
+    override func cut(_ sender: Any?) {
+        guard expanded != nil else { return super.cut(sender) }
+        copy(sender)
+        delete(sender)
+    }
+
+    /// AppKit's own name for plain text as a text view writes it, dragged
+    /// out or handed to a service. Asked for `.string`, a text view writes
+    /// nothing.
+    static let plain = NSPasteboard.PasteboardType("NSStringPboardType")
+
+    /// Dragged out as copied, and as plain text alone: the rich text beside
+    /// it would still have the spelling shown.
+    override func writeSelection(to board: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
+        guard let text = expanded else { return super.writeSelection(to: board, types: types) }
+        board.declareTypes([Self.plain], owner: nil)
+        return board.setString(text, forType: Self.plain)
     }
 
     override func menu(for event: NSEvent) -> NSMenu? {

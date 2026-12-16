@@ -34,6 +34,13 @@ struct AtRestLine: View {
     }
     private static var measured: [String: CGFloat] = [:]
 
+    /// A name in other letters read left to right whatever they are: one
+    /// that starts with an Arabic or Hebrew label otherwise puts its .com
+    /// first. The mark is a character nobody sees.
+    static func leftToRight(_ name: String) -> String {
+        name.allSatisfy(\.isASCII) ? name : "\u{200E}" + name
+    }
+
     var body: some View {
         HStack(spacing: 0) {
             if rest.kind == .notSecure, says {
@@ -51,12 +58,12 @@ struct AtRestLine: View {
                 }
             }
             if !rest.lead.isEmpty && !compact {
-                Text(rest.lead)
+                Text(Self.leftToRight(rest.lead))
                     .foregroundStyle(dim)
                     .lineLimit(1)
                     .truncationMode(.head)
             }
-            Text(rest.name)
+            Text(Self.leftToRight(rest.name))
                 .foregroundStyle(ink)
                 .fontWeight(rest.kind == .file || rest.kind == .other ? .regular : weight)
                 .lineLimit(1)

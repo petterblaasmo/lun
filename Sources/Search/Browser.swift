@@ -6244,16 +6244,31 @@ final class Browser: NSObject, ObservableObject {
         return typed
     }
 
-    /// The address ⌘L brings up. Never a name and password written into it:
-    /// they would be on screen, and in whatever you copy from there.
-    private var shownAddress: String {
-        active?.shownURL.map { url -> String in
-            guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.user != nil || parts.password != nil
-            else { return url.absoluteString }
-            parts.user = nil
-            parts.password = nil
-            return parts.string ?? ""
-        } ?? ""
+    /// The address ⌘L brings up, its host in its own letters where that is
+    /// safe (Address.displayed).
+    private var shownAddress: String { fieldPage.map(Address.displayed) ?? "" }
+
+    /// The page ⌘L's field is about. Never a name and password written into
+    /// its address: they would be on screen, and in whatever you copy from
+    /// there.
+    private var fieldPage: URL? {
+        guard let url = active?.shownURL,
+              var parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.user != nil || parts.password != nil
+        else { return active?.shownURL }
+        parts.user = nil
+        parts.password = nil
+        return parts.url
+    }
+
+    /// The real address, for the whole of one the field shows in another
+    /// spelling: copied, cut or dragged out, xn--… goes where every app can
+    /// open it. Nil for part of it or for words typed, which go as they are.
+    func copiedFieldAddress(_ text: String, selection: NSRange) -> String? {
+        guard editing, !launching, !summoning, selection.location == 0, selection.length == (text as NSString).length,
+              let page = editingPeek ? peekTab?.shownURL : fieldPage,
+              text != page.absoluteString, text == Address.displayed(page)
+        else { return nil }
+        return page.absoluteString
     }
 
     /// The field raised over a page put away whole, whichever key raised
@@ -10832,7 +10847,7 @@ final class Browser: NSObject, ObservableObject {
         // A peek in front is the page being read: its address, not the
         // one of the tab underneath (idea 691).
         let peek = words == nil && peekInFront ? peekTab?.shownURL : nil
-        typed = words ?? peek?.absoluteString ?? shownAddress
+        typed = words ?? peek.map(Address.displayed) ?? shownAddress
         editing = true
         editingPeek = peek != nil
         // Where the address is in sight, it is changed there.

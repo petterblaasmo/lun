@@ -303,12 +303,15 @@ final class History: ObservableObject {
         let host = (shownURL.host()?.lowercased() ?? "")
         let bareHost = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
         let path = shownURL.path()
+        // Found by its punycode too, typed or pasted, where the address is
+        // shown in its own letters.
+        let spelled = host.contains("xn--") ? stripped(shownURL.absoluteString) : searchable
         return PageText(
             address: address,
             searchable: searchable,
             host: bareHost,
             homepage: path.isEmpty || path == "/",
-            findable: title.lowercased() + " " + searchable,
+            findable: title.lowercased() + " " + searchable + (spelled == searchable ? "" : " " + spelled),
             trail: trail(of: searchable)
         )
     }
@@ -576,7 +579,7 @@ final class History: ObservableObject {
             }
             .filter {
                 needle.isEmpty
-                    || pageText[$0.key]?.searchable.contains(needle) == true
+                    || pageText[$0.key]?.findable.contains(needle) == true
                     || $0.title.lowercased().contains(needle)
             }
             .sorted { $0.last > $1.last }
@@ -731,8 +734,9 @@ final class History: ObservableObject {
             guard let text = pageText[visit.key] else { continue }
             for one in wanted where text.host == one.host || text.host.hasSuffix("." + one.host) {
                 if !one.path.isEmpty {
-                    guard text.searchable.hasPrefix(one.host + one.path) else { continue }
-                    let rest = text.searchable.dropFirst(one.host.count + one.path.count)
+                    let site = Hosts.display(one.host) + one.path
+                    guard text.searchable.hasPrefix(site) else { continue }
+                    let rest = text.searchable.dropFirst(site.count)
                     guard rest.first.map({ "/?#".contains($0) }) ?? true else { continue }
                 }
                 counts[one.site, default: 0] = min(History.mostVisits, counts[one.site, default: 0] + visit.count)
