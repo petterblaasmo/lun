@@ -7,16 +7,15 @@ import SearchPluginAPI
 
 private typealias PageTab = Search.Tab
 
-/// Developer Tools Full, headless, in a window that is never shown. Installed
+/// Developer Tools, headless, in a window that is never shown. Installed
 /// from a local feed, each panel reads a real page from a loopback server:
 /// Elements its tree and styles, Console a logged message and an
 /// evaluation, Network its requests with headers, Sources its files and a
 /// breakpoint, Application its local storage and cookies, Performance a
 /// short recording, Memory a heap snapshot. A hostile page sees and reaches
-/// nothing of it. With Lite installed too, the picker decides which one the
-/// menus and ⌥⌘I use; each is removed with every file and setting.
+/// nothing of it. Removed, every file and setting of it goes.
 ///
-/// Needs both packages built first: SEARCH_TEST_DEVTOOLS names the folder
+/// Needs the package built first: SEARCH_TEST_DEVTOOLS names the folder
 /// `SEARCH_SIGN_IDENTITY=- ./build.sh release devtools` makes (build/devtools).
 /// A package, once loaded, stays for the run: the tests are in order.
 @MainActor
@@ -242,53 +241,32 @@ final class DevToolsFullTests: XCTestCase {
         _ = try await perform("close", [:], tab)
     }
 
-    // MARK: - 3. Both packages: the picker decides; Remove each
+    // MARK: - 3. Its settings in its own store; Remove takes everything
 
-    func test3BothInstalledPickerAndRemove() async throws {
+    func test3SettingsKeptApartAndRemove() async throws {
         let full = try XCTUnwrap(try localPackage("DevToolsFull")([:]))
-        let lite = try XCTUnwrap(try localPackage("DevToolsLite")([:]))
-        packages.offered = [full, lite]
+        packages.offered = [full]
         if packages.installed["full"] == nil { packages.install("full") }
-        packages.install("lite")
-        try await waitUntil(timeout: 60) { self.packages.installed["full"] != nil && self.packages.installed["lite"] != nil
-            && self.packages.states["lite"] == .idle }
+        try await waitUntil(timeout: 60) { self.packages.installed["full"] != nil && self.packages.states["full"] == .idle }
 
         let tab = try await open("/app")
-        // Nothing picked: the one installed last.
-        packages.primaryID = nil
-        XCTAssertEqual(packages.primary?.offer.id, "lite", "the most recently installed package")
-        packages.primaryID = "full"
-        XCTAssertEqual(packages.primary?.offer.id, "full", "a pick stays")
+        XCTAssertEqual(packages.primary?.offer.id, "full")
         XCTAssertEqual(Set(packages.takenKeys.keys), ["devtools", "console", "pick"])
         browser.toggleInspector()
         _ = try await perform("ready", [:], tab)
         XCTAssertTrue(try XCTUnwrap(packages.plugin("full")).isOpen(webView: tab.web))
 
-        // Lite picked: Full's tools close, the keys are Web Inspector's again,
-        // and the menu is Lite's.
-        packages.primaryID = "lite"
-        XCTAssertFalse(try XCTUnwrap(packages.plugin("full")).isOpen(webView: tab.web), "the other package's tools put away")
-        XCTAssertTrue(packages.takenKeys.isEmpty, "⌥⌘I back to Web Inspector")
-        XCTAssertEqual(packages.primary?.offer.menu.map(\.id), ["lighthouse", "recorder", "device"])
-        packages.open("lighthouse", in: browser)
-        XCTAssertTrue(try XCTUnwrap(packages.plugin("lite")).isOpen(webView: tab.web))
-        packages.primaryID = "full"
-        XCTAssertFalse(try XCTUnwrap(packages.plugin("lite")).isOpen(webView: tab.web))
-
-        // A setting of Full's, in its own store and not Search's.
+        // A setting of the package's, in its own store and not Search's.
         _ = try await perform("dock", ["position": "left"], tab)
         let suite = DevToolsHostBridge.suite("full")
         XCTAssertNotNil(UserDefaults(suiteName: suite)?.object(forKey: "developerTools.dock"), "kept in the package's store")
         XCTAssertNil(Store.settings.object(forKey: "developerTools.dock"), "never in Search's")
 
-        // Removed, each: its files and its settings go, nothing half there.
+        // Removed: its files and its settings go, nothing half there.
         packages.remove("full")
         XCTAssertFalse(FileManager.default.fileExists(atPath: DevToolsPackages.folder.appendingPathComponent("full").path))
         XCTAssertNil(UserDefaults(suiteName: suite)?.object(forKey: "developerTools.dock"), "its settings went too")
         XCTAssertEqual(packages.states["full"], .removedLoaded)
-        XCTAssertEqual(packages.primary?.offer.id, "lite")
-        packages.remove("lite")
-        XCTAssertFalse(FileManager.default.fileExists(atPath: DevToolsPackages.folder.appendingPathComponent("lite").path))
         XCTAssertNil(packages.primary, "no Developer menu")
         XCTAssertTrue(packages.takenKeys.isEmpty)
         XCTAssertEqual((try? FileManager.default.contentsOfDirectory(atPath: DevToolsPackages.folder.path)) ?? [], [],

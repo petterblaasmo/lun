@@ -1,6 +1,6 @@
 {
   "id": "full",
-  "name": "Developer Tools Full",
+  "name": "Developer Tools",
   "summary": "Chrome-style developer tools docked beside the page, on ⌥⌘I in place of Web Inspector",
   "adds": [
     "Chrome's panels, docking and keys",

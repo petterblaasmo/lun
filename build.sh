@@ -140,7 +140,7 @@ SWIFTFLAGS=(-c "$CONFIG" --arch "$ARCH")
 # <Product>.bundle, its ZIP and <Product>.entry.json, the feed entry less
 # its address (write_devtools adds that). `./build.sh release devtools`
 # makes only these.
-DEVTOOLS_PACKAGES=(DevToolsLite DevToolsFull)
+DEVTOOLS_PACKAGES=(DevToolsFull)
 build_devtools() {
   local PRODUCT="$1"
   local META="Sources/$PRODUCT/package.json"
@@ -174,7 +174,7 @@ build_devtools() {
   <key>CFBundleShortVersionString</key><string>$(plutil -extract display raw -o - "$META")</string>
   <key>CFBundleVersion</key><string>$PVERSION</string>
   <key>LSMinimumSystemVersion</key><string>$MINIMUM</string>
-  <key>NSPrincipalClass</key><string>$(plutil -extract principal raw -o - "$META" 2>/dev/null || echo SearchDevToolsLite)</string>
+  <key>NSPrincipalClass</key><string>$(plutil -extract principal raw -o - "$META" 2>/dev/null || echo SearchDevToolsFull)</string>
   <key>SearchDevToolsAPI</key><integer>$API</integer>
 </dict>
 </plist>
