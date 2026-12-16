@@ -148,7 +148,8 @@ enum DownloadsFloat {
         switch edge {
         case .bottom: return .topTrailing
         case .trailing: return .bottomLeading
-        case .leading, .top: return .bottomTrailing
+        case .leading: return .bottomTrailing
+        case .top: return .bottomLeading
         }
     }
 
@@ -173,7 +174,9 @@ enum DownloadsFloat {
     /// Beside the button, as wide as the side panel and as tall as what it
     /// lists, up to half the window's height: under a button in the row,
     /// its right edge with the button's; beside one at the column's foot,
-    /// level with its bottom, on the side away from the column's edge. Kept
+    /// level with its bottom, on the side away from the column's edge; over
+    /// the Library's, its left edge with the button's, clear of the spaces
+    /// in the same row. Kept
     /// inside the window and its screen, and never over the button: short
     /// of room on the button's side, it is smaller rather than pushed back
     /// onto it.
@@ -238,7 +241,9 @@ enum DownloadsFloat {
             card.origin.x = max(min(card.minX, room.maxX - width), room.minX)
         case .top:
             height = max(least, min(height, room.maxY - button.maxY - gap))
-            card = NSRect(x: button.maxX - width, y: button.maxY + gap, width: width, height: height)
+            // Over the button at the column's leading end, the Library's:
+            // out from it, over the page.
+            card = NSRect(x: button.minX, y: button.maxY + gap, width: width, height: height)
             card.origin.x = max(min(card.minX, room.maxX - width), room.minX)
         case .trailing:
             width = max(least, min(width, room.maxX - button.maxX - gap))
@@ -408,7 +413,8 @@ final class DownloadsHover {
     convenience init(_ browser: Browser) {
         self.init(
             canShow: { [weak browser] in
-                guard let browser, browser.prefs.downloadsOpening == .popover else { return false }
+                // Not over the Library, which lists them itself.
+                guard let browser, browser.prefs.downloadsOpening == .popover, !browser.libraryOpen else { return false }
                 return !browser.fetches.entries.isEmpty || !browser.loot.kept.isEmpty
             },
             isShown: { [weak browser] in browser?.downloadsHanging == true },

@@ -39,6 +39,8 @@ struct SplitTabItem: View {
     @ObservedObject private var separation = PairSeparation.shared
 
     private var stacked: Bool { width == nil }
+    /// Its outline and the lines between its pages, for the ground they lie on.
+    private var hairline: Color { live ? greys.hairlineOnRaised : greys.hairlineOnTile }
     /// Across the top, the outline is as tall as a tab's pill (28 points)
     /// rather than the strip, so a pair stands as high as the tabs beside it.
     private var inset: CGFloat { stacked ? 0 : max(0, (height - SplitTabHalf.pillHeight) / 2) }
@@ -57,7 +59,7 @@ struct SplitTabItem: View {
                     ZStack(alignment: .top) {
                         ForEach(1..<max(1, pages.count), id: \.self) { index in
                             Rectangle()
-                                .fill(Palette.hairline)
+                                .fill(hairline)
                                 .frame(height: 1)
                                 .padding(.horizontal, 10)
                                 .offset(y: CGFloat(index) * height - 0.5)
@@ -71,7 +73,7 @@ struct SplitTabItem: View {
                     ForEach(pages.indices, id: \.self) { index in
                         if index > 0 {
                             Rectangle()
-                                .fill(Palette.hairline)
+                                .fill(hairline)
                                 .frame(width: 1)
                                 .padding(.vertical, inset + 6)
                         }
@@ -98,7 +100,7 @@ struct SplitTabItem: View {
         }
         .overlay {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(Palette.hairline, lineWidth: live && greys.lifts ? 0 : 1)
+                .strokeBorder(hairline, lineWidth: live && greys.lifts ? 0 : 1)
                 .padding(.vertical, inset)
                 .allowsHitTesting(false)
         }
@@ -343,7 +345,7 @@ private struct SplitTabHalf: View {
                 if tab.shy {
                     Image(systemName: "eye.slash")
                         .font(.system(size: 9))
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(greys.muted)
                 }
                 if !narrow {
                     PopupSign(browser: browser, tab: tab)
@@ -352,14 +354,14 @@ private struct SplitTabHalf: View {
                 // The page is asking something, over its half of the stage.
                 if browser.paneQuestions.contains(where: { $0.tab == tab.id }) {
                     Circle()
-                        .fill(Palette.muted)
+                        .fill(greys.muted)
                         .frame(width: 5, height: 5)
                         .accessibilityLabel("Asking a question")
                 }
                 if !narrow {
                     TitleAtRest(label: title, rest: rest, shown: atRest, hovering: hovering,
                                 size: stacked ? prefs.sideTitle : 12,
-                                colour: focused ? Palette.ink : hovering ? Palette.ink : Palette.muted,
+                                colour: focused ? Palette.ink : hovering ? Palette.ink : greys.muted,
                                 roomy: stacked, dim: dim, record: stacked ? nil : tab.id)
                 }
             }

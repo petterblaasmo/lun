@@ -38,14 +38,15 @@ final class DownloadsAnchorTests: XCTestCase {
                           "the doors are at the foot: the card hangs beside them, not from the top")
     }
 
-    /// Downloads is the foot's last door, at the column's far end (SideFoot):
-    /// the card stands out from there, over the page, not from the middle.
-    func testCardStandsOutFromTheFootsFarEnd() async throws {
+    /// Downloads are on the Library's door, the foot's first (SideFoot): the
+    /// card stands over it, clear of the spaces in the same row.
+    func testCardStandsOverTheLibrarysDoor() async throws {
         let panel = try await hang(columnWidth: 250, doorsUp: false)
         let column = try XCTUnwrap(window)
         XCTAssertLessThan(panel.frame.midY, column.frame.midY, "at the foot")
-        XCTAssertGreaterThan(panel.frame.minX, column.frame.maxX - 40,
-                             "beside the button at the column's right end")
+        let card = panel.frame.insetBy(dx: DownloadsFloat.margin, dy: 0)
+        XCTAssertEqual(card.minX, column.frame.minX + Metrics.sideInset, accuracy: 1, "its left edge with the button's")
+        XCTAssertGreaterThanOrEqual(panel.frame.minY, column.frame.minY + 10 + 26 - 0.5, "over the row, not across it")
     }
 
     func testCardHangsFromTheDoorsUpWhenTheyFit() async throws {

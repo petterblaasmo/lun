@@ -1554,8 +1554,9 @@ final class ICloudSync: ObservableObject {
         guard on, words.count >= 2 else { return [] }
         var out: [Suggestion] = []
         for (_, device) in devices {
-            for page in device.tabs where page.title.lowercased().contains(words) || page.url.lowercased().contains(words) {
-                guard let url = URL(string: page.url) else { continue }
+            for page in device.tabs {
+                guard let url = URL(string: page.url), page.title.lowercased().contains(words)
+                    || page.url.lowercased().contains(words) || Address.displayed(url).lowercased().contains(words) else { continue }
                 out.append(Suggestion(key: Address.editable(url), title: "On \(ICloudSync.title(device))", url: url, kind: .elsewhere))
                 if out.count == limit { return out }
             }
@@ -1584,8 +1585,9 @@ final class ICloudSync: ObservableObject {
             for place in device.places where !cleared.contains(where: { $0.from <= place.last && place.last <= $0.to }) {
                 guard let url = URL(string: place.url), let host = url.host()?.lowercased() else { continue }
                 let bare = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-                let fits = bare.hasPrefix(words)
-                guard fits || place.title.lowercased().contains(words) || place.url.lowercased().contains(words),
+                let fits = bare.hasPrefix(words) || Hosts.display(bare).hasPrefix(words)
+                guard fits || place.title.lowercased().contains(words) || place.url.lowercased().contains(words)
+                        || Address.displayed(url).lowercased().contains(words),
                       seen.insert(History.identity(for: url)).inserted else { continue }
                 found.append((place, url, device.name.isEmpty ? "Mac" : device.name, fits))
             }

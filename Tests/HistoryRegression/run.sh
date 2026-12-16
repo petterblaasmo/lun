@@ -11,6 +11,8 @@ swiftc \
   "$repo_root/Sources/Search/Address.swift" \
   "$repo_root/Sources/Search/History.swift" \
   "$repo_root/Sources/Search/Fuzzy.swift" \
+  "$repo_root/Sources/Search/AtRest.swift" \
+  "$repo_root/Sources/Search/Registrable.swift" \
   "$repo_root/Tests/HistoryRegression/Stubs.swift" \
   "$repo_root/Tests/HistoryRegression/main.swift" \
   -o "$test_root/history-regression"

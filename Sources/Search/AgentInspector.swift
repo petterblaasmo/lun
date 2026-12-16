@@ -9,7 +9,7 @@ import WebKit
 // inspector sees is the agent's own. Of your tabs, only one on a dev server
 // on this Mac does (DevTabRecorder), and only while agents may use Lun.
 //
-// The link is DeveloperInspectorLink, shared with Developer Tools Full. The
+// The link is DeveloperInspectorLink, shared with Developer Tools. The
 // script (AgentInspectorScript) runs in WebKit's hidden inspector page,
 // never in the site's, and keeps the page's last messages and requests
 // there until the agent asks for them. A WebKit without the names the link

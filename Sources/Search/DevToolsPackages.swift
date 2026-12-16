@@ -157,7 +157,7 @@ final class DevToolsPackages: ObservableObject {
 
     static var folder: URL { Store.folder.appendingPathComponent("DevTools", isDirectory: true) }
 
-    /// Where a package keeps temporary files (Developer Tools Full's
+    /// Where a package keeps temporary files (Developer Tools'
     /// media previews): named for its identifier, deleted on Remove.
     nonisolated static func temporaryFolder(_ id: String) -> URL {
         FileManager.default.temporaryDirectory.appendingPathComponent(identifierPrefix + id, isDirectory: true)
@@ -435,6 +435,7 @@ final class DevToolsPackages: ObservableObject {
             return
         }
         let wasLoaded = loaded[id] != nil
+        let first = installed[id] == nil
         states[id] = .downloading(0)
         installing[id] = Task { @MainActor in
             defer { installing[id] = nil }
@@ -442,6 +443,9 @@ final class DevToolsPackages: ObservableObject {
                 try await place(offer) { done in self.states[id] = .downloading(done) }
                 rescan()
                 states[id] = wasLoaded ? .updatedLoaded : .idle
+                // Downloaded to work from an editor, most likely: asked
+                // then whether agents may use Lun (once, ever).
+                if first { AgentAutoSetup.offer() }
             } catch where error is CancellationError || Task.isCancelled {
                 states[id] = .idle
             } catch {

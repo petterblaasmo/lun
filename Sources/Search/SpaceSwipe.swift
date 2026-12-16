@@ -5,7 +5,7 @@ import SwiftUI
 // the same up and down, the row of tabs following them — or a mouse wheel's
 // notch, one space at a time, or the mouse's back and forward buttons with
 // the pointer over the tabs. Past the last space a new one is made in
-// place. The space's icon turns over as it goes (see SpaceDot).
+// place; before the first, in the column, is the Library (Library.swift). The space's icon turns over as it goes (see SpaceDot).
 
 /// The swipe between spaces. It reads the trackpad's own scroll events
 /// before anything else sees them, and takes only a gesture that starts over
@@ -53,6 +53,9 @@ final class SpaceSwipe {
     /// stopped where it had them (moved), and the rows' place as they did.
     private var holding = false
     private var base: CGFloat = 0
+    /// The stroke set off from the Library: it goes back to the rows, or
+    /// stays.
+    private var fromLibrary = false
     /// Two fingers resting on the trackpad, moving or not: the hand about
     /// to go on, so the space on its way in isn't taken yet (landSoon).
     private var fingersDown = false
@@ -187,6 +190,7 @@ final class SpaceSwipe {
         guard let browser = Browsers.browser(for: window(of: event)), !browser.isPopup, browser.showsSpaces,
               !browser.folded || browser.peeking, overTabs(event, in: browser), !overEditing(event) else { return false }
         self.browser = browser
+        if stepped(browser, step) { return true }
         let here = shown(browser)
         let target = here + step
         if let other = beyond(browser, target) {
@@ -476,6 +480,7 @@ final class SpaceSwipe {
             let rested = now.timeIntervalSince(notched) > 0.3 && now > resting
             notched = now
             guard rested else { return true }
+            if stepped(browser, step < 0 ? 1 : -1) { return true }
             let here = shown(browser)
             let target = here + (step < 0 ? 1 : -1)
             if let other = beyond(browser, target) {
@@ -540,6 +545,7 @@ final class SpaceSwipe {
         // taken yet; in the bar, taken now.
         if browser?.sidebar != true { SwipeGlide.stop() }
         holding = false
+        fromLibrary = false
         axis = .undecided
         gathered = .zero
         trail = []
@@ -586,16 +592,21 @@ final class SpaceSwipe {
             }
         }
         if !holding {
+            // A space still to be taken is the one the Library comes before.
+            if gathered.width > 0, reachesLibrary(browser) { land(browser) }
             holding = true
             // Scrolled since the map drew this space: drawn again, as the
             // column is now.
             if browser.mapScroll(fits: browser.mapDrew.fits) != browser.mapDrew.scrolled { browser.mapDrawn.value += 1 }
             SwipeGlide.pause()
+            // On its way out too, where a space has the place it is leaving.
+            fromLibrary = browser.libraryOpen || (browser.librarySlide.place == .moving && !reachesLibrary(browser))
+            if fromLibrary { liftLibrary(browser) }
             // From where they are, not jumping the few points it took to
             // tell which way the fingers go.
             base = browser.spaceSwipe == 0 ? 0 : browser.spaceSwipe - resisted(gathered.width, in: browser)
         }
-        browser.spaceSwipe = base + resisted(gathered.width, in: browser)
+        carry(browser, to: base + resisted(gathered.width, in: browser))
         pull(browser, toCard(gathered.width, in: browser)
              ? SpaceSwipe.cardProgress(travel: gathered.width, enough: SpaceSwipe.enough(for: browser)) : 0)
         let now = CACurrentMediaTime()
@@ -636,6 +647,11 @@ final class SpaceSwipe {
         let far = toCard(travel, in: browser)
             ? SpaceSwipe.cardProgress(travel: travel, enough: SpaceSwipe.enough(for: browser)) >= 1
             : abs(travel) >= SpaceSwipe.enough(for: browser) || flick
+        // Off the Library, or back onto it; or onto it from the first space.
+        if fromLibrary || (travel > 0 && far && !cancelled && reachesLibrary(browser)) {
+            let leaves = fromLibrary && !cancelled && travel < 0 && (far || browser.spaceSwipe < SpaceSwipe.page(browser) / 2)
+            return leaves ? closeLibrary(browser, speed: speed) : openLibrary(browser, speed: speed)
+        }
         // Fingers to the left, or up, bring what is next.
         let target = cancelled || !far ? here : here + (travel < 0 ? 1 : -1)
         if target != here, let other = beyond(browser, target) {
@@ -666,14 +682,103 @@ final class SpaceSwipe {
     /// Nothing that way: the rows give a little, and come back. Toward the
     /// card for a new space they go heavily, for it not to come by chance.
     private func resisted(_ travel: CGFloat, in browser: Browser) -> CGFloat {
+        if fromLibrary { return travel > 0 ? travel / 4 : travel }
         let here = shown(browser)
-        let blocked = (travel > 0 && here == 0 && browser.profileBeyond(-1) == nil) || (travel < 0 && here >= furthest(browser))
+        let blocked = (travel > 0 && here == 0 && browser.profileBeyond(-1) == nil && !reachesLibrary(browser))
+            || (travel < 0 && here >= furthest(browser))
         return blocked ? travel / 4 : toCard(travel, in: browser) ? travel * SpaceSwipe.cardWeight : travel
+    }
+
+    // MARK: - the Library, before the first space
+
+    /// Whether what lies before the space shown is the Library: the first
+    /// space of all, in a column with room for it.
+    func reachesLibrary(_ browser: Browser) -> Bool {
+        browser.sidebar && !browser.layout.iconColumn && !browser.makingSpace && shown(browser) == 0
+            && browser.profileBeyond(-1) == nil
+    }
+
+    /// The rows where the fingers have them, the Library with them while it
+    /// is in sight: no further in than its place, or off it than the rows'.
+    private func carry(_ browser: Browser, to place: CGFloat) {
+        guard fromLibrary || (place > 0 && reachesLibrary(browser)) else { return browser.spaceSwipe = place }
+        let width = SpaceSwipe.page(browser)
+        if place > 0 { browser.placeLibrary(.moving) }
+        browser.spaceSwipe = place < 0 ? place / 4 : place > width ? width + (place - width) / 4 : place
+    }
+
+    /// The wheel's notch or the mouse's buttons, to the Library or off it.
+    /// False where they go from space to space.
+    private func stepped(_ browser: Browser, _ step: Int) -> Bool {
+        if browser.libraryOpen {
+            if step > 0 { closeLibrary(browser) }
+            return true
+        }
+        guard step < 0, reachesLibrary(browser) else { return false }
+        openLibrary(browser)
+        return true
+    }
+
+    /// The Library standing open, ready to be moved off: the rows a page
+    /// along, where it comes from, and nothing seen to change.
+    func liftLibrary(_ browser: Browser) {
+        browser.libraryComes(false)
+        guard browser.librarySlide.place == .open else { return }
+        browser.placeLibrary(.moving)
+        browser.spaceSwipe = SpaceSwipe.page(browser)
+    }
+
+    /// The Library brought in, the rows carried out ahead of it, from
+    /// wherever the fingers left them or from rest.
+    func openLibrary(_ browser: Browser, speed: CGFloat? = nil) {
+        guard browser.sidebar, !browser.layout.iconColumn else { return }
+        land(browser)
+        if browser.makingSpace {
+            browser.cancelSpaceCreation()
+            browser.makingSpace = false
+        }
+        if browser.bookmarksOpen { browser.bookmarksOpen = false }
+        browser.libraryComes(true)
+        guard browser.librarySlide.place != .open else { return }
+        resting = Date().addingTimeInterval(SpaceSwipe.rest)
+        lastStep = -1
+        guard !Motion.reduced else {
+            SwipeGlide.stop()
+            withAnimation(Motion.dissolve) { browser.placeLibrary(.open) }
+            browser.spaceSwipe = 0
+            return
+        }
+        SwipeGlide.pause()
+        browser.placeLibrary(.moving)
+        SwipeGlide.start(browser, to: SpaceSwipe.page(browser), speed: speed) { [weak browser] in
+            guard let browser, browser.libraryOpen else { return }
+            // In its place before the rows are back in theirs, under it.
+            browser.placeLibrary(.open)
+            browser.spaceSwipe = 0
+        }
+    }
+
+    /// The Library carried out the way it came, the rows in after it.
+    func closeLibrary(_ browser: Browser, speed: CGFloat? = nil) {
+        guard browser.librarySlide.place != .away else { return browser.libraryComes(false) }
+        resting = Date().addingTimeInterval(SpaceSwipe.rest)
+        lastStep = 1
+        guard !Motion.reduced else {
+            SwipeGlide.stop()
+            browser.libraryComes(false)
+            withAnimation(Motion.dissolve) { browser.placeLibrary(.away) }
+            browser.spaceSwipe = 0
+            return
+        }
+        SwipeGlide.pause()
+        liftLibrary(browser)
+        // The rows' place takes it out of sight (Browser.spaceSwipe).
+        SwipeGlide.start(browser, to: 0, speed: speed)
     }
 
     /// Fingers going from the last space toward the card for a new one.
     private func toCard(_ travel: CGFloat, in browser: Browser) -> Bool {
-        travel < 0 && !browser.makingSpace && shown(browser) == browser.spaces.count - 1 && beyond(browser, browser.spaces.count) == nil
+        travel < 0 && !fromLibrary && !browser.makingSpace && shown(browser) == browser.spaces.count - 1 && beyond(browser, browser.spaces.count) == nil
     }
 
     /// The pages carry on the way the fingers went until the next one is

@@ -1,9 +1,10 @@
 import XCTest
 @testable import Search
 
-/// The column's foot as Arc's: Bookmarks and the Library at one end, the spaces in the
-/// middle, Downloads at the other, and the extensions moved out of it, by
-/// the address or right of reload.
+/// The column's foot as Arc's and Zen's: the Library at one end, the spaces
+/// in the middle, the + at the other, and the extensions moved out of it,
+/// by the address or right of reload. Bookmarks and downloads are in the
+/// Library.
 @MainActor
 final class SideFootTests: XCTestCase {
     override class func setUp() {
@@ -47,11 +48,11 @@ final class SideFootTests: XCTestCase {
 
     // MARK: - the foot's order
 
-    func testBookmarksAndTheLibraryFirstTheSpacesBetweenDownloadsLast() {
+    func testTheLibraryFirstTheSpacesBetweenThePlusLast() {
         let row = SideFoot.row(laidOut().defaultLayout, isPrivate: false, extensions: false)
-        XCTAssertEqual(row.lead, [.bookmarks, .library])
+        XCTAssertEqual(row.lead, [.library])
         XCTAssertEqual(row.middle, [.spaces])
-        XCTAssertEqual(row.end, [.downloads])
+        XCTAssertEqual(row.end, [.new])
     }
 
     func testNoExtensionsInTheFootWhereTheyHaveAPlaceUpTop() {
@@ -71,9 +72,9 @@ final class SideFootTests: XCTestCase {
         prefs.hidesProfileDoor = false
         let row = SideFoot.row(prefs.defaultLayout, isPrivate: false, extensions: false)
         if prefs.showsProfileDoor {
-            XCTAssertEqual(row.lead, [.profile, .bookmarks, .library], "the profile before Bookmarks")
+            XCTAssertEqual(row.lead, [.profile, .library], "the profile before the Library")
         } else {
-            XCTAssertEqual(row.lead, [.bookmarks, .library], "one profile: no badge")
+            XCTAssertEqual(row.lead, [.library], "one profile: no badge")
         }
         XCTAssertEqual(row.middle, [.spaceDot])
         XCTAssertEqual(SideFoot.row(prefs.defaultLayout, isPrivate: true, extensions: false).middle, [.privateMark])
@@ -83,25 +84,25 @@ final class SideFootTests: XCTestCase {
         let prefs = laidOut()
         prefs.usesSpaces = false
         let row = SideFoot.row(prefs.defaultLayout, isPrivate: false, extensions: false)
-        XCTAssertEqual(row.lead, [.bookmarks, .library])
+        XCTAssertEqual(row.lead, [.library])
         XCTAssertEqual(row.middle, [])
-        XCTAssertEqual(row.end, [.downloads])
+        XCTAssertEqual(row.end, [.new], "a folder or a tab, with no space to make")
     }
 
-    func testAddressAboveThePageKeepsDownloadsAndExtensionsInItsRow() {
+    func testAddressAboveThePageLeavesTheSameRow() {
         let prefs = laidOut()
         prefs.addressPlace = .page
         XCTAssertTrue(prefs.defaultLayout.toolbar)
         XCTAssertEqual(SideBar.extensionsPlace(prefs.defaultLayout, width: 248, fullScreen: false), .elsewhere)
         let row = SideFoot.row(prefs.defaultLayout, isPrivate: false, extensions: false)
-        XCTAssertEqual(row.lead, [.bookmarks, .library])
+        XCTAssertEqual(row.lead, [.library])
         XCTAssertEqual(row.middle, [.spaces])
-        XCTAssertEqual(row.end, [], "Downloads are in the row above the page")
+        XCTAssertEqual(row.end, [.new])
     }
 
-    func testExtensionsAtTheFootGoBeforeDownloads() {
+    func testExtensionsAtTheFootGoBeforeThePlus() {
         let row = SideFoot.row(laidOut().defaultLayout, isPrivate: false, extensions: true)
-        XCTAssertEqual(row.end, [.extensions, .downloads], "Downloads keep the far end")
+        XCTAssertEqual(row.end, [.extensions, .new], "the + keeps the far end")
     }
 
     // MARK: - where the extensions are

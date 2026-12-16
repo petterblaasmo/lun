@@ -3,11 +3,11 @@ import SearchPluginAPI
 import SwiftUI
 import WebKit
 
-// Developer Tools Full: Chrome-style developer tools docked beside the
+// Developer Tools: Chrome-style developer tools docked beside the
 // page, as a package Search downloads on request (Settings › About ›
 // Developer). Elements and Styles, Console, Sources and the debugger,
 // Network, Application, Performance, Memory, CSS overview, Coverage and
-// Issues, with Lite's Lighthouse, Recorder and device toolbar (Shared/).
+// Issues, with Lighthouse, the Recorder and the device toolbar (Shared/).
 // With this package the one View › Developer uses, ⌥⌘I, ⌥⌘J and ⌥⌘C open
 // it; View › Web Inspector is still WebKit's own.
 //
@@ -20,7 +20,7 @@ import WebKit
 //   - What runs in the site's document runs in the package's own content
 //     world (the host's isolatedWorld), only on the tab the tools are open
 //     on, and comes out when they close; the page sees no variable of it and
-//     reaches no handler. The one page-world script is Lite's sensor
+//     reaches no handler. The one page-world script is the sensor
 //     override (Shared/DeviceToolbar.swift): values only, no globals.
 //   - The Console runs what you type in the page, as any console does.
 //   - Nothing is kept but the choices made in the tools, in the package's

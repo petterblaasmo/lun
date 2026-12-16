@@ -205,13 +205,14 @@ enum FoldFrames {
             for observer in observers { CFRunLoopRemoveObserver(CFRunLoopGetMain(), observer, .commonModes) }
             let ticks = ticker.ticks.filter { $0.at >= started - 0.001 }
             // The frames the column moved on, and the time between them.
-            // Not its last point: kept to whole pixels (PixelOffset), the
-            // spring's tail moves a half point every few frames, which is
-            // the column at rest, not a stall.
+            // Not its last three points: kept to whole pixels (PixelOffset),
+            // the spring's tail (Motion.docking) moves a half point every
+            // two or three frames there, which is the column at rest, not a
+            // stall. "tickP95" times the display's own frames all the way.
             var moves: [CFTimeInterval] = []
             let rest = ticks.last?.column ?? .nan
             for (a, b) in zip(ticks, ticks.dropFirst()) where !a.column.isNaN && !b.column.isNaN && abs(b.column - a.column) > 0.01
-                && !(abs(a.column - rest) <= 1) {
+                && !(abs(a.column - rest) <= 3) {
                 moves.append(b.at)
             }
             let gaps = zip(moves, moves.dropFirst()).map { ($1 - $0) * 1000 }.sorted()

@@ -3,9 +3,9 @@ import SwiftUI
 import XCTest
 @testable import Search
 
-/// The spaces' dots at the column's foot while the space changes: the ring
-/// round the one on screen is always round a dot, never in the gap between
-/// two as the rows go from one space to the next. Drawn offscreen in a
+/// The spaces' dots at the column's foot while the space changes: the pill
+/// of the one on screen is always on its dot, never in the gap between two
+/// as the rows go from one space to the next. Drawn offscreen in a
 /// borderless window far off every screen; LUN_PICTURES keeps a picture of
 /// the row along a switch, in light and dark.
 @MainActor
@@ -29,30 +29,30 @@ final class SpaceDotsDrawnTests: XCTestCase {
         try await super.tearDown()
     }
 
-    /// Every ring on a whole button of the row, and all of them together
-    /// one ring's worth, at every step of a swipe: between two spaces, from
-    /// the first one with nothing before it, toward the card past the last,
-    /// with another profile's spaces first on the row.
-    func testTheRingIsAlwaysRoundADot() {
+    /// The dots' shares of the pill, together one pill's worth at every
+    /// step of a swipe: between two spaces, from the first one with nothing
+    /// before it, and toward the card past the last.
+    func testThePillIsSharedByTheDotsOfTheTwoSpaces() {
         let a = UUID(), b = UUID(), c = UUID()
-        let cases: [(SwipeEnds, Int, Int)] = [
-            (SwipeEnds(near: a, far: b, nearAt: 0, farAt: 1), 3, 0),
-            (SwipeEnds(near: b, far: c, nearAt: 1, farAt: 2), 3, 0),
-            (SwipeEnds(near: a, far: a, nearAt: -1, farAt: 0), 3, 0),
-            (SwipeEnds(near: c, far: nil, nearAt: 2, farAt: 3), 3, 0),
-            (SwipeEnds(near: a, far: b, nearAt: 0, farAt: 1), 2, 2),
-        ]
-        for (ends, own, first) in cases {
-            for step in 0...20 {
-                let toward = CGFloat(step) / 20
-                let rings = SpaceMark.rings(ends: ends, toward: toward, own: own, first: first, at: first)
-                for ring in rings {
-                    XCTAssertTrue((first..<(first + own)).contains(ring.at), "\(ends) at \(toward): ring off the row at \(ring.at)")
-                }
-                XCTAssertEqual(rings.map(\.opacity).reduce(0, +), 1, accuracy: 0.0001, "\(ends) at \(toward)")
+        func shares(_ ends: SwipeEnds?, _ toward: CGFloat, chosen: UUID, _ library: LibrarySlide.Place = .away, coming: Bool = false) -> [CGFloat] {
+            [a, b, c].map {
+                SpaceMark.share(of: $0, ends: ends, toward: toward, chosen: $0 == chosen, library: library, coming: coming)
             }
         }
-        XCTAssertEqual(SpaceMark.rings(ends: nil, toward: 0.4, own: 3, first: 0, at: 2).map(\.at), [2])
+        for step in 0...20 {
+            let toward = CGFloat(step) / 20
+            XCTAssertEqual(shares(SwipeEnds(near: a, far: b, nearAt: 0, farAt: 1), toward, chosen: a), [1 - toward, toward, 0], "a to b")
+            XCTAssertEqual(shares(SwipeEnds(near: b, far: c, nearAt: 1, farAt: 2), toward, chosen: c), [0, 1 - toward, toward], "b to c")
+            XCTAssertEqual(shares(SwipeEnds(near: a, far: a, nearAt: -1, farAt: 0), toward, chosen: a), [1, 0, 0], "nothing before a")
+            XCTAssertEqual(shares(SwipeEnds(near: c, far: nil, nearAt: 2, farAt: 3), toward, chosen: c), [0, 0, 1], "c to the card")
+            // From the middle space too, by the door at the foot.
+            let out = SwipeEnds(near: b, far: b, nearAt: 1, farAt: 1)
+            XCTAssertEqual(shares(out, toward, chosen: b, .moving, coming: true), [0, toward, 0], "b and the Library")
+        }
+        XCTAssertEqual(shares(nil, 0.4, chosen: c), [0, 0, 1], "nothing moving")
+        XCTAssertEqual(shares(nil, 0, chosen: c, .open, coming: true), [0, 0, 0], "the Library in front: plain dots")
+        XCTAssertEqual(shares(nil, 0, chosen: c, .moving, coming: true), [0, 0, 0], "on its way in, the rows not told")
+        XCTAssertEqual(shares(nil, 0, chosen: c, .moving), [0, 0, 1], "and on its way out")
     }
 
     private func draw(_ view: some View, dark: Bool, size: NSSize) async throws -> NSBitmapImageRep {

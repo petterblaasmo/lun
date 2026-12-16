@@ -115,6 +115,8 @@ final class DownloadsOpeningTests: XCTestCase {
             let places: [(String, Edge, NSRect)] = [
                 ("the row across the top", .bottom,
                  NSRect(origin: NSPoint(x: frame.maxX - 60, y: frame.maxY - 34), size: door)),
+                ("the Library's door at the column's foot", .top,
+                 NSRect(origin: NSPoint(x: 8, y: 10), size: door)),
                 ("the column's foot, on the left", .trailing,
                  NSRect(origin: NSPoint(x: 150, y: 10), size: door)),
                 ("the column's foot, on the right", .leading,
@@ -224,6 +226,10 @@ final class DownloadsOpeningTests: XCTestCase {
     /// small step, ending where asked (idea 897). Staged far off every
     /// screen, never in front of anything.
     func testTheWindowResizesInSmallSteps() async throws {
+        // Whatever the Mac running the tests has chosen: GitHub's have
+        // Reduce Motion on, and the window then goes there in one step.
+        Motion.testReduceMotion = false
+        defer { Motion.testReduceMotion = nil }
         let panel = NSPanel(contentRect: NSRect(x: -30000, y: -30000, width: 380, height: 150),
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isOpaque = false

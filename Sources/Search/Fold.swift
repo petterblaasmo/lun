@@ -116,7 +116,7 @@ extension Browser {
         if folded, peeking {
             foldTicket += 1
             holdPage(out: true)
-            moveColumn(out: true) {
+            moveColumn(out: true, docking: true) {
                 self.peeking = false
                 self.folded = false
             }
@@ -128,8 +128,9 @@ extension Browser {
         foldTicket += 1
         // Going away, however the column or the strip moves, what a page
         // grows into is in its own colour until WebKit has drawn it there
-        // (see cover). Called off, it shrinks back and the cover goes.
-        if !folded, !foldingAway { Browser.cover(shownPages) }
+        // (see cover). Called off, it shrinks back and the cover goes. Pages
+        // that go with the slide have their stage's own (PageRide).
+        if !folded, !foldingAway, !ridesFold { Browser.cover(shownPages) }
         let sliding = shownPages
         sliding.forEach { FoldCover.sliding.add($0) }
         let slid = foldTicket
@@ -145,8 +146,8 @@ extension Browser {
         }
         // On glass, the column keeps it until it has gone (columnGlass).
         if layout.sidebar, glassy { leaveOnGlass(!folded) }
-        // Going away, the page grows with the column's slide, laid out
-        // again at every frame (see ContentView's stage). Under Reduce
+        // Going away, the page grows with the column's slide (PageRide).
+        // Under Reduce
         // Motion or Reduce animations, where the column goes at once, the
         // page is given the column's room first, and the column goes only
         // once WebKit has drawn the page at that size: gone before the page
@@ -170,20 +171,24 @@ extension Browser {
         }
         let away = !folded
         holdPage(out: folded)
-        moveColumn(out: folded) { self.folded.toggle() }
-        if away, leavingOnGlass { leaveOnGlass(false, after: Motion.columnAway + 0.1) }
+        moveColumn(out: folded, docking: true) { self.folded.toggle() }
+        if away, leavingOnGlass {
+            leaveOnGlass(false, after: Motion.reduced || Motion.fadesColumn ? Motion.columnAway + 0.1 : Motion.foldRested(out: false))
+        }
     }
 
-    /// The page held at one size while the column slides (ContentView's
-    /// stage): the larger of the two, the column's room gone, so it is laid
-    /// out once as the slide starts going away, and once more as it ends
-    /// coming back. Laid out again at every frame of the slide, a heavy page
-    /// (YouTube, GitHub, Apple's documentation) kept WebKit 10 to 20 frames
-    /// behind: the column skipped frames, up to 65 ms apart, and the page
-    /// was cut by the card on one side and snapped into place after it
-    /// (fold_real.py). Held, the slide moves nothing WebKit draws. Not
-    /// where the column doesn't slide: Reduce Motion gives the page its room
+    /// The column slides, and the pages beside it go with it (PageRide).
+    /// Not where it doesn't slide: Reduce Motion gives the page its room
     /// first (`foldingAway`), and the fade gives it at once.
+    private var ridesFold: Bool {
+        !Motion.reduced && !(layout.sidebar && Motion.fadesColumn) && prefs.splitView
+    }
+
+    /// The window's stage held at one size while the column slides
+    /// (ContentView's stage): the larger of the two, the column's room gone,
+    /// so SwiftUI lays it out once, as the slide starts going away or ends
+    /// coming back. The pages in it are placed and sized by the stage
+    /// itself meanwhile, each at the pace WebKit draws it (PageRide).
     func holdPage(out: Bool) {
         guard !Motion.reduced, !(layout.sidebar && Motion.fadesColumn) else { return }
         holdTicket += 1
@@ -205,9 +210,11 @@ extension Browser {
     /// only then sent off the window's edge, where it waits for the next
     /// time; coming back, it is put in its place, still clear, a turn
     /// before it fades in.
-    func moveColumn(out: Bool, _ change: @escaping () -> Void) {
+    /// `docking`: ⌘S's own slide, which takes the page along
+    /// (Motion.docking), not the column out over a page that stays.
+    func moveColumn(out: Bool, docking: Bool = false, _ change: @escaping () -> Void) {
         guard layout.sidebar, Motion.fadesColumn else {
-            withAnimation(Motion.folding(out: out)) { change() }
+            withAnimation(docking ? Motion.docking(out: out) : Motion.folding(out: out)) { change() }
             return
         }
         fadeTicket += 1
@@ -1628,7 +1635,8 @@ struct TabLoadingLine: View {
     }
 }
 
-/// The page held still while ⌘S slides the column (Browser.holdPage).
+/// The window's stage held at one size while ⌘S slides the column
+/// (Browser.holdPage), its pages going with the card inside it (PageRide).
 ///
 /// Coming back, the page keeps the room it was laid out at before the
 /// column started, which the stage writes down each time it is laid out

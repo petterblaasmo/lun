@@ -232,6 +232,14 @@ struct Greys {
     /// The faintest ink, New tab's, the same way: on Vivid the opaque grey
     /// all but vanished into the colour.
     let faint: Color
+    /// A split's outline and the lines between its pages, let through: on
+    /// the plain ground Palette.hairline as it looks over a tile, where on
+    /// glass the opaque one was a solid near-white line (#1539). Beside the
+    /// page's card in a light window it is a touch lighter than the tile,
+    /// so there it is white.
+    let hairlineOnTile: Color
+    /// The same over the split you're on (`raised`).
+    let hairlineOnRaised: Color
 
     // Black in a light window, white in a dark one, at the strength that
     // lands on the same grey as Palette's over the ground they lie on (the
@@ -242,12 +250,15 @@ struct Greys {
                              tile: shade(0.055, 0.06), tileHover: shade(0.085, 0.095), pinLive: shade(0.11, 0.14),
                              washOnTile: shade(0.0294, 0.0342), hoverOnTile: shade(0.02, 0.025),
                              raised: shade(0.07, 0.08), lifts: false,
-                             muted: shade(0.647, 0.5955), faint: shade(0.17, 0.236))
+                             muted: shade(0.647, 0.5955), faint: shade(0.17, 0.236),
+                             hairlineOnTile: shade(0.037, 0.044), hairlineOnRaised: shade(0.0215, 0.023))
     static let frame = Greys(wash: shade(0.07, 0.08), hover: shade(0.04, 0.05),
                              tile: shade(0.065, 0.08), tileHover: shade(0.095, 0.115), pinLive: shade(0.11, 0.14),
                              washOnTile: shade(0.0324, 0.0452), hoverOnTile: shade(0.02, 0.025),
                              raised: paper, lifts: true,
-                             muted: shade(0.631, 0.611), faint: shade(0.1309, 0.2649))
+                             muted: shade(0.631, 0.611), faint: shade(0.1309, 0.2649),
+                             hairlineOnTile: pair(NSColor(white: 1, alpha: 0.16), NSColor(white: 1, alpha: 0.06)),
+                             hairlineOnRaised: pair(NSColor(white: 0, alpha: 0.09), NSColor(white: 0, alpha: 0.022)))
 
     /// White in a light window, in a dark one what 14% of white does to the
     /// column under it.
@@ -256,9 +267,12 @@ struct Greys {
     })
 
     private static func shade(_ light: CGFloat, _ dark: CGFloat) -> Color {
+        pair(NSColor(white: 0, alpha: light), NSColor(white: 1, alpha: dark))
+    }
+
+    private static func pair(_ light: NSColor, _ dark: NSColor) -> Color {
         Color(nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                ? NSColor(white: 1, alpha: dark) : NSColor(white: 0, alpha: light)
+            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light
         })
     }
 }
@@ -970,17 +984,27 @@ enum Motion {
         return slide(out: false) ?? 0.2
     }
 
-    /// When the column's slide looks done: the slide's length, or once the
-    /// spring (Motion.fold) has its last frames behind it. The page held
-    /// through it (Browser.holdPage) is laid out at its own size then. At
-    /// `glideRested`, which waits out the spring's last half point, the
-    /// page stayed wide under the column for a beat after it had landed; at
-    /// the spring's response alone, laying it out took a frame or three
-    /// from the slide's last points (fold_real.py: 35 to 42 ms once a
-    /// press on heavy pages).
+    /// When ⌘S's slide looks done: the slide's length, or once the spring
+    /// (Motion.docking) has its last frames behind it. A page too slow to be
+    /// laid out as it goes (PageRide) is laid out at its own size then. At
+    /// the spring's response alone, laying it out took a frame or three from
+    /// the slide's last points (35 to 42 ms once a press on heavy pages).
     static func foldRested(out: Bool) -> TimeInterval {
         if let slide = slide(out: out) { return slide + 0.03 }
-        return fold(out: out).response * 1.5
+        return dockResponse * 1.5
+    }
+
+    /// ⌘S putting the column away or back beside the page. Longer than its
+    /// coming out over the page on `fold`'s numbers: here the page goes with
+    /// it, laid out again as it does (PageRide), and at 90% in 95ms there
+    /// were two or three sizes of it to see, which read as a jump. Damped
+    /// all the way, so the page never turns back on itself. 90% in 160ms.
+    static let dockResponse: Double = 0.26
+
+    static func docking(out: Bool) -> Animation? {
+        if reduced { return nil }
+        if slide(out: out) != nil { return folding(out: out) }
+        return .spring(response: dockResponse, dampingFraction: 1)
     }
 
     static func folding(out: Bool) -> Animation? {
@@ -1677,6 +1701,9 @@ struct CardClip: ViewModifier, Animatable {
     /// (Browser.holdPage), not animated: the card is cut where it is, not
     /// in the page's middle or from its leading edge.
     var laid: EdgeInsets? = nil
+    /// Where the card is going, not animated, while `laid` is set: what the
+    /// pages are laid out for as they go along (PageRide).
+    var goal = EdgeInsets()
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>,
                                        AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>> {
@@ -1693,8 +1720,13 @@ struct CardClip: ViewModifier, Animatable {
         func pixel(_ x: CGFloat) -> CGFloat { scale > 0 ? (x * scale).rounded() / scale : x }
         let across = CGSize(width: pixel(card.leading + card.trailing), height: pixel(card.top + card.bottom))
         let at = laid.map { CGPoint(x: pixel(card.leading - $0.leading), y: pixel(card.top - $0.top)) }
+        func within(_ insets: EdgeInsets, _ laid: EdgeInsets) -> NSEdgeInsets {
+            NSEdgeInsets(top: pixel(insets.top - laid.top), left: pixel(insets.leading - laid.leading),
+                         bottom: pixel(insets.bottom - laid.bottom), right: pixel(insets.trailing - laid.trailing))
+        }
+        let ride = laid.map { PaneStage.Ride(now: within(card, $0), goal: within(goal, $0)) }
         return content.background(Rider(across: on ? across : nil, corner: on ? max(0, corner) : 0, squareTop: squareTop,
-                                        centred: centred, cut: pixel(max(0, cut)), at: on ? at : nil))
+                                        centred: centred, cut: pixel(max(0, cut)), at: on ? at : nil, ride: on ? ride : nil))
     }
 
     /// The card, measured in the window: the room it leaves across and
@@ -1708,6 +1740,7 @@ struct CardClip: ViewModifier, Animatable {
         let centred: Bool
         let cut: CGFloat
         let at: CGPoint?
+        let ride: PaneStage.Ride?
 
         func makeNSView(context: Context) -> NSView { Unseen() }
 
@@ -1724,7 +1757,7 @@ struct CardClip: ViewModifier, Animatable {
                 }
             }
             switch unseen.stage {
-            case let panes as PaneStage: panes.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, cut: cut, at: at)
+            case let panes as PaneStage: panes.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, cut: cut, at: at, ride: ride)
             case let one as StageView: one.clip(card: card, corner: corner, squareTop: squareTop, centred: centred, cut: cut, at: at)
             default: break
             }

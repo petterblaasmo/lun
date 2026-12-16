@@ -2673,7 +2673,8 @@ final class Bench {
             DispatchQueue.main.asyncAfter(deadline: .now() + total + (swipeAfter ?? 0)) {
                 sampler.invalidate()
                 answer(["slides": SwipeGlide.started - starts, "samples": samples, "events": taken, "making": browser.makingSpace,
-                        "space": index(browser.spaceID), "width": Double(SpaceSwipe.page(browser))])
+                        "space": index(browser.spaceID), "width": Double(SpaceSwipe.page(browser)),
+                        "library": "\(browser.librarySlide.place)"])
             }
 
         case "edgetime":
@@ -3668,7 +3669,8 @@ final class Bench {
             guard Store.testing else { answer(["error": "import-preview only works on a --test run"]); return }
             let asked = Chromium.keyAsks
             func counts(_ preview: ImportSource.Preview) -> [String: Any] {
-                ["bookmarks": preview.bookmarks, "places": preview.places, "passwords": preview.passwords,
+                ["bookmarks": preview.bookmarks, "marksAskKey": preview.marksAskKey,
+                 "places": preview.places, "passwords": preview.passwords,
                  "extensions": preview.extensions]
             }
             let found = ImportSource.installed().map { source -> [String: Any] in
@@ -4259,6 +4261,24 @@ final class Bench {
             // Reports what Search did and what the page saw. Only on a
             // SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "keyeq only works on a --test run"]); return }
+            // "field": with the caret in one of the app's own text fields,
+            // where it is now; a key without ⌘ ("plain") is typed into it.
+            // Says whether Search took the key or left it to the field.
+            if request["field"] as? Bool == true {
+                guard let window = browser.window, let editor = window.firstResponder as? NSTextView,
+                      let chars = request["chars"] as? String, let code = request["code"] as? Int,
+                      let event = NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: request["plain"] as? Bool == true ? [] : .command,
+                        timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                        characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: UInt16(code))
+                else { answer(["error": "keyeq field needs the caret in a text field, the characters and the key code"]); return }
+                let left = ContentView.keyHooks[ObjectIdentifier(browser)]?(event) != nil
+                if left, event.modifierFlags.isEmpty { editor.insertText(chars, replacementRange: editor.selectedRange()) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                    answer(["firstPass": left ? "field" : "search", "text": editor.string, "announced": browser.announcement ?? ""])
+                }
+                return
+            }
             guard let tab = browser.active, let web = tab.built, let window = web.window,
                   let chars = request["chars"] as? String, let code = request["code"] as? Int
             else { answer(["error": "keyeq needs a loaded tab, the characters and the key code"]); return }
@@ -4970,6 +4990,13 @@ final class Bench {
                 // New Tab in Group, from its heading's menu.
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.newTab(inGroup: group.id)
+            } else if request["copy"] as? Bool == true {
+                // Its heading let go with ⌥ held (a system drag, which a
+                // hidden run can't start): the copy before the group named
+                // "before", or after the last.
+                guard let group else { answer(["error": "no group “\(named)”"]); return }
+                let before = browser.tabGroups.first { $0.name == request["before"] as? String }
+                browser.copyTabGroup(group.id, into: before?.parent, before: before?.id)
             } else if request["close"] as? Bool == true {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.closeTabGroup(group.id)
@@ -6232,7 +6259,8 @@ final class Bench {
                         // second apart, pressed at the first and let go at
                         // the last, as a hand's events are delivered.
                         let points = (request["hand"] as? [[Double]] ?? []).filter { $0.count == 2 }
-                        self.handCarry(points, in: held) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
+                        // "option": ⌥ held from the press to the letting go.
+                        self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : []) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
                     case "swipe":
                         let dx = request["dx"] as? Double ?? -160
                         SpaceSwipe.shared.start(for: browser)
@@ -6420,7 +6448,36 @@ final class Bench {
             // `close` its tools there, `load` an installed one (its checks
             // run again). Always what is offered, installed, loaded and why
             // one failed, and whether the release checks apply.
+            // `agents` is the question after the first download
+            // (AgentAutoSetup): asked with "home", a folder whose bin holds
+            // stand-ins for `claude` and `codex`, never yours; then without
+            // it, the question that is up, drawn to "path" and answered with
+            // "answer". (`press` with "sheet" gives it a key.)
             guard Store.testing else { answer(["error": "devtools only works on a --test run"]); return }
+            if request["action"] as? String == "agents" {
+                if let home = request["home"] as? String {
+                    AgentAutoSetup.environmentForTest = ["HOME": home, "PATH": home + "/bin"]
+                    AgentAutoSetup.offer()
+                    answer(["offered": true])
+                    return
+                }
+                guard let sheet = Links.window?.attachedSheet as? QuestionSheet, let card = sheet.contentView else {
+                    answer(["up": false, "on": browser.prefs.agents,
+                            "asked": Store.settings.bool(forKey: AgentAutoSetup.askedKey)])
+                    return
+                }
+                if let path = request["path"] as? String {
+                    sheet.appearance = browser.window?.effectiveAppearance
+                    card.layoutSubtreeIfNeeded()
+                    guard let drawn = card.bitmapImageRepForCachingDisplay(in: card.bounds) else { answer(["error": "nothing drawn"]); return }
+                    card.cacheDisplay(in: card.bounds, to: drawn)
+                    try? drawn.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                }
+                answer(["up": true, "title": sheet.question.title, "detail": sheet.question.detail ?? "",
+                        "confirm": sheet.question.confirm, "cancel": sheet.question.cancel ?? ""])
+                if let yes = request["answer"] as? Bool { sheet.question.answer(yes) }
+                return
+            }
             let packages = DevToolsPackages.shared
             let id = request["id"] as? String ?? ""
             switch request["action"] as? String {
@@ -7258,11 +7315,14 @@ final class Bench {
                     colours: colours, angle: request["angle"] as? Double ?? SpaceGradient.defaultAngle,
                     grain: request["grain"] as? Bool ?? false))
             case "plus":
-                // The + after the space buttons at the foot, its own action
-                // run as its press runs it: a hidden probe's window hands a
+                // The + at the foot: one of its menu's lines, by its title,
+                // New Space… unless told. A hidden probe's window hands a
                 // click to no SwiftUI button (see layershot's "column").
-                guard SpaceButtons.drawnNew != nil, let press = SpaceButtons.pressNew else { answer(["error": "no + at the foot"]); return }
-                press()
+                let title = request["title"] as? String ?? "New Space…"
+                let menu = ColumnMenu.making(for: browser)
+                let at = menu.indexOfItem(withTitle: title)
+                guard SpaceButtons.drawnNew != nil, at >= 0 else { answer(["error": "no “\(title)” on a + at the foot"]); return }
+                menu.performActionForItem(at: at)
             case "menu":
                 // A space chosen from the space's menu, by its title, as a click would.
                 let menu = SpaceMenu.menu(for: browser)
@@ -7286,7 +7346,7 @@ final class Bench {
                 "parked": browser.parked.map { [$0.key.uuidString: $0.value.tabs.count] },
                 "tabs": browser.tabs.count,
                 "making": browser.makingSpace,
-                // The + after the space buttons at the foot, where it is
+                // The + at the foot, where it is
                 // drawn in the window: x, y, width, height; [] without one.
                 "plus": SpaceButtons.drawnNew.map { [Double($0.minX), Double($0.minY), Double($0.width), Double($0.height)] } ?? [],
                 // The colour the chrome is washed with, by name; "" for none.
@@ -7425,9 +7485,15 @@ final class Bench {
             if let on = request["downloads"] as? Bool { browser.hoarding = on }
             if let on = request["archive"] as? Bool { browser.archiving = on }
             if let on = request["bookmarks"] as? Bool { browser.bookmarking = on }
-            // The Library over the column, and which of its places.
+            // The Library in the column's place, and which of its places;
+            // pressed as its button is, or held part of the way in.
             if let text = request["libraryPlace"] as? String, let place = LibraryPlace(rawValue: text) { browser.libraryPlace = place }
             if let on = request["library"] as? Bool { browser.libraryOpen = on }
+            if request["libraryButton"] as? Bool == true { browser.toggleLibrary() }
+            if let part = request["libraryAt"] as? Double, Store.testing {
+                browser.placeLibrary(.moving)
+                browser.spaceSwipe = CGFloat(part) * SpaceSwipe.page(browser)
+            }
             // The Bring things over sheet: on, off, on at a browser by name,
             // or on for the extensions alone, as Settings › Extensions opens it.
             if let text = request["import"] as? String {
@@ -7780,7 +7846,7 @@ final class Bench {
     /// hear nothing handed to a view. Meant for a borderless window (layershot's
     /// "column"), which never becomes key, so the press is not taken as
     /// the one that would make it so. Told each point as it is sent.
-    private func handCarry(_ points: [[Double]], in window: NSWindow,
+    private func handCarry(_ points: [[Double]], in window: NSWindow, holding keys: NSEvent.ModifierFlags = [],
                            told: @escaping ([Double]) -> Void) {
         for (step, at) in points.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) / 60) {
@@ -7789,10 +7855,11 @@ final class Bench {
                 let point = NSPoint(x: at[0], y: Double(window.frame.height) - at[1])
                 TabDrag.testPointer = window.convertPoint(toScreen: point)
                 guard let event = NSEvent.mouseEvent(
-                    with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    with: kind, location: point, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber, context: nil, eventNumber: step, clickCount: 1,
                     pressure: kind == .leftMouseUp ? 0 : 1) else { return }
                 told(at)
+                TabClick.note(event)
                 window.sendEvent(event)
                 if kind == .leftMouseUp { TabDrag.testPointer = nil }
             }

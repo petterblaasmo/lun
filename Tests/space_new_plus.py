@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
-"""#1344: a + after the last space's button at the column's foot makes a new
-space, as New Space… in the space's menu does.
+"""#1344: the + at the far end of the column's foot: New Space… in its menu
+makes a new space, as New Space… in the space's menu does.
 
 Build first (`./build.sh`), then `/usr/bin/python3 Tests/space_new_plus.py`.
 It uses the split suite's harness: started hidden in a world of its own, no
 window made, shown or brought forward, everything removed afterwards.
 
-With Spaces on and three spaces, the + is drawn right after the last space's
-button, as large as it is, on its line. Pressed, it brings the new space's
-card, with nothing made yet; Escape puts the card away and leaves the spaces
-as they were. A second press brings it back. With Spaces off there is no +.
-It is pressed by running its own action: a hidden probe's window takes no
+With Spaces on and three spaces, the + is drawn at the foot, as large as a
+space's button. New Space… brings the new space's card, with nothing made
+yet; Escape puts the card away and leaves the spaces as they were. A second
+time brings it back. With Spaces off the + is still there, without New Space….
+Its menu's line is run as a choice runs it: a hidden probe's window takes no
 click on a SwiftUI button (NewSpaceButtonTests clicks it).
 
 LUN_APP=<path to a Lun.app> runs it against another build (the one before
@@ -44,7 +44,7 @@ def settle(want, within=4):
 
 
 def press():
-    """The + pressed: its own action, as its press runs it (bench space
+    """New Space… in the +'s menu, as a choice runs it (bench space
     plus). A hidden probe's window hands a click to no SwiftUI button, the
     space dots' or any other, through the app or straight to the view under
     it; NewSpaceButtonTests clicks it in a window of its own."""
@@ -107,13 +107,13 @@ try:
         t.ok("pressed, the + brings the new space's card", False, "no + to press")
 
     sv.cmd({"do": "ui", "spaces": False})
-    st = settle(lambda st: not st.get("plus"))
-    t.ok("Spaces off: no +", not st.get("plus"), st.get("plus"))
+    time.sleep(1); st = space()
+    t.ok("Spaces off: the + is still there", len(st.get("plus") or []) == 4, st.get("plus"))
     try:
         press(); pressed = "pressed"
     except RuntimeError as e:
         pressed = str(e)
-    t.ok("and nothing to press", "no + at the foot" in pressed, pressed)
+    t.ok("with no New Space… in its menu", "no “New Space…”" in pressed, pressed)
 finally:
     t.done()
     sv.finish()

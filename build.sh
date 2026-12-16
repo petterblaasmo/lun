@@ -140,7 +140,7 @@ SWIFTFLAGS=(-c "$CONFIG" --arch "$ARCH")
 # <Product>.bundle, its ZIP and <Product>.entry.json, the feed entry less
 # its address (write_devtools adds that). `./build.sh release devtools`
 # makes only these.
-DEVTOOLS_PACKAGES=(DevToolsLite DevToolsFull)
+DEVTOOLS_PACKAGES=(DevToolsFull)
 build_devtools() {
   local PRODUCT="$1"
   local META="Sources/$PRODUCT/package.json"
@@ -174,7 +174,7 @@ build_devtools() {
   <key>CFBundleShortVersionString</key><string>$(plutil -extract display raw -o - "$META")</string>
   <key>CFBundleVersion</key><string>$PVERSION</string>
   <key>LSMinimumSystemVersion</key><string>$MINIMUM</string>
-  <key>NSPrincipalClass</key><string>$(plutil -extract principal raw -o - "$META" 2>/dev/null || echo SearchDevToolsLite)</string>
+  <key>NSPrincipalClass</key><string>$(plutil -extract principal raw -o - "$META" 2>/dev/null || echo SearchDevToolsFull)</string>
   <key>SearchDevToolsAPI</key><integer>$API</integer>
 </dict>
 </plist>
@@ -453,6 +453,13 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <string>Websites you visit can ask to use your camera. Lun asks you the first time each site does and keeps your answer; Settings › Privacy forgets them.</string>
   <key>NSMicrophoneUsageDescription</key>
   <string>Websites you visit can ask to use your microphone. Lun asks you the first time each site does and keeps your answer; Settings › Privacy forgets them.</string>
+  <!-- Voice search and dictation on pages (webkitSpeechRecognition). In an
+       app without this sentence WebKit turns a page down at once, without
+       asking anyone, and Google's microphone button opens a help page
+       instead. WebKit asks for each site; the microphone is asked for as
+       on any page that wants it (#1568). -->
+  <key>NSSpeechRecognitionUsageDescription</key>
+  <string>Websites you visit can ask to turn what you say into text, such as Google's voice search. Apple's speech recognition does it, and the site gets the text.</string>
   <!-- Location: the first key is the one macOS has always read; the second
        is the one CoreLocation's requestWhenInUseAuthorization documents.
        Same sentence in both. -->

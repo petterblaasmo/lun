@@ -29,6 +29,22 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(files.map(\.name), ["here.pdf"])
     }
 
+    /// The place left open is where the next window's Library opens.
+    @MainActor
+    func testTheLastPlaceIsRemembered() {
+        TestWorld.enter()
+        let was = Store.settings.object(forKey: LibraryPlace.key)
+        defer { Store.settings.set(was, forKey: LibraryPlace.key) }
+        Store.settings.removeObject(forKey: LibraryPlace.key)
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        XCTAssertEqual(browser.libraryPlace, .downloads, "never opened")
+        browser.libraryPlace = .archive
+        let next = Browser(record: WindowRecord())
+        defer { next.closeAll() }
+        XCTAssertEqual(next.libraryPlace, .archive)
+    }
+
     func testAtMostSoMany() {
         let folder = (0..<(Library.most + 20)).map { keep("f\($0).txt", "/d/f\($0).txt", TimeInterval($0)) }
         XCTAssertEqual(Library.files(kept: [], folder: folder, exists: { _ in true }).count, Library.most)

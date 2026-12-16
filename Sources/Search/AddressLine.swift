@@ -96,12 +96,14 @@ struct AddressLine: View {
 
     /// What an empty line says, there to be typed over.
     private struct Ask: View {
+        @Environment(\.greys) private var greys
+
         var body: some View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(greys.muted)
             Text("Search or enter address")
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(greys.muted)
                 .lineLimit(1)
         }
     }
@@ -186,11 +188,11 @@ struct AddressLine: View {
                             .accessibilityLabel("Not secure")
                     }
                     HStack(spacing: 0) {
-                        AtRestLine(rest: rest, size: 13, ink: Palette.ink, dim: Palette.muted, says: false, weight: .regular)
+                        AtRestLine(rest: rest, size: 13, ink: Palette.ink, dim: greys.muted, says: false, weight: .regular)
                             .layoutPriority(1)
                         if lit || row, let path {
                             Text(path)
-                                .foregroundStyle(Palette.muted)
+                                .foregroundStyle(greys.muted)
                                 .lineLimit(1)
                                 .fixedSize()
                                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -203,6 +205,9 @@ struct AddressLine: View {
                                 }
                         }
                     }
+                    // Dropped in a Finder folder it is a .webloc (#1529).
+                    // Above the page a press carried off moves the window.
+                    .dragsAddress(of: tab, when: !movesWindow)
                 } else {
                     Ask()
                 }
@@ -242,6 +247,7 @@ struct AddressLine: View {
             // Not while the card is open over it, which takes its own presses.
             .overlay { if movesWindow { DragOrClick(armed: !editing) { press() } } }
             .onTapGesture { press() }
+            .keepsOwnAddress(of: tab, in: browser, when: inColumn)
             .shortcutHelp("Type an address or a search", "file.openAddress")
             // The button waits for the pointer.
             .contextMenu {
