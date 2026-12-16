@@ -2012,7 +2012,7 @@ struct SpaceMark: View {
                 .fill(tint?.opacity(0.18) ?? greys.wash)
                 .opacity(share)
             // From the grey to the colour, one over the other.
-            icon.foregroundStyle(hovering ? Palette.ink.opacity(0.7) : greys.muted)
+            icon.foregroundStyle(hovering ? Palette.ink : greys.muted)
                 .opacity((hovering ? 1 : SpaceMark.dimmed) * (1 - share))
             icon.foregroundStyle(tint ?? Palette.ink).opacity(share)
         }
