@@ -4971,6 +4971,13 @@ final class Bench {
                 // New Tab in Group, from its heading's menu.
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.newTab(inGroup: group.id)
+            } else if request["copy"] as? Bool == true {
+                // Its heading let go with ⌥ held (a system drag, which a
+                // hidden run can't start): the copy before the group named
+                // "before", or after the last.
+                guard let group else { answer(["error": "no group “\(named)”"]); return }
+                let before = browser.tabGroups.first { $0.name == request["before"] as? String }
+                browser.copyTabGroup(group.id, into: before?.parent, before: before?.id)
             } else if request["close"] as? Bool == true {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.closeTabGroup(group.id)
@@ -6233,7 +6240,8 @@ final class Bench {
                         // second apart, pressed at the first and let go at
                         // the last, as a hand's events are delivered.
                         let points = (request["hand"] as? [[Double]] ?? []).filter { $0.count == 2 }
-                        self.handCarry(points, in: held) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
+                        // "option": ⌥ held from the press to the letting go.
+                        self.handCarry(points, in: held, holding: request["option"] as? Bool == true ? .option : []) { sent in hands.append([(CACurrentMediaTime() - started) * 1000] + sent) }
                     case "swipe":
                         let dx = request["dx"] as? Double ?? -160
                         SpaceSwipe.shared.start(for: browser)
@@ -7810,7 +7818,7 @@ final class Bench {
     /// hear nothing handed to a view. Meant for a borderless window (layershot's
     /// "column"), which never becomes key, so the press is not taken as
     /// the one that would make it so. Told each point as it is sent.
-    private func handCarry(_ points: [[Double]], in window: NSWindow,
+    private func handCarry(_ points: [[Double]], in window: NSWindow, holding keys: NSEvent.ModifierFlags = [],
                            told: @escaping ([Double]) -> Void) {
         for (step, at) in points.enumerated() {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(step) / 60) {
@@ -7819,10 +7827,11 @@ final class Bench {
                 let point = NSPoint(x: at[0], y: Double(window.frame.height) - at[1])
                 TabDrag.testPointer = window.convertPoint(toScreen: point)
                 guard let event = NSEvent.mouseEvent(
-                    with: kind, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    with: kind, location: point, modifierFlags: keys, timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: window.windowNumber, context: nil, eventNumber: step, clickCount: 1,
                     pressure: kind == .leftMouseUp ? 0 : 1) else { return }
                 told(at)
+                TabClick.note(event)
                 window.sendEvent(event)
                 if kind == .leftMouseUp { TabDrag.testPointer = nil }
             }

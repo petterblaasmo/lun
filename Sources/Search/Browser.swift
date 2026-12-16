@@ -8674,9 +8674,17 @@ final class Browser: NSObject, ObservableObject {
     ///
     /// `keepingHistory`: a duplicate's in-memory state, only within the
     /// same browsing store and privacy mode as the source.
+    ///
+    /// `inGroup`: the group it goes into in place of the source's. Told here
+    /// rather than changed once it is open: setting the row arranges it by
+    /// group, so a tab in the source's group for that one moment is put
+    /// among the source's tabs, ahead of those already in the other group.
+    ///
+    /// `resting`: a copy of a tab asleep, asleep too until it is gone to.
     @discardableResult
     func open(_ url: URL, foreground: Bool, atEnd: Bool = false, from source: Tab? = nil, mayWait: Bool = false,
-              link: Bool = false, loose: Bool = false, keepingHistory: Keepsake? = nil) -> Tab {
+              link: Bool = false, loose: Bool = false, keepingHistory: Keepsake? = nil,
+              inGroup chosen: UUID? = nil, resting: Bool = false) -> Tab {
         if websitePopup {
             return tabDestination.open(url, foreground: foreground, atEnd: atEnd, from: source ?? active, mayWait: mayWait, link: link,
                                        loose: loose, keepingHistory: keepingHistory)
@@ -8721,7 +8729,7 @@ final class Browser: NSObject, ObservableObject {
         // from no page. Raised over a grouped tab it went into that group,
         // where a blank ⌘T's tab never did; it goes where that one goes.
         let joins = prefs.usesTabGroups && !loose && !tab.shy && !tab.bench
-        if joins, let source { tab.groupID = source.groupID }
+        if joins, let source { tab.groupID = chosen ?? source.groupID }
         // Raised by New Tab in Group: the end of that group (newTab(inGroup:)).
         let into = loose && launching && prefs.usesTabGroups && !tab.shy && !tab.bench
             ? launchGroup.flatMap { id in tabGroups.firstIndex { $0.id == id } } : nil
@@ -8736,7 +8744,9 @@ final class Browser: NSObject, ObservableObject {
         if let keepingHistory, page == nil, let source, source.address == url,
            tab.shy == source.shy, tab.store === source.store {
             tab.restore(url: url, title: source.title, state: keepingHistory.state)
-            tab.wake()
+            if !resting { tab.wake() }
+        } else if resting, page == nil {
+            tab.restore(url: url, title: source?.title ?? "")
         } else if mayWait, !foreground, prefs.lazyTabs, page == nil {
             tab.restore(url: url, title: "")
         } else {
@@ -9083,6 +9093,102 @@ final class Browser: NSObject, ObservableObject {
         guard let current = source.address else { return }
         open(current, foreground: true, from: source,
              keepingHistory: current == url && source.store === store ? history : nil)
+    }
+
+    /// Where a tab stood as it was picked up with ⌥ held (Carried): let go
+    /// somewhere else in the row, a copy lands there and the tab stays
+    /// (#1487), as ⌥ copies a file Finder drags.
+    struct DragCopy {
+        let tab: Tab.ID
+        let index: Int
+        /// The tab after it, which it goes back in front of.
+        let before: Tab.ID?
+        let group: UUID?
+        /// The groups as they were: one it was the only tab of goes as it
+        /// is carried out, and comes back with it.
+        let groups: [TabGroup]
+    }
+
+    /// Nil without ⌥ as the button came up, or for a tab that isn't copied: a pin, a half of a
+    /// pair, one of several picked, a page with no address.
+    func dragCopy(of tab: Tab) -> DragCopy? {
+        guard TabClick.flags.contains(.option), tab.pin == nil, !tab.bench, tab.address != nil,
+              split(for: tab) == nil, !(selectedTabIDs.count > 1 && selectedTabIDs.contains(tab.id)),
+              let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return nil }
+        return DragCopy(tab: tab.id, index: index, before: tabs.indices.contains(index + 1) ? tabs[index + 1].id : nil,
+                        group: tab.groupID, groups: tabGroups)
+    }
+
+    /// Let go: moved in the row or into another group, the copy takes the
+    /// place it landed and the tab goes back where it was. Let go where it
+    /// was, pinned, put beside a page, or taken to another space or window:
+    /// nothing is copied.
+    func letGo(_ copy: DragCopy) {
+        guard let tab = tabs.first(where: { $0.id == copy.tab }), tab.pin == nil, split(for: tab) == nil,
+              let landed = tabs.firstIndex(where: { $0.id == tab.id }),
+              landed != copy.index || tab.groupID != copy.group,
+              let made = copyPage(of: tab) else { return }
+        var row = tabs.filter { $0.id != made.id }
+        guard let at = row.firstIndex(where: { $0.id == tab.id }) else { return }
+        made.groupID = tab.groupID
+        if let group = copy.group, !tabGroups.contains(where: { $0.id == group }) {
+            let now = Dictionary(tabGroups.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let were = Set(copy.groups.map(\.id))
+            tabGroups = GroupTree.ordered(copy.groups.map { now[$0.id] ?? $0 } + tabGroups.filter { !were.contains($0.id) })
+        }
+        tab.groupID = copy.group
+        row[at] = made
+        let back = copy.before.map { id in row.firstIndex { $0.id == id } ?? min(copy.index, row.count) } ?? row.count
+        row.insert(tab, at: back)
+        tabs = row
+        writeSession(now: true)
+    }
+
+    /// A group's heading let go with ⌥ held: a copy of the group, the
+    /// groups inside it and their tabs, at `parent`/`before` as moving it
+    /// there would put it (nestTabGroup), the group itself left as it is:
+    /// so never into itself.
+    func copyTabGroup(_ id: UUID, into parent: UUID?, before: UUID?) {
+        guard prefs.usesTabGroups, tabGroups.contains(where: { $0.id == id }),
+              GroupTree.canNest(id, into: parent, in: tabGroups) else { return }
+        let tree = GroupTree.subtree(of: id, in: tabGroups)
+        var copies: [UUID: UUID] = [:]
+        for old in tabGroups where tree.contains(old.id) {
+            copies[old.id] = UUID()
+        }
+        tabGroups += tabGroups.filter { tree.contains($0.id) }.map { old in
+            var group = old
+            group.id = copies[old.id] ?? UUID()
+            group.parent = old.id == id ? nil : old.parent.flatMap { copies[$0] }
+            return group
+        }
+        var made: [Tab.ID: Tab.ID] = [:]
+        for tab in tabs where tab.pin == nil {
+            guard let group = tab.groupID, let new = copies[group] else { continue }
+            made[tab.id] = copyPage(of: tab, inGroup: new)?.id
+        }
+        // A pair in it is a pair in the copy, with every page copied.
+        for pair in splits where pair.tabs.allSatisfy({ made[$0] != nil }) {
+            let copy = TabSplit(tabs: pair.tabs.compactMap { made[$0] }, axis: pair.axis, sizes: pair.sizes,
+                                focused: pair.focused.flatMap { made[$0] }, scrollsTogether: pair.scrollsTogether)
+            if Browser.holds(copy, in: tabs) { splits.append(copy) }
+        }
+        if let copy = copies[id] {
+            nestTabGroup(copy, into: parent, before: before)
+            for new in copies.values { removeEmptyGroup(new) }
+        }
+        writeSession(now: true)
+    }
+
+    /// The same page in a tab of its own, its Back and Forward too, as
+    /// Duplicate makes it, behind the one in front; asleep if it is. With
+    /// `group`, last in that group, whatever the new tab position.
+    private func copyPage(of source: Tab, inGroup group: UUID? = nil) -> Tab? {
+        guard let url = source.address else { return nil }
+        let hasHistory = source.built.map { $0.url == url && ($0.canGoBack || $0.canGoForward) } ?? true
+        let history = hasHistory && !url.isFileURL ? source.keepsake.map(Keepsake.init) : nil
+        return open(url, foreground: false, atEnd: group != nil, from: source, keepingHistory: history,
+                    inGroup: group, resting: source.asleep)
     }
 
     /// ⌘⇧V, when nothing is being typed. What is in the clipboard, if it is a

@@ -1680,6 +1680,10 @@ struct Carried: ViewModifier {
                         // Already put down (see callOff): a press that
                         // came after can't be where it was let go.
                         guard CarryGuard.close(ticket) else { return }
+                        // ⌥ held as it is let go: wherever the drop below
+                        // moves it, a copy goes there instead.
+                        let copy = tab.flatMap { tab in browser?.dragCopy(of: tab) }
+                        defer { if let copy { browser?.letGo(copy) } }
                         // A place shown among its rows (showPlace), where it
                         // is put down: nothing more of where the hand is.
                         let shownPlace = shown != nil
@@ -2745,11 +2749,15 @@ enum TabClick {
     static let watching: Any? = NSEvent.addLocalMonitorForEvents(
         matching: [.leftMouseDown, .leftMouseUp, .leftMouseDragged]
     ) { event in
-        MainActor.assumeIsolated {
-            TabClick.last = (event.modifierFlags, event.timestamp)
-            if event.type == .leftMouseDown { TabClick.down = (event.clickCount, event.timestamp) }
-        }
+        MainActor.assumeIsolated { TabClick.note(event) }
         return event
+    }
+
+    /// The bench's hand tells its events itself: handed straight to a
+    /// window, they pass no monitor.
+    static func note(_ event: NSEvent) {
+        last = (event.modifierFlags, event.timestamp)
+        if event.type == .leftMouseDown { down = (event.clickCount, event.timestamp) }
     }
 
     static var flags: NSEvent.ModifierFlags {

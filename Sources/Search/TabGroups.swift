@@ -309,7 +309,8 @@ private struct GroupHeadingDrop: DropDelegate {
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
         aim(info)
-        return nil
+        // ⌥ copies the group (Browser.copyTabGroup), and the pointer says so.
+        return NSEvent.modifierFlags.contains(.option) ? DropProposal(operation: .copy) : nil
     }
 
     func dropExited(info: DropInfo) {
@@ -322,6 +323,7 @@ private struct GroupHeadingDrop: DropDelegate {
         GroupLanding.shared.show(nil)
         GroupLanding.shared.carried = nil
         let location = info.location
+        let copying = NSEvent.modifierFlags.contains(.option)
         guard let provider = info.itemProviders(for: [.text]).first(where: { $0.canLoadObject(ofClass: String.self) }) else { return false }
         _ = provider.loadObject(ofClass: String.self) { value, _ in
             guard let value else { return }
@@ -332,9 +334,20 @@ private struct GroupHeadingDrop: DropDelegate {
                 // Across the top, where groups are drawn flat, it
                 // takes this one's place, as it always has.
                 if horizontal {
-                    browser.moveTabGroup(id, to: index)
+                    if copying {
+                        guard id != group.id else { return }
+                        browser.copyTabGroup(id, into: group.parent, before: group.id)
+                    } else {
+                        browser.moveTabGroup(id, to: index)
+                    }
                 } else if let place = GroupTree.dropPlace(of: id, at: location.y, height: height, on: group, in: browser.tabGroups) {
-                    withAnimation(Motion.settle) { browser.nestTabGroup(id, into: place.parent, before: place.before) }
+                    withAnimation(Motion.settle) {
+                        if copying {
+                            browser.copyTabGroup(id, into: place.parent, before: place.before)
+                        } else {
+                            browser.nestTabGroup(id, into: place.parent, before: place.before)
+                        }
+                    }
                 }
             }
         }
@@ -352,7 +365,8 @@ private struct GroupHeadingDrop: DropDelegate {
         dropping = into
         let line = place.flatMap { place in
             into ? nil : GroupTree.landingLine(of: carried, parent: place.parent, before: place.before,
-                                               shown: browser.shownTabGroups, in: groups)
+                                               shown: browser.shownTabGroups, in: groups,
+                                               copying: NSEvent.modifierFlags.contains(.option))
         }
         GroupLanding.shared.show(line.map { GroupLanding.Line(group: $0.group, below: $0.below) })
     }
