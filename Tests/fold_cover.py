@@ -11,8 +11,8 @@ column moved, and the room it grew into slid into the window as a block of
 the web view's own ground, black in the dark theme, on the far side, until
 the page caught up: seen frame by frame in an off-screen recording at 250
 ms. The room is now covered in the page's own colour until WebKit has drawn
-it (Browser.cover, and the stage's covers as the page grows with the slide,
-PinnedDrawing). Read through the bench's `foldtime`: covers laid, one there
+it (by its stage as the page grows with the slide, PinnedDrawing, or where
+nothing slides by Browser.cover). Read through the bench's `foldtime`: covers laid, one there
 while the column moves, none left once the page is drawn. Card, edge to
 edge and Reduce animations, where the column goes at once and waits for the
 page to be drawn first.
@@ -42,10 +42,14 @@ def check(label, slides=True):
     a = sv.cmd({"do": "foldtime"})
     passes = a["passes"]
     t.ok(f"{label}: folded", a["folded"], a)
-    t.ok(f"{label}: the room the page grew into was covered", a.get("covers", 0) >= 1, a.get("covers"))
+    if not slides:
+        t.ok(f"{label}: the room the page grew into was covered", a.get("covers", 0) >= 1, a.get("covers"))
     if slides:
-        # From the first pass the page has grown in, as it slides.
-        grown = [p for p in passes if p["folded"] and p["page"] > a["pageBefore"] + 0.5]
+        # From the first pass the column has moved in: the page is asked
+        # for its next size before that (PageRide.lead), with nothing bare.
+        at = [p["column"] for p in passes if isinstance(p.get("column"), (int, float))]
+        grown = [p for p in passes if p["folded"] and p["page"] > a["pageBefore"] + 0.5
+                 and isinstance(p.get("column"), (int, float)) and p["column"] < at[0] - 0.5]
         t.ok(f"{label}: covered while the column slides",
              bool(grown) and grown[0]["covered"] >= 1, [(p["at"], round(p["page"]), p["covered"]) for p in passes][:12])
     t.ok(f"{label}: the cover goes once the page is drawn", a.get("coveredAfter") == 0, a.get("coveredAfter"))

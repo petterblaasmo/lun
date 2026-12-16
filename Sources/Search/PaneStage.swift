@@ -87,8 +87,44 @@ final class PaneStage: NSView {
     /// (CardClip.laid), rather than in its middle across, at its top.
     private var cardAt: CGPoint?
 
+    /// ⌘S sliding the column: where the card is at this frame, and where it
+    /// is going, in from this stage's edges. The pages are laid out in the
+    /// card rather than in the stage, and go with it (PageRide).
+    struct Ride {
+        let now: NSEdgeInsets
+        let goal: NSEdgeInsets
+        /// How far the edge furthest from its place has yet to go.
+        var far: CGFloat {
+            max(abs(now.left - goal.left), abs(now.right - goal.right), abs(now.top - goal.top), abs(now.bottom - goal.bottom))
+        }
+    }
+    private var ride: Ride?
+    /// How far the card had to go as the slide began.
+    private var rideFrom: CGFloat = 0
+    /// PageRide.pace, from the card's last two frames, and the last one.
+    private var ridePace: CGFloat = 0
+    private var rideLast: (at: CFTimeInterval, far: CGFloat)?
+
+    private static func inset(_ bounds: CGRect, _ by: NSEdgeInsets) -> CGRect {
+        CGRect(x: bounds.minX + by.left, y: bounds.minY + by.top,
+               width: max(0, bounds.width - by.left - by.right), height: max(0, bounds.height - by.top - by.bottom))
+    }
+
     func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true, cut: CGFloat = 0,
-              at: CGPoint? = nil) {
+              at: CGPoint? = nil, ride: Ride? = nil) {
+        if let ride {
+            if self.ride == nil { (rideFrom, ridePace, rideLast) = (0, 0, nil) }
+            rideFrom = max(rideFrom, ride.far)
+            let now = CACurrentMediaTime()
+            if let last = rideLast, now - last.at > 0.004, ride.far > 0 {
+                let speed = max(0, last.far - ride.far) / (now - last.at)
+                ridePace = speed / ride.far
+                rideLast = (now, ride.far)
+            } else if rideLast == nil {
+                rideLast = (now, ride.far)
+            }
+        }
+        self.ride = ride
         cardCentred = centred
         cardAt = at
         cardSize = card
@@ -109,10 +145,15 @@ final class PaneStage: NSView {
         } ?? .zero
         // In the stage's middle across, at its top down (StageView.applyCard),
         // less what the bars cover.
-        let card = CGRect(x: cardAt?.x ?? (cardCentred ? cardShort.width / 2 : 0), y: (cardAt?.y ?? 0) + cardCut,
+        var card = CGRect(x: cardAt?.x ?? (cardCentred ? cardShort.width / 2 : 0), y: (cardAt?.y ?? 0) + cardCut,
                           width: max(0, bounds.width - cardShort.width),
                           height: max(0, bounds.height - cardShort.height - cardCut))
-        let whole = cardShort.width < 0.25 && cardShort.height < 0.25 && cardCut < 0.25
+        if let ride {
+            card = Self.inset(bounds, ride.now)
+            card.origin.y += cardCut
+            card.size.height = max(0, card.height - cardCut)
+        }
+        let whole = ride != nil && cardCut < 0.25 || cardShort.width < 0.25 && cardShort.height < 0.25 && cardCut < 0.25
             && abs(cardAt?.x ?? 0) < 0.25 && abs(cardAt?.y ?? 0) < 0.25
         let hairline = 1 / max(1, window?.backingScaleFactor ?? 2)
         CATransaction.begin()
@@ -446,9 +487,16 @@ final class PaneStage: NSView {
         return TabSplit.even(tabs.count)
     }
 
-    /// Room for `count` pages side by side, none narrower than `narrowest`.
+    /// Where the pages are laid out: the stage, or the card as ⌘S slides it.
+    private var area: CGRect { ride.map { Self.inset(bounds, $0.now) } ?? bounds }
+    /// Where that is once the slide is over.
+    private var goalArea: CGRect { ride.map { Self.inset(bounds, $0.goal) } ?? bounds }
+
+    /// Room for `count` pages side by side, none narrower than `narrowest`:
+    /// on ⌘S's way and at its end both, or two pages in a window with room
+    /// for them only while the column is away were given widths below zero.
     private func fits(_ count: Int) -> Bool {
-        bounds.width - CGFloat(max(0, count - 1)) * Self.gutter >= CGFloat(count) * Self.narrowest
+        min(area.width, goalArea.width) - CGFloat(max(0, count - 1)) * Self.gutter >= CGFloat(count) * Self.narrowest
     }
 
     /// Two or more pages side by side, with room enough for all.
@@ -475,20 +523,23 @@ final class PaneStage: NSView {
 
     override func layout() {
         super.layout()
-        let area = bounds
+        let area = self.area
         var frames: [CGRect] = Array(repeating: .zero, count: tabs.count)
         var grew = false // see backPages
         let lines = dividers
+        // Each page's size once the slide is over.
+        let goal = goalArea
+        let goals = paired ? self.widths(room: room(in: goal)) : tabs.map { _ in goal.width }
         if paired {
-            let widths = self.widths(room: room)
-            var x: CGFloat = 0
+            let widths = self.widths(room: room(in: area))
+            var x = area.minX
             for index in tabs.indices {
-                frames[index] = CGRect(x: x, y: 0, width: widths[index], height: area.height)
+                frames[index] = CGRect(x: x, y: area.minY, width: widths[index], height: area.height)
                 x += widths[index]
                 if index < lines.count {
                     let line = lines[index]
                     if index < tabs.count - 1 {
-                        line.frame = CGRect(x: x, y: 0, width: Self.gutter, height: area.height)
+                        line.frame = CGRect(x: x, y: area.minY, width: Self.gutter, height: area.height)
                         line.isHidden = false
                         x += Self.gutter
                     } else {
@@ -519,6 +570,14 @@ final class PaneStage: NSView {
                frame.width > slot.frame.width + 0.5 || frame.height > slot.frame.height + 0.5,
                !((page(tabs[index]) as? WKWebView).map { FoldCover.coming.contains($0) || FoldCover.sliding.contains($0) } ?? false) {
                 grew = true
+            }
+            if let ride, visible {
+                slot.ride(PageRide(goal: CGSize(width: goals[index], height: goal.height - (area.height - frame.height)),
+                                   left: rideFrom > 1 ? min(1, ride.far / rideFrom) : 0,
+                                   leading: abs(ride.now.left) + abs(ride.goal.left) > abs(ride.now.right) + abs(ride.goal.right),
+                                   pace: ridePace))
+            } else {
+                slot.ride(nil)
             }
             if slot.frame != frame { slot.frame = frame }
             if index < shadows.count {
@@ -570,6 +629,9 @@ final class PaneStage: NSView {
         // While a divider is held, kept for dividerMoved, which tells
         // SwiftUI only when it draws one of the pages.
         guard live == nil else { held = now; return }
+        // Nor each frame of ⌘S's slide, but for a page SwiftUI draws, which
+        // is placed from these.
+        if ride != nil, !tabs.indices.contains(where: { shown($0) && page(tabs[$0]) == nil }) { return }
         if now != told {
             told = now
             let frames = now
@@ -583,7 +645,8 @@ final class PaneStage: NSView {
     }
 
     /// The pages' width between the dividers.
-    private var room: CGFloat { bounds.width - CGFloat(max(0, tabs.count - 1)) * Self.gutter }
+    private var room: CGFloat { room(in: area) }
+    private func room(in area: CGRect) -> CGFloat { area.width - CGFloat(max(0, tabs.count - 1)) * Self.gutter }
 
     /// Neither page narrower than `narrowest` while both are on screen.
     private func clampLeft(_ left: CGFloat, room: CGFloat) -> CGFloat {
@@ -631,7 +694,7 @@ final class PaneStage: NSView {
         // the others stay as they are.
         let start = CGFloat(shares[..<index].reduce(0, +)) * room + CGFloat(index) * Self.gutter
         let both = CGFloat(shares[index] + shares[index + 1]) * room
-        var left = clampLeft(x - Self.gutter / 2 - start, room: both)
+        var left = clampLeft(x - area.minX - Self.gutter / 2 - start, room: both)
         let even = both / 2
         if snapped {
             if abs(left - even) > Self.unsnap { snapped = false } else { left = even }

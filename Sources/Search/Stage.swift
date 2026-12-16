@@ -374,6 +374,102 @@ struct WebStage: NSViewRepresentable {
     }
 }
 
+/// A page going with the column as ⌘S slides it (PaneStage.Ride): its stage
+/// is the card's size at every frame, and this is where that is heading.
+///
+/// WebKit is given the stage's size only once it has drawn the one before,
+/// so it is never more than one size behind: every frame or two for most
+/// pages, whose text and layout then follow the column's edge. Given all of
+/// them, heavy pages (YouTube, GitHub, Apple's documentation) fell 10 to 20
+/// frames behind and took the column's frames with them. One that keeps
+/// taking longer than `slow` over a size is given no more on the way: going
+/// wider, the last one at once, and going narrower, as the column lands. It
+/// is carried along at the size it has meanwhile, so it moves all the same.
+struct PageRide {
+    /// The page's size when the slide is over.
+    var goal: CGSize
+    /// How much of the slide is left, from 1 to 0.
+    var left: CGFloat
+    /// The page's leading edge is the one that moves: the column is there.
+    var leading: Bool
+    /// How much of what is left the card goes in a second, at its pace now.
+    var pace: CGFloat = 0
+
+    /// Twice over this, or once over `stuck`, and the page is a slow one.
+    static let slow: CFTimeInterval = 0.045
+    static let stuck: CFTimeInterval = 0.09
+    /// What most pages take over a size: two frames and a half at 120 Hz.
+    static let usual: CFTimeInterval = 0.02
+    static let frame: CFTimeInterval = 1.0 / 120
+    /// How far ahead a growing page is asked for, at least: a size is seen
+    /// until the next is drawn, so it has to last for that one too. Asked
+    /// only as far ahead as one takes, a page was up to 60 points short at
+    /// the far edge as the column went, a header's end off with it.
+    static let lead: CFTimeInterval = 0.035
+    /// How far the page's drawing may trail the moving edge, at the start:
+    /// three frames' worth, and less for a page that isn't keeping up.
+    static let trail: CGFloat = 150
+    static let slowTrail: CGFloat = 48
+    /// A drawing narrower than its stage leaves the page's own colour
+    /// beside it: no more than this beside the column, where it read as a
+    /// gap opening between the column and the page (seen on screen,
+    /// 11 Dec 2026). The rest is at the far edge.
+    static let bare: CGFloat = 6
+    /// The column has as good as landed: ten points to go.
+    static let landing: CGFloat = 0.04
+
+    /// Where a drawing `drawn` wide goes in a stage `width` wide: against
+    /// the edge that stays, where a header's links would be seen to shake if
+    /// it were not, as long as it is only a frame or two late. Any later and
+    /// the rest of it goes with the edge that moves, until at the end it is
+    /// against that edge altogether. `behind`, 0 to 1, is how sure it is
+    /// that the page isn't keeping up, and lets go of the first edge sooner.
+    ///
+    /// A page that keeps up as it grows is ahead of its stage: what it is
+    /// too wide stays under the column, and its far end where it belongs.
+    func shift(drawn: CGFloat, width: CGFloat, behind: CGFloat) -> CGFloat {
+        guard leading else { return 0 }
+        let late = width - drawn
+        if late < 0, goal.width >= width, behind < 1 { return late }
+        let trail = (Self.trail + (Self.slowTrail - Self.trail) * behind) * left
+        return min(min(trail, Self.bare), max(-trail, late))
+    }
+
+    /// How much of what is `left` of ⌘S's spring (Motion.docking, damped all
+    /// the way) goes in the next `time` seconds. From the card's pace alone,
+    /// nothing as it starts and rising after, the first sizes were short.
+    static func gone(of left: CGFloat, in time: CFTimeInterval) -> CGFloat {
+        guard left > 0.001, left <= 1 else { return 0 }
+        func rest(_ x: Double) -> Double { (1 + x) * exp(-x) }
+        var low = 0.0, high = 12.0
+        for _ in 0..<24 {
+            let middle = (low + high) / 2
+            if rest(middle) > Double(left) { low = middle } else { high = middle }
+        }
+        return 1 - CGFloat(rest(low + time * 2 * .pi / Motion.dockResponse)) / left
+    }
+
+    /// The size to lay the page out at now, given the one it last was asked
+    /// for, whether WebKit has drawn that, and whether it is a slow page.
+    func size(asked: CGSize, drawn: Bool, slow: Bool, stage: CGSize, took: CFTimeInterval = 0) -> CGSize {
+        if left <= 0 { return goal }
+        if slow { return goal.width > asked.width || left < Self.landing ? goal : asked }
+        guard drawn else { return asked }
+        // Growing, a little ahead, so the page is there when the card is:
+        // a size behind, a bare strip ran along the column's edge. What is
+        // too wide is cut, which is how it is left going narrower.
+        guard goal.width > stage.width else { return stage }
+        let soon = max(Self.lead, took * 1.5 + Self.frame)
+        let ahead = min(1, max(pace * CGFloat(soon), Self.gone(of: left, in: soon)))
+        // Never back: the card slowing down, what is ahead of it now is
+        // short of what was asked for a moment ago.
+        // In whole points, as every other size of the page is: between
+        // them, its viewport is a fraction of a CSS pixel wide.
+        return CGSize(width: min(goal.width, max(asked.width, (stage.width + (goal.width - stage.width) * ahead).rounded(.up))),
+                      height: min(goal.height, (stage.height + (goal.height - stage.height) * ahead).rounded(.up)))
+    }
+}
+
 /// What WebKit last drew of a page, kept against the edge of the page that
 /// moved least since, until WebKit has drawn it at its new size.
 ///
@@ -416,6 +512,104 @@ final class PinnedDrawing {
     private(set) var clipsStage = false
     /// The bare side and foot, in the page's surround.
     private(set) var covers: [FoldCover] = []
+
+    /// When the size WebKit is now drawing was asked for, while ⌘S's slide
+    /// takes the page along.
+    private var asked: CFTimeInterval?
+    /// How many sizes in a row took longer than PageRide.slow.
+    private var lates = 0
+    /// How long WebKit took over the last size it was asked for.
+    private var took: CFTimeInterval = 0
+    /// The page isn't keeping up with this slide. Found out afresh each
+    /// time the page narrows, and kept for the next time it grows and no
+    /// longer: there a slow page has the rest of its room bare until it is
+    /// drawn, and one size on the way first had it wait twice as long. Kept
+    /// for good, one busy moment had a page carried along ever after, its
+    /// one long step slower to draw than the short ones.
+    private var slow = false
+    private var growing = false
+    private var slowNarrowing = false
+
+    func startRide(growing: Bool) {
+        if !self.growing { slowNarrowing = slow }
+        self.growing = growing
+        asked = nil
+        lates = 0
+        took = 0
+        slow = growing && slowNarrowing
+    }
+
+    /// Another page in this stage: what is known of the last one, and
+    /// WebKit's clip lifted round it, are not this one's.
+    func newPage() {
+        slow = false
+        slowNarrowing = false
+        startRide(growing: false)
+        letGo(rest: nil)
+        givenUp = nil
+    }
+
+    /// Where `web` goes in `stage`, and the size it is laid out at, as ⌘S's
+    /// slide takes it along; nil once the slide is over and WebKit has
+    /// drawn the page at its size, or where there is nothing to go by.
+    /// `landed`: when the slide was over, nil while it goes.
+    func place(_ web: WKWebView, in stage: NSView, riding ride: PageRide, landed: CFTimeInterval?) -> (shift: CGFloat, size: CGSize)? {
+        guard let window = stage.window, !window.inLiveResize, let root = web.layer, let clip = Self.frameClip(web) else {
+            asked = nil
+            return nil
+        }
+        let drawn = root.convert(clip.bounds, from: clip).size
+        guard drawn.width > 0, drawn.height > 0 else { asked = nil; return nil }
+        let bounds = stage.bounds.size
+        func near(_ a: CGSize, _ b: CGSize) -> Bool { abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 }
+        let now = CACurrentMediaTime()
+        let done = near(drawn, web.frame.size)
+        if let asked {
+            let late = now - asked > PageRide.slow
+            if done {
+                took = now - asked
+                lates = late ? lates + 1 : 0
+                self.asked = nil
+            }
+            if lates > 1 || now - asked > PageRide.stuck { slow = true }
+        } else if !done {
+            // Not drawn yet as the slide took it up, a tab just chosen:
+            // timed from here, or it would be waited for and never be slow.
+            asked = now
+        }
+        if let landed {
+            if near(drawn, bounds) {
+                asked = nil
+                return nil
+            }
+            // Given up on a second after the slide, whatever was asked of it
+            // when: a page whose drawing never takes its view's size was
+            // asked for nothing new, and was watched for good. Left in its
+            // place, not kept against an edge from before the slide, which
+            // sent it across by the column's width for a second more.
+            if now - landed > 1 {
+                asked = nil
+                rest = stage.convert(stage.bounds, to: nil)
+                givenUp = (bounds, drawn)
+                return nil
+            }
+        }
+        let size = landed != nil ? bounds : ride.size(asked: web.frame.size, drawn: done, slow: slow, stage: bounds, took: took)
+        if !near(size, web.frame.size) { asked = now }
+        // From two frames and a half late to three more.
+        let behind = slow ? 1 : asked.map { min(1, max(0, (now - $0 - PageRide.usual) / 0.025)) } ?? 0
+        let scale = window.backingScaleFactor
+        shift = (ride.shift(drawn: drawn.width, width: bounds.width, behind: behind) * scale).rounded() / scale
+        // The drawing may reach past the view either way: the stage cuts it.
+        if unclipped == nil, let outer = web.layer?.sublayers?.first(where: \.masksToBounds) {
+            outer.masksToBounds = false
+            unclipped = outer
+        }
+        clipsStage = true
+        cover(stage, web: web, drawn: drawn)
+        look(clip)
+        return (shift, size)
+    }
 
     /// The layer WebKit clips `web`'s main frame to, which takes the view's
     /// size in the same commit as WebKit's drawing at it.
@@ -836,7 +1030,12 @@ final class StageView: NSView {
         }
         if leftFullScreen?.fullscreenState == .notInFullscreen { leftFullScreen = nil }
         wanted = page
-        if chosen { bringHome() }
+        if chosen {
+            let clipped = pinned.clipsStage
+            pinned.newPage()
+            if clipped { applyCard() }
+            bringHome()
+        }
         settle()
     }
 
@@ -905,6 +1104,11 @@ final class StageView: NSView {
         // come back before that (see Tab.immersed), the page comes home at
         // its own size and is laid out once.
         if let web = wanted as? WKWebView, web.fullscreenState != .notInFullscreen {
+            // ⌘S's slide has no more to do with a page WebKit has taken:
+            // its clip and its place are WebKit's until it is back.
+            let clipped = pinned.clipsStage
+            pinned.letGo(rest: nil)
+            if clipped { applyCard() }
             for view in subviews where view !== web && Self.isPlaceholder(view) && view.frame != bounds {
                 view.frame = bounds
             }
@@ -1038,6 +1242,7 @@ final class StageView: NSView {
            let web = wanted as? WKWebView, let device = DevMode.shared.device(for: web) {
             // A device's size, in Developer Mode (DevEmulation): in the
             // middle across, from the top, no larger than the stage.
+            endRide()
             _ = pinned.letGo(rest: nil)
             let size = CGSize(width: min(device.width, bounds.width), height: min(device.height, bounds.height))
             let scale = window?.backingScaleFactor ?? 2
@@ -1045,10 +1250,19 @@ final class StageView: NSView {
             wanted.frame = CGRect(x: x, y: isFlipped ? 0 : bounds.height - size.height, width: size.width, height: size.height)
         } else if !(docked && subviews.contains(where: Self.isInspector)) {
             let clipped = pinned.clipsStage
-            let shift = pinned.place(wanted as? WKWebView, in: self)
-            wanted.frame = bounds.offsetBy(dx: shift, dy: 0)
+            if let riding, let web = wanted as? WKWebView,
+               let place = pinned.place(web, in: self, riding: riding, landed: landed) {
+                // From the top, as WebKit draws it.
+                web.frame = CGRect(x: place.shift, y: isFlipped ? 0 : bounds.height - place.size.height,
+                                   width: place.size.width, height: place.size.height)
+            } else {
+                endRide()
+                let shift = pinned.place(wanted as? WKWebView, in: self)
+                wanted.frame = bounds.offsetBy(dx: shift, dy: 0)
+            }
             if pinned.clipsStage != clipped { applyCard() }
         } else {
+            endRide()
             pinned.letGo(rest: nil)
         }
     }
@@ -1062,6 +1276,38 @@ final class StageView: NSView {
         return pinned
     }()
 
+    /// ⌘S's slide taking the page along, and whether the column has landed:
+    /// kept after that until WebKit has drawn the page at its size.
+    private var riding: PageRide?
+    private var landed: CFTimeInterval?
+
+    func ride(_ ride: PageRide?) {
+        if let ride {
+            if riding == nil || landed != nil { pinned.startRide(growing: ride.goal.width > bounds.width) }
+            riding = ride
+            landed = nil
+            needsLayout = true
+        } else if riding != nil, landed == nil {
+            riding?.left = 0
+            landed = CACurrentMediaTime()
+            if !(wanted is WKWebView) { endRide() }
+            needsLayout = true
+            // A page that draws nothing more wakes nothing to give it up.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.05) { [weak self] in
+                guard let self, self.riding != nil, self.landed != nil else { return }
+                self.needsLayout = true
+            }
+        }
+    }
+
+    /// Over, the column landed and the page drawn: what is kept unseen here
+    /// (`hold`) takes its size now.
+    private func endRide() {
+        guard landed != nil, riding != nil else { return }
+        riding = nil
+        if !calls.isEmpty { needsLayout = true }
+    }
+
     /// How far across the page is kept from its place (PinnedDrawing).
     var pinnedShift: CGFloat { pinned.shift }
 
@@ -1071,7 +1317,8 @@ final class StageView: NSView {
     /// you type in the tab in front.
     private func hold(_ view: NSView) {
         view.alphaValue = 0
-        if !(inspecting && subviews.contains(where: Self.isInspector)) { view.frame = bounds }
+        // Unseen, it has no part in ⌘S's slide: its size once, after it.
+        if riding == nil, !(inspecting && subviews.contains(where: Self.isInspector)) { view.frame = bounds }
         SecureInput.resign(view)
         SecureInput.scheduleRelease()
         let key = ObjectIdentifier(view)
