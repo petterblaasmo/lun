@@ -63,6 +63,48 @@ final class SwipeWatchTests: XCTestCase {
         XCTAssertEqual(try said(overscrollX: "none", overscrollY: "contain"), ["free"])
     }
 
+    /// A site that swaps its views without loading a page: the box a swipe
+    /// was over goes with its view, not at the next swipe. Twenty pages,
+    /// since the collector may take an address left on the stack for a box
+    /// still in use: the odd one may stay, not all of them.
+    func testABoxSwipedAtItsEdgeIsNotHeldAfterwards() throws {
+        let context = try XCTUnwrap(JSContext())
+        var trouble: String?
+        context.exceptionHandler = { _, error in trouble = error?.toString() }
+        context.evaluateScript("""
+        var heard = [], listeners = {}, timers = [], boxes = [];
+        var root = { nodeType: 1, parentElement: null, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
+        var document = { documentElement: root, body: null };
+        var window = this;
+        window.innerWidth = 800;
+        window.scrollX = 0;
+        window.addEventListener = function (name, listener) { (listeners[name] = listeners[name] || []).push(listener); };
+        window.webkit = { messageHandlers: { officeScroll: { postMessage: function (message) { heard.push(message.side); } } } };
+        function getComputedStyle(el) { return { overflowX: el === root ? 'visible' : 'auto', overscrollBehaviorX: 'auto', overscrollBehaviorY: 'auto' }; }
+        function setTimeout(run) { timers.push(run); }
+        function swiped() {
+          var box = { nodeType: 1, parentElement: root, scrollWidth: 1600, clientWidth: 800, scrollLeft: 0 };
+          boxes.push(new WeakRef(box));
+          listeners.wheel[listeners.wheel.length - 1]({ deltaX: -40, deltaY: 0, target: box, defaultPrevented: false });
+          timers.forEach(function (run) { run(); });
+          timers = [];
+        }
+        """)
+        for _ in 0..<20 {
+            context.evaluateScript("window.__officeSwipe = false")
+            context.evaluateScript(Swipe.watch)
+            context.evaluateScript("swiped()")
+        }
+        XCTAssertEqual(context.evaluateScript("heard.join()")?.toString(), Array(repeating: "free", count: 20).joined(separator: ","))
+        // Enough garbage for a collection: JSGarbageCollect is only a hint.
+        for _ in 0..<5 {
+            context.evaluateScript("(function () { for (var i = 0, last; i < 1000000; i++) last = { i: i, more: [i] }; })()")
+        }
+        let held = context.evaluateScript("boxes.filter(function (box) { return box.deref(); }).length")?.toInt32() ?? -1
+        XCTAssertTrue((0..<5).contains(held), "\(held) of 20 boxes still held")
+        XCTAssertNil(trouble)
+    }
+
     /// What the watch asks of the page as it scrolls. The visual viewport's
     /// place and the page's width make WebKit lay the page out before it
     /// answers; `window.scrollX` at the left edge does not. Up and down at
