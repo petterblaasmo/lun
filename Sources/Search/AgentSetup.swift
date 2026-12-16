@@ -3,9 +3,9 @@ import AppKit
 // How an agent's app is told about Lun: one line for each kind of client,
 // with this copy's own helper in it (build.sh puts it in
 // Contents/Helpers/lun), shown under "Let coding agents use Lun" while it
-// is on, to copy. The exact line, never a button that runs it: you see
-// what goes into another app before it goes, and nothing here writes to
-// another app's settings.
+// is on, to copy. Here, the exact line, never a button that runs it. Once,
+// after developer tools are first downloaded, Lun offers to run these
+// lines itself, naming each app before anything runs (AgentAutoSetup).
 
 enum AgentSetup {
     /// One kind of client, and what to paste into it.
@@ -47,7 +47,9 @@ enum AgentSetup {
     /// The plugin, from this repository's marketplace: Lun's server, the
     /// skill that says how to use it, and your dev servers' errors before
     /// each prompt. Both commands are the user's own scope by default.
-    static let pluginLine = "claude plugin marketplace add petterblaasmo/lun && claude plugin install lun@lun"
+    static let pluginMarketplaceLine = "claude plugin marketplace add petterblaasmo/lun"
+    static let pluginInstallLine = "claude plugin install lun@lun"
+    static let pluginLine = pluginMarketplaceLine + " && " + pluginInstallLine
 
     static func clients(helper path: String) -> [Client] {
         let shell = quoted(path)
