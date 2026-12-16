@@ -8,7 +8,6 @@
 - uBlock Origin Lite can use more of its regex rules: 163 of the 265 in its default lists, up from 129.
 - Video Speed Controller, and other extensions that work inside the page itself, work on a video added after the page loaded.
 - An extension's download keeps the name it asked for when the site redirects it, and the name of one that failed no longer ends up on your own later download.
-- A page an agent works in can ask for a passkey, right after the agent's own click or key. The Mac asks you each time.
 - Long-open pages let go of fields and boxes they have replaced, and a woken tab's saved storage leaves memory once the page has it back.
 
 ## 0.5.2

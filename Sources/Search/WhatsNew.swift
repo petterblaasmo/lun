@@ -101,15 +101,15 @@ enum WhatsNew {
             version: "0.5.3",
             date: "16 December",
             headline: "Sign-ins that keep up.",
-            lead: "The right account as you type, extensions that take less and block more, and passkeys for the agents you let in.",
+            lead: "The right account as you type, and extensions that take less memory, block more and keep their downloads' names.",
             painting: "backer-blue-900.webp",
             hero: Picture(light: "accounts-light.jpg", dark: "accounts-dark.jpg"),
             features: [
                 Feature(symbol: "person.text.rectangle", title: "Accounts as you type", line: "Only those that match"),
                 Feature(symbol: "puzzlepiece.extension", title: "Better extensions", line: "Bitwarden, uBlock Origin Lite"),
-                Feature(symbol: "person.badge.key", title: "Passkeys for agents", line: "You approve each one"),
+                Feature(symbol: "gauge.with.needle", title: "Video Speed Controller", line: "On videos that load later"),
             ],
-            more: ["Video Speed Controller on later videos", "Extensions' downloads keep their names"]
+            more: ["Extensions' downloads keep their names", "Less memory in long-open pages"]
         ),
         Release(
             version: "0.5.2",
