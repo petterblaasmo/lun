@@ -12133,6 +12133,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// Active rows stop; paused and failed rows are removed and release their
     /// in-memory resume data and the store they were asked with.
     func cancelDownload(_ entry: FetchEntry) {
+        forgetAsked(entry.request?.url)
         switch entry.state {
         case .downloading:
             guard let operation = fetches.beginStop(entry, action: .cancel) else { return }
@@ -12159,6 +12160,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         operation.download.cancel { resumeData in
             DispatchQueue.main.async {
                 guard let ended = fetches.stopped(operation, resumeData: resumeData) else { return }
+                ended.owner.forgetName(operation.download)
                 ended.owner.relinquish(operation.download)
             }
         }
@@ -12171,7 +12173,16 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         unlisted.remove(ObjectIdentifier(download))
     }
 
+    /// Stopped or failed before it had anywhere to go, a download never took
+    /// the name an extension gave it. Its row can still be tried again, under
+    /// a name of its own, and is the extension's until it goes.
+    private func forgetName(_ download: WKDownload) {
+        guard let asked = download.originalRequest?.url else { return }
+        namedDownloads[asked] = nil
+    }
+
     private func finderCancelled(_ download: WKDownload) {
+        forgetAsked(download.originalRequest?.url)
         guard let operation = fetches.beginFinderStop(download) else { return }
         stopDownload(operation)
     }
@@ -12889,7 +12900,7 @@ extension Browser: WKDownloadDelegate {
         suggestedFilename: String,
         completionHandler: @escaping (URL?) -> Void
     ) {
-        let asked = response.url.flatMap { namedDownloads.removeValue(forKey: $0) }
+        let asked = Browser.takeName(&namedDownloads, asked: download.originalRequest?.url, answered: response.url)
         let chosen = fetches.destination(for: download)
         let name = Browser.fileName(asked ?? suggestedFilename)
         let folders = asked.map(Browser.downloadFolders) ?? []
@@ -12905,6 +12916,7 @@ extension Browser: WKDownloadDelegate {
             if let file { keepDownloadsFolder(file.deletingLastPathComponent(), for: to.deletingLastPathComponent()) }
         }
         guard let file else {
+            forgetAsked(download.originalRequest?.url)
             LittleWindow.fileEnded(download, saved: nil)
             if let ended = fetches.destinationCancelled(download) {
                 ended.owner.relinquish(download)
@@ -12922,6 +12934,21 @@ extension Browser: WKDownloadDelegate {
         if chosen == nil { fetches.entry(for: download)?.inDefaultFolder = !prefs.asksWhereToSave && !askedInstead }
         completionHandler(file)
         announce("Downloading \(file.lastPathComponent)")
+    }
+
+    /// The name an extension asked for is kept under the address it asked
+    /// for, and a redirect answers from another: the asked one goes first.
+    static func takeName(_ named: inout [URL: String], asked: URL?, answered: URL?) -> String? {
+        asked.flatMap { named.removeValue(forKey: $0) } ?? answered.flatMap { named.removeValue(forKey: $0) }
+    }
+
+    /// A download given up for good: what an extension asked of it goes too,
+    /// or your own from the same address would be taken for the extension's.
+    /// For a file made in the extension that address is the whole file.
+    private func forgetAsked(_ address: URL?) {
+        guard let address else { return }
+        namedDownloads[address] = nil
+        if #available(macOS 15.4, *) { ExtensionShims.askedDownloads[address] = nil }
     }
 
     func downloadDidFinish(_ download: WKDownload) {
@@ -13148,6 +13175,7 @@ extension Browser: WKDownloadDelegate {
     ) {
         let entry = fetches.entry(for: download)
         guard let ended = fetches.fail(download, error: error, resumeData: resumeData) else { return }
+        ended.owner.forgetName(download)
         ended.owner.relinquish(download)
         LittleWindow.fileEnded(download, saved: nil)
         if let entry, Browser.movesAfterRefusal(entry, error) {
