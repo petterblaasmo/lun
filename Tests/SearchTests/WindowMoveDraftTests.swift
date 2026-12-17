@@ -10,6 +10,8 @@ import XCTest
 final class WindowMoveDraftTests: XCTestCase {
     private var browsers: [Browser] = []
     private var pages: [Tab] = []
+    /// Held here: a browser keeps its window weakly.
+    private var windows: [NSWindow] = []
     private var spaces: [Space] = []
     private var usedSpaces = false
 
@@ -39,6 +41,7 @@ final class WindowMoveDraftTests: XCTestCase {
         for page in pages { page.close() }
         browsers = []
         pages = []
+        windows = []
         Spaces.write(spaces)
         Shared.prefs.usesSpaces = usedSpaces
         Ask.testing = nil
@@ -82,13 +85,16 @@ final class WindowMoveDraftTests: XCTestCase {
     }
 
     /// A window for it far off every screen, clear and never ordered in,
-    /// known to Browsers as a real one is, for a drag to land in.
+    /// known to Browsers as a real one is, for a drag to land in. Placed
+    /// once made: macOS makes a titled window on a screen wherever it's asked.
     private func give(_ browser: Browser, windowAt x: CGFloat) {
-        let window = NSWindow(contentRect: NSRect(x: x, y: -20_000, width: 800, height: 500),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 500),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        window.setFrame(NSRect(x: x, y: -9_000, width: 800, height: 500), display: false)
         window.isReleasedWhenClosed = false
         window.alphaValue = 0
         window.ignoresMouseEvents = true
+        windows.append(window)
         browser.window = window
         Browsers.register(browser)
     }
@@ -138,8 +144,8 @@ final class WindowMoveDraftTests: XCTestCase {
     /// Dragged out over the other window, with the tabs picked along with it.
     func testADragAsksOnceAndCancelLeavesThemAll() async throws {
         let (here, there) = two()
-        give(here, windowAt: -20_000)
-        give(there, windowAt: -10_000)
+        give(here, windowAt: -9_000)
+        give(there, windowAt: -7_000)
         let one = try await page(in: here, typed: true)
         let two = try await page(in: here, typed: true)
         let rest = try await page(in: here, typed: false)
@@ -148,7 +154,9 @@ final class WindowMoveDraftTests: XCTestCase {
         XCTAssertEqual(here.pickedTabs.map(\.id), [one, two].map(\.id))
         let row = there.tabs.map(\.id)
 
-        XCTAssertTrue(here.dragOut(one, at: NSPoint(x: -9_600, y: -19_800)), "let go over the other window")
+        let over = try XCTUnwrap(there.window).frame
+        let point = NSPoint(x: over.midX, y: over.midY)
+        XCTAssertTrue(here.dragOut(one, at: point), "let go over the other window")
         try await until { !Ask.asked.isEmpty }
         XCTAssertEqual(Ask.asked, ["Move Tabs?"])
         XCTAssertEqual(here.tabs.map(\.id), [rest, one, two].map(\.id))
