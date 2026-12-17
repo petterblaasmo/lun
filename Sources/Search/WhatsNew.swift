@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.1",
+            date: "17 December",
+            headline: "Your spaces, by their icons.",
+            lead: "Every space has its icon under the sidebar. Keys in a small window stay in it, and a move asks before it loses a half-filled form.",
+            painting: "kittelsen-road-900.webp",
+            hero: Picture(light: "icons-light.jpg", dark: "icons-dark.jpg"),
+            features: [
+                Feature(symbol: "square.grid.2x2", title: "Icons for spaces", line: "The one you're in wears its colour"),
+                Feature(symbol: "macwindow.on.rectangle", title: "Small windows", line: "⇧⌘W closes only the small one"),
+                Feature(symbol: "square.and.pencil", title: "Half-filled forms", line: "Lun asks before a move loses one"),
+            ],
+            more: ["Paste and Go in small windows", "One question for many tabs"]
+        ),
+        Release(
             version: "0.6.0",
             date: "16 December",
             headline: "The Library, a swipe away.",
             lead: "Swipe past your first space for bookmarks, downloads and pictures. Copy a tab as you drag it, and take a split back.",
             painting: "astrup-kollen-900.webp",
-            hero: Picture(light: "swipe-light.jpg", dark: "swipe-dark.jpg"),
             features: [
                 Feature(symbol: "sidebar.left", title: "A smoother sidebar", line: "The page moves along on ⌘S"),
                 Feature(symbol: "plus.square.on.square", title: "Copy a tab or group", line: "Hold ⌥ as you drop it"),

@@ -1,1 +1,1 @@
-Lun 0.6.0: the Library is one swipe from your first space, ⌥-drag copies a tab or group, ⌘Z undoes a split, the page slides along with the sidebar, and Brave's current bookmarks come over.
+Lun 0.6.1: each space shows its icon in the sidebar, a small window's keys and menus stay in it, and moving a tab to another window asks before a half-filled form is lost.

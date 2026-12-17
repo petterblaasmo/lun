@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.1
+
+- Each space's button under the column shows its icon instead of a dot. The one on screen wears its colour, on a wash of it, and the others are grey. The colour follows your fingers along a swipe.
+- Keys and menu items for the page act on a small window's own page while it is in front. ⇧⌘W closes the small window, where it closed the browser window behind it with all its tabs, and Paste and Go, Copy Clean Link, Reading Mode, Add This Page, Stop Sound and Darken This Site no longer reach that window's tab.
+- ⇧⌘V while you type in a small window pastes without formatting.
+- Moving tabs to another window, from the menu or by dragging, asks first when a half-filled form would be lost, once for all of them. Cancel leaves every tab where it was.
+
 ## 0.6.0
 
 - Swipe past the first space and the Library comes in as a page of the column, following your fingers. The same swipe back puts it away, and its button slides it in from any space.
