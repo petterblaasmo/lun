@@ -40,6 +40,7 @@ A build of your own is signed ad hoc: passkeys and iCloud sync need Apple's prov
 - Small commits, in the form `feat:`, `fix:`, `refactor:`, `docs:`, `test:` or `chore:`, saying what changed and why.
 - If something visible changes, add a picture, before and after, light and dark.
 - Say how you checked it. "Not tried by hand" is a fine thing to say when it is true.
+- A draft gets a quick run on GitHub: it is built, and the test classes nearest the change run ("Quick tests"). Marking it ready runs every class ("Unit tests").
 
 ## How the code wants to be written
 
