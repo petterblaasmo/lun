@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import SRPMath
 import XCTest
 @testable import Search
 

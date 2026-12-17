@@ -6634,14 +6634,17 @@ final class Bench {
                 }
                 LittleWindow.all.last?.tab.go(to: url)
             case "key":
-                // ⌘ and a key on the newest one's page, as the app hands it
-                // on: the small windows' key monitor, then the page. A hidden
+                // ⌘ and a key on the newest one's page, with "shift" or "opt"
+                // in "mods" held too, as the app hands it on: the small
+                // windows' key monitor, then the page. A hidden
                 // window is never key, so a posted press would go elsewhere.
                 // The menu bar is left out: what it would do is not checked.
+                let mods = request["mods"] as? [String] ?? []
+                let flags: NSEvent.ModifierFlags = [.command, mods.contains("shift") ? .shift : [], mods.contains("opt") ? .option : []]
                 guard let little = LittleWindow.all.last, let page = little.tab.built,
                       let chars = request["chars"] as? String, let code = request["code"] as? Int,
                       let event = NSEvent.keyEvent(
-                        with: .keyDown, location: .zero, modifierFlags: .command,
+                        with: .keyDown, location: .zero, modifierFlags: flags,
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: little.windowNumber,
                         context: nil, characters: chars, charactersIgnoringModifiers: chars,
                         isARepeat: false, keyCode: UInt16(code))

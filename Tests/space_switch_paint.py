@@ -29,7 +29,7 @@ its way and once it has landed:
   it has landed.
 
 The icon at the foot is a button per space now (SpaceButtons), the one on
-screen a size up with a ring round it, in the middle of the foot: the dot
+screen on a wash of its colour, in the middle of the foot: the dot
 gave way to them when they became the default (6f230cac) and the switch was
 retired (207afc6f). Checked on them: the space lit is the coming one.
 """
@@ -85,22 +85,12 @@ def dot(image, scale):
 
 
 def dot_tint(image, scale):
-    """Blue or orange: the lit button's colour, the largest of the coloured
-    dots, a size up from the others (SpaceButton.lit)."""
+    """Blue or orange: the lit button's colour. The others are
+    grey (SpaceMark)."""
     foot = dot(image, scale).convert("RGB")
-    w, h = foot.size
-    px = foot.load()
-    columns = [[px[x, y] for y in range(h) if max(px[x, y]) - min(px[x, y]) > 80] for x in range(w)]
-    blobs, blob = [], []
-    for column in columns + [[]]:
-        if column:
-            blob += column
-        elif blob:
-            blobs.append(blob)
-            blob = []
-    if not blobs:
+    lit = [p for p in foot.getdata() if max(p) - min(p) > 80]
+    if not lit:
         return None
-    lit = max(blobs, key=len)
     return "One" if sum(b - r for r, _, b in lit) > 0 else "Two"
 
 

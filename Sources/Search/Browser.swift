@@ -381,7 +381,14 @@ final class Browser: NSObject, ObservableObject {
     /// With ⌘T's field up over a page and an address in it, typed or
     /// finished with Tab, that address is the one kept, not the page under
     /// the field (upstream Search #2210).
-    func bookmarkCurrent() {
+    ///
+    /// `little`: a small window's page instead, said there: it has no
+    /// button to hang the card from either.
+    func bookmarkCurrent(_ little: Tab? = nil) {
+        if let little {
+            if let url = little.address { bookmark(url, title: little.title, little: little) }
+            return
+        }
         if launching, let url = walkedRow.map({ $0.kind.isPlace ? $0.url : nil }) ?? Address.url(from: typed),
            ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host()?.isEmpty == false {
             dismiss()
@@ -393,16 +400,16 @@ final class Browser: NSObject, ObservableObject {
         bookmark(url, title: tab.title)
     }
 
-    private func bookmark(_ url: URL, title: String) {
+    private func bookmark(_ url: URL, title: String, little: Tab? = nil) {
         let kept = bookmarks.bookmark(for: url)
         guard let id = (kept ?? bookmarks.add(url, title: title))?.id else { return }
         // A new one goes into the folder picked last on the card, not the
         // top level every time. One kept before stays where it is.
         let folder = kept == nil ? bookmarks.lastFolder : nil
         if let folder { bookmarks.move(id, into: folder) }
-        guard !folded, !prefs.hidesBookmarksDoor else {
+        guard little == nil, !folded, !prefs.hidesBookmarksDoor else {
             let name = folder.flatMap { bookmarks.bookmark($0)?.title }
-            announce(kept == nil ? name.map { "Bookmarked in \($0)" } ?? "Bookmarked" : "Already a bookmark")
+            say(kept == nil ? name.map { "Bookmarked in \($0)" } ?? "Bookmarked" : "Already a bookmark", of: little)
             return
         }
         bookmarkCard = id
@@ -1030,12 +1037,12 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘⇧M. Whatever is making noise in this tab stops making noise.
-    func pauseMedia() {
-        guard let tab = active else { return }
+    func pauseMedia(_ tab: Tab? = nil) {
+        guard let tab = tab ?? active else { return }
         // An empty handler, not nil: see Tab.discard (#1031).
         tab.web.pauseAllMediaPlayback {}
         Store.interacted(with: tab.web)
-        announce("Paused")
+        say("Paused", of: tab)
     }
 
     // MARK: - taking things off pages
@@ -2508,7 +2515,7 @@ final class Browser: NSObject, ObservableObject {
         Task { @MainActor [weak self, weak tab] in
             await Self.clearSite(host, in: store)
             tab?.reload()
-            self?.announce("Cookies and data cleared for \(site)")
+            self?.say("Cookies and data cleared for \(site)", of: tab)
         }
     }
 
@@ -3649,7 +3656,7 @@ final class Browser: NSObject, ObservableObject {
     func copyCleanLink(of tab: Tab? = nil) {
         guard let url = (tab ?? tabInFront)?.address else { return }
         CleanLink.copy(url)
-        announce("Clean link copied")
+        say("Clean link copied", of: tab)
     }
 
     /// For pasting into notes and messages that read Markdown: a title that
@@ -3670,6 +3677,12 @@ final class Browser: NSObject, ObservableObject {
             .replacingOccurrences(of: "[", with: "\\[")
             .replacingOccurrences(of: "]", with: "\\]")
         return "[\(text)](\(url.absoluteString))"
+    }
+
+    /// `announce`, where the page is: a small window's says it at its own
+    /// foot, since this window is behind it or on no screen.
+    private func say(_ text: String, of tab: Tab?) {
+        if let little = tab.flatMap({ LittleWindow.holding($0.id) }) { little.say(text) } else { announce(text) }
     }
 
     func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil) {
@@ -7484,24 +7497,11 @@ final class Browser: NSObject, ObservableObject {
             self.finishGroupMove(group, members.filter { tab in self.tabs.contains { $0.id == tab.id } },
                                  groups: going, to: destination)
         }
-        let store = Spaces.store(for: target)
-        guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
-        // Any page with something typed and not sent, asked once.
-        var unsaved = false
-        let asked = DispatchGroup()
-        for tab in members where !tab.shy && tab.store !== store {
-            asked.enter()
-            tab.unsaved { if $0 { unsaved = true }; asked.leave() }
-        }
-        asked.notify(queue: .main) {
-            guard unsaved else { return complete() }
-            Ask.sure(
-                "Move Group?",
-                detail: "A page in this group has unsaved form entries. The group will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
-                confirm: "Move",
-                then: complete
-            )
-        }
+        askUnsaved(
+            members, goingTo: target, "Move Group?",
+            detail: "A page in this group has unsaved form entries. The group will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
+            then: complete
+        )
     }
 
     private func finishGroupMove(_ group: TabGroup, _ members: [Tab], groups: [UUID: TabGroup], to destination: Space) {
@@ -7546,23 +7546,11 @@ final class Browser: NSObject, ObservableObject {
                                      to: destination)
             then?()
         }
-        let store = Spaces.store(for: target)
-        guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
-        var unsaved = false
-        let asked = DispatchGroup()
-        for tab in members where !tab.shy && tab.store !== store {
-            asked.enter()
-            tab.unsaved { if $0 { unsaved = true }; asked.leave() }
-        }
-        asked.notify(queue: .main) {
-            guard unsaved else { return complete() }
-            Ask.sure(
-                "Move Folder?",
-                detail: "A page in this folder has unsaved form entries. The folder will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
-                confirm: "Move",
-                then: complete
-            )
-        }
+        askUnsaved(
+            members, goingTo: target, "Move Folder?",
+            detail: "A page in this folder has unsaved form entries. The folder will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
+            then: complete
+        )
     }
 
     /// Whether Move Folder to Space would take folder `id` to space
@@ -7644,22 +7632,30 @@ final class Browser: NSObject, ObservableObject {
             then?()
             self.offerRule(after: going, to: id)
         }
+        askUnsaved(
+            members, goingTo: id, "Move Tabs?",
+            detail: "A page among these tabs has unsaved form entries. They will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
+            then: complete
+        )
+    }
+
+    /// `move`, for tabs going to space `id` together: at once unless one that
+    /// reopens there, with other sign-ins, has unsaved form entries. Then
+    /// asked first, once for them all, and Cancel moves none.
+    private func askUnsaved(_ moving: [Tab], goingTo id: UUID, _ title: String, detail: String, then move: @escaping () -> Void) {
         let store = Spaces.store(for: id)
-        guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
+        let reopening = moving.filter { !$0.shy && $0.store !== store }
+        guard !reopening.isEmpty else { return move() }
         var unsaved = false
-        let asked = DispatchGroup()
-        for tab in members where !tab.shy && tab.store !== store {
-            asked.enter()
-            tab.unsaved { if $0 { unsaved = true }; asked.leave() }
-        }
-        asked.notify(queue: .main) {
-            guard unsaved else { return complete() }
-            Ask.sure(
-                "Move Tabs?",
-                detail: "A page among these tabs has unsaved form entries. They will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
-                confirm: "Move",
-                then: complete
-            )
+        var waiting = reopening.count
+        for tab in reopening {
+            tab.unsaved { typed in
+                if typed { unsaved = true }
+                waiting -= 1
+                guard waiting == 0 else { return }
+                guard unsaved else { return move() }
+                Ask.sure(title, detail: detail, confirm: "Move", then: move)
+            }
         }
     }
 
@@ -7760,25 +7756,50 @@ final class Browser: NSObject, ObservableObject {
     /// The tab's menu: Move to New Window, or to another window. The tab
     /// goes as it is, page and all, into the other window's row after the
     /// tab it's on, in front there; into a space with other sign-ins it
-    /// reopens with those, as Move to Space does. Not a pin: pins are
-    /// already in every window.
+    /// reopens with those, asking first when a page has unsaved form
+    /// entries, as Move to Space does. Not a pin: pins are already in
+    /// every window.
     func moveToWindow(_ tab: Tab, _ target: Browser?, at point: NSPoint? = nil) {
         moveToWindow([tab], target, at: point)
     }
 
     /// Several tabs carried together: all received before the new window
-    /// opens, so one drag makes one destination and keeps their order.
+    /// opens, so one drag makes one destination and keeps their order. One
+    /// question for them all, and none leaves until it is answered.
     func moveToWindow(_ moving: [Tab], _ target: Browser?, at point: NSPoint? = nil) {
-        guard !moving.isEmpty, target?.isPopup != true else { return }
-        guard moving.allSatisfy({ tab in tab.pin == nil && !tab.bench && tabs.contains(where: { $0.id == tab.id }) }),
-              target !== self,
-              target != nil || tabs.count > 1 || moving.contains(where: { !$0.isBlank }),
-              // A window of another profile is another browser: never there.
-              target.map({ $0.profileID == profileID }) ?? true,
-              // A private tab only ever into a private window, and the
-              // other way round (#352).
-              target.map({ $0.isPrivate == isPrivate }) ?? true
-        else { return }
+        guard canMove(moving, to: target) else { return }
+        // A new window opens in this space: every page is kept.
+        guard let target else { return finishWindowMove(moving, nil, at: point) }
+        let from = spaceID, to = target.spaceID
+        // One every window lists stays here as it is (showTwin).
+        askUnsaved(
+            moving.filter { !sharesTwin($0, with: target) }, goingTo: to, moving.count == 1 ? "Move Tab?" : "Move Tabs?",
+            detail: moving.count == 1
+                ? "This page has unsaved form entries. It will reopen in “\(target.space.name)” with that Space’s sign-ins, so the entries may be lost."
+                : "A page among these tabs has unsaved form entries. They will reopen in “\(target.space.name)” with that Space’s sign-ins, so the entries may be lost."
+        ) { [weak self, weak target] in
+            // Either window may have gone to another space, or closed, and a
+            // tab with it, while the question was up.
+            guard let self, let target, self.spaceID == from, target.spaceID == to, !target.shut, !target.retired else { return }
+            let going = moving.filter { tab in self.tabs.contains { $0 === tab } }
+            guard self.canMove(going, to: target) else { return }
+            self.finishWindowMove(going, target, at: point)
+        }
+    }
+
+    private func canMove(_ moving: [Tab], to target: Browser?) -> Bool {
+        guard !moving.isEmpty, target?.isPopup != true else { return false }
+        return moving.allSatisfy { tab in tab.pin == nil && !tab.bench && tabs.contains(where: { $0.id == tab.id }) }
+            && target !== self
+            && (target != nil || tabs.count > 1 || moving.contains { !$0.isBlank })
+            // A window of another profile is another browser: never there.
+            && target.map { $0.profileID == profileID } ?? true
+            // A private tab only ever into a private window, and the
+            // other way round (#352).
+            && target.map { $0.isPrivate == isPrivate } ?? true
+    }
+
+    private func finishWindowMove(_ moving: [Tab], _ target: Browser?, at point: NSPoint?) {
         let destination = target ?? Browser(record: WindowRecord(space: spaceID), privately: isPrivate)
         for tab in moving {
             // With Same tabs in every window, it is there already: that window
@@ -9246,14 +9267,16 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘⇧V, when nothing is being typed. What is in the clipboard, if it is a
-    /// place — or a search — in the tab you're on.
-    func pasteAndGo() {
+    /// place — or a search — in the tab you're on, or in `little`, a small
+    /// window's page.
+    func pasteAndGo(in little: Tab? = nil) {
         guard let text = NSPasteboard.general.string(forType: .string),
               let url = destination(for: text.trimmingCharacters(in: .whitespacesAndNewlines))
         else {
-            refusals += 1
+            if little == nil { refusals += 1 }
             return
         }
+        if let little { return little.go(to: url) }
         (active ?? tabs.first)?.go(to: url)
         editing = false
         typed = ""
@@ -11278,18 +11301,19 @@ final class Browser: NSObject, ObservableObject {
 
     /// ⇧⌘D: the site you're on, darkened or left as it is, the other way
     /// from now. Kept for the site; in a private tab, for this page alone.
-    func toggleDusk() {
-        guard prefs.darkensPages else { return darkenByBoost() }
-        guard canDusk, let tab = active else { return }
+    func toggleDusk(_ tab: Tab? = nil) {
+        let tab = tab ?? active
+        guard prefs.darkensPages else { return darkenByBoost(tab) }
+        guard canDusk(tab), let tab else { return }
         dusk(!tab.dusked, tab)
     }
 
     /// With dark pages off, as Lun has them (RetiredSettings), ⇧⌘D did
     /// nothing at all (#524). A site is darkened by its Boost then, so the
     /// key turns the Boost's Dark on and off, whatever look Lun has.
-    private func darkenByBoost() {
-        guard let host = BoostDoor.host(for: active) else { return }
-        announce(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is")
+    private func darkenByBoost(_ tab: Tab?) {
+        guard let host = BoostDoor.host(for: tab) else { return }
+        say(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is", of: tab)
     }
 
     func dusk(_ on: Bool, _ tab: Tab) {
@@ -11341,11 +11365,11 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    func toggleReader() {
-        guard let tab = active else { return }
-        tab.toggleReader { [weak self] worked in
+    func toggleReader(_ tab: Tab? = nil) {
+        guard let tab = tab ?? active else { return }
+        tab.toggleReader { [weak self, weak tab] worked in
             guard !worked else { return }
-            self?.announce("Nothing to read on this page")
+            self?.say("Nothing to read on this page", of: tab)
         }
     }
 
