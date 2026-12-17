@@ -419,9 +419,9 @@ final class SwipeBlendTests: XCTestCase {
         }
     }
 
-    /// The pill is on the dot of the space on screen, and passes from dot to
-    /// dot with the rows, squeezed or not: each drawn out as far as its
-    /// space is in sight.
+    /// The wash is on the icon of the space on screen, and passes from icon
+    /// to icon with the rows, squeezed or not: each as strong as its space
+    /// is in sight.
     func testTheMarkGoesWithTheRows() async throws {
         // Four spaces and the +, 22 wide, 2 between: a button every 24 points.
         let width: CGFloat = 118
@@ -429,23 +429,32 @@ final class SwipeBlendTests: XCTestCase {
                         width: width, height: 26, dark: false)
         try await Task.sleep(for: .milliseconds(200))
         defer { close(host) }
+        var seen: [(first: CGFloat, second: CGFloat, drawn: (first: CGFloat, second: CGFloat), what: String, line: UInt)] = []
         func check(_ first: CGFloat, _ second: CGFloat, _ what: String, line: UInt = #line) throws {
-            XCTAssertEqual(try dot(host, at: 11), first, accuracy: 1, "\(what): the first", line: line)
-            XCTAssertEqual(try dot(host, at: 35), second, accuracy: 1, "\(what): the second", line: line)
+            seen.append((first, second, (try wash(host, at: 11), try wash(host, at: 35)), what, line))
         }
-        try check(18, 8, "at rest")
+        try check(1, 0, "at rest")
         browser.spaceSwipe = -0.25 * page
-        try check(15.5, 10.5, "a quarter of the way")
+        try check(0.75, 0.25, "a quarter of the way")
         browser.spaceSwipe = -0.75 * page
-        try check(10.5, 15.5, "three quarters of the way")
+        try check(0.25, 0.75, "three quarters of the way")
         browser.spaceComing = ids[1]
         browser.comingSlot = 1
         browser.spaceSwipe = -page
-        try check(8, 18, "there, before it is taken")
+        try check(0, 1, "there, before it is taken")
         SpaceSwipe.shared.land(browser)
         browser.spaceSwipe = 0
         try await Task.sleep(for: .milliseconds(400))
-        try check(8, 18, "and after")
+        try check(0, 1, "and after")
+        // Each against its own at full strength: the first's at rest, the
+        // second's once it is taken.
+        let whole = (first: try XCTUnwrap(seen.first).drawn.first, second: try XCTUnwrap(seen.last).drawn.second)
+        XCTAssertGreaterThan(whole.first, 0.05, "the first's wash is drawn")
+        XCTAssertGreaterThan(whole.second, 0.05, "the second's wash is drawn")
+        for step in seen {
+            XCTAssertEqual(step.drawn.first / whole.first, step.first, accuracy: 0.08, "\(step.what): the first", line: step.line)
+            XCTAssertEqual(step.drawn.second / whole.second, step.second, accuracy: 0.08, "\(step.what): the second", line: step.line)
+        }
     }
 
     /// For the eye: the column mid-swipe, as it was and as it is, light and
@@ -577,18 +586,14 @@ final class SwipeBlendTests: XCTestCase {
         return (Double(c.redComponent), Double(c.blueComponent))
     }
 
-    /// How long the dot of the button whose middle is at `x` is drawn, in
-    /// points: what isn't the white the buttons are drawn on here, on the
-    /// row's middle line.
-    private func dot(_ host: NSView, at x: CGFloat) throws -> CGFloat {
+    /// How deep the wash is on the button whose middle is at `x`: how far
+    /// from the white the buttons are drawn on here, read above its icon in
+    /// the channel it has least of.
+    private func wash(_ host: NSView, at x: CGFloat) throws -> CGFloat {
         let rep = try shot(host)
         let scale = CGFloat(rep.pixelsWide) / host.bounds.width
-        let y = Int(13 * scale)
-        let inked = (Int((x - 11) * scale)..<Int((x + 11) * scale)).filter { x in
-            guard let c = rep.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB) else { return false }
-            return c.redComponent + c.greenComponent + c.blueComponent < 2.6
-        }
-        return CGFloat(inked.count) / scale
+        let c = try XCTUnwrap(rep.colorAt(x: Int(x * scale), y: Int(3 * scale))?.usingColorSpace(.sRGB))
+        return 1 - min(c.redComponent, c.greenComponent, c.blueComponent)
     }
 
     /// The column, or the bar across the top, as the window has them, on
