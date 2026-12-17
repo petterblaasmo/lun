@@ -1745,7 +1745,7 @@ final class AgentControl: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak session] in session?.justAdmitted = false }
         guard let browser = session.browser else { return }
         // Folded away, icons only (no room for the line), or a page full screen.
-        let bare = browser.folded || browser.layout.iconColumn || browser.active.map { browser.fillsHere($0) } == true
+        let bare = browser.tabsAway || browser.layout.iconColumn || browser.active.map { browser.fillsHere($0) } == true
         if bare {
             browser.announce(Self.admittedLine(session.client, stop: ShortcutStore.shared.display("file.stopAgent")))
         }

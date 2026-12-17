@@ -3,7 +3,9 @@ import QuartzCore
 import WebKit
 
 /// ⌘S pressed over and over in a window that is drawn but never seen, and
-/// each slide timed frame by frame (Bench "foldframes", idea 847).
+/// each slide timed frame by frame (Bench "foldframes", idea 847). "steps"
+/// says what each press is, in turn: "fold", ⌘S, or "peek", the folded
+/// column brought out or put back as the pointer at the window's edge does.
 ///
 /// A hidden probe draws nothing, so its browser window is first staged far
 /// off every screen and ordered in there, kept out of the app's hiding, with
@@ -30,6 +32,7 @@ enum FoldFrames {
         let times = min(40, max(1, request["times"] as? Int ?? 10))
         let span = request["span"] as? Double ?? 0.6
         let rest = request["rest"] as? Double ?? 0.35
+        let steps = request["steps"] as? [String] ?? ["fold"]
         if let slides = request["slides"] as? Bool { browser.prefs.slidesColumn = slides }
         guard stage(window) else { answer(["error": "the window would have shown"]); return }
         // Half a second for WebKit and the column to draw where they now are.
@@ -43,7 +46,8 @@ enum FoldFrames {
                             "atRest": census(window)])
                     return
                 }
-                once(browser, window, span: span, track: request["track"] as? Bool == true) { found in
+                once(browser, window, span: span, track: request["track"] as? Bool == true,
+                     peek: !steps.isEmpty && steps[n % steps.count] == "peek") { found in
                     presses.append(found)
                     later(rest) { press(n + 1) }
                 }
@@ -154,8 +158,9 @@ enum FoldFrames {
         }
     }
 
-    /// One ⌘S, timed for `span` seconds.
-    private static func once(_ browser: Browser, _ window: NSWindow, span: Double, track: Bool = false,
+    /// One ⌘S, or with `peek` the folded column out or back in, timed for
+    /// `span` seconds.
+    private static func once(_ browser: Browser, _ window: NSWindow, span: Double, track: Bool = false, peek: Bool = false,
                              _ done: @escaping @MainActor ([String: Any]) -> Void) {
         guard let root = window.contentView?.superview else { done([:]); return }
         func catches(in view: NSView) -> [NSView] {
@@ -196,7 +201,7 @@ enum FoldFrames {
         ticker.started = started
         if track { ticker.track = { geometry(browser, window) } }
         let cpu0 = cpu()
-        browser.toggleFold()
+        if peek { browser.peek(!browser.peeking) } else { browser.toggleFold() }
         var middle: [String: Any] = [:]
         later(0.1) { middle = census(window) }
         later(span) {
@@ -222,7 +227,7 @@ enum FoldFrames {
             }
             let first = moves.first.map { (($0 - started) * 1000).rounded() } ?? -1
             let last = moves.last.map { (($0 - started) * 1000).rounded() } ?? -1
-            done(["folded": browser.folded, "was": before,
+            done(["folded": browser.folded, "was": before, "peeking": browser.peeking,
                   "ticks": ticks.count, "tickWorst": pct(tickGaps, 1), "tickP95": pct(tickGaps, 0.95),
                   "moved": moves.count, "firstMs": first, "lastMs": last,
                   "worst": pct(gaps, 1), "p95": pct(gaps, 0.95), "median": pct(gaps, 0.5),
