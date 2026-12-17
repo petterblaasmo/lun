@@ -138,8 +138,8 @@ enum SettingsFile {
         "welcomed", SidebarDefault.settledKey, NewTabDefault.settledKey, "passkeys.for", "passkeys.entitled", UpdateNotice.hiddenKey,
         // Where things were left: the column narrowed to its strip, the
         // widths the column and the side panel were dragged to, the last
-        // answers to Which Space.
-        "sidebar.narrowed", "sidebar.width", "sidepanel.width", "links.ask.last",
+        // answers to Which Space, the folders files were last saved in.
+        "sidebar.narrowed", "sidebar.width", "sidepanel.width", "links.ask.last", "downloads.last",
         // This Mac's own: the downloads folder, the picture behind new tabs
         // (a copy in Lun's folder), and the rules that send links to spaces,
         // which name this Mac's spaces by their ids, with the sites whose

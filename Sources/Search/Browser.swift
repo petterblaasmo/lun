@@ -13133,14 +13133,15 @@ extension Browser: WKDownloadDelegate {
         let chosen = fetches.destination(for: download)
         let name = Browser.fileName(asked ?? suggestedFilename)
         let folders = asked.map(Browser.downloadFolders) ?? []
-        var file = chosen ?? (folders.isEmpty || prefs.asksWhereToSave ? whereToSave(name) : saveInside(folders, name))
+        let isPrivate = unlisted.contains(ObjectIdentifier(download))
+        var file = chosen ?? (folders.isEmpty || prefs.asksWhereToSave ? whereToSave(name, isPrivate: isPrivate) : saveInside(folders, name))
         // A downloads folder Search can't write to — gone, read-only, or one
         // macOS keeps it out of (Privacy & Security › Files and Folders) —
         // failed as "Cannot create file" at zero KB. Asked where instead, as
         // with Ask where to save on: a folder picked there is one it may use.
         var askedInstead = false
         if chosen == nil, !prefs.asksWhereToSave, let to = file, !(Browser.checksFolderForTest ?? Browser.canWrite)(to.deletingLastPathComponent()) {
-            file = askWhere(name)
+            file = askWhere(name, in: downloadsFolder)
             askedInstead = true
             if let file { keepDownloadsFolder(file.deletingLastPathComponent(), for: to.deletingLastPathComponent()) }
         }
@@ -13220,12 +13221,12 @@ extension Browser: WKDownloadDelegate {
         mimeType: String?,
         originatingURL: URL?
     ) {
-        guard let data, let file = whereToSave(suggestedFilename ?? "") else { return }
+        // A private page's file is named once and listed nowhere, as in
+        // `downloadDidFinish`: the list is written to disk and outlives it.
+        let kept = webView.configuration.websiteDataStore.isPersistent && anyTab(for: webView)?.shy != true
+        guard let data, let file = whereToSave(suggestedFilename ?? "", isPrivate: !kept) else { return }
         do {
             try data.write(to: file)
-            // A private page's file is named once and listed nowhere, as in
-            // `downloadDidFinish`: the list is written to disk and outlives it.
-            let kept = webView.configuration.websiteDataStore.isPersistent && anyTab(for: webView)?.shy != true
             Browser.markDownloaded(file, from: kept ? originatingURL : nil)
             if kept {
                 saved(file, from: originatingURL)
@@ -13272,11 +13273,14 @@ extension Browser: WKDownloadDelegate {
     /// Where a file goes: the downloads folder, or wherever you say when
     /// Settings says to ask. Nil when the question was cancelled. The name
     /// comes from the page, so only its last part is taken: never a path
-    /// out of the folder.
-    private func whereToSave(_ name: String) -> URL? {
-        let name = Browser.fileName(name)
-        guard prefs.asksWhereToSave else { return Browser.free(name, in: downloadsFolder) }
-        return askWhere(name)
+    /// out of the folder. The question opens where the last file was saved,
+    /// and a folder picked from a private window isn't remembered.
+    private func whereToSave(_ name: String, isPrivate: Bool) -> URL? {
+        let name = Browser.fileName(name), downloads = downloadsFolder
+        guard prefs.asksWhereToSave else { return Browser.free(name, in: downloads) }
+        guard let file = askWhere(name, in: prefs.panelFolder(for: downloads)) else { return nil }
+        if !isPrivate { prefs.savedLast(in: file.deletingLastPathComponent(), for: downloads) }
+        return file
     }
 
     /// Tests stand in for macOS's Files and Folders privacy, under which
@@ -13285,15 +13289,15 @@ extension Browser: WKDownloadDelegate {
     static var checksFolderForTest: ((URL) -> Bool)?
     /// Downloads refused while the question after a refusal is up.
     private static var waitingAfterRefusal: [(Browser, FetchEntry)]?
-    static var picksForTest: ((String) -> URL?)?
+    static var picksForTest: ((String, URL) -> URL?)?
 
-    /// The save panel, opened at the downloads folder. Nil when cancelled.
-    private func askWhere(_ name: String) -> URL? {
+    /// The save panel, opened at `folder`. Nil when cancelled.
+    private func askWhere(_ name: String, in folder: URL) -> URL? {
         let name = Browser.fileName(name)
-        if let pick = Browser.picksForTest { return pick(name) }
+        if let pick = Browser.picksForTest { return pick(name, folder) }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
-        panel.directoryURL = downloadsFolder
+        panel.directoryURL = folder
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let file = panel.url else { return nil }
         return Browser.makingWay(for: file)
@@ -13454,7 +13458,7 @@ extension Browser: WKDownloadDelegate {
                 return
             }
             Browser.waitingAfterRefusal = []
-            let picked = askWhere(entry.retryName)
+            let picked = askWhere(entry.retryName, in: downloadsFolder)
             let waiting = Browser.waitingAfterRefusal ?? []
             Browser.waitingAfterRefusal = nil
             guard let picked else {

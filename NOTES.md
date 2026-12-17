@@ -1,1 +1,1 @@
-Lun 0.6.1: each space shows its icon in the sidebar, a small window's keys and menus stay in it, and moving a tab to another window asks before a half-filled form is lost.
+Lun 0.6.2: what a darkened site embeds goes dark too, Zotero Connector saves articles with their PDF, and the save panel opens in the folder you last saved to.
