@@ -101,7 +101,7 @@ enum WhatsNew {
             version: "0.6.1",
             date: "17 December",
             headline: "Your spaces, by their icons.",
-            lead: "Every space has its icon under the sidebar. Keys in a small window stay in it, and a move asks before it loses a half-filled form.",
+            lead: "Each space shows its icon under the sidebar, easy to find at a glance. A small window keeps its keys to itself.",
             painting: "kittelsen-road-900.webp",
             hero: Picture(light: "icons-light.jpg", dark: "icons-dark.jpg"),
             features: [
