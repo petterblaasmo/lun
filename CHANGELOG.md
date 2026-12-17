@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.2
+
+- On a site you darken, what the page embeds from other sites, such as comments or a form, goes dark with it. It could stay light before: in a light window, and on macOS 27.3 in a dark one too.
+- Zotero Connector from the Chrome Web Store saves an article as one, with its title, authors, journal and PDF, instead of as a bare web page.
+- With Save downloads to set to Ask each time, the save panel opens in the folder you last saved to, also after a relaunch. If that folder is gone it opens in the downloads folder, and private windows leave nothing behind.
+
 ## 0.6.1
 
 - Each space's button under the column shows its icon instead of a dot. The one on screen wears its colour, on a wash of it, and the others are grey. The colour follows your fingers along a swipe.

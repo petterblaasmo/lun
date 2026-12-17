@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.2",
+            date: "17 December",
+            headline: "Dark pages, all the way in.",
+            lead: "Darken a site, and what it embeds goes dark with it. Zotero Connector saves articles whole, with their PDF.",
+            painting: "sohlberg-akershus-900.webp",
+            hero: Picture(light: "dark-light.jpg", dark: "dark-dark.jpg"),
+            features: [
+                Feature(symbol: "moon", title: "Darkened sites", line: "Comments and forms go dark too"),
+                Feature(symbol: "text.book.closed", title: "Zotero Connector", line: "Articles come with their PDF"),
+                Feature(symbol: "folder", title: "The save panel", line: "Opens in the folder you last used"),
+            ],
+            more: ["Your last folder, after a relaunch too"]
+        ),
+        Release(
             version: "0.6.1",
             date: "17 December",
             headline: "Your spaces, by their icons.",
             lead: "Each space shows its icon under the sidebar, easy to find at a glance. A small window keeps its keys to itself.",
             painting: "kittelsen-road-900.webp",
-            hero: Picture(light: "icons-light.jpg", dark: "icons-dark.jpg"),
             features: [
                 Feature(symbol: "square.grid.2x2", title: "Icons for spaces", line: "The one you're in wears its colour"),
                 Feature(symbol: "macwindow.on.rectangle", title: "Small windows", line: "⇧⌘W closes only the small one"),
