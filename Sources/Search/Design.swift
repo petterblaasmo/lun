@@ -493,7 +493,7 @@ enum Metrics {
         return CGFloat(min(depth, nestWhole)) * nestStep + CGFloat(max(0, depth - nestWhole)) * nestStepDeep
     }
     /// How far past its edge the pointer may go and still be on a column
-    /// out over the page (Fold.onColumn): a hand aiming at a row's close
+    /// out for a look (Fold.onColumn): a hand aiming at a row's close
     /// button, at the column's very edge, overshoots it by a few points.
     static let columnSlack: CGFloat = 24
     /// Pulled this far under sideMin, with Narrow to icons on, the column is

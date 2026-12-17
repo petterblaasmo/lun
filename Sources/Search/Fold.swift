@@ -923,7 +923,9 @@ struct Fold: View {
     /// to bring out; the rest of the time no move of it costs anything.
     private func watch() {
         if folding {
-            pointer.start { follow() }
+            // Let go of while the column is out, it may go now. Not to bring
+            // it: a selection dragged to the edge ends there too.
+            pointer.start({ follow() }, released: { if browser.peeking { follow() } })
         } else {
             pointer.stop()
         }
@@ -1454,7 +1456,7 @@ private final class Pointer {
     /// watch ends.
     private var accepted = false
 
-    func start(_ moved: @escaping @MainActor () -> Void) {
+    func start(_ moved: @escaping @MainActor () -> Void, released: @escaping @MainActor () -> Void) {
         guard local == nil, let window else { return }
         crossing = false
         last = nil
@@ -1468,14 +1470,14 @@ private final class Pointer {
         local = NSEvent.addLocalMonitorForEvents(matching: moves) { event in
             // The page hears the button come up before it is moved.
             if event.type == .leftMouseUp {
-                DispatchQueue.main.async { MainActor.assumeIsolated { moved() } }
+                DispatchQueue.main.async { MainActor.assumeIsolated { released() } }
             } else {
                 MainActor.assumeIsolated { moved() }
             }
             return event
         }
-        global = NSEvent.addGlobalMonitorForEvents(matching: moves) { _ in
-            MainActor.assumeIsolated { moved() }
+        global = NSEvent.addGlobalMonitorForEvents(matching: moves) { event in
+            MainActor.assumeIsolated { event.type == .leftMouseUp ? released() : moved() }
         }
     }
 
