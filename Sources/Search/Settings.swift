@@ -704,7 +704,7 @@ struct SettingsPanel: View {
             if mailDefault { return "Email links from other apps open here" }
             return mailHandler.map { "Email links from other apps go to \($0) now" } ?? item.detail
         case "downloads.folder":
-            return prefs.asksWhereToSave ? "Lun asks where each file goes, starting in \(prefs.downloads.lastPathComponent)"
+            return prefs.asksWhereToSave ? "Lun asks where each file goes, starting where the last one went"
                 : prefs.downloads.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")
         case "sync": return icloud.on && !sync.on ? "Off while Sync with iCloud is on" : sync.on ? sync.summary : item.detail
         case "icloud":
