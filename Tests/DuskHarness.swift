@@ -18,8 +18,8 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
     private struct Fixture {
         let name: String
         let html: String
-        /// What the page should measure: true, dark by itself.
-        let dark: Bool
+        /// What the page should measure: true, dark by itself; nil, nothing.
+        let dark: Bool?
         /// Whether it should end up darkened.
         let shown: Bool
         var sites: [String: Bool] = [:]
@@ -41,6 +41,11 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
         /// Each frame, by its document's title: whether it should end up
         /// darkened.
         var frames: [String: Bool] = [:]
+        /// The frames' own media query says light, as it does in a darkened
+        /// page from macOS 27.3, where a frame keeps its colour scheme.
+        var framesSayLight = false
+        /// Darkened by the site's Boost in a light window (Dusk.boosted).
+        var boostedInLight = false
         /// How long after the load to look.
         var settle: Double = 0.6
         /// Served from a scheme of its own (test-page://NAME/) rather than
@@ -453,6 +458,26 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
             <iframe src="data:text/html,<title>other-origin</title><style>body{background:%23fff}</style><p>Widget</p>"></iframe>
             """, dark: false, shown: true,
                 frames: ["light-frame": true, "dark-frame": false, "other-origin": true], settle: 1.2),
+        // The same, with each frame's media query saying light (#1606).
+        Fixture(name: "frames-that-say-light", html: """
+            <style>body{background:#fff;color:#111}iframe{width:200px;height:80px;border:0}</style><p>Page</p>
+            <iframe srcdoc="<title>light-frame</title><style>body{background:#fff;color:#111}</style><p>Comments</p>"></iframe>
+            <iframe srcdoc="<title>dark-frame</title><style>body{background:#111;color:#eee}</style><p>Player</p>"></iframe>
+            <iframe src="data:text/html,<title>other-origin</title><style>body{background:%23fff}</style><p>Widget</p>"></iframe>
+            """, dark: false, shown: true,
+                looks: ["getComputedStyle(document.querySelector('iframe')).colorScheme === 'normal'"],
+                frames: ["light-frame": true, "dark-frame": false, "other-origin": true], framesSayLight: true, settle: 1.2),
+        Fixture(name: "frames-on-a-dark-page-that-say-light", html: """
+            <style>body{background:#fff}@media (prefers-color-scheme: dark){body{background:#111;color:#eee}}iframe{width:200px;height:80px}</style>
+            <iframe srcdoc="<title>light-frame</title><style>body{background:#fff}</style><p>Widget</p>"></iframe>
+            """, dark: true, shown: false, frames: ["light-frame": false], framesSayLight: true, settle: 1.2),
+        // A Boost's dark in a light window takes the page's frames with it.
+        // The page isn't measured there, so nothing is learnt about its site.
+        Fixture(name: "frames-boosted-in-a-light-window", html: """
+            <style>body{background:#fff;color:#111}iframe{width:200px;height:80px;border:0}</style><p>Page</p>
+            <iframe srcdoc="<title>light-frame</title><style>body{background:#fff;color:#111}</style><p>Comments</p>"></iframe>
+            <iframe srcdoc="<title>dark-frame</title><style>body{background:#111;color:#eee}</style><p>Player</p>"></iframe>
+            """, dark: nil, shown: true, frames: ["light-frame": true, "dark-frame": false], boostedInLight: true, settle: 1.2),
         // A frame inside a frame, as W3Schools' "Try it" shows one: an
         // inline ground and a heading with no colour of its own.
         Fixture(name: "frames-nested", html: """
@@ -631,11 +656,19 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
         // Only this one site's answers, as Dusk.config hands them over.
         let host = "\(fixture.name).test"
         let config: [String: Any] = ["on": true, "host": host, "mode": fixture.mode, "editors": fixture.editors,
-                                     "choice": fixture.sites[host].map { $0 as Any } ?? NSNull(),
+                                     "always": fixture.boostedInLight,
+                                     "choice": (fixture.boostedInLight ? true : fixture.sites[host]).map { $0 as Any } ?? NSNull(),
                                      "known": fixture.seen[host].map { $0 as Any } ?? NSNull()]
         let json = String(data: (try? JSONSerialization.data(withJSONObject: config)) ?? Data(), encoding: .utf8) ?? "{}"
         let controller = configuration.userContentController
         controller.add(self, contentWorld: Self.world, name: "officeDusk")
+        if fixture.framesSayLight {
+            controller.addUserScript(WKUserScript(source: """
+            if (window.top !== window) window.matchMedia = function (query) {
+              return { media: query, matches: false, addEventListener: function () {}, removeEventListener: function () {} };
+            };
+            """, injectionTime: .atDocumentStart, forMainFrameOnly: false, in: Self.world))
+        }
         controller.addUserScript(WKUserScript(source: "(\(script))(\(json));", injectionTime: .atDocumentStart,
                                               forMainFrameOnly: false, in: Self.world))
         let web = WKWebView(frame: NSRect(x: 0, y: 0, width: 520, height: 320), configuration: configuration)
@@ -653,7 +686,7 @@ private final class DuskHarness: NSObject, NSApplicationDelegate, WKScriptMessag
         window.alphaValue = 0
         window.ignoresMouseEvents = true
         window.isReleasedWhenClosed = false
-        window.appearance = NSAppearance(named: .darkAqua)
+        window.appearance = NSAppearance(named: fixture.boostedInLight ? .aqua : .darkAqua)
         window.contentView = web
         window.orderFrontRegardless()
         current = web
