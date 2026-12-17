@@ -57,6 +57,8 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// windows takes the front, or the page is kept.
     private var returnsTo: NSRunningApplication?
     private var titling: AnyCancellable?
+    /// The menus, drawn again as what greys them changes on this page.
+    private var greying: AnyCancellable?
     /// No smaller than this, by hand or from a kept size: Zen's least.
     static let smallest = NSSize(width: 400, height: 300)
     /// Its size until one is left by hand: Zen's.
@@ -374,6 +376,15 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         titling = tab.objectWillChange.receive(on: RunLoop.main).sink { [weak self] _ in
             MainActor.assumeIsolated { self?.retitle() }
         }
+        greying = Publishers.Merge4(
+            tab.$address.map { $0 != nil }.removeDuplicates(), tab.$canGoBack.removeDuplicates(),
+            tab.$canGoForward.removeDuplicates(), tab.$dusked.removeDuplicates()
+        ).receive(on: RunLoop.main).sink { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.window.isKeyWindow else { return }
+                Front.shared.objectWillChange.send()
+            }
+        }
     }
 
     /// "Page — Little Lun", as Zen names its window: the Window menu, the
@@ -434,16 +445,17 @@ final class LittleWindow: NSObject, NSWindowDelegate {
 
     /// ⌘[ and ⌘] while the page has the keyboard go to the page first, as
     /// in the browser's window (ContentView.pageFirst): an editor outdents
-    /// and indents with them. WebKit sends one the page leaves unused back
-    /// through the app, and then it is this window's Back or Forward.
-    /// Several, as PageView.handed keeps: pressed twice before WebKit
-    /// answered, the first came back as a stranger and went to the menu,
-    /// which ran Back in the browser's window.
+    /// and indents with them. So do the commands of `afterPage`. WebKit
+    /// sends one the page leaves unused back through the app, and then it
+    /// is this window's. Several, as PageView.handed keeps: pressed twice
+    /// before WebKit answered, the first came back as a stranger and went
+    /// to the menu, which ran Back in the browser's window.
     private static var passed: [NSEvent] = []
 
     private func pageFirst(_ event: NSEvent) -> Bool {
-        guard event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
-              let key = event.charactersIgnoringModifiers, key == "[" || key == "]",
+        let bracket = event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command
+            && ["[", "]"].contains(event.charactersIgnoringModifiers)
+        guard bracket || Self.command(of: event).map(Self.afterPage.contains) == true,
               let page = tab.built, window.firstResponder === page else { return false }
         if let index = LittleWindow.passed.firstIndex(where: { PageView.same($0, event) }) {
             LittleWindow.passed.remove(at: index)
@@ -459,49 +471,109 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// the field's. The menu would run the command on the window behind,
     /// so its arrow items stand aside for this one press.
     private func leaveCaretKey(_ event: NSEvent) {
-        guard let combo = KeyCombo(event: event), combo.movesCaret,
-              tab.typing || tab.built?.inputContext != nil else { return }
+        guard let combo = KeyCombo(event: event), combo.movesCaret, typing else { return }
         let stolen = ContentView.silenceCaretEquivalents()
         if !stolen.isEmpty { DispatchQueue.main.async { ContentView.restoreCaretEquivalents(stolen) } }
     }
 
+    /// The commands about a page or its window, which are this window's
+    /// while it has the keys: from their keys, whatever Settings › Shortcuts
+    /// gives them (`take`), and from the menu bar (`menu`). Left to the
+    /// menus, they acted on the browser's tab, in a window behind this one
+    /// or none: ⇧⌘W closed that window with all its tabs.
+    static let commands = [
+        "file.closeTab", "file.closeWindow", "file.share", "file.savePage", "file.exportPDF", "file.print",
+        "edit.copyCleanLink", "edit.find", "edit.findNext", "edit.findPrevious",
+        "view.reload", "view.reloadOrigin", "view.clearSiteData", "view.reader", "view.dusk",
+        "view.zoomIn", "view.zoomOut", "view.actualSize",
+        "tabs.back", "tabs.forward", "tabs.next", "tabs.previous",
+        "tabs.duplicate", "tabs.copyAddress", "tabs.copyMarkdown", "tabs.pasteAndGo", "tabs.mute",
+        "bookmarks.add",
+    ]
+
+    /// Those a page that uses the key itself has first, as in the browser's
+    /// window: an editor's own ⌘F or ⌘D still works in a small window.
+    static let afterPage: Set = [
+        "edit.copyCleanLink", "edit.find", "edit.findNext", "edit.findPrevious", "view.reader", "view.dusk",
+        "tabs.duplicate", "tabs.pasteAndGo", "tabs.mute", "bookmarks.add",
+    ]
+
+    /// The one of `commands` a key press is, if it is one's.
+    private static func command(of event: NSEvent) -> String? {
+        guard let combo = KeyCombo(event: event) else { return nil }
+        return commands.first { ShortcutStore.shared.key(for: $0) == combo }
+    }
+
+    /// One of `commands` on this window and its page. False for any other.
+    ///
+    /// Find, Find Next and Previous, and Duplicate Tab do nothing: a small
+    /// window has no find bar and no row, and the tab behind isn't what
+    /// was asked about.
+    @discardableResult
+    func run(_ id: String) -> Bool {
+        let owner = browser ?? Browsers.acting
+        switch id {
+        case "file.closeTab", "file.closeWindow": window.performClose(nil)
+        // This page, and the sheet on this window.
+        case "file.print": owner.printPage(in: window)
+        case "file.share": owner.share(in: window)
+        case "file.savePage": owner.savePage(in: window)
+        case "file.exportPDF": owner.exportPDF(in: window)
+        case "edit.copyCleanLink": owner.copyCleanLink(of: tab)
+        case "edit.find", "edit.findNext", "edit.findPrevious", "tabs.duplicate": break
+        case "view.reload": tab.reload(fromOrigin: false)
+        case "view.reloadOrigin": tab.reload(fromOrigin: true)
+        case "view.clearSiteData": if Browser.hasSiteData(tab.pageAddress) { owner.clearSiteData(of: tab) }
+        case "view.reader": owner.toggleReader(tab)
+        case "view.dusk": owner.toggleDusk(tab)
+        // By the same factor as the browser's window, and remembered for
+        // the site the same way (see Tab.magnify).
+        case "view.zoomIn": tab.magnify(by: 1.1)
+        case "view.zoomOut": tab.magnify(by: 1 / 1.1)
+        case "view.actualSize": tab.resetZoom()
+        case "tabs.back": tab.back()
+        case "tabs.forward": tab.forward()
+        // Previous and next tab walk the small windows, not the row in the
+        // window behind this one.
+        case "tabs.next": step(1)
+        case "tabs.previous": step(-1)
+        case "tabs.copyAddress": copy(markdown: false)
+        case "tabs.copyMarkdown": copy(markdown: true)
+        case "tabs.pasteAndGo": owner.pasteAndGo(in: tab)
+        case "tabs.mute": owner.pauseMedia(tab)
+        case "bookmarks.add": owner.bookmarkCurrent(tab)
+        default: return false
+        }
+        return true
+    }
+
+    /// One of `commands` picked in the menu bar: the small window's that has
+    /// the keys, as its key is, and `browser`'s otherwise.
+    static func menu(_ id: String, in browser: Browser, key: NSWindow? = NSApp.keyWindow) {
+        if let little = owning(key), little.run(id) { return }
+        Command.named(id)?.run(browser)
+    }
+
+    /// Whether something is being typed in this window: in its page, in any
+    /// frame of it, or in a field laid over it.
+    private var typing: Bool {
+        tab.typing || tab.built?.inputContext != nil || window.firstResponder is NSTextView
+    }
+
     /// Its keys, before the browser's: ⌃Tab goes to the other small
-    /// windows, ⌘O keeps it, Escape and ⌘W close it, and the page's own
-    /// commands — copying its address, reloading it, zooming it, back and
-    /// forward, printing, sharing and saving it, previous and next among
-    /// the small windows — act on this page, on whatever keys Settings ›
-    /// Shortcuts gives them. Left to the menus, they acted on the browser's
-    /// tab, in a window behind this one or none, and said so there if
-    /// anywhere. Everything else is the page's.
+    /// windows, ⌘O keeps it, Escape and ⌘W close it, and `commands` act on
+    /// this page. Everything else is the page's.
     func take(_ event: NSEvent) -> Bool {
-        if let combo = KeyCombo(event: event) {
-            let keys = ShortcutStore.shared
-            if combo == keys.key(for: "tabs.copyAddress") { copy(markdown: false); return true }
-            if combo == keys.key(for: "tabs.copyMarkdown") { copy(markdown: true); return true }
-            if combo == keys.key(for: "view.reload") { tab.reload(fromOrigin: false); return true }
-            if combo == keys.key(for: "view.reloadOrigin") { tab.reload(fromOrigin: true); return true }
-            // By the same factor as the browser's window, and remembered
-            // for the site the same way (see Tab.magnify).
-            if combo == keys.key(for: "view.zoomIn") { tab.magnify(by: 1.1); return true }
-            if combo == keys.key(for: "view.zoomOut") { tab.magnify(by: 1 / 1.1); return true }
-            if combo == keys.key(for: "view.actualSize") { tab.resetZoom(); return true }
-            // Print, Share, Save Page As and Export as PDF: this page, and
-            // the sheet on this window. Taken here, not left to the menu,
-            // whose items are greyed by the browser's tab, or by there
-            // being no browser window at all.
-            let owner = browser ?? Browsers.acting
-            if combo == keys.key(for: "file.print") { owner.printPage(in: window); return true }
-            if combo == keys.key(for: "file.share") { owner.share(in: window); return true }
-            if combo == keys.key(for: "file.savePage") { owner.savePage(in: window); return true }
-            if combo == keys.key(for: "file.exportPDF") { owner.exportPDF(in: window); return true }
+        if let id = Self.command(of: event) {
             // An arrow the text system uses moves the caret in this page.
-            if combo.movesCaret, tab.typing || tab.built?.inputContext != nil { return false }
-            if combo == keys.key(for: "tabs.back") { tab.back(); return true }
-            if combo == keys.key(for: "tabs.forward") { tab.forward(); return true }
-            // Previous and next tab walk the small windows, not the row
-            // in the window behind this one.
-            if combo == keys.key(for: "tabs.next") { step(1); return true }
-            if combo == keys.key(for: "tabs.previous") { step(-1); return true }
+            if typing, KeyCombo(event: event)?.movesCaret == true { return false }
+            // ⇧⌘V while you type is paste without formatting, as in the
+            // browser's window, never a page loaded over what you typed.
+            if id == "tabs.pasteAndGo", typing {
+                _ = window.firstResponder?.tryToPerform(#selector(NSTextView.pasteAsPlainText(_:)), with: nil)
+                return true
+            }
+            return run(id)
         }
         let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
         let key = event.shortcutCharacters
@@ -593,6 +665,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
             keep()
         }
     }
+
+    /// A line at its foot, where the browser's window says its own.
+    func say(_ text: String) { note.say(text) }
 
     /// Its page's address on the pasteboard, plain or as a Markdown link,
     /// said at the foot of the window as the browser's window says it.
@@ -715,6 +790,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     func windowWillClose(_ notification: Notification) {
         rememberFrame()
         titling = nil
+        greying = nil
         // Back to the app the link came from, if this window still had the
         // front: Zen's returnToPreviousApplication.
         if let app = returnsTo, !kept, window.isKeyWindow, NSApp.isActive, Links.live {

@@ -381,7 +381,14 @@ final class Browser: NSObject, ObservableObject {
     /// With ⌘T's field up over a page and an address in it, typed or
     /// finished with Tab, that address is the one kept, not the page under
     /// the field (upstream Search #2210).
-    func bookmarkCurrent() {
+    ///
+    /// `little`: a small window's page instead, said there: it has no
+    /// button to hang the card from either.
+    func bookmarkCurrent(_ little: Tab? = nil) {
+        if let little {
+            if let url = little.address { bookmark(url, title: little.title, little: little) }
+            return
+        }
         if launching, let url = walkedRow.map({ $0.kind.isPlace ? $0.url : nil }) ?? Address.url(from: typed),
            ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host()?.isEmpty == false {
             dismiss()
@@ -393,16 +400,16 @@ final class Browser: NSObject, ObservableObject {
         bookmark(url, title: tab.title)
     }
 
-    private func bookmark(_ url: URL, title: String) {
+    private func bookmark(_ url: URL, title: String, little: Tab? = nil) {
         let kept = bookmarks.bookmark(for: url)
         guard let id = (kept ?? bookmarks.add(url, title: title))?.id else { return }
         // A new one goes into the folder picked last on the card, not the
         // top level every time. One kept before stays where it is.
         let folder = kept == nil ? bookmarks.lastFolder : nil
         if let folder { bookmarks.move(id, into: folder) }
-        guard !folded, !prefs.hidesBookmarksDoor else {
+        guard little == nil, !folded, !prefs.hidesBookmarksDoor else {
             let name = folder.flatMap { bookmarks.bookmark($0)?.title }
-            announce(kept == nil ? name.map { "Bookmarked in \($0)" } ?? "Bookmarked" : "Already a bookmark")
+            say(kept == nil ? name.map { "Bookmarked in \($0)" } ?? "Bookmarked" : "Already a bookmark", of: little)
             return
         }
         bookmarkCard = id
@@ -1030,12 +1037,12 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘⇧M. Whatever is making noise in this tab stops making noise.
-    func pauseMedia() {
-        guard let tab = active else { return }
+    func pauseMedia(_ tab: Tab? = nil) {
+        guard let tab = tab ?? active else { return }
         // An empty handler, not nil: see Tab.discard (#1031).
         tab.web.pauseAllMediaPlayback {}
         Store.interacted(with: tab.web)
-        announce("Paused")
+        say("Paused", of: tab)
     }
 
     // MARK: - taking things off pages
@@ -2508,7 +2515,7 @@ final class Browser: NSObject, ObservableObject {
         Task { @MainActor [weak self, weak tab] in
             await Self.clearSite(host, in: store)
             tab?.reload()
-            self?.announce("Cookies and data cleared for \(site)")
+            self?.say("Cookies and data cleared for \(site)", of: tab)
         }
     }
 
@@ -3649,7 +3656,7 @@ final class Browser: NSObject, ObservableObject {
     func copyCleanLink(of tab: Tab? = nil) {
         guard let url = (tab ?? tabInFront)?.address else { return }
         CleanLink.copy(url)
-        announce("Clean link copied")
+        say("Clean link copied", of: tab)
     }
 
     /// For pasting into notes and messages that read Markdown: a title that
@@ -3670,6 +3677,12 @@ final class Browser: NSObject, ObservableObject {
             .replacingOccurrences(of: "[", with: "\\[")
             .replacingOccurrences(of: "]", with: "\\]")
         return "[\(text)](\(url.absoluteString))"
+    }
+
+    /// `announce`, where the page is: a small window's says it at its own
+    /// foot, since this window is behind it or on no screen.
+    private func say(_ text: String, of tab: Tab?) {
+        if let little = tab.flatMap({ LittleWindow.holding($0.id) }) { little.say(text) } else { announce(text) }
     }
 
     func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil) {
@@ -9246,14 +9259,16 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘⇧V, when nothing is being typed. What is in the clipboard, if it is a
-    /// place — or a search — in the tab you're on.
-    func pasteAndGo() {
+    /// place — or a search — in the tab you're on, or in `little`, a small
+    /// window's page.
+    func pasteAndGo(in little: Tab? = nil) {
         guard let text = NSPasteboard.general.string(forType: .string),
               let url = destination(for: text.trimmingCharacters(in: .whitespacesAndNewlines))
         else {
-            refusals += 1
+            if little == nil { refusals += 1 }
             return
         }
+        if let little { return little.go(to: url) }
         (active ?? tabs.first)?.go(to: url)
         editing = false
         typed = ""
@@ -11278,18 +11293,19 @@ final class Browser: NSObject, ObservableObject {
 
     /// ⇧⌘D: the site you're on, darkened or left as it is, the other way
     /// from now. Kept for the site; in a private tab, for this page alone.
-    func toggleDusk() {
-        guard prefs.darkensPages else { return darkenByBoost() }
-        guard canDusk, let tab = active else { return }
+    func toggleDusk(_ tab: Tab? = nil) {
+        let tab = tab ?? active
+        guard prefs.darkensPages else { return darkenByBoost(tab) }
+        guard canDusk(tab), let tab else { return }
         dusk(!tab.dusked, tab)
     }
 
     /// With dark pages off, as Lun has them (RetiredSettings), ⇧⌘D did
     /// nothing at all (#524). A site is darkened by its Boost then, so the
     /// key turns the Boost's Dark on and off, whatever look Lun has.
-    private func darkenByBoost() {
-        guard let host = BoostDoor.host(for: active) else { return }
-        announce(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is")
+    private func darkenByBoost(_ tab: Tab?) {
+        guard let host = BoostDoor.host(for: tab) else { return }
+        say(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is", of: tab)
     }
 
     func dusk(_ on: Bool, _ tab: Tab) {
@@ -11341,11 +11357,11 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    func toggleReader() {
-        guard let tab = active else { return }
-        tab.toggleReader { [weak self] worked in
+    func toggleReader(_ tab: Tab? = nil) {
+        guard let tab = tab ?? active else { return }
+        tab.toggleReader { [weak self, weak tab] worked in
             guard !worked else { return }
-            self?.announce("Nothing to read on this page")
+            self?.say("Nothing to read on this page", of: tab)
         }
     }
 
