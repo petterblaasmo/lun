@@ -123,6 +123,15 @@ final class Dusk: ObservableObject {
 
     static let letGo = "window.__officeDusk && window.__officeDusk.update({ on: false })"
 
+    /// Whether a page on a site still to be looked at (unsure) is let go
+    /// rather than looked at: one darkened on a site measured dark by
+    /// itself, where what darkened it was a choice now taken back (#1652).
+    /// A private tab keeps its own ⇧⌘D (forced), and a page not measured
+    /// yet, or measured light, is looked at as before.
+    nonisolated static func letsGoUnsure(dusked: Bool, shy: Bool, native: Bool?) -> Bool {
+        dusked && !shy && native == true
+    }
+
     /// A private tab's ⇧⌘D: this page, whatever it measured, kept nowhere.
     func forced(for host: String, _ on: Bool) -> String {
         on ? Dusk.page(config(for: host, chosen: true)) : "window.__officeDusk && window.__officeDusk.force(false)"
