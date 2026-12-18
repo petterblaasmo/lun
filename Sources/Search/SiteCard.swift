@@ -342,6 +342,8 @@ struct SiteCard: View {
     @State private var deeper: Bool
     @State private var showingPermissions = false
     @ObservedObject private var notifications = SiteNotifications.shared
+    /// Reach Servers on This Mac's line comes and goes with Developer Mode.
+    @ObservedObject private var devMode = DevMode.shared
     /// Whether this Mac trusts the site's certificate. Unknown until it has
     /// been asked, off the main thread: asking can go to the network.
     @State private var certified: Bool?
@@ -436,6 +438,9 @@ struct SiteCard: View {
                 darken
                 if DevMode.host(of: tab.pageAddress) != nil {
                     Developer(tab: tab)
+                }
+                if let host = LocalServers.site(tab.pageAddress, shy: tab.shy) {
+                    LocalServersLine(host: host)
                 }
                 // While coding agents may use Lun: whether one asks you
                 // before it sends a form here, as the hand on its line sets.
@@ -731,6 +736,37 @@ struct SiteCard: View {
                 Switch(on: Binding(get: { mode.isOn(tab) }, set: { mode.set($0, for: tab.pageAddress, shy: tab.shy) }))
             }
             .help("The page's whole address and quick tools: Web Inspector, reload ignoring cache, cache off")
+        }
+    }
+
+    /// Reach Servers on This Mac (LocalServers.swift): under Developer
+    /// Mode, only while it is on for an https site, and never in a private
+    /// tab. On takes effect from the page's next load, and the line says
+    /// so; off holds at once.
+    private struct LocalServersLine: View {
+        let host: String
+        private let was: Bool
+        @State private var on: Bool
+
+        init(host: String) {
+            self.host = host
+            was = LocalServers.chosen(host)
+            _on = State(initialValue: was)
+        }
+
+        var body: some View {
+            Line("Reach Servers on This Mac") {
+                if on, !was {
+                    Text("after a reload")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Palette.muted)
+                        .fixedSize()
+                }
+                Switch(on: $on)
+            }
+            .help("Lets this site's page reach http servers on localhost, 127.0.0.1 and [::1], as Chrome does. "
+                + "No cookies are sent; CORS still applies; frames from other sites can't use it. Not WebSockets or workers.")
+            .onChange(of: on) { _, value in LocalServers.set(value, for: host) }
         }
     }
 
