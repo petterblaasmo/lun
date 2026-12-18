@@ -3590,6 +3590,9 @@ final class Browser: NSObject, ObservableObject {
     /// The tab an "Opened in a new tab" line is about: clicked, the line
     /// goes to it, as Arc's does, and it stays long enough to be clicked.
     @Published private(set) var announcedTab: Tab.ID?
+    /// The window a "Pop-up blocked" line is about, and the tab that asked:
+    /// clicked, the line opens it as the tab's sign would (PopUnders.swift).
+    @Published private(set) var announcedPopup: (tab: Tab.ID, popup: BlockedPopup)?
     /// "Always open notion.so in Work?", after a tab was moved there (see
     /// SpaceRoutes.offer).
     @Published var ruleOffer: RuleOffer?
@@ -3685,16 +3688,18 @@ final class Browser: NSObject, ObservableObject {
         if let little = tab.flatMap({ LittleWindow.holding($0.id) }) { little.say(text) } else { announce(text) }
     }
 
-    func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil) {
+    func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil,
+                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil) {
         announcement = text
         announcedFile = file
         announcedTab = tab
+        announcedPopup = popup
         hush?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.unsay() }
         hush = work
         // A line that can be clicked stays long enough to reach: a file's
         // longest, as its name is read first.
-        let stay: TimeInterval = file != nil ? 4 : tab != nil ? 3 : 1.7
+        let stay: TimeInterval = file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7
         DispatchQueue.main.asyncAfter(deadline: .now() + stay, execute: work)
     }
 
@@ -3702,6 +3707,7 @@ final class Browser: NSObject, ObservableObject {
         announcement = nil
         announcedFile = nil
         announcedTab = nil
+        announcedPopup = nil
     }
 
     /// A line no longer true, taken down if it is still up.
@@ -3719,6 +3725,17 @@ final class Browser: NSObject, ObservableObject {
         hush?.cancel()
         unsay()
         select(tab)
+    }
+
+    /// The "Pop-up blocked" line, clicked: the window opened as from the
+    /// tab's sign, and the line gone. One the sign already opened, or a tab
+    /// gone since, is left alone.
+    func openAnnouncedPopup() {
+        guard let announced = announcedPopup, let tab = tabs.first(where: { $0.id == announced.tab }),
+              tab.blockedPopups.contains(where: { $0.id == announced.popup.id }) else { return }
+        hush?.cancel()
+        unsay()
+        openBlocked(announced.popup, from: tab)
     }
 
     /// The names extensions asked their downloads to be saved under.
@@ -11938,6 +11955,14 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                                        host: action.sourceFrame.securityOrigin.host),
                              press: opener.popupGesture.press, sized: popup) {
             opener.noteBlocked(action.request.url)
+            // Said at the window's foot as well: this one follows your own
+            // press, once for it, and the row's sign may not be on screen
+            // at all (PopUnders.swift). A small window has the sign beside
+            // its address, where you are looking.
+            if LittleWindow.holding(opener.id) == nil,
+               let refused = opener.blockedPopups.last(where: { $0.url == action.request.url }) {
+                announce("Pop-up blocked", popup: (opener.id, refused))
+            }
             return nil
         }
         // A link clicked open in a new tab, to a site Settings sends to
