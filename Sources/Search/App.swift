@@ -741,14 +741,44 @@ final class CursorGroundView: NSView {
         window?.invalidateCursorRects(for: self)
     }
 
+    // Only a new size, and once at the end of a live resize: laid out again
+    // at every frame of one, the window's cursor rects were thrown away and
+    // asked for again each time (#1636).
+    private var armedSize: NSSize?
+
     override func layout() {
         super.layout()
+        guard bounds.size != armedSize, !inLiveResize else { return }
+        armedSize = bounds.size
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        armedSize = bounds.size
         window?.invalidateCursorRects(for: self)
     }
 }
 
 private final class WeakWindow {
     weak var window: NSWindow?
+}
+
+/// A window's size, for a space's gradient to run across the whole of it
+/// (washRoom): watched only by WashRoomed, so a resize runs again what
+/// draws a gradient and not the window's whole view (#1636).
+final class WindowRoom: ObservableObject {
+    @Published var size: CGSize = .zero
+}
+
+/// The window's size handed down as washRoom, from a room ContentView holds
+/// without watching.
+private struct WashRoomed: ViewModifier {
+    @ObservedObject var room: WindowRoom
+
+    func body(content: Content) -> some View {
+        content.environment(\.washRoom, room.size)
+    }
 }
 
 struct ContentView: View {
@@ -781,10 +811,14 @@ struct ContentView: View {
     @State private var farRoom: CGFloat?
     @Environment(\.displayScale) private var displayScale
     @State private var immersionRevision = 0
-    /// The window's width, for a side panel that leaves the page some room.
+    /// The window's width, for a side panel that leaves the page some room:
+    /// kept only while there is one (`measured`).
     @State private var across: CGFloat = 0
-    /// And its height, for a space's gradient to run across the whole window.
-    @State private var tall: CGFloat = 0
+    /// The window's size, for a space's gradient to run across the whole
+    /// window. Held, not watched: as state here, every frame of a resize ran
+    /// this whole body again for the gradients alone (#1636); WashRoomed
+    /// hands it to them.
+    @State private var windowRoom = WindowRoom()
     /// The column's and the side panel's widths while their edges are held.
     @StateObject private var edges = HeldEdges()
 
@@ -979,9 +1013,9 @@ struct ContentView: View {
         }
         .ignoresSafeArea()
         .background { fullscreenWatch }
-        .background { GeometryReader { geo in Color.clear.onAppear { across = geo.size.width; tall = geo.size.height }
-            .onChange(of: geo.size.width) { _, width in across = width }
-            .onChange(of: geo.size.height) { _, height in tall = height } } }
+        .background { GeometryReader { geo in Color.clear.onAppear { measured(geo.size) }
+            .onChange(of: geo.size) { _, size in measured(size) } } }
+        .onChange(of: panelUp) { _, up in if up { measured(windowRoom.size) } }
         .animation(Motion.glide, value: browser.sidebar)
         .animation(Motion.glide, value: browser.prefs.sidePosition)
         .onChange(of: chrome) { old, new in make(room: new, after: old) }
@@ -1178,6 +1212,14 @@ struct ContentView: View {
     /// that extension may see, and no page filling the screen.
     private var panelUp: Bool {
         browser.sidePanelShown && browser.sidePanel != nil && !browser.sidePanelHeld && fullscreenTab == nil
+    }
+
+    /// The window's size, measured: the gradients' at once (WashRoomed), and
+    /// the width here only while the side panel is up, the one thing in
+    /// this body that asks for it.
+    private func measured(_ size: CGSize) {
+        if windowRoom.size != size { windowRoom.size = size }
+        if panelUp, across != size.width { across = size.width }
     }
 
     /// The side panel's width as drawn: as you left it, or narrower in a
@@ -1554,7 +1596,7 @@ struct ContentView: View {
             .animation(Motion.settle, value: browser.fileImport != nil)
             .environment(\.tabShortcutNumbers, browser.tabShortcutNumbers)
             // One gradient across the column, the bars and the ground alike.
-            .environment(\.washRoom, CGSize(width: across, height: tall))
+            .modifier(WashRoomed(room: windowRoom))
             // And as strongly, Subtle, Rich or Vivid, as the space on screen asks.
             .environment(\.washStrength, browser.washStrength)
             // With as much grain as it asks for.
