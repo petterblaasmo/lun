@@ -440,7 +440,7 @@ struct SiteCard: View {
                     Developer(tab: tab)
                 }
                 if let host = LocalServers.site(tab.pageAddress, shy: tab.shy) {
-                    LocalServersLine(host: host)
+                    LocalServersLine(host: host, ready: LocalServers.ready(tab.built))
                 }
                 // While coding agents may use Lun: whether one asks you
                 // before it sends a form here, as the hand on its line sets.
@@ -636,11 +636,14 @@ struct SiteCard: View {
     /// open stays as it came, and the line says so once flipped.
     private struct Sound: View {
         let host: String
+        /// Whether this tab's page view has the handler (LocalServers.ready).
+        let ready: Bool
         private let was: Bool
         @State private var on: Bool
 
-        init(host: String) {
+        init(host: String, ready: Bool) {
             self.host = host
+            self.ready = ready
             was = Autoplay.allowed(host)
             _on = State(initialValue: was)
         }
@@ -745,11 +748,14 @@ struct SiteCard: View {
     /// so; off holds at once.
     private struct LocalServersLine: View {
         let host: String
+        /// Whether this tab's page view has the handler (LocalServers.ready).
+        let ready: Bool
         private let was: Bool
         @State private var on: Bool
 
-        init(host: String) {
+        init(host: String, ready: Bool) {
             self.host = host
+            self.ready = ready
             was = LocalServers.chosen(host)
             _on = State(initialValue: was)
         }
@@ -757,7 +763,7 @@ struct SiteCard: View {
         var body: some View {
             Line("Reach Servers on This Mac") {
                 if on, !was {
-                    Text("after a reload")
+                    Text(ready ? "after a reload" : "in a new tab")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)
                         .fixedSize()

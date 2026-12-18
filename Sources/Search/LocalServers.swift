@@ -24,7 +24,9 @@ import WebKit
 // unless the server allows the site.
 //
 // Turned on, it takes effect from the page's next load: the script goes in
-// as a document starts, and the card says so. Turned off, the handler
+// as a document starts, and the card says so. Until a site has it on, no
+// tab carries the handler (`inUse`); a tab made before the first one has
+// none, and the card says to open the page in a new tab. Turned off, the handler
 // refuses at once, the page up now included.
 //
 // Not covered: WebSockets (ws:// from https is mixed content as well, and a
@@ -48,13 +50,28 @@ enum LocalServers {
         Store.settings.bool(forKey: prefix + host)
     }
 
-    /// Off keeps nothing, as Grounded's does.
+    /// Off keeps nothing, as Grounded's does. The first site turned on
+    /// makes the scheme secure there and then, for the tabs made after it.
     static func set(_ on: Bool, for host: String) {
         if on {
             Store.settings.set(true, forKey: prefix + host)
+            inUse = true
+            register(Web.pool)
         } else {
             Store.settings.removeObject(forKey: prefix + host)
         }
+    }
+
+    /// Whether any site has the switch on, or had it this run. Until one
+    /// does, nothing of this is put on the pool or a tab: every page view
+    /// made with a scheme handler of its own was late to load as it woke,
+    /// a cost on every tab of everyone for a switch few turn on.
+    private(set) static var inUse: Bool = Store.settings.dictionaryRepresentation().keys.contains { $0.hasPrefix(prefix) }
+
+    /// Whether a page view has the handler: one made before any site had
+    /// the switch on hasn't, and gets none until its tab is opened anew.
+    static func ready(_ web: WKWebView?) -> Bool {
+        web?.configuration.urlSchemeHandler(forURLScheme: scheme) != nil
     }
 
     /// The host the card's switch is about, when the card offers it for the
@@ -81,9 +98,13 @@ enum LocalServers {
     /// asking never makes Web.pool, whose making registers the scheme.
     static let available = WKProcessPool.instancesRespond(to: secure)
 
-    /// lun-local: as a secure scheme for every page process of `pool`.
+    private static var registered = false
+
+    /// lun-local: as a secure scheme for every page process of `pool`, once
+    /// a site has the switch on.
     static func register(_ pool: WKProcessPool) {
-        guard available else { return }
+        guard available, inUse, !registered else { return }
+        registered = true
         _ = pool.perform(secure, with: scheme)
     }
 
@@ -92,7 +113,7 @@ enum LocalServers {
     /// answers nothing until a page whose switch is on asks. A view opened
     /// by a link has its opener's configuration, handler and all.
     static func attach(_ configuration: WKWebViewConfiguration) {
-        guard available, configuration.urlSchemeHandler(forURLScheme: scheme) == nil else { return }
+        guard available, inUse, configuration.urlSchemeHandler(forURLScheme: scheme) == nil else { return }
         configuration.setURLSchemeHandler(Handler.shared, forURLScheme: scheme)
     }
 
