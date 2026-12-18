@@ -2015,6 +2015,40 @@ enum ExtensionShims {
           }
           const post = portProto.postMessage, add = eventProto.addListener, remove = eventProto.removeListener, has = eventProto.hasListener;
           const ours = (m) => !!m && typeof m === "object" && "__searchNative" in m;
+          // Each port event's listeners — the extension's, and the
+          // browser's own below — are called by one that WebKit holds, never
+          // handed to WebKit one by one. WebKit before macOS 26.6 walks a
+          // port's listeners in place as it calls them (fixed in WebKit as
+          // bug 314642): a listener that removes itself while a second one
+          // is there leaves an empty slot it then calls, and the worker's
+          // whole process crashes. The browser's own listener made every
+          // port to an app such a pair, so 1Password's worker, which lets
+          // go of a listener on its app's first word, took its process down
+          // at each start, and started again, for ever (#1641). One listener
+          // each, WebKit has nothing left to walk once it returns; here the
+          // list is copied first, as Chrome does.
+          const fans = new WeakMap();
+          const fan = (event) => {
+            let set = fans.get(event);
+            if (set) return set;
+            // Holds its event, which holds it: WebKit hands out a fresh
+            // object for a port's event once no script holds the last, and
+            // a fresh one here would mean a second listener in WebKit.
+            set = { event, theirs: [], own: [] };
+            fans.set(event, set);
+            add.call(event, function (m, ...rest) {
+              heard(rest[0]);
+              for (const f of set.own.slice()) { try { f(m); } catch (e) {} }
+              if (ours(m)) return;
+              for (const f of set.theirs.slice()) {
+                // Reported as WebKit would, without keeping the rest from
+                // being called.
+                try { f.call(this, m, ...rest); }
+                catch (e) { if (typeof reportError === "function") reportError(e); else setTimeout(() => { throw e; }); }
+              }
+            });
+            return set;
+          };
           // Ports seen, each with what waits to be sent (null once it may go).
           const ports = new WeakMap();
           const start = (port) => {
@@ -2028,7 +2062,7 @@ enum ExtensionShims {
               try { post.call(port, { __searchNative: "here?" }); } catch (e) {}
               setTimeout(again, 100 * Math.min(tries, 5));
             };
-            add.call(port.onMessage, (m) => {
+            fan(port.onMessage).own.push((m) => {
               if (m && m.__searchNative === "here" && state.held) flush();
               // WebKit keeps a worker only while it has posted on an open
               // port in the last two minutes; what arrives on one doesn't
@@ -2037,7 +2071,7 @@ enum ExtensionShims {
               // Chrome — iCloud Passwords otherwise forgets it was paired.
               if (m && m.__searchNative === "alive") { try { post.call(port, { __searchNative: "beat" }); } catch (e) {} }
             });
-            add.call(port.onDisconnect, () => { state.held = null; });
+            fan(port.onDisconnect).own.push(() => { state.held = null; });
             again();
             return state;
           };
@@ -2062,29 +2096,23 @@ enum ExtensionShims {
             ports.set(port, native(port) ? start(port) : { held: null });
           };
           // A port's listeners, and only a port's (the namespaces' own
-          // events are kept as they are), each behind one that lets the
-          // question and the answer pass by.
-          const wrapped = new WeakMap();
-          const wrapper = (event, f, make) => {
-            let byEvent = wrapped.get(event);
-            if (!byEvent) { byEvent = new Map(); if (make) wrapped.set(event, byEvent); }
-            let w = byEvent.get(f);
-            if (!w && make) { w = function (m, ...rest) { heard(rest[0]); if (ours(m)) return; return f.call(this, m, ...rest); }; byEvent.set(f, w); }
-            return w;
-          };
+          // events are kept as they are), go in its event's list (fan),
+          // which lets the question and the answer pass by. A function
+          // already there isn't added twice, as in Chrome.
+          const onPort = (event, f) => !kept.has(event) && typeof f === "function";
           put(eventProto, "addListener", function (f) {
-            if (kept.has(this) || typeof f !== "function") return add.call(this, f);
-            return add.call(this, wrapper(this, f, true));
+            if (!onPort(this, f)) return add.call(this, f);
+            const list = fan(this).theirs;
+            if (!list.includes(f)) list.push(f);
           });
           put(eventProto, "removeListener", function (f) {
-            const w = !kept.has(this) && typeof f === "function" && wrapper(this, f, false);
-            if (!w) return remove.call(this, f);
-            wrapped.get(this).delete(f);
-            return remove.call(this, w);
+            if (!onPort(this, f)) return remove.call(this, f);
+            const list = fans.get(this)?.theirs, at = list ? list.indexOf(f) : -1;
+            if (at >= 0) list.splice(at, 1);
           });
           put(eventProto, "hasListener", function (f) {
-            const w = !kept.has(this) && typeof f === "function" && wrapper(this, f, false);
-            return has.call(this, w || f);
+            if (!onPort(this, f)) return has.call(this, f);
+            return !!fans.get(this)?.theirs.includes(f);
           });
         }
       }
