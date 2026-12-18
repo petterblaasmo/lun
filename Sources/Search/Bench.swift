@@ -6594,6 +6594,12 @@ final class Bench {
             switch request["what"] as? String ?? "" {
             // `space`: one picked from Open in's menu, by its id.
             case "keep": LittleWindow.all.last?.keep(in: (request["space"] as? String).flatMap(UUID.init(uuidString:)))
+            // The menu of spaces ⇧⌘O made (a test run never puts it up),
+            // its item at "index" picked.
+            case "pickSpace":
+                guard let menu = LittleWindow.spacesForTest, let index = request["index"] as? Int,
+                      menu.items.indices.contains(index) else { answer(["error": "no menu of spaces, or no such item"]); return }
+                menu.performActionForItem(at: index)
             case "close": LittleWindow.all.last?.close()
             case "state": break
             case "look": break
@@ -6706,6 +6712,8 @@ final class Bench {
                 // What each one's Open in says ("" for Open in Lun) and offers.
                 "openIn": LittleWindow.all.map { $0.openIn.name ?? "" },
                 "openInChoices": LittleWindow.all.map { $0.openIn.choices.map(\.id.uuidString) },
+                // What ⇧⌘O's menu of spaces last listed, the ticked one marked.
+                "spacesMenu": LittleWindow.spacesForTest?.items.map { ($0.state == .on ? "✓ " : "") + $0.title } ?? [],
                 "said": LittleWindow.all.last?.said ?? "",
                 "zoom": LittleWindow.all.last?.tab.built.map { Double($0.pageZoom) } ?? 0,
                 "failures": LittleWindow.all.map { $0.tab.failure ?? "" },
@@ -7189,13 +7197,16 @@ final class Bench {
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.appearance = NSApp.effectiveAppearance
             window.contentView = host
+            AddressLine.benchTitled = false
             host.layoutSubtreeIfNeeded()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "nothing drawn"]); return }
                 host.cacheDisplay(in: host.bounds, to: picture)
                 do {
                     try picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-                    answer(["saved": path])
+                    // Whether the address field offered the page's title
+                    // beside its site (AddressLine.benchTitled).
+                    answer(["saved": path, "titled": AddressLine.benchTitled])
                 } catch { answer(["error": error.localizedDescription]) }
                 window.contentView = nil
             }
@@ -8674,6 +8685,9 @@ final class Bench {
             // it says it now: the setting on, the tab you're on, not edited
             // (see AtRest.swift).
             "atRest": AtRest.of(tab.restAddress)?.text ?? "",
+            // The page's title as the address field says it after the site
+            // at rest (AtRest.beside), "" for none.
+            "fieldTitle": AtRest.of(tab.restAddress)?.beside(tab.title) ?? "",
             "atRestShown": browser.map { tab.id == $0.activeID && $0.editingTab != tab.id && AtRest.said(tab.restAddress, always: $0.prefs.showsAddress) != nil } ?? false,
             "asleep": tab.asleep,
             "shy": tab.shy,

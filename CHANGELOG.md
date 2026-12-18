@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.3
+
+- The address field at the top of the sidebar says the page's name after its site, dimmed, as in "cabin.example · Ferry times". It makes room for the name where the buttons that show under the pointer would be, and leaves it out when even the site is cut short. Under the pointer it shows the path, and a click the whole address, as before.
+- With new tabs in a floating field, closing the last tab or putting down the last pin leaves only the field in the middle of the window, without a New Tab row of its own in the sidebar.
+- In Little Lun, ⇧⌘O opens the menu of spaces beside Open in, with the one the page goes to ticked.
+- Fill, Zoom, tiling and full screen ask less of your Mac with many tabs open: the window no longer rebuilds all of itself at each step of a resize.
+- With dark pages on, ⇧⌘D or the Boost's Dark taken back on a site that is dark by itself lets the page go again, instead of leaving it darkened.
+
 ## 0.6.2
 
 - On a site you darken, what the page embeds from other sites, such as comments or a form, goes dark with it. It could stay light before: in a light window, and on macOS 27.3 in a dark one too.

@@ -1151,7 +1151,7 @@ final class Browser: NSObject, ObservableObject {
             web.callInSearch(SiteStyles.live, arguments: ["css": SiteStyles.shared.css(on: here) ?? ""])
             web.callInSearch(BoostColours.live, arguments: ["config": BoostColours.config(SiteStyles.shared.tint(on: here))])
             // Dark by the Boost, or back to what Darken This Site says.
-            if Dusk.shared.unsure(here) { duskLook(tab) } else { web.evaluateInSearch(Dusk.shared.update(for: here)) }
+            redusk(tab, on: here)
             // What is hidden, back or gone again with the switch.
             tab.applyVeils(curtain.css(on: here) + passingCSS(tab.id))
         }
@@ -7001,6 +7001,18 @@ final class Browser: NSObject, ObservableObject {
             && tabs.contains { $0 === tab }
     }
 
+    /// Whether an empty tab is only the floating field, with Settings ›
+    /// New tab in a floating field on: the column draws no row for it. The
+    /// window needs a tab under the field when nothing else is open, after
+    /// the last tab is closed or the last pin put down, and its "New Tab"
+    /// row stood beside the field as a tile of its own (#1659). Left, it
+    /// goes (see goesWhenLeft). Not with words kept in it, nor in a group,
+    /// a split, a script's or an agent's: those are tabs asked for.
+    func floatsAlone(_ tab: Tab) -> Bool {
+        prefs.floatingNewTab && tab.isBlank && tab.draft.isEmpty && tab.pin == nil && !tab.bench && !tab.agent
+            && split(for: tab) == nil && (!prefs.usesTabGroups || group(of: tab) == nil)
+    }
+
     /// The empty tab just left, if it is still out of sight and still
     /// empty: closed. It has no page, so nothing is kept for ⇧⌘T or ⌘Z
     /// (see remember). It lingered before, a second "New Tab" above the
@@ -11339,9 +11351,23 @@ final class Browser: NSObject, ObservableObject {
     private func redusk() {
         for tab in dressed {
             tab.arm(hiding: curtain.css(on: curtain.host(of: tab.address)))
-            guard let web = tab.built else { continue }
-            let host = Dusk.host(of: tab.pageAddress)
-            if Dusk.shared.unsure(host) { duskLook(tab) } else { web.evaluateInSearch(Dusk.shared.update(for: host)) }
+            redusk(tab, on: Dusk.host(of: tab.pageAddress))
+        }
+    }
+
+    /// The darkening as it now stands, into the page a tab is showing. A
+    /// site not known yet is looked at, except a page darkened on a site
+    /// measured dark by itself: ⇧⌘D or the Boost's Dark taken back there
+    /// leaves the site unknown again, and the look passes a darkened page
+    /// by, so it stayed dark (#1652, Search#2617). That one is let go.
+    private func redusk(_ tab: Tab, on host: String?) {
+        guard let web = tab.built else { return }
+        if !Dusk.shared.unsure(host) {
+            web.evaluateInSearch(Dusk.shared.update(for: host))
+        } else if Dusk.letsGoUnsure(dusked: tab.dusked, shy: tab.shy, native: tab.duskNative) {
+            web.evaluateInSearch(Dusk.letGo)
+        } else {
+            duskLook(tab)
         }
     }
 

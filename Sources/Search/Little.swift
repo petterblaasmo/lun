@@ -65,6 +65,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     static let standard = NSSize(width: 1200, height: 800)
     /// Its name in the Window menu and Mission Control, after the page's.
     static let name = "Little Lun"
+    /// The menu of spaces ⇧⌘O last made, on a test run, where it is never
+    /// put up: the bench reads it and picks from it.
+    static var spacesForTest: NSMenu?
 
     /// A link from another app, in a small window in front of it.
     /// `front: false` makes it without showing it — for the bench, which
@@ -561,8 +564,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     }
 
     /// Its keys, before the browser's: ⌃Tab goes to the other small
-    /// windows, ⌘O keeps it, Escape and ⌘W close it, and `commands` act on
-    /// this page. Everything else is the page's.
+    /// windows, ⌘O keeps it, ⇧⌘O opens Open in's menu of spaces, Escape and
+    /// ⌘W close it, and `commands` act on this page. Everything else is the
+    /// page's.
     func take(_ event: NSEvent) -> Bool {
         if let id = Self.command(of: event) {
             // An arrow the text system uses moves the caret in this page.
@@ -632,7 +636,41 @@ final class LittleWindow: NSObject, NSWindowDelegate {
             keep()
             return true
         }
+        // Arc's More Spaces has a key (#1658). With spaces off there is no
+        // menu, and the key is the page's.
+        if key == "o" && flags == [.command, .shift], !openIn.choices.isEmpty {
+            chooseSpace()
+            return true
+        }
         return false
+    }
+
+    /// Open in's menu of spaces, by its key: the same spaces, the one it goes
+    /// to ticked, and one picked does what picking it there does. A SwiftUI
+    /// menu can't be opened from a key, so it is an NSMenu, put up at the
+    /// bar's foot with its right edge on the button's.
+    private func chooseSpace() {
+        let menu = NSMenu()
+        for choice in openIn.choices {
+            let item = NSMenuItem(title: choice.name, action: #selector(pickedSpace(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = choice.id
+            item.state = choice.id == openIn.current ? .on : .off
+            menu.addItem(item)
+        }
+        if Store.testing {
+            Self.spacesForTest = menu
+            return
+        }
+        guard let view = window.contentView else { return }
+        let x = view.bounds.maxX - LittleBar.gap - menu.size.width
+        let y = view.isFlipped ? LittleBar.height : view.bounds.maxY - LittleBar.height
+        menu.popUp(positioning: nil, at: NSPoint(x: x, y: y), in: view)
+    }
+
+    @objc private func pickedSpace(_ item: NSMenuItem) {
+        guard let id = item.representedObject as? UUID else { return }
+        keep(in: id)
     }
 
     /// Previous and next tab, while this window has the keys: the other
@@ -1252,7 +1290,7 @@ private struct LittleOpenButton: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .background(menuHovering ? Palette.chip : Color.clear)
                 .hovers($menuHovering)
-                .help("Choose a Space")
+                .help("Choose a Space   ⇧⌘O")
                 .accessibilityLabel("Choose a Space")
             }
         }

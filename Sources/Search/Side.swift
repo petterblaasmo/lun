@@ -1322,13 +1322,13 @@ struct SideBar: View {
     private var rowsHeight: CGFloat {
         let displayed = browser.displayedTabs
         let listed = browser.listedPins.count
-        let ungrouped = browser.looseRow.count
+        let ungrouped = looseTabs.count
         let listBlock = listedHeight(listed)
             + (showsLine(kept: keptCount, listed: listed, loose: ungrouped) ? KeepLine.height + SideBar.gap : 0)
         let grouped = prefs.usesTabGroups ? browser.shownTabGroups.map { browser.visibleTabs(in: $0) } : []
         let rows = prefs.usesTabGroups
-            ? displayed.filter { $0.pin == nil && browser.group(of: $0) == nil } + grouped.flatMap { $0 }
-            : displayed.filter { $0.pin == nil }
+            ? displayed.filter { $0.pin == nil && browser.group(of: $0) == nil && !browser.floatsAlone($0) } + grouped.flatMap { $0 }
+            : displayed.filter { $0.pin == nil && !browser.floatsAlone($0) }
         // A split is a line for each page (see SplitTabItem): the lines
         // past the first.
         let pairs = rows.reduce(0) { $0 + max(0, (browser.split(for: $1)?.tabs.count ?? 1) - 1) }
@@ -1408,7 +1408,8 @@ struct SideBar: View {
     // MARK: - the pinned squares
 
     private var pinnedTabs: [Tab] { browser.squarePins }
-    private var looseTabs: [Tab] { browser.looseRow }
+    /// Not the empty tab that is only the floating field (#1659).
+    private var looseTabs: [Tab] { browser.looseRow.filter { !browser.floatsAlone($0) } }
 
     /// The line between what is kept and what comes and goes, with the
     /// pinned rows on: over the tabs Clear would close, or under rows with
