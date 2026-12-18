@@ -7615,7 +7615,9 @@ final class Bench {
 
         case "sidepanel":
             // The side panel (SidePanel.swift): what is in it, and, in a test
-            // run, JavaScript in its extension page, or closing it.
+            // run, JavaScript in its extension page ("search": true, in
+            // Search's world, where a Boost's colour and dark live), or
+            // closing it.
             let web = SidePanelPages.shared.web(in: browser)
             var content: [String: Any] = ["kind": "none"]
             switch browser.sidePanel {
@@ -7656,9 +7658,13 @@ final class Bench {
             case "eval":
                 guard Store.testing else { answer(["error": "sidepanel eval only works on a --test run"]); return }
                 guard let web, let js = request["js"] as? String else { answer(["error": "no panel page"]); return }
-                web.evaluateJavaScript(js) { value, error in
-                    if let error { answer(["error": error.localizedDescription]) } else { answer(["value": Bench.plain(value)]) }
+                guard request["search"] as? Bool == true else {
+                    web.evaluateJavaScript(js) { value, error in
+                        if let error { answer(["error": error.localizedDescription]) } else { answer(["value": Bench.plain(value)]) }
+                    }
+                    return
                 }
+                web.evaluateInSearch(js) { value in answer(["value": Bench.plain(value)]) }
             case "touch":
                 // A real click in the panel's page, as the event watcher
                 // records one (Extensions.touched). Test runs only.
