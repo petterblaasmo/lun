@@ -13,6 +13,10 @@ import QuartzCore
 /// under the pointer). Answered: the gaps between display frames (late:
 /// over 13 ms), each main run loop pass (busyMs, longestPass), the CPU
 /// used, the rows built and where the column's scroll went.
+///
+/// "zoom": the window taken from `from` to `to` (900×600 to 1700×1050 by
+/// default) in `steps` frames a display frame apart, its top-left kept, as
+/// Fill, Zoom and a tiling of the window take it (#1636).
 @MainActor
 enum PaceFrames {
     private final class Ticker: NSObject {
@@ -52,7 +56,16 @@ enum PaceFrames {
             browser.setSpaceGrain(look, to: 0.5)
             browser.show(InternalPage(.settings, "appearance"))
         }
-        later(kind == "look" || kind == "boost" ? 1.5 : 0.4) {
+        let small = (request["from"] as? [Double]).map { CGSize(width: $0[0], height: $0[1]) } ?? CGSize(width: 900, height: 600)
+        let large = (request["to"] as? [Double]).map { CGSize(width: $0[0], height: $0[1]) } ?? CGSize(width: 1700, height: 1050)
+        func sized(_ size: CGSize) {
+            var frame = window.frame
+            frame.origin.y = frame.maxY - size.height
+            frame.size = size
+            window.setFrame(frame, display: true)
+        }
+        if kind == "zoom" { sized(small) }
+        later(kind == "look" || kind == "boost" ? 1.5 : kind == "zoom" ? 1.0 : 0.4) {
             let ticker = Ticker()
             ticker.probe = { Bench.columnOffset(browser) ?? .nan }
             var passes: [Double] = []
@@ -115,6 +128,17 @@ enum PaceFrames {
                     }
                     _ = SpaceSwipe.shared.moved(along: dx / Double(steps))
                     stepMs.append((CFAbsoluteTimeGetCurrent() - t) * 1000)
+                    later(every) { step(n + 1) }
+                }
+                step(0)
+            } else if kind == "zoom" {
+                @MainActor func step(_ n: Int) {
+                    let t = CFAbsoluteTimeGetCurrent()
+                    let along = CGFloat(min(n + 1, steps)) / CGFloat(steps)
+                    sized(CGSize(width: (small.width + (large.width - small.width) * along).rounded(),
+                                 height: (small.height + (large.height - small.height) * along).rounded()))
+                    stepMs.append((CFAbsoluteTimeGetCurrent() - t) * 1000)
+                    if n + 1 >= steps { finish(); return }
                     later(every) { step(n + 1) }
                 }
                 step(0)
