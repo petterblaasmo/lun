@@ -1439,6 +1439,14 @@ final class Extensions: NSObject, ObservableObject {
     /// At launch, before anything loads: what a removal didn't finish clearing.
     private func forgetLeftOver() async {
         for id in Store.settings.stringArray(forKey: Extensions.forgettingKey) ?? [] where forgetting[id] == nil {
+            // Installed again since: its load waited for the clear to be
+            // tried, so what is kept under the id now is the new one's.
+            // Cleared here, it lost all its storage at the next launch, and
+            // at every launch for as long as the clear kept failing (#1648).
+            if installed.contains(where: { $0.id == id }) {
+                forgotten(id)
+                continue
+            }
             if await forgetData(of: id) { forgotten(id) }
         }
     }
