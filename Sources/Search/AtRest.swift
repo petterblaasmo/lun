@@ -59,6 +59,54 @@ struct AtRest: Equatable {
         (kind == .notSecure ? "Not secure — " : "") + lead + name + tail
     }
 
+    /// The page's title as the address field says it after the site at rest
+    /// (#1635, as Dia does): what the page is, beside where it is from.
+    /// The site's own name is left off either end of it ("Pull requests ·
+    /// lun · GitHub" on github.com says "Pull requests · lun"), and a title
+    /// that says no more than the site does is not said at all ("GitHub",
+    /// "localhost", a file's own name), so the site stands alone rather than
+    /// twice. Marks that turn the direction of text are taken out: the
+    /// title is the page's to write, and it must not reach back over the
+    /// site before it.
+    func beside(_ title: String) -> String? {
+        let turns: ClosedRange<UInt32> = 0x202A...0x202E
+        let isolates: ClosedRange<UInt32> = 0x2066...0x2069
+        let plain = String(String.UnicodeScalarView(title.unicodeScalars.filter {
+            !turns.contains($0.value) && !isolates.contains($0.value) && $0.value != 0x200E && $0.value != 0x200F && $0.value != 0x061C
+        }))
+        let words = plain.split(whereSeparator: { $0.isWhitespace || $0.isNewline }).joined(separator: " ")
+        guard !words.isEmpty else { return nil }
+        // The site in every way a title names it: each run of its labels,
+        // letters and digits only ("github", "githubcom", "docsgithubcom").
+        let labels = (lead + name).split(separator: ".").map { Self.squeezed(String($0)) }.filter { !$0.isEmpty }
+        var site: Set<String> = [Self.squeezed(lead + name + tail)]
+        for start in labels.indices {
+            for end in start..<labels.count { site.insert(labels[start...end].joined()) }
+        }
+        // The pieces between the separators titles use; the site's own at
+        // either end left off while something else is left.
+        let separators = [" | ", " - ", " – ", " — ", " · ", " • ", " :: ", " » ", " / "]
+        var pieces: [Range<String.Index>] = []
+        var from = words.startIndex
+        while let next = separators.compactMap({ words.range(of: $0, range: from..<words.endIndex) }).min(by: { $0.lowerBound < $1.lowerBound }) {
+            pieces.append(from..<next.lowerBound)
+            from = next.upperBound
+        }
+        pieces.append(from..<words.endIndex)
+        while pieces.count > 1, let first = pieces.first, site.contains(Self.squeezed(String(words[first]))) { pieces.removeFirst() }
+        while pieces.count > 1, let last = pieces.last, site.contains(Self.squeezed(String(words[last]))) { pieces.removeLast() }
+        guard let first = pieces.first, let last = pieces.last else { return nil }
+        let said = String(words[first.lowerBound..<last.upperBound]).trimmingCharacters(in: .whitespaces)
+        let squeezed = Self.squeezed(said)
+        return squeezed.isEmpty || site.contains(squeezed) ? nil : said
+    }
+
+    /// Letters and digits only, in lower case: "GitHub" and "github.com" as
+    /// "github" and "githubcom".
+    private static func squeezed(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.lowercased().unicodeScalars.filter { CharacterSet.alphanumerics.contains($0) }))
+    }
+
     /// The page on screen (`Tab.pageAddress`), at rest. Nil for a tab with
     /// nowhere to say: a new tab, about:blank.
     static func of(_ url: URL?) -> AtRest? {

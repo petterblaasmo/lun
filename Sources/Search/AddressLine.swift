@@ -12,7 +12,10 @@ import SwiftUI
 //
 // At rest it says where the page is from, as the tab at rest does
 // (AtRestLine): the site in ink, not the whole address in grey, which read
-// as a text box nobody meant you to touch. It answers the pointer as a
+// as a text box nobody meant you to touch. After the site, dim, what the
+// page is: its title, as Dia says it (#1635), when it says more than the
+// site does; under the pointer the page's path takes its place, and a click
+// the whole address, as before. It answers the pointer as a
 // button does: a little brighter under it, and lifted off the column once
 // clicked.
 //
@@ -80,6 +83,14 @@ struct AddressLine: View {
     /// In the row above the page (Toolbar): carried off, a press on it moves
     /// the window rather than editing the address, as Arc's does (#396).
     var movesWindow = false
+
+    /// The line's own coordinates, for what is drawn in it at rest
+    /// (DrawnAtRest).
+    static let space = "addressLine"
+
+    /// Whether the line last laid out offers the page's title at rest, for
+    /// the bench's pictures of the column.
+    @MainActor static var benchTitled = false
 
     /// The bench pictures the line as it is under the pointer.
     @MainActor static var benchHovering = false
@@ -160,6 +171,20 @@ struct AddressLine: View {
         @State private var options = ViewAnchor.Box()
         @State private var hovering = false
         @State private var width: CGFloat = 0
+        /// Where the buttons drawn at rest after the address start, and how
+        /// wide the line's content is: the title may run up to the first
+        /// of them, or to the end.
+        @State private var drawn: [CGFloat] = []
+        @State private var content: CGFloat = 0
+        @State private var titleStart: CGFloat = 0
+        /// The site as laid out, and as wide as it is whole: cut, it is
+        /// said alone, the title left for the tab below. The site is what
+        /// can be trusted, and it reads whole before anything else.
+        @State private var site: CGFloat = 0
+        @State private var siteWhole: CGFloat = 0
+        private var siteCut: Bool { site < siteWhole - 0.5 }
+        private var titleOffered: Bool { !lit && !row && !siteCut && titled != nil }
+        private var reach: CGFloat { min(content, (drawn.min() ?? .infinity) - 6) }
 
         private var url: URL? { tab.page?.url ?? tab.address }
         private var rest: AtRest? { AtRest.of(url) }
@@ -168,6 +193,14 @@ struct AddressLine: View {
             guard let url, url.scheme == "http" || url.scheme == "https" else { return nil }
             let path = url.path() + (url.query().map { "?" + $0 } ?? "")
             return path.isEmpty || path == "/" ? nil : path.removingPercentEncoding ?? path
+        }
+        /// What the page is, said after the site at rest (AtRest.beside):
+        /// the page's own title, once the page it belongs to has arrived. A
+        /// tab on its way somewhere still has the last page's title, which
+        /// mustn't be said beside the next one's site.
+        private var titled: String? {
+            guard let rest, AtRest.of(tab.restAddress) == rest else { return nil }
+            return rest.beside(tab.title)
         }
         private var lit: Bool { hovering || AddressLine.benchHovering }
         /// A site in Developer Mode, marked in the field (DevMark).
@@ -190,6 +223,15 @@ struct AddressLine: View {
                     HStack(spacing: 0) {
                         AtRestLine(rest: rest, size: 13, ink: Palette.ink, dim: greys.muted, says: false, weight: .regular)
                             .layoutPriority(1)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { site = $0 }
+                            // Its whole width, uncut, to tell when it is cut.
+                            .background {
+                                AtRestLine(rest: rest, size: 13, ink: Palette.ink, dim: greys.muted, says: false, weight: .regular)
+                                    .fixedSize()
+                                    .hidden()
+                                    .accessibilityHidden(true)
+                                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { siteWhole = $0 }
+                            }
                         if lit || row, let path {
                             Text(path)
                                 .foregroundStyle(greys.muted)
@@ -203,6 +245,14 @@ struct AddressLine: View {
                                         LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 16)
                                     }
                                 }
+                        } else if !lit, !row, !siteCut, let titled {
+                            // Out over the room kept for the buttons that
+                            // wait for the pointer, while they wait: under
+                            // it the path takes the title's place anyway.
+                            Overhang(reach: reach - titleStart) {
+                                TitleBeside(title: titled, dim: greys.muted)
+                            }
+                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(AddressLine.space)).minX } action: { titleStart = $0 }
                         }
                     }
                     // Dropped in a Finder folder it is a .webloc (#1529).
@@ -226,6 +276,10 @@ struct AddressLine: View {
                 }
                 if let trailing { trailing }
             }
+            .coordinateSpace(name: AddressLine.space)
+            .onChange(of: titleOffered, initial: true) { AddressLine.benchTitled = titleOffered }
+            .onPreferenceChange(DrawnAtRest.self) { drawn = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { content = $0 }
             // A quiet mark, not the status line's "dev" chip: a filled pill
             // crowded the address in a narrow column (127.0.0.1 cut to
             // "12….0.1"). The status line under the page has the rest
@@ -280,6 +334,102 @@ struct AddressLine: View {
         private func siteCard() {
             guard let under = line.view else { return }
             SiteCardPanel.toggle(for: tab, in: browser, under: under, button: options.view ?? under)
+        }
+    }
+}
+
+/// The page's title after the site in the address field at rest (#1635): a
+/// dot, then the title, dim, faded out where the column is too narrow for
+/// all of it, as a tab's title is. With no room for a word of it, none of it
+/// is drawn, rather than a dot and nothing after it, and the site stands
+/// alone. A title written right to left is cut at its end, which is on its
+/// left, so its first words stay.
+private struct TitleBeside: View {
+    let title: String
+    let dim: Color
+    /// The least room it is cut to: the dot and a word or so before the
+    /// fade.
+    private static let least: CGFloat = 40
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 0) {
+                Text(" · ")
+                Text(title)
+            }
+            .lineLimit(1)
+            .fixedSize()
+            HStack(spacing: 0) {
+                Text(" · ").fixedSize()
+                if Self.rightToLeft(title) {
+                    Text(title).lineLimit(1).truncationMode(.tail)
+                } else {
+                    FadingLine(text: title)
+                }
+            }
+            .frame(minWidth: 0, idealWidth: Self.least, maxWidth: .infinity, alignment: .leading)
+            Color.clear.frame(width: 0, height: 0)
+        }
+        .foregroundStyle(dim)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+    }
+
+    /// Whether the first letter of `text` is one written right to left
+    /// (Hebrew, Arabic and the scripts near them), as the text's own
+    /// direction is decided.
+    static func rightToLeft(_ text: String) -> Bool {
+        guard let first = text.unicodeScalars.first(where: \.properties.isAlphabetic) else { return false }
+        switch first.value {
+        case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF: return true
+        default: return false
+        }
+    }
+}
+
+/// A view laid out in its slot but given room up to `reach` from where it
+/// starts, past the slot's end: the title at rest, over the room the
+/// buttons that wait for the pointer keep while they wait. It never asks
+/// the row for more than the slot, so nothing else moves for it.
+private struct Overhang: Layout {
+    let reach: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        let size = child.sizeThatFits(widened(proposal))
+        return CGSize(width: min(size.width, proposal.width ?? size.width), height: size.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: CGPoint(x: bounds.minX, y: bounds.midY), anchor: .leading,
+                              proposal: widened(ProposedViewSize(width: bounds.width, height: bounds.height)))
+    }
+
+    private func widened(_ proposal: ProposedViewSize) -> ProposedViewSize {
+        guard let width = proposal.width, width.isFinite else { return proposal }
+        return ProposedViewSize(width: max(width, reach), height: proposal.height)
+    }
+}
+
+/// Where the things drawn at rest after the address in its line start (a
+/// boosted site's controls, a pinned extension, the dev mark in a button's
+/// room, a button with the keyboard's focus): the page's title at rest
+/// stops short of the first. A button waiting for the pointer says
+/// nothing, and its room is the title's.
+struct DrawnAtRest: PreferenceKey {
+    static let defaultValue: [CGFloat] = []
+    static func reduce(value: inout [CGFloat], nextValue: () -> [CGFloat]) { value += nextValue() }
+}
+
+extension View {
+    /// Says where this starts in an address's line while `drawn` (DrawnAtRest).
+    func drawnAtRest(_ drawn: Bool) -> some View {
+        background {
+            if drawn {
+                GeometryReader { place in
+                    Color.clear.preference(key: DrawnAtRest.self, value: [place.frame(in: .named(AddressLine.space)).minX])
+                }
+            }
         }
     }
 }
@@ -383,6 +533,7 @@ struct SiteDoor: View {
             // The dev mark in its room while it is away (DevMarkSlot).
             .background { if devMark == .door { DevMark().opacity(shown ? 0 : 1) } }
             .animation(Motion.quick, value: shown)
+            .drawnAtRest(shown || devMark == .door)
     }
 }
 

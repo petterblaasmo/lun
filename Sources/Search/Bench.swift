@@ -7197,13 +7197,16 @@ final class Bench {
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.appearance = NSApp.effectiveAppearance
             window.contentView = host
+            AddressLine.benchTitled = false
             host.layoutSubtreeIfNeeded()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "nothing drawn"]); return }
                 host.cacheDisplay(in: host.bounds, to: picture)
                 do {
                     try picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-                    answer(["saved": path])
+                    // Whether the address field offered the page's title
+                    // beside its site (AddressLine.benchTitled).
+                    answer(["saved": path, "titled": AddressLine.benchTitled])
                 } catch { answer(["error": error.localizedDescription]) }
                 window.contentView = nil
             }
@@ -8682,6 +8685,9 @@ final class Bench {
             // it says it now: the setting on, the tab you're on, not edited
             // (see AtRest.swift).
             "atRest": AtRest.of(tab.restAddress)?.text ?? "",
+            // The page's title as the address field says it after the site
+            // at rest (AtRest.beside), "" for none.
+            "fieldTitle": AtRest.of(tab.restAddress)?.beside(tab.title) ?? "",
             "atRestShown": browser.map { tab.id == $0.activeID && $0.editingTab != tab.id && AtRest.said(tab.restAddress, always: $0.prefs.showsAddress) != nil } ?? false,
             "asleep": tab.asleep,
             "shy": tab.shy,
