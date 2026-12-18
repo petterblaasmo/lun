@@ -6594,6 +6594,12 @@ final class Bench {
             switch request["what"] as? String ?? "" {
             // `space`: one picked from Open in's menu, by its id.
             case "keep": LittleWindow.all.last?.keep(in: (request["space"] as? String).flatMap(UUID.init(uuidString:)))
+            // The menu of spaces ⇧⌘O made (a test run never puts it up),
+            // its item at "index" picked.
+            case "pickSpace":
+                guard let menu = LittleWindow.spacesForTest, let index = request["index"] as? Int,
+                      menu.items.indices.contains(index) else { answer(["error": "no menu of spaces, or no such item"]); return }
+                menu.performActionForItem(at: index)
             case "close": LittleWindow.all.last?.close()
             case "state": break
             case "look": break
@@ -6706,6 +6712,8 @@ final class Bench {
                 // What each one's Open in says ("" for Open in Lun) and offers.
                 "openIn": LittleWindow.all.map { $0.openIn.name ?? "" },
                 "openInChoices": LittleWindow.all.map { $0.openIn.choices.map(\.id.uuidString) },
+                // What ⇧⌘O's menu of spaces last listed, the ticked one marked.
+                "spacesMenu": LittleWindow.spacesForTest?.items.map { ($0.state == .on ? "✓ " : "") + $0.title } ?? [],
                 "said": LittleWindow.all.last?.said ?? "",
                 "zoom": LittleWindow.all.last?.tab.built.map { Double($0.pageZoom) } ?? 0,
                 "failures": LittleWindow.all.map { $0.tab.failure ?? "" },
