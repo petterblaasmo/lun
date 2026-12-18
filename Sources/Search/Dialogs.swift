@@ -499,6 +499,9 @@ enum Dialogs {
 
     /// A test run's questions, in the order they would have been shown.
     static var askedInTest: [String] = []
+    /// Titles a test run answers with the confirm button, each once (bench
+    /// `agree`); every other question is answered as cancelled.
+    static var agreesInTest: [String] = []
 
     @MainActor static func show(
         _ question: Question,
@@ -508,10 +511,12 @@ enum Dialogs {
         // A test run never shows one — a sheet, or a window of its own for a
         // page without one, would be on the screen of whoever is working
         // beside it. What it would have asked is written down (bench probe),
-        // and it is answered as if cancelled.
+        // and it is answered as if cancelled, unless the run said to agree
+        // to it (agreesInTest).
         if Store.testing {
             askedInTest.append(question.title)
-            finish(false)
+            let agreed = agreesInTest.firstIndex(of: question.title).map { agreesInTest.remove(at: $0) } != nil
+            finish(agreed)
             return
         }
         question.ask(over: window(for: webView), then: finish)

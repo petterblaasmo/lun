@@ -627,6 +627,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// Opened to sign in to the Wi-Fi: a bad certificate here is asked
     /// about as ever, since the gateway's own page is where it is.
     var forWiFiSignIn = false
+    /// An address typed with no scheme that the field sent to https://
+    /// (Address.url): tried over http:// once if https:// can't connect
+    /// (HTTPSGuess, #1653). Cleared once used or replaced.
+    var httpsGuess: URL?
     /// Tries at a page that failed on its lookup (DNSRetry.swift).
     private(set) lazy var dnsRetry: DNSRetry = {
         dnsRetryMade = true

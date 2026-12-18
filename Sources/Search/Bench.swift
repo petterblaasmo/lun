@@ -6545,6 +6545,14 @@ final class Bench {
             }
             answer(["before": before, "after": Consent.given])
 
+        case "agree":
+            // The questions a test run answers with their confirm button
+            // rather than as cancelled, by title, each once (Dialogs.show):
+            // Continue Anyway on a certificate (Tests/bad_certificate.py).
+            guard Store.testing else { answer(["error": "agree only works on a --test run"]); return }
+            if let title = request["title"] as? String { Dialogs.agreesInTest.append(title) }
+            answer(["agrees": Dialogs.agreesInTest, "dialogs": Dialogs.askedInTest])
+
         case "clientcert":
             // A site's certificate question in a test run (ClientCertificates):
             // "answer" sets what the next pickers choose — the identity at
@@ -8655,6 +8663,8 @@ final class Bench {
             "loading": tab.loading,
             // The failure up over the page instead of it, "" for none.
             "failure": tab.failure ?? "",
+            // The load's own error code behind it, 0 for none (Trouble).
+            "failureCode": tab.failureCode,
             // The Wi-Fi's sign-in page the failure offers instead (#508),
             // "" for none.
             "wifiSignIn": tab.wifiSignIn?.absoluteString ?? "",
