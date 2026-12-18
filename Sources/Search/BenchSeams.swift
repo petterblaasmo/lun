@@ -19,6 +19,9 @@ enum BenchSeams {
     /// Minimised as told, or AppKit's own (nil): a hidden window can't be
     /// put in the Dock without showing the app.
     nonisolated(unsafe) static var minimized: Bool?
+    /// Parked off every screen as told, or by where the window is (nil): a
+    /// hidden window is never ordered in to be parked (Browser.parked).
+    nonisolated(unsafe) static var parked: Bool?
     /// Escape presses that went on to the window itself (sendEvent), where
     /// AppKit would take a window out of full screen on one.
     nonisolated(unsafe) static var escapes = 0
@@ -92,6 +95,11 @@ enum BenchSeams {
     }
 
     /// The window answered by AppKit again.
+    /// Parked as told, for the window told so only.
+    static func parking(of window: NSWindow) -> Bool? {
+        window === target ? parked : nil
+    }
+
     static func restore(_ window: NSWindow) {
         if target === window { target = nil }
     }
