@@ -636,14 +636,11 @@ struct SiteCard: View {
     /// open stays as it came, and the line says so once flipped.
     private struct Sound: View {
         let host: String
-        /// Whether this tab's page view has the handler (LocalServers.ready).
-        let ready: Bool
         private let was: Bool
         @State private var on: Bool
 
-        init(host: String, ready: Bool) {
+        init(host: String) {
             self.host = host
-            self.ready = ready
             was = Autoplay.allowed(host)
             _on = State(initialValue: was)
         }
