@@ -3064,6 +3064,7 @@ private struct ExtensionButtons: View {
                 if !pinned.isEmpty {
                     PinnedExtensions(browser: browser, extensions: extensions, buttons: pinned,
                                      cells: ExtensionSlot.cells(pinned.count, vertical: vertical))
+                        .drawnAtRest(true)
                 }
                 if !puzzleFirst { puzzleDoor }
             }
@@ -3101,6 +3102,7 @@ private struct ExtensionButtons: View {
             .opacity(puzzle ? 1 : 0)
             .frame(width: puzzle || vertical ? nil : 0, height: puzzle || !vertical ? nil : 0)
             .allowsHitTesting(puzzle)
+            .drawnAtRest(puzzle && (shown || devMark == .puzzle))
         }
     }
 
