@@ -205,6 +205,22 @@ try:
     t.ok("…and ⇧⌘D lets it go", not dusked(back) and (state(back) or {}).get("shown") is False, state(back))
     t.ok("…kept for the site", sites() == {"localhost": False}, sites())
 
+    # A site dark by itself: ⇧⌘D darkens it, and ⇧⌘D again lets it go. Taken
+    # back, the choice was forgotten, the site was to be looked at again, and
+    # the look passed the darkened page by, so it stayed dark (#1652). The
+    # Boost's Dark taken off there the same.
+    own = open_(DARK)
+    sv.cmd({"do": "select", "id": own}); time.sleep(0.4)
+    press("shift")
+    t.ok("⇧⌘D on a site dark by itself darkens it", dusked(own) and (state(own) or {}).get("shown") is True, state(own))
+    press("shift")
+    t.ok("…and ⇧⌘D again lets it go (#1652)", not dusked(own) and (state(own) or {}).get("shown") is False, state(own))
+    t.ok("…with nothing kept for the site", "127.0.0.1" not in sites(), sites())
+    boosted(True)
+    t.ok("the Boost's Dark on a site dark by itself darkens it", dusked(own) and (state(own) or {}).get("shown") is True, state(own))
+    boosted(False)
+    t.ok("…and taken off, lets it go", not dusked(own) and (state(own) or {}).get("shown") is False, state(own))
+
     # A peek and Little Lun at a site not seen yet this session (#1439): a
     # fresh start, so nothing is known of either site. The peek's page never
     # finishes loading, so only its first frame can say what it looks like.
