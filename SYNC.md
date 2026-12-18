@@ -182,6 +182,8 @@ DeviceHistory { name: String, at: Date, places: [{ url: String, title: String, c
 - **Mac only, not in this contract:** pins shown in every space (shared
   pins), the folder sync (mutually exclusive with this one), a space's
   downloads folder.
+- **A space's proxy stays on this Mac.** It is kept in the Mac's own
+  settings and keychain, never on `Space`: nothing of it is in `spaces`.
 - **Passwords, site data, private tabs, and history beyond each device's
   own last places: never synced.**
 

@@ -276,7 +276,8 @@ enum SiteSearch {
     /// at most, without the browser's cookies — and the site joins the list.
     /// Nothing is ever fetched for a site not visited, in the background or
     /// from a private tab (see Browser, where this is called).
-    static func learn(from page: URL, description: URL) {
+    /// `route`: the tab's space's way out (SpaceProxy), as the page took.
+    static func learn(from page: URL, description: URL, route: String? = nil) {
         guard page.scheme == "https", description.scheme == "https",
               let host = siteHost(page.absoluteString), sameSite(description.absoluteString, host),
               !builtIn.contains(where: { Vault.registrable(bare($0.host)) == Vault.registrable(host) }),
@@ -285,7 +286,7 @@ enum SiteSearch {
         request.httpShouldHandleCookies = false
         // Redirected only within the site: nothing is read from one not visited.
         let configuration = URLSessionConfiguration.ephemeral
-        ProxyNetwork.stamp(configuration)
+        ProxyNetwork.stamp(configuration, route: route)
         let session = URLSession(configuration: configuration, delegate: SameSiteRedirects(host: host), delegateQueue: .main)
         session.dataTask(with: request) { data, response, _ in
             defer { session.finishTasksAndInvalidate() }

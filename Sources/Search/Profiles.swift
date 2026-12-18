@@ -112,13 +112,13 @@ final class Profiles: ObservableObject {
     static func store(_ id: UUID) -> WKWebsiteDataStore {
         if id == Profile.personalID {
             let shared = Store.websites
-            BrowserProxy.shared.attach(shared)
+            BrowserProxy.shared.attach(shared, route: SpaceProxy.key(profile: id))
             return shared
         }
         if let made = stores[id] { return made }
         let made = WKWebsiteDataStore(forIdentifier: Store.webKitID(id))
         if Store.keepsSignIns { Store.followSignIns(made) } else { Store.followCookies(made) }
-        BrowserProxy.shared.attach(made)
+        BrowserProxy.shared.attach(made, route: SpaceProxy.key(profile: id))
         stores[id] = made
         return made
     }
@@ -214,6 +214,7 @@ final class Profiles: ObservableObject {
         }
         Pins.forgetShared(of: id)
         Spaces.eraseStore(Profiles.stores.removeValue(forKey: id), id: id)
+        BrowserProxy.shared.forget(route: SpaceProxy.key(profile: id))
         Profiles.histories.removeValue(forKey: id)?.retire()
         Profiles.bookmarkLists.removeValue(forKey: id)?.retire()
         Archive.forget(profile: id)
