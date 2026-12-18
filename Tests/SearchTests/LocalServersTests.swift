@@ -107,7 +107,7 @@ final class LocalServersTests: XCTestCase {
         XCTAssertEqual(asked.value(forHTTPHeaderField: "Access-Control-Request-Headers"), "content-type,x-api-key")
     }
 
-    private func answer(_ status: Int = 204, _ headers: [String: String]) -> HTTPURLResponse {
+    private func answer(_ headers: [String: String], status: Int = 204) -> HTTPURLResponse {
         HTTPURLResponse(url: URL(string: "http://127.0.0.1:2024/")!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: headers)!
     }
 
@@ -118,9 +118,9 @@ final class LocalServersTests: XCTestCase {
             "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "GET, PUT",
             "Access-Control-Allow-Headers": "Content-Type, X-API-Key",
         ])))
-        XCTAssertTrue(LocalServers.allows(put, origin: origin, answer: answer(200, [
+        XCTAssertTrue(LocalServers.allows(put, origin: origin, answer: answer([
             "Access-Control-Allow-Origin": "*", "Access-Control-Allow-Methods": "*", "Access-Control-Allow-Headers": "*",
-        ])))
+        ], status: 200)))
         // Another origin, none, the method or a header left out, a failing status.
         XCTAssertFalse(LocalServers.allows(put, origin: origin, answer: answer([
             "Access-Control-Allow-Origin": "https://other.example", "Access-Control-Allow-Methods": "PUT", "Access-Control-Allow-Headers": "*",
@@ -132,9 +132,9 @@ final class LocalServersTests: XCTestCase {
         XCTAssertFalse(LocalServers.allows(put, origin: origin, answer: answer([
             "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "PUT", "Access-Control-Allow-Headers": "content-type",
         ])))
-        XCTAssertFalse(LocalServers.allows(put, origin: origin, answer: answer(404, [
+        XCTAssertFalse(LocalServers.allows(put, origin: origin, answer: answer([
             "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Methods": "PUT", "Access-Control-Allow-Headers": "*",
-        ])))
+        ], status: 404)))
         // A simple method needs no Allow-Methods; Authorization is never a wildcard's.
         XCTAssertTrue(LocalServers.allows(.init(method: "POST", headers: ["content-type"]), origin: origin, answer: answer([
             "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "content-type",
@@ -143,15 +143,15 @@ final class LocalServersTests: XCTestCase {
             "Access-Control-Allow-Origin": origin, "Access-Control-Allow-Headers": "*",
         ])))
 
-        XCTAssertTrue(LocalServers.allowsOrigin(origin, answer: answer(200, ["Access-Control-Allow-Origin": origin])))
-        XCTAssertTrue(LocalServers.allowsOrigin(origin, answer: answer(200, ["Access-Control-Allow-Origin": "*"])))
-        XCTAssertFalse(LocalServers.allowsOrigin(origin, answer: answer(200, [:])))
-        XCTAssertFalse(LocalServers.allowsOrigin(origin, answer: answer(200, ["Access-Control-Allow-Origin": "null"])))
+        XCTAssertTrue(LocalServers.allowsOrigin(origin, answer: answer(["Access-Control-Allow-Origin": origin], status: 200)))
+        XCTAssertTrue(LocalServers.allowsOrigin(origin, answer: answer(["Access-Control-Allow-Origin": "*"], status: 200)))
+        XCTAssertFalse(LocalServers.allowsOrigin(origin, answer: answer([:], status: 200)))
+        XCTAssertFalse(LocalServers.allowsOrigin(origin, answer: answer(["Access-Control-Allow-Origin": "null"], status: 200)))
     }
 
     func testCookiesAndTheWireEncodingStayBehind() {
-        let passed = LocalServers.passed(answer(200, ["Set-Cookie": "a=b", "Content-Encoding": "gzip", "Content-Length": "9",
-                                                      "Content-Type": "text/event-stream", "Access-Control-Allow-Origin": "*"]))
+        let passed = LocalServers.passed(answer(["Set-Cookie": "a=b", "Content-Encoding": "gzip", "Content-Length": "9",
+                                                 "Content-Type": "text/event-stream", "Access-Control-Allow-Origin": "*"], status: 200))
         XCTAssertEqual(Set(passed.keys.map { $0.lowercased() }), ["content-type", "access-control-allow-origin"])
     }
 
