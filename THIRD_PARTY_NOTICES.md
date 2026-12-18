@@ -136,6 +136,8 @@ the app at Contents/Resources/WhatsNew/.
   https://commons.wikimedia.org/wiki/File:Amaldus_Nielsen_-_Evening_at_Hvaler_-_NG.M.00324_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `sohlberg-akershus-900.webp`: Spring Evening, Akershus Fortress, by Harald Sohlberg, 1913, cropped.
   https://commons.wikimedia.org/wiki/File:Spring_Evening,_Akershus_Fortress_by_Harald_Sohlberg.jpg
+- `borgen-evening-900.webp`: Winter Evening, by Fredrik Borgen, 1893–1894, cropped.
+  https://commons.wikimedia.org/wiki/File:Fredrik_Borgen_-_Winter_Evening_-_NG.M.00443_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `sohlberg-roros-900.jpg`: Street in Røros in Winter, by Harald Sohlberg, 1903.
   https://commons.wikimedia.org/wiki/File:Harald_Sohlberg_-_Street_in_R%C3%B8ros_in_Winter_-_NG.M.00882_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `jorde-christmas-900.jpg`: Christmas Party, by Lars Jorde, 1895–1896.

@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.3",
+            date: "18 December",
+            headline: "Where you are, and what it is.",
+            lead: "The address field says the page's name beside its site. Close the last tab, and only the floating field is left.",
+            painting: "borgen-evening-900.webp",
+            hero: Picture(light: "address-light.jpg", dark: "address-dark.jpg"),
+            features: [
+                Feature(symbol: "character.cursor.ibeam", title: "The address field", line: "The page's name beside its site"),
+                Feature(symbol: "plus.square.on.square", title: "The floating new tab", line: "No New Tab row beside it"),
+                Feature(symbol: "macwindow.on.rectangle", title: "Little Lun", line: "⇧⌘O opens its spaces"),
+            ],
+            more: ["Lighter resizing with many tabs"]
+        ),
+        Release(
             version: "0.6.2",
             date: "17 December",
             headline: "Dark pages, all the way in.",
             lead: "Darken a site, and what it embeds goes dark with it. Zotero Connector saves articles whole, with their PDF.",
             painting: "sohlberg-akershus-900.webp",
-            hero: Picture(light: "dark-light.jpg", dark: "dark-dark.jpg"),
             features: [
                 Feature(symbol: "moon", title: "Darkened sites", line: "Comments and forms go dark too"),
                 Feature(symbol: "text.book.closed", title: "Zotero Connector", line: "Articles come with their PDF"),

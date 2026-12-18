@@ -1,1 +1,1 @@
-Lun 0.6.2: what a darkened site embeds goes dark too, Zotero Connector saves articles with their PDF, and the save panel opens in the folder you last saved to.
+Lun 0.6.3: the address field says the page's name beside its site, the last tab closed leaves only the floating field, ⇧⌘O opens Little Lun's spaces, and resizing with many tabs is lighter.
