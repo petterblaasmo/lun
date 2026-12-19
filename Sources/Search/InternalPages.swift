@@ -195,12 +195,18 @@ struct InternalPageView: View {
         case .importing:
             ImportPanel(browser: browser)
         case .notes:
-            // An address kept from when What's New was a page: the card,
-            // at the newest version, in the tab.
-            WhatsNewCard(release: WhatsNew.latest, prefs: browser.prefs, look: browser.wash, browser: browser,
-                         close: { browser.putAway(.notes) }, opening: { WhatsNew.open($0, in: browser) })
-                .padding(40)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // An address kept from when What's New was a page: the notes
+            // are on lunbrowser.com now (WhatsNew.swift), a press away.
+            VStack(spacing: 14) {
+                Text("What's new in Lun is on lunbrowser.com")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Palette.ink)
+                Pill("Open the Changelog", filled: true) {
+                    browser.putAway(.notes)
+                    WhatsNew.showAgain(in: browser)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
     }
 }

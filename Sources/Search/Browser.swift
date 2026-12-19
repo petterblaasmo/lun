@@ -330,7 +330,8 @@ final class Browser: NSObject, ObservableObject {
         if overlay != .tabField, editingTab != nil { cancelTabEdit() }
         return true
     }
-    /// What's new, once after an update (see WhatsNew.swift).
+    /// The What's new notice at the foot of the column, once after an
+    /// update (see WhatsNew.swift).
     @Published var newsShowing = false
     /// Help › Search for iPhone… (see IPhoneAsk.swift).
     @Published var iphoneAsking = false
@@ -6775,8 +6776,7 @@ final class Browser: NSObject, ObservableObject {
     func closePanel() -> Bool {
         // Settings, History and the rest are tabs now (InternalPages.swift):
         // ⌘W closes them as it closes any tab, and Escape leaves them be.
-        if newsShowing { newsShowing = false }
-        else if iphoneAsking { iphoneAsking = false }
+        if iphoneAsking { iphoneAsking = false }
         else { return false }
         return true
     }

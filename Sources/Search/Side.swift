@@ -494,7 +494,7 @@ struct SideBar: View {
             .padding(.bottom, CGFloat(browser.players.count) * (rowHeight + SideBar.playerGap)
                      + (agentHere && !icons ? agentCards : 0)
                      + (agentDoneHere ? AgentDoneStatus.height(in: browser, row: rowHeight) + SideBar.playerGap : 0)
-                     + (updateHere ? rowHeight + SideBar.playerGap : 0))
+                     + (updateHere || newsHere ? rowHeight + SideBar.playerGap : 0))
 
             VStack(spacing: 0) {
                 Spacer()
@@ -528,6 +528,13 @@ struct SideBar: View {
                         .padding(.horizontal, Metrics.sideInset)
                         .padding(.bottom, SideBar.playerGap)
                         .transition(.opacity)
+                } else if newsHere {
+                    // Just updated: "Lun 0.6.3 is here" and What's New, in
+                    // the same place (WhatsNew.swift).
+                    WhatsNewNotice(browser: browser, row: browser.layout.sideRow, title: prefs.sideTitle)
+                        .padding(.horizontal, Metrics.sideInset)
+                        .padding(.bottom, SideBar.playerGap)
+                        .transition(.card(from: .bottom))
                 }
                 // Up from under the column's edge as the top goes, with the
                 // rows' end: moved, not resized, as the edge held resizes it
@@ -552,6 +559,7 @@ struct SideBar: View {
             .animation(Motion.settle, value: agentHere)
             .animation(Motion.settle, value: agentDoneHere)
             .animation(Motion.settle, value: updateHere)
+            .animation(Motion.settle, value: newsHere)
         }
         .onChange(of: width) { _, _ in settleDoors() }
         .onChange(of: live == nil) { _, _ in settleDoors() }
@@ -2842,6 +2850,9 @@ struct SideBar: View {
     /// "Update ready" is showing at the foot (UpdateNotice); not in the
     /// column of icons, where there is no room for its words.
     private var updateHere: Bool { !icons && UpdateNotice.shown(updater, prefs) != nil }
+    /// Just updated, and the notice not yet answered (WhatsNew): it waits
+    /// while "Update ready" has the place.
+    private var newsHere: Bool { !icons && browser.newsShowing && !updateHere }
     /// An agent's card is showing in this window (AgentControl): for as
     /// long as it is connected, quiet while it is idle.
     private var agentHere: Bool { !agents.shown(in: browser).isEmpty }

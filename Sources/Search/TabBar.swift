@@ -307,6 +307,8 @@ struct TabBar: View {
                         AgentDoneStatus(browser: browser, style: .door)
                         // A newer Search waiting (UpdateNotice).
                         UpdateNoticePill(prefs: browser.prefs)
+                        // Just updated: What's New (WhatsNew.swift).
+                        WhatsNewPill(browser: browser)
                         // Only while a download is running, and a moment after.
                         FetchDoor(browser: browser, fetches: browser.fetches)
                         // The site controls, Boost first in their card,

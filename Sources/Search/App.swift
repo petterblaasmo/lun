@@ -1441,24 +1441,15 @@ struct ContentView: View {
     }
 
     /// What still comes over the page. Settings, History, Downloads,
-    /// Bookmarks, Passwords, Bring Things Over and the release notes are
-    /// tabs of their own now (see InternalPages.swift); what is left here
-    /// either comes before there are tabs (Welcome) or comes once by itself
-    /// and goes (What's New).
+    /// Bookmarks, Passwords and Bring Things Over are tabs of their own now
+    /// (see InternalPages.swift), and the release notes are on
+    /// lunbrowser.com (WhatsNew.swift); what is left here comes before
+    /// there are tabs (Welcome) or is asked for.
     @ViewBuilder
     private var panels: some View {
         if browser.welcoming {
             WelcomePanel(browser: browser, prefs: browser.prefs)
                 .ignoresSafeArea()
-        }
-        // What's new, once after an update (see WhatsNew.swift), in the
-        // space's colour.
-        if browser.newsShowing {
-            sheet {
-                WhatsNewCard(release: WhatsNew.latest, prefs: browser.prefs, look: browser.wash, browser: browser,
-                             close: { browser.newsShowing = false }, opening: { WhatsNew.open($0, in: browser) },
-                             missed: WhatsNew.missed)
-            } close: { browser.newsShowing = false }
         }
         // Help › Search for iPhone… (see IPhoneAsk.swift).
         if browser.iphoneAsking {
@@ -1735,7 +1726,6 @@ struct ContentView: View {
             }
             .onChange(of: browser.activeID) { _, _ in handBack() }
             .animation(Motion.settle, value: browser.welcoming)
-            .animation(Motion.settle, value: browser.newsShowing)
             .animation(Motion.settle, value: browser.iphoneAsking)
             .animation(Motion.settle, value: browser.boosting)
         .onAppear {
