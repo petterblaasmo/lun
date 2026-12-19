@@ -9,9 +9,12 @@ ones, delivered to the view as mouse events, as a hand's are.
 
 Pages on http://localhost:PORT are "the site"; http://127.0.0.1:PORT is
 another site, the ad's. A press on the page that isn't on a link to the
-other site, then a tab for it: refused, with the sign. A link to it, the
-page's own site, a window the page sizes: opened. On 127.0.0.1, where the
-blocker is paused, the same press lets the other site's tab through.
+other site, then a tab for it: refused, with the sign and a line at the
+window's foot. A link to it, a button the page made (#1643), the page's
+own site, a window the page sizes: opened. A button on a page with a
+video, or one laid over the whole page: refused still. On 127.0.0.1,
+where the blocker is paused, the same press lets the other site's tab
+through.
 Whether a tab was made is read from the server: a refused one never asks.
 """
 import subprocess
@@ -47,6 +50,21 @@ class H(BaseHTTPRequestHandler):
         elif page == "/link":
             body = (f"<a id=go href='{OTHER}/opened-link' target=_blank "
                     "style='display:block;width:400px;height:200px'>Other site</a>")
+        elif page == "/button":
+            # An admin console's Open: a button whose click opens another site.
+            body = (f"<button id=go style='width:200px;height:60px' "
+                    f"onclick=\"window.open('{OTHER}/opened-button')\">Open</button>")
+        elif page == "/role":
+            body = (f"<div id=go role=button style='width:200px;height:60px;background:#ccc' "
+                    f"onclick=\"window.open('{OTHER}/opened-role')\">Open</div>")
+        elif page == "/video":
+            # A player's own button, on a streaming page: still the ad's catch.
+            body = (f"<video width=320 height=180></video><button id=go style='width:200px;height:60px' "
+                    f"onclick=\"window.open('{OTHER}/opened-video')\">Play</button>")
+        elif page == "/cover":
+            # A see-through layer over everything, made a button.
+            body = (f"<div id=go role=button style='position:fixed;inset:0' "
+                    f"onclick=\"window.open('{OTHER}/opened-cover')\"></div>")
         elif page == "/own":
             body = BOX + "<script>go.onclick = () => window.open('/opened-own')</script>"
         elif page == "/sized":
@@ -96,12 +114,25 @@ def main():
         tab = press(SITE, "/blank")
         t.ok("a press on no link: the other site's tab is refused", "ad" not in asked, asked)
         t.ok("and the tab shows it as a refused pop-up", blocked(tab) == [f"{OTHER}/opened-ad"], blocked(tab))
+        said = sv.cmd({"do": "popups", "id": tab})["announced"]
+        t.ok("and the window says so at its foot", said == "Pop-up blocked", said)
         tab = press(SITE, "/form")
         t.ok("a form posted to a new tab of another site: refused", "form" not in asked, asked)
         t.ok("and shown", blocked(tab) == [f"{OTHER}/opened-form"], blocked(tab))
         tab = press(SITE, "/link")
         t.ok("a press on a link to the other site opens it", "link" in asked, asked)
         t.ok("with no sign", blocked(tab) == [], blocked(tab))
+        tab = press(SITE, "/button")
+        t.ok("a press on a button the page made opens the other site", "button" in asked, asked)
+        t.ok("with no sign", blocked(tab) == [], blocked(tab))
+        press(SITE, "/role")
+        t.ok("and on one marked role=button", "role" in asked, asked)
+        tab = press(SITE, "/video")
+        t.ok("a button on a page with a video: refused", "video" not in asked, asked)
+        t.ok("and shown", blocked(tab) == [f"{OTHER}/opened-video"], blocked(tab))
+        tab = press(SITE, "/cover")
+        t.ok("a button laid over the whole page: refused", "cover" not in asked, asked)
+        t.ok("and shown", blocked(tab) == [f"{OTHER}/opened-cover"], blocked(tab))
         press(SITE, "/own")
         t.ok("the page's own site opens", "own" in asked, asked)
         press(SITE, "/sized")

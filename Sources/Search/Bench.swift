@@ -7750,6 +7750,7 @@ final class Bench {
                     "site": BlockedPopups.site(of: tab.pageAddress) ?? "",
                     "allowed": browser.prefs.popupSites.sorted(),
                     "tabAllowed": tab.popupSites.sorted(),
+                    "announced": browser.announcement ?? "",
                 ]
             }
             switch action {
