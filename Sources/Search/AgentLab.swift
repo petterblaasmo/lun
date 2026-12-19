@@ -70,6 +70,19 @@ final class LabStage: NSView {
     private(set) weak var web: WKWebView?
     private var watching: NSObjectProtocol?
     private var drawnSize = CGSize.zero
+    /// Lun's accounts under a sign-in box of the page, over it in the
+    /// holder, so they are placed from the page's top-left and scaled with
+    /// it. Only ever drawn while you have a live page taken over
+    /// (AgentRules.offersLogins); CardsOverPage draws nothing otherwise.
+    private var cards: CardsHost?
+
+    /// Takes a click only on what it draws: the rest is the page's.
+    final class CardsHost: NSHostingView<CardsOverPage> {
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            let hit = super.hitTest(point)
+            return hit === self ? nil : hit
+        }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -139,11 +152,36 @@ final class LabStage: NSView {
             web.autoresizingMask = []
             web.setFrameOrigin(.zero)
             holder.addSubview(web)
+            if let cards { holder.addSubview(cards, positioned: .above, relativeTo: web) }
             // emulate, a full-page picture and an audit resize the page
             // while it is here: the stage follows.
             web.postsFrameChangedNotifications = true
             watching = NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: web, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.needsLayout = true }
+            }
+        }
+        needsLayout = true
+    }
+
+    /// The accounts `browser` hangs from a box of `tab`'s page, over it;
+    /// none without a browser.
+    func showCards(of browser: Browser?, for tab: Tab.ID?) {
+        guard let browser, let tab else {
+            cards?.removeFromSuperview()
+            cards = nil
+            return
+        }
+        let view = CardsOverPage(browser: browser, tab: tab)
+        if let cards {
+            cards.rootView = view
+        } else {
+            let host = CardsHost(rootView: view)
+            host.sizingOptions = []
+            cards = host
+            if let web, web.superview === holder {
+                holder.addSubview(host, positioned: .above, relativeTo: web)
+            } else {
+                holder.addSubview(host)
             }
         }
         needsLayout = true
@@ -187,6 +225,7 @@ final class LabStage: NSView {
         holder.frame = screen.bounds
         holder.bounds = NSRect(origin: .zero, size: viewport)
         web.setFrameOrigin(.zero)
+        cards?.frame = NSRect(origin: .zero, size: viewport)
         cover.frame = screen.frame
         let pill = NSSize(width: caption.frame.width + 16, height: caption.frame.height + 6)
         captionPill.frame = NSRect(x: ((bounds.width - pill.width) / 2).rounded(),
@@ -434,6 +473,7 @@ final class AgentLab: NSObject, ObservableObject {
         self.client = client
         picked = byYou ? tab.id : nil
         view.stage.show(web)
+        view.stage.showCards(of: shownBrowser, for: tab.id)
         if tab.agent { PageRoom.seen(web) }
         follow(tab)
         view.model.set(\.tally, nil)
