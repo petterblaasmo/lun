@@ -3526,7 +3526,16 @@ enum ExtensionShims {
         const send = chrome.tabs.sendMessage.bind(chrome.tabs);
         put(chrome.tabs, "sendMessage", (tabId, message, options, callback) => {
           if (typeof options === "function") { callback = options; options = undefined; }
-          const p = options === undefined ? send(tabId, message) : send(tabId, message, options);
+          // Chrome takes a frameId and a documentId together; WebKit throws
+          // on the pair. pCloud Pass sends its fill that way, caught the
+          // throw, and nothing was filled (#1688). The document names one
+          // frame on its own, so the frameId goes.
+          let target = options;
+          if (options && typeof options === "object" && options.frameId !== undefined && options.documentId !== undefined) {
+            target = { ...options };
+            delete target.frameId;
+          }
+          const p = target === undefined ? send(tabId, message) : send(tabId, message, target);
           return replied(background ? alsoFramed(p, tabId, message, options) : p, callback, "Could not establish connection. Receiving end does not exist.");
         });
       }
