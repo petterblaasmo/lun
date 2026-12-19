@@ -409,8 +409,51 @@ final class SidePanelPages: NSObject {
         // The Web Inspector as for a tab, by the same rule (Web.inspectable).
         Web.inspectable(web)
         SidePanelPages.holdForFirstFrame(web)
+        SidePanelPages.dress(web, for: url)
         web.load(URLRequest(url: url))
         pages[ObjectIdentifier(browser)] = Page(web: web, delegate: delegate)
+    }
+
+    /// The website's page, nil while the panel holds anything else.
+    func site(in browser: Browser) -> WKWebView? {
+        guard let page = pages[ObjectIdentifier(browser)], page.delegate is SitePanelDelegate else { return nil }
+        return page.web
+    }
+
+    /// What a page of its site wears in a tab, into the website's next
+    /// document (Tab.arm): its Boost's sheet and colour (SiteStyles.swift)
+    /// and Darken This Site (Dusk.swift). Without them a site's own CSS
+    /// was worn in a tab and not beside it (#1649). Only those: the rest of
+    /// a tab's scripts talk to a Tab this page doesn't have.
+    static func dress(_ web: WKWebView, for url: URL?) {
+        let host = SiteStyles.host(of: url)
+        var scripts: [WKUserScript] = []
+        if let style = SiteStyles.shared.css(on: host) {
+            scripts.append(Armed.script(SiteStyles.script(style), .atDocumentStart, mainFrameOnly: true, in: Web.world))
+        }
+        if let colour = BoostColours.script(SiteStyles.shared.tint(on: host)) {
+            scripts.append(Armed.script(colour, .atDocumentStart, mainFrameOnly: true, in: Web.world))
+        }
+        if let dusk = Dusk.shared.script(for: host) {
+            scripts.append(Armed.script(dusk, .atDocumentStart, mainFrameOnly: false, in: Web.world))
+        }
+        let controller = web.configuration.userContentController
+        guard !controller.userScripts.elementsEqual(scripts, by: ===) else { return }
+        controller.removeAllUserScripts()
+        scripts.forEach(controller.addUserScript)
+    }
+
+    /// A site's Boost changed, or Darken This Site (`host` nil: whatever the
+    /// page is on): the website's next document, and the page up now, as
+    /// Browser.restyle does a tab's.
+    func restyleSite(_ host: String?, in browser: Browser) {
+        guard let web = site(in: browser) else { return }
+        let here = SiteStyles.host(of: web.url)
+        guard host == nil || here == host else { return }
+        Self.dress(web, for: web.url)
+        web.callInSearch(SiteStyles.live, arguments: ["css": SiteStyles.shared.css(on: here) ?? ""])
+        web.callInSearch(BoostColours.live, arguments: ["config": BoostColours.config(SiteStyles.shared.tint(on: here))])
+        web.evaluateInSearch(Dusk.shared.update(for: here))
     }
 
     /// A web view that has never drawn is opaque white: in dark mode the
@@ -544,8 +587,11 @@ private final class SitePanelDelegate: NSObject, ObservableObject, WKNavigationD
         if navigationAction.shouldPerformDownload { return decisionHandler(.cancel) }
         guard navigationAction.targetFrame?.isMainFrame == true else { return decisionHandler(.allow) }
         let url = navigationAction.request.url
-        if PanelSites.allowed(url) || url?.scheme?.lowercased() == "about" { return decisionHandler(.allow) }
-        decisionHandler(.cancel)
+        guard PanelSites.allowed(url) || url?.scheme?.lowercased() == "about" else { return decisionHandler(.cancel) }
+        // The last moment before the next document: its site's Boost, as a
+        // tab's is put in here too (Browser's decidePolicyFor).
+        SidePanelPages.dress(webView, for: url)
+        decisionHandler(.allow)
     }
 
     /// A link to a new window: a tab, after a click in the panel.

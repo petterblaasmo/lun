@@ -10,7 +10,8 @@ of the window's space, signed in where that space's tabs are (a cookie set in
 the panel is the tabs' cookie), never a private tab's; the same site again
 closes it; it keeps to the web; it goes into a tab of its own on request;
 and after a switch to a space that starts afresh, it comes again signed in
-as that space is.
+as that space is. A site's Boost (its CSS, colour and Darken This Site) is
+worn by its page in the panel as in a tab, from the load and live (#1649).
 """
 import sys
 import time
@@ -45,7 +46,26 @@ WIDTH = 380
 def panel(action="state", **f): return sv.cmd({"do": "sidepanel", "action": action, **f})
 
 
-def peval(js): return panel("eval", js=js).get("value")
+def peval(js, search=False): return panel("eval", js=js, search=search).get("value")
+
+
+# The issue's own rule: every paragraph not marked English goes.
+HIDE = "p:not([lang='en']) { display: none; }"
+COLOR = "p { color: rgb(1, 2, 3); }"
+BOOST = "window.__officeBoost ? window.__officeBoost.state() : null"
+DUSK = "window.__officeDusk ? window.__officeDusk.state() : null"
+
+
+def boosted(host, **f): return sv.cmd({"do": "boost", "host": host, **f})
+
+
+def shown(): return peval("getComputedStyle(document.querySelector('p')).display")
+
+
+def color(): return peval("getComputedStyle(document.querySelector('p')).color")
+
+
+def sheet(): return peval("(document.getElementById('office-style') || {}).textContent || ''")
 
 
 def wait(cond, within=6):
@@ -179,6 +199,39 @@ def main():
         wait(lambda: panel()["title"] == "panel")
         t.ok("another space: signed in as it is (none of the first space's cookies)",
              "space=one" not in (peval("document.cookie") or ""), peval("document.cookie"))
+        sv.quit()
+
+        # A site's Boost in the panel's page, as in a tab (#1649): its CSS,
+        # its colour and Darken This Site, from the page's first frame and
+        # as they change.
+        sv.setup(sidebar=True, **{"panel.sites": True})
+        sv.launch()
+        sv.page("a")
+        boosted("127.0.0.1", css=HIDE)
+        panel("site", url=f"{sv.BASE}/styled")
+        wait(lambda: panel()["title"] == "styled")
+        t.ok("a site's CSS: worn by its page in the panel from the load", shown() == "none" and sheet() == HIDE, (shown(), sheet()))
+        boosted("127.0.0.1", css=COLOR)
+        wait(lambda: color() == "rgb(1, 2, 3)", within=3)
+        t.ok("…and changed live, without a reload", shown() != "none" and color() == "rgb(1, 2, 3)", (shown(), color()))
+        peval(f"location.href = '{sv.BASE}/next'; 1")
+        wait(lambda: panel()["title"] == "next")
+        t.ok("…and on the site's next page there", color() == "rgb(1, 2, 3)" and sheet() == COLOR, (color(), sheet()))
+        boosted("127.0.0.1", css="")
+        wait(lambda: color() != "rgb(1, 2, 3)", within=3)
+        t.ok("…and taken off again", color() != "rgb(1, 2, 3)" and sheet() == "", (color(), sheet()))
+        boosted("127.0.0.1", colour={"hue": 250, "saturation": 0.6, "brightness": 0.55, "contrast": 0.5, "turn": 30})
+        wait(lambda: (peval(BOOST, search=True) or {}).get("shown") is True, within=4)
+        t.ok("a site's colour: on its page in the panel", (peval(BOOST, search=True) or {}).get("shown") is True, peval(BOOST, search=True))
+        boosted("127.0.0.1", colour="", dark=True)
+        wait(lambda: (peval(DUSK, search=True) or {}).get("shown") is True, within=4)
+        t.ok("Darken This Site: its page in the panel is darkened", (peval(DUSK, search=True) or {}).get("shown") is True, peval(DUSK, search=True))
+        peval("location.reload(); 1")
+        time.sleep(1.5)
+        t.ok("…and from the load", (peval(DUSK, search=True) or {}).get("shown") is True, peval(DUSK, search=True))
+        boosted("127.0.0.1", dark=False)
+        wait(lambda: (peval(DUSK, search=True) or {}).get("shown") is False, within=4)
+        t.ok("…and let go again", (peval(DUSK, search=True) or {}).get("shown") is False, peval(DUSK, search=True))
         sv.quit()
     finally:
         t.done(); sv.finish()

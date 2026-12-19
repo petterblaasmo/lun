@@ -1155,6 +1155,8 @@ final class Browser: NSObject, ObservableObject {
             // What is hidden, back or gone again with the switch.
             tab.applyVeils(curtain.css(on: here) + passingCSS(tab.id))
         }
+        // The website in the side panel wears the site's Boost too (#1649).
+        SidePanelPages.shared.restyleSite(host, in: self)
     }
 
     /// A colour being dragged on Boost's pad, on the site's open pages. One
@@ -1171,9 +1173,14 @@ final class Browser: NSObject, ObservableObject {
             }
             send(config, to: web)
         }
+        // The website in the side panel, on the same site, as well (#1649).
+        if let web = SidePanelPages.shared.site(in: self), SiteStyles.host(of: web.url) == host {
+            let config = BoostColours.config(tint)
+            if previewing.contains(ObjectIdentifier(web)) { previewNext[ObjectIdentifier(web)] = config } else { send(config, to: web) }
+        }
     }
 
-    private func send(_ config: [String: Any], to web: PageView) {
+    private func send(_ config: [String: Any], to web: WKWebView) {
         let id = ObjectIdentifier(web)
         previewing.insert(id)
         web.callInSearch(BoostColours.live, arguments: ["config": config]) { [weak self, weak web] _ in
@@ -11369,6 +11376,7 @@ final class Browser: NSObject, ObservableObject {
         } else {
             duskLook(tab)
         }
+        SidePanelPages.shared.restyleSite(nil, in: self)
     }
 
     /// A page on a site not known to be light, looked at from outside as it
