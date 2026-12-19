@@ -92,6 +92,9 @@ enum Web {
     static let pool: WKProcessPool = {
         let pool = WKProcessPool()
         SiteLocation.provide(pool)
+        // Reach Servers on This Mac's scheme, secure for every page process
+        // (LocalServers.swift).
+        MainActor.assumeIsolated { LocalServers.register(pool) }
         return pool
     }()
 
@@ -153,6 +156,8 @@ enum Web {
             ClickIDs.apply(to: config.preferences, shy: shy)
         }
         HTTPSFirst.apply(to: config)
+        // Answers only a site with Reach Servers on This Mac on (LocalServers.swift).
+        MainActor.assumeIsolated { LocalServers.attach(config) }
         if Store.testing, !Store.measuring { config.preferences.inactiveSchedulingPolicy = .none }
         inspector(config.preferences)
         backspaceStays(config.preferences)
@@ -1820,6 +1825,12 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // paste without formatting (see DocsPaste.swift).
         if DocsPaste.applies(url ?? pageAddress) {
             add(DocsPaste.page, .atDocumentStart, mainFrameOnly: true, in: .page)
+        }
+        // Only on an https site in Developer Mode with Reach Servers on This
+        // Mac turned on: its calls to http on this Mac go to Lun's own
+        // scheme (see LocalServers.swift). The top page only.
+        if LocalServers.applies(url ?? pageAddress, shy: shy) {
+            add(LocalServers.page, .atDocumentStart, mainFrameOnly: true, in: .page)
         }
         // Every frame: a page an extension lists reaches it as
         // chrome.runtime, made in the page's own world for the extensions
