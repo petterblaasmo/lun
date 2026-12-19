@@ -11,8 +11,8 @@ import WebKit
 //
 // A space's sites live in its profile's WebKit store, or one of its own
 // made by identifier; history and bookmarks are its profile's (see
-// Profiles.swift); the passwords in the keychain, settings and extensions
-// are shared by every space. Switching swaps the row of tabs:
+// Profiles.swift), and so are the extensions. Passwords and settings are
+// shared by every space. Switching swaps the row of tabs:
 // the ones left behind are parked, still playing, and they sleep
 // after half an hour as any tab does, pins included unless their site may
 // send notifications (Sleep.swift). ⌃1–⌃9 switch, as in Arc.
@@ -939,7 +939,7 @@ extension Browser {
         func expected(_ tab: Tab) -> Bool {
             if tab.store === profile { return true }
             guard let url = tab.pending ?? tab.pageAddress,
-                  let configuration = Browser.extensionConfiguration(for: url) else { return false }
+                  let configuration = Browser.extensionConfiguration(for: url, profileID: profileID) else { return false }
             return configuration.websiteDataStore === tab.store
         }
         return expected(one) && expected(other)
