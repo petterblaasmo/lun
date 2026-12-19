@@ -254,6 +254,54 @@ final class PopupGestureTests: XCTestCase {
         XCTAssertNil(PopupGestureRelay.read("middle+press")?.link)
         XCTAssertEqual(PopupGestureRelay.read("input")?.press, false)
         XCTAssertNil(PopupGestureRelay.read("input+press+opt\nhttps://a.example"))
+        // A press on a button; "control" without a press says nothing.
+        XCTAssertEqual(PopupGestureRelay.read("input+press+control")?.control, true)
+        XCTAssertEqual(PopupGestureRelay.read("input+press+control\nhttps://a.example")?.link?.absoluteString,
+                       "https://a.example")
+        XCTAssertEqual(PopupGestureRelay.read("input+press")?.control, false)
+        XCTAssertEqual(PopupGestureRelay.read("input+control")?.control, false)
+    }
+
+    func testRelaySaysAPressWasOnAButtonThePageMade() throws {
+        let context = try XCTUnwrap(JSContext())
+        context.evaluateScript("""
+        var sent = [], listeners = {}, videos = false, innerWidth = 1000, innerHeight = 800;
+        var window = { webkit: { messageHandlers: { officePopupGesture: {
+          postMessage: function (kind) { sent.push(kind); }
+        } } } };
+        var document = { querySelector: function (s) { return s === 'video' && videos ? {} : null; } };
+        function addEventListener(type, callback) { listeners[type] = callback; }
+        function Element(name, attrs, size) {
+          this.localName = name; this.attrs = attrs || {}; this.size = size || [80, 30];
+          this.type = this.attrs.type; this.disabled = !!this.attrs.disabled;
+        }
+        Element.prototype.getAttribute = function (n) { return n in this.attrs ? this.attrs[n] : null; };
+        Element.prototype.getBoundingClientRect = function () { return { width: this.size[0], height: this.size[1] }; };
+        function press(path) {
+          listeners.mousedown({ type: 'mousedown', button: 0, isTrusted: true, composedPath: function () { return path; } });
+        }
+        var body = new Element('body', {}, [1000, 800]);
+        """)
+        context.evaluateScript(PopupGestureRelay.script)
+        context.evaluateScript("""
+        press([new Element('span'), new Element('button'), body]);
+        press([new Element('input', { type: 'submit' }), body]);
+        press([new Element('div', { role: 'button' }), body]);
+        press([new Element('input', { type: 'text' }), body]);
+        press([new Element('div'), body]);
+        press([new Element('button', { disabled: true }), body]);
+        press([new Element('div', { role: 'button', 'aria-disabled': 'true' }), body]);
+        press([new Element('div', { role: 'button' }, [1000, 700]), body]);
+        videos = true;
+        press([new Element('button'), body]);
+        """)
+        // A button, a submit, role=button; not a text field, a box, a
+        // disabled one, one laid over most of the page, or any on a page
+        // with a video.
+        XCTAssertEqual(context.evaluateScript("sent.join(' ')")?.toString(),
+                       "input+press+control input+press+control input+press+control input+press input+press "
+                       + "input+press input+press input+press input+press")
+        XCTAssertNil(context.exception)
     }
 
     func testRelaySaysWhichLinkWasPressed() throws {
@@ -290,6 +338,8 @@ final class PopupGestureTests: XCTestCase {
         XCTAssertEqual(gesture.press, PagePress(time: 3, link: nil))
         gesture.pressed(on: "shop.example")
         XCTAssertEqual(gesture.press, PagePress(time: 3, link: "shop.example"))
+        gesture.pressed(on: nil, control: true)
+        XCTAssertEqual(gesture.press, PagePress(time: 3, link: nil, control: true))
         gesture.keyed()
         XCTAssertNil(gesture.press)
         gesture.pressed(now: 4)
@@ -312,6 +362,10 @@ final class PopupGestureTests: XCTestCase {
         // The link pressed, or its site.
         XCTAssertFalse(refuses("https://shop.example/x", press: PagePress(time: 10, link: "shop.example")))
         XCTAssertTrue(refuses("https://ads.example/x", press: PagePress(time: 10, link: "shop.example")))
+        // A button the page made: an admin console's Open, to another
+        // site (#1643).
+        XCTAssertFalse(refuses("https://app.other.example/x", press: PagePress(time: 10, control: true)))
+        XCTAssertFalse(refuses("https://app.other.example/x", press: PagePress(time: 10, link: "shop.example", control: true)))
         // A window the page sizes: Sign in with…, a payment.
         XCTAssertFalse(refuses("https://accounts.google.com/o/oauth2", sized: true))
         // No press just before: a key, or long ago.

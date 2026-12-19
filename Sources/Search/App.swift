@@ -1795,12 +1795,16 @@ struct ContentView: View {
                 } else if browser.announcedTab != nil {
                     // A link just opened behind: the line goes to its tab.
                     TextLink("Go to tab", size: 13) { browser.goToAnnounced() }
+                } else if browser.announcedPopup != nil {
+                    // A tab refused as a pop-under: the line opens it.
+                    TextLink("Open", size: 13) { browser.openAnnouncedPopup() }
                 }
             }
                 .font(.system(size: 13))
                 .contentShape(Capsule())
                 .onTapGesture {
                     if let file = browser.announcedFile { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                    else if browser.announcedPopup != nil { browser.openAnnouncedPopup() }
                     else { browser.goToAnnounced() }
                 }
                 .padding(.horizontal, 18)
