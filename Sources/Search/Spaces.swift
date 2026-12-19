@@ -300,7 +300,7 @@ enum Spaces {
         if let made = stores[id] { return made }
         let made = WKWebsiteDataStore(forIdentifier: Store.webKitID(id))
         if Store.keepsSignIns { Store.followSignIns(made) } else { Store.followCookies(made) }
-        BrowserProxy.shared.attach(made)
+        BrowserProxy.shared.attach(made, route: SpaceProxy.key(space: id))
         stores[id] = made
         return made
     }
@@ -394,6 +394,8 @@ enum Spaces {
         eraseStore(store, id: id)
         // Its history goes with its cookies, opened this run or not.
         if let history = histories.removeValue(forKey: id) { history.retire() } else { Disk.remove(Store.file(historyFile(id))) }
+        // And its proxy, with the password in the keychain.
+        BrowserProxy.shared.forget(route: SpaceProxy.key(space: id))
     }
 
     /// A store made by identifier, emptied now and removed once WebKit lets
@@ -2207,6 +2209,47 @@ enum SpaceMenu {
         menu(for: browser).popUp(atScreen: NSEvent.mouseLocation, over: browser.window)
     }
 
+    /// The way this space's pages go out (SpaceProxy): Settings' proxy,
+    /// none, or one of its own. A space signed in with others shares one
+    /// route with them, and says which.
+    static func proxy(for here: Space, in browser: Browser) -> NSMenuItem {
+        let key = SpaceProxy.key(for: here.id)
+        let proxy = BrowserProxy.shared
+        let route = proxy.routes[key]
+        let routes = NSMenu()
+        let same = item("Same as Settings", checked: route == nil) { try? proxy.setRoute(nil, for: key) }
+        same.toolTip = "Settings › Privacy › Proxy, or the proxy an extension sets."
+        routes.addItem(same)
+        let none = item("No Proxy", checked: route == .direct) { try? proxy.setRoute(.direct, for: key) }
+        none.toolTip = "No proxy of Lun's for this space. The Mac's own network settings still apply."
+        routes.addItem(none)
+        if case .custom(let own)? = route {
+            let mine = item(SpaceProxy.title(own), checked: true) {}
+            mine.toolTip = "If it can't be reached, this space's pages fail rather than going around it."
+            routes.addItem(mine)
+        }
+        routes.addItem(.separator())
+        routes.addItem(item("Custom Proxy…") {
+            // Once the menu has gone, as Colour… waits.
+            DispatchQueue.main.async { SpaceProxy.ask(for: here, key: key) }
+        })
+        // Connections already open may outlive a change of route.
+        routes.addItem(item("Reload This Space's Tabs") {
+            for tab in browser.tabs where tab.built != nil { tab.reload() }
+        })
+        let others = SpaceProxy.sharing(with: here.id)
+        if !others.isEmpty {
+            routes.addItem(.separator())
+            let shared = NSMenuItem(title: "Also used by \(SpaceProxy.names(others))", action: nil, keyEquivalent: "")
+            shared.toolTip = "They share this space's sign-ins, and so its way out."
+            shared.isEnabled = false
+            routes.addItem(shared)
+        }
+        let holder = NSMenuItem(title: "Proxy", action: nil, keyEquivalent: "")
+        holder.submenu = routes
+        return holder
+    }
+
     /// The menu itself, for show() to pop up, and for the bench to read.
     static func menu(for browser: Browser) -> NSMenu {
         actions = []
@@ -2302,6 +2345,7 @@ enum SpaceMenu {
         let downloads = NSMenuItem(title: "Downloads", action: nil, keyEquivalent: "")
         downloads.submenu = places
         menu.addItem(downloads)
+        menu.addItem(proxy(for: here, in: browser))
         if browser.canDeleteSpace(here.id) {
             menu.addItem(.separator())
             // Signed in with the others, it has no cookies of its own to erase.

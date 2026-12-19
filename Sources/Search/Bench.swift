@@ -7337,6 +7337,29 @@ final class Bench {
                 let at = menu.indexOfItem(withTitle: title)
                 guard SpaceButtons.drawnNew != nil, at >= 0 else { answer(["error": "no “\(title)” on a + at the foot"]); return }
                 menu.performActionForItem(at: at)
+            case "proxy":
+                // A space's route (SpaceProxy), as its Proxy menu and sheet
+                // set it: "same" (Same as Settings), "direct" (No Proxy), or
+                // "http" / "socks5" with host, port, and a user and password
+                // if given. The space on screen's unless "spaceID" names one.
+                let id = (request["spaceID"] as? String).flatMap(UUID.init(uuidString:)) ?? browser.spaceID
+                let key = SpaceProxy.key(for: id)
+                let kind = request["route"] as? String ?? ""
+                do {
+                    switch kind {
+                    case "same": try BrowserProxy.shared.setRoute(nil, for: key)
+                    case "direct": try BrowserProxy.shared.setRoute(.direct, for: key)
+                    case "http", "socks5":
+                        let value = ProxySettingsValue(mode: kind == "http" ? .http : .socks5,
+                                                       host: request["host"] as? String ?? "",
+                                                       port: (request["port"] as? Int).map(String.init) ?? request["port"] as? String ?? "",
+                                                       username: request["username"] as? String ?? "")
+                        try BrowserProxy.shared.setRoute(.custom(value), for: key, password: request["password"] as? String ?? "")
+                    default: answer(["error": "space proxy route: same, direct, http or socks5"]); return
+                    }
+                } catch {
+                    answer(["error": error.localizedDescription]); return
+                }
             case "menu":
                 // A space chosen from the space's menu, by its title, as a click would.
                 let menu = SpaceMenu.menu(for: browser)
@@ -7356,7 +7379,17 @@ final class Bench {
                 "on": browser.prefs.usesSpaces,
                 "current": browser.space.name,
                 "home": browser.homeSpaceID.uuidString,
-                "spaces": browser.spaces.map { ["name": $0.name, "id": $0.id.uuidString, "downloads": $0.downloads ?? "", "shared": $0.sharesSignIns == true, "own": Spaces.ownsStore($0.id)] },
+                "spaces": browser.spaces.map { ["name": $0.name, "id": $0.id.uuidString, "downloads": $0.downloads ?? "", "shared": $0.sharesSignIns == true, "own": Spaces.ownsStore($0.id),
+                                                // Its route's key, and the route: "" for Same as Settings.
+                                                "proxyKey": SpaceProxy.key(for: $0.id),
+                                                "proxy": BrowserProxy.shared.routes[SpaceProxy.key(for: $0.id)].map { route in
+                                                    if case .custom(let own) = route { return SpaceProxy.title(own) }
+                                                    return "No Proxy"
+                                                } ?? ""] },
+                // The space on screen's Proxy menu, as it would open.
+                "proxyMenu": (SpaceMenu.menu(for: browser).items.first { $0.title == "Proxy" }?.submenu?.items ?? []).map { item -> [String: Any] in
+                    ["title": item.title, "on": item.state == .on, "enabled": item.action != nil, "tip": item.toolTip ?? ""]
+                },
                 "parked": browser.parked.map { [$0.key.uuidString: $0.value.tabs.count] },
                 "tabs": browser.tabs.count,
                 "making": browser.makingSpace,
@@ -8670,8 +8703,10 @@ final class Bench {
             // The group it is in, by name, whether or not groups are on.
             "group": browser?.group(of: tab).flatMap { id in browser?.tabGroups.first { $0.id == id }?.name } ?? "",
             "loading": tab.loading,
-            // The failure up over the page instead of it, "" for none.
+            // The failure up over the page instead of it, "" for none, and
+            // WebKit's code for it (0 for none).
             "failure": tab.failure ?? "",
+            "failureCode": tab.failureCode,
             // The Wi-Fi's sign-in page the failure offers instead (#508),
             // "" for none.
             "wifiSignIn": tab.wifiSignIn?.absoluteString ?? "",
