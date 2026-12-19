@@ -4024,8 +4024,13 @@ final class Browser: NSObject, ObservableObject {
         didSet {
             if window != nil { shut = false }
             applyWindowLevel()
-            // A window of its own: it has no appearance of its own yet.
-            if window !== oldValue { woreAppearance = .auto }
+            // A window of its own: it has no appearance of its own yet, nor
+            // anything left watching the one before (appLeft).
+            if window !== oldValue {
+                woreAppearance = .auto
+                stopAwayWatch()
+                windowWasParked = window.map(Self.parked) ?? false
+            }
             wearSpaceAppearance()
         }
     }
@@ -5576,6 +5581,7 @@ final class Browser: NSObject, ObservableObject {
     /// Its window closed for good, with others open: every page let go.
     func closeAll() {
         retired = true
+        stopAwayWatch()
         dozing?.invalidate()
         dozing = nil
         pressure?.cancel()
@@ -9748,10 +9754,35 @@ final class Browser: NSObject, ObservableObject {
     /// Another app in front: the video comes along, as in Arc (Settings ›
     /// General). Only one lifted this way goes home on its own when Search
     /// comes back.
-    private var liftedAway = false
+    private(set) var liftedAway = false
+    /// Lifted as its window was parked off every screen (windowMoved):
+    /// home only once the window is in sight again, not as soon as Lun is.
+    private var liftedOffscreen = false
+    /// Whether the window was parked at its last move (windowMoved).
+    private var windowWasParked = false
+    /// Left with the window still in view (appLeft): a window manager
+    /// parking it off screen after that lifts the video (windowMoved).
+    private var watchingAwayMove = false
     /// Watching the window's occlusion while the app is left with the
     /// window still in view (appLeft).
     private var awayWatch: NSObjectProtocol?
+
+    /// Shown, and off every screen but for a strip at most a point wide,
+    /// where a window manager parks a window of a workspace not in view:
+    /// AeroSpace leaves a one-point strip at the edge of a display, and
+    /// macOS can still say the window is in sight on the desktop in view
+    /// (#1640).
+    static func parked(_ window: NSWindow) -> Bool {
+        if let told = BenchSeams.parking(of: window) { return told }
+        // A window never ordered in has no place on a screen worth asking.
+        guard window.isVisible, !window.isMiniaturized else { return false }
+        let screens = NSScreen.screens
+        let frame = window.frame
+        return !screens.isEmpty && !screens.contains { screen in
+            let shown = screen.frame.intersection(frame)
+            return !shown.isNull && shown.width > 1 && shown.height > 1
+        }
+    }
 
     func appLeft() {
         // A watch from a leave not yet come back from goes: kept, a second
@@ -9759,15 +9790,19 @@ final class Browser: NSObject, ObservableObject {
         // occlusion change while Search was in the background.
         stopAwayWatch()
         guard prefs.floatsAway, spaceFloat.pending == nil, Browsers.front == nil || Browsers.front === self else { return }
-        // Still in view on another screen — a TV, a second display — while
-        // you work on the one under the pointer: nothing to get out of the
-        // way of, and the video stays where you put it.
-        if let shown = window?.screen, let here = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }), shown != here { return }
-        // Still in view on this screen too, beside the app you went to: the
-        // video stays in its page until the window is out of sight, covered,
-        // minimised or on another Space, as macOS says by its occlusion
-        // (idea 470). Before, it floated at the first click in another app.
-        if let window, window.occlusionState.contains(.visible) {
+        // Still in view and not parked off screen: the video stays in its
+        // page. A window manager may still park it once Lun has lost focus,
+        // which floats it then (windowMoved).
+        if let window, window.occlusionState.contains(.visible), !Self.parked(window) {
+            watchingAwayMove = true
+            // In view on another screen — a TV, a second display — while
+            // you work on the one under the pointer: nothing to get out of
+            // the way of, and the video stays where you put it.
+            if let shown = window.screen, let here = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }), shown != here { return }
+            // In view on this screen, beside the app you went to: the video
+            // stays in its page until the window is out of sight, covered,
+            // minimised or on another Space, as macOS says by its occlusion
+            // (idea 470). Before, it floated at the first click in another app.
             awayWatch = NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
             ) { [weak self] _ in
@@ -9775,7 +9810,7 @@ final class Browser: NSObject, ObservableObject {
             }
             return
         }
-        liftAway()
+        liftAway(offscreen: window.map(Self.parked) ?? false)
     }
 
     /// Another of Lun's windows made the main one in this one's place: its
@@ -9797,7 +9832,7 @@ final class Browser: NSObject, ObservableObject {
             }
             return
         }
-        liftAway()
+        liftAway(offscreen: window.map(Self.parked) ?? false)
     }
 
     /// The window, left in view when the app or the window was left, has
@@ -9806,17 +9841,55 @@ final class Browser: NSObject, ObservableObject {
         guard !NSApp.isActive || NSApp.mainWindow !== window, let window,
               !window.occlusionState.contains(.visible) else { return }
         stopAwayWatch()
-        liftAway()
+        liftAway(offscreen: Self.parked(window))
     }
 
-    private func liftAway() {
+    /// The window moved. Parked off screen by a window manager, AeroSpace
+    /// say, after Lun was left with it in view, or as another of Lun's
+    /// windows took the focus with a workspace: its video floats, with no
+    /// change in occlusion to say so (#1640). Back on a screen and in sight
+    /// with Lun in front: home (windowShown).
+    func windowMoved(active: Bool = NSApp.isActive, front: NSWindow? = NSApp.mainWindow ?? NSApp.keyWindow) {
+        guard let window else { return }
+        let parked = Self.parked(window)
+        let wasParked = windowWasParked
+        windowWasParked = parked
+        if !parked {
+            windowShown(active: active, front: front)
+        } else if !wasParked, prefs.floatsAway, spaceFloat.pending == nil,
+                  active || watchingAwayMove || liftedAway {
+            stopAwayWatch()
+            liftAway(offscreen: true)
+        }
+    }
+
+    /// The window's occlusion changed, or it moved back onto a screen: one
+    /// whose video was lifted while it was parked goes home once it is in
+    /// sight, as appBack would have sent it (a window can come back onto
+    /// the display still covered).
+    func windowShown(active: Bool = NSApp.isActive, front: NSWindow? = NSApp.mainWindow ?? NSApp.keyWindow) {
+        guard liftedAway, window?.occlusionState.contains(.visible) == true else { return }
+        desktopChanged(active: active, front: front)
+    }
+
+    private func liftAway(offscreen: Bool) {
+        // Out already, and its window parked since: home only once it is
+        // in sight again (appBack).
+        if offscreen, liftedAway {
+            liftedOffscreen = true
+            return
+        }
         // One still out from a leave it has not come back from yet (appBack,
         // on another desktop) is still to go home.
-        liftedAway = liftedAway || (!floater.showing && pictured == nil)
+        if !liftedAway, !floater.showing, pictured == nil {
+            liftedAway = true
+            liftedOffscreen = offscreen
+        }
         lift(active, quietly: true, otherwise: otherPane)
     }
 
     private func stopAwayWatch() {
+        watchingAwayMove = false
         if let awayWatch { NotificationCenter.default.removeObserver(awayWatch) }
         awayWatch = nil
     }
@@ -9838,9 +9911,17 @@ final class Browser: NSObject, ObservableObject {
     /// it becomes that (ContentView). The main window and not the one with
     /// the keys: the little window takes the keys when it is clicked or
     /// moved, and has them still when Lun comes back.
+    ///
+    /// Nor while this window is parked off screen by a window manager, or
+    /// was when its video went and is still covered: Lun made the app in
+    /// front through another window, or a workspace come back to before
+    /// its windows are moved back. It goes home once the window is in
+    /// sight (windowMoved, windowShown).
     func appBack(in front: NSWindow?) {
         stopAwayWatch()
         guard window?.isOnActiveSpace ?? true, front === window else { return }
+        if liftedAway, let window, Self.parked(window)
+            || liftedOffscreen && !window.occlusionState.contains(.visible) { return }
         defer { liftedAway = false }
         if liftedAway, let id = floating, id == activeID { land() }
         if liftedAway, let id = pictured, id == activeID { unpicture() }
