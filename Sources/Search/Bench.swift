@@ -1492,49 +1492,39 @@ final class Bench {
             }
 
         case "news":
-            // The card after an update (see WhatsNew.swift), drawn off screen
-            // to a PNG — the newest release's, whatever this build's version,
-            // or "version"'s — in the window's space; "on" shows the card in
-            // the window, and false puts it away. "missed": the versions an
-            // update jumped over, from that one ("0.1.5"); "listing" draws
-            // their list open.
+            // The notice after an update (see WhatsNew.swift): "on" shows it
+            // in the window, and false puts it away; "path" draws it off
+            // screen to a PNG ("about": the About window instead).
             guard Store.testing else { answer(["error": "news only works on a --test run"]); return }
-            let asked = (request["version"] as? String).flatMap { version in WhatsNew.releases.first { $0.version == version } }
-            guard let release = asked ?? WhatsNew.releases.first else { answer(["error": "no release has a card"]); return }
             if let on = request["on"] as? Bool {
                 browser.newsShowing = on
                 answer(["showing": on])
                 return
             }
             // "again": Search › What's New…, pressed through the menu as a
-            // hand would (idea 968); back come the card's state and the item's.
+            // hand would (idea 968); back come the item's state and the
+            // address of the tab it opened.
             if request["again"] as? Bool == true {
                 guard let app = NSApp.mainMenu?.items.first?.submenu,
                       let index = app.items.firstIndex(where: { $0.title == "What's New…" }) else {
                     answer(["error": "no What's New… in the Lun menu"]); return
                 }
-                browser.newsShowing = false
                 app.update()
                 let enabled = app.items[index].isEnabled
+                let before = browser.active?.id
                 app.performActionForItem(at: index)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-                    answer(["showing": browser.newsShowing, "enabled": enabled,
+                    let tab = browser.active, opened = tab?.id != before ? (tab?.pending ?? tab?.address)?.absoluteString : nil
+                    answer(["opened": opened ?? NSNull(), "enabled": enabled, "showing": browser.newsShowing,
                             "menu": app.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map(\.title)])
                 }
-                return
-            }
-            // "features": the card's three things, in its order.
-            if request["features"] as? Bool == true {
-                answer(["version": release.version, "features": release.features.map(\.title)])
                 return
             }
             guard let path = request["path"] as? String else { answer(["error": "news needs a path"]); return }
             let root: AnyView = request["about"] as? Bool == true
                 ? AnyView(AboutView(whatsNew: {}))
-                : AnyView(WhatsNewCard(release: release, prefs: browser.prefs, look: browser.wash, browser: browser, close: {},
-                                       missed: WhatsNew.missed(from: request["missed"] as? String, to: release.version),
-                                       listing: request["listing"] as? Bool ?? false)
-                    .padding(40).background(Palette.ground))
+                : AnyView(WhatsNewNotice(browser: browser, row: browser.layout.sideRow, title: browser.prefs.sideTitle)
+                    .frame(width: 260).padding(20).background(Palette.ground))
             let host = NSHostingView(rootView: root)
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)

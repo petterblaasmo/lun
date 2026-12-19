@@ -66,12 +66,14 @@ t = sv.T()
 sv.setup()
 launch()
 try:
-    # 968: Search › What's New… brings the card back, as after an update.
+    # 968: Search › What's New… opens the changelog at this version, in a tab.
+    sv.cmd({"do": "news", "on": True})
     again = sv.cmd({"do": "news", "again": True})
     t.ok("Search menu: About, Check for Updates…, What's New… in that order",
          again["menu"][0] == "About Lun" and again["menu"][1].startswith("Check") and again["menu"][2] == "What's New…", again["menu"])
-    t.ok("What's New… is enabled and shows the card", again["enabled"] and again["showing"], again)
-    sv.cmd({"do": "news", "on": False})
+    t.ok("What's New… is enabled and opens lunbrowser.com/changelog",
+         again["enabled"] and (again["opened"] or "").startswith("https://lunbrowser.com/changelog#"), again)
+    t.ok("and the notice goes", not again["showing"], again)
     about = f"{SHOTS or sv.SUPPORT}/about.png"
     t.ok("About window draws (What's New button + iPhone line)", "saved" in sv.cmd({"do": "news", "about": True, "path": about}))
 

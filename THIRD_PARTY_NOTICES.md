@@ -108,11 +108,11 @@ dev branch. None of Zen's code, CSS or icons is copied: the window is
 written in Swift with Lun's own colours, symbols and motion, and "Zen" is
 "Lun" wherever the window says its name.
 
-### Paintings on the What's New card
+### Paintings on the changelog
 
 In the public domain (the painters died long ago), from Wikimedia Commons,
-as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
-the app at Contents/Resources/WhatsNew/.
+as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ for
+lunbrowser.com/changelog. The app doesn't carry them.
 
 - `astrup-kollen-900.webp`: The Fell (Kollen), by Nikolai Astrup, 1906, cropped.
   https://commons.wikimedia.org/wiki/File:Kollen_(The_Fell)_by_Nikolai_Astrup,_1906,_Bergen_Kunstmuseum.JPG

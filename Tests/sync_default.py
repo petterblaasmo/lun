@@ -67,7 +67,7 @@ try:
     t.ok("its sync stays off", nothing_runs(s), s)
     t.ok("its Handoff stays off", (s["handoff"], s["handoffStored"]) == (False, False), s)
     shot = "/private/tmp/claude-501/syncdef-shots/card-probe.png"
-    t.ok("the card drawn off screen", "saved" in sv.cmd({"do": "news", "path": shot}), shot)
+    t.ok("the What's new notice drawn off screen", "saved" in sv.cmd({"do": "news", "path": shot}), shot)
     sv.quit(); sv.launch()
     s = state()
     t.ok("next launch: still off", nothing_runs(s) and s["handoff"] is False, s)
