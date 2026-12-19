@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.5",
+            date: "19 December",
+            headline: "A proxy for each space.",
+            lead: "Each space can send its pages through a proxy of its own. A button's click may open another site's tab again.",
+            painting: "ekenaes-laundry-900.webp",
+            hero: Picture(light: "proxy-light.jpg", dark: "proxy-dark.jpg"),
+            features: [
+                Feature(symbol: "network", title: "Proxy per space", line: "In the space's menu"),
+                Feature(symbol: "hand.tap", title: "Pop-ups", line: "A button's click opens them"),
+                Feature(symbol: "speaker.wave.2", title: "Sound", line: "Back on sites that mirror mute"),
+            ],
+            more: ["Picture in Picture when a window leaves the screen", "http:// when a site has no https"]
+        ),
+        Release(
             version: "0.6.4",
             date: "19 December",
             headline: "Extensions that hold.",
             lead: "1Password's worker no longer crashes and starts again on older macOS. A website in the side panel wears its Boost.",
             painting: "wentzel-evening-900.webp",
-            hero: Picture(light: "sidepanel-light.jpg", dark: "sidepanel-dark.jpg"),
             features: [
                 Feature(symbol: "key", title: "1Password", line: "Its worker stays up"),
                 Feature(symbol: "sidebar.right", title: "The side panel", line: "A site's Boost there too"),

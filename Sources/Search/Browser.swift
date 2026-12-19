@@ -3597,6 +3597,9 @@ final class Browser: NSObject, ObservableObject {
     /// The tab an "Opened in a new tab" line is about: clicked, the line
     /// goes to it, as Arc's does, and it stays long enough to be clicked.
     @Published private(set) var announcedTab: Tab.ID?
+    /// The window a "Pop-up blocked" line is about, and the tab that asked:
+    /// clicked, the line opens it as the tab's sign would (PopUnders.swift).
+    @Published private(set) var announcedPopup: (tab: Tab.ID, popup: BlockedPopup)?
     /// "Always open notion.so in Work?", after a tab was moved there (see
     /// SpaceRoutes.offer).
     @Published var ruleOffer: RuleOffer?
@@ -3692,16 +3695,18 @@ final class Browser: NSObject, ObservableObject {
         if let little = tab.flatMap({ LittleWindow.holding($0.id) }) { little.say(text) } else { announce(text) }
     }
 
-    func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil) {
+    func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil,
+                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil) {
         announcement = text
         announcedFile = file
         announcedTab = tab
+        announcedPopup = popup
         hush?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.unsay() }
         hush = work
         // A line that can be clicked stays long enough to reach: a file's
         // longest, as its name is read first.
-        let stay: TimeInterval = file != nil ? 4 : tab != nil ? 3 : 1.7
+        let stay: TimeInterval = file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7
         DispatchQueue.main.asyncAfter(deadline: .now() + stay, execute: work)
     }
 
@@ -3709,6 +3714,7 @@ final class Browser: NSObject, ObservableObject {
         announcement = nil
         announcedFile = nil
         announcedTab = nil
+        announcedPopup = nil
     }
 
     /// A line no longer true, taken down if it is still up.
@@ -3726,6 +3732,17 @@ final class Browser: NSObject, ObservableObject {
         hush?.cancel()
         unsay()
         select(tab)
+    }
+
+    /// The "Pop-up blocked" line, clicked: the window opened as from the
+    /// tab's sign, and the line gone. One the sign already opened, or a tab
+    /// gone since, is left alone.
+    func openAnnouncedPopup() {
+        guard let announced = announcedPopup, let tab = tabs.first(where: { $0.id == announced.tab }),
+              tab.blockedPopups.contains(where: { $0.id == announced.popup.id }) else { return }
+        hush?.cancel()
+        unsay()
+        openBlocked(announced.popup, from: tab)
     }
 
     /// The names extensions asked their downloads to be saved under.
@@ -4024,8 +4041,13 @@ final class Browser: NSObject, ObservableObject {
         didSet {
             if window != nil { shut = false }
             applyWindowLevel()
-            // A window of its own: it has no appearance of its own yet.
-            if window !== oldValue { woreAppearance = .auto }
+            // A window of its own: it has no appearance of its own yet, nor
+            // anything left watching the one before (appLeft).
+            if window !== oldValue {
+                woreAppearance = .auto
+                stopAwayWatch()
+                windowWasParked = window.map(Self.parked) ?? false
+            }
             wearSpaceAppearance()
         }
     }
@@ -5576,6 +5598,7 @@ final class Browser: NSObject, ObservableObject {
     /// Its window closed for good, with others open: every page let go.
     func closeAll() {
         retired = true
+        stopAwayWatch()
         dozing?.invalidate()
         dozing = nil
         pressure?.cancel()
@@ -9748,10 +9771,35 @@ final class Browser: NSObject, ObservableObject {
     /// Another app in front: the video comes along, as in Arc (Settings ›
     /// General). Only one lifted this way goes home on its own when Search
     /// comes back.
-    private var liftedAway = false
+    private(set) var liftedAway = false
+    /// Lifted as its window was parked off every screen (windowMoved):
+    /// home only once the window is in sight again, not as soon as Lun is.
+    private var liftedOffscreen = false
+    /// Whether the window was parked at its last move (windowMoved).
+    private var windowWasParked = false
+    /// Left with the window still in view (appLeft): a window manager
+    /// parking it off screen after that lifts the video (windowMoved).
+    private var watchingAwayMove = false
     /// Watching the window's occlusion while the app is left with the
     /// window still in view (appLeft).
     private var awayWatch: NSObjectProtocol?
+
+    /// Shown, and off every screen but for a strip at most a point wide,
+    /// where a window manager parks a window of a workspace not in view:
+    /// AeroSpace leaves a one-point strip at the edge of a display, and
+    /// macOS can still say the window is in sight on the desktop in view
+    /// (#1640).
+    static func parked(_ window: NSWindow) -> Bool {
+        if let told = BenchSeams.parking(of: window) { return told }
+        // A window never ordered in has no place on a screen worth asking.
+        guard window.isVisible, !window.isMiniaturized else { return false }
+        let screens = NSScreen.screens
+        let frame = window.frame
+        return !screens.isEmpty && !screens.contains { screen in
+            let shown = screen.frame.intersection(frame)
+            return !shown.isNull && shown.width > 1 && shown.height > 1
+        }
+    }
 
     func appLeft() {
         // A watch from a leave not yet come back from goes: kept, a second
@@ -9759,15 +9807,19 @@ final class Browser: NSObject, ObservableObject {
         // occlusion change while Search was in the background.
         stopAwayWatch()
         guard prefs.floatsAway, spaceFloat.pending == nil, Browsers.front == nil || Browsers.front === self else { return }
-        // Still in view on another screen — a TV, a second display — while
-        // you work on the one under the pointer: nothing to get out of the
-        // way of, and the video stays where you put it.
-        if let shown = window?.screen, let here = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }), shown != here { return }
-        // Still in view on this screen too, beside the app you went to: the
-        // video stays in its page until the window is out of sight, covered,
-        // minimised or on another Space, as macOS says by its occlusion
-        // (idea 470). Before, it floated at the first click in another app.
-        if let window, window.occlusionState.contains(.visible) {
+        // Still in view and not parked off screen: the video stays in its
+        // page. A window manager may still park it once Lun has lost focus,
+        // which floats it then (windowMoved).
+        if let window, window.occlusionState.contains(.visible), !Self.parked(window) {
+            watchingAwayMove = true
+            // In view on another screen — a TV, a second display — while
+            // you work on the one under the pointer: nothing to get out of
+            // the way of, and the video stays where you put it.
+            if let shown = window.screen, let here = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }), shown != here { return }
+            // In view on this screen, beside the app you went to: the video
+            // stays in its page until the window is out of sight, covered,
+            // minimised or on another Space, as macOS says by its occlusion
+            // (idea 470). Before, it floated at the first click in another app.
             awayWatch = NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
             ) { [weak self] _ in
@@ -9775,7 +9827,7 @@ final class Browser: NSObject, ObservableObject {
             }
             return
         }
-        liftAway()
+        liftAway(offscreen: window.map(Self.parked) ?? false)
     }
 
     /// Another of Lun's windows made the main one in this one's place: its
@@ -9797,7 +9849,7 @@ final class Browser: NSObject, ObservableObject {
             }
             return
         }
-        liftAway()
+        liftAway(offscreen: window.map(Self.parked) ?? false)
     }
 
     /// The window, left in view when the app or the window was left, has
@@ -9806,17 +9858,55 @@ final class Browser: NSObject, ObservableObject {
         guard !NSApp.isActive || NSApp.mainWindow !== window, let window,
               !window.occlusionState.contains(.visible) else { return }
         stopAwayWatch()
-        liftAway()
+        liftAway(offscreen: Self.parked(window))
     }
 
-    private func liftAway() {
+    /// The window moved. Parked off screen by a window manager, AeroSpace
+    /// say, after Lun was left with it in view, or as another of Lun's
+    /// windows took the focus with a workspace: its video floats, with no
+    /// change in occlusion to say so (#1640). Back on a screen and in sight
+    /// with Lun in front: home (windowShown).
+    func windowMoved(active: Bool = NSApp.isActive, front: NSWindow? = NSApp.mainWindow ?? NSApp.keyWindow) {
+        guard let window else { return }
+        let parked = Self.parked(window)
+        let wasParked = windowWasParked
+        windowWasParked = parked
+        if !parked {
+            windowShown(active: active, front: front)
+        } else if !wasParked, prefs.floatsAway, spaceFloat.pending == nil,
+                  active || watchingAwayMove || liftedAway {
+            stopAwayWatch()
+            liftAway(offscreen: true)
+        }
+    }
+
+    /// The window's occlusion changed, or it moved back onto a screen: one
+    /// whose video was lifted while it was parked goes home once it is in
+    /// sight, as appBack would have sent it (a window can come back onto
+    /// the display still covered).
+    func windowShown(active: Bool = NSApp.isActive, front: NSWindow? = NSApp.mainWindow ?? NSApp.keyWindow) {
+        guard liftedAway, window?.occlusionState.contains(.visible) == true else { return }
+        desktopChanged(active: active, front: front)
+    }
+
+    private func liftAway(offscreen: Bool) {
+        // Out already, and its window parked since: home only once it is
+        // in sight again (appBack).
+        if offscreen, liftedAway {
+            liftedOffscreen = true
+            return
+        }
         // One still out from a leave it has not come back from yet (appBack,
         // on another desktop) is still to go home.
-        liftedAway = liftedAway || (!floater.showing && pictured == nil)
+        if !liftedAway, !floater.showing, pictured == nil {
+            liftedAway = true
+            liftedOffscreen = offscreen
+        }
         lift(active, quietly: true, otherwise: otherPane)
     }
 
     private func stopAwayWatch() {
+        watchingAwayMove = false
         if let awayWatch { NotificationCenter.default.removeObserver(awayWatch) }
         awayWatch = nil
     }
@@ -9838,9 +9928,17 @@ final class Browser: NSObject, ObservableObject {
     /// it becomes that (ContentView). The main window and not the one with
     /// the keys: the little window takes the keys when it is clicked or
     /// moved, and has them still when Lun comes back.
+    ///
+    /// Nor while this window is parked off screen by a window manager, or
+    /// was when its video went and is still covered: Lun made the app in
+    /// front through another window, or a workspace come back to before
+    /// its windows are moved back. It goes home once the window is in
+    /// sight (windowMoved, windowShown).
     func appBack(in front: NSWindow?) {
         stopAwayWatch()
         guard window?.isOnActiveSpace ?? true, front === window else { return }
+        if liftedAway, let window, Self.parked(window)
+            || liftedOffscreen && !window.occlusionState.contains(.visible) { return }
         defer { liftedAway = false }
         if liftedAway, let id = floating, id == activeID { land() }
         if liftedAway, let id = pictured, id == activeID { unpicture() }
@@ -10735,7 +10833,7 @@ final class Browser: NSObject, ObservableObject {
             $0.lowercased().hasPrefix(lower) && $0.lowercased() != lower && !places.contains($0.lowercased())
         }
         if !still.isEmpty { offers += engineOffers(still) }
-        suggester.ask(question, words: words) { [weak self] answer in
+        suggester.ask(question, words: words, route: SpaceProxy.key(for: spaceID)) { [weak self] answer in
             guard let self else { return }
             // Typed on since, or the field gone: nothing to answer.
             guard self.typed.trimmingCharacters(in: .whitespacesAndNewlines) == words,
@@ -11295,6 +11393,7 @@ final class Browser: NSObject, ObservableObject {
         }
         if typedAddress, let going { typedTo[going.id] = (url, Date()) }
         if guessed, let going { going.dnsRetry.typedGuess(url) }
+        going?.httpsGuess = guessed && url.scheme == "https" ? url : nil
         editing = false
         typed = ""
     }
@@ -11487,6 +11586,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                    form: [.formSubmitted, .formResubmitted].contains(action.navigationType))
                 tab.devWait.going(to: url, method: action.request.httpMethod,
                                   form: [.formSubmitted, .formResubmitted].contains(action.navigationType))
+                if let guess = tab.httpsGuess,
+                   !HTTPSGuess.still(guess, going: url, typed: action.navigationType == .other,
+                                     method: action.request.httpMethod) {
+                    tab.httpsGuess = nil
+                }
                 if DNSRetry.failsForTest(url) {
                     decisionHandler(.cancel, preferences)
                     self?.failForTest(webView, url)
@@ -11972,6 +12076,14 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                                        host: action.sourceFrame.securityOrigin.host),
                              press: opener.popupGesture.press, sized: popup) {
             opener.noteBlocked(action.request.url)
+            // Said at the window's foot as well: this one follows your own
+            // press, once for it, and the row's sign may not be on screen
+            // at all (PopUnders.swift). A small window has the sign beside
+            // its address, where you are looking.
+            if LittleWindow.holding(opener.id) == nil,
+               let refused = opener.blockedPopups.last(where: { $0.url == action.request.url }) {
+                announce("Pop-up blocked", popup: (opener.id, refused))
+            }
             return nil
         }
         // A link clicked open in a new tab, to a site Settings sends to
@@ -12864,6 +12976,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // (Not at the start of a load: WebKit opens the connection before
         // that, and its certificate question would be taken down under you.)
         if let tab = certificateTab(for: webView) { dropCertificateAsks(for: tab.id) }
+        // A page arrived: the typed guess is spent (HTTPSGuess).
+        anyTab(for: webView)?.httpsGuess = nil
         if websitePopup { cancelCapture() }
         popupTab(for: webView)?.popupGesture.clear()
         guard let tab = tab(for: webView) else {
@@ -12998,9 +13112,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // A site's home page that says where its search is (OpenSearch):
         // with Search a site on, it joins the list (see SiteSearch.learn).
         if prefs.searchesSites, profileID == Profile.personalID, url.scheme == "https", url.path.isEmpty || url.path == "/" {
+            let route = BrowserProxy.shared.route(of: tab.store)
             webView.evaluateInSearch(SiteSearch.lookup) { value in
                 guard let text = value as? String, let description = URL(string: text) else { return }
-                MainActor.assumeIsolated { SiteSearch.learn(from: url, description: description) }
+                MainActor.assumeIsolated { SiteSearch.learn(from: url, description: description, route: route) }
             }
         }
     }
@@ -13034,6 +13149,14 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // WebKit's error has it (idea 1080), before the failure goes up.
         if provisional { tab?.failed(at: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
         tab?.failureCode = code
+        // A space's own proxy that didn't answer is said to be the proxy's
+        // fault, not the site's, and nothing is tried around it: not the
+        // Wi-Fi's sign-in, not the name again.
+        if let tab, let said = SpaceProxy.failure(code, in: tab.store) {
+            tab.dnsRetry.stop()
+            tab.failure = said
+            return
+        }
         if let tab { lookForWiFiSignIn(tab, code, nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
         // A dev server on this Mac not taking visits may be on its way back:
         // waited for, and the page loaded by itself once it answers
@@ -13055,6 +13178,18 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
         tab?.dnsRetry.stop()
+        // Typed with no scheme and sent to https:// by the field: a site
+        // with nothing working there is tried over http:// once, as a link
+        // to it would be with Try HTTPS first, rather than stopping at
+        // "isn't secure" or "refused" (#1653).
+        if provisional, let tab, let guess = tab.httpsGuess {
+            tab.httpsGuess = nil
+            if let plain = HTTPSGuess.fallback(failing: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL,
+                                               guess: guess, domain: nsError.domain, code: code) {
+                tab.go(to: plain)
+                return
+            }
+        }
         tab?.failure = message(for: code)
     }
 

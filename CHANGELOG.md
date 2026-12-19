@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.5
+
+- Each space can send its pages through a proxy of its own: Proxy in the space's menu, with No Proxy and Custom Proxy…. If that proxy can't be reached, the space's pages fail rather than going around it; this Mac and .local names stay direct. The proxy and its password stay on this Mac, in the keychain, and aren't synced.
+- A click on a page's button may open another site in a new tab again; the pop-under blocker refused it. It still refuses on a page with a video, and for a button that covers half the page or more. A pop-up it refuses now says so at the foot of the window, with Open.
+- Sound plays on sites that copy one player's mute to the others, such as csgoskins.gg. Lun quietly mutes a paused player to hand the media keys back to Music, and the page no longer sees it.
+- A name typed without http:// whose site has no https goes to http:// instead of stopping at "The connection isn't secure".
+- In Developer Mode, an https site's card has Reach Servers on This Mac, off until you turn it on: the site's pages may then fetch from servers on this Mac, under CORS and without cookies.
+- A video floats in Picture in Picture when its window is moved off the screen, as window managers such as AeroSpace do to hide one.
+
 ## 0.6.4
 
 - 1Password's extension no longer crashes its worker on the desktop app's first message and starts it again every second, on macOS before 26.6. Every extension's port now hands WebKit one listener per event, as Chrome calls them.

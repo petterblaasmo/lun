@@ -92,6 +92,9 @@ enum Web {
     static let pool: WKProcessPool = {
         let pool = WKProcessPool()
         SiteLocation.provide(pool)
+        // Reach Servers on This Mac's scheme, secure for every page process
+        // (LocalServers.swift).
+        MainActor.assumeIsolated { LocalServers.register(pool) }
         return pool
     }()
 
@@ -112,7 +115,13 @@ enum Web {
         config.websiteDataStore = store ?? (shy ? .nonPersistent() : MainActor.assumeIsolated { Spaces.store(for: space ?? Spaces.current) })
         // A private tab's store is made right here and is in no list, so the
         // proxy is put on it here too, or a private tab alone would go direct.
-        if shy { let own = config.websiteDataStore; MainActor.assumeIsolated { BrowserProxy.shared.attach(own, private: true) } }
+        // It goes the way of the space it was opened in (SpaceProxy).
+        if shy {
+            let own = config.websiteDataStore
+            MainActor.assumeIsolated {
+                BrowserProxy.shared.attach(own, private: true, route: SpaceProxy.key(for: space ?? Spaces.current))
+            }
+        }
         // Web notifications go through the store (see Notifications.swift);
         // a private tab's is left without, and a page there is refused.
         if !shy { let kept = config.websiteDataStore; MainActor.assumeIsolated { SiteNotifications.shared.attach(kept) } }
@@ -153,6 +162,8 @@ enum Web {
             ClickIDs.apply(to: config.preferences, shy: shy)
         }
         HTTPSFirst.apply(to: config)
+        // Answers only a site with Reach Servers on This Mac on (LocalServers.swift).
+        MainActor.assumeIsolated { LocalServers.attach(config) }
         if Store.testing, !Store.measuring { config.preferences.inactiveSchedulingPolicy = .none }
         inspector(config.preferences)
         backspaceStays(config.preferences)
@@ -627,6 +638,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// Opened to sign in to the Wi-Fi: a bad certificate here is asked
     /// about as ever, since the gateway's own page is where it is.
     var forWiFiSignIn = false
+    /// An address typed with no scheme that the field sent to https://
+    /// (Address.url): tried over http:// once if https:// can't connect
+    /// (HTTPSGuess, #1653). Cleared once used or replaced.
+    var httpsGuess: URL?
     /// Tries at a page that failed on its lookup (DNSRetry.swift).
     private(set) lazy var dnsRetry: DNSRetry = {
         dnsRetryMade = true
@@ -1816,6 +1831,12 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // paste without formatting (see DocsPaste.swift).
         if DocsPaste.applies(url ?? pageAddress) {
             add(DocsPaste.page, .atDocumentStart, mainFrameOnly: true, in: .page)
+        }
+        // Only on an https site in Developer Mode with Reach Servers on This
+        // Mac turned on: its calls to http on this Mac go to Lun's own
+        // scheme (see LocalServers.swift). The top page only.
+        if LocalServers.applies(url ?? pageAddress, shy: shy) {
+            add(LocalServers.page, .atDocumentStart, mainFrameOnly: true, in: .page)
         }
         // Every frame: a page an extension lists reaches it as
         // chrome.runtime, made in the page's own world for the extensions

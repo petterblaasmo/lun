@@ -46,6 +46,10 @@ try:
     ev(f"({MAKE})(document)")
     # A second player that never plays.
     ev("var u = document.createElement('audio'); u.id = 'u'; u.src = document.getElementById('t').src; document.body.appendChild(u); 1")
+    # The page copies a player's mute to its others, as csgoskins.gg does
+    # (#1645), and counts what it hears.
+    ev("window.__heard = 0; document.getElementById('t').addEventListener('volumechange', function (e) {"
+       " window.__heard++; document.getElementById('u').muted = e.target.muted }), 1")
 
     audio("a.play(), 1"); time.sleep(1.5)
     t.ok("playing: Search has the keys", keys())
@@ -64,11 +68,13 @@ try:
     t.ok("paused a while: the page reads it muted, as it is", audio("a.muted") is True)
     t.ok("paused a while: the timer gone once it has run", np()["hushing"] is False)
     t.ok("paused a while: a player that never played is left alone", ev("document.getElementById('u').muted") is False)
+    t.ok("paused a while: the page isn't told of Search's mute", ev("window.__heard") == 0)
 
     # Played again: with its sound, and the keys are Search's again.
     audio("a.play(), 1"); time.sleep(1.5)
     t.ok("played after a while: with its sound", audio("!a.paused && !a.muted") is True)
     t.ok("played after a while: Search has the keys again", keys())
+    t.ok("played after a while: nor of its unmute", ev("window.__heard") == 0)
 
     # Held, then taken out of the page and played there: its sound back.
     audio("a.pause(), 1"); time.sleep(KEEP + 2)
