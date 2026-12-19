@@ -186,6 +186,32 @@ final class AgentControlTests: XCTestCase {
         }
     }
 
+    func testExtensionFramesOnlyInAPageYouTookOver() {
+        let menu = URL(string: "webkit-extension://abc/inline-menu.html")!
+        let chrome = URL(string: "chrome-extension://abc/inline-menu.html")!
+        for url in [menu, chrome] {
+            XCTAssertTrue(AgentRules.mayLoad(url, subframe: true, yours: true), url.absoluteString)
+            // While the agent drives, a password manager's menu never opens.
+            XCTAssertFalse(AgentRules.mayLoad(url, subframe: true, yours: false), url.absoluteString)
+            // Never the page itself.
+            XCTAssertFalse(AgentRules.mayLoad(url, subframe: false, yours: true), url.absoluteString)
+        }
+        // Nothing else opens up for being yours.
+        for refused in ["file:///tmp/x", "search://settings", "mailto:a@b.c"] {
+            XCTAssertFalse(AgentRules.mayLoad(URL(string: refused)!, subframe: true, yours: true), refused)
+        }
+        XCTAssertTrue(AgentRules.mayLoad(URL(string: "https://a.com")!, subframe: false, yours: false))
+    }
+
+    func testLoginsOnlyInAPageYouTookOver() {
+        XCTAssertTrue(AgentRules.offersLogins(agent: false, asYou: false, heldByYou: false))
+        XCTAssertTrue(AgentRules.offersLogins(agent: true, asYou: true, heldByYou: true))
+        XCTAssertFalse(AgentRules.offersLogins(agent: true, asYou: true, heldByYou: false))
+        // A headless page has none of your sign-ins, taken over or not.
+        XCTAssertFalse(AgentRules.offersLogins(agent: true, asYou: false, heldByYou: true))
+        XCTAssertFalse(AgentRules.offersLogins(agent: true, asYou: false, heldByYou: false))
+    }
+
     // MARK: - tabs
 
     func testPrivateTabsAreNeverThere() {
