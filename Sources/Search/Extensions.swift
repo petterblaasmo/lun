@@ -224,7 +224,9 @@ final class Extensions: NSObject, ObservableObject {
         // Taken straight from Store, not through Profiles.store, so the proxy
         // is put on it here: an extension's pages would otherwise fetch
         // directly until the first ordinary tab was made (Proxy.swift).
-        BrowserProxy.shared.attach(Store.websites)
+        // It is Personal's shared store, so it takes that route (SpaceProxy):
+        // extensions' pages go the way those spaces' do.
+        BrowserProxy.shared.attach(Store.websites, route: SpaceProxy.key(profile: Profile.personalID))
         let views = configuration.webViewConfiguration ?? WKWebViewConfiguration()
         // Its own configuration starts with WebKit's default store; an
         // extension's pages keep what they store where the browser does —

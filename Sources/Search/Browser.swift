@@ -10833,7 +10833,7 @@ final class Browser: NSObject, ObservableObject {
             $0.lowercased().hasPrefix(lower) && $0.lowercased() != lower && !places.contains($0.lowercased())
         }
         if !still.isEmpty { offers += engineOffers(still) }
-        suggester.ask(question, words: words) { [weak self] answer in
+        suggester.ask(question, words: words, route: SpaceProxy.key(for: spaceID)) { [weak self] answer in
             guard let self else { return }
             // Typed on since, or the field gone: nothing to answer.
             guard self.typed.trimmingCharacters(in: .whitespacesAndNewlines) == words,
@@ -13112,9 +13112,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // A site's home page that says where its search is (OpenSearch):
         // with Search a site on, it joins the list (see SiteSearch.learn).
         if prefs.searchesSites, profileID == Profile.personalID, url.scheme == "https", url.path.isEmpty || url.path == "/" {
+            let route = BrowserProxy.shared.route(of: tab.store)
             webView.evaluateInSearch(SiteSearch.lookup) { value in
                 guard let text = value as? String, let description = URL(string: text) else { return }
-                MainActor.assumeIsolated { SiteSearch.learn(from: url, description: description) }
+                MainActor.assumeIsolated { SiteSearch.learn(from: url, description: description, route: route) }
             }
         }
     }
@@ -13148,6 +13149,14 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // WebKit's error has it (idea 1080), before the failure goes up.
         if provisional { tab?.failed(at: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
         tab?.failureCode = code
+        // A space's own proxy that didn't answer is said to be the proxy's
+        // fault, not the site's, and nothing is tried around it: not the
+        // Wi-Fi's sign-in, not the name again.
+        if let tab, let said = SpaceProxy.failure(code, in: tab.store) {
+            tab.dnsRetry.stop()
+            tab.failure = said
+            return
+        }
         if let tab { lookForWiFiSignIn(tab, code, nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
         // A dev server on this Mac not taking visits may be on its way back:
         // waited for, and the page loaded by itself once it answers
