@@ -200,6 +200,62 @@ final class SharedPinPageTests: XCTestCase {
         }
     }
 
+    /// Keep in Every Space on a pinned split (#1687): both pins go, in their
+    /// order, and the other space draws the split as it was here, sizes and
+    /// all; resized there, so here. Only in This Space takes both back.
+    func testAPinnedPairIsKeptInEverySpaceWhole() throws {
+        try withSharedPin { browser, _ in
+            let prefs = browser.prefs
+            let saved = (prefs.splitView, prefs.favorites)
+            defer { (prefs.splitView, prefs.favorites) = saved }
+            prefs.splitView = true
+            prefs.favorites = false
+            let first = browser.spaceID
+            let second = addSpace("Second", to: browser)
+            browser.newTab()
+            let one = try XCTUnwrap(browser.active)
+            one.setAddressOptimistically(URL(string: "about:blank#one")!)
+            browser.newTab()
+            let two = try XCTUnwrap(browser.active)
+            two.setAddressOptimistically(URL(string: "about:blank#two")!)
+            browser.pair(two, with: one, onLeft: false)
+            browser.pin(one)
+            let pair = try XCTUnwrap(browser.pinnedPair(of: one))
+            browser.setSplitSizes(pair.id, [0.3, 0.7])
+
+            browser.shareEverywhere(two)
+            XCTAssertTrue(one.everywhere && two.everywhere, "Both pins, from either")
+            XCTAssertEqual(Array(Pins.shared(browser.profileID).suffix(2).map(\.id)), [one.pinID, two.pinID].compactMap { $0 })
+            XCTAssertFalse(Pins.defs(first).contains { $0.id == one.pinID || $0.id == two.pinID })
+            XCTAssertNotNil(browser.pinnedPair(of: one), "Still a pair here")
+
+            browser.switchSpace(to: second.id)
+            let there = try XCTUnwrap(browser.splits.first { pair in
+                pair.tabs.compactMap { id in browser.tabs.first { $0.id == id }?.pinID } == [one.pinID, two.pinID].compactMap { $0 }
+            }, "The second space has the pair, in its order")
+            XCTAssertEqual(there.sizes[0], 0.3, accuracy: 0.001)
+            XCTAssertEqual(there.axis, .horizontal)
+
+            browser.setSplitSizes(there.id, [0.6, 0.4])
+            browser.writeSession(now: true)
+            let back = try XCTUnwrap(browser.parked[first]?.splits.first { pair in
+                pair.tabs.compactMap { id in browser.parked[first]?.tabs.first { $0.id == id }?.pinID } == [one.pinID, two.pinID].compactMap { $0 }
+            })
+            XCTAssertEqual(back.sizes[0], 0.6, accuracy: 0.001, "Resized there, so in the first space")
+
+            browser.switchSpace(to: first)
+            let here = try XCTUnwrap(browser.tabs.first { $0.pinID == one.pinID })
+            browser.keepHere(here)
+            XCTAssertFalse(browser.tabs.contains { $0.pinID == one.pinID && $0.everywhere }, "Both back")
+            XCTAssertFalse(browser.tabs.contains { $0.pinID == two.pinID && $0.everywhere })
+            XCTAssertEqual(Array(Pins.defs(first).prefix(2).map(\.id)), [one.pinID, two.pinID].compactMap { $0 },
+                           "First among this space's own, in their order")
+            XCTAssertNotNil(browser.pinnedPair(of: here), "Still a pair here")
+            XCTAssertFalse(browser.parked[second.id]?.tabs.contains { $0.pinID == one.pinID || $0.pinID == two.pinID } ?? false,
+                           "Gone from the other space")
+        }
+    }
+
     /// Float a video when you leave its tab: the page in front here and in
     /// front there too never leaves the screen, so nothing is asked of it;
     /// with another tab in front there, its video is asked for as before.

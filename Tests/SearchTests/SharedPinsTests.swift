@@ -28,6 +28,16 @@ final class SharedPinsTests: XCTestCase {
         XCTAssertEqual(moved.shared, [n])
     }
 
+    func testAPairIsSharedAndUnsharedWholeInItsOrder() {
+        let a = def("A"), b = def("B"), c = def("C"), m = def("M")
+        let moved = Pins.share([a.id, b.id], own: [c, a, b], shared: [m])
+        XCTAssertEqual(moved.own, [c])
+        XCTAssertEqual(moved.shared, [m, a, b])
+        let back = Pins.unshare([a.id, b.id], own: [c], shared: [m, a, b])
+        XCTAssertEqual(back.own, [a, b, c])
+        XCTAssertEqual(back.shared, [m])
+    }
+
     func testAnUnknownPinChangesNothing() {
         let a = def("A"), m = def("M")
         XCTAssertEqual(Pins.share(UUID(), own: [a], shared: [m]).own, [a])
