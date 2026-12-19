@@ -308,6 +308,80 @@ final class ExtensionWorkerPortTests: XCTestCase {
         XCTAssertEqual(js.evaluateScript("JSON.stringify(app.posts[2])")?.toString(), #"{"command":"unlock"}"#)
     }
 
+    /// WebKit before macOS 26.6 walks a port's listeners in place as it
+    /// calls them: one that removes itself while a second is there leaves
+    /// an empty slot that WebKit then calls, and the worker's process
+    /// crashes. The shim's own listener made every port to an app such a
+    /// pair, and 1Password's worker, letting go of a listener on its app's
+    /// first word, crashed at each start (#1641). WebKit is given one
+    /// listener per port event, whatever the extension and the shim add.
+    func testWorkerPortGivesWebKitOneListenerPerEvent() throws {
+        let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("ExtensionWorkerRecovery/shim-harness.js")
+        let harness = try String(contentsOf: fixture, encoding: .utf8)
+        let js = try XCTUnwrap(JSContext())
+        js.evaluateScript("const console = { log() {}, error() {} };\n" + harness)
+        // Events that remove in place and walk to the length they began
+        // with, as WebKit 7624.2 does; an empty slot throws where WebKit
+        // crashes.
+        js.evaluateScript("""
+        const fixture = recoveryFixture(false);
+        Object.assign(globalThis, fixture.root);
+        window = globalThis; top = globalThis;
+        class ServiceWorkerGlobalScope { static [Symbol.hasInstance](x) { return x === globalThis; } }
+        class PortEvent {
+          constructor() { this.listeners = []; }
+          addListener(f) { this.listeners.push(f); }
+          removeListener(f) { const at = this.listeners.indexOf(f); if (at >= 0) this.listeners.splice(at, 1); }
+          hasListener(f) { return this.listeners.includes(f); }
+          fire(...args) {
+            const end = this.listeners.length;
+            for (let i = 0; i < end; i++) {
+              const f = this.listeners[i];
+              if (typeof f !== "function") throw new Error("WebKit called an empty slot");
+              f(...args);
+            }
+          }
+        }
+        class Port {
+          constructor(name, sender) { this.name = name; this.sender = sender; this.onMessage = new PortEvent(); this.onDisconnect = new PortEvent(); this.posts = []; }
+          postMessage(m) { this.posts.push(m); }
+          disconnect() {}
+          arrive(m) { this.onMessage.fire(m, this); }
+        }
+        chrome.runtime.connectNative = (name) => new Port(name, null);
+        """)
+        js.evaluateScript(ExtensionShims.script.replacingOccurrences(of: "__SEARCH_WORKER_GENERATION__", with: "0"))
+        XCTAssertNil(js.exception?.toString())
+        js.evaluateScript("""
+        globalThis.heard = [];
+        const app = chrome.runtime.connectNative("com.1password.1password");
+        const once = (m, port) => { heard.push("once " + (port === app)); app.onMessage.removeListener(once); };
+        const main = (m) => heard.push("main " + JSON.stringify(m));
+        app.onMessage.addListener(once);
+        app.onMessage.addListener(main);
+        app.onMessage.addListener(main);
+        app.onDisconnect.addListener(() => heard.push("gone"));
+        app.postMessage({ hello: true });
+        globalThis.given = [app.onMessage.listeners.length, app.onDisconnect.listeners.length];
+        app.arrive({ first: true });
+        app.arrive({ __searchNative: "here" });
+        app.arrive({ second: true });
+        globalThis.has = [app.onMessage.hasListener(once), app.onMessage.hasListener(main)];
+        """)
+        drain(js)
+        XCTAssertNil(js.exception?.toString())
+        XCTAssertEqual(js.evaluateScript("JSON.stringify(given)")?.toString(), "[1,1]")
+        XCTAssertEqual(js.evaluateScript("JSON.stringify(heard)")?.toString(),
+                       #"["once true","main {\"first\":true}","main {\"second\":true}"]"#)
+        XCTAssertEqual(js.evaluateScript("JSON.stringify(has)")?.toString(), "[false,true]")
+        XCTAssertEqual(js.evaluateScript("JSON.stringify(app.posts)")?.toString(),
+                       #"[{"__searchNative":"here?"},{"hello":true}]"#, "Held until the browser answered, then sent")
+        js.evaluateScript("app.onDisconnect.fire(app);")
+        XCTAssertNil(js.exception?.toString())
+        XCTAssertEqual(js.evaluateScript("heard[heard.length - 1]")?.toString(), "gone")
+    }
+
     @MainActor
     func testLiveFixtureParsesWithoutWebKitErrors() async throws {
         let folder = URL(fileURLWithPath: #filePath).deletingLastPathComponent()

@@ -79,6 +79,20 @@ enum ExtensionNative {
             // Read last: a host of the same name that Chrome or the system knows comes first.
             support.appendingPathComponent("Vivaldi/NativeMessagingHosts"),
             support.appendingPathComponent("com.operasoftware.Opera/NativeMessagingHosts"),
+            // An app writes its file only into the folders of browsers it
+            // finds on the Mac: Bitwarden's desktop app (#1639) into these
+            // too, so someone with only a Canary or Helium had no host here.
+            support.appendingPathComponent("Google/Chrome Beta/NativeMessagingHosts"),
+            support.appendingPathComponent("Google/Chrome Dev/NativeMessagingHosts"),
+            support.appendingPathComponent("Google/Chrome Canary/NativeMessagingHosts"),
+            support.appendingPathComponent("Microsoft Edge Beta/NativeMessagingHosts"),
+            support.appendingPathComponent("Microsoft Edge Dev/NativeMessagingHosts"),
+            support.appendingPathComponent("Microsoft Edge Canary/NativeMessagingHosts"),
+            support.appendingPathComponent("BraveSoftware/Brave-Browser-Beta/NativeMessagingHosts"),
+            support.appendingPathComponent("BraveSoftware/Brave-Browser-Nightly/NativeMessagingHosts"),
+            support.appendingPathComponent("net.imput.helium/NativeMessagingHosts"),
+            support.appendingPathComponent("Arbalete/NativeMessagingHosts"),
+            support.appendingPathComponent("Arbalete Dev/NativeMessagingHosts"),
         ]
     }
 

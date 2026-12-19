@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.4
+
+- 1Password's extension no longer crashes its worker on the desktop app's first message and starts it again every second, on macOS before 26.6. Every extension's port now hands WebKit one listener per event, as Chrome calls them.
+- A website in the side panel wears its site's Boost, its colour and Darken This Site, as it does in a tab, and takes changes to them at once.
+- An extension removed and installed again keeps what it stores after a launch. If clearing the old copy's data hadn't finished, Lun cleared the new one's at every launch.
+- Lun finds the apps an extension talks to (such as Bitwarden's desktop app for unlocking with Touch ID) when only Chrome Beta, Dev or Canary, Edge Beta, Dev or Canary, Brave Beta or Nightly, Helium or Arbalete is installed beside it.
+
 ## 0.6.3
 
 - The address field at the top of the sidebar says the page's name after its site, dimmed, as in "cabin.example · Ferry times". It makes room for the name where the buttons that show under the pointer would be, and leaves it out when even the site is cut short. Under the pointer it shows the path, and a click the whole address, as before.

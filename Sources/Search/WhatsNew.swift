@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.4",
+            date: "19 December",
+            headline: "Extensions that hold.",
+            lead: "1Password's worker no longer crashes and starts again on older macOS. A website in the side panel wears its Boost.",
+            painting: "wentzel-evening-900.webp",
+            hero: Picture(light: "sidepanel-light.jpg", dark: "sidepanel-dark.jpg"),
+            features: [
+                Feature(symbol: "key", title: "1Password", line: "Its worker stays up"),
+                Feature(symbol: "sidebar.right", title: "The side panel", line: "A site's Boost there too"),
+                Feature(symbol: "puzzlepiece.extension", title: "Extension settings", line: "Kept after a reinstall"),
+            ],
+            more: ["Bitwarden and other apps found beside more browsers"]
+        ),
+        Release(
             version: "0.6.3",
             date: "18 December",
             headline: "Where you are, and what it is.",
             lead: "The address field says the page's name beside its site. Close the last tab, and only the floating field is left.",
             painting: "borgen-evening-900.webp",
-            hero: Picture(light: "address-light.jpg", dark: "address-dark.jpg"),
             features: [
                 Feature(symbol: "character.cursor.ibeam", title: "The address field", line: "The page's name beside its site"),
                 Feature(symbol: "plus.square.on.square", title: "The floating new tab", line: "No New Tab row beside it"),

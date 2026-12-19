@@ -1,1 +1,1 @@
-Lun 0.6.3: the address field says the page's name beside its site, the last tab closed leaves only the floating field, ⇧⌘O opens Little Lun's spaces, and resizing with many tabs is lighter.
+Lun 0.6.4: 1Password's worker stays up on older macOS, a website in the side panel wears its Boost, a reinstalled extension keeps its settings, and Bitwarden's desktop app is found beside more browsers.
