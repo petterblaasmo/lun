@@ -4905,11 +4905,17 @@ final class Browser: NSObject, ObservableObject {
             guard let letter = tab.pin, !tab.shy else { return nil }
             if tab.pinID == nil { tab.pinID = UUID() }
             Browser.settlePinTitle(tab)
+            let pair = pinnedPair(of: tab)
+            // A pair every space shows carries its shape (see PinDef.size).
+            let shape = tab.everywhere ? pair : nil
             return PinDef(id: tab.pinID ?? UUID(), letter: letter,
                           home: (tab.home ?? tab.pending ?? tab.address)?.absoluteString ?? "",
                           title: tab.pinTitle ?? tab.title, name: tab.name, listed: tab.listed ? true : nil,
                           folder: tab.listed && !tab.everywhere ? tab.pinFolder : nil,
-                          pair: pinnedPair(of: tab)?.id, titled: tab.pinTitle == nil ? nil : true)
+                          pair: pair?.id,
+                          size: shape.flatMap { pair in pair.tabs.firstIndex(of: tab.id).map { pair.sizes[$0] } },
+                          stacked: shape?.axis == .vertical ? true : nil,
+                          titled: tab.pinTitle == nil ? nil : true)
         }
     }
 
@@ -4939,13 +4945,31 @@ final class Browser: NSObject, ObservableObject {
         for def in defs {
             guard let id = def.pair, seen.insert(id).inserted else { continue }
             let members = defs.filter { $0.pair == id }.compactMap { member in row.first { $0.pinID == member.id } }
-            let pair = TabSplit(id: id, tabs: members.map(\.id))
+            let pair = Browser.shaped(TabSplit(id: id, tabs: members.map(\.id)), in: row, by: defs)
             guard members.count >= 2, members.count <= TabSplit.most,
                   !members.contains(where: { taken.contains($0.id) }),
                   Browser.holds(pair, in: row) else { continue }
             made.append(pair)
         }
         return made
+    }
+
+    /// A pair every space shows, in the shape its pins carry (see
+    /// PinDef.size): as it was in the space it was shared from, and resized
+    /// in one space, so in the others. Any other pair as it is.
+    static func shaped(_ pair: TabSplit, in row: [Tab], by defs: [PinDef]) -> TabSplit {
+        // By the pins, not the pair's id: a split read back from a session
+        // is given a new one.
+        let members = pair.tabs.compactMap { id in
+            row.first { $0.id == id }?.pinID.flatMap { pin in defs.first { $0.id == pin } }
+        }
+        let sizes = members.compactMap(\.size)
+        guard members.count == pair.tabs.count, sizes.count == members.count,
+              let first = members.first?.pair, members.allSatisfy({ $0.pair == first }) else { return pair }
+        var out = pair
+        out.axis = members.contains { $0.stacked == true } ? .vertical : .horizontal
+        out.sizes = TabSplit.clamp(sizes)
+        return out
     }
 
     /// A row with the space's pins as they are now: this window's own tab
@@ -4995,6 +5019,8 @@ final class Browser: NSObject, ObservableObject {
     /// Another window changed a space's pins: this window's row there follows.
     func pinsChanged(in space: UUID) {
         guard !isPopup, !isPrivate, !retired else { return }
+        // A pair every space shows takes the shape it has there now.
+        let sharedDefs = prefs.showsSharedPins ? Pins.shared(profileID) : []
         if space == spaceID {
             // Drawn again even when only a pin's letter or name changed.
             objectWillChange.send()
@@ -5007,6 +5033,8 @@ final class Browser: NSObject, ObservableObject {
             splits.removeAll { pair in
                 !pair.tabs.allSatisfy { id in tabs.contains { $0.id == id } }
             }
+            let shaped = splits.map { Browser.shaped($0, in: tabs, by: sharedDefs) }
+            if shaped != splits { splits = shaped }
             splits += pinnedPairs(in: tabs, space: space, besides: splits)
             writeRow(spaceID, session(tabs, active: activeID, groups: tabGroups, splits: splits), now: false)
         } else if var row = parked[space] {
@@ -5014,6 +5042,7 @@ final class Browser: NSObject, ObservableObject {
             row.splits.removeAll { pair in
                 !pair.tabs.allSatisfy { id in row.tabs.contains { $0.id == id } }
             }
+            row.splits = row.splits.map { Browser.shaped($0, in: row.tabs, by: sharedDefs) }
             row.splits += pinnedPairs(in: row.tabs, space: space, besides: row.splits)
             if let active = row.active, !row.tabs.contains(where: { $0.id == active }) {
                 row.active = row.tabs.first { $0.pin == nil }?.id ?? row.tabs.first?.id
@@ -5042,12 +5071,18 @@ final class Browser: NSObject, ObservableObject {
 
     /// Pin menu › Keep in Every Space: this space's pin, shown by every
     /// space from now on, after the shared ones. This tab stays as it is;
-    /// the other spaces make theirs, asleep at the pin's page.
+    /// the other spaces make theirs, asleep at the pin's page. A pinned
+    /// pair goes whole, in its order, and every space draws it as a split
+    /// of the same shape (see PinDef.size). Not with Favorites on: those
+    /// are squares, and a pair is rows (see pin).
     func shareEverywhere(_ tab: Tab) {
         guard prefs.showsSharedPins, tab.pin != nil, !tab.everywhere, !tab.shy else { return }
+        let pair = pinnedPair(of: tab)
+        guard pair == nil || !prefs.sharesSquares else { return }
         writeSession(now: true)
-        guard let id = tab.pinID else { return }
-        let moved = Pins.share(id, own: Pins.defs(spaceID), shared: Pins.shared(profileID))
+        let ids = (pair?.tabs ?? [tab.id]).compactMap { id in tabs.first { $0.id == id }?.pinID }
+        guard !ids.isEmpty, ids.count == (pair?.tabs.count ?? 1) else { return }
+        let moved = Pins.share(ids, own: Pins.defs(spaceID), shared: Pins.shared(profileID))
         // The shared list first: in between, the pin is in both lists, which
         // Pins.row counts once, so every other window keeps its tab for it.
         // The other way round it was in neither, and they closed theirs.
@@ -5058,10 +5093,12 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// Pin menu › Only in This Space: a shared pin kept by this space alone,
-    /// first among its own. The other spaces close theirs.
+    /// first among its own. The other spaces close theirs. A pinned pair
+    /// comes back whole, in its order.
     func keepHere(_ tab: Tab) {
-        guard tab.everywhere, let id = tab.pinID else { return }
-        let moved = Pins.unshare(id, own: Pins.defs(spaceID), shared: Pins.shared(profileID))
+        guard tab.everywhere, tab.pinID != nil else { return }
+        let ids = (pinnedPair(of: tab)?.tabs ?? [tab.id]).compactMap { id in tabs.first { $0.id == id }?.pinID }
+        let moved = Pins.unshare(ids, own: Pins.defs(spaceID), shared: Pins.shared(profileID))
         Pins.set(spaceID, moved.own, from: self)
         Pins.setShared(moved.shared, from: self)
         sharedPinsChanged()
@@ -9593,6 +9630,10 @@ final class Browser: NSObject, ObservableObject {
             guard Browser.holds(pair, in: row) else { continue }
             restoredSplits.append(pair)
             taken.formUnion(pair.tabs)
+        }
+        if prefs.showsSharedPins {
+            let shared = Pins.shared(profileID)
+            restoredSplits = restoredSplits.map { Browser.shaped($0, in: row, by: shared) }
         }
         restoredSplits += pinnedPairs(in: row, space: space, besides: restoredSplits)
         let active = said.flatMap { id in row.contains { $0.id == id } ? id : nil }

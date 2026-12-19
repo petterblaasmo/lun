@@ -33,6 +33,14 @@ struct PinDef: Codable, Equatable {
     /// (see Browser.pin). Written only for those, so the file is
     /// unchanged for anyone who never pins one.
     var pair: UUID? = nil
+    /// A pair every space shows (see Browser.shareEverywhere): this page's
+    /// share of the stage, and one above the other rather than side by
+    /// side, so each space draws the split as the one it came from. Its
+    /// side is the pins' order. Written only for those: a space's own pair
+    /// is drawn by its session, and its pins.<space> record in iCloud
+    /// stays as it was.
+    var size: Double? = nil
+    var stacked: Bool? = nil
     /// The title is the pin's own (Tab.pinTitle): kept wherever the pin
     /// goes, never the title of the last page it showed, as every pin's
     /// was until idea 937. Nil for a pin written before, whose title is
@@ -164,17 +172,33 @@ enum Pins {
 
     /// A space's own pin, shown by every space from now on: at the end of
     /// the shared ones.
-    nonisolated static func share(_ id: UUID, own: [PinDef], shared: [PinDef]) -> (own: [PinDef], shared: [PinDef]) {
-        guard var pin = own.first(where: { $0.id == id }) else { return (own, shared) }
-        // Folders are a space's own: a pin every space shows is in none.
-        pin.folder = nil
-        return (own.filter { $0.id != id }, shared + [pin])
+    /// Several at once (a pinned pair), in the order given, so no other
+    /// window ever finds one of them shared and its partner not.
+    nonisolated static func share(_ ids: [UUID], own: [PinDef], shared: [PinDef]) -> (own: [PinDef], shared: [PinDef]) {
+        let pins = ids.compactMap { id in own.first { $0.id == id } }.map { pin -> PinDef in
+            // Folders are a space's own: a pin every space shows is in none.
+            var pin = pin
+            pin.folder = nil
+            return pin
+        }
+        let moving = Set(pins.map(\.id))
+        return (own.filter { !moving.contains($0.id) }, shared + pins)
     }
 
-    /// A shared pin kept by one space only: first among its own.
+    nonisolated static func share(_ id: UUID, own: [PinDef], shared: [PinDef]) -> (own: [PinDef], shared: [PinDef]) {
+        share([id], own: own, shared: shared)
+    }
+
+    /// A shared pin kept by one space only: first among its own. Several
+    /// at once keep the order given, ahead of the rest.
+    nonisolated static func unshare(_ ids: [UUID], own: [PinDef], shared: [PinDef]) -> (own: [PinDef], shared: [PinDef]) {
+        let pins = ids.compactMap { id in shared.first { $0.id == id } }
+        let moving = Set(pins.map(\.id))
+        return (pins + own, shared.filter { !moving.contains($0.id) })
+    }
+
     nonisolated static func unshare(_ id: UUID, own: [PinDef], shared: [PinDef]) -> (own: [PinDef], shared: [PinDef]) {
-        guard let pin = shared.first(where: { $0.id == id }) else { return (own, shared) }
-        return ([pin] + own, shared.filter { $0.id != id })
+        unshare([id], own: own, shared: shared)
     }
 
     /// Favorites turned on (see Preferences.favorites): a square every one
