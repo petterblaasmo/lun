@@ -977,9 +977,8 @@ struct ContentView: View {
                     .transition(.opacity)
             }
 
-            // The pointer reaching an auto-hidden sidebar's edge brings it
-            // over the rows above the page.
-            let side = chrome.width + (browser.folded && browser.prefs.sideHides ? Fold.hiddenEdge : 0)
+            // Clear of the edge that brings an auto-hidden sidebar back.
+            let side = chrome.width + (browser.tabsAway && browser.prefs.sideHides ? Fold.hiddenEdge : 0)
             // In the card they stop where it does, short of the side panel.
             let far = farGap + (rowsInCard ? panelRoom : 0)
 
@@ -989,8 +988,8 @@ struct ContentView: View {
             if toolbarShown {
                 // With the window's buttons at its start, it runs from the
                 // window's own edge, under them.
-                Toolbar(browser: browser, prefs: browser.prefs, inCard: rowsInCard, lights: browser.rowKeepsLights)
-                    .padding(.leading, sideOnRight ? far : browser.rowKeepsLights ? chrome.width : side)
+                Toolbar(browser: browser, prefs: browser.prefs, inCard: rowsInCard, lights: browser.lightsInRow)
+                    .padding(.leading, sideOnRight ? far : browser.lightsInRow ? chrome.width : side)
                     .padding(.trailing, sideOnRight ? side : far)
                     .padding(.top, rowsTop)
                     .offset(y: revealed)
@@ -1135,9 +1134,9 @@ struct ContentView: View {
     private var foldedWidth: CGFloat { 0 }
 
     /// The column folded away with the page as a card: the card takes the
-    /// whole window, with no gap around it and square corners. Out over the
-    /// page, the column is a card of its own (see Fold).
-    private var edgeToEdge: Bool { cards && browser.folded }
+    /// whole window, with no gap around it and square corners. A folded
+    /// column out for a look has it back beside it (Browser.tabsAway).
+    private var edgeToEdge: Bool { cards && browser.tabsAway }
 
     /// The card's corners: square edge to edge.
     private var cardCorner: CGFloat { (cards && !edgeToEdge) || topCard ? Metrics.cardRadius : 0 }
@@ -1358,7 +1357,7 @@ struct ContentView: View {
     /// the page, in the middle.
     private var siteQuestions: some View {
         // Above the page, the address is there with the column out or away.
-        let beside = browser.sidebar && !browser.folded && !browser.layout.iconColumn && fullscreenTab == nil
+        let beside = browser.sidebar && !browser.tabsAway && !browser.layout.iconColumn && fullscreenTab == nil
             && !toolbarShown
         let row = addressRow > 0 || toolbarShown
         return VStack(alignment: beside && sideOnRight ? .trailing : .leading, spacing: 8) {
@@ -1635,9 +1634,6 @@ struct ContentView: View {
             .onChange(of: browser.layout.columnWidth) { _, _ in
                 DispatchQueue.main.async { Lights.refresh(window); measureLights() }
             }
-            // The stacked lights' band is a gap taller while the folded
-            // column is a card, once as it starts and once as it docks.
-            .onChange(of: browser.columnFloats) { _, _ in Lights.refresh(window) }
             // On the right, the lights sit in the column's corner, which
             // moves with its edge.
             .onChange(of: edges.side) { _, _ in
@@ -1845,9 +1841,10 @@ struct ContentView: View {
         .transition(.opacity)
     }
 
-    /// True while the tabs are down the left, and not folded away (see Fold.swift).
+    /// True while the column is beside the page: not folded away, or out
+    /// for a look (Browser.tabsAway).
     private var sidebar: Bool {
-        browser.sidebar && !browser.folded && fullscreenTab == nil
+        browser.sidebar && !browser.tabsAway && fullscreenTab == nil
     }
 
     /// The column has its own corner for the lights, so the page beside it
@@ -2008,9 +2005,7 @@ struct ContentView: View {
             browser.sidebar && browser.prefs.sidePosition == .right && !browser.lightsAtRow
                 ? window.frame.width - (edges.side ?? browser.layout.columnWidth) + Lights.centreX
                 : Lights.centreX
-        }, vertical: { _ in browser.layout.iconColumn && !browser.lightsAtRow }, drop: { _ in
-            browser.columnFloats ? Metrics.cardGap : 0
-        }) { measureLights() }
+        }, vertical: { _ in browser.layout.iconColumn && !browser.lightsAtRow }) { measureLights() }
         DispatchQueue.main.async { measureLights() }
 
         // The traffic lights are drawn — measured, they paint themselves — but
@@ -2047,8 +2042,15 @@ struct ContentView: View {
     private func watchKeys() {
         let id = ObjectIdentifier(browser)
         if let old = ContentView.monitors[id] { NSEvent.removeMonitor(old) }
+        // A press beside the column its key brought out, not yet let go.
+        var pressedBeside = false
         ContentView.monitors[id] = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .leftMouseDown, .leftMouseUp, .rightMouseDown, .otherMouseDown]) { event in
             if event.type == .leftMouseUp {
+                // Once the page has had the click (see below).
+                if pressedBeside {
+                    pressedBeside = false
+                    DispatchQueue.main.async { browser.putPeekAway() }
+                }
                 // The button coming up after it went down on one of this
                 // window's switcher cards (Browser.liftTabSwitcher), and
                 // nothing else: wherever it comes up, that press is over,
@@ -2074,7 +2076,12 @@ struct ContentView: View {
                 }
                 // A press on the page puts away the column its key brought
                 // out (Browser.peekColumn); one on the column is the column's.
-                if browser.peekHeld, !browser.columnLies(at: event.locationInWindow) { browser.putPeekAway() }
+                // As the button comes up: the page takes the column's room as
+                // it goes, and what was pressed moved from under the pointer
+                // before it was let go of.
+                if browser.peekHeld, !browser.columnLies(at: event.locationInWindow) {
+                    if event.type == .leftMouseDown { pressedBeside = true } else { browser.putPeekAway() }
+                }
                 // A press on the tab switcher, in this window only (see
                 // Browser.pressTabSwitcher), turned into the top-left
                 // coordinates SwiftUI's frames are in.

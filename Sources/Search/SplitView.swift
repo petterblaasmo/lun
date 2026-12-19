@@ -201,7 +201,7 @@ private struct PaneLayers: View {
     /// else on screen says so.
     @ViewBuilder
     private var whose: some View {
-        if paired, !focused, hovered || browser.folded, let host = tab.address?.host(), !tab.isBlank {
+        if paired, !focused, hovered || browser.tabsAway, let host = tab.address?.host(), !tab.isBlank {
             Text(host.hasPrefix("www.") ? String(host.dropFirst(4)) : host)
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.muted)
