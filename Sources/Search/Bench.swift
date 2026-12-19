@@ -5278,7 +5278,8 @@ final class Bench {
         case "seam":
             // The browser's window told it is in full screen ("fullScreen")
             // or in sight ("visible", with the occlusion notification macOS
-            // would post), without AppKit doing either (BenchSeams), and
+            // would post), or parked off screen ("parked"), without AppKit
+            // doing any of it (BenchSeams), and
             // Search left for another app and come back to ("app": "left" or
             // "back"), as its notifications say. "real" undoes the telling.
             // Answers what the window says, the Escapes and full-screen asks
@@ -5291,9 +5292,15 @@ final class Bench {
                 BenchSeams.restore(window)
             }
             if request["fullScreen"] is Bool || request["visible"] is Bool || request["count"] is Bool
-                || request["minimized"] is Bool { BenchSeams.fake(window) }
+                || request["minimized"] is Bool || request["parked"] is Bool { BenchSeams.fake(window) }
             if let on = request["minimized"] as? Bool { BenchSeams.minimized = on }
-            if request["real"] as? Bool == true { BenchSeams.minimized = nil }
+            if request["real"] as? Bool == true { BenchSeams.minimized = nil; BenchSeams.parked = nil }
+            // Parked off every screen by a window manager or back ("parked"),
+            // with the move notification macOS would post (Browser.windowMoved).
+            if let on = request["parked"] as? Bool {
+                BenchSeams.parked = on
+                NotificationCenter.default.post(name: NSWindow.didMoveNotification, object: window)
+            }
             if let on = request["fullScreen"] as? Bool { BenchSeams.fullScreen = on }
             if request["count"] as? Bool == true { BenchSeams.escapes = 0; BenchSeams.toggles = 0 }
             if let on = request["visible"] as? Bool {

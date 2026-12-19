@@ -46,6 +46,11 @@ final class FloatUnseenTests: XCTestCase {
             browser.appLeft()
             try await waitFor { floating() }
             XCTAssertTrue(floating(), "leaving the app sends the video WebKit paused into picture in picture")
+
+            browser.appLeft()
+            XCTAssertTrue(browser.liftedAway, "leaving again keeps track of the automatic picture in picture")
+            browser.appBack(in: owner)
+            XCTAssertFalse(floating(), "and it still goes back into its page")
         }
     }
 

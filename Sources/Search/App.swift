@@ -1682,6 +1682,15 @@ struct ContentView: View {
                     browser.windowLeft(for: NSApp.mainWindow)
                 }
             }
+            // Parked off screen by a window manager, or back on one, and in
+            // sight again: the video out since floats or goes home
+            // (Browser.windowMoved, #1640).
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMoveNotification)) { note in
+                if ours(note) != nil { browser.windowMoved() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { note in
+                if ours(note) != nil { browser.windowShown() }
+            }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
                 if browser.prefs.keepsWindow, browser.tabs.contains(where: \.immersed) { immersing() }
                 browser.desktopChanged()
