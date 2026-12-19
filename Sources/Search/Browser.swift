@@ -4640,7 +4640,9 @@ final class Browser: NSObject, ObservableObject {
             .sink { [weak self] on in
                 guard let self else { return }
                 Shield.shared.enabled = on
-                Shield.shared.apply(to: tabs.compactMap { $0.built?.configuration.userContentController })
+                // The website in the side panel too, which is no tab (#1686).
+                let panel = SidePanelPages.shared.site(in: self)?.configuration.userContentController
+                Shield.shared.apply(to: tabs.compactMap { $0.built?.configuration.userContentController } + [panel].compactMap { $0 })
                 announce(on ? "Ads and trackers blocked" : "Blocking off — reload to see the difference")
             }
             .store(in: &bag)
