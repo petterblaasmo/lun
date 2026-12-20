@@ -1502,7 +1502,10 @@ final class Extensions: NSObject, ObservableObject {
         save()
         // A destination picked in another profile need not have opened yet.
         // Its first window will load the saved copy, including its worker.
-        if Self.separate && !startingUp && !started {
+        // Personal's loads at once, as it always did: in Lun every profile
+        // is separate, and Personal's extensions can be installed before
+        // its first window starts them (a test run never starts them).
+        if Self.separate && profile != Profile.personalID && !startingUp && !started {
             installing.insert(id)
             Browsers.front?.announce("\(name) was added to \(Profiles.shared.profile(profile).name)")
             return
