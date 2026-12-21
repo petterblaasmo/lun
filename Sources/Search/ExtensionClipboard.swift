@@ -40,16 +40,20 @@ enum ExtensionClipboard {
     /// the extension's own to touch), on the extension's button, or in one
     /// of its pages. A script's dispatched events never count (see
     /// Extensions.watchTouches).
-    static func lastInput(for id: String) -> Date? {
-        [Extensions.pageTouched, Extensions.clicked[id], Extensions.touched[id]].compactMap { $0 }.max()
+    /// `owner`: the profile's extensions it runs in, else its controller's.
+    static func lastInput(for context: WKWebExtensionContext, owner given: Extensions? = nil) -> Date? {
+        let id = context.uniqueIdentifier
+        let owner = given ?? Extensions.owner(of: context)
+        let scope = owner?.scoped(id) ?? id
+        return [owner?.pageTouched, Extensions.clicked[scope], Extensions.touched[scope]].compactMap { $0 }.max()
     }
 
-    static func write(_ text: Any?, for context: WKWebExtensionContext, now: Date = Date()) throws {
+    static func write(_ text: Any?, for context: WKWebExtensionContext, owner: Extensions? = nil, now: Date = Date()) throws {
         guard let text = text as? String, text.utf8.count <= limit else {
             throw ExtensionShims.Unsupported(what: "Nothing to copy.")
         }
         guard allowed(permitted: context.hasPermission(.clipboardWrite),
-                      lastInput: lastInput(for: context.uniqueIdentifier), now: now) else {
+                      lastInput: lastInput(for: context, owner: owner), now: now) else {
             throw ExtensionShims.Unsupported(what: "The request is not allowed by the user agent.")
         }
         let board = board

@@ -32,6 +32,7 @@ final class ExtensionEar {
     let extensionID: String
     /// A worker's ear goes when the worker does, which WebKit doesn't always say.
     var worker = false
+    weak var groups: GroupWatch?
     let say: ([String: Any]) -> Void
     let hears: () -> Bool
     let close: () -> Void
@@ -217,7 +218,9 @@ final class PanelWatch {
     /// each said to that extension alone. The same panel given another of
     /// its pages has done neither. `describe` is what is said of a panel
     /// (ExtensionShims.panelInfo), asked for only when someone will hear it.
-    func changed(from old: SidePanelContent?, to new: SidePanelContent?,
+    /// `scoped`: the window's profile's name for an extension, as its ears
+    /// are known by (Extensions.scoped).
+    func changed(from old: SidePanelContent?, to new: SidePanelContent?, scoped: (String) -> String = { $0 },
                  describe: (_ extensionID: String, _ url: URL, _ tab: Tab.ID?) -> [String: Any]) {
         guard !ears.isEmpty, old != new else { return }
         func page(_ content: SidePanelContent?) -> (id: String, url: URL, tab: Tab.ID?)? {
@@ -228,7 +231,7 @@ final class PanelWatch {
         if let was, let now, was.id == now.id, was.tab == now.tab { return }
         for (word, panel) in [("closed", was), ("opened", now)] {
             guard let panel else { continue }
-            let hearing = ears.filter { $0.extensionID == panel.id && $0.hears() }
+            let hearing = ears.filter { $0.extensionID == scoped(panel.id) && $0.hears() }
             guard !hearing.isEmpty else { continue }
             let info = describe(panel.id, panel.url, panel.tab)
             for ear in hearing { ear.say([word: info]) }
@@ -244,13 +247,6 @@ enum ExtensionWatch {
     static let panelPort = ExtensionShims.application + ".panel"
 
     static let panel = PanelWatch()
-
-    // Every window's groups, as tabGroups.query lists them. Private tabs are
-    // never in a group today; if that ever changes, leave private windows out
-    // here and in query alike.
-    static let groups = GroupWatch(
-        read: { Set(Browsers.all.flatMap(ExtensionShims.listedGroups).map { GroupWatch.Shape(id: $0.id, name: $0.name, collapsed: $0.collapsed) }) },
-        soon: { work in DispatchQueue.main.async { MainActor.assumeIsolated { work() } } })
 
     static let idle = IdleWatch(
         read: { IdleWatch.Reading(locked: screenLocked, quiet: quietSeconds) },
@@ -292,14 +288,14 @@ enum ExtensionWatch {
 
     /// What is being watched for extensions, for the bench: nothing, with
     /// none listening.
-    static var status: [String: Any] {
+    static func status(in groups: GroupWatch) -> [String: Any] {
         ["groups": groups.isListened, "idle": idle.isRunning, "panel": panel.isListened, "ports": open.count]
     }
 
     /// A port the shim opened to hear of groups, of idleness or of its side
     /// panel. Only to an extension that asked for the permission, as for the
     /// calls the shim makes: what it is told here is no more than it could ask.
-    static func connect(_ port: WKWebExtension.MessagePort, from context: WKWebExtensionContext) throws {
+    static func connect(_ port: WKWebExtension.MessagePort, from context: WKWebExtensionContext, owner: Extensions) throws {
         let id = context.uniqueIdentifier
         let forIdle = port.applicationIdentifier == idlePort
         let forPanel = port.applicationIdentifier == panelPort
@@ -309,7 +305,7 @@ enum ExtensionWatch {
         }
         sweep()
         let ear = ExtensionEar(
-            extensionID: id,
+            extensionID: owner.scoped(id),
             say: { message in if !port.isDisconnected { port.sendMessage(message, completionHandler: nil) } },
             hears: { !port.isDisconnected },
             close: {
@@ -317,6 +313,7 @@ enum ExtensionWatch {
                 port.disconnectHandler = nil
                 if !port.isDisconnected { port.disconnect() }
             })
+        if !forIdle, !forPanel { ear.groups = owner.groupWatch }
         open[ObjectIdentifier(ear)] = ear
         port.messageHandler = { message, _ in
             MainActor.assumeIsolated {
@@ -331,7 +328,7 @@ enum ExtensionWatch {
                 } else if forPanel {
                     panel.add(ear)
                 } else {
-                    groups.add(ear)
+                    ear.groups?.add(ear)
                 }
             }
         }
@@ -344,7 +341,7 @@ enum ExtensionWatch {
     /// Its port's handlers hold the ear and the ear holds the port: both
     /// are let go together.
     private static func release(_ ear: ExtensionEar) {
-        groups.remove(ear)
+        ear.groups?.remove(ear)
         idle.remove(ear)
         panel.remove(ear)
         open[ObjectIdentifier(ear)] = nil

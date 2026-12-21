@@ -834,7 +834,7 @@ struct Fold: View {
     /// bar being typed in is the same: it stays until it is closed.
     private var holding: Bool {
         if browser.bookmarksOpen || browser.editingInline || browser.peekHeld { return true }
-        if #available(macOS 15.4, *), Extensions.shared.menuOpen { return true }
+        if #available(macOS 15.4, *), Extensions.of(browser.profileID).menuOpen { return true }
         return false
     }
 

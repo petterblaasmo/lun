@@ -140,10 +140,10 @@ enum ExtensionNative {
     /// `runtime.connectNative`: run, and keep the two talking until either
     /// end lets go.
     @MainActor
-    static func connect(_ port: WKWebExtension.MessagePort, from extensionID: String, now: Date = Date()) throws {
+    static func connect(_ port: WKWebExtension.MessagePort, from extensionID: String, scope: String, now: Date = Date()) throws {
         guard let name = port.applicationIdentifier else { throw Refused(why: "No host named") }
         let program = try host(name, for: extensionID)
-        let key = "\(extensionID)/\(name)"
+        let key = "\(scope)/\(name)"
         // Resting: answered as a host that has exited, which is what the
         // extension would have heard a moment later, without a process.
         if let rest = rests[key], !rest.open(at: now) { throw Refused(why: "Native host has exited.") }
@@ -179,7 +179,7 @@ enum ExtensionNative {
         }
         // Listened to before it runs: a host may answer at once. One that
         // can't run is let go as one that has exited.
-        Live.keep(pipe, for: port, of: extensionID, name: name, started: started)
+        Live.keep(pipe, for: port, of: scope, name: name, started: started)
         do { try pipe.start() } catch { pipe.stop(); throw error }
         var beating: Timer?
         port.messageHandler = { message, _ in
