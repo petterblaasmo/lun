@@ -128,7 +128,10 @@ struct SettingsPanel: View {
 
     private static let rail: CGFloat = 196
     private static let between: CGFloat = 32
-    private static let column: CGFloat = 600
+    /// The section's widest in a tab of its own: room for a row's words
+    /// beside its control on a large window (#1681). A narrower window
+    /// takes it in, past a margin.
+    private static let column: CGFloat = 680
     private static let width: CGFloat = 720
     private static let height: CGFloat = 540
     /// A row's icon: the column it stands in at the row's leading edge,
