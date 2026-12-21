@@ -1530,6 +1530,12 @@ final class Browser: NSObject, ObservableObject {
         return watchingAgent && AgentLab.shared.hosted === tab && fillable(tab.id) === tab
     }
 
+    /// Whether the list hanging from `id`'s page is the keys': the tab you
+    /// are on, by its id alone as before, or a page you took over in front.
+    private func listInFront(_ id: Tab.ID) -> Bool {
+        id == activeID || agentPages.contains { $0.id == id && inFront($0) }
+    }
+
     /// The caret in a sign-in box: the accounts kept for this site, and the
     /// Mac's passkeys for a page waiting for one, hang from the box, and go
     /// when the caret does. Nothing is filled on its own — the way Safari
@@ -2086,7 +2092,7 @@ final class Browser: NSObject, ObservableObject {
     /// when the key isn't the list's: no list, or ↑ with nothing lit, which
     /// stays the page's.
     func moveChoice(by step: Int) -> Bool {
-        guard var list = suggesting, fillable(list.tab).map(inFront) == true else { return false }
+        guard var list = suggesting, listInFront(list.tab) else { return false }
         let count = list.choices.count
         guard count > 0 else { return false }
         switch (list.lit, step > 0) {
@@ -2103,7 +2109,7 @@ final class Browser: NSObject, ObservableObject {
     /// your card's rows into the box alone, as a shift-click does. False with
     /// nothing lit: Return is the page's, and sends its form.
     func takeLitChoice(alone: Bool = false) -> Bool {
-        guard var list = suggesting, fillable(list.tab).map(inFront) == true, let at = list.lit, list.choices.indices.contains(at) else { return false }
+        guard var list = suggesting, listInFront(list.tab), let at = list.lit, list.choices.indices.contains(at) else { return false }
         // Come to with the arrows: chosen, not a click already on its way
         // when the list came up, which the half second is there to refuse.
         list.shown = .distantPast
