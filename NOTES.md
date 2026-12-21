@@ -1,1 +1,1 @@
-Lun 0.6.7: a pinned Split View can be kept in every space, with its pane sizes, and Settings in a tab is wider on a large window.
+Lun 0.6.8: the sidebar at the window's edge comes out beside the page instead of over it, and Claude's live tabs have your extensions and logins once you take them over.
