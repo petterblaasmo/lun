@@ -1,1 +1,1 @@
-Lun 0.6.6: each profile keeps its own extensions and their settings, the side panel blocks ads as a tab does, and pCloud Pass fills the login you pick.
+Lun 0.6.7: a pinned Split View can be kept in every space, with its pane sizes, and Settings in a tab is wider on a large window.

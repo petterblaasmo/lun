@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.7",
+            date: "21 December",
+            headline: "Split View in every space.",
+            lead: "A pinned Split View can be kept in every space, with its pane sizes. Settings in a tab is wider on a large window.",
+            painting: "thaulow-night-900.webp",
+            hero: Picture(light: "split-light.jpg", dark: "split-dark.jpg"),
+            features: [
+                Feature(symbol: "rectangle.split.2x1", title: "Split View everywhere", line: "Keep in Every Space on its pin"),
+                Feature(symbol: "arrow.left.and.right", title: "Pane sizes", line: "The same in every space"),
+                Feature(symbol: "gearshape", title: "Settings in a tab", line: "Wider on a large window"),
+            ],
+            more: ["Only in This Space takes both pages back"]
+        ),
+        Release(
             version: "0.6.6",
             date: "21 December",
             headline: "Extensions for each profile.",
             lead: "Each profile keeps its own extensions, signed in to its own accounts. A website in the side panel is spared its ads.",
             painting: "munthe-evening-900.webp",
-            hero: Picture(light: "profiles-light.jpg", dark: "profiles-dark.jpg"),
             features: [
                 Feature(symbol: "person.2", title: "Extensions per profile", line: "Each with its own settings"),
                 Feature(symbol: "shield.lefthalf.filled", title: "The side panel", line: "Ads blocked there too"),

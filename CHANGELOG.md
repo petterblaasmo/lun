@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.7
+
+- A pinned Split View can be kept in every space, as a single pin can: Keep in Every Space in its pin's menu. Every space shows the same split, in the same order and with the same pane sizes, and resizing it in one space resizes it in the others. Only in This Space takes both pages back. With Favorites on it isn't offered, since a favourite holds one page.
+- Settings opened as a tab has a wider column on a large window, so a row's description fits beside its control.
+
 ## 0.6.6
 
 - Each profile has its own extensions, with their own settings and data: 1Password can show your personal vaults in one profile and your work vaults in another. The first time this version opens, each profile gets the extensions it had, signed out; a profile made after that starts with none, and deleting a profile removes its extensions.
