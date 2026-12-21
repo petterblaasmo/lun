@@ -493,7 +493,7 @@ enum Metrics {
         return CGFloat(min(depth, nestWhole)) * nestStep + CGFloat(max(0, depth - nestWhole)) * nestStepDeep
     }
     /// How far past its edge the pointer may go and still be on a column
-    /// out over the page (Fold.onColumn): a hand aiming at a row's close
+    /// out for a look (Fold.onColumn): a hand aiming at a row's close
     /// button, at the column's very edge, overshoots it by a few points.
     static let columnSlack: CGFloat = 24
     /// Pulled this far under sideMin, with Narrow to icons on, the column is
@@ -981,7 +981,13 @@ enum Motion {
     static var columnAway: TimeInterval {
         if reduced { return 0 }
         if fadesColumn { return fade }
-        return slide(out: false) ?? 0.2
+        // Beside the page, on ⌘S's spring (see Browser.peek).
+        return slide(out: false) ?? (makesRoom ? dockResponse : 0.2)
+    }
+
+    /// The same of the folded strip, on its own quicker spring (Motion.fold).
+    static var stripAway: TimeInterval {
+        reduced ? 0 : slide(out: false) ?? 0.2
     }
 
     /// When ⌘S's slide looks done: the slide's length, or once the spring
@@ -994,12 +1000,17 @@ enum Motion {
         return dockResponse * 1.5
     }
 
-    /// ⌘S putting the column away or back beside the page. Longer than its
-    /// coming out over the page on `fold`'s numbers: here the page goes with
-    /// it, laid out again as it does (PageRide), and at 90% in 95ms there
-    /// were two or three sizes of it to see, which read as a jump. Damped
-    /// all the way, so the page never turns back on itself. 90% in 160ms.
-    static let dockResponse: Double = 0.26
+    /// ⌘S putting the column away or back beside the page, and the pointer
+    /// at the window's edge where the page makes room for it. Longer than
+    /// its coming out over the page on `fold`'s numbers: here the page goes
+    /// with it, laid out again as it does (PageRide), and at 90% in 95ms
+    /// there were two or three sizes of it to see, which read as a jump.
+    /// Damped all the way, so the page never turns back on itself. 90% in
+    /// 160ms.
+    static var dockResponse: Double { testDockResponse ?? 0.26 }
+
+    /// Bench "foldframes"' stand-in for that spring, to time another.
+    nonisolated(unsafe) static var testDockResponse: Double?
 
     static func docking(out: Bool) -> Animation? {
         if reduced { return nil }
@@ -1709,6 +1720,8 @@ struct CardClip: ViewModifier, Animatable {
     /// Where the card is going, not animated, while `laid` is set: what the
     /// pages are laid out for as they go along (PageRide).
     var goal = EdgeInsets()
+    /// The pages laid out at `goal` at once, and carried there (PageRide.whole).
+    var whole = false
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>,
                                        AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>> {
@@ -1729,7 +1742,7 @@ struct CardClip: ViewModifier, Animatable {
             NSEdgeInsets(top: pixel(insets.top - laid.top), left: pixel(insets.leading - laid.leading),
                          bottom: pixel(insets.bottom - laid.bottom), right: pixel(insets.trailing - laid.trailing))
         }
-        let ride = laid.map { PaneStage.Ride(now: within(card, $0), goal: within(goal, $0)) }
+        let ride = laid.map { PaneStage.Ride(now: within(card, $0), goal: within(goal, $0), whole: whole) }
         return content.background(Rider(across: on ? across : nil, corner: on ? max(0, corner) : 0, squareTop: squareTop,
                                         centred: centred, cut: pixel(max(0, cut)), at: on ? at : nil, ride: on ? ride : nil))
     }

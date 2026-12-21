@@ -11,9 +11,9 @@ import SwiftUI
 // window's ground; the column and the bookmarks bar, which paint a ground
 // of their own, leave it out while there is glass, and the page stays as
 // opaque as it always is. Not in full screen, where there is nothing
-// behind the window to see, and not for a folded column (see glassUnder),
-// which is out over the page when it shows at all, where the desktop would
-// show through the page.
+// behind the window to see, and not for a column on its way off the window
+// (see glassUnder), which slides over the page, where the desktop would show
+// through the page.
 //
 // The layers, bottom up: the Mac's own blur of what is behind the window,
 // the tint and the grain. The tint is the space's own colour or gradient:
@@ -30,16 +30,15 @@ extension Browser {
     var glassy: Bool { prefs.glass && !fullScreen }
 
     /// Whether the column lies on the glass, and so leaves out a ground of
-    /// its own: not while it is folded, when it is out over the page
-    /// whenever it shows, sliding out or back in included.
-    var glassUnder: Bool { glassy && !folded }
+    /// its own: whenever it stands beside the page, and not once it is away.
+    var glassUnder: Bool { glassy && !tabsAway }
 
     /// The column on its way off the glass with ⌘S, over the page that
     /// already has its room, sliding or fading: it brings the glass along,
     /// a pane of its own. Left to the window's, it had none while the page
     /// waited to be drawn, and the page, white, showed through it; folded,
-    /// mid-slide, it took the opaque ground of a column out over the page,
-    /// and snapped from glass to a flat colour (idea 1317). Frosted either
+    /// mid-slide, it took the opaque ground of a column that is away, and
+    /// snapped from glass to a flat colour (idea 1317). Frosted either
     /// way: Liquid Glass of its own would bend the page under it.
     var columnGlass: Bool { glassy && leavingOnGlass }
 

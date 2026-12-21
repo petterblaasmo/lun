@@ -452,7 +452,7 @@ final class AgentTrustTests: XCTestCase {
         XCTAssertFalse(source.contains("wantsAlways"))
         XCTAssertFalse(source.contains("AgentTrust.shared.suspend"))
         XCTAssertTrue(source.contains("if allow, session.simulated, Store.testing,"))
-        XCTAssertTrue(source.contains("browser.folded || browser.layout.iconColumn ||"), "icons only: said as when folded")
+        XCTAssertTrue(source.contains("browser.tabsAway || browser.layout.iconColumn ||"), "icons only: said as when folded")
     }
 
     /// The line at the window's foot names Stop's key as it is bound now,

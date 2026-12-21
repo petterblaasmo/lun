@@ -61,25 +61,39 @@ import WebKit
 // menu bar just above, so the strip always waits for the pointer to settle.
 
 extension Browser {
+    /// The tabs are out of the window, and the page has their room.
+    ///
+    /// With Settings' "Page makes room for the sidebar" on, not while the
+    /// folded column is out for a look (`peeking`): it stands beside the
+    /// page then, exactly as a column that isn't folded does, and the page
+    /// has made room for it. Off, as it comes, it is out over the page as a
+    /// card (`columnFloats`), and the page keeps the whole window. The strip
+    /// across the top comes out over the page either way.
+    var tabsAway: Bool {
+        folded && !(peeking && layout.sidebar && prefs.sideMakesRoom)
+    }
+
     /// The folded column comes out over the page as a card of its own, a
     /// gap in from the window's edges (see Fold). The lights stand that gap
     /// in with it (Fold.lightsInset), out or away, and the title bar's band
-    /// is that much taller for them (Lights.keep's `drop`).
+    /// is that much taller for them (Lights.keep's `drop`). Not where the
+    /// page makes room for it instead (`tabsAway`).
     var columnFloats: Bool {
-        folded && !frontFillsHere && asCards
+        folded && !frontFillsHere && asCards && !prefs.sideMakesRoom
     }
 
     /// The row above the page has the window's buttons at its start: the
-    /// column folded away and the row still up (see Toolbar). Not in full
+    /// column away and the row still up (see Toolbar). Not in full
     /// screen, where macOS shows them in a bar of its own.
     var rowKeepsLights: Bool {
-        folded && layout.toolbar && !fullScreen && fillingTab == nil
+        tabsAway && layout.toolbar && !fullScreen && fillingTab == nil
     }
 
     /// The buttons are there now, rather than in the column's corner: until
-    /// a column on the left comes out over the row's start.
+    /// a column on the left comes out over the row's start. Beside the page
+    /// (`tabsAway`), the column has them in its corner as when docked.
     var lightsInRow: Bool {
-        rowKeepsLights && (!peeking || prefs.sidePosition == .right)
+        rowKeepsLights && (prefs.sideMakesRoom || !peeking || prefs.sidePosition == .right)
     }
 
     /// ⌘S. The column, or the strip across the top, out of the way, or back.
@@ -109,10 +123,28 @@ extension Browser {
             }
             return
         }
-        // Out over the page already (the pointer at the edge brought it):
-        // it stays where it is, beside the page now. Put away first and then
-        // brought out, it went for a frame — the page bare where the column
-        // had been, the window's buttons over it — and slid out again.
+        // Out beside the page already (the pointer at the edge brought it):
+        // it only stays. Nothing on screen moves, and one still on its way
+        // out goes on as it was.
+        if folded, peeking, layout.sidebar, prefs.sideMakesRoom {
+            if foldingAway {
+                foldTicket += 1
+                foldingAway = false
+            }
+            leaveOnGlass(false)
+            var still = Transaction()
+            still.disablesAnimations = true
+            // In this order: between the two, the tabs aren't away.
+            withTransaction(still) {
+                folded = false
+                peeking = false
+            }
+            return
+        }
+        // Out over the page already, the strip or the column as a card: it
+        // stays where it is, beside the page now. Put away first and then
+        // brought out, it went for a frame — the page bare where it had
+        // been, the window's buttons over it — and slid out again.
         if folded, peeking {
             foldTicket += 1
             holdPage(out: true)
@@ -125,12 +157,21 @@ extension Browser {
         // Only if it was out: set at all, every row of the column is built
         // again, 30 of them with 30 tabs, before the slide starts.
         if peeking { peeking = false }
+        slideTabs(out: folded) { self.folded.toggle() }
+    }
+
+    /// The tabs brought back beside the page (`out`) or put away, by
+    /// `change`, and the pages on screen given what they leave: ⌘S, and the
+    /// folded column out for a look and back (see peek). `whole`: the
+    /// pages laid out at their new size at once and carried there
+    /// (PageRide.whole).
+    private func slideTabs(out: Bool, whole: Bool = false, _ change: @escaping () -> Void) {
         foldTicket += 1
         // Going away, however the column or the strip moves, what a page
         // grows into is in its own colour until WebKit has drawn it there
         // (see cover). Called off, it shrinks back and the cover goes. Pages
         // that go with the slide have their stage's own (PageRide).
-        if !folded, !foldingAway, !ridesFold { Browser.cover(shownPages) }
+        if !out, !foldingAway, !ridesFold { Browser.cover(shownPages) }
         let sliding = shownPages
         sliding.forEach { FoldCover.sliding.add($0) }
         let slid = foldTicket
@@ -138,14 +179,14 @@ extension Browser {
             guard self?.foldTicket == slid else { return }
             sliding.forEach { FoldCover.sliding.remove($0) }
         }
-        // Pressed again before the column went: it stays.
+        // Asked back before the column went: it stays.
         if foldingAway {
             foldingAway = false
             leaveOnGlass(false)
             return
         }
         // On glass, the column keeps it until it has gone (columnGlass).
-        if layout.sidebar, glassy { leaveOnGlass(!folded) }
+        if layout.sidebar, glassy { leaveOnGlass(!out) }
         // Going away, the page grows with the column's slide (PageRide).
         // Under Reduce
         // Motion or Reduce animations, where the column goes at once, the
@@ -156,23 +197,22 @@ extension Browser {
         // (Motion.fadesColumn), which gives the page its room at once and
         // fades over it.
         let pages = shownPages
-        if !folded, layout.sidebar, Motion.reduced, !Motion.fadesColumn, !pages.isEmpty {
+        if !out, layout.sidebar, Motion.reduced, !Motion.fadesColumn, !pages.isEmpty {
             let ticket = foldTicket
             foldingAway = true
             Browser.drawn(pages, within: 0.12) { [weak self] in
                 guard let self, ticket == self.foldTicket, self.foldingAway else { return }
                 self.moveColumn(out: false) {
                     self.foldingAway = false
-                    self.folded = true
+                    change()
                 }
                 self.leaveOnGlass(false, after: Motion.columnAway + 0.1)
             }
             return
         }
-        let away = !folded
-        holdPage(out: folded)
-        moveColumn(out: folded, docking: true) { self.folded.toggle() }
-        if away, leavingOnGlass {
+        holdPage(out: out, whole: whole)
+        moveColumn(out: out, docking: true, change)
+        if !out, leavingOnGlass {
             leaveOnGlass(false, after: Motion.reduced || Motion.fadesColumn ? Motion.columnAway + 0.1 : Motion.foldRested(out: false))
         }
     }
@@ -189,13 +229,13 @@ extension Browser {
     /// so SwiftUI lays it out once, as the slide starts going away or ends
     /// coming back. The pages in it are placed and sized by the stage
     /// itself meanwhile, each at the pace WebKit draws it (PageRide).
-    func holdPage(out: Bool) {
+    func holdPage(out: Bool, whole: Bool = false) {
         guard !Motion.reduced, !(layout.sidebar && Motion.fadesColumn) else { return }
         holdTicket += 1
         let ticket = holdTicket
         var still = Transaction()
         still.disablesAnimations = true
-        withTransaction(still) { foldHold.start(keeping: out) }
+        withTransaction(still) { foldHold.start(keeping: out, whole: whole) }
         DispatchQueue.main.asyncAfter(deadline: .now() + Motion.foldRested(out: out)) { [weak self] in
             guard let self, ticket == self.holdTicket else { return }
             withTransaction(still) { self.foldHold.end() }
@@ -210,8 +250,8 @@ extension Browser {
     /// only then sent off the window's edge, where it waits for the next
     /// time; coming back, it is put in its place, still clear, a turn
     /// before it fades in.
-    /// `docking`: ⌘S's own slide, which takes the page along
-    /// (Motion.docking), not the column out over a page that stays.
+    /// `docking`: the slide that takes the page along (Motion.docking), not
+    /// the column or the strip out over a page that stays.
     func moveColumn(out: Bool, docking: Bool = false, _ change: @escaping () -> Void) {
         guard layout.sidebar, Motion.fadesColumn else {
             withAnimation(docking ? Motion.docking(out: out) : Motion.folding(out: out)) { change() }
@@ -365,13 +405,23 @@ extension Browser {
         }
     }
 
-    /// The folded column out over the page, or back in.
+    /// The folded column out over the page, or back in. With "Page makes
+    /// room for the sidebar" on, out for a look beside the page, which
+    /// makes room for it as for ⌘S, or away again. The strip comes out over
+    /// the page either way.
     func peek(_ out: Bool) {
-        if out, leavingOnGlass { leaveOnGlass(false) }
-        moveColumn(out: out) { self.peeking = out }
+        guard layout.sidebar, folded, prefs.sideMakesRoom else {
+            if out, leavingOnGlass { leaveOnGlass(false) }
+            moveColumn(out: out) { self.peeking = out }
+            return
+        }
+        // Asked for what it is already doing, it goes on doing it. Waiting
+        // to go (`foldingAway`), it can still be asked back.
+        guard out ? !peeking || foldingAway : peeking && !foldingAway else { return }
+        slideTabs(out: out, whole: true) { self.peeking = out }
     }
 
-    /// View › Peek at Sidebar: the folded column out over the page from the
+    /// View › Peek at Sidebar: the folded column out from the
     /// keyboard, as the pointer at the edge brings it, nothing docked — for
     /// a hand on the keys, or a Dock on the same edge (#301). The pointer
     /// leaving it is no reason for it to go, or it went at the first move
@@ -398,12 +448,12 @@ extension Browser {
     }
 
     /// Whether `point`, in the window's own coordinates, is where the folded
-    /// column or strip lies once it is out over the page.
+    /// column or strip lies once it is out.
     func columnLies(at point: NSPoint) -> Bool {
         guard let size = window?.contentView?.bounds.size else { return false }
         if !layout.sidebar { return point.y >= size.height - layout.strip }
         // A floating card stands a gap in, its edge to pull just past it.
-        let reach = layout.columnWidth + (asCards ? Metrics.cardGap + 5 : 0)
+        let reach = layout.columnWidth + (asCards && !prefs.sideMakesRoom ? Metrics.cardGap + 5 : 0)
         return prefs.sidePosition == .right ? point.x >= size.width - reach : point.x <= reach
     }
 
@@ -540,8 +590,8 @@ enum EdgeAsk {
 }
 
 /// Over the window: the column, beside the page or folded away, and the
-/// strip while it is folded; out over the page once the pointer is at the
-/// window's chosen side, or its top edge.
+/// strip while it is folded; out once the pointer is at the window's chosen
+/// side, the page making room, or at its top edge, over the page.
 struct Fold: View {
     @ObservedObject var browser: Browser
     /// Where this window has its tabs (#502).
@@ -708,7 +758,7 @@ struct Fold: View {
                     })
                         .frame(maxHeight: .infinity, alignment: .top)
                         .modifier(FoldShadow(x: onRight ? -4 : 4, behind: true,
-                                             strength: browser.folded && browser.peeking ? 1 : 0,
+                                             strength: browser.tabsAway && browser.peeking ? 1 : 0,
                                              ground: browser.columnGround, corner: floating ? Metrics.cardRadius : 0))
                         // Folded away beside a page that is a card, the
                         // page has the whole window, and the column comes
@@ -925,7 +975,10 @@ struct Fold: View {
     /// to bring out; the rest of the time no move of it costs anything.
     private func watch() {
         if folding {
-            pointer.start { follow() }
+            // Let go of while the column is out beside the page, it may go
+            // now (see follow). Not to bring it: a selection dragged to the
+            // edge ends there too.
+            pointer.start({ follow() }, released: { if prefs.sideMakesRoom, browser.peeking { follow() } })
         } else {
             pointer.stop()
         }
@@ -997,7 +1050,12 @@ struct Fold: View {
             let over = onOwnPanel || popup || holding || pointer.edgeHeld || overshot || flingHeld
                 || (onWindow && inWindow && Fold.onColumn(distance: distance, reach: reach, was: inside && layout.sidebar))
             if over != inside { inside = over }
-            peek(over)
+            // Beside the page, not while the button is down: the page moves
+            // over as the column goes, and a link pressed just off it was no
+            // longer under the pointer when it was let go. A tab carried out
+            // of the column has it stay for the same length.
+            let pressing = layout.sidebar && prefs.sideMakesRoom && NSEvent.pressedMouseButtons & 1 != 0
+            peek(over || pressing)
         } else if browser.lightsInRow, !onRight, Fold.besideLights(size.height - point.y) {
             // On the way to the window's buttons, at the row's start: the
             // column came out over them there, as in full screen's corner.
@@ -1111,8 +1169,11 @@ struct Fold: View {
     /// The pointer on the edge: out at once, or after the dwell when the
     /// column is folded for good, and always for the strip, whose edge is
     /// the way to the menu bar, and for the pointer just past the edge.
+    /// Where the page makes room for the column, always after the dwell: a
+    /// pointer only crossing the edge is no reason to move what is being
+    /// read.
     private func arrive(resting: Bool = false, after wait: TimeInterval = Fold.dwell) {
-        guard resting || !layout.sidebar || prefs.sideHides else { return peek(true) }
+        guard resting || !layout.sidebar || prefs.sideHides || prefs.sideMakesRoom else { return peek(true) }
         pass()
         let coming = DispatchWorkItem {
             arriving = nil
@@ -1120,7 +1181,7 @@ struct Fold: View {
             guard resting || Fold.edgeBrings(pressed: NSEvent.pressedMouseButtons) else { return }
             // Off the very edge, over a button of the page's, the band is
             // the page's: the column comes from the edge itself (idea 1308).
-            if !resting, layout.sidebar, let window = pointer.window {
+            if !resting, layout.sidebar, prefs.sideHides, let window = pointer.window {
                 let point = window.convertPoint(fromScreen: NSEvent.mouseLocation)
                 let distance = onRight ? window.frame.width - point.x : point.x
                 switch Fold.edgeComes(distance: distance, pageHas: EdgeAsk.pageHas(window, at: point)) {
@@ -1155,13 +1216,16 @@ struct Fold: View {
                 leaving.cancel()
                 self.leaving = nil
             }
-            guard !browser.peeking else { return }
+            // Beside the page, Browser.peek knows one already on its way.
+            guard prefs.sideMakesRoom || !browser.peeking else { return }
             browser.peek(true)
         } else {
             guard leaving == nil else { return }
             let going = DispatchWorkItem {
                 leaving = nil
                 guard browser.editingTab == nil, !holding else { return }
+                // Pressed since, beside the page: once it is let go (see follow).
+                guard !layout.sidebar || !prefs.sideMakesRoom || NSEvent.pressedMouseButtons & 1 == 0 else { return }
                 browser.peek(false)
             }
             leaving = going
@@ -1466,7 +1530,7 @@ private final class Pointer {
     /// watch ends.
     private var accepted = false
 
-    func start(_ moved: @escaping @MainActor () -> Void) {
+    func start(_ moved: @escaping @MainActor () -> Void, released: @escaping @MainActor () -> Void) {
         guard local == nil, let window else { return }
         crossing = false
         last = nil
@@ -1476,12 +1540,18 @@ private final class Pointer {
         // lasts, and no longer.
         accepted = window.acceptsMouseMovedEvents
         window.acceptsMouseMovedEvents = true
-        local = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { event in
-            MainActor.assumeIsolated { moved() }
+        let moves: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseUp]
+        local = NSEvent.addLocalMonitorForEvents(matching: moves) { event in
+            // The page hears the button come up before it is moved.
+            if event.type == .leftMouseUp {
+                DispatchQueue.main.async { MainActor.assumeIsolated { released() } }
+            } else {
+                MainActor.assumeIsolated { moved() }
+            }
             return event
         }
-        global = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { _ in
-            MainActor.assumeIsolated { moved() }
+        global = NSEvent.addGlobalMonitorForEvents(matching: moves) { event in
+            MainActor.assumeIsolated { event.type == .leftMouseUp ? released() : moved() }
         }
     }
 
@@ -1655,15 +1725,20 @@ final class FoldHold: ObservableObject {
     /// and the far gap. Written as it is laid out, never published.
     var laid: (room: CGSize, far: CGFloat) = (.zero, 0)
 
-    func start(keeping: Bool) {
+    /// The pages are laid out at their new size at once (PageRide.whole).
+    private(set) var whole = false
+
+    func start(keeping: Bool, whole: Bool = false) {
         room = keeping ? laid.room : nil
         far = keeping ? laid.far : nil
+        self.whole = whole
         if !on { on = true }
     }
 
     func end() {
         room = nil
         far = nil
+        whole = false
         if on { on = false }
     }
 }

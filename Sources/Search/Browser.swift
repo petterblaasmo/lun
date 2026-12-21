@@ -546,7 +546,8 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘S: the column folded away, and slid out over the page for a look
-    /// while it is (see Fold.swift). Written down with the window, so it is
+    /// while it is, or beside it (see Fold.swift and tabsAway). Written
+    /// down with the window, so it is
     /// still folded at the next launch (idea 738).
     @Published var folded = false {
         didSet { if folded != oldValue, !isPopup { Browsers.saveSoon() } }
@@ -559,7 +560,7 @@ final class Browser: NSObject, ObservableObject {
         // by ⌘S, or put back by a change of layout, a key-held peek is over.
         didSet {
             if oldValue, !peeking {
-                columnGoneAt = ProcessInfo.processInfo.systemUptime + Motion.columnAway
+                columnGoneAt = ProcessInfo.processInfo.systemUptime + (layout.sidebar ? Motion.columnAway : Motion.stripAway)
                 peekHeld = false
             }
         }

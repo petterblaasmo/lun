@@ -394,6 +394,14 @@ struct PageRide {
     var leading: Bool
     /// How much of what is left the card goes in a second, at its pace now.
     var pace: CGFloat = 0
+    /// Laid out at `goal` at once, and only carried on the way: the folded
+    /// column out for a look and back where the page makes room for it
+    /// (Browser.peek). Given each size on the way, as ⌘S's slide does, a
+    /// page was laid out again some 25 times a slide, and a heavy one
+    /// (GitHub, YouTube) fell behind the column and kept reflowing after it
+    /// had landed. Once, WebKit lays it out while the column starts, and the
+    /// rest of the slide only moves what it drew.
+    var whole = false
 
     /// Twice over this, or once over `stuck`, and the page is a slow one.
     static let slow: CFTimeInterval = 0.045
@@ -452,7 +460,7 @@ struct PageRide {
     /// The size to lay the page out at now, given the one it last was asked
     /// for, whether WebKit has drawn that, and whether it is a slow page.
     func size(asked: CGSize, drawn: Bool, slow: Bool, stage: CGSize, took: CFTimeInterval = 0) -> CGSize {
-        if left <= 0 { return goal }
+        if left <= 0 || whole { return goal }
         if slow { return goal.width > asked.width || left < Self.landing ? goal : asked }
         guard drawn else { return asked }
         // Growing, a little ahead, so the page is there when the card is:
@@ -1283,7 +1291,11 @@ final class StageView: NSView {
 
     func ride(_ ride: PageRide?) {
         if let ride {
-            if riding == nil || landed != nil { pinned.startRide(growing: ride.goal.width > bounds.width) }
+            // Turned back on the way, laid out whole: the pointer left the
+            // window's edge before the column was out, or came back to it.
+            if riding == nil || landed != nil || (ride.whole && riding?.goal != ride.goal) {
+                pinned.startRide(growing: ride.goal.width > bounds.width)
+            }
             riding = ride
             landed = nil
             needsLayout = true

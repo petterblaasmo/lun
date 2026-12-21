@@ -9,7 +9,7 @@ extension Browser {
         // bookmarks with the column out of sight (#1625). With the address
         // above the page, its row stays when the column folds, and the bar
         // stays under it, as in other browsers (#1399).
-        if folded, !layout.toolbar {
+        if tabsAway, !layout.toolbar {
             return layout.sidebar && prefs.bookmarksNewTabOnly && active?.isBlank == true
         }
         return !prefs.bookmarksNewTabOnly || (active?.isBlank ?? true)
