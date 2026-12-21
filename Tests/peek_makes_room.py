@@ -65,8 +65,11 @@ def run(name, right=False, cards=True):
         steps = [b - a for a, b in zip(edge, edge[1:])]
         on = 1 if way == "out" else -1
         t.ok(f"{name}, {way}: one way, never back", all(s * on >= -0.5 for s in steps), steps)
-        # Nothing there at once: it starts from rest.
-        t.ok(f"{name}, {way}: no jump", max(abs(s) for s in steps) <= 45, max(abs(s) for s in steps))
+        # Nothing there at once: it starts from rest, and the page's edge
+        # never moves further in a frame than the column does.
+        column = [f["column"] for f in tr]
+        fastest = max(abs(b - a) for a, b in zip(column, column[1:]))
+        t.ok(f"{name}, {way}: no jump", max(abs(s) for s in steps) <= fastest + 2, (max(abs(s) for s in steps), fastest))
     # Out, and kept by ⌘S.
     b = sv.cmd({"do": "foldframes", "times": 2, "steps": ["peek", "fold"], "track": True, "span": 1.0, "rest": 0.5})
     out, kept = b["presses"]

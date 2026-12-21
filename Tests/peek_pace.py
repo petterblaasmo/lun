@@ -167,7 +167,7 @@ try:
         if TRACK:
             b = sv.cmd({"do": "foldframes", "times": 2, "steps": ["peek"], "span": 0.9, "rest": 0.6, "track": True})
             tracks[page] = [{"peeking": p["peeking"], "drawn": p["drawn"],
-                             "frames": [{k: f.get(k) for k in ("t", "column", "slot", "pageSize")} for f in p["track"]]}
+                             "frames": [{k: f.get(k) for k in ("t", "column", "slot", "page", "pageSize", "pinned")} for f in p["track"]]}
                             for p in b["presses"]]
         t.ok(f"{page}: staged off every screen", a["frame"][0] <= -10000, a["frame"])
         worst = sorted(p["worst"] for p in presses)
