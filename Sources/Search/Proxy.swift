@@ -434,7 +434,7 @@ final class BrowserProxy: ObservableObject {
     /// follow, as Chrome gives the proxy to the most recently installed.
     @available(macOS 15.4, *)
     static func controller(among installed: [Installed],
-                           settings: @MainActor (String) -> [String: Any] = Extensions.settings(for:)) -> String? {
+                           settings: @MainActor (String) -> [String: Any] = { Extensions.shared.settings(for: $0) }) -> String? {
         installed.last { item in
             guard item.enabled, allowed(item), let set = settings(item.id)["proxy.settings"] else { return false }
             return (try? ExtensionProxyRules.read(set)) != nil
@@ -469,7 +469,7 @@ final class BrowserProxy: ObservableObject {
     private func askAboutProxy(_ owner: Extensions) {
         let waiting = owner.installed.filter { item in
             guard item.enabled, !Self.allowed(item), !askedAboutProxy.contains(item.id),
-                  let set = Extensions.settings(for: item.id)["proxy.settings"] else { return false }
+                  let set = owner.settings(for: item.id)["proxy.settings"] else { return false }
             return (try? ExtensionProxyRules.read(set)) != nil
         }
         for item in waiting {
@@ -486,13 +486,16 @@ final class BrowserProxy: ObservableObject {
     /// turned on or off, let into private tabs, or removed.
     @available(macOS 15.4, *)
     func extensionsChanged(_ owner: Extensions) {
+        // One relay for every store: only Personal's extensions hold it, so
+        // another profile's never sends Personal's pages its way.
+        guard owner.profile == Profile.personalID else { return }
         askAboutProxy(owner)
-        let holder = Self.controller(among: owner.installed)
-        let set = holder.flatMap { Extensions.settings(for: $0)["proxy.settings"] } as? NSObject
+        let holder = Self.controller(among: owner.installed) { owner.settings(for: $0) }
+        let set = holder.flatMap { owner.settings(for: $0)["proxy.settings"] } as? NSObject
         // At launch the extension isn't loaded yet: what was chosen for it
         // in Settings stands until it is.
-        let goes = holder.map { id in owner.contexts[id].map(Extensions.mayGoPrivate)
-            ?? Store.settings.bool(forKey: "extensions.private.\(id)") } ?? false
+        let goes = holder.map { id in owner.contexts[id].map(owner.mayGoPrivate)
+            ?? owner.defaults.bool(forKey: "extensions.private.\(id)") } ?? false
         follow(holder, value: set, goesPrivate: goes, name: owner.installed.first { $0.id == holder }?.name) {
             await ExtensionProxyAuth.ask($0, controller: BrowserProxy.shared.extensionInControl)
         }

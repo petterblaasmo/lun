@@ -88,7 +88,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // Not in the row until kept: extensions are told of it here, as of a
         // peek (see Extensions.openedAside). A tab lifted from the row is
         // told once the row has let it go (Extensions.follow), not twice.
-        if #available(macOS 15.4, *), !lifted { Extensions.shared.openedAside(tab) }
+        if #available(macOS 15.4, *), !lifted { Extensions.of(browser.profileID).openedAside(tab) }
         let little = LittleWindow(tab: tab, browser: browser, space: space)
         little.lifted = lifted
         little.liftedSpace = lifted ? browser.spaceID : nil

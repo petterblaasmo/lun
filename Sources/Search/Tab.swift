@@ -136,7 +136,12 @@ enum Web {
         // added after.
         if #available(macOS 15.4, *), extensions {
             MainActor.assumeIsolated {
-                if !shy || Extensions.shared.contexts.values.contains(where: \.hasAccessToPrivateData) { Extensions.attach(config) }
+                let id = space.map(Spaces.profile(of:))
+                    ?? store.flatMap(Profiles.profile(of:))
+                    ?? store?.identifier.map(Spaces.profile(of:))
+                    ?? Spaces.profile(of: Spaces.current)
+                let owner = Extensions.of(id)
+                if !shy || owner.contexts.values.contains(where: \.hasAccessToPrivateData) { owner.attach(config) }
             }
         }
         // Left alone, WKWebView says only "AppleWebKit … (KHTML, like Gecko)" —
@@ -475,6 +480,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// ordinary tab, and a private one only when extensions were allowed
     /// there as it was made (a controller can't be added to a page later).
     @available(macOS 15.4, *)
+    @MainActor var extensionOwner: Extensions {
+        if let owner = made?.webExtensionController?.delegate as? Extensions { return owner }
+        let id = (delegate as? Browser)?.profileID ?? Profiles.profile(of: store)
+            ?? store.identifier.map(Spaces.profile(of:)) ?? Profile.personalID
+        return Extensions.of(id)
+    }
+    @available(macOS 15.4, *)
     var carriesExtensions: Bool { configuration.webExtensionController != nil }
     /// Where its cookies and sign-ins are kept.
     private(set) var store: WKWebsiteDataStore
@@ -491,8 +503,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private var pageDelegate: NSObject?
 
     private func uiDelegate(_ delegate: (WKNavigationDelegate & WKUIDelegate)?) -> WKUIDelegate? {
-        guard #available(macOS 15.4, *), let config = made, let pages = MainActor.assumeIsolated({ Extensions.pages }),
-              config.userContentController === pages else { return delegate }
+        guard #available(macOS 15.4, *), let config = made, MainActor.assumeIsolated({ Extensions.ownsPages(config.userContentController) }) else { return delegate }
         let made = pageDelegate as? ExtensionPageDelegate ?? ExtensionPageDelegate()
         made.next = delegate
         pageDelegate = made
@@ -1777,7 +1788,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // map's own document can say so.
         add(Swipe.watch, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         if #available(macOS 15.4, *),
-           Extensions.shared.contexts.values.contains(where: { $0.hasPermission(.contextMenus) }) {
+           extensionOwner.contexts.values.contains(where: { $0.hasPermission(.contextMenus) }) {
             add(ImageRelay.keepMenu, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
         add(ImageRelay.watch, .atDocumentStart, mainFrameOnly: false, in: Web.world)
@@ -1841,7 +1852,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // Every frame: a page an extension lists reaches it as
         // chrome.runtime, made in the page's own world for the extensions
         // matched in Search's (see ExtensionExternal.swift).
-        if let listed = ExtensionExternal.matcher {
+        if #available(macOS 15.4, *), let listed = ExtensionExternal.matcher(for: extensionOwner) {
             add(ExtensionExternal.page, .atDocumentStart, mainFrameOnly: false, in: .page)
             add(listed, .atDocumentStart, mainFrameOnly: false, in: Web.world)
         }
@@ -2908,7 +2919,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// The opposite case, an extension's configuration on a tab that goes to
     /// sleep at a website, is handled in Browser.close.
     private func useExtensionConfiguration(for url: URL) {
-        if built == nil, let extensionConfiguration = Browser.extensionConfiguration(for: url) {
+        if built == nil, #available(macOS 15.4, *), let extensionConfiguration = Browser.extensionConfiguration(for: url, profileID: extensionOwner.profile) {
             configuration = extensionConfiguration
         }
     }
@@ -3104,7 +3115,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         onField = nil
         onCredentials = nil
         // A peek or a small window put away: gone for the extensions too.
-        if #available(macOS 15.4, *) { Extensions.shared.closedAside(self) }
+        if #available(macOS 15.4, *) { extensionOwner.closedAside(self) }
         discard()
         // The last private tab gone, in every window: what its pages wore
         // goes with it.
@@ -3346,7 +3357,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.draftFrames.removeAll()
         // Other extension tabs still use this controller. Their existing
         // listeners need the relay, and their next documents need its script.
-        if #available(macOS 15.4, *), controller === Extensions.pages {
+        if #available(macOS 15.4, *), Extensions.ownsPages(controller) {
             PopupGestureRelay.install(on: controller)
             controller.addUserScript(PopupGestureRelay.userScript)
             controller.add(PageDrafts.shared, contentWorld: Web.world, name: PageDrafts.name)

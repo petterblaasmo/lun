@@ -1254,7 +1254,9 @@ enum ExtensionProxyAuth {
             throw ExtensionShims.Unsupported(what: "The extension never asked for \u{201C}webRequestAuthProvider\u{201D}")
         }
         for (key, ear) in ears where ear.port.isDisconnected { ears[key] = nil }
-        let ear = Ear(extensionID: id, port: port, context: context)
+        // Known by its profile's name for it (Extensions.scoped): Personal's
+        // is its id, the one BrowserProxy's holder is named by.
+        let ear = Ear(extensionID: Extensions.owner(of: context)?.scoped(id) ?? id, port: port, context: context)
         let key = ObjectIdentifier(ear)
         ears[key] = ear
         port.messageHandler = { message, _ in
@@ -1320,8 +1322,11 @@ enum ExtensionProxyAuth {
     /// with access to its address, and let into private tabs if it is from
     /// one. The one in control is always asked; its rules saw it already.
     private static func mayHear(_ ear: Ear, of challenge: ProxyChallenge) -> Bool {
-        guard let context = ear.context, let url = URL(string: challenge.url), context.hasAccess(to: url) else { return false }
-        return !challenge.inPrivate || Extensions.mayGoPrivate(context)
+        // The relay is Personal's (BrowserProxy.extensionsChanged): another
+        // profile's extensions are never asked of its requests.
+        guard let context = ear.context, let owner = Extensions.owner(of: context), owner.profile == Profile.personalID,
+              let url = URL(string: challenge.url), context.hasAccess(to: url) else { return false }
+        return !challenge.inPrivate || owner.mayGoPrivate(context)
     }
 
     private static func ask(_ ear: Ear, _ challenge: ProxyChallenge) async -> ProxyCredentials? {

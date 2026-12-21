@@ -1,1 +1,1 @@
-Lun 0.6.5: each space can have a proxy of its own, a button's click may open another site's tab, sound is back on sites that mirror mute, and Picture in Picture follows a window moved off the screen.
+Lun 0.6.6: each profile keeps its own extensions and their settings, the side panel blocks ads as a tab does, and pCloud Pass fills the login you pick.
