@@ -136,6 +136,8 @@ the app at Contents/Resources/WhatsNew/.
   https://commons.wikimedia.org/wiki/File:Amaldus_Nielsen_-_Evening_at_Hvaler_-_NG.M.00324_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `sohlberg-akershus-900.webp`: Spring Evening, Akershus Fortress, by Harald Sohlberg, 1913, cropped.
   https://commons.wikimedia.org/wiki/File:Spring_Evening,_Akershus_Fortress_by_Harald_Sohlberg.jpg
+- `munthe-evening-900.webp`: Winter Landscape in Evening Light (Winterlandschaft im Abendlicht), by Ludvig Munthe, before 1896, cropped.
+  https://commons.wikimedia.org/wiki/File:Ludwig_Munthe_Winterlandschaft_im_Abendlicht.jpg
 - `ekenaes-laundry-900.webp`: Laundry on the Ice (Klesvask på islagt vann), by Jahn Ekenæs, 1891, cropped.
   https://commons.wikimedia.org/wiki/File:Jahn_Ekenæs_-_Klesvask_på_islagt_vann_(1891).jpg
 - `wentzel-evening-900.webp`: Winter Evening, by Gustav Wentzel, 1893, cropped.

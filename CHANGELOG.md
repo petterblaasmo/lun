@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.6
+
+- Each profile has its own extensions, with their own settings and data: 1Password can show your personal vaults in one profile and your work vaults in another. The first time this version opens, each profile gets the extensions it had, signed out; a profile made after that starts with none, and deleting a profile removes its extensions.
+- A website in the side panel is spared ads and trackers as a tab is: Shield's list, a site where blocking is paused, YouTube's ads, the elements you hid and Refuse cookie banners all apply there too.
+- pCloud Pass fills the login you pick from its list. Lun passed on its request in a form WebKit turned down.
+
 ## 0.6.5
 
 - Each space can send its pages through a proxy of its own: Proxy in the space's menu, with No Proxy and Custom Proxy…. If that proxy can't be reached, the space's pages fail rather than going around it; this Mac and .local names stay direct. The proxy and its password stay on this Mac, in the keychain, and aren't synced.

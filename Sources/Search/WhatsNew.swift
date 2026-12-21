@@ -98,12 +98,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.6",
+            date: "21 December",
+            headline: "Extensions for each profile.",
+            lead: "Each profile keeps its own extensions, signed in to its own accounts. A website in the side panel is spared its ads.",
+            painting: "munthe-evening-900.webp",
+            hero: Picture(light: "profiles-light.jpg", dark: "profiles-dark.jpg"),
+            features: [
+                Feature(symbol: "person.2", title: "Extensions per profile", line: "Each with its own settings"),
+                Feature(symbol: "shield.lefthalf.filled", title: "The side panel", line: "Ads blocked there too"),
+                Feature(symbol: "key", title: "pCloud Pass", line: "Fills the login you pick"),
+            ],
+            more: ["A deleted profile's extensions go with it"]
+        ),
+        Release(
             version: "0.6.5",
             date: "19 December",
             headline: "A proxy for each space.",
             lead: "Each space can send its pages through a proxy of its own. A button's click may open another site's tab again.",
             painting: "ekenaes-laundry-900.webp",
-            hero: Picture(light: "proxy-light.jpg", dark: "proxy-dark.jpg"),
             features: [
                 Feature(symbol: "network", title: "Proxy per space", line: "In the space's menu"),
                 Feature(symbol: "hand.tap", title: "Pop-ups", line: "A button's click opens them"),
