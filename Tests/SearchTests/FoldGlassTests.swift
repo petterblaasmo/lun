@@ -45,18 +45,27 @@ final class FoldGlassTests: XCTestCase {
 
         try await Task.sleep(for: .seconds(Motion.columnAway + 0.4))
         XCTAssertFalse(browser.columnGlass)
-        XCTAssertTrue(browser.columnGround, "gone: the folded column's own ground, for when it comes out over the page")
+        XCTAssertTrue(browser.columnGround, "gone: its own ground")
 
-        // Out over the page: opaque, as before.
+        // Out for a look: beside the page, on the window's glass as at rest,
+        // and off it again as ⌘S goes.
+        browser.peek(true)
+        XCTAssertTrue(browser.glassUnder)
+        XCTAssertFalse(browser.columnGlass)
+        XCTAssertFalse(browser.columnGround)
+        browser.peek(false)
+        XCTAssertTrue(browser.columnGlass, "leaving: the glass comes along")
+        XCTAssertFalse(browser.columnGround)
         browser.toggleFold()
         XCTAssertFalse(browser.folded)
         XCTAssertFalse(browser.columnGlass)
         XCTAssertFalse(browser.columnGround)
 
-        // Pressed twice at once: the second calls it off, the column stays.
+        // Asked back at once, while it leaves: the window's glass again.
         browser.toggleFold()
         browser.peek(true)
-        XCTAssertFalse(browser.columnGlass, "a peek is the opaque folded column, as before")
+        XCTAssertFalse(browser.columnGlass)
+        XCTAssertFalse(browser.columnGround)
 
         // Without glass, nothing changes.
         prefs.glass = false

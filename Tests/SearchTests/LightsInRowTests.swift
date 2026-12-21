@@ -143,10 +143,9 @@ final class LightsInRowTests: XCTestCase {
         browser.folded = true
         XCTAssertTrue(browser.lightsInRow)
         browser.peeking = true
-        XCTAssertFalse(browser.lightsInRow, "the column out over the row's start has them")
-        XCTAssertTrue(browser.rowKeepsLights, "which keeps their room, so nothing in it moves")
+        XCTAssertFalse(browser.lightsInRow, "out for a look, the column has them, as when it stays")
         prefs.sidePosition = .right
-        XCTAssertTrue(browser.lightsInRow, "from the right it is clear of them")
+        XCTAssertFalse(browser.lightsInRow, "from the right too")
         browser.peeking = false
         browser.fullScreen = true
         XCTAssertFalse(browser.lightsInRow, "full screen: macOS's")

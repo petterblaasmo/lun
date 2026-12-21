@@ -136,6 +136,8 @@ the app at Contents/Resources/WhatsNew/.
   https://commons.wikimedia.org/wiki/File:Amaldus_Nielsen_-_Evening_at_Hvaler_-_NG.M.00324_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `sohlberg-akershus-900.webp`: Spring Evening, Akershus Fortress, by Harald Sohlberg, 1913, cropped.
   https://commons.wikimedia.org/wiki/File:Spring_Evening,_Akershus_Fortress_by_Harald_Sohlberg.jpg
+- `kittelsen-sledge-900.webp`: Horse and Sledge in the Snow (Juletroll), by Theodor Kittelsen, 1907, cropped.
+  https://commons.wikimedia.org/wiki/File:Theodor_Kittelsen_-_Juletroll_-_Horse_and_Sledge_in_the_Snow.jpg
 - `thaulow-night-900.webp`: Night, by Frits Thaulow, 1880s, cropped.
   https://commons.wikimedia.org/wiki/File:Frits_Thaulow_-_Night_(1880s).jpg
 - `munthe-evening-900.webp`: Winter Landscape in Evening Light (Winterlandschaft im Abendlicht), by Ludvig Munthe, before 1896, cropped.
