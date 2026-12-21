@@ -121,6 +121,47 @@ try:
     same = [x for x in other["tabs"] if x["id"] == theirs]
     t.ok("windows: the other window keeps its tab for the pin", bool(same), [x["url"] for x in other["tabs"]])
     t.ok("windows: and its page", bool(same) and same[0]["url"].endswith("/z-thread"), same)
+
+    # A pinned split kept in every space (#1687), from a row's menu: both
+    # pins, in their order, one split in the other space with the sizes it
+    # had, through a relaunch; Only in This Space takes both back.
+    sv.quit()
+    sv.setup(spaces=True, sidebar=True, splitView=True, **{"pins.shared": True, "pins.favorites": False}); sv.launch()
+    def pairs(st): m = {x["id"]: x["url"].rsplit("/", 1)[-1] for x in st["tabs"]}; return [[m.get(i, "?") for i in p["tabs"]] for p in st["splits"]]
+    def size(st): return next((round(p["sizes"][0], 2) for p in st["splits"] if pairs({**st, "splits": [p]}) == [["left", "right"]]), None)
+    def offering(title):
+        for y in range(30, 600, 3):
+            if title in sv.cmd({"do": "columnmenu", "x": 60, "y": y})["items"]: return y
+        return None
+    left = sv.page("left"); right = sv.page("right")
+    sv.sp("pair", id=right, **{"with": left}, side="right")
+    pin(left); time.sleep(0.5)
+    st = state(); split = next(p["id"] for p in st["splits"] if pairs({**st, "splits": [p]}) == [["left", "right"]])
+    sv.sp("sizes", split=split, sizes=[0.3, 0.7]); time.sleep(0.3)
+    sv.cmd({"do": "space", "action": "new", "name": "Pair"}); time.sleep(1); go(1)
+    y = offering("Keep in Every Space")
+    t.ok("pair: the pinned split offers Keep in Every Space", y is not None)
+    if y is not None: sv.cmd({"do": "columnmenu", "x": 60, "y": y, "pick": "Keep in Every Space"}); time.sleep(0.8)
+    st = state()
+    t.ok("pair: both kept, in their order", shared(st) == ["left", "right"], (pins(st), shared(st)))
+    t.ok("pair: still one split here", pairs(st) == [["left", "right"]] and size(st) == 0.3, (pairs(st), size(st)))
+    go(2); st = state()
+    t.ok("pair: the other space has the split, sizes and all", pins(st) == ["left", "right"] and pairs(st) == [["left", "right"]] and size(st) == 0.3,
+         (pins(st), pairs(st), size(st)))
+    sv.sp("sizes", split=st["splits"][0]["id"], sizes=[0.6, 0.4]); time.sleep(2)
+    go(1); t.ok("pair: resized there, so here", size(state()) == 0.6, size(state()))
+    sv.sp("save"); sv.quit(); sv.launch(); time.sleep(0.5)
+    st = state()
+    t.ok("pair: a relaunch keeps it shared and one split", shared(st) == ["left", "right"] and pairs(st) == [["left", "right"]] and size(st) == 0.6,
+         (shared(st), pairs(st), size(st)))
+    go(2); st = state()
+    t.ok("pair: …in the other space too", pairs(st) == [["left", "right"]] and size(st) == 0.6, (pairs(st), size(st)))
+    go(1); pin(tab_of(state(), "right"), everywhere=False); time.sleep(0.5)
+    st = state()
+    t.ok("pair: Only in This Space takes both back, still a split", shared(st) == [] and pins(st) == ["left", "right"] and pairs(st) == [["left", "right"]],
+         (pins(st), shared(st), pairs(st)))
+    go(2); st = state()
+    t.ok("pair: gone from the other space", pins(st) == [] and pairs(st) == [], (pins(st), pairs(st)))
 finally:
     t.done(); sv.finish()
 sys.exit(1 if t.failed else 0)
