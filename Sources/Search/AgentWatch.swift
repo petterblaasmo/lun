@@ -102,7 +102,14 @@ final class AgentWatch {
         AgentNeeds.shared.resolve(page: watch.tab.id)
         // The keys out of the page, and with them any password lock (#693).
         SecureInput.resign(watch.tab.web)
+        Self.dropLogins(watch.tab.id)
         AgentLab.shared.refresh()
+    }
+
+    /// Lun's accounts under a box of a page handed back go with it
+    /// (AgentRules.offersLogins).
+    private static func dropLogins(_ id: Tab.ID) {
+        for browser in Browsers.all { browser.dropChoice(for: id) }
     }
 
     /// As its buttons would: for the bench, and for Hand Back from a menu.
@@ -114,7 +121,10 @@ final class AgentWatch {
     /// No longer watched: hide_tab. The page stays on the stage if it is shown.
     func hide(_ id: Tab.ID) {
         guard let watch = watches.removeValue(forKey: id) else { return }
-        if watch.held { watch.handedBack += 1 }
+        if watch.held {
+            watch.handedBack += 1
+            Self.dropLogins(id)
+        }
         AgentNeeds.shared.resolve(page: id)
         AgentLab.shared.refresh()
     }
