@@ -14,12 +14,12 @@ final class ExtensionClipboardTests: XCTestCase {
     }
 
     override func setUp() async throws {
-        Extensions.pageTouched = nil
+        Extensions.shared.pageTouched = nil
         ExtensionClipboard.board.clearContents()
     }
 
     override func tearDown() async throws {
-        Extensions.pageTouched = nil
+        Extensions.shared.pageTouched = nil
         ExtensionClipboard.board.clearContents()
     }
 
@@ -62,9 +62,9 @@ final class ExtensionClipboardTests: XCTestCase {
     func testNoPermissionRightAfterAKeyWrites() async throws {
         let (folder, context) = try await context(permissions: ["storage"])
         defer { try? FileManager.default.removeItem(at: folder) }
-        Extensions.pageTouched = Date()
+        Extensions.shared.pageTouched = Date()
 
-        try ExtensionClipboard.write("https://example.com/", for: context)
+        try ExtensionClipboard.write("https://example.com/", for: context, owner: .shared)
         XCTAssertEqual(copied, "https://example.com/")
     }
 
@@ -72,9 +72,9 @@ final class ExtensionClipboardTests: XCTestCase {
     func testNoPermissionLongAfterAKeyWritesNothing() async throws {
         let (folder, context) = try await context(permissions: ["storage"])
         defer { try? FileManager.default.removeItem(at: folder) }
-        Extensions.pageTouched = Date().addingTimeInterval(-30)
+        Extensions.shared.pageTouched = Date().addingTimeInterval(-30)
 
-        XCTAssertThrowsError(try ExtensionClipboard.write("https://example.com/", for: context))
+        XCTAssertThrowsError(try ExtensionClipboard.write("https://example.com/", for: context, owner: .shared))
         XCTAssertNil(copied)
     }
 

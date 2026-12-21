@@ -14,8 +14,12 @@ import WebKit
 // So once a tab that played sound has been quiet for ten seconds, a script in
 // Search's world mutes the media there that is paused, remembers which, and
 // unmutes those when one of them plays again. Ten seconds, so the play/pause
-// key pressed twice still resumes the video. The page reads the real value
-// and hears the change, as it would any other; a page that muted something
+// key pressed twice still resumes the video. The page reads the real value,
+// but the volumechange of Search's mute and unmute is kept from it, caught on
+// the window before any of the page's own listeners: told, a site took the
+// mute for the person's. csgoskins.gg copies a player's mute to all its
+// others and saves it for the next visit, so every preview there played
+// without a sound (#1645); Plyr saves it too. A page that muted something
 // itself is never touched, and one that unmutes what Search muted keeps its
 // answer, Search forgetting that element. While something plays, the keys are
 // WebKit's to give, and stay here.
@@ -25,10 +29,11 @@ import WebKit
 // are a player kept inside a shadow root and one never put in the page (new
 // Audio()): those keep the keys as before.
 //
-// What it costs: a site that saves its player's mute when it changes (Plyr
-// does) saves it while Search holds it, and a tab closed then leaves the next
-// visit's player muted. And a page that mutes what Search already holds can't
-// be told from no change at all, so Search unmutes it when it plays.
+// What it costs: a page that mutes what Search already holds can't be told
+// from no change at all, so Search unmutes it when it plays. A player taken
+// out of the page while held is past the window, so its page hears that
+// unmute. And WebKit's own controls aren't told either: held, their speaker
+// still shows the sound on, as the person left it.
 //
 // One timer a tab, started when its sound stops and gone once it has run, the
 // sound starts again, or the page goes (see Tab.heard).
@@ -131,13 +136,27 @@ final class MediaKeys: NSObject, WKScriptMessageHandler {
       // Played here at some point: only these were ever the Now Playing one.
       // Held: muted here, to be unmuted when they play.
       var played = new WeakSet(), held = new WeakSet(), watched = new WeakSet(), told = false;
+      // What Search set each element's muted to, its volumechange not yet by.
+      var own = new WeakMap();
+      function set(el, muted) { own.set(el, muted); el.muted = muted; }
+      // Search's own change goes no further: the window's capture comes
+      // before every listener of the page's, this one added before its
+      // scripts run. One whose value the page has changed since is the
+      // page's, and goes on.
+      window.addEventListener('volumechange', function (e) {
+        var el = e.target;
+        if (!own.has(el)) return;
+        var mine = own.get(el) === el.muted;
+        own.delete(el);
+        if (mine) e.stopImmediatePropagation();
+      }, true);
       function plays(e) {
         // Only the element's own play counts: a page's synthetic 'play'
         // event neither marks it as played nor unmutes what Search holds.
         if (!e.isTrusted) return;
         var el = e.target;
         played.add(el);
-        if (held.has(el)) { held.delete(el); el.muted = false; }
+        if (held.has(el)) { held.delete(el); set(el, false); }
       }
       function changed(e) {
         // Unmuted by the page, or its controls, while held: theirs wins.
@@ -154,7 +173,7 @@ final class MediaKeys: NSObject, WKScriptMessageHandler {
             el.addEventListener('play', plays, true);
             el.addEventListener('volumechange', changed, true);
           }
-          el.muted = true;
+          set(el, true);
         });
       };
       document.addEventListener('play', function (e) {

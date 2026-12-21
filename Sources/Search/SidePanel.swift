@@ -84,7 +84,7 @@ extension Browser {
         // script in. A panel of its own beside that page would be a panel
         // about a page it cannot see, so it doesn't open there.
         guard !Browser.holdsPanel(shy: panelPanes(tab).contains { $0.shy },
-                                  letIn: Extensions.mayGoPrivate(context))
+                                  letIn: context.hasAccessToPrivateData)
         else { return .notHere }
         let content = SidePanelContent.page(extensionID: context.uniqueIdentifier, url: url, tab: tab)
         guard SidePanelPages.shared.load(url, from: context, in: self, for: tab) else { return .noPanel }
@@ -231,7 +231,7 @@ extension Browser {
     private func sidePanelReturns(to tab: Tab) {
         guard #available(macOS 15.4, *), sidePanel == nil,
               case .page(let id, let url, _)? = SidePanelPages.shared.bound(to: tab.id, in: self),
-              let context = Extensions.shared.contexts[id]
+              let context = Extensions.of(profileID).contexts[id]
         else { return }
         showSidePanel(context, url: url, for: tab.id)
     }
@@ -246,8 +246,8 @@ extension Browser {
     var sidePanelHeld: Bool {
         guard case .page(let id, _, _) = sidePanel, panelPanes().contains(where: { $0.shy })
         else { return false }
-        guard #available(macOS 15.4, *), let context = Extensions.shared.contexts[id] else { return true }
-        return Browser.holdsPanel(shy: true, letIn: Extensions.mayGoPrivate(context))
+        guard #available(macOS 15.4, *), let context = Extensions.of(profileID).contexts[id] else { return true }
+        return Browser.holdsPanel(shy: true, letIn: context.hasAccessToPrivateData)
     }
 
     /// The decision itself, away from a window: a private page on screen and
@@ -409,9 +409,22 @@ final class SidePanelPages: NSObject {
         // The Web Inspector as for a tab, by the same rule (Web.inspectable).
         Web.inspectable(web)
         SidePanelPages.holdForFirstFrame(web)
+        // Shield, as a tab's page has it (Tab.build): the list now, or as
+        // soon as it is ready. Without it the panel loaded every ad and
+        // tracker a tab beside it was spared (#1686). And Refuse cookie
+        // banners' handler, for its script (dress).
+        let controller = configuration.userContentController
+        controller.addScriptMessageHandler(Autoconsent.shared, contentWorld: Autoconsent.world, name: Autoconsent.name)
+        Shield.shared.protect(controller)
         SidePanelPages.dress(web, for: url)
-        web.load(URLRequest(url: url))
-        pages[ObjectIdentifier(browser)] = Page(web: web, delegate: delegate)
+        let key = ObjectIdentifier(browser)
+        pages[key] = Page(web: web, delegate: delegate)
+        // Not before Shield's list is ready, at launch (see Shield.whenReady),
+        // and not into a page another site has replaced meanwhile.
+        Shield.shared.whenReady { [weak self, weak web] in
+            guard let self, let web, self.pages[key]?.web === web else { return }
+            web.load(URLRequest(url: url))
+        }
     }
 
     /// The website's page, nil while the panel holds anything else.
@@ -423,11 +436,24 @@ final class SidePanelPages: NSObject {
     /// What a page of its site wears in a tab, into the website's next
     /// document (Tab.arm): its Boost's sheet and colour (SiteStyles.swift)
     /// and Darken This Site (Dusk.swift). Without them a site's own CSS
-    /// was worn in a tab and not beside it (#1649). Only those: the rest of
-    /// a tab's scripts talk to a Tab this page doesn't have.
+    /// was worn in a tab and not beside it (#1649). And what spares a tab
+    /// its ads (#1686): Shield's list on or off for the site, as Browser's
+    /// decidePolicyFor tunes a tab's, YouTube's ad scripts, the elements
+    /// hidden on the site, and Refuse cookie banners. Only those: the rest
+    /// of a tab's scripts talk to a Tab this page doesn't have.
     static func dress(_ web: WKWebView, for url: URL?) {
         let host = SiteStyles.host(of: url)
+        let controller = web.configuration.userContentController
+        Shield.shared.tune(controller, for: host)
         var scripts: [WKUserScript] = []
+        if Autoconsent.on, let consent = Autoconsent.script {
+            scripts.append(consent)
+        }
+        scripts += YouTubeAds.scripts(for: host)
+        let veils = Shared.curtain.css(on: host)
+        if !veils.isEmpty {
+            scripts.append(Armed.script(Veiling.style(veils), .atDocumentStart, mainFrameOnly: true, in: Web.world))
+        }
         if let style = SiteStyles.shared.css(on: host) {
             scripts.append(Armed.script(SiteStyles.script(style), .atDocumentStart, mainFrameOnly: true, in: Web.world))
         }
@@ -437,7 +463,6 @@ final class SidePanelPages: NSObject {
         if let dusk = Dusk.shared.script(for: host) {
             scripts.append(Armed.script(dusk, .atDocumentStart, mainFrameOnly: false, in: Web.world))
         }
-        let controller = web.configuration.userContentController
         guard !controller.userScripts.elementsEqual(scripts, by: ===) else { return }
         controller.removeAllUserScripts()
         scripts.forEach(controller.addUserScript)
@@ -508,8 +533,8 @@ final class SidePanelPages: NSObject {
     }
 
     /// An extension gone: its panels with it.
-    func forget(_ id: String) {
-        for browser in Browsers.all {
+    func forget(_ id: String, in browsers: [Browser]) {
+        for browser in browsers {
             if case .page(let shown, _, _) = browser.sidePanel, shown == id { browser.closeSidePanel() }
             bound[ObjectIdentifier(browser)] = bound[ObjectIdentifier(browser)]?.filter {
                 if case .page(let owner, _, _) = $0.value { return owner != id }
@@ -758,7 +783,7 @@ private final class PanelDelegate: NSObject, WKNavigationDelegate, WKUIDelegate 
         // element.click() counts as a link too). A page setting `location`
         // over and over by itself would otherwise fill the window with tabs.
         guard #available(macOS 15.4, *), [.linkActivated, .formSubmitted].contains(navigationAction.navigationType),
-              let touch = base.host.flatMap({ Extensions.touched[$0] }),
+              let browser, let touch = base.host.flatMap({ Extensions.touched[Extensions.of(browser.profileID).scoped($0)] }),
               Date().timeIntervalSince(touch) < 1, touch != usedTouch
         else { return }
         usedTouch = touch
@@ -822,7 +847,7 @@ struct SidePanelView: View {
         case .page(let id, _, _):
             VStack(spacing: 0) {
                 HStack(spacing: 8) {
-                    if #available(macOS 15.4, *), let icon = Extensions.shared.contexts[id]?.webExtension.icon(for: CGSize(width: 16, height: 16)) {
+                    if #available(macOS 15.4, *), let icon = Extensions.of(browser.profileID).contexts[id]?.webExtension.icon(for: CGSize(width: 16, height: 16)) {
                         Image(nsImage: icon).resizable().interpolation(.high).frame(width: 14, height: 14)
                     }
                     Text(Browser.extensionName(id))

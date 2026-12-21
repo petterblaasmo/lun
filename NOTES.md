@@ -1,1 +1,1 @@
-Lun 0.6.4: 1Password's worker stays up on older macOS, a website in the side panel wears its Boost, a reinstalled extension keeps its settings, and Bitwarden's desktop app is found beside more browsers.
+Lun 0.6.7: a pinned Split View can be kept in every space, with its pane sizes, and Settings in a tab is wider on a large window.

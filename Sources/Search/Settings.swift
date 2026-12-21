@@ -128,7 +128,10 @@ struct SettingsPanel: View {
 
     private static let rail: CGFloat = 196
     private static let between: CGFloat = 32
-    private static let column: CGFloat = 600
+    /// The section's widest in a tab of its own: room for a row's words
+    /// beside its control on a large window (#1681). A narrower window
+    /// takes it in, past a margin.
+    private static let column: CGFloat = 680
     private static let width: CGFloat = 720
     private static let height: CGFloat = 540
     /// A row's icon: the column it stands in at the row's leading edge,
@@ -1344,7 +1347,7 @@ struct SettingsPanel: View {
             keywordEditor
             // What ⌘T opens to, and the way back after an extension took
             // it. Only there while an extension offers a page.
-            if !searched { HomePageLine() }
+            if !searched { HomePageLine(profile: browser.profileID) }
         case "shield":
             if let trouble = shield.trouble {
                 Rule()
@@ -1647,7 +1650,7 @@ struct SettingsPanel: View {
 
     /// Says so when a password manager extension has taken the saving over.
     private var savingDetail: String? {
-        if #available(macOS 15.4, *), let name = Extensions.shared.passwordSavingTakenBy {
+        if #available(macOS 15.4, *), let name = Extensions.of(browser.profileID).passwordSavingTakenBy {
             return "\(name) does the saving; it asked Lun not to offer"
         }
         return nil
