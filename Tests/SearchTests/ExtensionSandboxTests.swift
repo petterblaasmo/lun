@@ -60,6 +60,26 @@ final class ExtensionSandboxTests: XCTestCase {
         XCTAssertNil(ExtensionSandbox.sandboxPages(["sandbox": ["pages": "sb.html"]]), "a list, as Chrome takes it")
     }
 
+    /// Zotero Connector 5.0.218's two policies (#1611).
+    func testAPagesOwnPolicyNamesTheSchemeBesideSelf() {
+        let framing = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; frame-src 'self'">"#
+        let framed = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; frame-src 'self' chrome-extension-sandbox:">"#
+        XCTAssertEqual(ExtensionSandbox.widened(framing), framed, "for its frames, never its scripts")
+        XCTAssertEqual(ExtensionSandbox.widened(framed), framed, "once, however often the package is prepared")
+        XCTAssertEqual(ExtensionSandbox.widened(#"<meta http-equiv=Content-Security-Policy content="Default-Src https: 'self'">"#),
+                       #"<meta http-equiv=Content-Security-Policy content="Default-Src https: 'self' chrome-extension-sandbox:">"#)
+        let sandboxed = #"<META content="script-src 'self' 'unsafe-eval'; form-action 'none'" http-equiv="content-security-policy">"#
+        XCTAssertEqual(ExtensionSandbox.widened(sandboxed, scripts: true),
+                       #"<META content="script-src 'self' chrome-extension-sandbox: 'unsafe-eval'; script-src-elem 'self' chrome-extension-sandbox: 'unsafe-eval'; form-action 'none'" http-equiv="content-security-policy">"#)
+        for untouched in [
+            #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; frame-src https:">"#,
+            #"<meta name="description" content="what 'self' means"><p>'self'</p>"#,
+        ] {
+            XCTAssertEqual(ExtensionSandbox.widened(untouched), untouched)
+            XCTAssertEqual(ExtensionSandbox.widened(untouched, scripts: true), untouched)
+        }
+    }
+
     func testEvalIsLeftToFramesOnlyWhereTheExtensionsOwnPagesStayStrict() {
         let may = { (csp: Any?, version: Int) -> Bool in
             var manifest: [String: Any] = ["manifest_version": version]

@@ -187,7 +187,7 @@ final class DownloadLifecycleTests: XCTestCase {
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: refused.path)
         Browser.checksFolderForTest = { _ in true }
         var asked = 0
-        Browser.picksForTest = { name in asked += 1; return picked.appendingPathComponent(name) }
+        Browser.picksForTest = { name, _ in asked += 1; return picked.appendingPathComponent(name) }
         defer {
             Browser.checksFolderForTest = nil; Browser.picksForTest = nil
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: refused.path)
@@ -206,6 +206,85 @@ final class DownloadLifecycleTests: XCTestCase {
         XCTAssertEqual(asked, 1, "the folder picked is kept: not asked again")
         XCTAssertFalse(browser.fetches.entries.contains { $0.id == next.id })
         XCTAssertTrue(browser.loot.kept.allSatisfy { $0.path.hasPrefix(picked.path) })
+    }
+
+    /// Ask each time: the panel opens where the last file was saved (#1604),
+    /// and at the downloads folder when that one is gone.
+    func testAskEachTimeOpensWhereTheLastFileWasSaved() async throws {
+        let first = try folder("first"), second = try folder("second")
+        browser.prefs.asksWhereToSave = true
+        var opened: [String] = [], pick: URL? = first
+        Browser.picksForTest = { name, folder in
+            opened.append(folder.lastPathComponent)
+            return pick?.appendingPathComponent(name)
+        }
+        defer { Browser.picksForTest = nil }
+        let tab = try await openFixturePage()
+
+        _ = try await startDownload("/address.bin", in: tab)
+        try await waitUntil { browser.loot.kept.count == 1 }
+        pick = nil
+        _ = try await requestDownload("/address.bin", from: tab.web)
+        try await waitUntil { browser.downloading.isEmpty }
+        pick = second
+        // The button over a PDF asks the same question.
+        savePDF(from: tab)
+        savePDF(from: tab)
+        let downloads = downloadFolder.lastPathComponent
+        XCTAssertEqual(opened, [downloads, "first", "first", "second"], "a panel called off leaves the folder as it was")
+
+        // Another launch: nothing is held but what was written down.
+        XCTAssertEqual(Preferences().panelFolder(for: downloadFolder).lastPathComponent, "second")
+        try FileManager.default.removeItem(at: second)
+        savePDF(from: tab)
+        XCTAssertEqual(opened.last, downloads, "the folder is gone")
+    }
+
+    func testAFolderPickedFromAPrivateWindowIsNotRemembered() async throws {
+        let open = try folder("open"), hidden = try folder("hidden")
+        browser.prefs.asksWhereToSave = true
+        var opened: [String] = [], pick = open
+        Browser.picksForTest = { name, folder in
+            opened.append(folder.lastPathComponent)
+            return pick.appendingPathComponent(name)
+        }
+        defer { Browser.picksForTest = nil }
+        let ordinary = try await openFixturePage()
+        savePDF(from: ordinary)
+
+        let shy = try privateTab()
+        window.contentView = shy.web
+        shy.go(to: fixture.url("/page"))
+        try await waitUntil { shy.committed == fixture.url("/page") && !shy.loading }
+        pick = hidden
+        _ = try await requestDownload("/private.bin", from: shy.web)
+        try await waitUntil { fixture.completed("/private.bin") == 1 && browser.downloading.isEmpty }
+        savePDF(from: shy)
+        savePDF(from: ordinary)
+        XCTAssertEqual(opened, [downloadFolder.lastPathComponent, "open", "open", "open"])
+        browser.close(shy)
+    }
+
+    /// A space with a downloads folder of its own keeps its own place, and a
+    /// new folder in Settings starts there.
+    func testEachDownloadsFolderHasItsOwnLastPlace() throws {
+        let prefs = browser.prefs, work = try folder("work"), desk = try folder("desk")
+        prefs.savedLast(in: desk, for: downloadFolder)
+        XCTAssertEqual(prefs.panelFolder(for: downloadFolder).standardizedFileURL, desk.standardizedFileURL)
+        XCTAssertEqual(prefs.panelFolder(for: work), work)
+        prefs.savedLast(in: downloadFolder, for: downloadFolder)
+        XCTAssertEqual(prefs.panelFolder(for: downloadFolder), downloadFolder)
+    }
+
+    private func folder(_ name: String) throws -> URL {
+        let folder = downloadFolder.appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    private func savePDF(from tab: BrowserTab) {
+        browser.webView(tab.web, saveDataToFile: Data("%PDF".utf8), suggestedFilename: "paper.pdf",
+                        mimeType: "application/pdf", originatingURL: URL(string: "https://example.test/paper.pdf"))
     }
 
     func testDeletedSpaceTakesItsRunningDownloadWithIt() async throws {
@@ -257,27 +336,28 @@ final class DownloadLifecycleTests: XCTestCase {
     @available(macOS 15.4, *)
     func testWhatAnExtensionAskedGoesWithTheDownload() async throws {
         let tab = try await openFixturePage()
-        defer { ExtensionShims.askedDownloads = [:] }
+        let extensions = Extensions.of(browser.profileID)
+        defer { extensions.askedDownloads = [:] }
 
         // Cancelled: nothing of it is left.
         let cancelled = fixture.url("/cancel.bin")
         browser.namedDownloads[cancelled] = "march.pdf"
-        ExtensionShims.askedDownloads[cancelled] = "saver"
+        extensions.askedDownloads[cancelled] = "saver"
         let entry = try await startDownload("/cancel.bin", in: tab)
         browser.cancelDownload(entry)
         try await waitUntil { browser.fetches.entries.isEmpty && browser.downloading.isEmpty }
         XCTAssertTrue(browser.namedDownloads.isEmpty)
-        XCTAssertNil(ExtensionShims.askedDownloads[cancelled])
+        XCTAssertNil(extensions.askedDownloads[cancelled])
 
         // Failed: still the extension's while it can be tried again, and no
         // longer once its row is taken away.
         let dropped = fixture.url("/retry.bin")
-        ExtensionShims.askedDownloads[dropped] = "saver"
+        extensions.askedDownloads[dropped] = "saver"
         let failed = try await startDownload("/retry.bin", in: tab)
         try await waitUntil { failed.state == .failed }
-        XCTAssertEqual(ExtensionShims.askedDownloads[dropped], "saver")
+        XCTAssertEqual(extensions.askedDownloads[dropped], "saver")
         browser.cancelDownload(failed)
-        XCTAssertNil(ExtensionShims.askedDownloads[dropped])
+        XCTAssertNil(extensions.askedDownloads[dropped])
     }
 
     func testANewDownloadIsCountedOnceAndItsResumeIsNot() async throws {

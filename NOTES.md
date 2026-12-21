@@ -1,1 +1,1 @@
-Lun 0.6.0: the Library is one swipe from your first space, ⌥-drag copies a tab or group, ⌘Z undoes a split, the page slides along with the sidebar, and Brave's current bookmarks come over.
+Lun 0.6.7: a pinned Split View can be kept in every space, with its pane sizes, and Settings in a tab is wider on a large window.

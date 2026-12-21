@@ -4,6 +4,10 @@ name: Rerun
 # cancelled without having started, and the whole CI run is red with nothing
 # tested. Those jobs are asked for again here, three times at most. A run
 # whose jobs all started is left as it is: its red is a test's or a build's.
+#
+# If no Mac came at all, the whole run starts again, its plan too: the plan
+# is where the run chose which Macs to ask for (scripts/ci/plan.py), and
+# the other kind may be the one that comes.
 on:
   workflow_run:
     workflows: [CI]
@@ -34,4 +38,6 @@ jobs:
           # A newer run on the branch would be cancelled by this one coming back.
           newest=$(gh run list --workflow ci.yml --branch "$BRANCH" --event "$EVENT" --limit 1 --json databaseId --jq '.[0].databaseId')
           if [ "$newest" != "$RUN" ]; then echo "A newer run, $newest, is the one to look at."; exit 0; fi
-          gh run rerun "$RUN" --failed
+          started=$(gh run view "$RUN" --json jobs --jq '[.jobs[] | select((.name | IN("Plan", "Unit tests", "Quick tests") | not) and (.steps | length) > 0 and (.conclusion == "success" or .conclusion == "failure"))] | length')
+          echo "Jobs that ran on a Mac: $started"
+          if [ "$started" -eq 0 ]; then gh run rerun "$RUN"; else gh run rerun "$RUN" --failed; fi

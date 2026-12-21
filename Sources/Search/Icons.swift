@@ -354,7 +354,7 @@ final class Favicons {
               let scheme = url.scheme?.lowercased(),
               [Extensions.scheme, Extensions.formerScheme].contains(scheme),
               let id = url.host()?.lowercased(),
-              let package = Extensions.shared.contexts[id]?.webExtension
+              let package = Extensions.front.contexts[id]?.webExtension
         else { return nil }
         // Per version: an update can bring a new icon.
         let key = id + " " + (package.version ?? "")
@@ -678,12 +678,14 @@ final class Favicons {
                 wear(ident, site: site, page: page, dark: dark, shy: shy, account: account, drawn: false)
             }
         }
+        // A favicon names the site you are on, so it goes the way the
+        // page did, private tabs included (Proxy.swift), and through its
+        // space's own proxy where it has one (SpaceProxy).
+        let route = store.flatMap { BrowserProxy.shared.route(of: $0) }
         let session = URLSession(configuration: {
             let config = URLSessionConfiguration.ephemeral
             config.timeoutIntervalForRequest = 8
-            // A favicon names the site you are on, so it goes the way the
-            // page did, private tabs included (Proxy.swift).
-            ProxyNetwork.stamp(config)
+            ProxyNetwork.stamp(config, route: route)
             return config
         }())
         defer { session.invalidateAndCancel() }

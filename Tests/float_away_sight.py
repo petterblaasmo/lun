@@ -16,6 +16,12 @@ window in sight all along, nothing floats then or later. Left twice
 without coming back in between (two windows' notifications, or the
 bench), then back: nothing is left watching. Left with the window already
 out of sight, it floats at once, as before.
+
+Parked off screen by a window manager after the app was left, the window
+still said to be in sight (AeroSpace, #1640; the seam's `parked`, with the
+move notification): it floats; back with the window still parked, or on
+screen again but covered, it stays out; in sight, it lands. Left with the
+window already parked, it floats at once.
 """
 import functools
 import shutil
@@ -95,6 +101,30 @@ def main():
         t.ok("left twice, then back: no watch is left to lift the video", s["showing"] is False, s)
         if s["showing"]:
             seam(app="back", wait=2)
+
+        # Parked off screen after the app was left, still said in sight.
+        seam(visible=True)
+        s = seam(app="left", wait=1)
+        t.ok("left in sight, before parking: the video stays in its page", s["showing"] is False, s)
+        s = seam(parked=True, wait=2)
+        t.ok("parked off screen, still said in sight: the video floats", s["showing"] is True, s)
+        s = seam(app="back", wait=1.5)
+        t.ok("back with the window still parked: it stays out", s["showing"] is True, s)
+        seam(visible=False)
+        seam(parked=False, wait=0.5)
+        s = seam(app="back", wait=1.5)
+        t.ok("back on screen but covered: it stays out", s["showing"] is True, s)
+        seam(visible=True)
+        s = seam(app="back", wait=2)
+        t.ok("back on screen and in sight: it lands", s["showing"] is False, s)
+
+        # Left with the window already parked: at once.
+        seam(parked=True)
+        s = seam(app="left", wait=2)
+        t.ok("left parked, the video floats at once", s["showing"] is True, s)
+        seam(parked=False, wait=0.5)
+        s = seam(app="back", wait=2)
+        t.ok("and lands when it is back on screen and Lun is", s["showing"] is False, s)
 
         # Left with the window already out of sight: at once, as before.
         seam(visible=False)

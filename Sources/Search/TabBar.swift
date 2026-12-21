@@ -2291,7 +2291,7 @@ struct TabMenu: View {
         if !others.isEmpty, picked.allSatisfy({ $0.pin == nil && !$0.bench }) {
             Menu("Move to Window") {
                 ForEach(Array(others.enumerated()), id: \.offset) { _, other in
-                    Button(other.windowName) { for each in picked { browser.moveToWindow(each, other) } }
+                    Button(other.windowName) { browser.moveToWindow(picked, other) }
                 }
             }
         }
@@ -2410,13 +2410,14 @@ struct TabMenu: View {
             }
             Button("Replace Pinned Page with Current URL") { browser.rehome(tab) }
                 .disabled(!tab.isWeb || tab.home.map { Browser.samePage($0, tab.address) } ?? false)
-            // A pinned pair can't be shared: a shared pin lives in every space,
-            // but the pair's partner wouldn't — one would stay here, breaking
-            // the pair in every other space.
             // With Favorites on, sharing is Arc's Add to Favorites, a square
-            // in every space; off, Keep in Every Space, as it always was.
-            if browser.prefs.showsSharedPins, browser.pinnedPair(of: tab) == nil {
-                if browser.prefs.sharesSquares {
+            // in every space; off, Keep in Every Space, as it always was. A
+            // pinned pair goes to every space whole, as rows: not as a
+            // favourite, a square with room for one page, but one shared
+            // before Favorites came on can still come back.
+            let paired = browser.pinnedPair(of: tab) != nil
+            if browser.prefs.showsSharedPins, !paired || !browser.prefs.sharesSquares || tab.everywhere {
+                if browser.prefs.sharesSquares && !paired {
                     if !tab.everywhere {
                         Button("Add to Favorites") { browser.addToFavorites(tab) }
                     } else if tab.listed && rows {

@@ -829,6 +829,22 @@ final class Preferences: ObservableObject {
     @Published var asksWhereToSave: Bool {
         didSet { store.set(asksWhereToSave, forKey: "downloads.ask") }
     }
+    /// Where the save panel opens with Ask each time: where the last file was
+    /// saved (#1604), or `downloads` while that folder is gone, as a drive
+    /// taken out is. One for each downloads folder, since a space can have
+    /// its own: what was saved from another space doesn't move its panel.
+    func panelFolder(for downloads: URL) -> URL {
+        let last = store.dictionary(forKey: "downloads.last")?[downloads.standardizedFileURL.path] as? String
+        var isFolder: ObjCBool = false
+        guard let last, FileManager.default.fileExists(atPath: last, isDirectory: &isFolder), isFolder.boolValue else { return downloads }
+        return URL(fileURLWithPath: last, isDirectory: true)
+    }
+    func savedLast(in folder: URL, for downloads: URL) {
+        let home = downloads.standardizedFileURL.path, last = folder.standardizedFileURL.path
+        var folders = store.dictionary(forKey: "downloads.last") ?? [:]
+        folders[home] = last == home ? nil : last
+        store.set(folders, forKey: "downloads.last")
+    }
     /// Offer to keep a password the first time a site sees it.
     @Published var savesPasswords: Bool {
         didSet { store.set(savesPasswords, forKey: "passwords.save") }

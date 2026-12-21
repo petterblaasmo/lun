@@ -11,8 +11,8 @@ import WebKit
 //
 // A space's sites live in its profile's WebKit store, or one of its own
 // made by identifier; history and bookmarks are its profile's (see
-// Profiles.swift); the passwords in the keychain, settings and extensions
-// are shared by every space. Switching swaps the row of tabs:
+// Profiles.swift), and so are the extensions. Passwords and settings are
+// shared by every space. Switching swaps the row of tabs:
 // the ones left behind are parked, still playing, and they sleep
 // after half an hour as any tab does, pins included unless their site may
 // send notifications (Sleep.swift). ⌃1–⌃9 switch, as in Arc.
@@ -300,7 +300,7 @@ enum Spaces {
         if let made = stores[id] { return made }
         let made = WKWebsiteDataStore(forIdentifier: Store.webKitID(id))
         if Store.keepsSignIns { Store.followSignIns(made) } else { Store.followCookies(made) }
-        BrowserProxy.shared.attach(made)
+        BrowserProxy.shared.attach(made, route: SpaceProxy.key(space: id))
         stores[id] = made
         return made
     }
@@ -394,6 +394,8 @@ enum Spaces {
         eraseStore(store, id: id)
         // Its history goes with its cookies, opened this run or not.
         if let history = histories.removeValue(forKey: id) { history.retire() } else { Disk.remove(Store.file(historyFile(id))) }
+        // And its proxy, with the password in the keychain.
+        BrowserProxy.shared.forget(route: SpaceProxy.key(space: id))
     }
 
     /// A store made by identifier, emptied now and removed once WebKit lets
@@ -937,7 +939,7 @@ extension Browser {
         func expected(_ tab: Tab) -> Bool {
             if tab.store === profile { return true }
             guard let url = tab.pending ?? tab.pageAddress,
-                  let configuration = Browser.extensionConfiguration(for: url) else { return false }
+                  let configuration = Browser.extensionConfiguration(for: url, profileID: profileID) else { return false }
             return configuration.websiteDataStore === tab.store
         }
         return expected(one) && expected(other)
@@ -1824,7 +1826,7 @@ struct SpaceButtons: View {
                     let aside = own ? carry?.offset(of: index - first) ?? 0 : 0
                     let held = carry?.id == space.id
                     SpaceButton(browser: browser, space: space, index: index, own: own,
-                                ends: blend.ends, current: space.id == chosen, vertical: vertical, squeezes: squeezes)
+                                ends: blend.ends, current: space.id == chosen, squeezes: squeezes)
                         .offset(x: vertical ? 0 : aside, y: vertical ? aside : 0)
                         // Under the hand exactly; the others slide.
                         .transaction { if held, carry?.onRow == true { $0.animation = nil } }
@@ -1958,14 +1960,15 @@ struct SpaceCarry: Equatable {
     }
 }
 
-/// A space's dot on its button, drawn out into a pill in the same colour
-/// where the space is the one on screen. Under a swipe the pill goes from
-/// dot to dot with the rows: the one of the space they leave draws in as
-/// the one of the space they bring draws out, where a mark slid along the
-/// row would stand in the gap between two dots halfway. With the Library in
-/// the column no space is, and every one is a dot. On its own, as SwipeShift
-/// is: at each step only the dots are drawn again, the buttons left as they
-/// are.
+/// A space's icon on its button: in its colour and on a wash of it where the
+/// space is the one on screen, the others all grey alike, coloured or not,
+/// so a coloured space's never reads as the one you're in. Under a swipe the
+/// colour goes from icon to icon with the rows: the
+/// one of the space they leave fades as the one of the space they bring
+/// comes, where a mark slid along the row would stand in the gap between two
+/// icons halfway. With the Library in the column no space is on screen, and
+/// every icon is grey. On its own, as SwipeShift is: at each step only the
+/// icons are drawn again, the buttons left as they are.
 struct SpaceMark: View {
     @ObservedObject var toward: SwipeToward
     @ObservedObject var slide: LibrarySlide
@@ -1974,19 +1977,20 @@ struct SpaceMark: View {
     let ends: SwipeEnds?
     /// The space on screen, or a click's on its way to.
     let chosen: Bool
-    let fill: Color
-    let vertical: Bool
+    let symbol: String
+    /// The space's colour, if it has one.
+    let tint: Color?
+    let hovering: Bool
+    @Environment(\.greys) private var greys
 
-    /// A dot's width, and how much longer the pill is: short of the gap to
-    /// the next dot with the buttons squeezed to 20 each.
-    static let dot: CGFloat = 8
-    static let longer: CGFloat = 10
+    /// How much of the doors' grey an icon at rest has.
+    static let dimmed: CGFloat = 0.75
 
-    /// How far the dot is drawn out, 0 to 1: the near page's less as the
+    /// How lit the icon is, 0 to 1: the near page's less as the
     /// far one's comes, `toward` of the way from one to the other; the one
     /// on screen whole while nothing moves. Where a page is the card for a
-    /// new space, or nothing, the other keeps its pill; where it is the
-    /// Library, the pill goes as it comes.
+    /// new space, or nothing, the other keeps its wash; where it is the
+    /// Library, the wash goes as it comes.
     static func share(of space: UUID, ends: SwipeEnds?, toward: CGFloat, chosen: Bool, library: LibrarySlide.Place, coming: Bool) -> CGFloat {
         let toward = min(max(toward, 0), 1)
         switch library {
@@ -2005,13 +2009,23 @@ struct SpaceMark: View {
 
     var body: some View {
         let share = SpaceMark.share(of: space, ends: ends, toward: toward.value, chosen: chosen, library: slide.place, coming: slide.coming)
-        let long = SpaceMark.dot + SpaceMark.longer * share
-        Capsule()
-            .fill(fill)
-            .frame(width: vertical ? SpaceMark.dot : long, height: vertical ? long : SpaceMark.dot)
-            // A switch the rows don't carry it through: over to the other
-            // dot as the colour comes. Under a swipe the rows set its pace.
-            .animation(ends == nil ? Motion.quick : nil, value: share)
+        ZStack {
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(tint?.opacity(0.18) ?? greys.wash)
+                .opacity(share)
+            // From the grey to the colour, one over the other.
+            icon.foregroundStyle(hovering ? Palette.ink : greys.muted)
+                .opacity((hovering ? 1 : SpaceMark.dimmed) * (1 - share))
+            icon.foregroundStyle(tint ?? Palette.ink).opacity(share)
+        }
+        // A switch the rows don't carry it through: over to the other
+        // icon as the colour comes. Under a swipe the rows set its pace.
+        .animation(ends == nil ? Motion.quick : nil, value: share)
+    }
+
+    /// As the Library's and the + beside it are drawn.
+    private var icon: some View {
+        Image(systemName: symbol).font(.system(size: 12, weight: .medium))
     }
 }
 
@@ -2098,7 +2112,6 @@ private struct SpaceButton: View {
     /// its tip and VoiceOver go by, so none of them changes under the
     /// fingers before the space does.
     let current: Bool
-    var vertical = false
     var squeezes = false
     @State private var hovering = false
 
@@ -2110,16 +2123,17 @@ private struct SpaceButton: View {
             // With the Library in front of it, back to it.
             if current, !browser.libraryOpen { SpaceMenu.show(for: browser) } else { browser.goToSpace(space.id) }
         } label: {
-            // A dot of its colour, the one on screen a pill (SpaceMark).
-            // Its icon is in the menu and its name in the tooltip.
+            // Its icon in its colour, the one on screen on a wash of it
+            // (SpaceMark). Its name is in the tooltip.
             SpaceMark(toward: browser.swipeToward, slide: browser.librarySlide, space: space.id, ends: ends,
-                      chosen: current, fill: space.tint ?? greys.muted, vertical: vertical)
+                      chosen: current, symbol: space.symbol, tint: space.tint, hovering: hovering)
                 .frame(minWidth: squeezes ? 20 : 26, idealWidth: 26, maxWidth: 26, minHeight: 26, maxHeight: 26)
                 .background(
-                    Circle().fill(hovering || dropping ? greys.hover : .clear)
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(hovering || dropping ? greys.hover : .clear)
                 )
-                .overlay { if dropping { Circle().strokeBorder(Palette.drop, lineWidth: 1) } }
-                .contentShape(Circle())
+                .overlay { if dropping { RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Palette.drop, lineWidth: 1) } }
+                .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
         .buttonStyle(.plain)
         // Where it is, for a tab carried down the column to be let go on
@@ -2193,6 +2207,47 @@ enum SpaceMenu {
     static func show(for browser: Browser) {
         SpaceLookPopover.anchor = NSEvent.mouseLocation
         menu(for: browser).popUp(atScreen: NSEvent.mouseLocation, over: browser.window)
+    }
+
+    /// The way this space's pages go out (SpaceProxy): Settings' proxy,
+    /// none, or one of its own. A space signed in with others shares one
+    /// route with them, and says which.
+    static func proxy(for here: Space, in browser: Browser) -> NSMenuItem {
+        let key = SpaceProxy.key(for: here.id)
+        let proxy = BrowserProxy.shared
+        let route = proxy.routes[key]
+        let routes = NSMenu()
+        let same = item("Same as Settings", checked: route == nil) { try? proxy.setRoute(nil, for: key) }
+        same.toolTip = "Settings › Privacy › Proxy, or the proxy an extension sets."
+        routes.addItem(same)
+        let none = item("No Proxy", checked: route == .direct) { try? proxy.setRoute(.direct, for: key) }
+        none.toolTip = "No proxy of Lun's for this space. The Mac's own network settings still apply."
+        routes.addItem(none)
+        if case .custom(let own)? = route {
+            let mine = item(SpaceProxy.title(own), checked: true) {}
+            mine.toolTip = "If it can't be reached, this space's pages fail rather than going around it."
+            routes.addItem(mine)
+        }
+        routes.addItem(.separator())
+        routes.addItem(item("Custom Proxy…") {
+            // Once the menu has gone, as Colour… waits.
+            DispatchQueue.main.async { SpaceProxy.ask(for: here, key: key) }
+        })
+        // Connections already open may outlive a change of route.
+        routes.addItem(item("Reload This Space's Tabs") {
+            for tab in browser.tabs where tab.built != nil { tab.reload() }
+        })
+        let others = SpaceProxy.sharing(with: here.id)
+        if !others.isEmpty {
+            routes.addItem(.separator())
+            let shared = NSMenuItem(title: "Also used by \(SpaceProxy.names(others))", action: nil, keyEquivalent: "")
+            shared.toolTip = "They share this space's sign-ins, and so its way out."
+            shared.isEnabled = false
+            routes.addItem(shared)
+        }
+        let holder = NSMenuItem(title: "Proxy", action: nil, keyEquivalent: "")
+        holder.submenu = routes
+        return holder
     }
 
     /// The menu itself, for show() to pop up, and for the bench to read.
@@ -2290,6 +2345,7 @@ enum SpaceMenu {
         let downloads = NSMenuItem(title: "Downloads", action: nil, keyEquivalent: "")
         downloads.submenu = places
         menu.addItem(downloads)
+        menu.addItem(proxy(for: here, in: browser))
         if browser.canDeleteSpace(here.id) {
             menu.addItem(.separator())
             // Signed in with the others, it has no cookies of its own to erase.
@@ -2325,6 +2381,8 @@ enum Ask {
     /// A test run's answer to `sure`, in place of a sheet that a probe
     /// started hidden can't show (`ui confirm on|off`). Never set otherwise.
     @MainActor static var testing: Bool?
+    /// What a test run was asked that way, oldest first.
+    @MainActor static var asked: [String] = []
 
     /// `empty`: an empty name is an answer too (a bookmark's, see
     /// Bookmarks.askRename); otherwise it is taken as no answer.
@@ -2377,6 +2435,7 @@ enum Ask {
     /// `returnCancels`: Return is Cancel's, for a yes that can't be undone.
     static func sure(_ title: String, detail: String, confirm: String, returnCancels: Bool = false, then: @escaping () -> Void) {
         if Store.testing, let yes = testing {
+            asked.append(title)
             if yes { then() }
             return
         }

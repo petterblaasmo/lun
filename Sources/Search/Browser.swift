@@ -381,7 +381,14 @@ final class Browser: NSObject, ObservableObject {
     /// With ⌘T's field up over a page and an address in it, typed or
     /// finished with Tab, that address is the one kept, not the page under
     /// the field (upstream Search #2210).
-    func bookmarkCurrent() {
+    ///
+    /// `little`: a small window's page instead, said there: it has no
+    /// button to hang the card from either.
+    func bookmarkCurrent(_ little: Tab? = nil) {
+        if let little {
+            if let url = little.address { bookmark(url, title: little.title, little: little) }
+            return
+        }
         if launching, let url = walkedRow.map({ $0.kind.isPlace ? $0.url : nil }) ?? Address.url(from: typed),
            ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host()?.isEmpty == false {
             dismiss()
@@ -393,16 +400,16 @@ final class Browser: NSObject, ObservableObject {
         bookmark(url, title: tab.title)
     }
 
-    private func bookmark(_ url: URL, title: String) {
+    private func bookmark(_ url: URL, title: String, little: Tab? = nil) {
         let kept = bookmarks.bookmark(for: url)
         guard let id = (kept ?? bookmarks.add(url, title: title))?.id else { return }
         // A new one goes into the folder picked last on the card, not the
         // top level every time. One kept before stays where it is.
         let folder = kept == nil ? bookmarks.lastFolder : nil
         if let folder { bookmarks.move(id, into: folder) }
-        guard !folded, !prefs.hidesBookmarksDoor else {
+        guard little == nil, !folded, !prefs.hidesBookmarksDoor else {
             let name = folder.flatMap { bookmarks.bookmark($0)?.title }
-            announce(kept == nil ? name.map { "Bookmarked in \($0)" } ?? "Bookmarked" : "Already a bookmark")
+            say(kept == nil ? name.map { "Bookmarked in \($0)" } ?? "Bookmarked" : "Already a bookmark", of: little)
             return
         }
         bookmarkCard = id
@@ -789,7 +796,7 @@ final class Browser: NSObject, ObservableObject {
         // listens is told its panel has opened or closed (ExtensionWatch).
         didSet {
             guard #available(macOS 15.4, *) else { return }
-            ExtensionWatch.panel.changed(from: oldValue, to: sidePanel) { id, url, tab in
+            ExtensionWatch.panel.changed(from: oldValue, to: sidePanel, scoped: Extensions.of(profileID).scoped) { id, url, tab in
                 ExtensionShims.panelInfo(id, url: url, tab: tab, in: self)
             }
         }
@@ -1030,12 +1037,12 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘⇧M. Whatever is making noise in this tab stops making noise.
-    func pauseMedia() {
-        guard let tab = active else { return }
+    func pauseMedia(_ tab: Tab? = nil) {
+        guard let tab = tab ?? active else { return }
         // An empty handler, not nil: see Tab.discard (#1031).
         tab.web.pauseAllMediaPlayback {}
         Store.interacted(with: tab.web)
-        announce("Paused")
+        say("Paused", of: tab)
     }
 
     // MARK: - taking things off pages
@@ -1144,10 +1151,12 @@ final class Browser: NSObject, ObservableObject {
             web.callInSearch(SiteStyles.live, arguments: ["css": SiteStyles.shared.css(on: here) ?? ""])
             web.callInSearch(BoostColours.live, arguments: ["config": BoostColours.config(SiteStyles.shared.tint(on: here))])
             // Dark by the Boost, or back to what Darken This Site says.
-            if Dusk.shared.unsure(here) { duskLook(tab) } else { web.evaluateInSearch(Dusk.shared.update(for: here)) }
+            redusk(tab, on: here)
             // What is hidden, back or gone again with the switch.
             tab.applyVeils(curtain.css(on: here) + passingCSS(tab.id))
         }
+        // The website in the side panel wears the site's Boost too (#1649).
+        SidePanelPages.shared.restyleSite(host, in: self)
     }
 
     /// A colour being dragged on Boost's pad, on the site's open pages. One
@@ -1164,9 +1173,14 @@ final class Browser: NSObject, ObservableObject {
             }
             send(config, to: web)
         }
+        // The website in the side panel, on the same site, as well (#1649).
+        if let web = SidePanelPages.shared.site(in: self), SiteStyles.host(of: web.url) == host {
+            let config = BoostColours.config(tint)
+            if previewing.contains(ObjectIdentifier(web)) { previewNext[ObjectIdentifier(web)] = config } else { send(config, to: web) }
+        }
     }
 
-    private func send(_ config: [String: Any], to web: PageView) {
+    private func send(_ config: [String: Any], to web: WKWebView) {
         let id = ObjectIdentifier(web)
         previewing.insert(id)
         web.callInSearch(BoostColours.live, arguments: ["config": config]) { [weak self, weak web] _ in
@@ -1939,7 +1953,7 @@ final class Browser: NSObject, ObservableObject {
     /// test gives its own answer.
     var passwordManagerOn: (Tab) -> Bool = { tab in
         guard #available(macOS 15.4, *) else { return false }
-        return Extensions.shared.passwordManager(on: tab.pageAddress, privateTab: tab.shy) != nil
+        return tab.extensionOwner.passwordManager(on: tab.pageAddress, privateTab: tab.shy) != nil
     }
     private var pairingWatch: AnyCancellable?
 
@@ -2508,7 +2522,7 @@ final class Browser: NSObject, ObservableObject {
         Task { @MainActor [weak self, weak tab] in
             await Self.clearSite(host, in: store)
             tab?.reload()
-            self?.announce("Cookies and data cleared for \(site)")
+            self?.say("Cookies and data cleared for \(site)", of: tab)
         }
     }
 
@@ -3583,6 +3597,9 @@ final class Browser: NSObject, ObservableObject {
     /// The tab an "Opened in a new tab" line is about: clicked, the line
     /// goes to it, as Arc's does, and it stays long enough to be clicked.
     @Published private(set) var announcedTab: Tab.ID?
+    /// The window a "Pop-up blocked" line is about, and the tab that asked:
+    /// clicked, the line opens it as the tab's sign would (PopUnders.swift).
+    @Published private(set) var announcedPopup: (tab: Tab.ID, popup: BlockedPopup)?
     /// "Always open notion.so in Work?", after a tab was moved there (see
     /// SpaceRoutes.offer).
     @Published var ruleOffer: RuleOffer?
@@ -3649,7 +3666,7 @@ final class Browser: NSObject, ObservableObject {
     func copyCleanLink(of tab: Tab? = nil) {
         guard let url = (tab ?? tabInFront)?.address else { return }
         CleanLink.copy(url)
-        announce("Clean link copied")
+        say("Clean link copied", of: tab)
     }
 
     /// For pasting into notes and messages that read Markdown: a title that
@@ -3672,16 +3689,24 @@ final class Browser: NSObject, ObservableObject {
         return "[\(text)](\(url.absoluteString))"
     }
 
-    func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil) {
+    /// `announce`, where the page is: a small window's says it at its own
+    /// foot, since this window is behind it or on no screen.
+    private func say(_ text: String, of tab: Tab?) {
+        if let little = tab.flatMap({ LittleWindow.holding($0.id) }) { little.say(text) } else { announce(text) }
+    }
+
+    func announce(_ text: String, file: URL? = nil, tab: Tab.ID? = nil,
+                  popup: (tab: Tab.ID, popup: BlockedPopup)? = nil) {
         announcement = text
         announcedFile = file
         announcedTab = tab
+        announcedPopup = popup
         hush?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.unsay() }
         hush = work
         // A line that can be clicked stays long enough to reach: a file's
         // longest, as its name is read first.
-        let stay: TimeInterval = file != nil ? 4 : tab != nil ? 3 : 1.7
+        let stay: TimeInterval = file != nil ? 4 : tab != nil || popup != nil ? 3 : 1.7
         DispatchQueue.main.asyncAfter(deadline: .now() + stay, execute: work)
     }
 
@@ -3689,6 +3714,7 @@ final class Browser: NSObject, ObservableObject {
         announcement = nil
         announcedFile = nil
         announcedTab = nil
+        announcedPopup = nil
     }
 
     /// A line no longer true, taken down if it is still up.
@@ -3706,6 +3732,17 @@ final class Browser: NSObject, ObservableObject {
         hush?.cancel()
         unsay()
         select(tab)
+    }
+
+    /// The "Pop-up blocked" line, clicked: the window opened as from the
+    /// tab's sign, and the line gone. One the sign already opened, or a tab
+    /// gone since, is left alone.
+    func openAnnouncedPopup() {
+        guard let announced = announcedPopup, let tab = tabs.first(where: { $0.id == announced.tab }),
+              tab.blockedPopups.contains(where: { $0.id == announced.popup.id }) else { return }
+        hush?.cancel()
+        unsay()
+        openBlocked(announced.popup, from: tab)
     }
 
     /// The names extensions asked their downloads to be saved under.
@@ -4004,8 +4041,13 @@ final class Browser: NSObject, ObservableObject {
         didSet {
             if window != nil { shut = false }
             applyWindowLevel()
-            // A window of its own: it has no appearance of its own yet.
-            if window !== oldValue { woreAppearance = .auto }
+            // A window of its own: it has no appearance of its own yet, nor
+            // anything left watching the one before (appLeft).
+            if window !== oldValue {
+                woreAppearance = .auto
+                stopAwayWatch()
+                windowWasParked = window.map(Self.parked) ?? false
+            }
             wearSpaceAppearance()
         }
     }
@@ -4142,7 +4184,7 @@ final class Browser: NSObject, ObservableObject {
             Spaces.seedHistories()
             Shield.shared.enabled = prefs.shielded
             Shield.shared.compile()
-            if #available(macOS 15.4, *) { Extensions.shared.start(for: self) }
+            if #available(macOS 15.4, *) { Extensions.of(profileID).start(for: self) }
             if prefs.bench {
                 Bench.shared.start(for: self)
             } else if prefs.benchRefused {
@@ -4432,8 +4474,8 @@ final class Browser: NSObject, ObservableObject {
         // it waits for the extensions, which load at once then, so that
         // their scripts meant to run before the page's do (#199); a
         // visible launch keeps loading it alongside the first frame.
-        if #available(macOS 15.4, *), NSApp.isHidden, Extensions.shared.starting {
-            Extensions.shared.whenStarted(within: 1.5) { [weak self] in
+        if #available(macOS 15.4, *), NSApp.isHidden, Extensions.of(profileID).starting {
+            Extensions.of(profileID).whenStarted(within: 1.5) { [weak self] in
                 guard let self else { return }
                 for tab in self.tabs where self.visibleTabIDs.contains(tab.id) { _ = tab.wake() }
             }
@@ -4598,7 +4640,9 @@ final class Browser: NSObject, ObservableObject {
             .sink { [weak self] on in
                 guard let self else { return }
                 Shield.shared.enabled = on
-                Shield.shared.apply(to: tabs.compactMap { $0.built?.configuration.userContentController })
+                // The website in the side panel too, which is no tab (#1686).
+                let panel = SidePanelPages.shared.site(in: self)?.configuration.userContentController
+                Shield.shared.apply(to: tabs.compactMap { $0.built?.configuration.userContentController } + [panel].compactMap { $0 })
                 announce(on ? "Ads and trackers blocked" : "Blocking off — reload to see the difference")
             }
             .store(in: &bag)
@@ -4863,11 +4907,17 @@ final class Browser: NSObject, ObservableObject {
             guard let letter = tab.pin, !tab.shy else { return nil }
             if tab.pinID == nil { tab.pinID = UUID() }
             Browser.settlePinTitle(tab)
+            let pair = pinnedPair(of: tab)
+            // A pair every space shows carries its shape (see PinDef.size).
+            let shape = tab.everywhere ? pair : nil
             return PinDef(id: tab.pinID ?? UUID(), letter: letter,
                           home: (tab.home ?? tab.pending ?? tab.address)?.absoluteString ?? "",
                           title: tab.pinTitle ?? tab.title, name: tab.name, listed: tab.listed ? true : nil,
                           folder: tab.listed && !tab.everywhere ? tab.pinFolder : nil,
-                          pair: pinnedPair(of: tab)?.id, titled: tab.pinTitle == nil ? nil : true)
+                          pair: pair?.id,
+                          size: shape.flatMap { pair in pair.tabs.firstIndex(of: tab.id).map { pair.sizes[$0] } },
+                          stacked: shape?.axis == .vertical ? true : nil,
+                          titled: tab.pinTitle == nil ? nil : true)
         }
     }
 
@@ -4897,13 +4947,31 @@ final class Browser: NSObject, ObservableObject {
         for def in defs {
             guard let id = def.pair, seen.insert(id).inserted else { continue }
             let members = defs.filter { $0.pair == id }.compactMap { member in row.first { $0.pinID == member.id } }
-            let pair = TabSplit(id: id, tabs: members.map(\.id))
+            let pair = Browser.shaped(TabSplit(id: id, tabs: members.map(\.id)), in: row, by: defs)
             guard members.count >= 2, members.count <= TabSplit.most,
                   !members.contains(where: { taken.contains($0.id) }),
                   Browser.holds(pair, in: row) else { continue }
             made.append(pair)
         }
         return made
+    }
+
+    /// A pair every space shows, in the shape its pins carry (see
+    /// PinDef.size): as it was in the space it was shared from, and resized
+    /// in one space, so in the others. Any other pair as it is.
+    static func shaped(_ pair: TabSplit, in row: [Tab], by defs: [PinDef]) -> TabSplit {
+        // By the pins, not the pair's id: a split read back from a session
+        // is given a new one.
+        let members = pair.tabs.compactMap { id in
+            row.first { $0.id == id }?.pinID.flatMap { pin in defs.first { $0.id == pin } }
+        }
+        let sizes = members.compactMap(\.size)
+        guard members.count == pair.tabs.count, sizes.count == members.count,
+              let first = members.first?.pair, members.allSatisfy({ $0.pair == first }) else { return pair }
+        var out = pair
+        out.axis = members.contains { $0.stacked == true } ? .vertical : .horizontal
+        out.sizes = TabSplit.clamp(sizes)
+        return out
     }
 
     /// A row with the space's pins as they are now: this window's own tab
@@ -4953,6 +5021,8 @@ final class Browser: NSObject, ObservableObject {
     /// Another window changed a space's pins: this window's row there follows.
     func pinsChanged(in space: UUID) {
         guard !isPopup, !isPrivate, !retired else { return }
+        // A pair every space shows takes the shape it has there now.
+        let sharedDefs = prefs.showsSharedPins ? Pins.shared(profileID) : []
         if space == spaceID {
             // Drawn again even when only a pin's letter or name changed.
             objectWillChange.send()
@@ -4965,6 +5035,8 @@ final class Browser: NSObject, ObservableObject {
             splits.removeAll { pair in
                 !pair.tabs.allSatisfy { id in tabs.contains { $0.id == id } }
             }
+            let shaped = splits.map { Browser.shaped($0, in: tabs, by: sharedDefs) }
+            if shaped != splits { splits = shaped }
             splits += pinnedPairs(in: tabs, space: space, besides: splits)
             writeRow(spaceID, session(tabs, active: activeID, groups: tabGroups, splits: splits), now: false)
         } else if var row = parked[space] {
@@ -4972,6 +5044,7 @@ final class Browser: NSObject, ObservableObject {
             row.splits.removeAll { pair in
                 !pair.tabs.allSatisfy { id in row.tabs.contains { $0.id == id } }
             }
+            row.splits = row.splits.map { Browser.shaped($0, in: row.tabs, by: sharedDefs) }
             row.splits += pinnedPairs(in: row.tabs, space: space, besides: row.splits)
             if let active = row.active, !row.tabs.contains(where: { $0.id == active }) {
                 row.active = row.tabs.first { $0.pin == nil }?.id ?? row.tabs.first?.id
@@ -5000,12 +5073,18 @@ final class Browser: NSObject, ObservableObject {
 
     /// Pin menu › Keep in Every Space: this space's pin, shown by every
     /// space from now on, after the shared ones. This tab stays as it is;
-    /// the other spaces make theirs, asleep at the pin's page.
+    /// the other spaces make theirs, asleep at the pin's page. A pinned
+    /// pair goes whole, in its order, and every space draws it as a split
+    /// of the same shape (see PinDef.size). Not with Favorites on: those
+    /// are squares, and a pair is rows (see pin).
     func shareEverywhere(_ tab: Tab) {
         guard prefs.showsSharedPins, tab.pin != nil, !tab.everywhere, !tab.shy else { return }
+        let pair = pinnedPair(of: tab)
+        guard pair == nil || !prefs.sharesSquares else { return }
         writeSession(now: true)
-        guard let id = tab.pinID else { return }
-        let moved = Pins.share(id, own: Pins.defs(spaceID), shared: Pins.shared(profileID))
+        let ids = (pair?.tabs ?? [tab.id]).compactMap { id in tabs.first { $0.id == id }?.pinID }
+        guard !ids.isEmpty, ids.count == (pair?.tabs.count ?? 1) else { return }
+        let moved = Pins.share(ids, own: Pins.defs(spaceID), shared: Pins.shared(profileID))
         // The shared list first: in between, the pin is in both lists, which
         // Pins.row counts once, so every other window keeps its tab for it.
         // The other way round it was in neither, and they closed theirs.
@@ -5016,10 +5095,12 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// Pin menu › Only in This Space: a shared pin kept by this space alone,
-    /// first among its own. The other spaces close theirs.
+    /// first among its own. The other spaces close theirs. A pinned pair
+    /// comes back whole, in its order.
     func keepHere(_ tab: Tab) {
-        guard tab.everywhere, let id = tab.pinID else { return }
-        let moved = Pins.unshare(id, own: Pins.defs(spaceID), shared: Pins.shared(profileID))
+        guard tab.everywhere, tab.pinID != nil else { return }
+        let ids = (pinnedPair(of: tab)?.tabs ?? [tab.id]).compactMap { id in tabs.first { $0.id == id }?.pinID }
+        let moved = Pins.unshare(ids, own: Pins.defs(spaceID), shared: Pins.shared(profileID))
         Pins.set(spaceID, moved.own, from: self)
         Pins.setShared(moved.shared, from: self)
         sharedPinsChanged()
@@ -5556,6 +5637,7 @@ final class Browser: NSObject, ObservableObject {
     /// Its window closed for good, with others open: every page let go.
     func closeAll() {
         retired = true
+        stopAwayWatch()
         dozing?.invalidate()
         dozing = nil
         pressure?.cancel()
@@ -5806,7 +5888,7 @@ final class Browser: NSObject, ObservableObject {
         if floating == shown.id { land() }
         let current = splittable(shown)
         let right = Tab(shy: current.shy,
-                        configuration: current.shy ? Web.configuration(shy: true, store: current.store)
+                        configuration: current.shy ? Web.configuration(shy: true, space: spaceID, store: current.store)
                             : Web.configuration(space: spaceID))
         prepare(right)
         right.groupID = current.groupID
@@ -5830,7 +5912,7 @@ final class Browser: NSObject, ObservableObject {
 
     private func addEmptyPage(to pair: TabSplit, beside shown: Tab) {
         let right = Tab(shy: shown.shy,
-                        configuration: shown.shy ? Web.configuration(shy: true, store: shown.store)
+                        configuration: shown.shy ? Web.configuration(shy: true, space: spaceID, store: shown.store)
                             : Web.configuration(space: spaceID))
         prepare(right)
         right.groupID = shown.groupID
@@ -6262,7 +6344,7 @@ final class Browser: NSObject, ObservableObject {
             newTab()
             return
         }
-        if #available(macOS 15.4, *), Extensions.shared.newTabPage != nil || (!tab.shy && Extensions.shared.newTabUnaskedAsker != nil) {
+        if #available(macOS 15.4, *), Extensions.of(profileID).newTabPage != nil || (!tab.shy && Extensions.of(profileID).newTabUnaskedAsker != nil) {
             newTab()
             return
         }
@@ -6361,7 +6443,7 @@ final class Browser: NSObject, ObservableObject {
         // An extension's new tab page, if one asked and you said yes. One
         // added since that also asks is still asked, over the page it would
         // take the place of: which one has new tabs stays yours to say.
-        if #available(macOS 15.4, *), let page = Extensions.shared.newTabPage {
+        if #available(macOS 15.4, *), let page = Extensions.of(profileID).newTabPage {
             let tab = open(page, foreground: true)
             tab.overPin = pin
             summoning = false
@@ -6372,7 +6454,7 @@ final class Browser: NSObject, ObservableObject {
             focusRequest += 1
             ownBoxWatch = tab.id
             rememberSession()
-            Extensions.shared.offerNewTabPage(into: tab)
+            Extensions.of(profileID).offerNewTabPage(into: tab)
             return
         }
         // Reuse an empty tab at the chosen position: repeated ⌘T must not
@@ -6400,7 +6482,7 @@ final class Browser: NSObject, ObservableObject {
             rememberSession()
             // Asked here too: the blank a window opens with is the one the
             // first ⌘T after adding an extension lands on.
-            if #available(macOS 15.4, *) { Extensions.shared.offerNewTabPage(into: blank) }
+            if #available(macOS 15.4, *) { Extensions.of(profileID).offerNewTabPage(into: blank) }
             return
         }
         keepDraft()
@@ -6415,7 +6497,7 @@ final class Browser: NSObject, ObservableObject {
         editing = false
         focusRequest += 1
         rememberSession()
-        if #available(macOS 15.4, *) { Extensions.shared.offerNewTabPage(into: tab) }
+        if #available(macOS 15.4, *) { Extensions.of(profileID).offerNewTabPage(into: tab) }
     }
 
     /// The blank in front keeps what was typed in it for when it is gone
@@ -6494,7 +6576,7 @@ final class Browser: NSObject, ObservableObject {
         if floating, let here = active, !here.shy, prefs.floatingNewTab, !here.isBlank, !peekInFront {
             var extensionPage = false
             if #available(macOS 15.4, *) {
-                extensionPage = Extensions.shared.newTabPage != nil || Extensions.shared.newTabUnaskedAsker != nil
+                extensionPage = Extensions.of(profileID).newTabPage != nil || Extensions.of(profileID).newTabUnaskedAsker != nil
             }
             if !extensionPage {
                 if !launching { launch() }
@@ -6506,7 +6588,7 @@ final class Browser: NSObject, ObservableObject {
         }
         unfoldGroup(id)
         let tab: Tab
-        if #available(macOS 15.4, *), let page = Extensions.shared.newTabPage {
+        if #available(macOS 15.4, *), let page = Extensions.of(profileID).newTabPage {
             tab = open(page, foreground: true)
             tab.groupID = id
             let row = tabs.filter { $0.id != tab.id }
@@ -6529,7 +6611,7 @@ final class Browser: NSObject, ObservableObject {
         typed = ""
         focusRequest += 1
         writeSession(now: true)
-        if #available(macOS 15.4, *) { Extensions.shared.offerNewTabPage(into: tab) }
+        if #available(macOS 15.4, *) { Extensions.of(profileID).offerNewTabPage(into: tab) }
     }
 
     /// Just after a group's last tab in `row`, a pair's later page included.
@@ -6544,7 +6626,7 @@ final class Browser: NSObject, ObservableObject {
     func replaceNewTab(_ tab: Tab, with url: URL) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
         let url = Browser.page(url)
-        let page = Tab(configuration: Browser.extensionConfiguration(for: url) ?? Web.configuration(space: spaceID))
+        let page = Tab(configuration: Browser.extensionConfiguration(for: url, profileID: profileID) ?? Web.configuration(space: spaceID))
         prepare(page)
         page.groupID = tab.groupID
         replaceSplitMember(tab.id, with: page.id)
@@ -6986,6 +7068,18 @@ final class Browser: NSObject, ObservableObject {
         tab.isBlank && tab.draft.isEmpty && tab.pin == nil && !tab.bench && !tab.agent
             && split(for: tab) == nil && (tabs.count > 1 || forAnotherSpace && !isPrivate)
             && tabs.contains { $0 === tab }
+    }
+
+    /// Whether an empty tab is only the floating field, with Settings ›
+    /// New tab in a floating field on: the column draws no row for it. The
+    /// window needs a tab under the field when nothing else is open, after
+    /// the last tab is closed or the last pin put down, and its "New Tab"
+    /// row stood beside the field as a tile of its own (#1659). Left, it
+    /// goes (see goesWhenLeft). Not with words kept in it, nor in a group,
+    /// a split, a script's or an agent's: those are tabs asked for.
+    func floatsAlone(_ tab: Tab) -> Bool {
+        prefs.floatingNewTab && tab.isBlank && tab.draft.isEmpty && tab.pin == nil && !tab.bench && !tab.agent
+            && split(for: tab) == nil && (!prefs.usesTabGroups || group(of: tab) == nil)
     }
 
     /// The empty tab just left, if it is still out of sight and still
@@ -7484,24 +7578,11 @@ final class Browser: NSObject, ObservableObject {
             self.finishGroupMove(group, members.filter { tab in self.tabs.contains { $0.id == tab.id } },
                                  groups: going, to: destination)
         }
-        let store = Spaces.store(for: target)
-        guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
-        // Any page with something typed and not sent, asked once.
-        var unsaved = false
-        let asked = DispatchGroup()
-        for tab in members where !tab.shy && tab.store !== store {
-            asked.enter()
-            tab.unsaved { if $0 { unsaved = true }; asked.leave() }
-        }
-        asked.notify(queue: .main) {
-            guard unsaved else { return complete() }
-            Ask.sure(
-                "Move Group?",
-                detail: "A page in this group has unsaved form entries. The group will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
-                confirm: "Move",
-                then: complete
-            )
-        }
+        askUnsaved(
+            members, goingTo: target, "Move Group?",
+            detail: "A page in this group has unsaved form entries. The group will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
+            then: complete
+        )
     }
 
     private func finishGroupMove(_ group: TabGroup, _ members: [Tab], groups: [UUID: TabGroup], to destination: Space) {
@@ -7546,23 +7627,11 @@ final class Browser: NSObject, ObservableObject {
                                      to: destination)
             then?()
         }
-        let store = Spaces.store(for: target)
-        guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
-        var unsaved = false
-        let asked = DispatchGroup()
-        for tab in members where !tab.shy && tab.store !== store {
-            asked.enter()
-            tab.unsaved { if $0 { unsaved = true }; asked.leave() }
-        }
-        asked.notify(queue: .main) {
-            guard unsaved else { return complete() }
-            Ask.sure(
-                "Move Folder?",
-                detail: "A page in this folder has unsaved form entries. The folder will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
-                confirm: "Move",
-                then: complete
-            )
-        }
+        askUnsaved(
+            members, goingTo: target, "Move Folder?",
+            detail: "A page in this folder has unsaved form entries. The folder will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
+            then: complete
+        )
     }
 
     /// Whether Move Folder to Space would take folder `id` to space
@@ -7644,22 +7713,30 @@ final class Browser: NSObject, ObservableObject {
             then?()
             self.offerRule(after: going, to: id)
         }
+        askUnsaved(
+            members, goingTo: id, "Move Tabs?",
+            detail: "A page among these tabs has unsaved form entries. They will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
+            then: complete
+        )
+    }
+
+    /// `move`, for tabs going to space `id` together: at once unless one that
+    /// reopens there, with other sign-ins, has unsaved form entries. Then
+    /// asked first, once for them all, and Cancel moves none.
+    private func askUnsaved(_ moving: [Tab], goingTo id: UUID, _ title: String, detail: String, then move: @escaping () -> Void) {
         let store = Spaces.store(for: id)
-        guard members.contains(where: { !$0.shy && $0.store !== store }) else { return complete() }
+        let reopening = moving.filter { !$0.shy && $0.store !== store }
+        guard !reopening.isEmpty else { return move() }
         var unsaved = false
-        let asked = DispatchGroup()
-        for tab in members where !tab.shy && tab.store !== store {
-            asked.enter()
-            tab.unsaved { if $0 { unsaved = true }; asked.leave() }
-        }
-        asked.notify(queue: .main) {
-            guard unsaved else { return complete() }
-            Ask.sure(
-                "Move Tabs?",
-                detail: "A page among these tabs has unsaved form entries. They will reopen in “\(destination.name)” with that Space’s sign-ins, so the entries may be lost.",
-                confirm: "Move",
-                then: complete
-            )
+        var waiting = reopening.count
+        for tab in reopening {
+            tab.unsaved { typed in
+                if typed { unsaved = true }
+                waiting -= 1
+                guard waiting == 0 else { return }
+                guard unsaved else { return move() }
+                Ask.sure(title, detail: detail, confirm: "Move", then: move)
+            }
         }
     }
 
@@ -7760,25 +7837,50 @@ final class Browser: NSObject, ObservableObject {
     /// The tab's menu: Move to New Window, or to another window. The tab
     /// goes as it is, page and all, into the other window's row after the
     /// tab it's on, in front there; into a space with other sign-ins it
-    /// reopens with those, as Move to Space does. Not a pin: pins are
-    /// already in every window.
+    /// reopens with those, asking first when a page has unsaved form
+    /// entries, as Move to Space does. Not a pin: pins are already in
+    /// every window.
     func moveToWindow(_ tab: Tab, _ target: Browser?, at point: NSPoint? = nil) {
         moveToWindow([tab], target, at: point)
     }
 
     /// Several tabs carried together: all received before the new window
-    /// opens, so one drag makes one destination and keeps their order.
+    /// opens, so one drag makes one destination and keeps their order. One
+    /// question for them all, and none leaves until it is answered.
     func moveToWindow(_ moving: [Tab], _ target: Browser?, at point: NSPoint? = nil) {
-        guard !moving.isEmpty, target?.isPopup != true else { return }
-        guard moving.allSatisfy({ tab in tab.pin == nil && !tab.bench && tabs.contains(where: { $0.id == tab.id }) }),
-              target !== self,
-              target != nil || tabs.count > 1 || moving.contains(where: { !$0.isBlank }),
-              // A window of another profile is another browser: never there.
-              target.map({ $0.profileID == profileID }) ?? true,
-              // A private tab only ever into a private window, and the
-              // other way round (#352).
-              target.map({ $0.isPrivate == isPrivate }) ?? true
-        else { return }
+        guard canMove(moving, to: target) else { return }
+        // A new window opens in this space: every page is kept.
+        guard let target else { return finishWindowMove(moving, nil, at: point) }
+        let from = spaceID, to = target.spaceID
+        // One every window lists stays here as it is (showTwin).
+        askUnsaved(
+            moving.filter { !sharesTwin($0, with: target) }, goingTo: to, moving.count == 1 ? "Move Tab?" : "Move Tabs?",
+            detail: moving.count == 1
+                ? "This page has unsaved form entries. It will reopen in “\(target.space.name)” with that Space’s sign-ins, so the entries may be lost."
+                : "A page among these tabs has unsaved form entries. They will reopen in “\(target.space.name)” with that Space’s sign-ins, so the entries may be lost."
+        ) { [weak self, weak target] in
+            // Either window may have gone to another space, or closed, and a
+            // tab with it, while the question was up.
+            guard let self, let target, self.spaceID == from, target.spaceID == to, !target.shut, !target.retired else { return }
+            let going = moving.filter { tab in self.tabs.contains { $0 === tab } }
+            guard self.canMove(going, to: target) else { return }
+            self.finishWindowMove(going, target, at: point)
+        }
+    }
+
+    private func canMove(_ moving: [Tab], to target: Browser?) -> Bool {
+        guard !moving.isEmpty, target?.isPopup != true else { return false }
+        return moving.allSatisfy { tab in tab.pin == nil && !tab.bench && tabs.contains(where: { $0.id == tab.id }) }
+            && target !== self
+            && (target != nil || tabs.count > 1 || moving.contains { !$0.isBlank })
+            // A window of another profile is another browser: never there.
+            && target.map { $0.profileID == profileID } ?? true
+            // A private tab only ever into a private window, and the
+            // other way round (#352).
+            && target.map { $0.isPrivate == isPrivate } ?? true
+    }
+
+    private func finishWindowMove(_ moving: [Tab], _ target: Browser?, at point: NSPoint?) {
         let destination = target ?? Browser(record: WindowRecord(space: spaceID), privately: isPrivate)
         for tab in moving {
             // With Same tabs in every window, it is there already: that window
@@ -8757,7 +8859,7 @@ final class Browser: NSObject, ObservableObject {
         // An extension's own page is served only to a view built from that
         // extension's configuration.
         let url = Browser.page(url)
-        let page = Browser.extensionConfiguration(for: url)
+        let page = Browser.extensionConfiguration(for: url, profileID: profileID)
         // Not private, and so never in a private window: the window behind's.
         if isPrivate, page != nil {
             return tabDestination.open(url, foreground: foreground, atEnd: atEnd, mayWait: mayWait, loose: loose)
@@ -8825,7 +8927,7 @@ final class Browser: NSObject, ObservableObject {
     /// an extension sending a website's tab to one of its own pages.
     func replace(_ tab: Tab, going url: URL) {
         guard let index = tabs.firstIndex(where: { $0.id == tab.id }) else { return }
-        let page = Browser.extensionConfiguration(for: url)
+        let page = Browser.extensionConfiguration(for: url, profileID: profileID)
         let fresh = Tab(shy: tab.shy, bench: tab.bench, configuration: page ?? websiteConfiguration(for: tab))
         // Preserve the sign-in popup's link to the page that opened it —
         // and, since a website can now start the swap, what you made of the
@@ -8862,7 +8964,7 @@ final class Browser: NSObject, ObservableObject {
     /// had them; an extension's page it showed was in that extension's
     /// store, so going back to the web takes a new private one.
     private func websiteConfiguration(for tab: Tab) -> WKWebViewConfiguration {
-        tab.shy ? Web.configuration(shy: true, store: tab.store.isPersistent ? nil : tab.store)
+        tab.shy ? Web.configuration(shy: true, space: spaceID, store: tab.store.isPersistent ? nil : tab.store)
             : Web.configuration(space: spaceID)
     }
 
@@ -8881,11 +8983,11 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// The configuration for an extension's page, or nil for anything else.
-    static func extensionConfiguration(for url: URL) -> WKWebViewConfiguration? {
+    static func extensionConfiguration(for url: URL, profileID: UUID) -> WKWebViewConfiguration? {
         guard #available(macOS 15.4, *) else { return nil }
         let url = Extensions.current(url)
         guard url.scheme == Extensions.scheme else { return nil }
-        guard let context = Extensions.shared.controller.extensionContext(for: url),
+        guard let context = Extensions.of(profileID).controller.extensionContext(for: url),
               let configuration = context.webViewConfiguration else { return nil }
         ExtensionSandbox.attach(configuration, for: context)
         return configuration
@@ -8900,7 +9002,7 @@ final class Browser: NSObject, ObservableObject {
         // In this window's space, with its sign-ins: the bench opens into a
         // window it names, which needn't be the one last in front (#1307).
         let tab = Tab(shy: shy, bench: true,
-                      configuration: shy ? nil : Browser.extensionConfiguration(for: url) ?? Web.configuration(space: spaceID))
+                      configuration: shy ? Web.configuration(shy: true, space: spaceID) : Browser.extensionConfiguration(for: url, profileID: profileID) ?? Web.configuration(space: spaceID))
         tab.agent = agent
         prepare(tab)
         tabs.append(tab)
@@ -9123,7 +9225,7 @@ final class Browser: NSObject, ObservableObject {
             return
         }
         keepDraft()
-        let tab = Tab(shy: true)
+        let tab = Tab(shy: true, configuration: Web.configuration(shy: true, space: spaceID))
         prepare(tab)
         tabs.insert(tab, at: placeForFront())
         leaving()
@@ -9246,14 +9348,16 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘⇧V, when nothing is being typed. What is in the clipboard, if it is a
-    /// place — or a search — in the tab you're on.
-    func pasteAndGo() {
+    /// place — or a search — in the tab you're on, or in `little`, a small
+    /// window's page.
+    func pasteAndGo(in little: Tab? = nil) {
         guard let text = NSPasteboard.general.string(forType: .string),
               let url = destination(for: text.trimmingCharacters(in: .whitespacesAndNewlines))
         else {
-            refusals += 1
+            if little == nil { refusals += 1 }
             return
         }
+        if let little { return little.go(to: url) }
         (active ?? tabs.first)?.go(to: url)
         editing = false
         typed = ""
@@ -9529,6 +9633,10 @@ final class Browser: NSObject, ObservableObject {
             restoredSplits.append(pair)
             taken.formUnion(pair.tabs)
         }
+        if prefs.showsSharedPins {
+            let shared = Pins.shared(profileID)
+            restoredSplits = restoredSplits.map { Browser.shaped($0, in: row, by: shared) }
+        }
         restoredSplits += pinnedPairs(in: row, space: space, besides: restoredSplits)
         let active = said.flatMap { id in row.contains { $0.id == id } ? id : nil }
         return Parked(tabs: row, active: active, splits: restoredSplits)
@@ -9706,10 +9814,35 @@ final class Browser: NSObject, ObservableObject {
     /// Another app in front: the video comes along, as in Arc (Settings ›
     /// General). Only one lifted this way goes home on its own when Search
     /// comes back.
-    private var liftedAway = false
+    private(set) var liftedAway = false
+    /// Lifted as its window was parked off every screen (windowMoved):
+    /// home only once the window is in sight again, not as soon as Lun is.
+    private var liftedOffscreen = false
+    /// Whether the window was parked at its last move (windowMoved).
+    private var windowWasParked = false
+    /// Left with the window still in view (appLeft): a window manager
+    /// parking it off screen after that lifts the video (windowMoved).
+    private var watchingAwayMove = false
     /// Watching the window's occlusion while the app is left with the
     /// window still in view (appLeft).
     private var awayWatch: NSObjectProtocol?
+
+    /// Shown, and off every screen but for a strip at most a point wide,
+    /// where a window manager parks a window of a workspace not in view:
+    /// AeroSpace leaves a one-point strip at the edge of a display, and
+    /// macOS can still say the window is in sight on the desktop in view
+    /// (#1640).
+    static func parked(_ window: NSWindow) -> Bool {
+        if let told = BenchSeams.parking(of: window) { return told }
+        // A window never ordered in has no place on a screen worth asking.
+        guard window.isVisible, !window.isMiniaturized else { return false }
+        let screens = NSScreen.screens
+        let frame = window.frame
+        return !screens.isEmpty && !screens.contains { screen in
+            let shown = screen.frame.intersection(frame)
+            return !shown.isNull && shown.width > 1 && shown.height > 1
+        }
+    }
 
     func appLeft() {
         // A watch from a leave not yet come back from goes: kept, a second
@@ -9717,15 +9850,19 @@ final class Browser: NSObject, ObservableObject {
         // occlusion change while Search was in the background.
         stopAwayWatch()
         guard prefs.floatsAway, spaceFloat.pending == nil, Browsers.front == nil || Browsers.front === self else { return }
-        // Still in view on another screen — a TV, a second display — while
-        // you work on the one under the pointer: nothing to get out of the
-        // way of, and the video stays where you put it.
-        if let shown = window?.screen, let here = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }), shown != here { return }
-        // Still in view on this screen too, beside the app you went to: the
-        // video stays in its page until the window is out of sight, covered,
-        // minimised or on another Space, as macOS says by its occlusion
-        // (idea 470). Before, it floated at the first click in another app.
-        if let window, window.occlusionState.contains(.visible) {
+        // Still in view and not parked off screen: the video stays in its
+        // page. A window manager may still park it once Lun has lost focus,
+        // which floats it then (windowMoved).
+        if let window, window.occlusionState.contains(.visible), !Self.parked(window) {
+            watchingAwayMove = true
+            // In view on another screen — a TV, a second display — while
+            // you work on the one under the pointer: nothing to get out of
+            // the way of, and the video stays where you put it.
+            if let shown = window.screen, let here = NSScreen.screens.first(where: { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }), shown != here { return }
+            // In view on this screen, beside the app you went to: the video
+            // stays in its page until the window is out of sight, covered,
+            // minimised or on another Space, as macOS says by its occlusion
+            // (idea 470). Before, it floated at the first click in another app.
             awayWatch = NotificationCenter.default.addObserver(
                 forName: NSWindow.didChangeOcclusionStateNotification, object: window, queue: .main
             ) { [weak self] _ in
@@ -9733,7 +9870,7 @@ final class Browser: NSObject, ObservableObject {
             }
             return
         }
-        liftAway()
+        liftAway(offscreen: window.map(Self.parked) ?? false)
     }
 
     /// Another of Lun's windows made the main one in this one's place: its
@@ -9755,7 +9892,7 @@ final class Browser: NSObject, ObservableObject {
             }
             return
         }
-        liftAway()
+        liftAway(offscreen: window.map(Self.parked) ?? false)
     }
 
     /// The window, left in view when the app or the window was left, has
@@ -9764,17 +9901,55 @@ final class Browser: NSObject, ObservableObject {
         guard !NSApp.isActive || NSApp.mainWindow !== window, let window,
               !window.occlusionState.contains(.visible) else { return }
         stopAwayWatch()
-        liftAway()
+        liftAway(offscreen: Self.parked(window))
     }
 
-    private func liftAway() {
+    /// The window moved. Parked off screen by a window manager, AeroSpace
+    /// say, after Lun was left with it in view, or as another of Lun's
+    /// windows took the focus with a workspace: its video floats, with no
+    /// change in occlusion to say so (#1640). Back on a screen and in sight
+    /// with Lun in front: home (windowShown).
+    func windowMoved(active: Bool = NSApp.isActive, front: NSWindow? = NSApp.mainWindow ?? NSApp.keyWindow) {
+        guard let window else { return }
+        let parked = Self.parked(window)
+        let wasParked = windowWasParked
+        windowWasParked = parked
+        if !parked {
+            windowShown(active: active, front: front)
+        } else if !wasParked, prefs.floatsAway, spaceFloat.pending == nil,
+                  active || watchingAwayMove || liftedAway {
+            stopAwayWatch()
+            liftAway(offscreen: true)
+        }
+    }
+
+    /// The window's occlusion changed, or it moved back onto a screen: one
+    /// whose video was lifted while it was parked goes home once it is in
+    /// sight, as appBack would have sent it (a window can come back onto
+    /// the display still covered).
+    func windowShown(active: Bool = NSApp.isActive, front: NSWindow? = NSApp.mainWindow ?? NSApp.keyWindow) {
+        guard liftedAway, window?.occlusionState.contains(.visible) == true else { return }
+        desktopChanged(active: active, front: front)
+    }
+
+    private func liftAway(offscreen: Bool) {
+        // Out already, and its window parked since: home only once it is
+        // in sight again (appBack).
+        if offscreen, liftedAway {
+            liftedOffscreen = true
+            return
+        }
         // One still out from a leave it has not come back from yet (appBack,
         // on another desktop) is still to go home.
-        liftedAway = liftedAway || (!floater.showing && pictured == nil)
+        if !liftedAway, !floater.showing, pictured == nil {
+            liftedAway = true
+            liftedOffscreen = offscreen
+        }
         lift(active, quietly: true, otherwise: otherPane)
     }
 
     private func stopAwayWatch() {
+        watchingAwayMove = false
         if let awayWatch { NotificationCenter.default.removeObserver(awayWatch) }
         awayWatch = nil
     }
@@ -9796,9 +9971,17 @@ final class Browser: NSObject, ObservableObject {
     /// it becomes that (ContentView). The main window and not the one with
     /// the keys: the little window takes the keys when it is clicked or
     /// moved, and has them still when Lun comes back.
+    ///
+    /// Nor while this window is parked off screen by a window manager, or
+    /// was when its video went and is still covered: Lun made the app in
+    /// front through another window, or a workspace come back to before
+    /// its windows are moved back. It goes home once the window is in
+    /// sight (windowMoved, windowShown).
     func appBack(in front: NSWindow?) {
         stopAwayWatch()
         guard window?.isOnActiveSpace ?? true, front === window else { return }
+        if liftedAway, let window, Self.parked(window)
+            || liftedOffscreen && !window.occlusionState.contains(.visible) { return }
         defer { liftedAway = false }
         if liftedAway, let id = floating, id == activeID { land() }
         if liftedAway, let id = pictured, id == activeID { unpicture() }
@@ -10240,7 +10423,7 @@ final class Browser: NSObject, ObservableObject {
             else { return }
             // A password manager extension that asked Chrome's way to do the
             // saving itself.
-            if #available(macOS 15.4, *), Extensions.shared.passwordSavingTakenBy != nil { return }
+            if #available(macOS 15.4, *), Extensions.of(profileID).passwordSavingTakenBy != nil { return }
             // Just filled from the Passwords app: it is kept there already.
             if tab.appleFill?.matches(host: host, user: user, password: password) == true { return }
             let known = Vault.kept(for: host)
@@ -10693,7 +10876,7 @@ final class Browser: NSObject, ObservableObject {
             $0.lowercased().hasPrefix(lower) && $0.lowercased() != lower && !places.contains($0.lowercased())
         }
         if !still.isEmpty { offers += engineOffers(still) }
-        suggester.ask(question, words: words) { [weak self] answer in
+        suggester.ask(question, words: words, route: SpaceProxy.key(for: spaceID)) { [weak self] answer in
             guard let self else { return }
             // Typed on since, or the field gone: nothing to answer.
             guard self.typed.trimmingCharacters(in: .whitespacesAndNewlines) == words,
@@ -11253,6 +11436,7 @@ final class Browser: NSObject, ObservableObject {
         }
         if typedAddress, let going { typedTo[going.id] = (url, Date()) }
         if guessed, let going { going.dnsRetry.typedGuess(url) }
+        going?.httpsGuess = guessed && url.scheme == "https" ? url : nil
         editing = false
         typed = ""
     }
@@ -11278,18 +11462,19 @@ final class Browser: NSObject, ObservableObject {
 
     /// ⇧⌘D: the site you're on, darkened or left as it is, the other way
     /// from now. Kept for the site; in a private tab, for this page alone.
-    func toggleDusk() {
-        guard prefs.darkensPages else { return darkenByBoost() }
-        guard canDusk, let tab = active else { return }
+    func toggleDusk(_ tab: Tab? = nil) {
+        let tab = tab ?? active
+        guard prefs.darkensPages else { return darkenByBoost(tab) }
+        guard canDusk(tab), let tab else { return }
         dusk(!tab.dusked, tab)
     }
 
     /// With dark pages off, as Lun has them (RetiredSettings), ⇧⌘D did
     /// nothing at all (#524). A site is darkened by its Boost then, so the
     /// key turns the Boost's Dark on and off, whatever look Lun has.
-    private func darkenByBoost() {
-        guard let host = BoostDoor.host(for: active) else { return }
-        announce(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is")
+    private func darkenByBoost(_ tab: Tab?) {
+        guard let host = BoostDoor.host(for: tab) else { return }
+        say(SiteStyles.shared.toggleDark(on: host) ? "\(host) dark" : "\(host) as it is", of: tab)
     }
 
     func dusk(_ on: Bool, _ tab: Tab) {
@@ -11315,10 +11500,25 @@ final class Browser: NSObject, ObservableObject {
     private func redusk() {
         for tab in dressed {
             tab.arm(hiding: curtain.css(on: curtain.host(of: tab.address)))
-            guard let web = tab.built else { continue }
-            let host = Dusk.host(of: tab.pageAddress)
-            if Dusk.shared.unsure(host) { duskLook(tab) } else { web.evaluateInSearch(Dusk.shared.update(for: host)) }
+            redusk(tab, on: Dusk.host(of: tab.pageAddress))
         }
+    }
+
+    /// The darkening as it now stands, into the page a tab is showing. A
+    /// site not known yet is looked at, except a page darkened on a site
+    /// measured dark by itself: ⇧⌘D or the Boost's Dark taken back there
+    /// leaves the site unknown again, and the look passes a darkened page
+    /// by, so it stayed dark (#1652, Search#2617). That one is let go.
+    private func redusk(_ tab: Tab, on host: String?) {
+        guard let web = tab.built else { return }
+        if !Dusk.shared.unsure(host) {
+            web.evaluateInSearch(Dusk.shared.update(for: host))
+        } else if Dusk.letsGoUnsure(dusked: tab.dusked, shy: tab.shy, native: tab.duskNative) {
+            web.evaluateInSearch(Dusk.letGo)
+        } else {
+            duskLook(tab)
+        }
+        SidePanelPages.shared.restyleSite(nil, in: self)
     }
 
     /// A page on a site not known to be light, looked at from outside as it
@@ -11341,11 +11541,11 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    func toggleReader() {
-        guard let tab = active else { return }
-        tab.toggleReader { [weak self] worked in
+    func toggleReader(_ tab: Tab? = nil) {
+        guard let tab = tab ?? active else { return }
+        tab.toggleReader { [weak self, weak tab] worked in
             guard !worked else { return }
-            self?.announce("Nothing to read on this page")
+            self?.say("Nothing to read on this page", of: tab)
         }
     }
 
@@ -11429,6 +11629,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                    form: [.formSubmitted, .formResubmitted].contains(action.navigationType))
                 tab.devWait.going(to: url, method: action.request.httpMethod,
                                   form: [.formSubmitted, .formResubmitted].contains(action.navigationType))
+                if let guess = tab.httpsGuess,
+                   !HTTPSGuess.still(guess, going: url, typed: action.navigationType == .other,
+                                     method: action.request.httpMethod) {
+                    tab.httpsGuess = nil
+                }
                 if DNSRetry.failsForTest(url) {
                     decisionHandler(.cancel, preferences)
                     self?.failForTest(webView, url)
@@ -11706,7 +11911,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     @available(macOS 15.4, *)
     private func handOverExtensionReturn(_ target: URL, source: URL, from webView: WKWebView, tab: Tab, fromRule: Bool = false) -> Bool {
         guard !tab.shy,
-              let context = Extensions.shared.controller.extensionContext(for: target),
+              let context = Extensions.of(profileID).controller.extensionContext(for: target),
               context.isLoaded, context.webViewConfiguration != nil,
               ExtensionRedirectPolicy.allows(target: target, sourceOrigin: source, manifest: context.webExtension.manifest, fromRule: fromRule)
         else { return false }
@@ -11914,6 +12119,14 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                                                        host: action.sourceFrame.securityOrigin.host),
                              press: opener.popupGesture.press, sized: popup) {
             opener.noteBlocked(action.request.url)
+            // Said at the window's foot as well: this one follows your own
+            // press, once for it, and the row's sign may not be on screen
+            // at all (PopUnders.swift). A small window has the sign beside
+            // its address, where you are looking.
+            if LittleWindow.holding(opener.id) == nil,
+               let refused = opener.blockedPopups.last(where: { $0.url == action.request.url }) {
+                announce("Pop-up blocked", popup: (opener.id, refused))
+            }
             return nil
         }
         // A link clicked open in a new tab, to a site Settings sends to
@@ -12595,7 +12808,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
     /// An extension by the name it shows, for a question it asks.
     static func extensionName(_ id: String) -> String {
-        if #available(macOS 15.4, *), let found = Extensions.shared.installed.first(where: { $0.id.lowercased() == id.lowercased() }) {
+        if #available(macOS 15.4, *), let found = Extensions.front.installed.first(where: { $0.id.lowercased() == id.lowercased() }) {
             return found.name
         }
         return "An extension"
@@ -12806,6 +13019,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // (Not at the start of a load: WebKit opens the connection before
         // that, and its certificate question would be taken down under you.)
         if let tab = certificateTab(for: webView) { dropCertificateAsks(for: tab.id) }
+        // A page arrived: the typed guess is spent (HTTPSGuess).
+        anyTab(for: webView)?.httpsGuess = nil
         if websitePopup { cancelCapture() }
         popupTab(for: webView)?.popupGesture.clear()
         guard let tab = tab(for: webView) else {
@@ -12940,9 +13155,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // A site's home page that says where its search is (OpenSearch):
         // with Search a site on, it joins the list (see SiteSearch.learn).
         if prefs.searchesSites, profileID == Profile.personalID, url.scheme == "https", url.path.isEmpty || url.path == "/" {
+            let route = BrowserProxy.shared.route(of: tab.store)
             webView.evaluateInSearch(SiteSearch.lookup) { value in
                 guard let text = value as? String, let description = URL(string: text) else { return }
-                MainActor.assumeIsolated { SiteSearch.learn(from: url, description: description) }
+                MainActor.assumeIsolated { SiteSearch.learn(from: url, description: description, route: route) }
             }
         }
     }
@@ -12976,6 +13192,14 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // WebKit's error has it (idea 1080), before the failure goes up.
         if provisional { tab?.failed(at: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
         tab?.failureCode = code
+        // A space's own proxy that didn't answer is said to be the proxy's
+        // fault, not the site's, and nothing is tried around it: not the
+        // Wi-Fi's sign-in, not the name again.
+        if let tab, let said = SpaceProxy.failure(code, in: tab.store) {
+            tab.dnsRetry.stop()
+            tab.failure = said
+            return
+        }
         if let tab { lookForWiFiSignIn(tab, code, nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL) }
         // A dev server on this Mac not taking visits may be on its way back:
         // waited for, and the page loaded by itself once it answers
@@ -12997,6 +13221,18 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return
         }
         tab?.dnsRetry.stop()
+        // Typed with no scheme and sent to https:// by the field: a site
+        // with nothing working there is tried over http:// once, as a link
+        // to it would be with Try HTTPS first, rather than stopping at
+        // "isn't secure" or "refused" (#1653).
+        if provisional, let tab, let guess = tab.httpsGuess {
+            tab.httpsGuess = nil
+            if let plain = HTTPSGuess.fallback(failing: nsError.userInfo[NSURLErrorFailingURLErrorKey] as? URL,
+                                               guess: guess, domain: nsError.domain, code: code) {
+                tab.go(to: plain)
+                return
+            }
+        }
         tab?.failure = message(for: code)
     }
 
@@ -13109,14 +13345,15 @@ extension Browser: WKDownloadDelegate {
         let chosen = fetches.destination(for: download)
         let name = Browser.fileName(asked ?? suggestedFilename)
         let folders = asked.map(Browser.downloadFolders) ?? []
-        var file = chosen ?? (folders.isEmpty || prefs.asksWhereToSave ? whereToSave(name) : saveInside(folders, name))
+        let isPrivate = unlisted.contains(ObjectIdentifier(download))
+        var file = chosen ?? (folders.isEmpty || prefs.asksWhereToSave ? whereToSave(name, isPrivate: isPrivate) : saveInside(folders, name))
         // A downloads folder Search can't write to — gone, read-only, or one
         // macOS keeps it out of (Privacy & Security › Files and Folders) —
         // failed as "Cannot create file" at zero KB. Asked where instead, as
         // with Ask where to save on: a folder picked there is one it may use.
         var askedInstead = false
         if chosen == nil, !prefs.asksWhereToSave, let to = file, !(Browser.checksFolderForTest ?? Browser.canWrite)(to.deletingLastPathComponent()) {
-            file = askWhere(name)
+            file = askWhere(name, in: downloadsFolder)
             askedInstead = true
             if let file { keepDownloadsFolder(file.deletingLastPathComponent(), for: to.deletingLastPathComponent()) }
         }
@@ -13153,7 +13390,7 @@ extension Browser: WKDownloadDelegate {
     private func forgetAsked(_ address: URL?) {
         guard let address else { return }
         namedDownloads[address] = nil
-        if #available(macOS 15.4, *) { ExtensionShims.askedDownloads[address] = nil }
+        if #available(macOS 15.4, *) { Extensions.of(profileID).askedDownloads[address] = nil }
     }
 
     func downloadDidFinish(_ download: WKDownload) {
@@ -13178,8 +13415,8 @@ extension Browser: WKDownloadDelegate {
             return
         }
         if #available(macOS 15.4, *), let asked = source,
-           let id = ExtensionShims.askedDownloads.removeValue(forKey: asked) {
-            ExtensionShims.ownDownloads[id, default: []].insert(file.path)
+           let id = Extensions.of(profileID).askedDownloads.removeValue(forKey: asked) {
+            Extensions.of(profileID).ownDownloads[id, default: []].insert(file.path)
         }
         saved(file, from: source, keepsAddress: entry?.addressForgotten != true)
     }
@@ -13196,12 +13433,12 @@ extension Browser: WKDownloadDelegate {
         mimeType: String?,
         originatingURL: URL?
     ) {
-        guard let data, let file = whereToSave(suggestedFilename ?? "") else { return }
+        // A private page's file is named once and listed nowhere, as in
+        // `downloadDidFinish`: the list is written to disk and outlives it.
+        let kept = webView.configuration.websiteDataStore.isPersistent && anyTab(for: webView)?.shy != true
+        guard let data, let file = whereToSave(suggestedFilename ?? "", isPrivate: !kept) else { return }
         do {
             try data.write(to: file)
-            // A private page's file is named once and listed nowhere, as in
-            // `downloadDidFinish`: the list is written to disk and outlives it.
-            let kept = webView.configuration.websiteDataStore.isPersistent && anyTab(for: webView)?.shy != true
             Browser.markDownloaded(file, from: kept ? originatingURL : nil)
             if kept {
                 saved(file, from: originatingURL)
@@ -13248,11 +13485,14 @@ extension Browser: WKDownloadDelegate {
     /// Where a file goes: the downloads folder, or wherever you say when
     /// Settings says to ask. Nil when the question was cancelled. The name
     /// comes from the page, so only its last part is taken: never a path
-    /// out of the folder.
-    private func whereToSave(_ name: String) -> URL? {
-        let name = Browser.fileName(name)
-        guard prefs.asksWhereToSave else { return Browser.free(name, in: downloadsFolder) }
-        return askWhere(name)
+    /// out of the folder. The question opens where the last file was saved,
+    /// and a folder picked from a private window isn't remembered.
+    private func whereToSave(_ name: String, isPrivate: Bool) -> URL? {
+        let name = Browser.fileName(name), downloads = downloadsFolder
+        guard prefs.asksWhereToSave else { return Browser.free(name, in: downloads) }
+        guard let file = askWhere(name, in: prefs.panelFolder(for: downloads)) else { return nil }
+        if !isPrivate { prefs.savedLast(in: file.deletingLastPathComponent(), for: downloads) }
+        return file
     }
 
     /// Tests stand in for macOS's Files and Folders privacy, under which
@@ -13261,15 +13501,15 @@ extension Browser: WKDownloadDelegate {
     static var checksFolderForTest: ((URL) -> Bool)?
     /// Downloads refused while the question after a refusal is up.
     private static var waitingAfterRefusal: [(Browser, FetchEntry)]?
-    static var picksForTest: ((String) -> URL?)?
+    static var picksForTest: ((String, URL) -> URL?)?
 
-    /// The save panel, opened at the downloads folder. Nil when cancelled.
-    private func askWhere(_ name: String) -> URL? {
+    /// The save panel, opened at `folder`. Nil when cancelled.
+    private func askWhere(_ name: String, in folder: URL) -> URL? {
         let name = Browser.fileName(name)
-        if let pick = Browser.picksForTest { return pick(name) }
+        if let pick = Browser.picksForTest { return pick(name, folder) }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
-        panel.directoryURL = downloadsFolder
+        panel.directoryURL = folder
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let file = panel.url else { return nil }
         return Browser.makingWay(for: file)
@@ -13430,7 +13670,7 @@ extension Browser: WKDownloadDelegate {
                 return
             }
             Browser.waitingAfterRefusal = []
-            let picked = askWhere(entry.retryName)
+            let picked = askWhere(entry.retryName, in: downloadsFolder)
             let waiting = Browser.waitingAfterRefusal ?? []
             Browser.waitingAfterRefusal = nil
             guard let picked else {

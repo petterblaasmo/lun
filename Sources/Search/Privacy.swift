@@ -164,3 +164,31 @@ enum HTTPSFirst {
         return !host.contains(".")
     }
 }
+
+/// An address typed as a bare name goes to https:// (Address.url). Where the
+/// site has nothing working there, a TLS handshake that fails outright or a
+/// refused connection, it is tried once over http://, as Chrome does for a
+/// typed address and as WebKit's own fallback does for a link with Try
+/// HTTPS first (#1653). Only the very address the field guessed, on the load
+/// it started: a certificate that can't be trusted keeps its own warning
+/// with Continue Anyway, and a link or bookmark to https:// never falls back.
+enum HTTPSGuess {
+    static func fallback(failing: URL?, guess: URL, domain: String, code: Int) -> URL? {
+        guard domain == NSURLErrorDomain,
+              [NSURLErrorSecureConnectionFailed, NSURLErrorCannotConnectToHost].contains(code),
+              let failing, failing.scheme?.lowercased() == "https", guess.scheme?.lowercased() == "https",
+              failing.host()?.lowercased() == guess.host()?.lowercased(),
+              failing.port == guess.port,
+              var parts = URLComponents(url: failing, resolvingAgainstBaseURL: false) else { return nil }
+        parts.scheme = "http"
+        return parts.url
+    }
+
+    /// Whether a load about to start in the tab is still the one the field
+    /// guessed: a link, a form or another site started in the meantime never
+    /// falls back to http:// on its behalf.
+    static func still(_ guess: URL, going url: URL, typed: Bool, method: String?) -> Bool {
+        typed && (method?.uppercased() ?? "GET") == "GET" && url.scheme?.lowercased() == "https"
+            && url.host()?.lowercased() == guess.host()?.lowercased() && url.port == guess.port
+    }
+}

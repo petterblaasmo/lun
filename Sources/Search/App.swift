@@ -26,6 +26,13 @@ struct SearchApp: App {
     /// What the menus act on: the window in front's browser.
     private var browser: Browser { front.browser ?? SceneSlot.shared.browser }
 
+    /// The small window with the keys, whose page the page's commands are
+    /// about then (LittleWindow.commands), and greyed by.
+    private var little: LittleWindow? { LittleWindow.owning(NSApp.keyWindow) }
+
+    /// One of those commands, on the window in front.
+    private func run(_ id: String) { LittleWindow.menu(id, in: browser) }
+
     /// A page open on another device, as History's menu lists it.
     @ViewBuilder
     private func elsewhere(_ page: DeviceTabs.Page) -> some View {
@@ -157,9 +164,9 @@ struct SearchApp: App {
                 Button("Import Settings…") { browser.importSettings() }
                     .shortcut("file.importSettings")
                 Divider()
-                Button("Close Tab") { browser.closeFront() }
+                Button("Close Tab") { run("file.closeTab") }
                     .shortcut("file.closeTab")
-                Button("Close Window") { browser.closeWindow() }
+                Button("Close Window") { run("file.closeWindow") }
                     .shortcut("file.closeWindow")
                 // A coding agent connected (AgentControl): Stop, one click away.
                 StopAgentMenuItem()
@@ -186,20 +193,22 @@ struct SearchApp: App {
                 // in the menu (idea 814).
                 Button("Paste and Match Style") { Browser.pasteMatchingStyle() }
                     .shortcut("edit.pasteMatchStyle")
-                Button("Copy Clean Link") { browser.copyCleanLink() }
+                Button("Copy Clean Link") { run("edit.copyCleanLink") }
                     .shortcut("edit.copyCleanLink")
-                    .disabled(browser.active?.isBlank ?? true)
+                    .disabled(browser.filed()?.isBlank ?? true)
                 Divider()
-                Button("Find on Page…") { browser.openFind() }
+                // A small window has no find bar.
+                let aside = little != nil
+                Button("Find on Page…") { run("edit.find") }
                     .shortcut("edit.find")
                     // On the Settings tab, ⌘F finds a setting.
-                    .disabled(!(browser.active?.isWeb ?? false) && browser.active?.page?.kind != .settings)
-                Button("Find Next") { browser.look(forward: true) }
+                    .disabled(aside || !(browser.active?.isWeb ?? false) && browser.active?.page?.kind != .settings)
+                Button("Find Next") { run("edit.findNext") }
                     .shortcut("edit.findNext")
-                    .disabled(!browser.finding)
-                Button("Find Previous") { browser.look(forward: false) }
+                    .disabled(aside || !browser.finding)
+                Button("Find Previous") { run("edit.findPrevious") }
                     .shortcut("edit.findPrevious")
-                    .disabled(!browser.finding)
+                    .disabled(aside || !browser.finding)
                 Divider()
                 // As in Safari: each follows the Mac until switched here
                 // (see Substitutions.swift).
@@ -264,14 +273,14 @@ struct SearchApp: App {
                     .shortcut("view.unfoldGroups")
                     .disabled(!browser.canUnfoldAllGroups)
                 Divider()
-                Button("Reload Page") { browser.reload() }
+                Button("Reload Page") { run("view.reload") }
                     .shortcut("view.reload")
-                Button("Reload Page From Origin") { browser.reload(fromOrigin: true) }
+                Button("Reload Page From Origin") { run("view.reloadOrigin") }
                     .shortcut("view.reloadOrigin")
-                Button("Clear Site Data and Reload") { browser.clearSiteData() }
+                Button("Clear Site Data and Reload") { run("view.clearSiteData") }
                     .shortcut("view.clearSiteData")
-                    .disabled(!browser.canClearSiteData)
-                Button("Reading Mode") { browser.toggleReader() }
+                    .disabled(!(little.map { Browser.hasSiteData($0.tab.pageAddress) } ?? browser.canClearSiteData))
+                Button("Reading Mode") { run("view.reader") }
                     .shortcut("view.reader")
                 Button("Float Video") { browser.toggleFloat() }
                     .shortcut("view.float")
@@ -294,11 +303,11 @@ struct SearchApp: App {
                 if browser.prefs.darkensPages {
                     Divider()
                     Toggle("Darken This Site", isOn: Binding(
-                        get: { browser.active?.dusked ?? false },
-                        set: { _ in browser.toggleDusk() }
+                        get: { browser.filed()?.dusked ?? false },
+                        set: { _ in run("view.dusk") }
                     ))
                     .shortcut("view.dusk")
-                    .disabled(!browser.canDusk)
+                    .disabled(!browser.canDusk(browser.filed()))
                     Toggle("Pause Darkening", isOn: Binding(
                         get: { Dusk.shared.paused },
                         set: { _ in browser.pauseDusk() }
@@ -308,11 +317,11 @@ struct SearchApp: App {
                     // Dark pages off: the site's Boost's Dark (#524).
                     Divider()
                     Toggle("Darken This Site", isOn: Binding(
-                        get: { BoostDoor.host(for: browser.active).map { SiteStyles.shared.darkens($0) } ?? false },
-                        set: { _ in browser.toggleDusk() }
+                        get: { BoostDoor.host(for: browser.filed()).map { SiteStyles.shared.darkens($0) } ?? false },
+                        set: { _ in run("view.dusk") }
                     ))
                     .shortcut("view.dusk")
-                    .disabled(BoostDoor.host(for: browser.active) == nil)
+                    .disabled(BoostDoor.host(for: browser.filed()) == nil)
                 }
                 Divider()
                 // Only once it is on (Settings › Browsing › Pages).
@@ -331,11 +340,11 @@ struct SearchApp: App {
                     .shortcut("view.hidden")
                     .disabled(BoostDoor.host(for: browser.active) == nil)
                 Divider()
-                Button("Zoom In") { browser.zoom(by: 1.1) }
+                Button("Zoom In") { run("view.zoomIn") }
                     .shortcut("view.zoomIn")
-                Button("Zoom Out") { browser.zoom(by: 1 / 1.1) }
+                Button("Zoom Out") { run("view.zoomOut") }
                     .shortcut("view.zoomOut")
-                Button(browser.prefs.actualSizeTitle) { browser.resetZoom() }
+                Button(browser.prefs.actualSizeTitle) { run("view.actualSize") }
                     .shortcut("view.actualSize")
                 Divider()
                 // The Web Inspector, on the keys Chrome and Arc use (see Inspector.swift).
@@ -373,16 +382,16 @@ struct SearchApp: App {
                 .keyboardShortcut("f", modifiers: [.control, .command])
             }
             CommandMenu("Tabs") {
-                Button("Back") { browser.back() }
+                Button("Back") { run("tabs.back") }
                     .shortcut("tabs.back")
-                    .disabled(browser.active?.canGoBack != true)
-                Button("Forward") { browser.forward() }
+                    .disabled(browser.filed()?.canGoBack != true)
+                Button("Forward") { run("tabs.forward") }
                     .shortcut("tabs.forward")
-                    .disabled(browser.active?.canGoForward != true)
+                    .disabled(browser.filed()?.canGoForward != true)
                 Divider()
-                Button("Next Tab") { browser.step(1) }
+                Button("Next Tab") { run("tabs.next") }
                     .shortcut("tabs.next")
-                Button("Previous Tab") { browser.step(-1) }
+                Button("Previous Tab") { run("tabs.previous") }
                     .shortcut("tabs.previous")
                 Button("Move Tab Up") { browser.nudgeTab(-1) }
                     .shortcut("tabs.moveUp")
@@ -476,9 +485,9 @@ struct SearchApp: App {
                 Button("Rename Tab") { if let tab = browser.active { browser.beginTabRename(tab) } }
                     .shortcut("tabs.rename")
                     .disabled(browser.active == nil)
-                Button("Duplicate Tab") { browser.duplicate() }
+                Button("Duplicate Tab") { run("tabs.duplicate") }
                     .shortcut("tabs.duplicate")
-                    .disabled(!(browser.active?.isWeb ?? false))
+                    .disabled(little != nil || !(browser.active?.isWeb ?? false))
                 // Always offered: the switch that sent links from other apps
                 // to a small window is gone (RetiredSettings), and this is
                 // how a page gets one now.
@@ -486,19 +495,19 @@ struct SearchApp: App {
                     if let tab = browser.active { browser.openInLittleWindow(tab) }
                 }
                     .disabled(!(browser.active.map(browser.liftable) ?? false))
-                Button("Copy Address") { browser.copyAddressOrPicked() }
+                Button("Copy Address") { run("tabs.copyAddress") }
                     .shortcut("tabs.copyAddress")
-                    .disabled(!browser.canCopyAddress)
-                Button("Copy as Markdown Link") { browser.copyMarkdownLink() }
+                    .disabled(!(little?.tab.isWeb ?? browser.canCopyAddress))
+                Button("Copy as Markdown Link") { run("tabs.copyMarkdown") }
                     .shortcut("tabs.copyMarkdown")
-                    .disabled(!(browser.active?.isWeb ?? false))
-                Button("Paste and Go") { browser.pasteAndGo() }
+                    .disabled(!(browser.filed()?.isWeb ?? false))
+                Button("Paste and Go") { run("tabs.pasteAndGo") }
                     .shortcut("tabs.pasteAndGo")
                 Divider()
                 Button("Close Other Tabs") { if let tab = browser.active { browser.closeOthers(but: tab) } }
                     .shortcut("tabs.closeOthers")
                     .disabled(browser.tabs.count < 2)
-                Button("Stop Sound in Tab") { browser.pauseMedia() }
+                Button("Stop Sound in Tab") { run("tabs.mute") }
                     .shortcut("tabs.mute")
                 // The tab in front can't sleep while it is looked at: this
                 // goes back to the tab before it first, as ⌃Tab would.
@@ -507,9 +516,10 @@ struct SearchApp: App {
                     .disabled(browser.frontSleep == nil)
             }
             CommandMenu("Bookmarks") {
-                Button(browser.pageKept ? "Edit Bookmark\u{2026}" : "Add This Page") { browser.bookmarkCurrent() }
+                // No card to edit one on over a small window.
+                Button(little == nil && browser.pageKept ? "Edit Bookmark\u{2026}" : "Add This Page") { run("bookmarks.add") }
                     .shortcut("bookmarks.add")
-                    .disabled(!(browser.active?.isWeb ?? false))
+                    .disabled(!(browser.filed()?.isWeb ?? false))
                 Button("Bookmark All Tabs\u{2026}") { browser.bookmarkAllTabs() }
                     .shortcut("bookmarks.addAll")
                     .disabled(!browser.canBookmarkAllTabs)
@@ -731,14 +741,44 @@ final class CursorGroundView: NSView {
         window?.invalidateCursorRects(for: self)
     }
 
+    // Only a new size, and once at the end of a live resize: laid out again
+    // at every frame of one, the window's cursor rects were thrown away and
+    // asked for again each time (#1636).
+    private var armedSize: NSSize?
+
     override func layout() {
         super.layout()
+        guard bounds.size != armedSize, !inLiveResize else { return }
+        armedSize = bounds.size
+        window?.invalidateCursorRects(for: self)
+    }
+
+    override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        armedSize = bounds.size
         window?.invalidateCursorRects(for: self)
     }
 }
 
 private final class WeakWindow {
     weak var window: NSWindow?
+}
+
+/// A window's size, for a space's gradient to run across the whole of it
+/// (washRoom): watched only by WashRoomed, so a resize runs again what
+/// draws a gradient and not the window's whole view (#1636).
+final class WindowRoom: ObservableObject {
+    @Published var size: CGSize = .zero
+}
+
+/// The window's size handed down as washRoom, from a room ContentView holds
+/// without watching.
+private struct WashRoomed: ViewModifier {
+    @ObservedObject var room: WindowRoom
+
+    func body(content: Content) -> some View {
+        content.environment(\.washRoom, room.size)
+    }
 }
 
 struct ContentView: View {
@@ -771,10 +811,14 @@ struct ContentView: View {
     @State private var farRoom: CGFloat?
     @Environment(\.displayScale) private var displayScale
     @State private var immersionRevision = 0
-    /// The window's width, for a side panel that leaves the page some room.
+    /// The window's width, for a side panel that leaves the page some room:
+    /// kept only while there is one (`measured`).
     @State private var across: CGFloat = 0
-    /// And its height, for a space's gradient to run across the whole window.
-    @State private var tall: CGFloat = 0
+    /// The window's size, for a space's gradient to run across the whole
+    /// window. Held, not watched: as state here, every frame of a resize ran
+    /// this whole body again for the gradients alone (#1636); WashRoomed
+    /// hands it to them.
+    @State private var windowRoom = WindowRoom()
     /// The column's and the side panel's widths while their edges are held.
     @StateObject private var edges = HeldEdges()
 
@@ -968,9 +1012,9 @@ struct ContentView: View {
         }
         .ignoresSafeArea()
         .background { fullscreenWatch }
-        .background { GeometryReader { geo in Color.clear.onAppear { across = geo.size.width; tall = geo.size.height }
-            .onChange(of: geo.size.width) { _, width in across = width }
-            .onChange(of: geo.size.height) { _, height in tall = height } } }
+        .background { GeometryReader { geo in Color.clear.onAppear { measured(geo.size) }
+            .onChange(of: geo.size) { _, size in measured(size) } } }
+        .onChange(of: panelUp) { _, up in if up { measured(windowRoom.size) } }
         .animation(Motion.glide, value: browser.sidebar)
         .animation(Motion.glide, value: browser.prefs.sidePosition)
         .onChange(of: chrome) { old, new in make(room: new, after: old) }
@@ -1167,6 +1211,14 @@ struct ContentView: View {
     /// that extension may see, and no page filling the screen.
     private var panelUp: Bool {
         browser.sidePanelShown && browser.sidePanel != nil && !browser.sidePanelHeld && fullscreenTab == nil
+    }
+
+    /// The window's size, measured: the gradients' at once (WashRoomed), and
+    /// the width here only while the side panel is up, the one thing in
+    /// this body that asks for it.
+    private func measured(_ size: CGSize) {
+        if windowRoom.size != size { windowRoom.size = size }
+        if panelUp, across != size.width { across = size.width }
     }
 
     /// The side panel's width as drawn: as you left it, or narrower in a
@@ -1543,7 +1595,7 @@ struct ContentView: View {
             .animation(Motion.settle, value: browser.fileImport != nil)
             .environment(\.tabShortcutNumbers, browser.tabShortcutNumbers)
             // One gradient across the column, the bars and the ground alike.
-            .environment(\.washRoom, CGSize(width: across, height: tall))
+            .modifier(WashRoomed(room: windowRoom))
             // And as strongly, Subtle, Rich or Vivid, as the space on screen asks.
             .environment(\.washStrength, browser.washStrength)
             // With as much grain as it asks for.
@@ -1625,6 +1677,15 @@ struct ContentView: View {
                     guard NSApp.isActive, NSApp.mainWindow !== window else { return }
                     browser.windowLeft(for: NSApp.mainWindow)
                 }
+            }
+            // Parked off screen by a window manager, or back on one, and in
+            // sight again: the video out since floats or goes home
+            // (Browser.windowMoved, #1640).
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMoveNotification)) { note in
+                if ours(note) != nil { browser.windowMoved() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { note in
+                if ours(note) != nil { browser.windowShown() }
             }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
                 if browser.prefs.keepsWindow, browser.tabs.contains(where: \.immersed) { immersing() }
@@ -1739,12 +1800,16 @@ struct ContentView: View {
                 } else if browser.announcedTab != nil {
                     // A link just opened behind: the line goes to its tab.
                     TextLink("Go to tab", size: 13) { browser.goToAnnounced() }
+                } else if browser.announcedPopup != nil {
+                    // A tab refused as a pop-under: the line opens it.
+                    TextLink("Open", size: 13) { browser.openAnnouncedPopup() }
                 }
             }
                 .font(.system(size: 13))
                 .contentShape(Capsule())
                 .onTapGesture {
                     if let file = browser.announcedFile { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                    else if browser.announcedPopup != nil { browser.openAnnouncedPopup() }
                     else { browser.goToAnnounced() }
                 }
                 .padding(.horizontal, 18)
@@ -2660,7 +2725,7 @@ struct ContentView: View {
         // those an extension doesn't get (see ShortcutStore.adopt).
         if #available(macOS 15.4, *), !flags.intersection([.command, .option, .control]).isEmpty,
            KeyCombo(event: event).map({ !ShortcutStore.shared.keepsFromExtensions($0) }) ?? true,
-           Extensions.shared.take(event) {
+           Extensions.front.take(event) {
             return true
         }
 

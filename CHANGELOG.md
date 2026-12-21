@@ -1,5 +1,53 @@
 # Changelog
 
+## 0.6.7
+
+- A pinned Split View can be kept in every space, as a single pin can: Keep in Every Space in its pin's menu. Every space shows the same split, in the same order and with the same pane sizes, and resizing it in one space resizes it in the others. Only in This Space takes both pages back. With Favorites on it isn't offered, since a favourite holds one page.
+- Settings opened as a tab has a wider column on a large window, so a row's description fits beside its control.
+
+## 0.6.6
+
+- Each profile has its own extensions, with their own settings and data: 1Password can show your personal vaults in one profile and your work vaults in another. The first time this version opens, each profile gets the extensions it had, signed out; a profile made after that starts with none, and deleting a profile removes its extensions.
+- A website in the side panel is spared ads and trackers as a tab is: Shield's list, a site where blocking is paused, YouTube's ads, the elements you hid and Refuse cookie banners all apply there too.
+- pCloud Pass fills the login you pick from its list. Lun passed on its request in a form WebKit turned down.
+
+## 0.6.5
+
+- Each space can send its pages through a proxy of its own: Proxy in the space's menu, with No Proxy and Custom Proxy…. If that proxy can't be reached, the space's pages fail rather than going around it; this Mac and .local names stay direct. The proxy and its password stay on this Mac, in the keychain, and aren't synced.
+- A click on a page's button may open another site in a new tab again; the pop-under blocker refused it. It still refuses on a page with a video, and for a button that covers half the page or more. A pop-up it refuses now says so at the foot of the window, with Open.
+- Sound plays on sites that copy one player's mute to the others, such as csgoskins.gg. Lun quietly mutes a paused player to hand the media keys back to Music, and the page no longer sees it.
+- A name typed without http:// whose site has no https goes to http:// instead of stopping at "The connection isn't secure".
+- In Developer Mode, an https site's card has Reach Servers on This Mac, off until you turn it on: the site's pages may then fetch from servers on this Mac, under CORS and without cookies.
+- A video floats in Picture in Picture when its window is moved off the screen, as window managers such as AeroSpace do to hide one.
+
+## 0.6.4
+
+- 1Password's extension no longer crashes its worker on the desktop app's first message and starts it again every second, on macOS before 26.6. Every extension's port now hands WebKit one listener per event, as Chrome calls them.
+- A website in the side panel wears its site's Boost, its colour and Darken This Site, as it does in a tab, and takes changes to them at once.
+- An extension removed and installed again keeps what it stores after a launch. If clearing the old copy's data hadn't finished, Lun cleared the new one's at every launch.
+- Lun finds the apps an extension talks to (such as Bitwarden's desktop app for unlocking with Touch ID) when only Chrome Beta, Dev or Canary, Edge Beta, Dev or Canary, Brave Beta or Nightly, Helium or Arbalete is installed beside it.
+
+## 0.6.3
+
+- The address field at the top of the sidebar says the page's name after its site, dimmed, as in "cabin.example · Ferry times". It makes room for the name where the buttons that show under the pointer would be, and leaves it out when even the site is cut short. Under the pointer it shows the path, and a click the whole address, as before.
+- With new tabs in a floating field, closing the last tab or putting down the last pin leaves only the field in the middle of the window, without a New Tab row of its own in the sidebar.
+- In Little Lun, ⇧⌘O opens the menu of spaces beside Open in, with the one the page goes to ticked.
+- Fill, Zoom, tiling and full screen ask less of your Mac with many tabs open: the window no longer rebuilds all of itself at each step of a resize.
+- With dark pages on, ⇧⌘D or the Boost's Dark taken back on a site that is dark by itself lets the page go again, instead of leaving it darkened.
+
+## 0.6.2
+
+- On a site you darken, what the page embeds from other sites, such as comments or a form, goes dark with it. It could stay light before: in a light window, and on macOS 27.3 in a dark one too.
+- Zotero Connector from the Chrome Web Store saves an article as one, with its title, authors, journal and PDF, instead of as a bare web page.
+- With Save downloads to set to Ask each time, the save panel opens in the folder you last saved to, also after a relaunch. If that folder is gone it opens in the downloads folder, and private windows leave nothing behind.
+
+## 0.6.1
+
+- Each space's button under the column shows its icon instead of a dot. The one on screen wears its colour, on a wash of it, and the others are grey. The colour follows your fingers along a swipe.
+- Keys and menu items for the page act on a small window's own page while it is in front. ⇧⌘W closes the small window, where it closed the browser window behind it with all its tabs, and Paste and Go, Copy Clean Link, Reading Mode, Add This Page, Stop Sound and Darken This Site no longer reach that window's tab.
+- ⇧⌘V while you type in a small window pastes without formatting.
+- Moving tabs to another window, from the menu or by dragging, asks first when a half-filled form would be lost, once for all of them. Cancel leaves every tab where it was.
+
 ## 0.6.0
 
 - Swipe past the first space and the Library comes in as a page of the column, following your fingers. The same swipe back puts it away, and its button slides it in from any space.

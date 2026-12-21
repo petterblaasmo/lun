@@ -503,7 +503,8 @@ struct ImportPanel: View {
     /// The store extensions it has that aren't here already.
     private func fresh(_ source: ImportSource) -> [String] {
         guard #available(macOS 15.4, *), let preview = previews[key(source, profile(of: source))] else { return [] }
-        let have = Set(Extensions.shared.installed.map(\.id))
+        // Into this window's profile, whose extensions are its own.
+        let have = Set(Extensions.of(browser.profileID).installed.map(\.id))
         return preview.extensions.filter { !have.contains($0) }
     }
 
@@ -663,8 +664,10 @@ struct ImportPanel: View {
             }
         }
         if #available(macOS 15.4, *), !extensions.isEmpty {
-            // Each from the store, fresh and checked, one question at a time.
-            Task { for id in extensions { await Extensions.shared.install(id: id) } }
+            // Each from the store, fresh and checked, one question at a time,
+            // into the profile it was asked from, decided now.
+            let target = Extensions.of(browser.profileID)
+            Task { for id in extensions { await target.install(id: id) } }
             said[3] = Said(ok: true, text: extensions.count == 1 ? "1 extension to confirm" : "\(extensions.count) extensions to confirm")
         }
         func land(_ sidebar: ArcSidebar) {

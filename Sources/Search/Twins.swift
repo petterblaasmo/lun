@@ -469,12 +469,18 @@ extension Browser {
         return twins(of: id).contains { $0.browser.isOpen && $0.browser.visibleTabIDs.contains($0.tab.id) }
     }
 
+    /// Whether the tab is one `destination` lists too, so that moving it
+    /// there leaves it here (showTwin).
+    func sharesTwin(_ tab: Tab, with destination: Browser) -> Bool {
+        mirrors && twinsJoined && twinnable(tab) && destination.prefs.mirrorsTabs
+    }
+
     /// Move to Window with every window listing the tab: it is there
     /// already, so that window goes to its own tab for it, in the same
     /// space, and this one keeps it. False for a tab the windows don't
     /// share, which moves as it always did.
     func showTwin(_ tab: Tab, in destination: Browser) -> Bool {
-        guard mirrors, twinsJoined, twinnable(tab), destination.prefs.mirrorsTabs else { return false }
+        guard sharesTwin(tab, with: destination) else { return false }
         publishTwins()
         guard let id = tab.twinID else { return false }
         if !destination.twinsJoined { destination.joinTwins() }

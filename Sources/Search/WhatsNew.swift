@@ -98,12 +98,103 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.7",
+            date: "21 December",
+            headline: "Split View in every space.",
+            lead: "A pinned Split View can be kept in every space, with its pane sizes. Settings in a tab is wider on a large window.",
+            painting: "thaulow-night-900.webp",
+            hero: Picture(light: "split-light.jpg", dark: "split-dark.jpg"),
+            features: [
+                Feature(symbol: "rectangle.split.2x1", title: "Split View everywhere", line: "Keep in Every Space on its pin"),
+                Feature(symbol: "arrow.left.and.right", title: "Pane sizes", line: "The same in every space"),
+                Feature(symbol: "gearshape", title: "Settings in a tab", line: "Wider on a large window"),
+            ],
+            more: ["Only in This Space takes both pages back"]
+        ),
+        Release(
+            version: "0.6.6",
+            date: "21 December",
+            headline: "Extensions for each profile.",
+            lead: "Each profile keeps its own extensions, signed in to its own accounts. A website in the side panel is spared its ads.",
+            painting: "munthe-evening-900.webp",
+            features: [
+                Feature(symbol: "person.2", title: "Extensions per profile", line: "Each with its own settings"),
+                Feature(symbol: "shield.lefthalf.filled", title: "The side panel", line: "Ads blocked there too"),
+                Feature(symbol: "key", title: "pCloud Pass", line: "Fills the login you pick"),
+            ],
+            more: ["A deleted profile's extensions go with it"]
+        ),
+        Release(
+            version: "0.6.5",
+            date: "19 December",
+            headline: "A proxy for each space.",
+            lead: "Each space can send its pages through a proxy of its own. A button's click may open another site's tab again.",
+            painting: "ekenaes-laundry-900.webp",
+            features: [
+                Feature(symbol: "network", title: "Proxy per space", line: "In the space's menu"),
+                Feature(symbol: "hand.tap", title: "Pop-ups", line: "A button's click opens them"),
+                Feature(symbol: "speaker.wave.2", title: "Sound", line: "Back on sites that mirror mute"),
+            ],
+            more: ["Picture in Picture when a window leaves the screen", "http:// when a site has no https"]
+        ),
+        Release(
+            version: "0.6.4",
+            date: "19 December",
+            headline: "Extensions that hold.",
+            lead: "1Password's worker no longer crashes and starts again on older macOS. A website in the side panel wears its Boost.",
+            painting: "wentzel-evening-900.webp",
+            features: [
+                Feature(symbol: "key", title: "1Password", line: "Its worker stays up"),
+                Feature(symbol: "sidebar.right", title: "The side panel", line: "A site's Boost there too"),
+                Feature(symbol: "puzzlepiece.extension", title: "Extension settings", line: "Kept after a reinstall"),
+            ],
+            more: ["Bitwarden and other apps found beside more browsers"]
+        ),
+        Release(
+            version: "0.6.3",
+            date: "18 December",
+            headline: "Where you are, and what it is.",
+            lead: "The address field says the page's name beside its site. Close the last tab, and only the floating field is left.",
+            painting: "borgen-evening-900.webp",
+            features: [
+                Feature(symbol: "character.cursor.ibeam", title: "The address field", line: "The page's name beside its site"),
+                Feature(symbol: "plus.square.on.square", title: "The floating new tab", line: "No New Tab row beside it"),
+                Feature(symbol: "macwindow.on.rectangle", title: "Little Lun", line: "⇧⌘O opens its spaces"),
+            ],
+            more: ["Lighter resizing with many tabs"]
+        ),
+        Release(
+            version: "0.6.2",
+            date: "17 December",
+            headline: "Dark pages, all the way in.",
+            lead: "Darken a site, and what it embeds goes dark with it. Zotero Connector saves articles whole, with their PDF.",
+            painting: "sohlberg-akershus-900.webp",
+            features: [
+                Feature(symbol: "moon", title: "Darkened sites", line: "Comments and forms go dark too"),
+                Feature(symbol: "text.book.closed", title: "Zotero Connector", line: "Articles come with their PDF"),
+                Feature(symbol: "folder", title: "The save panel", line: "Opens in the folder you last used"),
+            ],
+            more: ["Your last folder, after a relaunch too"]
+        ),
+        Release(
+            version: "0.6.1",
+            date: "17 December",
+            headline: "Your spaces, by their icons.",
+            lead: "Each space shows its icon under the sidebar, easy to find at a glance. A small window keeps its keys to itself.",
+            painting: "kittelsen-road-900.webp",
+            features: [
+                Feature(symbol: "square.grid.2x2", title: "Icons for spaces", line: "The one you're in wears its colour"),
+                Feature(symbol: "macwindow.on.rectangle", title: "Small windows", line: "⇧⌘W closes only the small one"),
+                Feature(symbol: "square.and.pencil", title: "Half-filled forms", line: "Lun asks before a move loses one"),
+            ],
+            more: ["Paste and Go in small windows", "One question for many tabs"]
+        ),
+        Release(
             version: "0.6.0",
             date: "16 December",
             headline: "The Library, a swipe away.",
             lead: "Swipe past your first space for bookmarks, downloads and pictures. Copy a tab as you drag it, and take a split back.",
             painting: "astrup-kollen-900.webp",
-            hero: Picture(light: "swipe-light.jpg", dark: "swipe-dark.jpg"),
             features: [
                 Feature(symbol: "sidebar.left", title: "A smoother sidebar", line: "The page moves along on ⌘S"),
                 Feature(symbol: "plus.square.on.square", title: "Copy a tab or group", line: "Hold ⌥ as you drop it"),

@@ -5278,7 +5278,8 @@ final class Bench {
         case "seam":
             // The browser's window told it is in full screen ("fullScreen")
             // or in sight ("visible", with the occlusion notification macOS
-            // would post), without AppKit doing either (BenchSeams), and
+            // would post), or parked off screen ("parked"), without AppKit
+            // doing any of it (BenchSeams), and
             // Search left for another app and come back to ("app": "left" or
             // "back"), as its notifications say. "real" undoes the telling.
             // Answers what the window says, the Escapes and full-screen asks
@@ -5291,9 +5292,15 @@ final class Bench {
                 BenchSeams.restore(window)
             }
             if request["fullScreen"] is Bool || request["visible"] is Bool || request["count"] is Bool
-                || request["minimized"] is Bool { BenchSeams.fake(window) }
+                || request["minimized"] is Bool || request["parked"] is Bool { BenchSeams.fake(window) }
             if let on = request["minimized"] as? Bool { BenchSeams.minimized = on }
-            if request["real"] as? Bool == true { BenchSeams.minimized = nil }
+            if request["real"] as? Bool == true { BenchSeams.minimized = nil; BenchSeams.parked = nil }
+            // Parked off every screen by a window manager or back ("parked"),
+            // with the move notification macOS would post (Browser.windowMoved).
+            if let on = request["parked"] as? Bool {
+                BenchSeams.parked = on
+                NotificationCenter.default.post(name: NSWindow.didMoveNotification, object: window)
+            }
             if let on = request["fullScreen"] as? Bool { BenchSeams.fullScreen = on }
             if request["count"] as? Bool == true { BenchSeams.escapes = 0; BenchSeams.toggles = 0 }
             if let on = request["visible"] as? Bool {
@@ -6545,6 +6552,14 @@ final class Bench {
             }
             answer(["before": before, "after": Consent.given])
 
+        case "agree":
+            // The questions a test run answers with their confirm button
+            // rather than as cancelled, by title, each once (Dialogs.show):
+            // Continue Anyway on a certificate (Tests/bad_certificate.py).
+            guard Store.testing else { answer(["error": "agree only works on a --test run"]); return }
+            if let title = request["title"] as? String { Dialogs.agreesInTest.append(title) }
+            answer(["agrees": Dialogs.agreesInTest, "dialogs": Dialogs.askedInTest])
+
         case "clientcert":
             // A site's certificate question in a test run (ClientCertificates):
             // "answer" sets what the next pickers choose — the identity at
@@ -6594,6 +6609,12 @@ final class Bench {
             switch request["what"] as? String ?? "" {
             // `space`: one picked from Open in's menu, by its id.
             case "keep": LittleWindow.all.last?.keep(in: (request["space"] as? String).flatMap(UUID.init(uuidString:)))
+            // The menu of spaces ⇧⌘O made (a test run never puts it up),
+            // its item at "index" picked.
+            case "pickSpace":
+                guard let menu = LittleWindow.spacesForTest, let index = request["index"] as? Int,
+                      menu.items.indices.contains(index) else { answer(["error": "no menu of spaces, or no such item"]); return }
+                menu.performActionForItem(at: index)
             case "close": LittleWindow.all.last?.close()
             case "state": break
             case "look": break
@@ -6634,14 +6655,17 @@ final class Bench {
                 }
                 LittleWindow.all.last?.tab.go(to: url)
             case "key":
-                // ⌘ and a key on the newest one's page, as the app hands it
-                // on: the small windows' key monitor, then the page. A hidden
+                // ⌘ and a key on the newest one's page, with "shift" or "opt"
+                // in "mods" held too, as the app hands it on: the small
+                // windows' key monitor, then the page. A hidden
                 // window is never key, so a posted press would go elsewhere.
                 // The menu bar is left out: what it would do is not checked.
+                let mods = request["mods"] as? [String] ?? []
+                let flags: NSEvent.ModifierFlags = [.command, mods.contains("shift") ? .shift : [], mods.contains("opt") ? .option : []]
                 guard let little = LittleWindow.all.last, let page = little.tab.built,
                       let chars = request["chars"] as? String, let code = request["code"] as? Int,
                       let event = NSEvent.keyEvent(
-                        with: .keyDown, location: .zero, modifierFlags: .command,
+                        with: .keyDown, location: .zero, modifierFlags: flags,
                         timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: little.windowNumber,
                         context: nil, characters: chars, charactersIgnoringModifiers: chars,
                         isARepeat: false, keyCode: UInt16(code))
@@ -6703,6 +6727,8 @@ final class Bench {
                 // What each one's Open in says ("" for Open in Lun) and offers.
                 "openIn": LittleWindow.all.map { $0.openIn.name ?? "" },
                 "openInChoices": LittleWindow.all.map { $0.openIn.choices.map(\.id.uuidString) },
+                // What ⇧⌘O's menu of spaces last listed, the ticked one marked.
+                "spacesMenu": LittleWindow.spacesForTest?.items.map { ($0.state == .on ? "✓ " : "") + $0.title } ?? [],
                 "said": LittleWindow.all.last?.said ?? "",
                 "zoom": LittleWindow.all.last?.tab.built.map { Double($0.pageZoom) } ?? 0,
                 "failures": LittleWindow.all.map { $0.tab.failure ?? "" },
@@ -7186,13 +7212,16 @@ final class Bench {
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
             window.appearance = NSApp.effectiveAppearance
             window.contentView = host
+            AddressLine.benchTitled = false
             host.layoutSubtreeIfNeeded()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                 guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "nothing drawn"]); return }
                 host.cacheDisplay(in: host.bounds, to: picture)
                 do {
                     try picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-                    answer(["saved": path])
+                    // Whether the address field offered the page's title
+                    // beside its site (AddressLine.benchTitled).
+                    answer(["saved": path, "titled": AddressLine.benchTitled])
                 } catch { answer(["error": error.localizedDescription]) }
                 window.contentView = nil
             }
@@ -7323,6 +7352,29 @@ final class Bench {
                 let at = menu.indexOfItem(withTitle: title)
                 guard SpaceButtons.drawnNew != nil, at >= 0 else { answer(["error": "no “\(title)” on a + at the foot"]); return }
                 menu.performActionForItem(at: at)
+            case "proxy":
+                // A space's route (SpaceProxy), as its Proxy menu and sheet
+                // set it: "same" (Same as Settings), "direct" (No Proxy), or
+                // "http" / "socks5" with host, port, and a user and password
+                // if given. The space on screen's unless "spaceID" names one.
+                let id = (request["spaceID"] as? String).flatMap(UUID.init(uuidString:)) ?? browser.spaceID
+                let key = SpaceProxy.key(for: id)
+                let kind = request["route"] as? String ?? ""
+                do {
+                    switch kind {
+                    case "same": try BrowserProxy.shared.setRoute(nil, for: key)
+                    case "direct": try BrowserProxy.shared.setRoute(.direct, for: key)
+                    case "http", "socks5":
+                        let value = ProxySettingsValue(mode: kind == "http" ? .http : .socks5,
+                                                       host: request["host"] as? String ?? "",
+                                                       port: (request["port"] as? Int).map(String.init) ?? request["port"] as? String ?? "",
+                                                       username: request["username"] as? String ?? "")
+                        try BrowserProxy.shared.setRoute(.custom(value), for: key, password: request["password"] as? String ?? "")
+                    default: answer(["error": "space proxy route: same, direct, http or socks5"]); return
+                    }
+                } catch {
+                    answer(["error": error.localizedDescription]); return
+                }
             case "menu":
                 // A space chosen from the space's menu, by its title, as a click would.
                 let menu = SpaceMenu.menu(for: browser)
@@ -7342,7 +7394,17 @@ final class Bench {
                 "on": browser.prefs.usesSpaces,
                 "current": browser.space.name,
                 "home": browser.homeSpaceID.uuidString,
-                "spaces": browser.spaces.map { ["name": $0.name, "id": $0.id.uuidString, "downloads": $0.downloads ?? "", "shared": $0.sharesSignIns == true, "own": Spaces.ownsStore($0.id)] },
+                "spaces": browser.spaces.map { ["name": $0.name, "id": $0.id.uuidString, "downloads": $0.downloads ?? "", "shared": $0.sharesSignIns == true, "own": Spaces.ownsStore($0.id),
+                                                // Its route's key, and the route: "" for Same as Settings.
+                                                "proxyKey": SpaceProxy.key(for: $0.id),
+                                                "proxy": BrowserProxy.shared.routes[SpaceProxy.key(for: $0.id)].map { route in
+                                                    if case .custom(let own) = route { return SpaceProxy.title(own) }
+                                                    return "No Proxy"
+                                                } ?? ""] },
+                // The space on screen's Proxy menu, as it would open.
+                "proxyMenu": (SpaceMenu.menu(for: browser).items.first { $0.title == "Proxy" }?.submenu?.items ?? []).map { item -> [String: Any] in
+                    ["title": item.title, "on": item.state == .on, "enabled": item.action != nil, "tip": item.toolTip ?? ""]
+                },
                 "parked": browser.parked.map { [$0.key.uuidString: $0.value.tabs.count] },
                 "tabs": browser.tabs.count,
                 "making": browser.makingSpace,
@@ -7595,7 +7657,7 @@ final class Bench {
             // Rename, as the tab's right-click menu and Tabs › Rename Tab begin it.
             if request["renametab"] as? Bool == true, let tab = browser.active { browser.beginTabRename(tab) }
             if request["finishedit"] as? Bool == true { browser.finishTabEdit() }
-            if #available(macOS 15.4, *), let on = request["extensions"] as? Bool { Extensions.shared.menuOpen = on }
+            if #available(macOS 15.4, *), let on = request["extensions"] as? Bool { Extensions.of(browser.profileID).menuOpen = on }
             // Settings › Privacy › Clear › Cache, answered once every store
             // of the profile has let go of it.
             if request["clearcache"] as? Bool == true {
@@ -7612,7 +7674,9 @@ final class Bench {
 
         case "sidepanel":
             // The side panel (SidePanel.swift): what is in it, and, in a test
-            // run, JavaScript in its extension page, or closing it.
+            // run, JavaScript in its extension page ("search": true, in
+            // Search's world, where a Boost's colour and dark live), or
+            // closing it.
             let web = SidePanelPages.shared.web(in: browser)
             var content: [String: Any] = ["kind": "none"]
             switch browser.sidePanel {
@@ -7653,14 +7717,18 @@ final class Bench {
             case "eval":
                 guard Store.testing else { answer(["error": "sidepanel eval only works on a --test run"]); return }
                 guard let web, let js = request["js"] as? String else { answer(["error": "no panel page"]); return }
-                web.evaluateJavaScript(js) { value, error in
-                    if let error { answer(["error": error.localizedDescription]) } else { answer(["value": Bench.plain(value)]) }
+                guard request["search"] as? Bool == true else {
+                    web.evaluateJavaScript(js) { value, error in
+                        if let error { answer(["error": error.localizedDescription]) } else { answer(["value": Bench.plain(value)]) }
+                    }
+                    return
                 }
+                web.evaluateInSearch(js) { value in answer(["value": Bench.plain(value)]) }
             case "touch":
                 // A real click in the panel's page, as the event watcher
                 // records one (Extensions.touched). Test runs only.
                 guard Store.testing else { answer(["error": "sidepanel touch only works on a --test run"]); return }
-                if #available(macOS 15.4, *), case .page(let id, _, _) = browser.sidePanel { Extensions.touched[id] = Date() }
+                if #available(macOS 15.4, *), case .page(let id, _, _) = browser.sidePanel { Extensions.touched[Extensions.of(browser.profileID).scoped(id)] = Date() }
                 answer(state)
             case "close":
                 guard Store.testing else { answer(["error": "sidepanel close only works on a --test run"]); return }
@@ -7715,6 +7783,7 @@ final class Bench {
                     "site": BlockedPopups.site(of: tab.pageAddress) ?? "",
                     "allowed": browser.prefs.popupSites.sorted(),
                     "tabAllowed": tab.popupSites.sorted(),
+                    "announced": browser.announcement ?? "",
                 ]
             }
             switch action {
@@ -8410,11 +8479,11 @@ final class Bench {
     /// in a test run given `yes` — a real browser can't be made to skip it.
     @available(macOS 15.4, *)
     private func extensionCommand(_ verb: String, _ request: [String: Any], browser: Browser, _ answer: @escaping ([String: Any]) -> Void) {
-        let extensions = Extensions.shared
+        let extensions = Extensions.of(browser.profileID)
         let skip = Store.testing && (request["yes"] as? Bool ?? false)
         switch verb {
         case "extensions":
-            answer(["started": extensions.started, "busy": extensions.busy.sorted(), "watching": ExtensionWatch.status, "extensions": extensions.installed.map { item -> [String: Any] in
+            answer(["started": extensions.started, "busy": extensions.busy.sorted(), "watching": ExtensionWatch.status(in: extensions.groupWatch), "extensions": extensions.installed.map { item -> [String: Any] in
                 let context = extensions.contexts[item.id]
                 let action = context.flatMap { $0.action(for: extensions.activeAdapter(for: $0)) }
                 return [
@@ -8466,7 +8535,17 @@ final class Bench {
                 let folder = URL(fileURLWithPath: add, isDirectory: true)
                 let item = SafariApps.scan(in: places ?? SafariApps.places).first { $0.folder.path == add }
                     ?? SafariApps.Found(app: "?", appPath: "", name: "?", folder: folder, id: Crx.unpackedID(for: folder))
-                SafariApps.add(item, to: extensions, confirm: !skip)
+                var destination: UUID?
+                if Store.testing, let name = request["destination"] as? String {
+                    guard let profile = Profiles.shared.list.first(where: { $0.name == name }) else {
+                        answer(["error": "no such profile"]); return
+                    }
+                    destination = profile.id
+                }
+                guard let target = Extensions.importTarget(destination, from: browser.profileID) else {
+                    answer(["error": "no such profile"]); return
+                }
+                SafariApps.add(item, to: target, confirm: !skip)
                 answer(["adding": item.id])
                 return
             }
@@ -8537,7 +8616,7 @@ final class Bench {
             // else (an address that refuses, for a failed check). Answers
             // once the round is over, with what is planned next.
             guard Store.testing else { answer(["error": "ext-check only works on a --test run"]); return }
-            let settings = Store.settings
+            let settings = extensions.defaults
             if let base = request["base"] as? String { Crx.updateBase = base }
             if let age = request["age"] as? Double {
                 for key in [Extensions.checkedKey, Extensions.retryKey] {
@@ -8652,6 +8731,8 @@ final class Bench {
             "loading": tab.loading,
             // The failure up over the page instead of it, "" for none.
             "failure": tab.failure ?? "",
+            // The load's own error code behind it, 0 for none (Trouble).
+            "failureCode": tab.failureCode,
             // The Wi-Fi's sign-in page the failure offers instead (#508),
             // "" for none.
             "wifiSignIn": tab.wifiSignIn?.absoluteString ?? "",
@@ -8671,6 +8752,9 @@ final class Bench {
             // it says it now: the setting on, the tab you're on, not edited
             // (see AtRest.swift).
             "atRest": AtRest.of(tab.restAddress)?.text ?? "",
+            // The page's title as the address field says it after the site
+            // at rest (AtRest.beside), "" for none.
+            "fieldTitle": AtRest.of(tab.restAddress)?.beside(tab.title) ?? "",
             "atRestShown": browser.map { tab.id == $0.activeID && $0.editingTab != tab.id && AtRest.said(tab.restAddress, always: $0.prefs.showsAddress) != nil } ?? false,
             "asleep": tab.asleep,
             "shy": tab.shy,

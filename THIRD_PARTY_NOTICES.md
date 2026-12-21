@@ -134,6 +134,18 @@ the app at Contents/Resources/WhatsNew/.
   https://commons.wikimedia.org/wiki/File:Frits_Thaulow_-_Vinter,_Vestre_Aker_-_NG.M.01137_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `nielsen-hvaler-900.jpg`: Evening at Hvaler, by Amaldus Nielsen, 1879.
   https://commons.wikimedia.org/wiki/File:Amaldus_Nielsen_-_Evening_at_Hvaler_-_NG.M.00324_-_National_Museum_of_Art,_Architecture_and_Design.jpg
+- `sohlberg-akershus-900.webp`: Spring Evening, Akershus Fortress, by Harald Sohlberg, 1913, cropped.
+  https://commons.wikimedia.org/wiki/File:Spring_Evening,_Akershus_Fortress_by_Harald_Sohlberg.jpg
+- `thaulow-night-900.webp`: Night, by Frits Thaulow, 1880s, cropped.
+  https://commons.wikimedia.org/wiki/File:Frits_Thaulow_-_Night_(1880s).jpg
+- `munthe-evening-900.webp`: Winter Landscape in Evening Light (Winterlandschaft im Abendlicht), by Ludvig Munthe, before 1896, cropped.
+  https://commons.wikimedia.org/wiki/File:Ludwig_Munthe_Winterlandschaft_im_Abendlicht.jpg
+- `ekenaes-laundry-900.webp`: Laundry on the Ice (Klesvask på islagt vann), by Jahn Ekenæs, 1891, cropped.
+  https://commons.wikimedia.org/wiki/File:Jahn_Ekenæs_-_Klesvask_på_islagt_vann_(1891).jpg
+- `wentzel-evening-900.webp`: Winter Evening, by Gustav Wentzel, 1893, cropped.
+  https://commons.wikimedia.org/wiki/File:Gustav_Wentzel_-_Winter_Evening_-_NG.M.00428_-_National_Museum_of_Art,_Architecture_and_Design.jpg
+- `borgen-evening-900.webp`: Winter Evening, by Fredrik Borgen, 1893–1894, cropped.
+  https://commons.wikimedia.org/wiki/File:Fredrik_Borgen_-_Winter_Evening_-_NG.M.00443_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `sohlberg-roros-900.jpg`: Street in Røros in Winter, by Harald Sohlberg, 1903.
   https://commons.wikimedia.org/wiki/File:Harald_Sohlberg_-_Street_in_R%C3%B8ros_in_Winter_-_NG.M.00882_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `jorde-christmas-900.jpg`: Christmas Party, by Lars Jorde, 1895–1896.
@@ -160,6 +172,8 @@ the app at Contents/Resources/WhatsNew/.
   https://commons.wikimedia.org/wiki/File:Knud_Baade_-_Clouds_in_Moonlight_-_NG.M.02666_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `cappelen-holden-900.jpg`: Fra Holden, by August Cappelen, 1850.
   https://commons.wikimedia.org/wiki/File:August_Cappelen._Fra_Holden,_1850.jpg
+- `kittelsen-road-900.webp`: Summer Landscape with Road, by Theodor Kittelsen, 1904, cropped.
+  https://commons.wikimedia.org/wiki/File:Theodor_Kittelsen,_Sommarlandskap_med_v%C3%A4g_(1904).jpg
 - `kittelsen-sprite-900.jpg`: The Water Sprite, by Theodor Kittelsen, 1887.
   https://commons.wikimedia.org/wiki/File:Theodor_Kittelsen_-_The_Water_Sprite_-_NG.K%26H.B.03202_-_National_Museum_of_Art,_Architecture_and_Design_(cropped).jpg
 - `heyerdahl-mill-900.jpg`: The Old Mill, by Hans Heyerdahl, 1884.

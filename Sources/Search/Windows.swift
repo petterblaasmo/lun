@@ -327,8 +327,8 @@ enum Browsers {
         guard !all.contains(where: { $0 === browser }) else { return }
         all.append(browser)
         if Front.shared.browser == nil { Front.shared.set(browser) }
-        // Extensions see every window (windows.getAll, a tab's windowId).
-        if #available(macOS 15.4, *) { Extensions.shared.attach(browser) }
+        // Start each controller once, then attach subsequent windows to it.
+        if #available(macOS 15.4, *) { Extensions.of(browser.profileID).start(for: browser) }
     }
 
     static func browser(for window: NSWindow?) -> Browser? {
@@ -376,7 +376,7 @@ enum Browsers {
         Front.shared.set(browser)
         if !browser.isPopup { lastSidebar = browser.sidebar }
         Spaces.current = browser.spaceID
-        if #available(macOS 15.4, *) { Extensions.shared.focused(browser) }
+        if #available(macOS 15.4, *) { Extensions.of(browser.profileID).focused(browser) }
     }
 
     // MARK: - opening
@@ -865,8 +865,8 @@ enum Browsers {
 
     /// An extension unloaded, turned off or removed: the popup windows it
     /// opened go with it.
-    static func closePopups(of id: String) {
-        for browser in all where browser.extensionPopup == id { browser.window?.close() }
+    static func closePopups(of id: String, in browsers: [Browser]) {
+        for browser in browsers where browser.extensionPopup == id { browser.window?.close() }
     }
 
     private static func comeForward() {
@@ -956,7 +956,7 @@ enum Browsers {
             LittleWindow.rehome(from: browser, to: heir)
             heir.writeSession(now: true)
         }
-        if #available(macOS 15.4, *) { Extensions.shared.detach(browser) }
+        if #available(macOS 15.4, *) { Extensions.of(browser.profileID).detach(browser) }
         browser.closeAll()
         // Its pages gone, a card another window showed for one wakes that
         // window's own (PageHandover.swift).
