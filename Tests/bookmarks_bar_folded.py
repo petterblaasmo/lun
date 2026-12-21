@@ -93,7 +93,7 @@ try:
         t.ok(f"{name}: hidden, the bar is between the row and the page", away["barForTab"] and ROW <= y and y + tall <= ROW + HEIGHT, brief(away))
         t.ok(f"{name}: hidden, the bar starts at the window's edge", away["barForTab"] and 0 < x < 20, brief(away))
         peek = bar(peek=True)
-        t.ok(f"{name}: peeking out, all where it is with the sidebar shown", brief(peek) == brief(out), brief(peek))
+        t.ok(f"{name}: peeking out, the bar stays where it is", away["barForTab"] and brief(peek) == brief(away), brief(peek))
         picture(f"page-{side}-peek")
         bar(peek=False)
         sv.sp("newTab")

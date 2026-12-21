@@ -27,6 +27,10 @@ struct SideBar: View {
     /// On the window's ground, beside the page's card (see CardEdge): the
     /// ground's colour and no edge of its own, the card's edge being the line.
     var onFrame = false
+    /// Round, folded out over the page as a floating card (see Fold): the
+    /// column's own ground cut to it. Only the ground is cut, not the
+    /// column, whose edge to pull stands just past it.
+    var corner: CGFloat = 0
     /// The greys for that ground, handed down to every row, pin and door.
     private var greys: Greys { onFrame ? .frame : .white }
 
@@ -606,13 +610,14 @@ struct SideBar: View {
                 }
                 if landing { greys.hover }
                 // The space's colour, if it has one: over the ground, so the
-                // column stays opaque as it slides over the page and brings
+                // column stays opaque and folded out over the page it brings
                 // the same wash along. On glass the glass wears it.
                 if browser.columnGround { SpaceWash(browser) }
                 if prefs.splitView {
                     SplitDropZone(browser: browser, tab: nil, kind: .strip)
                 }
             }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         }
         .overlay(alignment: innerEdge) {
             if !onFrame { Rectangle().fill(Palette.hairline).frame(width: 1) }
@@ -763,7 +768,7 @@ struct SideBar: View {
                     // by crossed that gutter, the lifted pin in front with
                     // them, up against the card. The map is only in sight
                     // while it moves, so nothing at rest is cut.
-                    .clipShape(RowsBand(inset: onFrame ? inset : 0))
+                    .clipShape(RowsBand(inset: onFrame && corner == 0 ? inset : 0))
             }
         }
         // The card for a new space, with its field, only while the fingers
@@ -791,7 +796,7 @@ struct SideBar: View {
             .overlay(alignment: .topLeading) {
                 if !icons {
                     LibraryPage(browser: browser, slide: browser.librarySlide, width: width, inset: inset)
-                        .clipShape(RowsBand(inset: onFrame ? inset : 0))
+                        .clipShape(RowsBand(inset: onFrame && corner == 0 ? inset : 0))
                         .padding(.horizontal, -inset)
                 }
             }
@@ -4147,9 +4152,9 @@ private struct Rise: GeometryEffect {
 
 /// The column away, as ⌘S puts it, from the lights' row: where Safari and
 /// Arc keep theirs, beside the window's own buttons, so the column can be
-/// folded without a key (Preferences.foldButton). Out for a look (the
-/// pointer at the edge brought it), the same click keeps it out, as ⌘S does
-/// there.
+/// folded without a key (Preferences.foldButton). Out over the page (the
+/// pointer at the edge brought it), the same click keeps it out beside the
+/// page, as ⌘S does there.
 private struct FoldDoor: View {
     @ObservedObject var browser: Browser
     /// The column down the window's right side: the icon mirrored to it.
