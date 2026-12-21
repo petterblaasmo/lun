@@ -355,6 +355,13 @@ final class Preferences: ObservableObject {
     @Published var iconCrossInMiddle: Bool {
         didSet { store.set(iconCrossInMiddle, forKey: "sidebar.icons.crossMiddle") }
     }
+    /// The folded column, brought out at the window's edge, comes out beside
+    /// the page, which makes room for it as for ⌘S, rather than over it as
+    /// a floating card (Browser.tabsAway). Off unless asked for; Settings ›
+    /// Appearance › Tabs.
+    @Published var sideMakesRoom: Bool {
+        didSet { store.set(sideMakesRoom, forKey: Motion.makesRoomKey) }
+    }
     /// Pulled past its least width (Metrics.narrowLine), the column becomes a strip
     /// of the sites' marks with its buttons, and pulled back out it has its
     /// titles again: under that width the rows' titles, the lights' row and
@@ -1612,6 +1619,7 @@ final class Preferences: ObservableObject {
         sideIcons = store.bool(forKey: "sidebar.icons")
         foldsToIcons = store.bool(forKey: "sidebar.foldIcons")
         iconCrossInMiddle = store.bool(forKey: "sidebar.icons.crossMiddle")
+        sideMakesRoom = store.bool(forKey: Motion.makesRoomKey)
         narrowsToIcons = store.bool(forKey: "sidebar.narrowIcons")
         narrowed = store.bool(forKey: "sidebar.narrowed")
         // On for everyone who never touched it (Drice, 25 Nov 2026).
@@ -2020,6 +2028,7 @@ final class Preferences: ObservableObject {
         take(\.sideIcons, store.bool(forKey: "sidebar.icons"))
         take(\.foldsToIcons, store.bool(forKey: "sidebar.foldIcons"))
         take(\.iconCrossInMiddle, store.bool(forKey: "sidebar.icons.crossMiddle"))
+        take(\.sideMakesRoom, store.bool(forKey: Motion.makesRoomKey))
         take(\.narrowsToIcons, store.bool(forKey: "sidebar.narrowIcons"))
         take(\.narrowed, store.bool(forKey: "sidebar.narrowed"))
         take(\.sideWidth, "sidebar.width", (store.object(forKey: "sidebar.width") as? Double).map { CGFloat($0) }

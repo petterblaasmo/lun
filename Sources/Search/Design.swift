@@ -1027,6 +1027,11 @@ enum Motion {
 
     nonisolated static let slidesKey = "sidebar.slides"
 
+    /// Settings' "Page makes room for the sidebar" (Preferences.sideMakesRoom),
+    /// read here from the store as `slidesKey` is.
+    nonisolated static let makesRoomKey = "sidebar.makesRoom"
+    static var makesRoom: Bool { Store.settings.bool(forKey: makesRoomKey) }
+
     /// Slide the column in and out with the Mac's Reduce Motion on: the
     /// column fades in place where it would slide, as Apple's own sidebars
     /// do under Reduce Motion, rather than doing nothing at all, which read
