@@ -42,9 +42,11 @@ struct PopupGesture {
     }
 
     /// Lun's world says what the press was on: the site of the link under
-    /// it, or nil for none. Only for a press AppKit had.
-    mutating func pressed(on link: String?) {
+    /// it, or nil for none, and whether it was a button the page made.
+    /// Only for a press AppKit had.
+    mutating func pressed(on link: String?, control: Bool = false) {
         press?.link = link
+        press?.control = control
     }
 
     /// A key came after the press: what the page opens now is for the key.
@@ -216,12 +218,15 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
         // repeat flag. The initial keydown already supplied their one grant.
         if (e.type === 'click' && e.detail === 0 && keys.size) return;
         // And the keys held for it, which say where its window goes. A
-        // press of the mouse says so, and the link under it, if any, read
-        // before the page's own handlers can change it (PopUnders.swift).
-        let link = '';
+        // press of the mouse says so, the link under it, if any, and the
+        // button, read before the page's own handlers can change them
+        // (PopUnders.swift).
+        let link = '', control = null;
         if (e.type === 'mousedown') {
           for (const node of (e.composedPath ? e.composedPath() : [])) {
-            if (!(node instanceof Element) || (node.localName !== 'a' && node.localName !== 'area')) continue;
+            if (!(node instanceof Element)) continue;
+            if (!control && button(node)) control = node;
+            if (node.localName !== 'a' && node.localName !== 'area') continue;
             const href = typeof node.href === 'string' ? node.href : node.href && node.href.animVal;
             if (href) { link = String(href); break; }
           }
@@ -230,7 +235,25 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
           (e.type === 'click' ? 'click' : e.type === 'contextmenu' ? 'menu'
             : e.type === 'mousedown' && e.button === 1 ? 'middle' : 'input')
           + (e.metaKey ? '+cmd' : '') + (e.shiftKey ? '+shift' : '')
-          + (e.type === 'mousedown' ? '+press' : '') + (link ? '\\n' + link : ''));
+          + (e.type === 'mousedown' ? '+press' : '') + (control && counts(control) ? '+control' : '')
+          + (link ? '\\n' + link : ''));
+      }
+      // A control the page made to be pressed, not a box it listens on.
+      function button(node) {
+        const name = node.localName;
+        if (name === 'button') return !node.disabled;
+        if (name === 'input') return ['button', 'submit', 'image'].includes(String(node.type).toLowerCase()) && !node.disabled;
+        return typeof node.getAttribute === 'function' && node.getAttribute('role') === 'button'
+          && node.getAttribute('aria-disabled') !== 'true';
+      }
+      // Not on a page with a video, nor one laid over half the page: there
+      // a button is as likely the ad's catch (PopUnders.swift).
+      function counts(node) {
+        try {
+          if (document.querySelector('video')) return false;
+          const box = node.getBoundingClientRect();
+          return box.width * box.height < innerWidth * innerHeight / 2;
+        } catch (_) { return false; }
       }
       addEventListener('mousedown', note, true);
       addEventListener('keydown', note, true);
@@ -256,15 +279,17 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
     }
 
     /// "input", or "input+cmd+shift" with the keys held; "+press" for a
-    /// press of the mouse, then the link under it on a line of its own.
+    /// press of the mouse, "+control" for one on a button, then the link
+    /// under it on a line of its own.
     nonisolated static func read(_ body: String)
-        -> (kind: String, command: Bool, shift: Bool, press: Bool, link: URL?)? {
+        -> (kind: String, command: Bool, shift: Bool, press: Bool, control: Bool, link: URL?)? {
         let lines = body.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: false)
         let parts = (lines.first ?? "").split(separator: "+").map(String.init)
         guard let kind = parts.first, ["input", "middle", "click", "menu"].contains(kind),
-              Set(parts.dropFirst()).isSubset(of: ["cmd", "shift", "press"]) else { return nil }
+              Set(parts.dropFirst()).isSubset(of: ["cmd", "shift", "press", "control"]) else { return nil }
         let link = lines.count > 1 ? URL(string: String(lines[1])) : nil
-        return (kind, parts.contains("cmd"), parts.contains("shift"), parts.contains("press"), link)
+        return (kind, parts.contains("cmd"), parts.contains("shift"), parts.contains("press"),
+                parts.contains("press") && parts.contains("control"), link)
     }
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -275,7 +300,7 @@ final class PopupGestureRelay: NSObject, WKScriptMessageHandler {
                                      mainFrame: message.frameInfo.isMainFrame,
                                      command: press.command, shift: press.shift)
             if press.press {
-                tab.popupGesture.pressed(on: BlockedPopups.site(of: press.link))
+                tab.popupGesture.pressed(on: BlockedPopups.site(of: press.link), control: press.control)
             } else if press.kind == "input" {
                 tab.popupGesture.keyed()
             }

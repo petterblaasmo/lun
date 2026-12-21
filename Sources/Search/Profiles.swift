@@ -18,10 +18,11 @@ import WebKit
 // moves. Until a second one is made in Settings › Tabs › Profiles, nothing
 // about profiles shows anywhere.
 //
-// Shared by every profile, on purpose: the settings, the extensions (one
-// WKWebExtensionController for the app; one per profile would run each
-// extension's worker once per profile), the passwords in the keychain (as
-// Safari's profiles share theirs), downloads, and the icons of sites.
+// Each has its own extensions, with their data (a WKWebExtensionController
+// per profile opened, see Extensions.of): a password manager can be signed
+// in to another account in each. Shared by every profile, on purpose: the
+// settings, the passwords in the keychain (as Safari's profiles share
+// theirs), downloads, and the icons of sites.
 // Never synced anywhere.
 
 struct Profile: Codable, Identifiable, Equatable {
@@ -112,19 +113,36 @@ final class Profiles: ObservableObject {
     static func store(_ id: UUID) -> WKWebsiteDataStore {
         if id == Profile.personalID {
             let shared = Store.websites
-            BrowserProxy.shared.attach(shared)
+            BrowserProxy.shared.attach(shared, route: SpaceProxy.key(profile: id))
             return shared
         }
         if let made = stores[id] { return made }
         let made = WKWebsiteDataStore(forIdentifier: Store.webKitID(id))
         if Store.keepsSignIns { Store.followSignIns(made) } else { Store.followCookies(made) }
-        BrowserProxy.shared.attach(made)
+        BrowserProxy.shared.attach(made, route: SpaceProxy.key(profile: id))
         stores[id] = made
         return made
     }
 
     /// The profile stores made so far, Personal's aside.
     static var madeStores: [WKWebsiteDataStore] { Array(stores.values) }
+
+    /// The profile whose own store this is, if it is one: Personal's is the
+    /// store there always was, any other's is held by identifier. A test
+    /// run's Personal store, or one in a folder of its own, is made by
+    /// identifier each time it is asked for, so it is recognised by that
+    /// too, not by the object alone.
+    static func profile(of store: WKWebsiteDataStore) -> UUID? {
+        guard store.isPersistent else { return nil }
+        if let id = store.identifier {
+            if id == Store.websites.identifier { return Profile.personalID }
+            if let profile = stores.first(where: { $0.value === store })?.key { return profile }
+            return Profiles.shared.list.first { Store.webKitID($0.id) == id }?.id
+        }
+        // The default store: there was one before profiles, and it is
+        // Personal's still.
+        return Profile.personalID
+    }
 
     private static var histories: [UUID: History] = [:]
     private static var bookmarkLists: [UUID: Bookmarks] = [:]
@@ -213,7 +231,9 @@ final class Profiles: ObservableObject {
             if space.sharesSignIns != true { Spaces.erase(space.id) }
         }
         Pins.forgetShared(of: id)
+        if #available(macOS 15.4, *) { Extensions.forgetProfile(id) }
         Spaces.eraseStore(Profiles.stores.removeValue(forKey: id), id: id)
+        BrowserProxy.shared.forget(route: SpaceProxy.key(profile: id))
         Profiles.histories.removeValue(forKey: id)?.retire()
         Profiles.bookmarkLists.removeValue(forKey: id)?.retire()
         Archive.forget(profile: id)
@@ -418,7 +438,7 @@ struct ProfilesSettings: View {
 
     var body: some View {
         Card {
-            Line("Profiles", "Separate sets of spaces, each with its own sign-ins, history and bookmarks, in windows of their own. Extensions, passwords and settings are shared.") {
+            Line("Profiles", "Separate sets of spaces, each with its own sign-ins, history, bookmarks and extensions, in windows of their own. Passwords and settings are shared.") {
                 Pill("New Profile…") { ProfileMenu.askNew() }
             }
             ProfileList(browser: browser)

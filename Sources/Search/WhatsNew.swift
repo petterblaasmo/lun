@@ -90,12 +90,51 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.7",
+            date: "21 December",
+            headline: "Split View in every space.",
+            lead: "A pinned Split View can be kept in every space, with its pane sizes. Settings in a tab is wider on a large window.",
+            painting: "thaulow-night-900.webp",
+            hero: Picture(light: "split-light.jpg", dark: "split-dark.jpg"),
+            features: [
+                Feature(symbol: "rectangle.split.2x1", title: "Split View everywhere", line: "Keep in Every Space on its pin"),
+                Feature(symbol: "arrow.left.and.right", title: "Pane sizes", line: "The same in every space"),
+                Feature(symbol: "gearshape", title: "Settings in a tab", line: "Wider on a large window"),
+            ],
+            more: ["Only in This Space takes both pages back"]
+        ),
+        Release(
+            version: "0.6.6",
+            date: "21 December",
+            headline: "Extensions for each profile.",
+            lead: "Each profile keeps its own extensions, signed in to its own accounts. A website in the side panel is spared its ads.",
+            painting: "munthe-evening-900.webp",
+            features: [
+                Feature(symbol: "person.2", title: "Extensions per profile", line: "Each with its own settings"),
+                Feature(symbol: "shield.lefthalf.filled", title: "The side panel", line: "Ads blocked there too"),
+                Feature(symbol: "key", title: "pCloud Pass", line: "Fills the login you pick"),
+            ],
+            more: ["A deleted profile's extensions go with it"]
+        ),
+        Release(
+            version: "0.6.5",
+            date: "19 December",
+            headline: "A proxy for each space.",
+            lead: "Each space can send its pages through a proxy of its own. A button's click may open another site's tab again.",
+            painting: "ekenaes-laundry-900.webp",
+            features: [
+                Feature(symbol: "network", title: "Proxy per space", line: "In the space's menu"),
+                Feature(symbol: "hand.tap", title: "Pop-ups", line: "A button's click opens them"),
+                Feature(symbol: "speaker.wave.2", title: "Sound", line: "Back on sites that mirror mute"),
+            ],
+            more: ["Picture in Picture when a window leaves the screen", "http:// when a site has no https"]
+        ),
+        Release(
             version: "0.6.4",
             date: "19 December",
             headline: "Extensions that hold.",
             lead: "1Password's worker no longer crashes and starts again on older macOS. A website in the side panel wears its Boost.",
             painting: "wentzel-evening-900.webp",
-            hero: Picture(light: "sidepanel-light.jpg", dark: "sidepanel-dark.jpg"),
             features: [
                 Feature(symbol: "key", title: "1Password", line: "Its worker stays up"),
                 Feature(symbol: "sidebar.right", title: "The side panel", line: "A site's Boost there too"),

@@ -336,27 +336,28 @@ final class DownloadLifecycleTests: XCTestCase {
     @available(macOS 15.4, *)
     func testWhatAnExtensionAskedGoesWithTheDownload() async throws {
         let tab = try await openFixturePage()
-        defer { ExtensionShims.askedDownloads = [:] }
+        let extensions = Extensions.of(browser.profileID)
+        defer { extensions.askedDownloads = [:] }
 
         // Cancelled: nothing of it is left.
         let cancelled = fixture.url("/cancel.bin")
         browser.namedDownloads[cancelled] = "march.pdf"
-        ExtensionShims.askedDownloads[cancelled] = "saver"
+        extensions.askedDownloads[cancelled] = "saver"
         let entry = try await startDownload("/cancel.bin", in: tab)
         browser.cancelDownload(entry)
         try await waitUntil { browser.fetches.entries.isEmpty && browser.downloading.isEmpty }
         XCTAssertTrue(browser.namedDownloads.isEmpty)
-        XCTAssertNil(ExtensionShims.askedDownloads[cancelled])
+        XCTAssertNil(extensions.askedDownloads[cancelled])
 
         // Failed: still the extension's while it can be tried again, and no
         // longer once its row is taken away.
         let dropped = fixture.url("/retry.bin")
-        ExtensionShims.askedDownloads[dropped] = "saver"
+        extensions.askedDownloads[dropped] = "saver"
         let failed = try await startDownload("/retry.bin", in: tab)
         try await waitUntil { failed.state == .failed }
-        XCTAssertEqual(ExtensionShims.askedDownloads[dropped], "saver")
+        XCTAssertEqual(extensions.askedDownloads[dropped], "saver")
         browser.cancelDownload(failed)
-        XCTAssertNil(ExtensionShims.askedDownloads[dropped])
+        XCTAssertNil(extensions.askedDownloads[dropped])
     }
 
     func testANewDownloadIsCountedOnceAndItsResumeIsNot() async throws {

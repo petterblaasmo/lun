@@ -1,3 +1,4 @@
+import AppKit
 import WebKit
 import XCTest
 @testable import Search
@@ -110,5 +111,86 @@ final class NativePiPTests: XCTestCase {
         XCTAssertEqual(mode, "picture-in-picture")
         let back = try await web.evaluateJavaScript(NativePiP.off) as? String
         XCTAssertEqual(back, "out", "put back from inside the shadow root")
+    }
+
+    /// A window shown on the desktop in view, whose sight is as told.
+    private final class ParkedWindow: NSWindow {
+        var fakeOcclusion: NSWindow.OcclusionState = []
+        override var isVisible: Bool { true }
+        override var isOnActiveSpace: Bool { true }
+        override var occlusionState: NSWindow.OcclusionState { fakeOcclusion }
+    }
+
+    /// A window manager (AeroSpace) parks the window of a workspace not in
+    /// view off screen, a one-point strip left at a display's edge, after
+    /// Lun has lost focus, and macOS can still say it is in sight: the
+    /// video floats as it moves there, and goes home once the window is
+    /// back on screen, in sight and the one in front (#1640).
+    func testParkedOffscreenWindowFloatsUntilItIsInSightAgain() throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        let screen = try XCTUnwrap(NSScreen.screens.max(by: { $0.frame.maxX < $1.frame.maxX }), "needs a screen")
+        let onScreen = NSRect(origin: screen.frame.origin, size: NSSize(width: 640, height: 360))
+        let edge = NSPoint(x: screen.frame.maxX - 1, y: onScreen.minY)
+
+        let browser = Browser(record: WindowRecord())
+        let front = Front.shared.browser
+        Front.shared.set(browser)
+        let away = browser.prefs.floatsAway
+        browser.prefs.floatsAway = true
+        let window = ParkedWindow(contentRect: onScreen, styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        browser.window = window
+        defer {
+            browser.prefs.floatsAway = away
+            Front.shared.set(front)
+            browser.closeAll()
+            window.close()
+        }
+        XCTAssertFalse(Browser.parked(window), "on screen")
+        window.setFrameOrigin(edge)
+        XCTAssertTrue(Browser.parked(window), "a one-point strip at the edge counts as off screen")
+        window.setFrame(onScreen, display: false)
+        browser.windowMoved(active: false, front: nil)
+
+        window.fakeOcclusion = .visible
+        browser.appLeft()
+        XCTAssertFalse(browser.liftedAway, "left in sight, the video stays in its page")
+        window.setFrameOrigin(edge)
+        browser.windowMoved(active: false, front: nil)
+        XCTAssertTrue(browser.liftedAway, "parked at the edge, it floats with no change in occlusion")
+        browser.appBack(in: window)
+        XCTAssertTrue(browser.liftedAway, "Lun in front again with the window still parked: still out")
+
+        window.fakeOcclusion = []
+        window.setFrame(onScreen, display: false)
+        browser.windowMoved(active: false, front: nil)
+        XCTAssertTrue(browser.liftedAway, "back on screen with another app in front: still out")
+        browser.appBack(in: window)
+        XCTAssertTrue(browser.liftedAway, "back on screen but covered: still out")
+        window.fakeOcclusion = .visible
+        browser.windowShown(active: true, front: window)
+        XCTAssertFalse(browser.liftedAway, "in sight with Lun in front: home")
+
+        // Another of Lun's windows takes the focus with the workspace
+        // before this one is parked.
+        let other = NSWindow(contentRect: onScreen, styleMask: [.borderless], backing: .buffered, defer: false)
+        other.isReleasedWhenClosed = false
+        defer { other.close() }
+        window.setFrameOrigin(edge)
+        browser.windowMoved(active: true, front: other)
+        XCTAssertTrue(browser.liftedAway, "parked while Lun is in front in another window: it floats")
+        window.setFrame(onScreen, display: false)
+        browser.windowMoved(active: true, front: other)
+        XCTAssertTrue(browser.liftedAway, "back in sight, the other window still the one in front: still out")
+        browser.appBack(in: window)
+        XCTAssertFalse(browser.liftedAway, "its own window in front: home")
+
+        // In sight beside another app all along, a move on screen lifts nothing.
+        browser.appLeft()
+        window.setFrameOrigin(NSPoint(x: onScreen.minX + 10, y: onScreen.minY))
+        browser.windowMoved(active: false, front: nil)
+        XCTAssertFalse(browser.liftedAway, "moved but still on screen: stays in its page")
+        browser.appBack(in: window)
     }
 }

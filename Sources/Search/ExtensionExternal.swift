@@ -41,10 +41,10 @@ import WebKit
 enum ExtensionExternal {
     /// The `externally_connectable` patterns of every extension loaded now,
     /// those Chrome would take and no others, by the extension's id.
-    @MainActor static var listings: [String: [String]] {
-        guard #available(macOS 15.4, *) else { return [:] }
+    @available(macOS 15.4, *)
+    @MainActor static func listings(for owner: Extensions) -> [String: [String]] {
         var found: [String: [String]] = [:]
-        for (id, context) in Extensions.shared.contexts {
+        for (id, context) in owner.contexts {
             let patterns = patterns(in: context.webExtension.manifest)
             if !patterns.isEmpty { found[id] = patterns }
         }
@@ -166,17 +166,20 @@ enum ExtensionExternal {
         """
     }
 
-    /// For the page about to load, every extension loaded now.
-    @MainActor static var matcher: String? { matcher(for: listings) }
+    /// For the page about to load, every extension of its profile loaded now.
+    @available(macOS 15.4, *)
+    @MainActor static func matcher(for owner: Extensions) -> String? { matcher(for: listings(for: owner)) }
 
     /// An extension about to load, said to the pages already up, before
     /// WebKit runs its scripts in them: one of those may put code in the
     /// page that looks for `chrome.runtime` as it starts.
-    @MainActor static func arriving(_ id: String, manifest: [String: Any]) {
+    @available(macOS 15.4, *)
+    @MainActor static func arriving(_ id: String, manifest: [String: Any], owner: Extensions) {
         let patterns = patterns(in: manifest)
         guard !patterns.isEmpty, let matcher = matcher(for: [id: patterns]) else { return }
         let tabs = Browsers.all.flatMap { $0.tabs + $0.parkedTabs + [$0.peekTab].compactMap { $0 } } + LittleWindow.all.map(\.tab)
-        for tab in tabs {
+        // Only its own profile's pages: another's never hear of it.
+        for tab in tabs where tab.extensionOwner === owner {
             guard let web = tab.built, let controller = tab.contentController else { continue }
             give(matcher, to: web, controller)
         }

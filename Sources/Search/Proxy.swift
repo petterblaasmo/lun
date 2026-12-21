@@ -16,6 +16,9 @@ import WebKit
 // proxy would cut you off from them. A router or NAS reached by its address
 // (192.168.…) goes through the proxy like any other address.
 //
+// A space can go its own way instead (SpaceProxy.swift): its store, and what
+// Search fetches for its pages, are given that route rather than this one.
+//
 // The password is the one secret here. It lives in the data-protection
 // keychain under Search's own item, is read only when a proxy
 // with a username is set, and is deleted when the proxy is turned off.
@@ -97,13 +100,17 @@ struct ProxySettingsValue: Codable, Equatable {
 /// item: never in the settings file, a published
 /// value, a log line or an error. A test run keeps it in memory and leaves
 /// the real keychain alone.
+///
+/// One item per proxy: Settings' under "global", and each space's or
+/// profile's own under its route's key (SpaceProxy.key), so taking one
+/// away never touches another's.
 enum ProxySecret {
     private static let service = "com.lunbrowser.lun.proxy"
-    private static let account = "global"
+    static let global = "global"
     /// A test run's, gone when it quits.
-    nonisolated(unsafe) private static var rehearsal: String?
+    nonisolated(unsafe) private static var rehearsal: [String: String] = [:]
 
-    private static var query: [String: Any] {
+    private static func query(_ account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecUseDataProtectionKeychain as String: true,
          kSecAttrService as String: service,
@@ -111,10 +118,12 @@ enum ProxySecret {
     }
 
     /// Read only when a proxy with a username is set, so a browser with no
-    /// proxy never touches the keychain at launch.
-    static func read() -> String {
-        if Store.testing { return rehearsal ?? "" }
-        var asked = query
+    /// proxy never touches the keychain at launch. A keychain that can't be
+    /// read gives "", which a proxy that wants a password refuses: nothing
+    /// goes direct for want of one.
+    static func read(_ account: String = global) -> String {
+        if Store.testing { return rehearsal[account] ?? "" }
+        var asked = query(account)
         asked[kSecReturnData as String] = true
         var result: CFTypeRef?
         guard SecItemCopyMatching(asked as CFDictionary, &result) == errSecSuccess,
@@ -123,15 +132,16 @@ enum ProxySecret {
         return text
     }
 
-    static func write(_ password: String) throws {
-        guard !password.isEmpty else { forget(); return }
-        if Store.testing { rehearsal = password; return }
-        SecItemDelete(query as CFDictionary)
-        var item = query
+    static func write(_ password: String, account: String = global) throws {
+        guard !password.isEmpty else { forget(account); return }
+        if Store.testing { rehearsal[account] = password; return }
+        SecItemDelete(query(account) as CFDictionary)
+        var item = query(account)
         item[kSecValueData as String] = Data(password.utf8)
+        // This Mac's only: a space's route never follows it to another.
         item[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
         item[kSecAttrSynchronizable as String] = false
-        item[kSecAttrLabel as String] = "Lun — proxy password"
+        item[kSecAttrLabel as String] = account == global ? "Lun — proxy password" : "Lun — a space's proxy password"
         let status = SecItemAdd(item as CFDictionary, nil)
         guard status == errSecSuccess else {
             throw NSError(domain: NSOSStatusErrorDomain, code: Int(status), userInfo: [
@@ -144,11 +154,15 @@ enum ProxySecret {
 
     /// Gone when the proxy is turned off, so nothing is left behind for a
     /// setting that is no longer there.
-    static func forget() {
-        rehearsal = nil
+    static func forget(_ account: String = global) {
+        rehearsal[account] = nil
         guard !Store.testing else { return }
-        SecItemDelete(query as CFDictionary)
+        SecItemDelete(query(account) as CFDictionary)
     }
+
+    /// Whether a test run holds a password for `account`, for the tests
+    /// that check one is taken away.
+    static func rehearsed(_ account: String) -> Bool { rehearsal[account] != nil }
 }
 
 /// What the proxy is, for the requests Search makes itself. Read from any
@@ -165,6 +179,20 @@ enum ProxyNetwork {
         return current
     }
 
+    /// The routes of their own that spaces and profiles have (SpaceProxy),
+    /// by key: a proxy, or nil for No Proxy. A key not here goes the
+    /// browser's way.
+    nonisolated(unsafe) private static var routed: [String: ProxyConfiguration?] = [:]
+
+    /// What a fetch made on a page's behalf in the store with route KEY
+    /// goes through: that space's own, or the browser's.
+    static func configuration(route key: String?) -> ProxyConfiguration? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let key, let own = routed[key] { return own }
+        return current
+    }
+
     /// Bumped whenever what a session would be made with changes. Sessions
     /// are kept against this rather than against the proxies themselves: a
     /// change of password alone leaves a ProxyConfiguration describing itself
@@ -172,9 +200,10 @@ enum ProxyNetwork {
     /// have been handed back.
     nonisolated(unsafe) private static var generation = 0
 
-    fileprivate static func keep(_ proxy: ProxyConfiguration?) {
+    fileprivate static func keep(_ proxy: ProxyConfiguration?, routes: [String: ProxyConfiguration?] = [:]) {
         lock.lock()
         current = proxy
+        routed = routes
         generation += 1
         lock.unlock()
     }
@@ -204,8 +233,10 @@ enum ProxyNetwork {
 
     /// Stamped on a configuration before its session is made. WebKit's own
     /// requests go through the stores instead (see BrowserProxy.attach).
-    static func stamp(_ configuration: URLSessionConfiguration) {
-        configuration.proxyConfigurations = [Self.configuration].compactMap { $0 }
+    /// `route`: the key of the space whose page this is fetched for
+    /// (BrowserProxy.route(of:)), so a favicon goes the way its page did.
+    static func stamp(_ configuration: URLSessionConfiguration, route: String? = nil) {
+        configuration.proxyConfigurations = [Self.configuration(route: route)].compactMap { $0 }
         let stand = Self.testProtocols
         if !stand.isEmpty {
             configuration.protocolClasses = stand + (configuration.protocolClasses ?? [])
@@ -219,9 +250,13 @@ enum ProxyNetwork {
     /// time they are asked for after the proxy changed.
     nonisolated(unsafe) private static var kept: [String: (mark: Int, session: URLSession)] = [:]
 
-    static func kept(_ purpose: String, make: () -> URLSession) -> URLSession {
+    ///
+    /// `route`: as for stamp, which `make` is then to stamp with too. A
+    /// space going the browser's way shares the browser's session.
+    static func kept(_ purpose: String, route: String? = nil, make: () -> URLSession) -> URLSession {
         lock.lock()
         let mark = generation
+        let purpose = route.map { routed[$0] != nil ? "\(purpose) \($0)" : purpose } ?? purpose
         if let had = kept[purpose], had.mark == mark {
             lock.unlock()
             return had.session
@@ -270,6 +305,20 @@ final class BrowserProxy: ObservableObject {
     private let privateStores = NSHashTable<WKWebsiteDataStore>.weakObjects()
     private static let key = "network.proxy"
 
+    /// The routes spaces and profiles have of their own, by key
+    /// (SpaceProxy.key): No Proxy, or a proxy of their own. A key that
+    /// isn't here goes the browser's way. Kept in this Mac's settings,
+    /// never on Space, which syncs.
+    @Published private(set) var routes: [String: SpaceProxyRoute] = [:]
+    /// Their passwords, read from the keychain at launch for a route that
+    /// names a user.
+    private var routePasswords: [String: String] = [:]
+    /// Which route each store takes, by the key it was attached with.
+    private let routeKeys = NSMapTable<WKWebsiteDataStore, NSString>.weakToStrongObjects()
+    private let keepRoute: (String, String) throws -> Void
+    private let forgetRoute: (String) -> Void
+    static let routesKey = "network.proxy.spaces"
+
     /// The extension whose chrome.proxy settings are followed, through the
     /// relay (ExtensionProxy.swift). Only while nothing is set here: the
     /// proxy typed into Settings wins.
@@ -287,16 +336,29 @@ final class BrowserProxy: ObservableObject {
     init(defaults: UserDefaults = Store.settings,
          password: String? = nil,
          keep: @escaping (String) throws -> Void = { try ProxySecret.write($0) },
-         forget: @escaping () -> Void = { ProxySecret.forget() }) {
+         forget: @escaping () -> Void = { ProxySecret.forget() },
+         keepRoute: @escaping (String, String) throws -> Void = { try ProxySecret.write($1, account: $0) },
+         forgetRoute: @escaping (String) -> Void = { ProxySecret.forget($0) },
+         readRoute: (String) -> String = { ProxySecret.read($0) }) {
         self.defaults = defaults
         self.keep = keep
         self.forget = forget
+        self.keepRoute = keepRoute
+        self.forgetRoute = forgetRoute
         let value = defaults.data(forKey: Self.key)
             .flatMap { try? JSONDecoder().decode(ProxySettingsValue.self, from: $0) } ?? .init()
         self.value = value
         // The keychain is asked only for a proxy that names a user.
         self.password = password ?? (value.mode != .system && !value.username.isEmpty ? ProxySecret.read() : "")
-        ProxyNetwork.keep(value.configuration(password: self.password))
+        // Read here, before any store is made, so the first page of a
+        // space with a route of its own already goes that way.
+        let routes = defaults.data(forKey: Self.routesKey)
+            .flatMap { try? JSONDecoder().decode([String: SpaceProxyRoute].self, from: $0) } ?? [:]
+        self.routes = routes
+        for (key, route) in routes {
+            if case .custom(let own) = route, !own.username.isEmpty { routePasswords[key] = readRoute(key) }
+        }
+        ProxyNetwork.keep(value.configuration(password: self.password), routes: routedNow())
     }
 
     /// What stores and sessions are given: the proxy set here, else the
@@ -321,13 +383,42 @@ final class BrowserProxy: ObservableObject {
         return proxy
     }
 
+    /// What a store with route KEY is given: its space's or profile's own
+    /// proxy, nothing for No Proxy, else what every other store is given.
+    func effective(route key: String?, private inPrivate: Bool = false) -> ProxyConfiguration? {
+        guard let key, let route = routes[key] else { return effective(private: inPrivate) }
+        switch route {
+        case .direct:
+            return nil
+        case .custom(let own):
+            // Built with failover off (configuration(password:)). One that
+            // can't be built after all is a refusal, never the way out.
+            return own.configuration(password: routePasswords[key] ?? "") ?? Self.refusing
+        }
+    }
+
+    /// A proxy nothing answers at: for a route of its own that can't be
+    /// followed, so its pages fail rather than go direct.
+    static var refusing: ProxyConfiguration {
+        var proxy = ProxyConfiguration(httpCONNECTProxy: .hostPort(host: "127.0.0.1", port: 1))
+        proxy.allowFailover = false
+        proxy.excludedDomains = ProxySettingsValue.direct
+        return proxy
+    }
+
+    /// The routes of their own, for Search's own fetches (ProxyNetwork).
+    private func routedNow() -> [String: ProxyConfiguration?] {
+        Dictionary(uniqueKeysWithValues: routes.keys.map { ($0, effective(route: $0)) })
+    }
+
     /// Whether the relay is listening, and on which port, for tests.
     var relayListening: UInt16? { relayPort }
 
     private func apply() {
-        ProxyNetwork.keep(effective())
+        ProxyNetwork.keep(effective(), routes: routedNow())
         for store in stores.allObjects {
-            Self.put([effective(private: privateStores.contains(store))].compactMap { $0 }, on: store)
+            let key = routeKeys.object(forKey: store) as String?
+            Self.put([effective(route: key, private: privateStores.contains(store))].compactMap { $0 }, on: store)
         }
     }
 
@@ -343,7 +434,7 @@ final class BrowserProxy: ObservableObject {
     /// follow, as Chrome gives the proxy to the most recently installed.
     @available(macOS 15.4, *)
     static func controller(among installed: [Installed],
-                           settings: @MainActor (String) -> [String: Any] = Extensions.settings(for:)) -> String? {
+                           settings: @MainActor (String) -> [String: Any] = { Extensions.shared.settings(for: $0) }) -> String? {
         installed.last { item in
             guard item.enabled, allowed(item), let set = settings(item.id)["proxy.settings"] else { return false }
             return (try? ExtensionProxyRules.read(set)) != nil
@@ -378,7 +469,7 @@ final class BrowserProxy: ObservableObject {
     private func askAboutProxy(_ owner: Extensions) {
         let waiting = owner.installed.filter { item in
             guard item.enabled, !Self.allowed(item), !askedAboutProxy.contains(item.id),
-                  let set = Extensions.settings(for: item.id)["proxy.settings"] else { return false }
+                  let set = owner.settings(for: item.id)["proxy.settings"] else { return false }
             return (try? ExtensionProxyRules.read(set)) != nil
         }
         for item in waiting {
@@ -395,13 +486,16 @@ final class BrowserProxy: ObservableObject {
     /// turned on or off, let into private tabs, or removed.
     @available(macOS 15.4, *)
     func extensionsChanged(_ owner: Extensions) {
+        // One relay for every store: only Personal's extensions hold it, so
+        // another profile's never sends Personal's pages its way.
+        guard owner.profile == Profile.personalID else { return }
         askAboutProxy(owner)
-        let holder = Self.controller(among: owner.installed)
-        let set = holder.flatMap { Extensions.settings(for: $0)["proxy.settings"] } as? NSObject
+        let holder = Self.controller(among: owner.installed) { owner.settings(for: $0) }
+        let set = holder.flatMap { owner.settings(for: $0)["proxy.settings"] } as? NSObject
         // At launch the extension isn't loaded yet: what was chosen for it
         // in Settings stands until it is.
-        let goes = holder.map { id in owner.contexts[id].map(Extensions.mayGoPrivate)
-            ?? Store.settings.bool(forKey: "extensions.private.\(id)") } ?? false
+        let goes = holder.map { id in owner.contexts[id].map(owner.mayGoPrivate)
+            ?? owner.defaults.bool(forKey: "extensions.private.\(id)") } ?? false
         follow(holder, value: set, goesPrivate: goes, name: owner.installed.first { $0.id == holder }?.name) {
             await ExtensionProxyAuth.ask($0, controller: BrowserProxy.shared.extensionInControl)
         }
@@ -455,12 +549,59 @@ final class BrowserProxy: ObservableObject {
     /// even an empty list starts WebKit's network process, and Search at
     /// rest on a new tab ran it for nothing (5.7 MB). `save` still reaches
     /// every store attached here.
-    func attach(_ store: WKWebsiteDataStore, private inPrivate: Bool = false) {
+    ///
+    /// `route`: the key of the space or profile whose store it is
+    /// (SpaceProxy.key), or for a private tab the space it was opened in;
+    /// nil for a store that goes the browser's way whatever a space says
+    /// (an agent's headless pages).
+    func attach(_ store: WKWebsiteDataStore, private inPrivate: Bool = false, route key: String? = nil) {
         guard !stores.contains(store) else { return }
         stores.add(store)
         if inPrivate { privateStores.add(store) }
-        Self.put([effective(private: inPrivate)].compactMap { $0 }, on: store)
+        if let key { routeKeys.setObject(key as NSString, forKey: store) }
+        Self.put([effective(route: key, private: inPrivate)].compactMap { $0 }, on: store)
     }
+
+    /// The route a store was attached with, for what Lun fetches on its
+    /// pages' behalf (ProxyNetwork.stamp).
+    func route(of store: WKWebsiteDataStore) -> String? {
+        routeKeys.object(forKey: store) as String?
+    }
+
+    /// A space's or profile's route: nil to go the browser's way again.
+    /// The password goes in the keychain first, as save's does: one it
+    /// won't keep leaves the route as it was.
+    func setRoute(_ route: SpaceProxyRoute?, for key: String, password: String = "") throws {
+        var secret = ""
+        if case .custom(let own)? = route {
+            if let message = own.mode == .system ? "Choose SOCKS5 or HTTP." : own.validation {
+                throw NSError(domain: "SearchProxy", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+            }
+            secret = own.username.isEmpty ? "" : password
+            try keepRoute(key, secret)
+        } else {
+            forgetRoute(key)
+        }
+        var next = routes
+        next[key] = route
+        defaults.set(try JSONEncoder().encode(next), forKey: Self.routesKey)
+        routePasswords[key] = secret.isEmpty ? nil : secret
+        routes = next
+        apply()
+    }
+
+    /// A space or profile deleted: its route and its password go with it.
+    func forget(route key: String) {
+        forgetRoute(key)
+        routePasswords[key] = nil
+        guard routes[key] != nil else { return }
+        routes[key] = nil
+        if let data = try? JSONEncoder().encode(routes) { defaults.set(data, forKey: Self.routesKey) }
+        apply()
+    }
+
+    /// A route's saved password, for its sheet to show as dots.
+    func routePassword(_ key: String) -> String { routePasswords[key] ?? "" }
 
     func save(_ proposed: ProxySettingsValue, password: String) throws {
         if let message = proposed.validation {

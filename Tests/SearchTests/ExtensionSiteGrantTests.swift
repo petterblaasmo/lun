@@ -148,33 +148,33 @@ final class ExtensionSiteGrantTests: XCTestCase {
         let owner = Extensions.shared
         let previousAnswer = owner.answerForTests
         defer { owner.answerForTests = previousAnswer }
-        let previousTouch = Extensions.pageTouched
-        defer { Extensions.pageTouched = previousTouch }
+        let previousTouch = Extensions.shared.pageTouched
+        defer { Extensions.shared.pageTouched = previousTouch }
         func confirm() async throws -> [String: Any]? {
             try await ExtensionShims.answer([
                 "api": "permissions.confirmAllHosts", "args": [[], [pattern]],
             ], from: context, owner: owner) as? [String: Any]
         }
 
-        Extensions.pageTouched = Date()
+        Extensions.shared.pageTouched = Date()
         let unasked = try await confirm()
         XCTAssertNotNil(unasked?["error"], "no request WebKit put off")
 
         context.hasRequestedOptionalAccessToAllHosts = true
-        Extensions.pageTouched = Date(timeIntervalSinceNow: -11)
+        Extensions.shared.pageTouched = Date(timeIntervalSinceNow: -11)
         let stale = try await confirm()
         XCTAssertNotNil(stale?["error"], "longer ago than a click's 10 s")
         XCTAssertFalse(context.hasRequestedOptionalAccessToAllHosts, "a stale mark is let go")
 
         context.hasRequestedOptionalAccessToAllHosts = true
-        Extensions.pageTouched = Date()
+        Extensions.shared.pageTouched = Date()
         owner.answerForTests = false
         let declined = try await confirm()
         XCTAssertEqual(declined?["value"] as? Bool, false, String(describing: declined))
         XCTAssertFalse(context.hasAccessToAllHosts)
 
         context.hasRequestedOptionalAccessToAllHosts = true
-        Extensions.pageTouched = Date()
+        Extensions.shared.pageTouched = Date()
         owner.answerForTests = true
         let approved = try await confirm()
         XCTAssertEqual(approved?["value"] as? Bool, true, String(describing: approved))
@@ -194,8 +194,8 @@ final class ExtensionSiteGrantTests: XCTestCase {
         Extensions.shared.answerForTests = true
         defer { Extensions.shared.answerForTests = previousAnswer }
         context.hasRequestedOptionalAccessToAllHosts = true
-        Extensions.pageTouched = Date()
-        defer { Extensions.pageTouched = nil }
+        Extensions.shared.pageTouched = Date()
+        defer { Extensions.shared.pageTouched = nil }
         let reply = try await ExtensionShims.answer([
             "api": "permissions.confirmAllHosts", "args": [[], ["https://example.com/*"]],
         ], from: context, owner: Extensions.shared) as? [String: Any]

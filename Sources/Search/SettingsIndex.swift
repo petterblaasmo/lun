@@ -637,7 +637,7 @@ enum SettingsIndex {
               parent: "spaces"),
         .init(id: "profiles", group: "spaces", icon: "person.2",
               title: "Profiles", detail: "Spaces with their own sign-ins, history and bookmarks",
-              more: "In windows of their own, unless Profiles in one window is on. Extensions, passwords and settings are shared. The arrows beside each profile change their order, which the numbered shortcuts follow.",
+              more: "In windows of their own, unless Profiles in one window is on. Each has its own extensions; passwords and settings are shared. The arrows beside each profile change their order, which the numbered shortcuts follow.",
               keys: ["profiles.oneWindow"],
               words: ["profile", "accounts", "work", "personal", "reorder", "order", "shortcuts", "one window", "profiles in one window",
                       "rename", "delete", "remove", "manage", "manage profiles"]),

@@ -1673,6 +1673,15 @@ struct ContentView: View {
                     browser.windowLeft(for: NSApp.mainWindow)
                 }
             }
+            // Parked off screen by a window manager, or back on one, and in
+            // sight again: the video out since floats or goes home
+            // (Browser.windowMoved, #1640).
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didMoveNotification)) { note in
+                if ours(note) != nil { browser.windowMoved() }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification)) { note in
+                if ours(note) != nil { browser.windowShown() }
+            }
             .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.activeSpaceDidChangeNotification)) { _ in
                 if browser.prefs.keepsWindow, browser.tabs.contains(where: \.immersed) { immersing() }
                 browser.desktopChanged()
@@ -1785,12 +1794,16 @@ struct ContentView: View {
                 } else if browser.announcedTab != nil {
                     // A link just opened behind: the line goes to its tab.
                     TextLink("Go to tab", size: 13) { browser.goToAnnounced() }
+                } else if browser.announcedPopup != nil {
+                    // A tab refused as a pop-under: the line opens it.
+                    TextLink("Open", size: 13) { browser.openAnnouncedPopup() }
                 }
             }
                 .font(.system(size: 13))
                 .contentShape(Capsule())
                 .onTapGesture {
                     if let file = browser.announcedFile { NSWorkspace.shared.activateFileViewerSelecting([file]) }
+                    else if browser.announcedPopup != nil { browser.openAnnouncedPopup() }
                     else { browser.goToAnnounced() }
                 }
                 .padding(.horizontal, 18)
@@ -2695,7 +2708,7 @@ struct ContentView: View {
         // those an extension doesn't get (see ShortcutStore.adopt).
         if #available(macOS 15.4, *), !flags.intersection([.command, .option, .control]).isEmpty,
            KeyCombo(event: event).map({ !ShortcutStore.shared.keepsFromExtensions($0) }) ?? true,
-           Extensions.shared.take(event) {
+           Extensions.front.take(event) {
             return true
         }
 

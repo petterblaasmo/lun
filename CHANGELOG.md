@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.6.7
+
+- A pinned Split View can be kept in every space, as a single pin can: Keep in Every Space in its pin's menu. Every space shows the same split, in the same order and with the same pane sizes, and resizing it in one space resizes it in the others. Only in This Space takes both pages back. With Favorites on it isn't offered, since a favourite holds one page.
+- Settings opened as a tab has a wider column on a large window, so a row's description fits beside its control.
+
+## 0.6.6
+
+- Each profile has its own extensions, with their own settings and data: 1Password can show your personal vaults in one profile and your work vaults in another. The first time this version opens, each profile gets the extensions it had, signed out; a profile made after that starts with none, and deleting a profile removes its extensions.
+- A website in the side panel is spared ads and trackers as a tab is: Shield's list, a site where blocking is paused, YouTube's ads, the elements you hid and Refuse cookie banners all apply there too.
+- pCloud Pass fills the login you pick from its list. Lun passed on its request in a form WebKit turned down.
+
+## 0.6.5
+
+- Each space can send its pages through a proxy of its own: Proxy in the space's menu, with No Proxy and Custom Proxy…. If that proxy can't be reached, the space's pages fail rather than going around it; this Mac and .local names stay direct. The proxy and its password stay on this Mac, in the keychain, and aren't synced.
+- A click on a page's button may open another site in a new tab again; the pop-under blocker refused it. It still refuses on a page with a video, and for a button that covers half the page or more. A pop-up it refuses now says so at the foot of the window, with Open.
+- Sound plays on sites that copy one player's mute to the others, such as csgoskins.gg. Lun quietly mutes a paused player to hand the media keys back to Music, and the page no longer sees it.
+- A name typed without http:// whose site has no https goes to http:// instead of stopping at "The connection isn't secure".
+- In Developer Mode, an https site's card has Reach Servers on This Mac, off until you turn it on: the site's pages may then fetch from servers on this Mac, under CORS and without cookies.
+- A video floats in Picture in Picture when its window is moved off the screen, as window managers such as AeroSpace do to hide one.
+
 ## 0.6.4
 
 - 1Password's extension no longer crashes its worker on the desktop app's first message and starts it again every second, on macOS before 26.6. Every extension's port now hands WebKit one listener per event, as Chrome calls them.
