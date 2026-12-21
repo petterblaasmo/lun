@@ -61,6 +61,8 @@ final class FollowFileTests: XCTestCase {
             "appIcon",
             // The menu bar over the page in full screen (#2112).
             "menuBarOverPage",
+            // The page making room for the sidebar at the window's edge.
+            "sideMakesRoom",
         ])
     }
 
