@@ -44,11 +44,11 @@ final class HiddenColumnFindTests: XCTestCase {
             XCTAssertTrue(browser.finding)
             for turn in 1...2 {
                 browser.peek(true)
-                try await settle()
-                XCTAssertTrue(columnIsOut(in: window, over: web), "window \(round), turn \(turn): out over the page")
+                var out = try await column(out: true, in: window, over: web)
+                XCTAssertTrue(out, "window \(round), turn \(turn): out beside the page")
                 browser.peek(false)
-                try await settle()
-                XCTAssertFalse(columnIsOut(in: window, over: web), "window \(round), turn \(turn): away again")
+                out = try await column(out: false, in: window, over: web)
+                XCTAssertFalse(out, "window \(round), turn \(turn): away again")
             }
         }
     }
@@ -61,6 +61,16 @@ final class HiddenColumnFindTests: XCTestCase {
         guard let frame = window.contentView?.superview ?? window.contentView else { return false }
         let hit = frame.hitTest(frame.convert(NSPoint(x: 100, y: window.frame.height / 2), from: nil))
         return !(hit === web || hit?.isDescendant(of: web) == true)
+    }
+
+    /// Where the column is once it has got where it was sent, or after a
+    /// second and a half if it never does: the slide takes longer on a busy Mac.
+    private func column(out: Bool, in window: NSWindow, over web: WKWebView) async throws -> Bool {
+        for _ in 0..<30 {
+            try await Task.sleep(for: .milliseconds(50))
+            if columnIsOut(in: window, over: web) == out { return out }
+        }
+        return !out
     }
 
     private func makeWindow() async throws -> (Browser, NSWindow, WKWebView) {
