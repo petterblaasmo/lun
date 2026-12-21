@@ -211,7 +211,9 @@ extension Browser {
             return
         }
         holdPage(out: out, whole: whole)
-        moveColumn(out: out, docking: true, change)
+        // Laid out whole, nothing of the page is laid out on the way, and
+        // the column keeps the quick spring it had over the page.
+        moveColumn(out: out, docking: !whole, change)
         if !out, leavingOnGlass {
             leaveOnGlass(false, after: Motion.reduced || Motion.fadesColumn ? Motion.columnAway + 0.1 : Motion.foldRested(out: false))
         }

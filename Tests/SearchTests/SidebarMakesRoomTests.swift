@@ -131,20 +131,22 @@ final class SidebarMakesRoomTests: XCTestCase {
         }
     }
 
-    /// Away from the window's edge, beside the page, it is still over the
-    /// page as long as ⌘S's spring takes; as a card, the card's shorter one.
-    func testHowLongItIsStillThereGoingAway() {
-        let store = Store.settings
-        let was = store.object(forKey: Motion.makesRoomKey)
-        defer { store.set(was, forKey: Motion.makesRoomKey) }
-        store.set(false, forKey: Motion.makesRoomKey)
-        let card = Motion.columnAway
-        store.set(true, forKey: Motion.makesRoomKey)
-        let beside = Motion.columnAway
-        guard !Motion.reduced, Motion.slide(out: false) == nil else { return }
-        XCTAssertEqual(card, 0.2)
-        XCTAssertEqual(beside, Motion.dockResponse)
-        XCTAssertEqual(Motion.stripAway, 0.2)
+    /// Laid out whole, what WebKit drew stays against the edge that doesn't
+    /// move: wider, its near side under the column; narrower, the room
+    /// beside the column in the page's own colour until the column is there.
+    func testAWholeRideKeepsTheDrawingAgainstTheFarEdge() {
+        let goal = CGSize(width: 1000, height: 800)
+        for behind in [0, 0.5, 1] as [CGFloat] {
+            let left = PageRide(goal: goal, left: 0.6, leading: true, whole: true)
+            XCTAssertEqual(left.shift(drawn: 1250, width: 1100, behind: behind), -150)
+            XCTAssertEqual(left.shift(drawn: 1000, width: 1100, behind: behind), 100)
+            XCTAssertEqual(left.shift(drawn: 1100, width: 1100, behind: behind), 0)
+            // The column on the right: the page's leading edge stays.
+            let right = PageRide(goal: goal, left: 0.6, leading: false, whole: true)
+            XCTAssertEqual(right.shift(drawn: 1250, width: 1100, behind: behind), 0)
+        }
+        // ⌘S's, carried: no more than a few points bare beside the column.
+        XCTAssertLessThanOrEqual(PageRide(goal: goal, left: 0.6, leading: true).shift(drawn: 1000, width: 1100, behind: 0), PageRide.bare)
     }
 
     /// Laid out whole: the size it ends at, whatever was asked or drawn.

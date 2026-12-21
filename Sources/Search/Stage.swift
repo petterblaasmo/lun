@@ -394,13 +394,14 @@ struct PageRide {
     var leading: Bool
     /// How much of what is left the card goes in a second, at its pace now.
     var pace: CGFloat = 0
-    /// Laid out at `goal` at once, and only carried on the way: the folded
-    /// column out for a look and back where the page makes room for it
-    /// (Browser.peek). Given each size on the way, as ⌘S's slide does, a
-    /// page was laid out again some 25 times a slide, and a heavy one
-    /// (GitHub, YouTube) fell behind the column and kept reflowing after it
-    /// had landed. Once, WebKit lays it out while the column starts, and the
-    /// rest of the slide only moves what it drew.
+    /// Laid out at `goal` at once: the folded column out for a look and back
+    /// where the page makes room for it (Browser.peek). Given each size on
+    /// the way, as ⌘S's slide does, a page was laid out again some 25 times
+    /// a slide, and a heavy one (GitHub, YouTube) fell behind the column and
+    /// kept reflowing after it had landed. Once, WebKit lays it out as the
+    /// column starts; what it drew stays against the edge that doesn't
+    /// move (`shift`), and only the column moves, over it or into the room
+    /// it left in the page's own colour.
     var whole = false
 
     /// Twice over this, or once over `stuck`, and the page is a slow one.
@@ -437,6 +438,11 @@ struct PageRide {
     /// too wide stays under the column, and its far end where it belongs.
     func shift(drawn: CGFloat, width: CGFloat, behind: CGFloat) -> CGFloat {
         guard leading else { return 0 }
+        // Laid out once: where it will be, so nothing of it moves once
+        // WebKit has drawn it at its new size. Carried along instead, a
+        // narrower drawing had a band bare at the far edge for the whole
+        // slide, and what was against that edge went one way and back.
+        if whole { return width - drawn }
         let late = width - drawn
         if late < 0, goal.width >= width, behind < 1 { return late }
         let trail = (Self.trail + (Self.slowTrail - Self.trail) * behind) * left
