@@ -1001,10 +1001,7 @@ enum Motion {
     /// all the way, so the page never turns back on itself. 90% in 160ms.
     /// (Out for a look beside the page, the page is laid out once, and the
     /// column keeps `fold`'s numbers: see PageRide.whole.)
-    static var dockResponse: Double { testDockResponse ?? 0.26 }
-
-    /// Bench "foldframes"' stand-in for that spring, to time another.
-    nonisolated(unsafe) static var testDockResponse: Double?
+    static let dockResponse: Double = 0.26
 
     static func docking(out: Bool) -> Animation? {
         if reduced { return nil }
@@ -1032,10 +1029,9 @@ enum Motion {
 
     nonisolated static let slidesKey = "sidebar.slides"
 
-    /// Settings' "Page makes room for the sidebar" (Preferences.sideMakesRoom),
-    /// read here from the store as `slidesKey` is.
+    /// Where Settings' "Page makes room for the sidebar" is kept
+    /// (Preferences.sideMakesRoom).
     nonisolated static let makesRoomKey = "sidebar.makesRoom"
-    static var makesRoom: Bool { Store.settings.bool(forKey: makesRoomKey) }
 
     /// Slide the column in and out with the Mac's Reduce Motion on: the
     /// column fades in place where it would slide, as Apple's own sidebars
@@ -1714,7 +1710,7 @@ struct CardClip: ViewModifier, Animatable {
     /// Where the card is going, not animated, while `laid` is set: what the
     /// pages are laid out for as they go along (PageRide).
     var goal = EdgeInsets()
-    /// The pages laid out at `goal` at once, and carried there (PageRide.whole).
+    /// The pages laid out at `goal` at once (PageRide.whole).
     var whole = false
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>,

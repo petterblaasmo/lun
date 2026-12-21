@@ -22,7 +22,6 @@ final class SidebarMakesRoomTests: XCTestCase {
         browsers = []
         restore?()
         restore = nil
-        Motion.testDockResponse = nil
         Motion.testReduceMotion = nil
         try await super.tearDown()
     }
@@ -33,10 +32,8 @@ final class SidebarMakesRoomTests: XCTestCase {
         defer { store.set(was, forKey: Motion.makesRoomKey) }
         store.removeObject(forKey: Motion.makesRoomKey)
         XCTAssertFalse(Preferences().sideMakesRoom)
-        XCTAssertFalse(Motion.makesRoom)
         store.set(true, forKey: Motion.makesRoomKey)
         XCTAssertTrue(Preferences().sideMakesRoom, "read back at the next launch")
-        XCTAssertTrue(Motion.makesRoom)
         // A switch of its own, not one of the retired ones fixed at a value.
         XCTAssertFalse(RetiredSettings.keys.contains(Motion.makesRoomKey))
         XCTAssertFalse(RetiredSettings.fixed.contains { $0.key == Motion.makesRoomKey })
