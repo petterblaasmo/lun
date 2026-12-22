@@ -227,6 +227,9 @@ struct SpaceColourField: View {
         return ZStack {
             shape.fill(ground)
             if glassy {
+                if browser.prefs.glassDark > 0 {
+                    shape.fill(Color.black.opacity(browser.prefs.glassDark))
+                }
                 PickerGlassTint(look: space.look, clear: browser.prefs.glassClear)
             } else {
                 SpaceWash(look: space.look)

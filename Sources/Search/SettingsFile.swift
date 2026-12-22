@@ -62,6 +62,7 @@ enum SettingsFile {
         bool("window.glass", \.glass),
         bool("window.menuBarOver", \.menuBarOverPage),
         number("window.glass.grain", \.glassGrain, in: 0...1),
+        number("window.glass.dark", \.glassDark, in: 0...1),
         number("window.glass.clear", \.glassClear, in: 0...1),
         choice("app.icon", \.appIcon),
         // The tabs and the column.

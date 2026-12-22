@@ -91,6 +91,7 @@ enum KeptSettings {
         keep("addressPlace", \.addressPlace)
         keep("glass", \.glass)
         keep("glassGrain", \.glassGrain)
+        keep("glassDark", \.glassDark)
         keep("glassClear", \.glassClear)
         keep("liquidTabs", \.liquidTabs)
         keep("glassStyle", \.glassStyle)
