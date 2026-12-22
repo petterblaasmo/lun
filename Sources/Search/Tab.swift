@@ -2241,12 +2241,15 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// side heard it was in.
     func madeFilled() { noteMadeSent() }
 
-    /// Saved or said no to: the try it was sent with asks nothing more. One
-    /// that Apple Passwords took is known as filled in from there.
-    func madeAnswered(_ made: HeldPassword.Kept, inApple user: String?) {
+    /// Saved or said no to: the try it was sent with asks nothing more.
+    /// Saved, it is a login like any other from here on: one that Apple
+    /// Passwords took is known as filled in from there. Said no to and sent
+    /// once more, it is held again (noteMadeSent).
+    func madeAnswered(_ made: HeldPassword.Kept, saved: Bool, inApple user: String?) {
         if sent?.password == made.password { sent = nil }
-        guard let user, madePassword?.matches(origin: made.origin, password: made.password) == true else { return }
+        guard saved, madePassword?.matches(origin: made.origin, password: made.password) == true else { return }
         madePassword = nil
+        guard let user else { return }
         appleFill = AppleFill(host: made.host, user: user, password: made.password)
     }
 

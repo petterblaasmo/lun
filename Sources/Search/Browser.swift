@@ -1458,7 +1458,7 @@ final class Browser: NSObject, ObservableObject {
             if offer.made != nil { offering = offer }
             return
         }
-        if let made = offer.made { madePasswords.answered(made) }
+        if let made = offer.made { madePasswords.answered(made, saved: true) }
         relist()
         announce(offer.changed ? "Password updated for \(login.host)" : "Password saved for \(login.host)")
     }
@@ -1478,7 +1478,7 @@ final class Browser: NSObject, ObservableObject {
             // Where it was last used is where it is offered from now on.
             same.clear = login.clear
             Vault.touch(same)
-            if let made { madePasswords.answered(made.id) }
+            if let made { madePasswords.answered(made.id, saved: true) }
             return
         }
         let offer = Offer(login: login, changed: known.contains { $0.user == login.user },
@@ -1507,8 +1507,10 @@ final class Browser: NSObject, ObservableObject {
             // Closed, or another question came up while Apple's helper was
             // asked; or the page sent it again, or took it, which asks anew.
             guard !retired else { return madePasswords.askNext() }
-            guard madePasswords.held(made.id)?.step == .asking, madePasswords.held(made.id)?.kept == made,
+            guard let now = madePasswords.held(made.id), now.step == .asking,
                   offering == nil || offering?.made == made.id else { return }
+            // Its name learnt or its page's answer heard meanwhile.
+            guard now.kept == made else { return offerMade(now) }
             guard let found else { return offerOwn(login, made: made) }
             offering = Offer(login: login, changed: found == .update, apple: place, made: made.id, unsure: !made.taken)
         }
@@ -1539,7 +1541,7 @@ final class Browser: NSObject, ObservableObject {
                     self?.prefs.applePasswords == true
                 }
                 if result == .saved {
-                    if let made { held.answered(made, inApple: login.user) }
+                    if let made { held.answered(made, saved: true, inApple: login.user) }
                     self?.announce(updating ? "Password updated in Apple Passwords" : "Password saved in Apple Passwords")
                     return
                 }

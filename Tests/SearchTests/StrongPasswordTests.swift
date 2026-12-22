@@ -367,6 +367,18 @@ final class StrongPasswordTests: XCTestCase {
         XCTAssertEqual(store.all.map(\.password), ["made"])
     }
 
+    /// The name heard while Apple's helper is asked whose it is: the
+    /// question comes all the same, with it.
+    func testWhatIsLearntWhileAskingIsInTheQuestion() async throws {
+        let (browser, tab, _) = try browser()
+        defer { browser.closeAll(); browser.prefs.applePasswords = false }
+        fill(browser, tab, user: "ada")
+        browser.madePasswords.left(tab)
+        browser.madePasswords.hold("made", user: "ada2", origin: site, host: "example.com", tab: tab, browser: browser, box: nil)
+        try await settle("asked about") { browser.offering != nil }
+        XCTAssertEqual(browser.offering?.login.user, "ada2")
+    }
+
     func testAfterACrashItIsAskedAboutAtTheNextLaunch() async throws {
         let kept = HeldPassword.Kept(id: UUID(), origin: site, host: "example.com", user: "ada", password: "made", made: Date())
         let old = HeldPassword.Kept(id: UUID(), origin: site, host: "example.com", user: "eve", password: "older",

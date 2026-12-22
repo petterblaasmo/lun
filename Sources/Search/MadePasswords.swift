@@ -171,11 +171,11 @@ final class MadePasswords {
     }
 
     /// Saved, or said no to: only then is it let go.
-    func answered(_ id: UUID, inApple user: String? = nil) {
+    func answered(_ id: UUID, saved: Bool = false, inApple user: String? = nil) {
         guard let one = held(id) else { return }
         all.removeAll { $0 === one }
         write()
-        one.tab?.madeAnswered(one.kept, inApple: user)
+        one.tab?.madeAnswered(one.kept, saved: saved, inApple: user)
     }
 
     /// At launch, once a kept pairing is picked up. A copy without the
