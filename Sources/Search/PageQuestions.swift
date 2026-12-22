@@ -104,7 +104,7 @@ struct PasswordOffer: View {
                     Text(offer.changed ? "Update your password?" : "Save your password?")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Palette.ink)
-                    Text("For \(offer.login.host), in your Mac’s keychain")
+                    Text("For \(offer.login.host), \(offer.apple == nil ? "in your Mac’s keychain" : "in Apple Passwords")")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)
                         .lineLimit(2)

@@ -978,6 +978,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private(set) var fieldTyped = ""
     /// A box that takes something other than a sign-in.
     enum Fill: Equatable {
+        /// A new password: one made up for it (StrongPassword).
+        case generate(NewPasswordBox)
         /// A detail on your own card in Contacts (MeCard): its kind, as
         /// autocomplete names it ("email", "postal-code"…), and the page's
         /// number for the box, which a pick has to find the caret still in.
@@ -1213,6 +1215,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// it isn't offered a second place in Search's keychain. A keyed hash of
     /// the password, never the password.
     var appleFill: AppleFill?
+    /// The password last made up for this page (StrongPassword), so the one
+    /// it sends is known for it. A keyed hash, never the password.
+    var madePassword: MadePassword?
 
     /// A tab a script opened through the bench, beside yours. Signed in as
     /// you, so it sees what you see — but never selected for you, never in
@@ -2204,7 +2209,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// Whether the sign-in worked is only known afterwards: a page that
     /// comes back without a password box took it, one that still has the
     /// box refused it, and only the first is worth remembering.
-    private var sent: (host: String, user: String, password: String, clear: Bool, at: Date)?
+    private var sent: (host: String, user: String, password: String, clear: Bool, at: Date, origin: String?)?
+
+    /// The origin the login handed to `onCredentials` was sent from.
+    var sentOrigin: String?
 
     func sentSignIn(user: String, password: String) {
         // The host now, while the page is still the sign-in page: a moment
@@ -2215,7 +2223,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // A password page with no name on it: the name is the one the step
         // before was sent with.
         let user = user.isEmpty ? givenName() ?? "" : user
-        sent = (bare, user, password, pageAddress?.scheme?.lowercased() == "http", Date())
+        sent = (bare, user, password, pageAddress?.scheme?.lowercased() == "http", Date(),
+                pageAddress.flatMap(Self.origin(of:)))
     }
 
     /// A form of this page's on its way out, as the browser is asked
@@ -2260,6 +2269,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                 if (still as? Bool) == true { return }
                 self.sent = nil
                 self.named = nil
+                // One made up for the page is kept only once the page is
+                // known to have moved on, not when it couldn't be asked.
+                if self.madePassword?.matches(origin: sent.origin, password: sent.password) == true, (still as? Bool) != false {
+                    self.sent = sent
+                    return
+                }
+                self.sentOrigin = sent.origin
                 self.onCredentials?(self, sent.host, sent.user, sent.password, sent.clear)
             }
         }
@@ -2281,6 +2297,19 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// alone (see `fill`).
     func fillCode(_ code: String, onlyOn page: URL, done: ((Bool) -> Void)? = nil) {
         callForms("code(code)", ["code": code], onlyOn: page, done: done)
+    }
+
+    /// The first of `made` the page's own pattern takes, into the box it was
+    /// offered under and the one that repeats it, on that page alone. `done`
+    /// hears which one went in, or nil.
+    func fillMade(_ made: [String], box: String, onlyOn page: URL, done: @escaping (String?) -> Void) {
+        guard let origin = Self.origin(of: page) else { done(nil); return }
+        web.callInSearch("""
+            if (location.origin !== origin || !window.__officeForms) return -1;
+            return window.__officeForms.generate(box, made);
+            """, arguments: ["origin": origin, "box": box, "made": made]) { at in
+            done((at as? Int).flatMap { made.indices.contains($0) ? made[$0] : nil })
+        }
     }
 
     /// A first step's name alone, picked from the accounts under its box.

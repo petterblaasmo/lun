@@ -1302,7 +1302,18 @@ final class Browser: NSObject, ObservableObject {
         let login: Login
         /// The same account is already kept, with a different password.
         let changed: Bool
+        /// Set for a password made up here that goes to Apple Passwords:
+        /// where it was sent from. Nil: Lun's own keychain.
+        var apple: AppleSave?
     }
+
+    struct AppleSave: Equatable {
+        let origin: String
+        let tab: Tab.ID
+    }
+    /// Counts the sign-ins sent, so an answer about one doesn't bring its
+    /// question up over a later one's.
+    private var credentials = 0
 
     /// The accounts kept for the site whose sign-in box has the caret, and
     /// where that box is — a list hangs from it, and a click fills the form.
@@ -1350,6 +1361,8 @@ final class Browser: NSObject, ObservableObject {
         /// Passwords app keeps a code for, without the codes.
         var codes: [AppleCode] = []
         var appleHost: String?
+        /// Hung from a box for a new password: the one row that makes one up.
+        var generation: NewPasswordBox?
         /// Apple Passwords is on but not paired: a row to connect.
         var appleConnect = false
         /// Apple Passwords is off and Search keeps nothing for this site: a
@@ -1424,6 +1437,10 @@ final class Browser: NSObject, ObservableObject {
     func keepOffer() {
         guard let offer = offering else { return }
         offering = nil
+        if let place = offer.apple {
+            keepInApple(offer.login, place, updating: offer.changed)
+            return
+        }
         let login = offer.login
         guard Vault.save(host: login.host, user: login.user, password: login.password, used: Date(), clear: login.clear) else {
             announce("The keychain refused it")
@@ -1434,6 +1451,99 @@ final class Browser: NSObject, ObservableObject {
     }
 
     func dropOffer() { offering = nil }
+
+    /// Lun's own keychain, asked: unless it has that very password already.
+    private func offerOwn(_ login: Login) {
+        let known = Vault.kept(for: login.host)
+        // Nothing to ask about one that is already known. Only that
+        // account's secret is read, not every one kept for the site.
+        if var same = known.first(where: { $0.user == login.user }).flatMap(Vault.login), same.password == login.password {
+            // Where it was last used is where it is offered from now on.
+            same.clear = login.clear
+            Vault.touch(same)
+            return
+        }
+        let offer = Offer(login: login, changed: known.contains { $0.user == login.user })
+        guard offering != offer else { return }
+        offering = offer
+    }
+
+    /// A password made up here, which the page has taken: asked about for
+    /// Apple Passwords, as a new account or as the new password of the one
+    /// it keeps. Where that can't be done — not connected any more, no name
+    /// to keep it under, several accounts it could be — Lun's own keychain is
+    /// asked for instead: nobody but the page has seen this password.
+    private func offerMade(_ login: Login, origin: String, tab: Tab) {
+        var login = login
+        // A change of password seldom says whose: the account just filled in
+        // here from Apple Passwords is the one, and the question names it.
+        if login.user.isEmpty, let filled = tab.appleFill, ApplePasswords.belongs([login.host], to: filled.host) { login.user = filled.user }
+        let apple = applePasswords, mine = credentials, place = AppleSave(origin: origin, tab: tab.id)
+        guard apple.entitled, prefs.applePasswords, apple.state == .paired, !login.user.isEmpty else { return offerOwn(login) }
+        Task { [weak self, login] in
+            let found = await apple.place(for: login.user, origin: origin, tab: place.tab)
+            guard let self, !retired, credentials == mine else { return }
+            guard let found else { return offerOwn(login) }
+            offering = Offer(login: login, changed: found == .update, apple: place)
+        }
+    }
+
+    private func keepInApple(_ login: Login, _ place: AppleSave, updating: Bool) {
+        let apple = applePasswords, mine = credentials
+        Task { [weak self] in
+            var trouble = "Apple Passwords didn't take it"
+            do {
+                let result = try await apple.saveLogin(user: login.user, password: login.password, origin: place.origin,
+                                                       tab: place.tab, updating: updating) { [weak self] in
+                    self?.prefs.applePasswords == true
+                }
+                if result == .saved {
+                    self?.announce(updating ? "Password updated in Apple Passwords" : "Password saved in Apple Passwords")
+                    return
+                }
+                if result == .unconfirmed { trouble = "Apple Passwords didn't say whether it was saved" }
+            } catch {}
+            guard let self, !retired else { return }
+            announce(trouble)
+            // Not lost: asked about for Lun's own keychain.
+            if credentials == mine { offerOwn(login) }
+        }
+    }
+
+    /// Whether a password may be made up for a box on this page: only where
+    /// it could be saved afterwards.
+    private func makesPasswords(for tab: Tab, host: String) -> Bool {
+        guard applePasswords.entitled, prefs.applePasswords, applePasswords.state == .paired,
+              prefs.fillsPasswords, prefs.savesPasswords, !tab.agent, !Vault.isNever(Self.bare(host)),
+              ApplePasswords.offers(on: tab.pageAddress, privateTab: tab.shy) != nil
+        else { return false }
+        if #available(macOS 15.4, *), Extensions.of(profileID).passwordSavingTakenBy != nil { return false }
+        return true
+    }
+
+    /// As Tab.sentSignIn names a site to the Vault.
+    private static func bare(_ host: String) -> String { host.hasPrefix("www.") ? String(host.dropFirst(4)) : host }
+
+    /// "Use Strong Password" picked: made now, and put in the boxes it was
+    /// offered for if the page and its boxes are still the same. Not kept
+    /// anywhere: the page sending it, and moving on, brings up the question.
+    func useStrongPassword() {
+        lowering?.cancel()
+        guard let list = suggesting, let box = list.generation, let page = list.page,
+              let tab = tabs.first(where: { $0.id == list.tab }), Date().timeIntervalSince(list.shown) > 0.5 else { return }
+        suggesting = nil
+        guard inFront(tab), let origin = Tab.origin(of: page), Tab.origin(of: tab.pageAddress) == origin,
+              makesPasswords(for: tab, host: list.host) else { return }
+        tab.fillMade(StrongPassword.candidates(for: box), box: box.id, onlyOn: page) { [weak self, weak tab] made in
+            MainActor.assumeIsolated {
+                guard let made else {
+                    self?.announce("This page wants a password of its own kind: type one")
+                    return
+                }
+                tab?.madePassword = MadePassword(origin: origin, password: made)
+            }
+        }
+    }
 
     // MARK: - cards (Cards.swift)
 
@@ -1558,6 +1668,9 @@ final class Browser: NSObject, ObservableObject {
         }
         lowering?.cancel()
         field = (tab.id, spot, passwords, name, code)
+        // The current password just picked: the new one's box is another
+        // question, not the same list coming back.
+        if case .generate = fill, pickedInto == tab.id { pickedInto = nil }
         guard inFront(tab), pickedInto != tab.id,
               let host = curtain.host(of: tab.pageAddress)
         else { return }
@@ -1584,6 +1697,17 @@ final class Browser: NSObject, ObservableObject {
         }
         looked = (tab.id, host, inTheClear, name, wide, code, fill)
         lookedFrame = frameKey
+        if case .generate(let box) = fill {
+            appleAsk += 1
+            guard makesPasswords(for: tab, host: host), !StrongPassword.candidates(for: box).isEmpty,
+                  Suggesting.raised(own: false, invites: true, manager: passwordManagerOn(tab)) else {
+                suggesting = nil
+                return
+            }
+            suggesting = Suggesting(tab: tab.id, spot: spot, logins: [], host: host, clear: false,
+                                    generation: box, page: tab.pageAddress)
+            return
+        }
         if code {
             hangCodes(from: tab, spot, host: host, wide: wide)
             return
@@ -1634,7 +1758,7 @@ final class Browser: NSObject, ObservableObject {
         // and allowed.
         let box: Int? = switch fill {
         case .contact(_, let box), .card(_, let box): box
-        case nil: nil
+        case .generate, nil: nil
         }
         let contacts: [MeCard.Offer] = {
             guard case .contact(let kind, _) = fill else { return [] }
@@ -1961,6 +2085,12 @@ final class Browser: NSObject, ObservableObject {
         suggesting = list
     }
 
+    /// For a test run only: the question about a password made up on `tab`.
+    func testOfferMade(_ login: Login, updating: Bool, on tab: Tab) {
+        guard Store.testing else { return }
+        offering = Offer(login: login, changed: updating, apple: AppleSave(origin: "https://" + login.host, tab: tab.id))
+    }
+
     /// Pairing with Apple Passwords from under a sign-in box: the card that
     /// takes the code, over the page it was asked from. Native, never in the
     /// page; the page learns nothing of it.
@@ -2120,6 +2250,7 @@ final class Browser: NSObject, ObservableObject {
         case .apple(let login): choose(login)
         case .code(let code): choose(code)
         case .connect: connectApplePasswords()
+        case .generate: useStrongPassword()
         case .offer: useApplePasswords()
         case .contact(let contact): choose(contact, alone: alone)
         case .card(let card): choose(card)
@@ -10459,23 +10590,17 @@ final class Browser: NSObject, ObservableObject {
             // A password manager extension that asked Chrome's way to do the
             // saving itself.
             if #available(macOS 15.4, *), Extensions.of(profileID).passwordSavingTakenBy != nil { return }
-            // Just filled from the Passwords app: it is kept there already.
-            if tab.appleFill?.matches(host: host, user: user, password: password) == true { return }
-            let known = Vault.kept(for: host)
-            // Nothing to ask about one that is already known. Only that
-            // account's secret is read, not every one kept for the site.
-            if var same = known.first(where: { $0.user == user }).flatMap(Vault.login), same.password == password {
-                // Where it was last used is where it is offered from now on.
-                same.clear = clear
-                Vault.touch(same)
+            credentials += 1
+            let login = Login(host: host, user: user, password: password, used: nil, clear: clear)
+            // Made up here (useStrongPassword), and the page has taken it.
+            if let made = tab.madePassword, made.matches(origin: tab.sentOrigin, password: password) {
+                tab.madePassword = nil
+                offerMade(login, origin: made.origin, tab: tab)
                 return
             }
-            let offer = Offer(
-                login: Login(host: host, user: user, password: password, used: nil, clear: clear),
-                changed: known.contains { $0.user == user }
-            )
-            guard offering != offer else { return }
-            offering = offer
+            // Just filled from the Passwords app: it is kept there already.
+            if tab.appleFill?.matches(host: host, user: user, password: password) == true { return }
+            offerOwn(login)
         }
         tab.onCardSent = { [weak self] tab, host, fields in
             self?.cardSent(from: tab, site: host, fields)

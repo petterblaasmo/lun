@@ -99,10 +99,12 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
                     // `wide` then means it says so, rather than a guess.
                     // A box for a detail of your own: what hangs from it is
                     // your card in Contacts, not an account.
+                    // A box for a new password, in the page itself alone.
+                    let new = message.frameInfo.isMainFrame ? (body["generate"] as? [String: Any]).flatMap(Self.newPassword) : nil
                     tab?.fieldFocused(CGRect(x: x, y: y, width: w, height: h), passwords: body["passwords"] as? Bool ?? true,
                                       name: body["name"] as? Bool ?? false, wide: body["wide"] as? Bool ?? true,
                                       code: body["code"] as? Bool ?? false, typed: body["typed"] as? String ?? "",
-                                      fill: card.map { .card($0, box: body["box"] as? Int ?? 0) }
+                                      fill: new.map { .generate($0) } ?? card.map { .card($0, box: body["box"] as? Int ?? 0) }
                                         ?? (body["contact"] as? String).map { .contact($0, box: body["box"] as? Int ?? 0) })
                 } else {
                     tab?.fieldFocused(nil)
@@ -118,6 +120,12 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
                 break
             }
         }
+    }
+
+    nonisolated static func newPassword(_ said: [String: Any]) -> NewPasswordBox? {
+        guard let id = said["id"] as? String, !id.isEmpty else { return nil }
+        return NewPasswordBox(id: id, rules: (said["rules"] as? String).map { String($0.prefix(1000)) },
+                              minLength: said["min"] as? Int, maxLength: said["max"] as? Int)
     }
 
     /// Whether a frame's origin is the page's own: scheme, host and port,
@@ -1096,7 +1104,80 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         if (!isFrame(a)) return null;
         return formsOf(a) || false;
       }
+      // The box a made-up password would go in, and the one that repeats it:
+      // the first new password of its form, still empty, on an https page
+      // that sends it over https. A box for the current password may stand
+      // before it, and is left alone. Anything else — a second new
+      // password that isn't said to be the same one — is yours to fill in.
+      var generation = null, made = null;
+      var repeats = /confirm|repeat|again|retype|re-?enter|verif|bekreft|gjenta|bekr\\u00e6ft|gentag|upprepa|wiederhol|best\\u00e4tig|herhaal|r[e\\u00e9]p[e\\u00e9]t|repet|confer|ripeti/;
+      function takesMade(b) {
+        return b.isConnected && maskedBox(b) && !b.disabled && !b.readOnly && !b.value && shown(b) && !forPasskeys(b);
+      }
+      function newBoxes(el) {
+        if (framed || location.protocol !== 'https:' || !el || el.tagName !== 'INPUT' || !newPassword(el) || !takesMade(el)) return null;
+        var form = formOf(el);
+        // Asked of the attribute: a box named "action" would answer for the form.
+        var action = form && form.getAttribute('action');
+        if (action) { try { if (new URL(action, document.baseURI).protocol !== 'https:') return null; } catch (e) { return null; } }
+        var root = form || (el.getRootNode ? el.getRootNode() : document);
+        var all = Array.prototype.filter.call(root.querySelectorAll(passwordBoxes), function (b) { return b === el || shown(b); });
+        var at = all.indexOf(el), before = all.slice(0, at), after = all.slice(at + 1);
+        if (before.length > 1 || before.some(function (b) { return newPassword(b); }) || after.length > 1) return null;
+        if (after.length) {
+          var again = after[0];
+          if (tokens(again).indexOf('current-password') >= 0 || !takesMade(again)) return null;
+          if (!newPassword(again) && !repeats.test(words(again) + ' ' + caption(again))) return null;
+        }
+        return [el].concat(after);
+      }
+      function generationFor(el) {
+        var boxes = newBoxes(el);
+        if (!boxes) return null;
+        // The same boxes keep their number: said again on every scroll.
+        if (generation && generation.boxes.length === boxes.length
+            && boxes.every(function (b, i) { return b === generation.boxes[i]; })) return generation;
+        var min = 0, max = -1, rules = '';
+        boxes.forEach(function (b) {
+          if (b.minLength > min) min = b.minLength;
+          if (b.maxLength >= 0 && (max < 0 || b.maxLength < max)) max = b.maxLength;
+          rules = rules || b.getAttribute('passwordrules') || '';
+        });
+        return { id: 'g' + (++generations), boxes: boxes, form: formOf(el), min: min, max: max, rules: rules };
+      }
+      var generations = 0;
       window.__officeForms = {
+        // The first of `offers` the boxes' own pattern takes, into the box
+        // `id` names and the one that repeats it: which one, or -1.
+        generate: function (id, offers) {
+          var target = generation, el = active();
+          if (!target || target.id !== id || el !== target.boxes[0] || generationFor(el) !== target) return -1;
+          var at = -1;
+          for (var i = 0; i < offers.length && at < 0; i++) {
+            // On a box of our own: nothing of the page hears of one that
+            // doesn't fit.
+            var fits = target.boxes.every(function (b) {
+              if (!b.pattern) return true;
+              var probe = document.createElement('input');
+              probe.pattern = b.pattern;
+              probe.value = offers[i];
+              return !probe.validity.patternMismatch;
+            });
+            if (fits) at = i;
+          }
+          if (at < 0) return -1;
+          generation = null;
+          for (var j = 0; j < target.boxes.length; j++) {
+            var b = target.boxes[j];
+            // The page hears the first box fill, and may change the second.
+            if (formOf(b) !== target.form || !takesMade(b)) return -1;
+            keepSecret(b);
+            touch(b);
+            put(b, offers[at]);
+          }
+          made = target.boxes[0];
+          return at;
+        },
         fill: function (user, password) {
           var frame = inFrame();
           if (frame === false) return false;
@@ -1197,6 +1278,9 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         // there by itself is not a sign-in going out. The one last typed in
         // goes with its own name, not a sign-up form's above it.
         if (lastTyped && lastTyped.isConnected && lastTyped !== both.pass) both = pair(lastTyped) || both;
+        // A made-up password goes out as the new one, whichever box of its
+        // form was typed in last: the current one, often.
+        if (made && made.isConnected && made.value && both.pass !== made && formOf(made) === formOf(both.pass)) both = pair(made) || both;
         if (!both.pass.value || !touched.has(both.pass)) return;
         offered = Date.now();
         window.webkit.messageHandlers.officeForms.postMessage({
@@ -1384,6 +1468,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           var seen = judge(el);
           var coded = !seen && codeBox(el);
           // A sign-in frame of another origin: its sign-in boxes alone.
+          generation = !seen && !coded && !remote ? generationFor(el) : null;
           var c = !seen && !coded && !remote ? cardsOn() : null;
           var card = c ? c.verdict(el) : null;
           // What the name box holds as the caret comes to it. From then on
@@ -1408,7 +1493,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         var passwords = !!verdict;
         var name = !!(verdict && verdict.name);
         var wide = code ? judged.sure : !verdict || verdict.wide;
-        if (passwords || code || contact || card || forPasskeys(el)) {
+        if (passwords || generation || code || contact || card || forPasskeys(el)) {
           // A sign-in frame of another origin can't see where it sits on
           // the page: its box is said within it, and the page adds that.
           var r = el.getBoundingClientRect(), at = framed && !remote ? offset() : { x: 0, y: 0 };
@@ -1422,7 +1507,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
         // another origin: the page doesn't speak for that one's boxes
         // (FormRelay), so it says the caret left.
         if (framed && !remote && !rect && !document.hasFocus()) return;
-        var now = typing + (rect ? ' ' + passwords + ' ' + name + ' ' + wide + ' ' + code + ' ' + contact + ' ' + card + ' ' + rect.x + ' ' + rect.y + ' ' + rect.w + ' ' + rect.h + ' ' + typed : '');
+        var now = typing + (rect ? ' ' + passwords + ' ' + name + ' ' + wide + ' ' + code + ' ' + contact + ' ' + card + ' ' + (generation && generation.id) + ' ' + rect.x + ' ' + rect.y + ' ' + rect.w + ' ' + rect.h + ' ' + typed : '');
         if (scrolled === true && now === said) return;
         said = now;
         if (rect && hungFrom && hungFrom !== el && contactScope(hungFrom) !== contactScope(el)) {
@@ -1439,6 +1524,7 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           code: code,
           contact: contact,
           card: card,
+          generate: generation && { id: generation.id, rules: generation.rules, min: generation.min, max: generation.max },
           box: card ? cards.idOf(el) : contact ? boxId(el) : null,
           typed: typed
         });
@@ -1482,6 +1568,8 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // this runs before the page's own listeners, and a page that makes the
       // box its password's on the first letter would have that letter said.
       document.addEventListener('input', function (e) {
+        // Something in the box: no longer one to make a password up for.
+        if (generation && boxOf(e) === judged.el) { caret(); return; }
         if (!e.isTrusted || !judged.named || boxOf(e) !== judged.el) return;
         var el = judged.el;
         if (!stillNamed()) { caret(true); return; }
