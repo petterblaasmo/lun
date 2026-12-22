@@ -1112,10 +1112,11 @@ final class ApplePasswordsTests: XCTestCase {
         first.quitting()
 
         let second = kept.apple(pairings)
-        async let picking: Void = second.resume()
+        // On this actor, so it has begun by the time Connect is chosen.
+        let picking = Task { await second.resume() }
         await Task.yield()
         await second.connect()
-        await picking
+        await picking.value
         XCTAssertEqual(second.state, .paired)
         XCTAssertNil(second.trouble)
         XCTAssertEqual(fake.handshakes, 1)
@@ -1172,7 +1173,8 @@ final class ApplePasswordsTests: XCTestCase {
                                   keeper: Data(repeating: 2, count: 32))
         let pairings = Pairings()
         pairings.kept = lost
-        let nobody = ApplePasswords(makeLink: { throw ApplePasswordsError.gone }, pairings: pairings, findKept: { nil })
+        let nobody = ApplePasswords(makeLink: { throw ApplePasswordsError.gone }, pairings: pairings, findKept: { nil },
+                                    keeps: { true }, entitled: true)
         await nobody.resume()
         XCTAssertEqual(nobody.state, .idle)
         XCTAssertNil(pairings.kept)
