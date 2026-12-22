@@ -76,7 +76,7 @@ struct RowInk: Equatable {
     /// The least contrast of anything written in the row, on the colour
     /// itself or on a button's ground over it. A hair over WCAG's 4.5, for
     /// what rounding to eight bits takes.
-    static let least = 4.53
+    static let least = 4.56
 
     let ink: PageColour.Shade
     let muted: PageColour.Shade
