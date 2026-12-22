@@ -97,6 +97,10 @@ struct WelcomePanel: View {
                         ScrollView(showsIndicators: false) { current.padding(.vertical, 12) }
                     }
                     .frame(maxWidth: page == 2 ? WelcomePanel.wide : WelcomePanel.column, maxHeight: .infinity)
+                    // ViewThatFits places what it picks by itself, and the
+                    // page coming in faded where it stood while the one
+                    // leaving slid: as one piece it takes the slide too.
+                    .geometryGroup()
                     .id(page)
                     // Under Reduce Motion one page fades into the next where
                     // it stands, which is what that setting asks for in
