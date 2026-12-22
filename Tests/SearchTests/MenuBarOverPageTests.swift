@@ -35,6 +35,33 @@ final class MenuBarOverPageTests: XCTestCase {
         XCTAssertEqual(browser.revealPush, 24)
     }
 
+    /// The strip put away and out again follows it as well, so a press on a
+    /// tab is the tab's and never the page's under it (#1713).
+    func testTheFoldedStripLiesWhereTheMenuBarPushesIt() {
+        let browser = Browser(record: WindowRecord())
+        let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1000, height: 600),
+                              styleMask: .borderless, backing: .buffered, defer: true)
+        window.isReleasedWhenClosed = false
+        let was = browser.prefs.menuBarOverPage
+        browser.sidebar = false
+        browser.prefs.menuBarOverPage = false
+        defer {
+            browser.prefs.menuBarOverPage = was
+            browser.window = nil
+            browser.closeAll()
+            window.close()
+        }
+        browser.window = window
+        let strip = browser.layout.strip
+        XCTAssertTrue(browser.columnLies(at: NSPoint(x: 400, y: 600 - strip + 2)))
+        XCTAssertFalse(browser.columnLies(at: NSPoint(x: 400, y: 600 - strip - 2)))
+        browser.revealInset = 60
+        XCTAssertTrue(browser.columnLies(at: NSPoint(x: 400, y: 600 - 60 - strip + 2)))
+        XCTAssertFalse(browser.columnLies(at: NSPoint(x: 400, y: 600 - 60 - strip - 2)))
+        browser.prefs.menuBarOverPage = true
+        XCTAssertFalse(browser.columnLies(at: NSPoint(x: 400, y: 600 - strip - 2)))
+    }
+
     /// Found, with its switch, but not a row of its own: Settings has no
     /// room for one more (RetiredSettingsTests.testRowsLeft).
     func testFoundOnlyByTheFindField() {

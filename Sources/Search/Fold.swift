@@ -59,6 +59,13 @@ import WebKit
 // page taking the full height, and back down over the page when the pointer
 // rests against the top edge. There the edge is crossed on every trip to the
 // menu bar just above, so the strip always waits for the pointer to settle.
+//
+// In full screen macOS has that edge too: its menu bar and the bar with the
+// window's buttons come down over it, and push the strip under them
+// (FullScreenReveal). So there the very top brings the strip out along with
+// them, it stays while the pointer crosses them on its way down to it, and
+// once they go up again and the strip with them, the pointer is given the
+// way back up to where it went (#1713).
 
 extension Browser {
     /// The folded column comes out over the page as a card of its own, a
@@ -401,7 +408,9 @@ extension Browser {
     /// column or strip lies once it is out over the page.
     func columnLies(at point: NSPoint) -> Bool {
         guard let size = window?.contentView?.bounds.size else { return false }
-        if !layout.sidebar { return point.y >= size.height - layout.strip }
+        // Pushed down with the menu bar in full screen, and nothing of the
+        // page's is in reach under that.
+        if !layout.sidebar { return point.y >= size.height - layout.strip - revealPush }
         // A floating card stands a gap in, its edge to pull just past it.
         let reach = layout.columnWidth + (asCards ? Metrics.cardGap + 5 : 0)
         return prefs.sidePosition == .right ? point.x >= size.width - reach : point.x <= reach
@@ -635,6 +644,27 @@ struct Fold: View {
     static func rising(from last: NSPoint?, to point: NSPoint) -> Bool {
         guard let last else { return false }
         return point.y > last.y
+    }
+
+    /// Whether `point`, in the coordinates of a window of `size` in full
+    /// screen, is at its top edge or over it, no further down than `reach`.
+    /// Against the screen's top the pointer is a hair past the window, and
+    /// on a Mac with a notch well past it, beside the camera, where the menu
+    /// bar comes; `screenTop` is where the screen ends. What lies there is
+    /// macOS's, not the window's, so it is never asked what is under the
+    /// pointer, only whether the window is the one in `front`.
+    static func atMenuBar(_ point: NSPoint, size: CGSize, screenTop: CGFloat, front: Bool, reach: CGFloat) -> Bool {
+        front && point.x >= 0 && point.x < size.width && point.y <= screenTop && size.height - point.y < reach
+    }
+
+    /// How far down the strip, `strip` tall and out over the page, is held
+    /// to reach for a pointer `distance` from the window's top: as far as
+    /// the menu bar pushes it (`push`), and as far as it did (`was`) until
+    /// the pointer is on it where it lies now. Without that the menu bar,
+    /// gone up as the pointer left it for a tab, took the strip from under
+    /// the pointer, which then counted as off it.
+    static func lowered(was: CGFloat, push: CGFloat, distance: CGFloat, strip: CGFloat) -> CGFloat {
+        distance >= push && distance < push + strip ? push : max(was, push)
     }
 
     var body: some View {
@@ -938,7 +968,7 @@ struct Fold: View {
     /// edge stopped opening it.
     private func follow() {
         guard folding, let window = pointer.window, window.isVisible else { return pass() }
-        let screen = NSEvent.mouseLocation
+        let screen = BenchSeams.pointer ?? NSEvent.mouseLocation
         let point = window.convertPoint(fromScreen: screen)
         let size = window.frame.size
         let inWindow = point.x >= 0 && point.x < size.width && point.y >= 0 && point.y < size.height
@@ -975,17 +1005,26 @@ struct Fold: View {
         let flingHeld = layout.sidebar && now < pointer.flungUntil && past > 0
             && point.y >= 0 && point.y < size.height
         let frontColumn = Fold.frontColumn(sidebar: layout.sidebar, key: window.isKeyWindow, main: window.isMainWindow)
+        // The strip's edge in full screen, which macOS's menu bar covers. Out,
+        // the strip is kept by all that came down with the menu bar.
+        let screenTop = window.convertPoint(fromScreen: NSPoint(x: 0, y: window.screen?.frame.maxY ?? window.frame.maxY)).y
+        let atMenuBar = !layout.sidebar && inFullScreen && Fold.atMenuBar(
+            point, size: size, screenTop: screenTop,
+            front: window.isKeyWindow || window.isMainWindow || BenchSeams.pointer != nil,
+            reach: browser.peeking ? max(Fold.edge, browser.revealInset) : Fold.edge)
+        pointer.lowered = layout.sidebar || !browser.peeking ? 0
+            : Fold.lowered(was: pointer.lowered, push: browser.revealPush, distance: distance, strip: layout.strip)
         if browser.peeking {
             pass()
             // Where the pointer is decides for the column in front, as at
             // its edge below. Still ask what's under it: a popover opened
             // from the column holds it out even past its width.
-            let top = NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0)
+            let top = Fold.windowNumber(at: screen, over: window)
             let onWindow = frontColumn || top == window.windowNumber
             let onOwnPanel = top != window.windowNumber && NSApp.windows.contains { $0.windowNumber == top }
             // Floating, the column stands a gap in from the edge, and its
             // edge to pull reaches half its width past it.
-            let reach = layout.sidebar ? layout.columnWidth + (floating ? Metrics.cardGap + 5 : 0) : layout.strip
+            let reach = layout.sidebar ? layout.columnWidth + (floating ? Metrics.cardGap + 5 : 0) : layout.strip + pointer.lowered
             // An extension's popup hangs from its button in the column: the
             // column stays out while it is up, or the popup is left hanging
             // from nothing (see ExtensionPopup).
@@ -994,7 +1033,7 @@ struct Fold: View {
             // against the width saved before it, or the strip's, the pointer
             // counted as off the column halfway and it slid away (#1462).
             // Once on the column, a little past its edge is on it still.
-            let over = onOwnPanel || popup || holding || pointer.edgeHeld || overshot || flingHeld
+            let over = atMenuBar || onOwnPanel || popup || holding || pointer.edgeHeld || overshot || flingHeld
                 || (onWindow && inWindow && Fold.onColumn(distance: distance, reach: reach, was: inside && layout.sidebar))
             if over != inside { inside = over }
             peek(over)
@@ -1002,7 +1041,7 @@ struct Fold: View {
             // On the way to the window's buttons, at the row's start: the
             // column came out over them there, as in full screen's corner.
             pass()
-        } else if inWindow, distance < (layout.sidebar && prefs.sideHides ? Fold.hiddenEdge : Fold.edge),
+        } else if atMenuBar || inWindow, distance < (layout.sidebar && prefs.sideHides ? Fold.hiddenEdge : Fold.edge),
                   // Not with the button held: a drag in the page, a text
                   // selection or Airtable's own sidebar edge pulled, came
                   // to the edge and the column slid out over it mid-drag.
@@ -1016,7 +1055,7 @@ struct Fold: View {
             // it out. In front, a window manager's floating panel can
             // cover the screen's outermost points without covering the column,
             // so position decides, even with picture in picture over the edge.
-            guard frontColumn || NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == window.windowNumber
+            guard atMenuBar || frontColumn || Fold.windowNumber(at: screen, over: window) == window.windowNumber
             else { return pass() }
             if !layout.sidebar, Fold.rising(from: last, to: point) { pass() }
             // Off the very edge of a column hidden for good: ask the page
@@ -1057,6 +1096,12 @@ struct Fold: View {
     /// leaves that corner alone.
     static func besideLights(_ down: CGFloat) -> Bool {
         down < Toolbar.height
+    }
+
+    /// The window under the pointer at `screen`. The bench's pointer is over
+    /// a window staged off every screen, which macOS finds nothing at.
+    private static func windowNumber(at screen: NSPoint, over window: NSWindow) -> Int {
+        BenchSeams.pointer == nil ? NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) : window.windowNumber
     }
 
     static func frontColumn(sidebar: Bool, key: Bool, main: Bool) -> Bool {
@@ -1457,6 +1502,9 @@ private final class Pointer {
     /// Until when a column brought out by a fling off the window's edge
     /// stays out for the pointer to come back (see Fold.flung).
     var flungUntil: TimeInterval = 0
+    /// How far the strip out over the page is held to be pushed down by the
+    /// menu bar in full screen (see Fold.lowered).
+    var lowered: CGFloat = 0
     /// The column's edge is held: its width is the drag's, not yet saved,
     /// and the pointer can be anywhere along the drag (#1462).
     var edgeHeld = false
@@ -1471,6 +1519,7 @@ private final class Pointer {
         crossing = false
         last = nil
         flungUntil = 0
+        lowered = 0
         // The pointer's moves reach the monitor wherever it is over the
         // window, not only over what tracks it — for as long as the watch
         // lasts, and no longer.
