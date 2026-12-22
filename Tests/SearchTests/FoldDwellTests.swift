@@ -33,6 +33,38 @@ final class FoldDwellTests: XCTestCase {
         XCTAssertFalse(Fold.rising(from: nil, to: NSPoint(x: 400, y: 799)))
     }
 
+    /// In full screen the pointer against the screen's top is just past the
+    /// window, or well past it beside a notch, and over the menu bar: the
+    /// strip never came (#1713).
+    func testTheStripComesFromBehindTheMenuBarInFullScreen() {
+        let size = CGSize(width: 1200, height: 800)
+        func at(_ y: CGFloat, x: CGFloat = 400, top: CGFloat = 800, front: Bool = true, reach: CGFloat = Fold.edge) -> Bool {
+            Fold.atMenuBar(NSPoint(x: x, y: y), size: size, screenTop: top, front: front, reach: reach)
+        }
+        XCTAssertTrue(at(800), "against the screen's top")
+        XCTAssertTrue(at(795))
+        XCTAssertFalse(at(790), "in the page")
+        XCTAssertTrue(at(835, top: 838), "beside the notch")
+        XCTAssertFalse(at(835), "on a display above")
+        XCTAssertFalse(at(800, front: false), "another window in front")
+        XCTAssertFalse(at(800, x: -1))
+        XCTAssertFalse(at(800, x: 1200))
+        // Out, kept all the way down over what came with the menu bar.
+        XCTAssertTrue(at(741, reach: 60))
+        XCTAssertFalse(at(740, reach: 60))
+    }
+
+    func testTheStripWaitsForThePointerAsTheMenuBarGoesUp() {
+        func lowered(_ was: CGFloat, _ push: CGFloat, _ distance: CGFloat) -> CGFloat {
+            Fold.lowered(was: was, push: push, distance: distance, strip: 44)
+        }
+        XCTAssertEqual(lowered(0, 0, 20), 0, "in a window, nothing is pushed")
+        XCTAssertEqual(lowered(0, 60, 10), 60, "on the menu bar")
+        XCTAssertEqual(lowered(60, 60, 80), 60, "on the strip under it")
+        XCTAssertEqual(lowered(60, 0, 80), 60, "the menu bar gone: its place is kept")
+        XCTAssertEqual(lowered(60, 0, 20), 0, "until the pointer is on it again")
+    }
+
     /// Out over the page, the column went the moment the pointer was past
     /// its width: a few points too far, aiming at a row's close button, and
     /// it slid away. Once the pointer has been on it, a little past its
