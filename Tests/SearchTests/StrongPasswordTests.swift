@@ -25,8 +25,8 @@ final class StrongPasswordTests: XCTestCase {
         for _ in 0..<200 {
             let all = made()
             XCTAssertEqual(all.count, 3)
-            XCTAssertNotNil(all[0].wholeMatch(of: /[A-Za-z2-9]{6}-[A-Za-z2-9]{6}-[A-Za-z2-9]{6}/), all[0])
-            XCTAssertNotNil(all[1].wholeMatch(of: /[A-Za-z2-9]{20}/), all[1])
+            XCTAssertNotNil(all[0].wholeMatch(of: #/[A-Za-z2-9]{6}-[A-Za-z2-9]{6}-[A-Za-z2-9]{6}/#), all[0])
+            XCTAssertNotNil(all[1].wholeMatch(of: #/[A-Za-z2-9]{20}/#), all[1])
             for one in all {
                 XCTAssertEqual(one.count, 20)
                 XCTAssertFalse(StrongPassword.upper.isDisjoint(with: one))
