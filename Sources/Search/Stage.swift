@@ -528,6 +528,10 @@ final class PinnedDrawing {
     private var watch: CFRunLoopObserver?
     private var resized: NSKeyValueObservation?
     private weak var watched: CALayer?
+    /// The page's own layer in it, as wide as its layout: WebKit gives it its
+    /// new size after the clip's, in the same commit.
+    private var laidOut: NSKeyValueObservation?
+    private weak var watchedPage: CALayer?
     /// WebKit's own clip, round the view, lifted while the drawing is wider
     /// than the view and kept against its trailing edge: the stage cuts it.
     private weak var unclipped: CALayer?
@@ -714,14 +718,16 @@ final class PinnedDrawing {
     }
 
     /// How wide the page in WebKit's `clip` is laid out, whatever its window.
-    static func contentWidth(_ clip: CALayer) -> CGFloat? {
+    static func contentWidth(_ clip: CALayer) -> CGFloat? { contentRoot(clip)?.bounds.width }
+
+    private static func contentRoot(_ clip: CALayer) -> CALayer? {
         func find(_ layer: CALayer, _ depth: Int) -> CALayer? {
             if layer.name == "content root" { return layer }
             guard depth < 3 else { return nil }
             for sub in layer.sublayers ?? [] { if let found = find(sub, depth + 1) { return found } }
             return nil
         }
-        return find(clip, 0)?.bounds.width
+        return find(clip, 0)
     }
 
     /// The layer WebKit clips `web`'s main frame to, which takes the view's
@@ -829,6 +835,16 @@ final class PinnedDrawing {
                 MainActor.assumeIsolated { self?.moved() }
             }
         }
+        // Placed by the clip alone, the page was stretched for the layout it
+        // had before, 256 points off for a frame now and then.
+        if let page = Self.contentRoot(clip), laidOut == nil || watchedPage !== page {
+            let old = laidOut
+            watchedPage = page
+            laidOut = page.observe(\.bounds) { [weak self] _, _ in
+                MainActor.assumeIsolated { self?.moved() }
+            }
+            Self.end(old)
+        }
         guard watch == nil else { return }
         watch = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_900_000) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.moved() }
@@ -838,8 +854,14 @@ final class PinnedDrawing {
 
     /// Let go of from within its own call too: kept until that is over.
     private func stopWatching() {
-        guard let old = resized else { return }
+        Self.end(resized)
+        Self.end(laidOut)
         resized = nil
+        laidOut = nil
+    }
+
+    private static func end(_ old: NSKeyValueObservation?) {
+        guard let old else { return }
         old.invalidate()
         DispatchQueue.main.async { withExtendedLifetime(old) {} }
     }
