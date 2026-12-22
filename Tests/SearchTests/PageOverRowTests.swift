@@ -132,23 +132,24 @@ final class PageOverRowTests: XCTestCase {
         XCTAssertEqual(owner.webExtensionController(owner.controller, openWindowsFor: context).count, open.count - 1)
     }
 
-    func testKeptAndLiftedItIsTheSameTab() async throws {
-        LittleWindow.show(URL(string: "about:blank")!, for: browser, front: false)
-        let little = try XCTUnwrap(LittleWindow.all.last), page = little.tab
-        let adapter = owner.adapter(for: page)
-        browser.receive(page)
-        little.window.close()
-        try await Task.sleep(for: .milliseconds(100))
-        XCTAssertTrue(owner.adapter(for: page) === adapter)
-        XCTAssertFalse(adapter.aside)
-        XCTAssertTrue(ids(window).contains(page.id))
-        XCTAssertNil(owner.littleWindow(of: page))
-        // Out of the row again: the same one still, in a window of its own.
+    func testLiftedAndKeptItIsTheSameTab() async throws {
+        let page = try XCTUnwrap(browser.active)
         page.setAddressOptimistically(URL(string: "https://little.example/")!)
+        try await Task.sleep(for: .milliseconds(100))
+        let adapter = owner.adapter(for: page)
         browser.openInLittleWindow(page)
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertNotNil(LittleWindow.holding(page.id))
         XCTAssertTrue(owner.adapter(for: page) === adapter)
-        XCTAssertNotNil(owner.littleWindow(of: page))
+        XCTAssertTrue(adapter.window(for: context) === owner.littleWindow(of: page))
+        XCTAssertFalse(ids(window).contains(page.id))
+        // Back in the row, as Open in Lun takes it.
+        browser.receive(page)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertTrue(owner.adapter(for: page) === adapter)
+        XCTAssertFalse(adapter.aside)
+        XCTAssertTrue(adapter.window(for: context) === window)
+        XCTAssertTrue(ids(window).contains(page.id))
+        XCTAssertNil(owner.littleWindow(of: page))
     }
 }
