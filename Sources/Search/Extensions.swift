@@ -853,6 +853,7 @@ final class Extensions: NSObject, ObservableObject {
             }
         }
         forward[key] = now.map { Forward(tab: $0, browser: browser) }
+        if let now { adapter(for: now).hadWindow = true }
         var told: Set<String> = []
         for (id, context) in contexts {
             if !closed, let leaving, let place = places[id], place != NSNotFound {
@@ -940,6 +941,7 @@ final class Extensions: NSObject, ObservableObject {
         littles[tab.id] = window
         let adapter = adapter(for: tab)
         adapter.aside = true
+        adapter.hadWindow = true
         for (id, context) in contexts where seen(tab, for: context) {
             context.didOpenWindow(window)
             if context.openTabs.contains(adapter) {
@@ -3088,8 +3090,8 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     var aside = false
     /// Being closed: still in the window it was last in, for onRemoved to name.
     var closing = false
-    /// Whether an extension was ever told of it in a window.
-    var hadWindow: Bool { lastWindow != nil }
+    /// Told of in a window at some time: over a row, or in a small window.
+    var hadWindow = false
 
     init(tab: Tab, owner: Extensions) {
         self.tab = tab

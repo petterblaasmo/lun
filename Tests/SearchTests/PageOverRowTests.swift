@@ -136,12 +136,19 @@ final class PageOverRowTests: XCTestCase {
         LittleWindow.show(URL(string: "about:blank")!, for: browser, front: false)
         let little = try XCTUnwrap(LittleWindow.all.last), page = little.tab
         let adapter = owner.adapter(for: page)
-        _ = adapter.window(for: context)
         browser.receive(page)
         little.window.close()
         try await Task.sleep(for: .milliseconds(100))
-        XCTAssertFalse(adapter.aside && owner.adapter(for: page) === adapter)
+        XCTAssertTrue(owner.adapter(for: page) === adapter)
+        XCTAssertFalse(adapter.aside)
         XCTAssertTrue(ids(window).contains(page.id))
         XCTAssertNil(owner.littleWindow(of: page))
+        // Out of the row again: the same one still, in a window of its own.
+        page.setAddressOptimistically(URL(string: "https://little.example/")!)
+        browser.openInLittleWindow(page)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertNotNil(LittleWindow.holding(page.id))
+        XCTAssertTrue(owner.adapter(for: page) === adapter)
+        XCTAssertNotNil(owner.littleWindow(of: page))
     }
 }
