@@ -268,12 +268,12 @@ struct AgentCard: View {
                 VStack(spacing: 0) {
                     ForEach(pages.prefix(rows)) { tab in
                         if session.own.contains(tab.id) {
-                            AgentPageRow(tab: tab, client: session.name, need: needs.open(for: tab.id)) { [session] in
+                            AgentPageRow(tab: tab, client: session.name, need: needs.open(for: tab.id, of: session.id)) { [session] in
                                 AgentControl.shared.look(at: tab, of: session)
                                 picked()
                             }
                         } else {
-                            AgentPageRow(tab: tab, client: session.name, need: needs.open(for: tab.id), yours: true) { [session] in
+                            AgentPageRow(tab: tab, client: session.name, need: needs.open(for: tab.id, of: session.id), yours: true) { [session] in
                                 AgentControl.shared.go(to: tab, of: session)
                                 picked()
                             }

@@ -83,6 +83,8 @@ final class AgentSubmitTests: XCTestCase {
         AgentAsk.shared.allow(form)
         XCTAssertFalse(ask(second, "Claude Code 2"), "the first one's yes isn't the second's")
         XCTAssertEqual(AgentAsk.shared.question(for: form)?.client, "Claude Code 2")
+        XCTAssertNotNil(AgentNeeds.shared.open(for: form.id, of: second))
+        XCTAssertNil(AgentNeeds.shared.open(for: form.id, of: first), "marked under the one card, not both")
         XCTAssertTrue(ask(first, "Claude Code"), "the first one's is kept for it")
 
         // The first asks again over the second's question: one need, its own.
