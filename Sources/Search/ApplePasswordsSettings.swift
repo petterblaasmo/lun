@@ -81,20 +81,20 @@ struct ApplePasswordsCard: View {
                 }
             }
         case .paired:
-            Line("Connected", Self.connectedDetail(fillsPasswords: prefs.fillsPasswords)) {
+            Line("Connected", Self.connectedDetail(kept: apple.kept, fillsPasswords: prefs.fillsPasswords)) {
                 Pill("Disconnect") { apple.disconnect() }
             }
         }
     }
 
     static func connectDetail(fillsPasswords: Bool) -> String {
-        "Your Mac shows a code, and you type it here. Once per launch of Lun, and "
-            + (fillsPasswords ? "only when you first want an account: under a sign-in box, Connect Apple Passwords… asks for it there."
-                              : "only when you first want an account. \(fillPrompt)")
+        "Your Mac shows a code, and you type it here. It lasts until Lun has been closed for a day, or your Mac restarts. "
+            + (fillsPasswords ? "You can also connect from under a sign-in box, when you first want an account." : fillPrompt)
     }
 
-    static func connectedDetail(fillsPasswords: Bool) -> String {
-        "Until Lun quits. "
+    /// `kept`: the pairing outlives a quit (AppleKeeper.swift).
+    static func connectedDetail(kept: Bool, fillsPasswords: Bool) -> String {
+        (kept ? "Until Lun has been closed for a day, or your Mac restarts. " : "Until Lun quits. ")
             + (fillsPasswords ? "Accounts show under sign-in boxes, marked Apple Passwords; macOS may ask for Touch ID before one is filled."
                               : fillPrompt)
     }
@@ -188,7 +188,7 @@ struct ApplePairingCard: View {
     private var detail: String {
         switch apple.state {
         case .starting: return "Your Mac shows a six-digit code in a moment"
-        case .code, .checking: return "Six digits, from the Passwords window. Once per launch of Lun."
+        case .code, .checking: return "Six digits, from the Passwords window"
         default: return "Apple Passwords"
         }
     }
