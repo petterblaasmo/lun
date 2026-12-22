@@ -307,6 +307,57 @@ final class PageRideRestTests: XCTestCase {
         }
     }
 
+    /// What is on the page goes with the column: at every moment of a look,
+    /// turned back on the way too, the page's drawing and its old one over
+    /// it are as wide as the card, whatever size WebKit has drawn.
+    func testALookTakesThePageAlong() async throws {
+        let (browser, window, web) = try await page()
+        browser.prefs.sideMakesRoom = true
+        for side in [SidebarPosition.left, .right] {
+            browser.prefs.sidePosition = side
+            _ = try await still(browser, window, web, folded: true)
+            let slot = try XCTUnwrap(web.superview as? StageView)
+            var ghosts = 0, stretches = 0
+            // Out, away, and out for 80 ms and away again.
+            for (look, samples) in [(true, 50), (false, 50), (true, 10), (false, 50)] {
+                browser.peek(look)
+                for _ in 0..<samples {
+                    let what = "\(side), look \(look)"
+                    let clip = try XCTUnwrap(PinnedDrawing.frameClip(web)), root = try XCTUnwrap(web.layer)
+                    let drawn = root.convert(clip.bounds, from: clip).width
+                    XCTAssertEqual(drawn * slot.stretched, slot.bounds.width, accuracy: 1, what)
+                    if slot.stretched != 1 { stretches += 1 }
+                    if let ghost = slot.ghost {
+                        ghosts += 1
+                        XCTAssertEqual(ghost.frame.width * slot.stretched, slot.bounds.width, accuracy: 1, what)
+                    }
+                    try await Task.sleep(for: .milliseconds(8))
+                }
+            }
+            XCTAssertGreaterThan(stretches, 6, "\(side): it went by way of the sizes between")
+            XCTAssertGreaterThan(ghosts, 6, "\(side): its old drawing over the new")
+            try await rested()
+            settled(web, "\(side)")
+        }
+    }
+
+    /// ⌘S's own slide is laid out as it goes: nothing stretched, no old
+    /// drawing over it.
+    func testCommandSStretchesNothing() async throws {
+        let (browser, window, web) = try await page()
+        browser.prefs.sideMakesRoom = true
+        _ = try await still(browser, window, web, folded: false)
+        let slot = try XCTUnwrap(web.superview as? StageView)
+        for _ in 0..<2 {
+            browser.toggleFold()
+            for _ in 0..<40 {
+                XCTAssertEqual(slot.stretched, 1)
+                XCTAssertNil(slot.ghost)
+                try await Task.sleep(for: .milliseconds(8))
+            }
+        }
+    }
+
     /// Off, as it comes: the folded column comes out over the page, which
     /// keeps its size and its place.
     func testALookOverThePageLeavesItBe() async throws {
@@ -436,6 +487,7 @@ final class PageRideRestTests: XCTestCase {
         guard let slot = web.superview as? StageView else { return XCTFail("\(what): not on a stage") }
         XCTAssertEqual(web.frame, slot.bounds, what)
         XCTAssertEqual(slot.pinnedShift, 0, what)
+        XCTAssertEqual(slot.stretched, 1, what)
         XCTAssertFalse(slot.subviews.contains { $0 is FoldCover }, "\(what): nothing left over the page")
     }
 }
