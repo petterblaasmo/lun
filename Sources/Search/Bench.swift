@@ -2297,6 +2297,26 @@ final class Bench {
             guard Store.testing else { answer(["error": "paceframes is for test runs"]); return }
             PaceFrames.run(browser, request, answer)
 
+        case "edgepointer":
+            // The pointer put at "x" across and "down" from the window's top
+            // (above it: negative), as the folded tabs' watch sees it, and
+            // moved there: the watch's own monitor hears the move. Without
+            // them, the Mac's own again. The window is to be staged first
+            // (layershot), so that it is there to be under it.
+            guard Store.testing, NSApp.isHidden, let window = browser.window else { answer(["error": "edgepointer is for hidden test runs"]); return }
+            BenchSeams.pointer = (request["x"] as? Double).flatMap { x in (request["down"] as? Double).map { down in
+                NSPoint(x: window.frame.minX + x, y: window.frame.maxY - down)
+            } }
+            if let at = BenchSeams.pointer,
+               let move = NSEvent.mouseEvent(with: .mouseMoved, location: window.convertPoint(fromScreen: at), modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                             context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                NSApp.postEvent(move, atStart: false)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 0.3)) {
+                answer(["folded": browser.folded, "peeking": browser.peeking])
+            }
+
         case "foldframes":
             guard Store.testing else { answer(["error": "foldframes is for test runs"]); return }
             FoldFrames.run(browser, request, answer)
