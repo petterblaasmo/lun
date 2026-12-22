@@ -950,32 +950,8 @@ final class Bench {
                     // drawing, with the page put in as WebKit pictures it; in
                     // the appearance asked for.
                     case "picture":
-                        let web = tab.web
-                        if let window = web.window, let frame = window.contentView?.superview, let path = request["path"] as? String {
-                            if let named = request["appearance"] as? String {
-                                window.appearance = NSAppearance(named: named == "light" ? .aqua : .darkAqua)
-                                frame.layoutSubtreeIfNeeded()
-                                frame.display()
-                            }
-                            if let chrome = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
-                                frame.cacheDisplay(in: frame.bounds, to: chrome)
-                                let rect = web.convert(web.bounds, to: frame)
-                                web.takeSnapshot(with: WKSnapshotConfiguration()) { image, _ in
-                                    MainActor.assumeIsolated {
-                                        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: chrome.pixelsWide,
-                                                                         pixelsHigh: chrome.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4,
-                                                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                                                         bytesPerRow: 0, bitsPerPixel: 0) else { return }
-                                        rep.size = frame.bounds.size
-                                        NSGraphicsContext.saveGraphicsState()
-                                        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-                                        chrome.draw(in: frame.bounds)
-                                        image?.draw(in: rect)
-                                        NSGraphicsContext.restoreGraphicsState()
-                                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-                                    }
-                                }
-                            }
+                        if let path = request["path"] as? String {
+                            picture(of: tab.web, to: path, appearance: request["appearance"] as? String) {}
                         }
                     // A real click in the window at a point of the page (its
                     // CSS pixels from the top left): what reaches the page,
@@ -4702,6 +4678,12 @@ final class Bench {
                 answer(["process": page?.built.flatMap(Stuck.process).map(Int.init) ?? 0, "failure": page?.failure ?? ""])
                 return
             }
+            // "picture": the window with the peek over it, to a PNG.
+            if let path = request["picture"] as? String {
+                guard let page = browser.peekTab?.built else { answer(["error": "no peek"]); return }
+                picture(of: page, to: path, appearance: "light") { answer(["saved": path]) }
+                return
+            }
             // "js": run in the peek's page, in front or hidden.
             if let js = request["js"] as? String {
                 guard let page = browser.peekTab?.built else { answer(["error": "no peek"]); return }
@@ -6645,6 +6627,13 @@ final class Bench {
                         answer(["saved": path])
                     } catch { answer(["error": error.localizedDescription]) }
                 }
+                return
+            case "picture":
+                // The newest one with its page in it, to a PNG at "path".
+                guard Store.testing, let path = request["path"] as? String, let page = LittleWindow.all.last?.tab.built else {
+                    answer(["error": "little picture needs a test run, a small window and a path"]); return
+                }
+                picture(of: page, to: path, appearance: "light") { answer(["saved": path]) }
                 return
             case "come":
                 // Brought forward, as a link to the page it has does.
@@ -8711,7 +8700,38 @@ final class Bench {
     /// The tab a request names, or with "little": true the newest small
     /// window's, which is in no row.
     private func page(_ request: [String: Any], in browser: Browser) -> Tab? {
-        request["little"] as? Bool == true ? LittleWindow.all.last?.tab : find(request, in: browser)
+        if request["peek"] as? Bool == true { return browser.peekTab }
+        return request["little"] as? Bool == true ? LittleWindow.all.last?.tab : find(request, in: browser)
+    }
+
+    /// The window a page is in as it draws itself, with the page over it as
+    /// WebKit draws it: never the screen.
+    private func picture(of web: WKWebView, to path: String, appearance: String?, _ done: @escaping () -> Void) {
+        guard let window = web.window, let frame = window.contentView?.superview else { return done() }
+        if let appearance {
+            window.appearance = NSAppearance(named: appearance == "light" ? .aqua : .darkAqua)
+            frame.layoutSubtreeIfNeeded()
+            frame.display()
+        }
+        guard let chrome = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return done() }
+        frame.cacheDisplay(in: frame.bounds, to: chrome)
+        let rect = web.convert(web.bounds, to: frame)
+        web.takeSnapshot(with: WKSnapshotConfiguration()) { image, _ in
+            MainActor.assumeIsolated {
+                defer { done() }
+                guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: chrome.pixelsWide,
+                                                 pixelsHigh: chrome.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4,
+                                                 hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                 bytesPerRow: 0, bitsPerPixel: 0) else { return }
+                rep.size = frame.bounds.size
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                chrome.draw(in: frame.bounds)
+                image?.draw(in: rect)
+                NSGraphicsContext.restoreGraphicsState()
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+        }
     }
 
     private func missing(_ request: [String: Any]) -> [String: Any] {

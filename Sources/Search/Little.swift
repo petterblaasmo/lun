@@ -42,7 +42,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// The space chosen for its page (see Links.open), whose sign-ins it
     /// loaded with; nil for the space of the window it was opened for.
     let chosenSpace: UUID?
-    private let window: NSWindow
+    let window: NSWindow
     private var kept = false
     /// What it says for a moment at its foot: "Address copied".
     private let note = LittleNote()
@@ -85,10 +85,6 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// a tab lifted out of the row (`lifted`).
     static func show(_ tab: Tab, for browser: Browser, front: Bool = true, lifted: Bool = false, space: UUID? = nil,
                      from: pid_t? = nil) {
-        // Not in the row until kept: extensions are told of it here, as of a
-        // peek (see Extensions.openedAside). A tab lifted from the row is
-        // told once the row has let it go (Extensions.follow), not twice.
-        if #available(macOS 15.4, *), !lifted { Extensions.of(browser.profileID).openedAside(tab) }
         let little = LittleWindow(tab: tab, browser: browser, space: space)
         little.lifted = lifted
         little.liftedSpace = lifted ? browser.spaceID : nil
@@ -102,6 +98,10 @@ final class LittleWindow: NSObject, NSWindowDelegate {
             little.window.cascadeTopLeft(from: last.window.cascadeTopLeft(from: .zero))
         }
         open.append(little)
+        // Not in the row until kept: extensions are told of it here, as of a
+        // window of its own. A tab lifted from the row is told once the row
+        // has let it go (Extensions.follow), not twice.
+        if #available(macOS 15.4, *), !lifted { tab.extensionOwner.openedInSmallWindow(little) }
         little.openIn.read(chosen: space)
         watchKeys()
         watch()
@@ -254,6 +254,17 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// in, its home.
     static let switcher = TabSwitcher()
 
+    /// The one with the keys, until another of Lun's browser windows takes
+    /// them: the window you are in, to extensions (see Extensions.focused).
+    private(set) static weak var inFront: LittleWindow?
+
+    private func cameForward() {
+        LittleWindow.inFront = self
+        if #available(macOS 15.4, *) { tab.extensionOwner.focused(self) }
+    }
+
+    static func wentBehind() { inFront = nil }
+
     /// The browser whose tabs are the planet for this gesture: the window
     /// in front, as Open in Search takes.
     private(set) static weak var planet: Browser?
@@ -266,6 +277,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     func front() {
         guard !Store.testing else {
             LittleWindow.fronted = tab.id
+            cameForward()
             return lookedAt()
         }
         if window.isMiniaturized { window.deminiaturize(nil) }
@@ -740,7 +752,15 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         tab.leave = nil
         // As a tab moved from another window is: this window's delegate,
         // and this window's space, with its sign-ins.
-        browser.receive(tab)
+        if #available(macOS 15.4, *) {
+            let owner = tab.extensionOwner
+            browser.receive(tab)
+            // In a space of another profile now, whose extensions hear of it
+            // as a new tab: gone, for the ones that had it here.
+            if owner !== tab.extensionOwner { owner.closedAside(tab) }
+        } else {
+            browser.receive(tab)
+        }
         window.close()
         guard let front = browser.window else { return }
         // Put away in the Dock, it stayed there (#95).
@@ -772,6 +792,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// greyed by the page they would act on.
     func windowDidBecomeKey(_ notification: Notification) {
         Front.shared.objectWillChange.send()
+        cameForward()
         lookedAt()
         // The space it goes to may have changed while it was behind.
         openIn.read(chosen: chosenSpace)
@@ -845,6 +866,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // Out of the list before the session is written, so a closed one
         // isn't put back into the row.
         LittleWindow.open.removeAll { $0 === self }
+        if LittleWindow.inFront === self { LittleWindow.wentBehind() }
         // Closed, a lifted tab is a tab closed: ⇧⌘T brings it back.
         if lifted, !kept { owner?.rememberLifted(tab) }
         if !kept { tab.close() }
