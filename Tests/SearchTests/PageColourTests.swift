@@ -1,5 +1,6 @@
 import AppKit
 import Combine
+import Metal
 import SwiftUI
 import XCTest
 @testable import Search
@@ -171,11 +172,22 @@ final class PageColourTests: XCTestCase {
     /// laid out before the page comes, as it is in the app: that is when the
     /// card's word for square corners missed the page.
     func testNoGroundShowsBetweenTheRowAndThePage() async throws {
+        guard MTLCreateSystemDefaultDevice() != nil else { throw XCTSkip("nothing to put the layers together with") }
         for (scheme, side) in [(NSAppearance.Name.aqua, SidebarPosition.left), (.darkAqua, .right)] {
             let whole = try await wholeWindow(scheme, side: side)
             let tab = try XCTUnwrap(whole.browser.active)
             try await go(tab, "/red", until: red)
+            whole.browser.editing = false
             try await Task.sleep(for: .milliseconds(600))
+            XCTAssertTrue(tab.web.window === whole.window, "the page is in the window")
+            // The page is drawn by a process of its own, which a runner's
+            // graphics may leave out of the picture: its colour stands in for
+            // it, in its own view and cut as it is.
+            let stand = CALayer()
+            stand.frame = tab.web.bounds
+            stand.backgroundColor = CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)
+            stand.zPosition = 1000
+            tab.web.layer?.addSublayer(stand)
             let picture = try whole.picture(tab)
             // Four points in from each side of the page, from two above its
             // top to its corner's end: red, all of it.
@@ -216,15 +228,15 @@ final class PageColourTests: XCTestCase {
         stage.show([tabs[0]], split: nil, focused: tabs[0].id)
         stage.show(tabs, split: nil, focused: tabs[0].id)
         stage.layoutSubtreeIfNeeded()
-        let slots = slots(in: stage)
-        XCTAssertEqual(slots.count, 2)
-        for slot in slots {
+        let made = slots(in: stage)
+        XCTAssertEqual(made.count, 2)
+        for slot in made {
             slot.layoutSubtreeIfNeeded()
             XCTAssertEqual(slot.layer?.maskedCorners, [.layerMinXMinYCorner, .layerMaxXMinYCorner], "card \(card)")
         }
         stage.joined = false
         stage.layoutSubtreeIfNeeded()
-        for slot in slots {
+        for slot in made {
             slot.layoutSubtreeIfNeeded()
             XCTAssertEqual(slot.layer?.maskedCorners.rawValue, 15, "round all round, as it was, card \(card)")
         }
@@ -262,7 +274,7 @@ final class PageColourTests: XCTestCase {
         func picture(_ tab: Search.Tab) throws -> Pixels {
             let scale: CGFloat = 2
             let layer = try XCTUnwrap(host.layer)
-            let image = try XCTUnwrap(LayerPicture.composited(layer, scale: scale), "no Metal here")
+            let image = try XCTUnwrap(LayerPicture.composited(layer, scale: scale))
             // Drawn again in a form of its own, whatever the picture's is.
             let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: image.width, pixelsHigh: image.height,
                                                      bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
@@ -281,6 +293,7 @@ final class PageColourTests: XCTestCase {
         window?.close()
         browser?.closeAll()
         server?.stop()
+        restore?()
         _ = try page(on: true)
         window?.contentView = nil
         window?.close()
