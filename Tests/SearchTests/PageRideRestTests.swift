@@ -341,6 +341,27 @@ final class PageRideRestTests: XCTestCase {
         }
     }
 
+    /// A page wider than its window is laid out the same at both sizes: it
+    /// goes along as it is, never stretched.
+    func testALookAtAWidePageStretchesNothing() async throws {
+        let (browser, window, web) = try await page()
+        browser.prefs.sideMakesRoom = true
+        web.loadHTMLString("<body style='margin:0;width:1900px;height:900px;background:#dde'>wide", baseURL: URL(string: "https://ride.invalid/"))
+        _ = try await still(browser, window, web, folded: true)
+        let clip = try XCTUnwrap(PinnedDrawing.frameClip(web))
+        XCTAssertEqual(PinnedDrawing.contentWidth(clip), 1900)
+        let slot = try XCTUnwrap(web.superview as? StageView)
+        for look in [true, false] {
+            browser.peek(look)
+            for _ in 0..<50 {
+                XCTAssertEqual(slot.stretched, 1, "look \(look)")
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            try await rested()
+            settled(web, "wide, look \(look)")
+        }
+    }
+
     /// ⌘S's own slide is laid out as it goes: nothing stretched, no old
     /// drawing over it.
     func testCommandSStretchesNothing() async throws {

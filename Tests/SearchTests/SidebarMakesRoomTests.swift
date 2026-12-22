@@ -128,24 +128,25 @@ final class SidebarMakesRoomTests: XCTestCase {
         }
     }
 
-    /// Laid out whole, what WebKit drew fills the card at every frame,
-    /// wider or narrower: its edges and its middle go with the card's.
-    func testAWholeRideStretchesTheDrawingToTheCard() {
-        let goal = CGSize(width: 1000, height: 800)
-        for leading in [true, false] {
-            let ride = PageRide(goal: goal, left: 0.6, leading: leading, whole: true)
-            for drawn in [1250, 1000, 1100] as [CGFloat] {
-                XCTAssertEqual(ride.shift(drawn: drawn, width: 1100, behind: 0), 0)
-                XCTAssertEqual(ride.stretch(drawn: drawn, width: 1100) * drawn, 1100, accuracy: 0.001)
-            }
-            // In its place, exactly itself: nothing left soft by a hair.
-            XCTAssertEqual(ride.stretch(drawn: 1000, width: 1000.1), 1)
-            XCTAssertEqual(ride.stretch(drawn: 0, width: 1000), 1)
+    /// Laid out whole, the page is as wide as the card at every frame, so its
+    /// edges and its middle go with the card's; one wider than its window
+    /// keeps its width, and one with a least width goes as far as that.
+    func testAWholeRidesLayoutGoesWithTheCard() {
+        for width in [1280, 1200, 1100, 1024] as [CGFloat] {
+            let gone = (1280 - width) / 256
+            XCTAssertEqual(PageRide.layout(at: width, from: (1280, 1280), to: (1024, 1024)), width, accuracy: 0.001)
+            XCTAssertEqual(PageRide.layout(at: width, from: (1024, 1024), to: (1280, 1280)), width, accuracy: 0.001, "the same way back")
+            XCTAssertEqual(PageRide.layout(at: width, from: (1280, 1900), to: (1024, 1900)), 1900)
+            XCTAssertEqual(PageRide.layout(at: width, from: (1280, 1280), to: (1024, 1200)), 1280 - 80 * gone, accuracy: 0.001)
         }
-        // ⌘S's, carried: never stretched, no more than a few points bare
-        // beside the column.
-        let docking = PageRide(goal: goal, left: 0.6, leading: true)
-        XCTAssertEqual(docking.stretch(drawn: 1250, width: 1100), 1)
+        XCTAssertEqual(PageRide.layout(at: 1100, from: (1024, 1024), to: (1024, 1024)), 1024, "nowhere to go")
+        for leading in [true, false] {
+            let ride = PageRide(goal: CGSize(width: 1000, height: 800), left: 0.6, leading: leading, whole: true)
+            XCTAssertEqual(ride.shift(drawn: 1250, width: 1100, behind: 0), 0)
+            XCTAssertEqual(ride.shift(drawn: 1000, width: 1100, behind: 1), 0)
+        }
+        // ⌘S's, carried: no more than a few points bare beside the column.
+        let docking = PageRide(goal: CGSize(width: 1000, height: 800), left: 0.6, leading: true)
         XCTAssertLessThanOrEqual(docking.shift(drawn: 1000, width: 1100, behind: 0), PageRide.bare)
     }
 
