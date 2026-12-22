@@ -130,7 +130,7 @@ final class PageColourTests: XCTestCase {
 
     func testNoPicturesAreTakenWhileItIsOff() async throws {
         let tab = try page(on: false)
-        tab.go(URL(string: "http://127.0.0.1:\(server!.port)/dark")!)
+        tab.go(to: URL(string: "http://127.0.0.1:\(server!.port)/dark")!)
         try await until("the page came") { tab.title == "dark" && tab.built?.isLoading == false }
         try await Task.sleep(for: .milliseconds(500))
         XCTAssertEqual(tab.tint.pictures, 0)
@@ -206,7 +206,7 @@ final class PageColourTests: XCTestCase {
     }
 
     private func go(_ tab: Tab, _ path: String, until colour: PageColour) async throws {
-        tab.go(URL(string: "http://127.0.0.1:\(server!.port)\(path)")!)
+        tab.go(to: URL(string: "http://127.0.0.1:\(server!.port)\(path)")!)
         try await until("\(path)'s colour") { tab.tint.colour == colour && tab.built?.isLoading == false }
     }
 
