@@ -444,9 +444,11 @@ final class AgentLab: NSObject, ObservableObject {
     // MARK: the page
 
     /// `tab`'s page on the stage, from the room. A page you have taken
-    /// over stays until you hand it back; a tab of yours in your window is
-    /// left there. `byYou`: picked, and kept there while the agent works in
-    /// its other tabs.
+    /// over stays until you hand it back or pick another yourself: it is
+    /// yours still, as when you go back to a tab of your own (`leave`), and
+    /// another agent that asks for you isn't kept waiting for it. A tab of
+    /// yours in your window is left there. `byYou`: picked, and kept there
+    /// while the agent works in its other tabs.
     @discardableResult
     func host(_ tab: Tab, client: String, byYou: Bool = false) -> Bool {
         guard isOpen else { return false }
@@ -457,7 +459,7 @@ final class AgentLab: NSObject, ObservableObject {
             refresh()
             return true
         }
-        if let hosted, hosted !== tab, AgentWatch.shared.held(hosted.id) { return false }
+        if let hosted, hosted !== tab, !byYou, AgentWatch.shared.held(hosted.id) { return false }
         // A page its agent left, asleep since (Sleep): its page again, in
         // the room at the size an agent's page has, before it is shown.
         if tab.agent, tab.wake() {

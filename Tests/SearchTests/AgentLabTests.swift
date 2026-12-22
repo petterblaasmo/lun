@@ -105,6 +105,18 @@ final class AgentLabTests: XCTestCase {
         other.agent = true
         PageRoom.headless.house(other, size: NSSize(width: 800, height: 600))
         XCTAssertFalse(lab.host(other, client: "Claude Code"), "never taken from you")
+        XCTAssertTrue(lab.hosted === tab)
+
+        // Another agent asks for you meanwhile: its page comes up when you
+        // pick it, and the one you hold is still yours.
+        XCTAssertTrue(lab.host(other, client: "Codex", byYou: true), "picked by you")
+        XCTAssertTrue(lab.hosted === other)
+        XCTAssertEqual(lab.model?.client, "Codex")
+        XCTAssertEqual(lab.model?.held, false, "that one is only watched")
+        XCTAssertTrue(AgentWatch.shared.held(tab.id), "still held: its agent waits on")
+        XCTAssertEqual(tab.web.frame.size, size, "back in the room at its size")
+        XCTAssertTrue(lab.host(tab, client: "Claude Code", byYou: true), "and back to it")
+        XCTAssertEqual(lab.model?.held, true)
         AgentWatch.shared.press(tab.id, take: false)
         XCTAssertTrue(lab.host(other, client: "Claude Code"))
         XCTAssertTrue(PageRoom.headless.window === tab.web.window, "the one before back in the room")
