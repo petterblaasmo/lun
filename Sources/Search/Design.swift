@@ -249,6 +249,9 @@ struct Greys {
     var warning = Palette.unsafe
     var onPage = false
     func accent(_ space: Color?) -> Color { onPage ? ink : Palette.accent(space) }
+    /// For what has Palette's opaque greys anywhere else (the bookmarks bar).
+    var quiet: Color { onPage ? muted : Palette.muted }
+    var over: Color { onPage ? hover : Palette.hover }
 
     // Black in a light window, white in a dark one, at the strength that
     // lands on the same grey as Palette's over the ground they lie on (the

@@ -888,7 +888,8 @@ struct ContentView: View {
                             .padding(.horizontal, cardCorner)
                             // Along what is seen of the page, under the bars
                             // brought down over its top.
-                            .offset(y: revealed)
+                            // Clear of the row's colour over the page's first pixel.
+                            .offset(y: revealed + (joined ? 1 / max(displayScale, 1) : 0))
                     }
                 }
                 .padding(.leading, sideOnRight ? laidFar + panelRoom : 0)
@@ -988,7 +989,8 @@ struct ContentView: View {
             if toolbarShown {
                 // With the window's buttons at its start, it runs from the
                 // window's own edge, under them.
-                Toolbar(browser: browser, prefs: browser.prefs, inCard: rowsInCard, lights: browser.lightsInRow)
+                Toolbar(browser: browser, prefs: browser.prefs, inCard: rowsInCard, lights: browser.lightsInRow,
+                        tints: joined, overBar: barShown)
                     .padding(.leading, sideOnRight ? far : browser.lightsInRow ? chrome.width : side)
                     .padding(.trailing, sideOnRight ? side : far)
                     .padding(.top, rowsTop)
@@ -1002,7 +1004,12 @@ struct ContentView: View {
             // page's card, or on the page's own under its address, and no
             // wider.
             if barShown {
-                BookmarksBar(browser: browser, bookmarks: browser.bookmarks, onFrame: cards && !toolbarShown)
+                // In the page's colour with the row above it, not a band of
+                // the window's ground between the row and its page.
+                InPageColour(tint: joined ? browser.active?.tint : nil) { colour in
+                    BookmarksBar(browser: browser, bookmarks: browser.bookmarks, onFrame: cards && !toolbarShown,
+                                 page: colour, inCard: rowsInCard)
+                }
                     .padding(.leading, sideOnRight ? far : side)
                     .padding(.trailing, sideOnRight ? side : far)
                     .padding(.top, rowsTop + band + addressRow + toolbarHeight)
@@ -1060,7 +1067,7 @@ struct ContentView: View {
                 .environment(\.spaceTint, browser.washSpace.tint)
         } else if browser.prefs.splitView {
             SplitStage(browser: browser, ahead: browser.ahead, corner: cardCorner, squareTop: topCard || rowsInCard,
-                       immersed: fullscreenTab?.id)
+                       joined: joined, immersed: fullscreenTab?.id)
         } else if let tab = browser.active {
             Page(tab: tab, corner: cardCorner, browser: browser)
                 .overlay {
@@ -1262,6 +1269,14 @@ struct ContentView: View {
     /// fills the screen.
     private var toolbarShown: Bool {
         browser.layout.toolbar && fullscreenTab == nil
+    }
+
+    /// The rows above the page take its colour (PageColour.swift), and it
+    /// stands square against them: with the choice on, colour or none, so
+    /// that a page's corners don't change as its colour comes. An agent's
+    /// page in the tab's place has none read.
+    private var joined: Bool {
+        browser.prefs.pageColourAddress && toolbarShown && lab.shownIn != ObjectIdentifier(browser)
     }
 
     private var toolbarHeight: CGFloat {

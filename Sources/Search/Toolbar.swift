@@ -32,6 +32,10 @@ struct Toolbar: View {
     /// start (Browser.rowKeepsLights): back, forward and reload come after
     /// them, as far from them as in the column.
     var lights = false
+    /// In the page's colour, with the choice on (ContentView.joined).
+    var tints = false
+    /// The bookmarks bar is between it and the page.
+    var overBar = false
 
     private var lightsRoom: CGFloat { lights ? Metrics.sideLights : 0 }
 
@@ -46,21 +50,12 @@ struct Toolbar: View {
 
     /// The page the row takes its colour from (PageColour.swift): the one in
     /// front, in Split View the one with the keys, whose address this is.
-    private var tinted: Tab? { prefs.pageColourAddress ? browser.active : nil }
+    private var tinted: Tab? { tints ? browser.active : nil }
 
     var body: some View {
-        Tinted(tint: tinted?.tint ?? .none) { colour in row(colour) }
+        InPageColour(tint: tinted?.tint) { colour in row(colour) }
             // The choice turned on, or a tab come to whose colour isn't known.
             .onChange(of: tinted?.id, initial: true) { tinted.map { $0.tint.refresh($0.built) } }
-    }
-
-    /// Watches the colour, which is the tab's. The row in it stays the same
-    /// view whatever the colour and whichever the tab, so an address being
-    /// typed isn't lost to one.
-    private struct Tinted<Row: View>: View {
-        @ObservedObject var tint: PageTint
-        @ViewBuilder let row: (PageColour?) -> Row
-        var body: some View { row(tint.colour) }
     }
 
     private func row(_ colour: PageColour?) -> some View {
@@ -96,7 +91,7 @@ struct Toolbar: View {
         // the address in it moves the window too, carried off (DragOrClick).
         .background(DragStrip(reserved: .greatestFiniteMagnitude, band: 30))
         // The page's colour, over the row's own ground and the line under it.
-        .background { if let colour { PageGroundAbove(colour: colour, inCard: inCard) } }
+        .background { if let colour { PageGroundAbove(colour: colour, inCard: inCard, foot: !overBar) } }
         .background {
             if !inCard {
                 ZStack(alignment: .bottom) {
@@ -122,27 +117,55 @@ struct Toolbar: View {
     }
 }
 
-/// The page's colour under the row. At the top of the card it has the card's
-/// round corners and its edge, drawn over it as over the page's own; along
-/// its foot the page's edge is the line, so it isn't doubled.
-private struct PageGroundAbove: View {
+/// Watches a page's colour, which is its tab's, for a row above it. The row
+/// stays the same view whatever the colour and whichever the tab, so an
+/// address being typed isn't lost to one.
+struct InPageColour<Row: View>: View {
+    @ObservedObject private var tint: PageTint
+    private let row: (PageColour?) -> Row
+
+    init(tint: PageTint?, @ViewBuilder row: @escaping (PageColour?) -> Row) {
+        self.tint = tint ?? .none
+        self.row = row
+    }
+
+    var body: some View { row(tint.colour) }
+}
+
+/// The page's colour under a row above it, one surface with the page. In the
+/// card it has the card's edge down its sides, drawn over it as over the
+/// page's own, and as the card's first row its round corners. The last row
+/// before the page goes a pixel on over the page's top, whose colour it has:
+/// the page's own edge was a line across the colour in a dark window, and as
+/// ⌘S slides the column the ground showed between two pixels there.
+///
+/// One view in the card and out of it, or the edge it had stayed where it
+/// was and faded while the card slid on.
+struct PageGroundAbove: View {
     let colour: PageColour
     let inCard: Bool
+    /// The card's first row, and its last before the page.
+    var head = true
+    var foot = true
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let corner = inCard ? Metrics.cardRadius : 0
+        let corner = inCard && head ? Metrics.cardRadius : 0
         let line = 1 / max(scale, 1)
         let shape = UnevenRoundedRectangle(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous)
+        let edge = Color.primary.opacity(inCard ? CardEdge.edge : 0)
         shape
             .fill(colour.color)
+            // Only the edges that are the card's: past where this meets
+            // another row or the page, and cut there.
             .overlay {
-                if inCard {
-                    shape
-                        .strokeBorder(Color.primary.opacity(CardEdge.edge), lineWidth: line)
-                        .mask { Rectangle().padding(.bottom, line) }
-                }
+                shape
+                    .strokeBorder(edge, lineWidth: line)
+                    .padding(.bottom, -line)
+                    .padding(.top, head ? 0 : -line)
+                    .clipShape(Rectangle())
             }
+            .padding(.bottom, foot ? -line : 0)
             .allowsHitTesting(false)
     }
 }

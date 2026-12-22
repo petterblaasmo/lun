@@ -163,9 +163,154 @@ final class PageColourTests: XCTestCase {
         }
     }
 
+    // MARK: the corners
+
+    /// The row and the page one surface, put together as the window server
+    /// does it: the page's top corners were round under the row, and the
+    /// window's ground showed in them as two notches (#1701). The window is
+    /// laid out before the page comes, as it is in the app: that is when the
+    /// card's word for square corners missed the page.
+    func testNoGroundShowsBetweenTheRowAndThePage() async throws {
+        for (scheme, side) in [(NSAppearance.Name.aqua, SidebarPosition.left), (.darkAqua, .right)] {
+            let whole = try await wholeWindow(scheme, side: side)
+            let tab = try XCTUnwrap(whole.browser.active)
+            try await go(tab, "/red", until: red)
+            try await Task.sleep(for: .milliseconds(600))
+            let picture = try whole.picture(tab)
+            // Four points in from each side of the page, from two above its
+            // top to its corner's end: red, all of it.
+            for (name, xs) in [("left", 1..<5), ("right", picture.width - 5..<picture.width - 1)] {
+                for x in xs {
+                    for y in -2..<Int(Metrics.cardRadius) {
+                        let c = picture.at(x, y)
+                        XCTAssertTrue(c.r > 0.85 && c.g < 0.1 && c.b < 0.1, "\(scheme.rawValue), \(name): \(x), \(y) is \(c)")
+                    }
+                }
+            }
+            // No line across, either: the page's own edge was one.
+            for y in -1...1 {
+                let c = picture.at(picture.width / 2, y)
+                XCTAssertTrue(c.r > 0.98 && c.g < 0.02, "\(scheme.rawValue): across at \(y) is \(c)")
+            }
+            // Off, the page has the corners the card says, as before.
+            Shared.prefs.pageColourAddress = false
+            try await Task.sleep(for: .milliseconds(600))
+            XCTAssertFalse(slots(in: whole.host).contains { $0.joined })
+            Shared.prefs.pageColourAddress = true
+        }
+    }
+
+    /// A page that comes to the stage later, the second of a pair, is told
+    /// as the first was.
+    func testEverySlotIsToldAsItIsMade() {
+        for card in [true, false] { everySlotIsTold(card: card) }
+    }
+
+    private func everySlotIsTold(card: Bool) {
+        let stage = PaneStage(frame: NSRect(x: 0, y: 0, width: 800, height: 600))
+        stage.corner = 8
+        stage.joined = true
+        // The card's own word comes before there is a page, or not at all.
+        if card { stage.clip(card: nil, corner: 8, squareTop: true) }
+        let tabs = [Search.Tab(), Search.Tab()]
+        stage.show([tabs[0]], split: nil, focused: tabs[0].id)
+        stage.show(tabs, split: nil, focused: tabs[0].id)
+        stage.layoutSubtreeIfNeeded()
+        let slots = slots(in: stage)
+        XCTAssertEqual(slots.count, 2)
+        for slot in slots {
+            slot.layoutSubtreeIfNeeded()
+            XCTAssertEqual(slot.layer?.maskedCorners, [.layerMinXMinYCorner, .layerMaxXMinYCorner], "card \(card)")
+        }
+        stage.joined = false
+        stage.layoutSubtreeIfNeeded()
+        for slot in slots {
+            slot.layoutSubtreeIfNeeded()
+            XCTAssertEqual(slot.layer?.maskedCorners.rawValue, 15, "round all round, as it was, card \(card)")
+        }
+    }
+
+    private func slots(in view: NSView) -> [StageView] {
+        (view as? StageView).map { [$0] } ?? view.subviews.flatMap(slots)
+    }
+
+    /// Left where it is put: AppKit brings a titled window back on screen.
+    private final class FarWindow: NSWindow {
+        override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    }
+
+    /// A window's pixels in points from its page's top left.
+    private struct Pixels {
+        let image: NSBitmapImageRep
+        let page: CGRect
+        let scale: CGFloat
+        var width: Int { Int(page.width) }
+
+        func at(_ x: Int, _ y: Int) -> (r: Double, g: Double, b: Double) {
+            var c = [Int](repeating: 0, count: 4)
+            image.getPixel(&c, atX: Int((page.minX + CGFloat(x)) * scale), y: Int((page.minY + CGFloat(y)) * scale))
+            return (Double(c[0]) / 255, Double(c[1]) / 255, Double(c[2]) / 255)
+        }
+    }
+
+    @MainActor
+    private struct Whole {
+        let browser: Browser
+        let window: NSWindow
+        let host: NSView
+
+        func picture(_ tab: Search.Tab) throws -> Pixels {
+            let scale: CGFloat = 2
+            let layer = try XCTUnwrap(host.layer)
+            let image = try XCTUnwrap(LayerPicture.composited(layer, scale: scale), "no Metal here")
+            // Drawn again in a form of its own, whatever the picture's is.
+            let rep = try XCTUnwrap(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: image.width, pixelsHigh: image.height,
+                                                     bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                                     colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+            let context = try XCTUnwrap(NSGraphicsContext(bitmapImageRep: rep)).cgContext
+            context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            let web = tab.web
+            var page = web.convert(web.bounds, to: host)
+            if !host.isFlipped { page.origin.y = host.bounds.height - page.maxY }
+            return Pixels(image: rep, page: page, scale: scale)
+        }
+    }
+
+    private func wholeWindow(_ scheme: NSAppearance.Name, side: SidebarPosition) async throws -> Whole {
+        window?.contentView = nil
+        window?.close()
+        browser?.closeAll()
+        server?.stop()
+        _ = try page(on: true)
+        window?.contentView = nil
+        window?.close()
+        let prefs = Shared.prefs
+        let was = (prefs.sidePosition, prefs.cards, prefs.bookmarksBar)
+        let before = restore
+        restore = { (prefs.sidePosition, prefs.cards, prefs.bookmarksBar) = was; before?() }
+        (prefs.sidePosition, prefs.cards, prefs.bookmarksBar) = (side, true, false)
+        let browser = try XCTUnwrap(browser)
+        (browser.folded, browser.welcoming, browser.newsShowing) = (false, false, false)
+        let window = FarWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1000, height: 560),
+                               styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.ignoresMouseEvents = true
+        window.appearance = NSAppearance(named: scheme)
+        let host = NSHostingView(rootView: ContentView(browser: browser))
+        window.contentView = host
+        browser.window = window
+        window.orderBack(nil)
+        window.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        XCTAssertFalse(NSScreen.screens.contains { $0.frame.intersects(window.frame) }, "never on a screen")
+        self.window = window
+        try await Task.sleep(for: .milliseconds(700))
+        return Whole(browser: browser, window: window, host: host)
+    }
+
     private func row(_ scheme: NSAppearance.Name) async throws -> NSBitmapImageRep {
         let browser = try XCTUnwrap(browser)
-        let host = NSHostingView(rootView: Toolbar(browser: browser, prefs: browser.prefs).frame(width: 600, height: Toolbar.height))
+        let host = NSHostingView(rootView: Toolbar(browser: browser, prefs: browser.prefs,
+                                                       tints: browser.prefs.pageColourAddress).frame(width: 600, height: Toolbar.height))
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 600, height: Toolbar.height),
                               styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
