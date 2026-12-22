@@ -99,7 +99,7 @@ enum WhatsNew {
     static let releases: [Release] = [
         Release(
             version: "0.6.9",
-            date: "22 December",
+            date: "23 December",
             headline: "An address bar in colour.",
             lead: "The address bar can take the page's colour. The sidebar is over the page again, and 1Password unlocks in more places.",
             painting: "astrup-moonlight-900.webp",
