@@ -1125,7 +1125,7 @@ struct SpaceLookPicker: View {
                         DarkTrack()
                     }
                     .accessibilityLabel("Glass Dark Layer")
-                    .help("Black over the glass, under the colour, so text reads over a bright desktop: \(Int((browser.prefs.glassDark * 100).rounded()))%")
+                    .help("How much black lies on the glass, under the colour: \(Int((browser.prefs.glassDark * 100).rounded()))%")
                 }
                 amount("circle.dotted", "Glass Grain") {
                     TrackSlide(value: Binding(get: { browser.prefs.glassGrain }, set: { browser.prefs.glassGrain = $0 })) { lit in
