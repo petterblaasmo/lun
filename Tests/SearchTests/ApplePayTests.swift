@@ -8,6 +8,12 @@ import XCTest
 final class ApplePayTests: XCTestCase {
     private let key = "com.apple.developer.web-payments"
 
+    /// Web.configuration reads the settings, the spaces and the extensions.
+    override class func setUp() {
+        super.setUp()
+        TestWorld.enter()
+    }
+
     func testOnlyTheWebPaymentsEntitlementSetToTrueOpensIt() {
         func granted(_ signature: [String: Any]) -> Bool { ApplePay.granted { signature[$0] } }
         XCTAssertTrue(granted([key: true]))
