@@ -69,6 +69,32 @@ final class AgentSubmitTests: XCTestCase {
         XCTAssertTrue(AgentNeeds.shared.all.isEmpty, "and no longer a need")
     }
 
+    /// Two agents in one dev tab of yours: each answer is for the agent that
+    /// asked, and the other's same step is asked about on its own.
+    func testAnAnswerIsForTheAgentThatAsked() throws {
+        let browser = window(["https://\(site)/form"])
+        let form = try XCTUnwrap(browser.tabs.first)
+        browser.select(form)
+        let first = UUID(), second = UUID()
+        func ask(_ who: UUID, _ name: String) -> Bool {
+            AgentAsk.shared.clear(form, client: name, session: who, what: "button “Send”", submits: true, resume: {}, refuse: { _ in })
+        }
+        XCTAssertFalse(ask(first, "Claude Code"))
+        AgentAsk.shared.allow(form)
+        XCTAssertFalse(ask(second, "Claude Code 2"), "the first one's yes isn't the second's")
+        XCTAssertEqual(AgentAsk.shared.question(for: form)?.client, "Claude Code 2")
+        XCTAssertTrue(ask(first, "Claude Code"), "the first one's is kept for it")
+
+        // The first asks again over the second's question: one need, its own.
+        XCTAssertFalse(ask(first, "Claude Code"))
+        XCTAssertEqual(AgentNeeds.shared.all.map(\.client), ["Claude Code"], "the one no longer up waits on nothing")
+
+        // Gone: its question and any answer kept go with it.
+        AgentAsk.shared.forget(session: first)
+        XCTAssertNil(AgentAsk.shared.question(for: form))
+        XCTAssertTrue(AgentNeeds.shared.all.isEmpty)
+    }
+
     func testToldToWaitSaysSo() async throws {
         let browser = window(["https://\(site)/form"])
         let form = try XCTUnwrap(browser.tabs.first)

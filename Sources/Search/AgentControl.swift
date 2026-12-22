@@ -1343,6 +1343,7 @@ final class AgentControl: ObservableObject {
         session.source = nil
         work(on: nil, session)
         AgentAsk.shared.forget(session.own)
+        AgentAsk.shared.forget(session: session.id)
         AgentMarks.shared.forget(session.own)
         // Nothing it asked is waiting any more. Done says nothing: its chat
         // does (AgentNeeds).
