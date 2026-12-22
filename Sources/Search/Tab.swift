@@ -104,8 +104,10 @@ enum Web {
     /// out of a private page is still signed in to whatever that page was.
     /// `extensions`: false for a coding agent's headless page, which none of
     /// your extensions, and what they know of you, ever sees.
+    /// `applePay`: whether this copy is signed for Apple Pay on websites; the
+    /// tests stand in for one that is (ApplePay.swift).
     static func configuration(shy: Bool = false, space: UUID? = nil, store: WKWebsiteDataStore? = nil,
-                              extensions: Bool = true) -> WKWebViewConfiguration {
+                              extensions: Bool = true, applePay: Bool = ApplePay.entitled) -> WKWebViewConfiguration {
         let config = WKWebViewConfiguration()
         // The real store, not the ephemeral one: staying signed in between
         // launches is the difference between a browser and a preview pane. A
@@ -167,6 +169,7 @@ enum Web {
             ClickIDs.apply(to: config.preferences, shy: shy)
         }
         HTTPSFirst.apply(to: config)
+        ApplePay.apply(to: config, entitled: applePay)
         // Answers only a site with Reach Servers on This Mac on (LocalServers.swift).
         MainActor.assumeIsolated { LocalServers.attach(config) }
         if Store.testing, !Store.measuring { config.preferences.inactiveSchedulingPolicy = .none }
