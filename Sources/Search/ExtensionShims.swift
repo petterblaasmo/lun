@@ -7881,7 +7881,7 @@ enum ExtensionShims {
             return places.map { place -> Any in located(place, context: context, owner: owner).map { $0.shy } ?? NSNull() }
         case "tabs.move", "tabs.discard", "tabs.activate":
             guard let tab = located(first, context: context, owner: owner), let browser = owner.browser(of: tab) else { throw Unsupported(what: "No tab there") }
-            let visible = owner.visibleTabs(of: browser, for: context)
+            let visible = owner.rowTabs(of: browser, for: context)
             switch api {
             case "tabs.move":
                 let wanted = args.dropFirst().first as? Int ?? -1

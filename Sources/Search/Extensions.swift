@@ -190,6 +190,14 @@ final class Extensions: NSObject, ObservableObject {
     var clickGrants: [String: [Tab.ID: ClickGrant]] = [:]
     /// Pages you see that are in no window's row (see openedAside).
     private var aside: Set<Tab.ID> = []
+    /// One of those in the place of a window's tab in front (see bringForward).
+    private var forward: Forward?
+    private struct Forward {
+        weak var tab: Tab?
+        weak var browser: Browser?
+    }
+    /// Whose `forward` is set, if any's: there is one stage.
+    private static weak var forwardOwner: Extensions?
     /// Each window's adapter, by browser.
     private var windows: [ObjectIdentifier: ExtensionWindow] = [:]
     /// Each window's subscriptions to its row and its tab in front.
@@ -489,9 +497,17 @@ final class Extensions: NSObject, ObservableObject {
         seen(tab) && (!tab.shy || context.hasAccessToPrivateData)
     }
 
-    /// A window's tabs as this extension sees them. WebKit's indices and the
-    /// shim's places both count in this list.
+    /// A window's tabs as this extension sees them, after them the page you
+    /// took over in their place, if one is. WebKit's indices and the shim's
+    /// places both count in this list.
     func visibleTabs(of browser: Browser, for context: WKWebExtensionContext) -> [Tab] {
+        let row = rowTabs(of: browser, for: context)
+        guard let taken = broughtForward(in: browser), seen(taken, for: context) else { return row }
+        return row + [taken]
+    }
+
+    /// Only those in its row.
+    func rowTabs(of browser: Browser, for context: WKWebExtensionContext) -> [Tab] {
         browser.tabs.filter { seen($0, for: context) }
     }
 
@@ -586,8 +602,9 @@ final class Extensions: NSObject, ObservableObject {
     /// rather than none — with none, WebKit dropped the whole window, and
     /// tabs.query({}) came back empty (found by Security).
     func activeAdapter(of browser: Browser, for context: WKWebExtensionContext) -> ExtensionTab? {
+        if let taken = broughtForward(in: browser), seen(taken, for: context) { return adapter(for: taken) }
         if let tab = browser.active, seen(tab, for: context) { return adapter(for: tab) }
-        let last = visibleTabs(of: browser, for: context).max { $0.touched < $1.touched }
+        let last = rowTabs(of: browser, for: context).max { $0.touched < $1.touched }
         return last.map(adapter(for:))
     }
 
@@ -627,6 +644,7 @@ final class Extensions: NSObject, ObservableObject {
     func detach(_ browser: Browser) {
         let key = ObjectIdentifier(browser)
         anchors.removeValue(forKey: key)
+        if forward?.browser === browser { stepBack() }
         guard following.removeValue(forKey: key) != nil else { return }
         for id in orders.removeValue(forKey: key) ?? [] {
             if let adapter = adapters[id] {
@@ -762,6 +780,7 @@ final class Extensions: NSObject, ObservableObject {
     /// Closed without being kept (Tab.close); nothing for a tab in a row,
     /// which follow() takes care of.
     func closedAside(_ tab: Tab) {
+        if forward?.tab === tab { stepBack() }
         guard aside.remove(tab.id) != nil else { return }
         if let adapter = adapters[tab.id] {
             for context in contexts.values where context.openTabs.contains(adapter) {
@@ -771,6 +790,75 @@ final class Extensions: NSObject, ObservableObject {
         adapters[tab.id] = nil
         watching[tab.id] = nil
         leftSite(tab.id, to: nil)
+    }
+
+    // MARK: - an agent's page you took over
+
+    /// An agent's live page is told of as any page outside the row, so
+    /// chrome.tabs.query never lists it: the agent's pages are not your
+    /// tabs. Taken over and in front of you, it is the page you are on, and
+    /// an extension has to find it there. 1Password tells of a lock in every
+    /// tab but of an unlock only in the one in front of each window
+    /// (tabs.query({active: true})) and in one that comes to the front
+    /// (onActivated): it heard Touch ID, told your row's tab, and its icon
+    /// in the page stayed locked, a click on it asking for an unlock it
+    /// already had (#1718). So while you have it, and only then, it is the
+    /// last tab of the window whose stage shows it, and the one in front.
+    /// nil: none is, any more.
+    static func bringForward(_ tab: Tab?, in browser: Browser?) {
+        let owner = tab?.extensionOwner
+        if let was = forwardOwner, was !== owner { was.stepBack() }
+        guard let owner, let tab, let browser else { return }
+        owner.bringForward(tab, in: browser)
+    }
+
+    private func bringForward(_ tab: Tab, in browser: Browser) {
+        guard forward?.tab !== tab || forward?.browser !== browser else { return }
+        stepBack()
+        // A window of another profile's is none of these extensions'.
+        guard aside.contains(tab.id), following[ObjectIdentifier(browser)] != nil else { return }
+        let before = contexts.mapValues { activeAdapter(of: browser, for: $0) }
+        forward = Forward(tab: tab, browser: browser)
+        Self.forwardOwner = self
+        let adapter = adapter(for: tab)
+        for (id, context) in contexts where seen(tab, for: context) {
+            context.didMoveTab(adapter, from: NSNotFound, in: nil)
+            context.didActivateTab(adapter, previousActiveTab: before[id] ?? nil)
+        }
+        actionsChanged += 1
+    }
+
+    /// Handed back, or off the stage: in no window again, and your own tab
+    /// the one in front.
+    private func stepBack() {
+        guard let was = forward else { return }
+        let places = contexts.mapValues { context in
+            was.browser.flatMap { browser in was.tab.map { visibleIndex(of: $0, in: browser, for: context) } } ?? NSNotFound
+        }
+        forward = nil
+        if Self.forwardOwner === self { Self.forwardOwner = nil }
+        actionsChanged += 1
+        guard let browser = was.browser else { return }
+        let adapter = was.tab.flatMap { adapters[$0.id] }
+        for (id, context) in contexts {
+            if let adapter, let index = places[id], index != NSNotFound {
+                context.didMoveTab(adapter, from: index, in: window(of: browser))
+            }
+            if let front = activeAdapter(of: browser, for: context) {
+                context.didActivateTab(front, previousActiveTab: adapter)
+            }
+        }
+    }
+
+    /// The page you took over in place of this window's tab in front.
+    func broughtForward(in browser: Browser) -> Tab? {
+        forward?.browser === browser ? forward?.tab : nil
+    }
+
+    /// The window `tab` is in front of, taken over; nil for any other page.
+    func windowInFront(of tab: Tab?) -> Browser? {
+        guard let tab, forward?.tab === tab else { return nil }
+        return forward?.browser
     }
 
     /// An extension loaded while a peek was open learns of it as it does of
@@ -807,6 +895,8 @@ final class Extensions: NSObject, ObservableObject {
 
     private func activated(from old: Tab.ID?, to new: Tab.ID?, in browser: Browser) {
         guard let new, let tab = browser.tabs.first(where: { $0.id == new }), seen(tab) else { return }
+        // Behind a page you took over: told of when that one steps back.
+        guard broughtForward(in: browser) == nil else { return }
         // WebKit asks every open tab whether it is the one in front now.
         let outer = batch == nil
         if outer { batch = Batch() }
@@ -2869,8 +2959,9 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
 
     func window(for context: WKWebExtensionContext) -> (any WKWebExtensionWindow)? {
         // A peek's or a small window's: in no window, even once kept into
-        // one, when this adapter is closed and another one opened.
-        if aside { return nil }
+        // one, when this adapter is closed and another one opened. So is an
+        // agent's page, but for the window you have it in front of, taken over.
+        if aside { return owner.windowInFront(of: tab).map(owner.window(of:)) }
         // WebKit asks a closed tab for its window after it has left the row,
         // and with none, onRemoved said window -1 and the shim dropped it.
         if let browser { lastWindow = owner.window(of: browser) }
@@ -2878,7 +2969,7 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     }
 
     func indexInWindow(for context: WKWebExtensionContext) -> Int {
-        guard !aside, let tab, let browser else { return NSNotFound }
+        guard let tab, let browser = aside ? owner.windowInFront(of: tab) : browser else { return NSNotFound }
         return owner.visibleIndex(of: tab, in: browser, for: context)
     }
 
@@ -2906,7 +2997,11 @@ final class ExtensionTab: NSObject, WKWebExtensionTab {
     func title(for context: WKWebExtensionContext) -> String? { hidden(context) ? nil : tab?.title }
     func url(for context: WKWebExtensionContext) -> URL? { sealed(context) ? nil : tab?.address }
     func isLoadingComplete(for context: WKWebExtensionContext) -> Bool { !(tab?.loading ?? false) }
-    func isSelected(for context: WKWebExtensionContext) -> Bool { tab?.id == browser?.activeID }
+    func isSelected(for context: WKWebExtensionContext) -> Bool {
+        if aside { return owner.windowInFront(of: tab) != nil }
+        guard let browser, owner.broughtForward(in: browser) == nil else { return false }
+        return tab?.id == browser.activeID
+    }
     func isPinned(for context: WKWebExtensionContext) -> Bool { tab?.pin != nil }
     func isPlayingAudio(for context: WKWebExtensionContext) -> Bool { tab?.noisy ?? false }
     func zoomFactor(for context: WKWebExtensionContext) -> Double { Double(tab?.built?.pageZoom ?? 1) }
