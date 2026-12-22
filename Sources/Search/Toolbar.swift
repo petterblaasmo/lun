@@ -122,19 +122,27 @@ struct Toolbar: View {
     }
 }
 
-/// The page's colour under the row. In the card it keeps to the card's round
-/// top and inside its edge, which is the row's as well as the page's.
+/// The page's colour under the row. At the top of the card it has the card's
+/// round corners and its edge, drawn over it as over the page's own; along
+/// its foot the page's edge is the line, so it isn't doubled.
 private struct PageGroundAbove: View {
     let colour: PageColour
     let inCard: Bool
     @Environment(\.displayScale) private var scale
 
     var body: some View {
-        let line = inCard ? 1 / max(scale, 1) : 0
-        let corner = inCard ? max(0, Metrics.cardRadius - line) : 0
-        UnevenRoundedRectangle(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous)
+        let corner = inCard ? Metrics.cardRadius : 0
+        let line = 1 / max(scale, 1)
+        let shape = UnevenRoundedRectangle(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous)
+        shape
             .fill(colour.color)
-            .padding([.top, .horizontal], line)
+            .overlay {
+                if inCard {
+                    shape
+                        .strokeBorder(Color.primary.opacity(CardEdge.edge), lineWidth: line)
+                        .mask { Rectangle().padding(.bottom, line) }
+                }
+            }
             .allowsHitTesting(false)
     }
 }

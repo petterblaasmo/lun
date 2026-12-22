@@ -177,7 +177,7 @@ final class PageColourTests: XCTestCase {
         return rep
     }
 
-    private func page(on: Bool) throws -> Tab {
+    private func page(on: Bool) throws -> Search.Tab {
         _ = NSApplication.shared
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
@@ -205,7 +205,7 @@ final class PageColourTests: XCTestCase {
         return tab
     }
 
-    private func go(_ tab: Tab, _ path: String, until colour: PageColour) async throws {
+    private func go(_ tab: Search.Tab, _ path: String, until colour: PageColour) async throws {
         tab.go(to: URL(string: "http://127.0.0.1:\(server!.port)\(path)")!)
         try await until("\(path)'s colour") { tab.tint.colour == colour && tab.built?.isLoading == false }
     }
