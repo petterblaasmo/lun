@@ -1019,7 +1019,7 @@ struct Fold: View {
             // Where the pointer is decides for the column in front, as at
             // its edge below. Still ask what's under it: a popover opened
             // from the column holds it out even past its width.
-            let top = NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0)
+            let top = Fold.windowNumber(at: screen, over: window)
             let onWindow = frontColumn || top == window.windowNumber
             let onOwnPanel = top != window.windowNumber && NSApp.windows.contains { $0.windowNumber == top }
             let reach = layout.sidebar ? layout.columnWidth : layout.strip + pointer.lowered
@@ -1058,7 +1058,7 @@ struct Fold: View {
             // it out. In front, a window manager's floating panel can
             // cover the screen's outermost points without covering the column,
             // so position decides, even with picture in picture over the edge.
-            guard atMenuBar || frontColumn || NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) == window.windowNumber
+            guard atMenuBar || frontColumn || Fold.windowNumber(at: screen, over: window) == window.windowNumber
             else { return pass() }
             if !layout.sidebar, Fold.rising(from: last, to: point) { pass() }
             // Off the very edge of a column hidden for good: ask the page
@@ -1099,6 +1099,12 @@ struct Fold: View {
     /// leaves that corner alone.
     static func besideLights(_ down: CGFloat) -> Bool {
         down < Toolbar.height
+    }
+
+    /// The window under the pointer at `screen`. The bench's pointer is over
+    /// a window staged off every screen, which macOS finds nothing at.
+    private static func windowNumber(at screen: NSPoint, over window: NSWindow) -> Int {
+        BenchSeams.pointer == nil ? NSWindow.windowNumber(at: screen, belowWindowWithWindowNumber: 0) : window.windowNumber
     }
 
     static func frontColumn(sidebar: Bool, key: Bool, main: Bool) -> Bool {
