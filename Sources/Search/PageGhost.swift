@@ -34,9 +34,15 @@ final class PageGhost: FoldCover {
     /// drawn over the window's own colour.
     override var isOpaque: Bool { false }
 
-    init?(of page: CALayer, drawn size: CGSize, laid: CGFloat) {
-        var budget = Self.most
-        guard let copy = Self.copy(page, &budget) else { return nil }
+    /// The drawing of `page`, or nil where it is too much to copy. Not an
+    /// initialiser that gives up: that lets go of a view AppKit has not set
+    /// up, which it raises an exception over.
+    static func make(of page: CALayer, drawn size: CGSize, laid: CGFloat) -> PageGhost? {
+        var budget = most
+        return copy(page, &budget).map { PageGhost(showing: $0, drawn: size, laid: laid) }
+    }
+
+    private init(showing copy: CALayer, drawn size: CGSize, laid: CGFloat) {
         self.size = size
         self.laid = max(1, laid)
         self.copy = copy

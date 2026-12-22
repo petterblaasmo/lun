@@ -689,7 +689,7 @@ final class PinnedDrawing {
         let there = same(drawn.width, goal.width) && abs(drawn.height - goal.height) < 1
         if wantsGhost {
             wantsGhost = false
-            if !there, let made = web.layer.flatMap({ PageGhost(of: $0, drawn: drawn, laid: laid) }) {
+            if !there, let made = web.layer.flatMap({ PageGhost.make(of: $0, drawn: drawn, laid: laid) }) {
                 stage.addSubview(made)
                 ghost = made
             }
