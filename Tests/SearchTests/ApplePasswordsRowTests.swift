@@ -13,13 +13,14 @@ final class ApplePasswordsRowTests: XCTestCase {
         let master = try XCTUnwrap(SettingsIndex.item("passwords.save")).title
         XCTAssertTrue(try XCTUnwrap(SettingsIndex.item("passwords.apple")).detail.contains(master))
         XCTAssertTrue(ApplePasswordsCard.connectDetail(fillsPasswords: false).contains(master))
-        XCTAssertTrue(ApplePasswordsCard.connectedDetail(fillsPasswords: false).contains(master))
-        XCTAssertTrue(ApplePasswordsCard.connectedDetail(fillsPasswords: false).hasPrefix("Until Lun quits."))
+        XCTAssertTrue(ApplePasswordsCard.connectedDetail(kept: false, fillsPasswords: false).contains(master))
+        XCTAssertTrue(ApplePasswordsCard.connectedDetail(kept: false, fillsPasswords: false).hasPrefix("Until Lun quits."))
 
-        let on = ApplePasswordsCard.connectedDetail(fillsPasswords: true)
+        let on = ApplePasswordsCard.connectedDetail(kept: false, fillsPasswords: true)
         XCTAssertTrue(on.contains("Accounts show under sign-in boxes"))
         XCTAssertFalse(on.contains(master))
         XCTAssertFalse(ApplePasswordsCard.connectDetail(fillsPasswords: true).contains(master))
+        XCTAssertTrue(ApplePasswordsCard.connectedDetail(kept: true, fillsPasswords: true).hasPrefix("Until Lun has been closed for a day"))
     }
 
     private func titles(of apple: ApplePasswords) -> (AnyCancellable, () -> [String]) {
@@ -92,7 +93,6 @@ final class ApplePasswordsRowTests: XCTestCase {
 
 /// A helper macOS stops the instant it starts (a launch constraint): the
 /// first message still goes into the pipe, then its output closes.
-@MainActor
 private final class KilledHelper: AppleLink {
     var onMessage: (([String: Any]) -> Void)?
     var onEnd: (() -> Void)?
@@ -102,7 +102,6 @@ private final class KilledHelper: AppleLink {
 }
 
 /// A helper that runs but never answers.
-@MainActor
 private final class SlowHelper: AppleLink {
     var onMessage: (([String: Any]) -> Void)?
     var onEnd: (() -> Void)?
