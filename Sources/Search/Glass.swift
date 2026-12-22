@@ -16,14 +16,15 @@ import SwiftUI
 // show through the page.
 //
 // The layers, bottom up: the Mac's own blur of what is behind the window,
-// the tint and the grain. The tint is the space's own colour or gradient:
+// the dark layer (black, none unless asked for, so titles read over a
+// bright desktop; only in a dark window, whose titles are light), the tint and the grain. The tint is the space's own colour or gradient:
 // the wash the column, the strip and the bars lay over a solid ground is
 // far too faint to read on glass, so on glass they leave it out and the
 // glass wears the colour instead, once, under all of them. Transparency
 // takes the colour off, down to the glass alone; the blur is always whole.
-// Transparency and Grain are chosen where the colour is, in the space's
-// Colour… (see SpaceLookPicker), and hold for every space; with spaces off,
-// where there is no Colour…, in Settings under Glass.
+// Transparency, Dark Layer and Grain are chosen where the colour is, in the
+// space's Colour… (see SpaceLookPicker), and hold for every space; with
+// spaces off, in the same picker in Settings › Appearance.
 
 extension Browser {
     /// Whether this window is glass right now.
@@ -121,6 +122,11 @@ struct GlassGround: View {
     /// still reads as glass rather than as noise.
     static let mostGrain = 0.113
 
+    /// How much black lies on the glass: what is asked for in a dark window,
+    /// none in a light one, whose titles are black and went under it. What
+    /// is asked for is kept, so it is back when the window is dark again.
+    static func darkLayer(_ asked: Double, dark: Bool) -> Double { dark ? asked : 0 }
+
     /// One look alone, whatever a swipe does.
     init(prefs: Preferences, look: SpaceLook?) {
         self.prefs = prefs
@@ -156,6 +162,12 @@ struct GlassGround: View {
             // The blur is always whole; Transparency takes the colour off it,
             // down to the glass alone.
             material
+            // Under the colour, so a space keeps its hue on darker glass, and
+            // the same for every space, so a swipe leaves it be. Nought
+            // draws nothing at all. By the scheme the titles' ink goes by:
+            // the window's own, whether the space's, the app's or the Mac's.
+            let black = Self.darkLayer(prefs.glassDark, dark: scheme == .dark)
+            if black > 0 { Color.black.opacity(black) }
             tint(near)
                 .opacity(clear)
                 .modifier(SwipeWeight(toward: far == nil ? .still : toward, side: far == nil ? nil : .near, under: clear))
@@ -212,7 +224,9 @@ struct GlassGround: View {
 /// of the window's glass over the page rather than the desktop, Liquid or
 /// the Mac's frosted blur of what is under it in the window. Its own colour
 /// lies over the pane, part way, so the ink on it reads over any page: a
-/// busy page under clear glass lost the muted rows' words.
+/// busy page under clear glass lost the muted rows' words. The dark layer
+/// isn't laid on it: that is for the desktop, which never shows through a
+/// panel, and the panel's own colour already keeps its ink readable.
 struct PanelGlass<S: InsettableShape>: View {
     let style: GlassStyle
     let shape: S
