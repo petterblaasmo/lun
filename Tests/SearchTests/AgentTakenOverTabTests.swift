@@ -13,7 +13,8 @@ final class AgentTakenOverTabTests: XCTestCase {
     private var page: Tab!
     private var context: WKWebExtensionContext!
     private var folder: URL!
-    private let owner = Extensions.shared
+    /// Asked for once the test world is entered, never as the class is made.
+    private var owner: Extensions { .shared }
 
     override class func setUp() {
         TestWorld.enter()
