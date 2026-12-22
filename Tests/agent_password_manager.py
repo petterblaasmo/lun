@@ -36,11 +36,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import split_view as sv  # noqa: E402
 
-# Two parts, each in a world of its own, run side by side.
+from agent_control import Client, agents, code, until  # noqa: E402
+
+# Two parts, each in a world of its own, run side by side. Named after the
+# import above, which takes a world for itself.
 PARTS = ("taken", "early")
 PART = sys.argv[sys.argv.index("--part") + 1] if "--part" in sys.argv else None
-sv.use(f"agent-password-manager-{PART or 'taken'}")
-from agent_control import Client, agents, code, until  # noqa: E402
+# Short: the world's name is in its socket's path, which has a limit.
+sv.use(f"keyholder-{PART or 'taken'}")
 
 HOST = "com.lunbrowser.lun.probe.keyholder"
 FILM = Path(sys.argv[sys.argv.index("--film") + 1]).resolve() if "--film" in sys.argv else None
@@ -89,17 +92,12 @@ chrome.tabs.onCreated.addListener((t) => log.push("created " + t.id));
 chrome.tabs.onRemoved.addListener((id) => log.push("removed " + id));
 chrome.tabs.onAttached.addListener((id) => log.push("attached " + id));
 chrome.tabs.onDetached.addListener((id) => log.push("detached " + id));
-chrome.runtime.onConnect.addListener((p) => {
-  const id = p.sender.tab && p.sender.tab.id;
-  if (p.name !== "menu" || id === undefined) return;
-  tell(id, { menu: "up" });
-  p.onDisconnect.addListener(() => tell(id, { menu: "gone" }));
-});
 chrome.runtime.onMessage.addListener((m, s, reply) => {
   if (m === "state") reply({ locked, tab: s.tab && s.tab.id });
   else if (m === "unlock") { asked++; if (locked) port.postMessage({ do: "unlock" }); reply(true); }
   else if (m === "lock") { port.postMessage({ do: "lock" }); reply(true); }
   else if (m === "log") reply({ log, asked, locked });
+  else if (m === "beat") tell(s.tab.id, { beat: true });
   else if (m.fill) { tell(s.tab.id, m); reply(true); }
 });
 """ % HOST,
@@ -107,7 +105,9 @@ chrome.runtime.onMessage.addListener((m, s, reply) => {
     "page.js": """
 const box = document.querySelector("#email");
 if (box && window === top) {
-  let locked = true, frame = null;
+  let locked = true, frame = null, beat = 0;
+  // The menu says it is there five times a second: silent, it is empty.
+  setInterval(() => { if (frame && frame.dataset.up === "up" && Date.now() - beat > 1200) frame.dataset.up = "gone"; }, 200);
   const icon = document.createElement("button");
   icon.id = "kh-icon"; icon.type = "button";
   box.parentElement.append(icon);
@@ -128,7 +128,7 @@ if (box && window === top) {
   box.addEventListener("click", () => { if (!locked) open(); });
   chrome.runtime.onMessage.addListener((m) => {
     if ("locked" in m) { locked = m.locked; draw(); if (locked) close(); }
-    if (m.menu && frame) frame.dataset.up = m.menu;
+    if (m.beat && frame) { beat = Date.now(); frame.dataset.up = "up"; }
     if (m.fill) { box.value = m.fill; close(); }
   });
   chrome.runtime.sendMessage("state").then((s) => { locked = s.locked; icon.dataset.tab = s.tab; draw(); });
@@ -140,7 +140,8 @@ div{padding:12px 14px;border-bottom:1px solid #e6e6ea}b{display:block;font-weigh
 </style><div id=a><b>Kari Nordmann</b><span>kari@example.com</span></div><div id=b><b>Work</b><span>kari@studio.example</span></div>
 <script src=menu.js></script>""",
     "menu.js": """
-chrome.runtime.connect({ name: "menu" });
+const beat = () => chrome.runtime.sendMessage("beat").catch(() => {});
+beat(); setInterval(beat, 200);
 document.getElementById("a").onclick = () => chrome.runtime.sendMessage({ fill: "kari@example.com" });
 document.getElementById("b").onclick = () => chrome.runtime.sendMessage({ fill: "kari@studio.example" });
 """,
