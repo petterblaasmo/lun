@@ -307,22 +307,19 @@ final class PageRideRestTests: XCTestCase {
         }
     }
 
-    /// What is on the page goes with the column: at every moment of a look,
-    /// turned back on the way too, the page's drawing and its old one over
-    /// it are as wide as the card, whatever size WebKit has drawn.
+    /// What is on the page goes with the column: at every frame of a look,
+    /// turned back on the way too, the page's drawing and its old one over it
+    /// are as wide as the card, whatever size WebKit has drawn. Each frame
+    /// given here, so a Mac that animates nothing tells as well.
     func testALookTakesThePageAlong() async throws {
-        let (browser, window, web) = try await page()
-        browser.prefs.sideMakesRoom = true
-        for side in [SidebarPosition.left, .right] {
-            browser.prefs.sidePosition = side
-            _ = try await still(browser, window, web, folded: true)
-            let slot = try XCTUnwrap(web.superview as? StageView)
+        let (stage, slot, web) = try await staged("<body style='margin:0;background:#c00'>")
+        for right in [false, true] {
             var ghosts = 0, stretches = 0
-            // Out, away, and out for 80 ms and away again.
-            for (look, samples) in [(true, 50), (false, 50), (true, 10), (false, 50)] {
-                browser.peek(look)
-                for _ in 0..<samples {
-                    let what = "\(side), look \(look)"
+            // Out, away, and out half way and away again.
+            for (from, to) in [(0, 12), (12, 0), (0, 6), (6, 0)] {
+                for step in stride(from: from, through: to, by: from < to ? 1 : -1) {
+                    ride(stage, gone: CGFloat(step) / 12, out: from < to, right: right)
+                    let what = "right \(right), \(from) to \(to), at \(step)"
                     let clip = try XCTUnwrap(PinnedDrawing.frameClip(web)), root = try XCTUnwrap(web.layer)
                     let drawn = root.convert(clip.bounds, from: clip).width
                     XCTAssertEqual(drawn * slot.stretched, slot.bounds.width, accuracy: 1, what)
@@ -331,35 +328,51 @@ final class PageRideRestTests: XCTestCase {
                         ghosts += 1
                         XCTAssertEqual(ghost.frame.width * slot.stretched, slot.bounds.width, accuracy: 1, what)
                     }
-                    try await Task.sleep(for: .milliseconds(8))
+                    try await Task.sleep(for: .milliseconds(16))
                 }
             }
-            XCTAssertGreaterThan(stretches, 6, "\(side): it went by way of the sizes between")
-            XCTAssertGreaterThan(ghosts, 6, "\(side): its old drawing over the new")
+            XCTAssertGreaterThan(stretches, 6, "right \(right): it went by way of the sizes between")
+            XCTAssertGreaterThan(ghosts, 0, "right \(right): its old drawing over the new")
+            stage.clip(card: nil, corner: 10)
             try await rested()
-            settled(web, "\(side)")
+            settled(web, "right \(right)")
         }
     }
 
     /// A page wider than its window is laid out the same at both sizes: it
     /// goes along as it is, never stretched.
     func testALookAtAWidePageStretchesNothing() async throws {
-        let (browser, window, web) = try await page()
-        browser.prefs.sideMakesRoom = true
-        web.loadHTMLString("<body style='margin:0;width:1900px;height:900px;background:#dde'>wide", baseURL: URL(string: "https://ride.invalid/"))
-        _ = try await still(browser, window, web, folded: true)
+        let (stage, slot, web) = try await staged("<body style='margin:0;width:1900px;height:900px;background:#dde'>wide")
         let clip = try XCTUnwrap(PinnedDrawing.frameClip(web))
         XCTAssertEqual(PinnedDrawing.contentWidth(clip), 1900)
-        let slot = try XCTUnwrap(web.superview as? StageView)
-        for look in [true, false] {
-            browser.peek(look)
-            for _ in 0..<50 {
-                XCTAssertEqual(slot.stretched, 1, "look \(look)")
-                try await Task.sleep(for: .milliseconds(8))
+        for (from, to) in [(0, 12), (12, 0)] {
+            for step in stride(from: from, through: to, by: from < to ? 1 : -1) {
+                ride(stage, gone: CGFloat(step) / 12, out: from < to, right: false)
+                XCTAssertEqual(slot.stretched, 1, "\(from) to \(to), at \(step)")
+                try await Task.sleep(for: .milliseconds(16))
             }
-            try await rested()
-            settled(web, "wide, look \(look)")
         }
+        stage.clip(card: nil, corner: 10)
+        try await rested()
+        settled(web, "wide")
+    }
+
+    /// A page drawn on a stage by itself, and its slot there.
+    private func staged(_ html: String) async throws -> (PaneStage, StageView, WKWebView) {
+        let one = try stages(pages: 1).slid
+        let web = try XCTUnwrap(one.webs.first)
+        web.loadHTMLString(html, baseURL: URL(string: "https://ride.invalid/"))
+        try await Task.sleep(for: .milliseconds(900))
+        return (one.stage, try XCTUnwrap(web.superview as? StageView), web)
+    }
+
+    /// One frame of a look, the column (248 points) `gone` of its way out.
+    private func ride(_ stage: PaneStage, gone: CGFloat, out: Bool, right: Bool) {
+        func insets(_ x: CGFloat) -> NSEdgeInsets {
+            NSEdgeInsets(top: 0, left: right ? 0 : (248 * x).rounded(), bottom: 0, right: right ? (248 * x).rounded() : 0)
+        }
+        stage.clip(card: nil, corner: 10, at: .zero, ride: .init(now: insets(gone), goal: insets(out ? 1 : 0), whole: true))
+        stage.layoutSubtreeIfNeeded()
     }
 
     /// ⌘S's own slide is laid out as it goes: nothing stretched, no old

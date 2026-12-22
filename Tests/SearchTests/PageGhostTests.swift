@@ -34,7 +34,7 @@ final class PageGhostTests: XCTestCase {
 
     func testItHoldsWhatThePageShows() throws {
         let page = page()
-        let ghost = try XCTUnwrap(PageGhost(of: page, drawn: page.bounds.size, laid: 400))
+        let ghost = try XCTUnwrap(PageGhost.make(of: page, drawn: page.bounds.size, laid: 400))
         let copy = try XCTUnwrap(ghost.layer?.sublayers?.first)
         XCTAssertEqual(copy.bounds, page.bounds)
         XCTAssertEqual(copy.position, .zero, "at its own corner, wherever the page was")
@@ -52,12 +52,12 @@ final class PageGhostTests: XCTestCase {
     func testAPageOfTooManyLayersHasNone() {
         let page = page()
         for _ in 0...PageGhost.most { page.addSublayer(CALayer()) }
-        XCTAssertNil(PageGhost(of: page, drawn: page.bounds.size, laid: 400))
+        XCTAssertNil(PageGhost.make(of: page, drawn: page.bounds.size, laid: 400))
     }
 
     func testItLiesOverThePageAtItsWidthFromTheTop() throws {
         let stage = NSView(frame: CGRect(x: 0, y: 0, width: 320, height: 310))
-        let ghost = try XCTUnwrap(PageGhost(of: page(), drawn: CGSize(width: 400, height: 300), laid: 400))
+        let ghost = try XCTUnwrap(PageGhost.make(of: page(), drawn: CGSize(width: 400, height: 300), laid: 400))
         stage.addSubview(ghost)
         ghost.lie(over: stage, stretch: 0.75, width: 320)
         XCTAssertEqual(ghost.frame, CGRect(x: 0, y: 10, width: 300, height: 300))
@@ -67,7 +67,7 @@ final class PageGhostTests: XCTestCase {
     /// A page wider than its window isn't stretched, and is cut at the card.
     func testItIsCutAtTheCard() throws {
         let stage = NSView(frame: CGRect(x: 0, y: 0, width: 320, height: 310))
-        let ghost = try XCTUnwrap(PageGhost(of: page(), drawn: CGSize(width: 400, height: 300), laid: 900))
+        let ghost = try XCTUnwrap(PageGhost.make(of: page(), drawn: CGSize(width: 400, height: 300), laid: 900))
         stage.addSubview(ghost)
         ghost.lie(over: stage, stretch: 1, width: 320)
         XCTAssertEqual(ghost.frame.width, 320)
@@ -84,7 +84,7 @@ final class PageGhostTests: XCTestCase {
         defer { window.close() }
         let stage = try XCTUnwrap(window.contentView)
         window.orderFrontRegardless()
-        let ghost = try XCTUnwrap(PageGhost(of: page(), drawn: CGSize(width: 400, height: 300), laid: 400))
+        let ghost = try XCTUnwrap(PageGhost.make(of: page(), drawn: CGSize(width: 400, height: 300), laid: 400))
         stage.addSubview(ghost)
         ghost.fade(out: true)
         XCTAssertTrue(ghost.goingAway)
