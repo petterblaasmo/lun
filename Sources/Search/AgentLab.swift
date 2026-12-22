@@ -542,6 +542,10 @@ final class AgentLab: NSObject, ObservableObject {
         // No agent's any more (AgentDone): the page is yours to browse, no
         // Take Over needed.
         let free = tab != nil && session == nil
+        // Taken over, a live page is the one your extensions find in front.
+        if #available(macOS 15.4, *) {
+            Extensions.bringForward(state?.held == true && tab?.asYou == true ? tab : nil, in: shownBrowser)
+        }
         model.set(\.free, free)
         if free { view.stage.cover.isHidden = true }
         model.set(\.busy, session?.busy ?? false)

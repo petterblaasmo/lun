@@ -9061,7 +9061,8 @@ final class Browser: NSObject, ObservableObject {
         // In no row, so its extensions are told of it here, as of a peek;
         // a content script on a page WebKit was never told of gets nothing
         // from its extension (see openedAside).
-        if extensions, #available(macOS 15.4, *) { Extensions.shared.openedAside(tab) }
+        // Of its own profile's extensions, whose controller it carries.
+        if extensions, #available(macOS 15.4, *) { tab.extensionOwner.openedAside(tab) }
         if load { tab.go(to: Browser.page(url)) }
         return tab
     }
@@ -9073,6 +9074,7 @@ final class Browser: NSObject, ObservableObject {
         dropQuestions(for: tab.id)
         dropCertificateAsks(for: tab.id)
         forgetCertificates(for: tab.id)
+        AgentWatch.shared.forgetFrames(of: tab.id)
         tab.close()
         agentPages.remove(at: index)
     }
@@ -11723,11 +11725,15 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // you gave it a folder (AgentFiles), none of Search's own pages, no
         // file:// and no link handed to another app, whoever asked — the
         // agent, the page, or a link it clicked.
+        if let tab = tab(for: webView), tab.agent, tab.asYou, let frame = action.targetFrame, !frame.isMainFrame,
+           let url = action.request.url, Browser.extensionScheme(url.scheme ?? "") {
+            AgentWatch.shared.framed(frame, url, in: tab)
+        }
         if let tab = tab(for: webView), tab.agent,
            (action.shouldPerformDownload && !AgentControl.shared.savesDownloads(in: tab))
             || !(action.request.url.map {
                 AgentRules.mayLoad($0, subframe: action.targetFrame?.isMainFrame == false,
-                                   yours: tab.asYou && AgentWatch.shared.held(tab.id))
+                                   yours: tab.asYou && AgentWatch.shared.takesFrames(tab.id))
             } ?? true) {
             AgentControl.log.notice("a page in an agent's tab was kept from going somewhere")
             decisionHandler(.cancel)
