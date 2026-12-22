@@ -211,9 +211,9 @@ extension Browser {
             return
         }
         holdPage(out: out, whole: whole)
-        // Laid out whole, nothing of the page is laid out on the way, and
-        // the column keeps the quick spring it had over the page.
-        moveColumn(out: out, docking: !whole, change)
+        // Laid out whole too: what is on the page goes with the column, and
+        // on the quick spring it has over the page went 128 points in 95 ms.
+        moveColumn(out: out, docking: true, change)
         if !out, leavingOnGlass {
             leaveOnGlass(false, after: Motion.reduced || Motion.fadesColumn ? Motion.columnAway + 0.1 : Motion.foldRested(out: false))
         }
@@ -1569,7 +1569,7 @@ private final class Pointer {
 
 /// What a page has yet to draw while it grows (see Browser.cover): its
 /// own colour, never in the way of the pointer.
-final class FoldCover: NSView {
+class FoldCover: NSView {
     /// Pages about to grow with ⌘S, whose new room a cover is coming for:
     /// the stage doesn't clear their ground for it as well (see
     /// PaneStage.backPages).

@@ -399,9 +399,8 @@ struct PageRide {
     /// the way, as ⌘S's slide does, a page was laid out again some 25 times
     /// a slide, and a heavy one (GitHub, YouTube) fell behind the column and
     /// kept reflowing after it had landed. Once, WebKit lays it out as the
-    /// column starts; what it drew stays against the edge that doesn't
-    /// move (`shift`), and only the column moves, over it or into the room
-    /// it left in the page's own colour.
+    /// column starts, and what it drew is stretched to the card on the way
+    /// (`stretch`), the drawing at the old size fading over it (PageGhost).
     var whole = false
 
     /// Twice over this, or once over `stuck`, and the page is a slow one.
@@ -438,15 +437,22 @@ struct PageRide {
     /// too wide stays under the column, and its far end where it belongs.
     func shift(drawn: CGFloat, width: CGFloat, behind: CGFloat) -> CGFloat {
         guard leading else { return 0 }
-        // Laid out once: where it will be, so nothing of it moves once
-        // WebKit has drawn it at its new size. Carried along instead, a
-        // narrower drawing had a band bare at the far edge for the whole
-        // slide, and what was against that edge went one way and back.
-        if whole { return width - drawn }
+        // Stretched to the card, it fills it.
+        if whole { return 0 }
         let late = width - drawn
         if late < 0, goal.width >= width, behind < 1 { return late }
         let trail = (Self.trail + (Self.slowTrail - Self.trail) * behind) * left
         return min(min(trail, Self.bare), max(-trail, late))
+    }
+
+    /// How much a drawing `drawn` wide is stretched across for a card
+    /// `width` wide, laid out once: what is at the page's edges and in its
+    /// middle then goes with the card's own edges, the way they go. Put in
+    /// its new place at once instead, a page's middle went 128 points in one
+    /// frame, and its near side stood still while the column came over it.
+    func stretch(drawn: CGFloat, width: CGFloat) -> CGFloat {
+        guard whole, drawn > 1, width > 1, abs(width - drawn) >= 0.25 else { return 1 }
+        return width / drawn
     }
 
     /// How much of what is `left` of ⌘S's spring (Motion.docking, damped all
@@ -526,6 +532,14 @@ final class PinnedDrawing {
     private(set) var clipsStage = false
     /// The bare side and foot, in the page's surround.
     private(set) var covers: [FoldCover] = []
+    /// The page as it was drawn before the slide (PageRide.whole). The
+    /// stage's alone to keep: once faded, what it was drawn on goes with it.
+    private(set) weak var ghost: PageGhost?
+    /// To be made as the page is first placed, before it is asked for more.
+    private var wantsGhost = false
+    /// When the slide was turned back: a drawing at the size it goes to can
+    /// then be from before, with another at the other size still to come.
+    private var turned: CFTimeInterval?
 
     /// When the size WebKit is now drawing was asked for, while ⌘S's slide
     /// takes the page along.
@@ -544,13 +558,31 @@ final class PinnedDrawing {
     private var growing = false
     private var slowNarrowing = false
 
-    func startRide(growing: Bool) {
+    func startRide(growing: Bool, whole: Bool = false) {
+        if !whole {
+            dropGhost()
+        } else if let ghost, ghost.superview != nil {
+            // Turned back on the way: this is the page it goes back to, or
+            // it covers the page until that is drawn.
+            ghost.fade(out: false)
+            turned = CACurrentMediaTime()
+        } else {
+            wantsGhost = true
+            turned = nil
+        }
         if !self.growing { slowNarrowing = slow }
         self.growing = growing
         asked = nil
         lates = 0
         took = 0
         slow = growing && slowNarrowing
+    }
+
+    func dropGhost() {
+        ghost?.removeFromSuperview()
+        ghost = nil
+        wantsGhost = false
+        turned = nil
     }
 
     /// Another page in this stage: what is known of the last one, and
@@ -567,7 +599,8 @@ final class PinnedDrawing {
     /// slide takes it along; nil once the slide is over and WebKit has
     /// drawn the page at its size, or where there is nothing to go by.
     /// `landed`: when the slide was over, nil while it goes.
-    func place(_ web: WKWebView, in stage: NSView, riding ride: PageRide, landed: CFTimeInterval?) -> (shift: CGFloat, size: CGSize)? {
+    func place(_ web: WKWebView, in stage: NSView, riding ride: PageRide,
+               landed: CFTimeInterval?) -> (shift: CGFloat, size: CGSize, stretch: CGFloat)? {
         guard let window = stage.window, !window.inLiveResize, let root = web.layer, let clip = Self.frameClip(web) else {
             asked = nil
             return nil
@@ -577,6 +610,7 @@ final class PinnedDrawing {
         let bounds = stage.bounds.size
         func near(_ a: CGSize, _ b: CGSize) -> Bool { abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 }
         let now = CACurrentMediaTime()
+        if ride.whole { haunt(web, in: stage, drawn: drawn, there: near(drawn, ride.goal), now: now) }
         let done = near(drawn, web.frame.size)
         if let asked {
             let late = now - asked > PageRide.slow
@@ -605,6 +639,7 @@ final class PinnedDrawing {
                 asked = nil
                 rest = stage.convert(stage.bounds, to: nil)
                 givenUp = (bounds, drawn)
+                ghost?.fade(out: true)
                 return nil
             }
         }
@@ -620,9 +655,25 @@ final class PinnedDrawing {
             unclipped = outer
         }
         clipsStage = true
-        cover(stage, web: web, drawn: drawn)
+        // Stretched, it is as wide as the card, whatever its own width.
+        cover(stage, web: web, drawn: drawn, width: ride.whole ? drawn.width : bounds.width)
         look(clip)
-        return (shift, size)
+        return (shift, size, ride.stretch(drawn: drawn.width, width: bounds.width))
+    }
+
+    /// The page's old drawing over it, until WebKit has drawn the one it
+    /// goes to (`there`).
+    private func haunt(_ web: WKWebView, in stage: NSView, drawn: CGSize, there: Bool, now: CFTimeInterval) {
+        if wantsGhost {
+            wantsGhost = false
+            if !there, let made = web.layer.flatMap({ PageGhost(of: $0, drawn: drawn) }) {
+                stage.addSubview(made)
+                ghost = made
+            }
+        }
+        guard let ghost, ghost.superview === stage else { return }
+        ghost.lie(over: stage, width: drawn.width)
+        if there, turned.map({ now - $0 > PageRide.stuck }) ?? true { ghost.fade(out: true) }
     }
 
     /// The layer WebKit clips `web`'s main frame to, which takes the view's
@@ -639,6 +690,8 @@ final class PinnedDrawing {
 
     /// The shift for `web` in `stage` as it is laid out now.
     func place(_ web: WKWebView?, in stage: NSView) -> CGFloat {
+        // Still fading after the slide, unless the window has another size.
+        if let ghost, !ghost.goingAway || abs(ghost.frame.width - stage.bounds.width) >= 1 { dropGhost() }
         guard let web, let window = stage.window, !window.inLiveResize, !Motion.reduced,
               let root = web.layer, let clip = Self.frameClip(web) else { return letGo(rest: nil) }
         // Where WebKit last drew the page, in the web view's own terms.
@@ -670,14 +723,15 @@ final class PinnedDrawing {
             unclip(false)
         }
         clipsStage = lift
-        cover(stage, web: web, drawn: drawn)
+        cover(stage, web: web, drawn: drawn, width: size.width)
         look(clip)
         return shift
     }
 
     /// The parts of the stage the drawing leaves bare.
-    private func cover(_ stage: NSView, web: WKWebView, drawn: CGSize) {
-        let bounds = stage.bounds
+    private func cover(_ stage: NSView, web: WKWebView, drawn: CGSize, width: CGFloat) {
+        var bounds = stage.bounds
+        bounds.size.width = width
         let top = stage.isFlipped ? bounds.minY : bounds.maxY
         let span = CGRect(x: bounds.minX + shift, y: stage.isFlipped ? top : top - drawn.height,
                           width: drawn.width, height: drawn.height)
@@ -1167,7 +1221,7 @@ final class StageView: NSView {
             // Once home it is put away as any tab behind is (see the
             // fullscreenState watch in Tab.build).
             if Self.isPlaceholder(view) { continue }
-            if let cover = view as? FoldCover, pinned.covers.contains(cover) { continue }
+            if let cover = view as? FoldCover, cover === pinned.ghost || pinned.covers.contains(cover) { continue }
             if let page = view as? WKWebView, page.fullscreenState != .notInFullscreen { continue }
             // Unseen, and still drawn: WebKit asks whether its view is in a
             // window and not hidden, not whether anything shows of it.
@@ -1256,6 +1310,8 @@ final class StageView: NSView {
            let web = wanted as? WKWebView, let device = DevMode.shared.device(for: web) {
             // A device's size, in Developer Mode (DevEmulation): in the
             // middle across, from the top, no larger than the stage.
+            stretch(1)
+            pinned.dropGhost()
             endRide()
             _ = pinned.letGo(rest: nil)
             let size = CGSize(width: min(device.width, bounds.width), height: min(device.height, bounds.height))
@@ -1264,8 +1320,10 @@ final class StageView: NSView {
             wanted.frame = CGRect(x: x, y: isFlipped ? 0 : bounds.height - size.height, width: size.width, height: size.height)
         } else if !(docked && subviews.contains(where: Self.isInspector)) {
             let clipped = pinned.clipsStage
+            var across: CGFloat = 1
             if let riding, let web = wanted as? WKWebView,
                let place = pinned.place(web, in: self, riding: riding, landed: landed) {
+                across = place.stretch
                 // From the top, as WebKit draws it.
                 web.frame = CGRect(x: place.shift, y: isFlipped ? 0 : bounds.height - place.size.height,
                                    width: place.size.width, height: place.size.height)
@@ -1274,12 +1332,39 @@ final class StageView: NSView {
                 let shift = pinned.place(wanted as? WKWebView, in: self)
                 wanted.frame = bounds.offsetBy(dx: shift, dy: 0)
             }
+            stretch(across)
             if pinned.clipsStage != clipped { applyCard() }
         } else {
+            stretch(1)
+            pinned.dropGhost()
             endRide()
             pinned.letGo(rest: nil)
         }
     }
+
+    /// The page's drawing, and its old one over it, as wide as this stage
+    /// (PageRide.stretch), from its leading edge. On the layers under this
+    /// view's own, whose corners and cut stay the card's; AppKit keeps the
+    /// web view's own transform.
+    private func stretch(_ across: CGFloat) {
+        guard let layer else { return }
+        var fit = CATransform3DIdentity
+        if across != 1 {
+            fit = CATransform3DMakeScale(across, 1, 1)
+            // About the layer's anchor, so back to its leading edge.
+            fit.m41 = layer.anchorPoint.x * layer.bounds.width * (across - 1)
+        }
+        guard !CATransform3DEqualToTransform(fit, layer.sublayerTransform) else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        layer.sublayerTransform = fit
+        CATransaction.commit()
+    }
+
+    /// How much the page is stretched across just now.
+    var stretched: CGFloat { layer?.sublayerTransform.m11 ?? 1 }
+    /// The page's old drawing while it is over the page.
+    var ghost: PageGhost? { pinned.ghost.flatMap { $0.superview === self ? $0 : nil } }
 
     /// The page's last drawing where it belongs while WebKit draws it at
     /// a new size (PinnedDrawing).
@@ -1300,7 +1385,7 @@ final class StageView: NSView {
             // Turned back on the way, laid out whole: the pointer left the
             // window's edge before the column was out, or came back to it.
             if riding == nil || landed != nil || (ride.whole && riding?.goal != ride.goal) {
-                pinned.startRide(growing: ride.goal.width > bounds.width)
+                pinned.startRide(growing: ride.goal.width > bounds.width, whole: ride.whole)
             }
             riding = ride
             landed = nil

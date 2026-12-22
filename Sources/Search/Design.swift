@@ -999,8 +999,7 @@ enum Motion {
     /// it, laid out again as it does (PageRide), and at 90% in 95ms there
     /// were two or three sizes of it to see, which read as a jump. Damped
     /// all the way, so the page never turns back on itself. 90% in 160ms.
-    /// (Out for a look beside the page, the page is laid out once, and the
-    /// column keeps `fold`'s numbers: see PageRide.whole.)
+    /// Out for a look beside the page too, the same both ways.
     static let dockResponse: Double = 0.26
 
     static func docking(out: Bool) -> Animation? {
