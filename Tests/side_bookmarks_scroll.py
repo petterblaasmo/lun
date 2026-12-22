@@ -13,9 +13,10 @@ spaces under 25 bookmarks and folders, more than the window holds:
   the other space in exactly where it lands, its bookmarks scrolled too;
 - with few enough of both, nothing scrolls.
 
-`--app PATH` runs another build, such as a copy of main's; `--pictures DIR
-NAME` only pictures the column there, in light and dark, with the frames of
-one scroll through it.
+`--app PATH` runs another build, such as a copy of main's. `--pictures DIR
+NAME LOOK` only pictures the column there, LOOK being light, dark, or frames
+for one scroll through it and the column with little in it; each has a world
+of its own, so they can run side by side.
 """
 import argparse
 import json
@@ -34,10 +35,8 @@ try:
 except ImportError:
     sys.exit("side_bookmarks_scroll needs Pillow (python3 -m pip install pillow)")
 
-sv.use("side-bookmarks-scroll")
 t = sv.T()
 TWO = "5E4C0000-0000-4000-8000-0000000000C1"
-OUT = Path(sv.SUPPORT) / "frames"
 
 # A folder ends in "/".
 MARKS = ["Reading list/", "Work/", "Recipes/", "Travel/", "Weather", "Train times", "Calendar", "Mail", "City library",
@@ -137,41 +136,43 @@ def checks():
     t.ok("few of both: nothing scrolls", not c["scrolls"], c)
 
 
-def pictures(folder, name):
+def pictures(folder, name, look):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
 
     def picture(to, **f):
         r = sv.cmd({"do": "layershot", "stage": True, "path": f"{OUT}/{to}", "frames": 1, "scale": 2, **f})
         os.replace(r["frames"][-1]["file"], folder / f"{to}.png")
-    for look in ("light", "dark"):
-        start(MARKS, (20, 0), (20, 16), look)
-        tab = sv.sp("state")["tabs"][0]["id"]
-        sv.ev(tab, "document.title='Autumn trip plan';document.body.style.cssText='margin:0;padding:72px;font:17px/1.6 system-ui;"
-                   "color-scheme:light dark;background:Canvas;color:CanvasText';document.body.innerHTML="
-                   "'<h1>Autumn trip plan</h1><p>Friday: the late ferry, then the cabin.<p>Saturday: up to the ridge before the wind turns.'")
-        time.sleep(0.8)
+    if look == "frames":
+        start(MARKS, (20, 0), (20, 16))
         col(wheel=-3000)
-        picture(f"{name}-{look}-top", wide=True)
-        col(wheel=3000)
-        picture(f"{name}-{look}-scrolled", wide=True)
-        if look == "light":
-            col(wheel=-3000)
-            c = col()
-            steps = int((c.get("content", 0) - c.get("visible", 0)) / 15) + 1
-            for n in range(steps + 1):
-                picture(f"{name}-frame-{n:03d}")
-                col(wheel=15)
+        c = col()
+        for n in range(int((c["content"] - c["visible"]) / 15) + 2):
+            picture(f"{name}-frame-{n:03d}")
+            col(wheel=15)
         sv.quit()
-    # Few of both, for the same picture before and after.
-    start(MARKS[:5], (4, 0), (3, 0))
-    picture(f"{name}-fits")
+        start(MARKS[:5], (4, 0), (3, 0))
+        picture(f"{name}-fits")
+        return
+    start(MARKS, (20, 0), (20, 16), look)
+    tab = sv.sp("state")["tabs"][0]["id"]
+    sv.ev(tab, "document.title='Autumn trip plan';document.body.style.cssText='margin:0;padding:72px;font:17px/1.6 system-ui;"
+               "color-scheme:light dark;background:Canvas;color:CanvasText';document.body.innerHTML="
+               "'<h1>Autumn trip plan</h1><p>Friday: the late ferry, then the cabin.<p>Saturday: up to the ridge before the wind turns.'")
+    time.sleep(0.8)
+    col(wheel=-3000)
+    picture(f"{name}-{look}-top", wide=True)
+    col(wheel=3000)
+    picture(f"{name}-{look}-scrolled", wide=True)
 
 
 parser = argparse.ArgumentParser()
 parser.add_argument("--app")
-parser.add_argument("--pictures", nargs=2, metavar=("DIR", "NAME"))
+parser.add_argument("--pictures", nargs=3, metavar=("DIR", "NAME", "LOOK"))
 args = parser.parse_args()
+# Short: a socket's path has little room.
+sv.use(f"side-marks-{args.pictures[1]}-{args.pictures[2]}" if args.pictures else "side-marks")
+OUT = Path(sv.SUPPORT) / "frames"
 if args.app: sv.APP = str(Path(args.app).resolve())
 try:
     pictures(*args.pictures) if args.pictures else checks()
