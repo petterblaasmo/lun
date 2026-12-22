@@ -376,6 +376,7 @@ enum Browsers {
         Front.shared.set(browser)
         if !browser.isPopup { lastSidebar = browser.sidebar }
         Spaces.current = browser.spaceID
+        LittleWindow.wentBehind()
         if #available(macOS 15.4, *) { Extensions.of(browser.profileID).focused(browser) }
     }
 
