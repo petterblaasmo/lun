@@ -342,7 +342,7 @@ final class PageRideRestTests: XCTestCase {
     /// A page wider than its window is laid out the same at both sizes: it
     /// goes along as it is, never stretched.
     func testALookAtAWidePageStretchesNothing() async throws {
-        let (stage, slot, web) = try await staged("<body style='margin:0;width:1900px;height:900px;background:#dde'>wide")
+        let (stage, slot, web) = try await staged("<body style='margin:0;width:1900px;height:900px;background:#dde'>wide", drawn: 1900)
         let clip = try XCTUnwrap(PinnedDrawing.frameClip(web))
         XCTAssertEqual(PinnedDrawing.contentWidth(clip), 1900)
         for (from, to) in [(0, 12), (12, 0)] {
@@ -357,12 +357,18 @@ final class PageRideRestTests: XCTestCase {
         settled(web, "wide")
     }
 
-    /// A page drawn on a stage by itself, and its slot there.
-    private func staged(_ html: String) async throws -> (PaneStage, StageView, WKWebView) {
+    /// A page drawn on a stage by itself, and its slot there. Waits for WebKit
+    /// to have drawn it, `drawn` points wide if given: a busy Mac takes seconds.
+    private func staged(_ html: String, drawn: CGFloat? = nil) async throws -> (PaneStage, StageView, WKWebView) {
         let one = try stages(pages: 1).slid
         let web = try XCTUnwrap(one.webs.first)
         web.loadHTMLString(html, baseURL: URL(string: "https://ride.invalid/"))
         try await Task.sleep(for: .milliseconds(900))
+        for _ in 0..<200 {
+            if !web.isLoading, let clip = PinnedDrawing.frameClip(web),
+               drawn == nil || PinnedDrawing.contentWidth(clip) == drawn { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
         return (one.stage, try XCTUnwrap(web.superview as? StageView), web)
     }
 
