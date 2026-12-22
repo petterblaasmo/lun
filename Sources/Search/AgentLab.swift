@@ -495,7 +495,7 @@ final class AgentLab: NSObject, ObservableObject {
     /// of tab unchanged.
     func pick(_ id: Tab.ID) {
         guard let tab = sessionTabs().first(where: { $0.id == id }) else { return }
-        host(tab, client: client ?? session()?.client ?? "", byYou: true)
+        host(tab, client: client ?? session()?.name ?? "", byYou: true)
     }
 
     /// The page back in the room at its size, if it is the one shown.
@@ -536,7 +536,7 @@ final class AgentLab: NSObject, ObservableObject {
         let tab = view.stage.holds ? hosted : nil
         let state = tab.flatMap { AgentWatch.shared.watch(for: $0.id) }
         let session = session()
-        let who = client ?? session?.client
+        let who = client ?? session?.name
         view.say(client: who, ask: state?.ask, held: state?.held == true, hasPage: tab != nil)
         let model = view.model
         // No agent's any more (AgentDone): the page is yours to browse, no
@@ -590,7 +590,7 @@ final class AgentLab: NSObject, ObservableObject {
         // A page shown is its own agent's, or nobody's (AgentDone): never
         // another's, whose Stop the bar would be.
         if let hosted { return all.first { $0.own.contains(hosted.id) } }
-        return all.first { $0.client == client } ?? all.first
+        return all.first { $0.name == client } ?? all.first
     }
 
     /// The pages of that agent, or the one shown if it has none.
@@ -708,7 +708,7 @@ final class AgentLab: NSObject, ObservableObject {
     }
 
     private func pressed() {
-        guard let tab = hosted, let client = client ?? session()?.client else { return }
+        guard let tab = hosted, let client = client ?? session()?.name else { return }
         AgentWatch.shared.press(tab, client: client)
     }
 

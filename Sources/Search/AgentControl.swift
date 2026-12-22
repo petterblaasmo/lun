@@ -517,6 +517,24 @@ enum AgentRules {
     }
 }
 
+extension AgentRules {
+    /// An agent's name as the window says it: a number after it for any but
+    /// the first of that name, as a copied file has.
+    nonisolated static func called(_ client: String, _ number: Int) -> String {
+        number > 1 ? "\(client) \(number)" : client
+    }
+
+    /// The number for an agent come while those in `taken` are there, by the
+    /// names the window calls them: the lowest that makes a name none of them
+    /// has. Names, not clients: an agent may call itself "Claude Code 2".
+    nonisolated static func number(for client: String, among taken: [String]) -> Int {
+        let taken = Set(taken.map { $0.lowercased() })
+        var number = 1
+        while taken.contains(called(client, number).lowercased()) { number += 1 }
+        return number
+    }
+}
+
 /// How fast an agent's requests are taken: a few at once, then about five
 /// a second — a quick person's speed. Too fast and they wait their turn.
 struct AgentPace {
@@ -557,8 +575,16 @@ final class AgentSession: ObservableObject, Identifiable {
     fileprivate let fd: Int32
     /// Which program connected, as macOS says: "python3, started by claude".
     let program: String
-    /// What it calls itself.
+    /// What it calls itself: what AgentTrust remembers it by, and what its
+    /// pages left and its profiles are kept under. Never shown on its own:
+    /// see `name`.
     @Published fileprivate(set) var client = ""
+    /// Which of the agents there now that call themselves that it is, from 1
+    /// (AgentRules.number), the same for as long as it is connected.
+    @Published fileprivate(set) var number = 1
+    /// What the window calls it: "Claude Code", and "Claude Code 2" for
+    /// another that came while the first was there.
+    var name: String { AgentRules.called(client, number) }
     @Published fileprivate(set) var consent = AgentConsent()
     /// The window it asked in, and works in.
     weak var browser: Browser?
@@ -799,7 +825,7 @@ final class AgentControl: ObservableObject {
             if verb == "click" || verb == "type" {
                 let element = LabSteps.element(role: at["role"] as? String ?? "", name: at["name"] as? String ?? "")
                 let submits = verb == "click" ? at["submits"] as? Bool == true : request["submit"] as? Bool == true
-                let clear = AgentAsk.shared.clear(tab, client: session.client, session: session.id, what: verb == "type" ? "Enter in \(element)" : element,
+                let clear = AgentAsk.shared.clear(tab, client: session.name, session: session.id, what: verb == "type" ? "Enter in \(element)" : element,
                                                   submits: submits,
                                                   resume: { [weak self] in self?.run(verb, request, in: session, answer) },
                                                   refuse: { answer($0.said) })
@@ -1200,7 +1226,7 @@ final class AgentControl: ObservableObject {
     func look(at tab: Tab, of session: AgentSession) {
         guard has(session), session.own.contains(tab.id), let browser = session.browser,
               browser.agentPages.contains(where: { $0 === tab }) else { return }
-        AgentLab.shared.watch(tab, client: session.client, in: browser)
+        AgentLab.shared.watch(tab, client: session.name, in: browser)
     }
 
     /// A tab of yours it worked in, picked under its card: your window on
@@ -1211,8 +1237,9 @@ final class AgentControl: ObservableObject {
     }
 
     /// A page picked under its card by its handle, for the bench.
-    func lookForTest(_ handle: String) -> Bool {
-        guard Store.testing, let session = sessions.first(where: { $0.pages[handle] != nil && $0.consent.state == .allowed }),
+    func lookForTest(_ handle: String, client: String? = nil) -> Bool {
+        guard Store.testing, let session = sessions.first(where: {
+                  $0.pages[handle] != nil && $0.consent.state == .allowed && (client == nil || $0.name == client) }),
               let tab = session.ownPages.first(where: { $0.id == session.pages[handle] }) else { return false }
         look(at: tab, of: session)
         return AgentLab.shared.hosted === tab
@@ -1224,13 +1251,34 @@ final class AgentControl: ObservableObject {
         if scrolled { AgentMarks.shared.release(tab.id) }
     }
 
+    /// Its number among the agents there, once it has said its name. One that
+    /// only looks (`peek`) is never shown, and takes nobody's.
+    private func number(_ session: AgentSession) {
+        guard !session.peek else { return }
+        // Greeted is enough: two may say hello before either's question is
+        // up, as what started each is looked up first.
+        let others = sessions.filter { $0 !== session && !$0.peek && $0.greeted && ![.refused, .ended].contains($0.consent.state) }
+        session.number = AgentRules.number(for: session.client, among: others.map(\.name))
+    }
+
     /// Whether a connection is still one of them.
     private func has(_ session: AgentSession) -> Bool { sessions.contains { $0 === session } }
 
     /// The allowed agent that worked in a tab of yours, for its line.
     func lineSession(for tab: Tab) -> AgentSession? {
         guard lined.contains(tab.id) else { return nil }
-        return sessions.first { $0.consent.state == .allowed && $0.yours.contains(tab.id) }
+        let here = sessions.filter { $0.consent.state == .allowed && $0.yours.contains(tab.id) }
+        // Two in one tab: the one whose step is held there, as the line's
+        // Submit is an answer to it; else one working there now.
+        let asks = AgentAsk.shared.question(for: tab)?.session
+        return here.first { $0.id == asks } ?? here.first { $0.workingOn === tab } ?? here.first
+    }
+
+    /// Whose a tab wearing the dot or the ring is (AgentMark): the agent
+    /// working there, or the one whose own page it is.
+    func name(on tab: Tab) -> String? {
+        let allowed = sessions.filter { $0.consent.state == .allowed }
+        return (allowed.first { $0.workingOn === tab } ?? allowed.first { $0.own.contains(tab.id) })?.name
     }
 
     /// Which of your tabs have the line, after an agent came to one, was
@@ -1251,7 +1299,7 @@ final class AgentControl: ObservableObject {
         let needs = AgentNeeds.shared
         for each in sessions where !each.peek {
             if each.consent.state == .asking {
-                needs.raise(each.id, client: each.client, .consent, text: "Answer it in Lun’s window.")
+                needs.raise(each.id, client: each.name, .consent, text: "Answer it in Lun’s window.")
             } else {
                 needs.resolve(each.id, .consent)
             }
@@ -1312,7 +1360,7 @@ final class AgentControl: ObservableObject {
                 (browser.tabs + browser.agentPages).first { $0.id == id }?.pageAddress
                     .map { LabSteps.host(LabSteps.address($0.absoluteString)) }
             }
-            AgentDone.shared.finished(client: session.client, pages: asYou, in: browser,
+            AgentDone.shared.finished(client: session.client, name: session.name, pages: asYou, in: browser,
                                       summary: AgentSummary(session.steps, host: host), stopped: why.hasPrefix("stopped"))
         }
         // A download still coming stops, and what came of it goes; what
@@ -1443,7 +1491,7 @@ final class AgentControl: ObservableObject {
             }
             let panel = self.folderPanel ?? Self.makeFolderPanel()
             self.folderPanel = nil
-            panel.message = "The folder \(session.client) may save downloads in and attach files from"
+            panel.message = "The folder \(session.name) may save downloads in and attach files from"
             panel.beginSheetModal(for: window) { [weak self, weak session] response in
                 session?.choosingFolder = false
                 guard response == .OK, let url = panel.url, let self, let session, session === self.asking,
@@ -1571,6 +1619,9 @@ final class AgentControl: ObservableObject {
             more.browser = browser
             more.consent.hello()
             return more
+        }
+        for (index, each) in sessions.enumerated() {
+            each.number = AgentRules.number(for: each.client, among: sessions[..<index].map(\.name))
         }
         show()
         shownIn = ObjectIdentifier(browser)
@@ -1768,7 +1819,7 @@ final class AgentControl: ObservableObject {
         // Folded away, icons only (no room for the line), or a page full screen.
         let bare = browser.tabsAway || browser.layout.iconColumn || browser.active.map { browser.fillsHere($0) } == true
         if bare {
-            browser.announce(Self.admittedLine(session.client, stop: ShortcutStore.shared.display("file.stopAgent")))
+            browser.announce(Self.admittedLine(session.name, stop: ShortcutStore.shared.display("file.stopAgent")))
         }
     }
 
@@ -1828,8 +1879,15 @@ final class AgentControl: ObservableObject {
 
     /// The dot goes to the tab it is working in now, and off the one before.
     private func work(on tab: Tab?, _ session: AgentSession) {
-        if let before = session.workingOn, before !== tab { before.agentWorking = false }
+        let before = session.workingOn
+        // The dot stays where another agent still works: a dev tab of yours
+        // may have two in it.
+        if let before, before !== tab, !sessions.contains(where: { $0 !== session && $0.workingOn === before }) {
+            before.agentWorking = false
+        }
         session.workingOn = tab
+        // Which of two a shared tab's line names may have changed (lineSession).
+        if before !== tab, sessions.count > 1 { objectWillChange.send() }
         if let tab, !tab.agentWorking { tab.agentWorking = true }
         // A tab of yours (a dev server's): listed under its card from now on.
         if let tab, !session.yours.contains(tab.id), session.browser?.tabs.contains(where: { $0 === tab }) == true {
@@ -1839,7 +1897,7 @@ final class AgentControl: ObservableObject {
         // Watching it in your window: the stage follows it from page to page
         // of its own, unless you picked one.
         if let tab, session.browser?.agentPages.contains(where: { $0 === tab }) == true {
-            AgentLab.shared.working(on: tab, client: session.client)
+            AgentLab.shared.working(on: tab, client: session.name)
         }
     }
 
@@ -1903,7 +1961,7 @@ final class AgentControl: ObservableObject {
                 "files": session.files.map { ["name": $0.name, "bytes": $0.bytes, "done": $0.done, "failed": $0.failed] },
                 "pillDrawn": session.stopButton?.window != nil, "overPage": stopOverPage(session),
                 // Each connection, in the order they came, with its own Stop.
-                "each": sessions.map { ["client": $0.client, "state": Self.word($0.consent.state), "own": $0.own.count,
+                "each": sessions.map { ["client": $0.client, "name": $0.name, "state": Self.word($0.consent.state), "own": $0.own.count,
                                         "pillDrawn": $0.stopButton?.window != nil] },
                 "workingOn": session.workingOn.map { Bench.short($0) } ?? "", "marked": marked,
                 // Its own steps; its pages under its card, signed in as you
@@ -2098,6 +2156,7 @@ final class AgentControl: ObservableObject {
             session.greeted = true
             session.client = AgentRules.clientName(request["client"])
             session.peek = request["peek"] as? Bool == true
+            number(session)
             session.browser = Self.window(in: Browsers.all, front: Browsers.front)
             guard session.browser != nil else {
                 refuse(AgentRefusal(code: "no_window", message: "Lun has no window open"))
@@ -2442,7 +2501,7 @@ final class AgentControl: ObservableObject {
                 guard live(session) else { throw AgentRefusal(code: "stopped", message: "Stopped in Lun") }
                 // Enter sends a form: on a site you chose, asked first.
                 let enter = ["enter", "return"].contains((request["key"] as? String ?? "").lowercased())
-                guard AgentAsk.shared.clear(tab, client: session.client, session: session.id, what: "Enter", submits: enter,
+                guard AgentAsk.shared.clear(tab, client: session.name, session: session.id, what: "Enter", submits: enter,
                                             resume: { [weak self] in self?.run(verb, request, in: session, answer) },
                                             refuse: { answer($0.said) }) else { return }
                 PageRoom.headless.house(tab)
@@ -3125,12 +3184,12 @@ final class AgentControl: ObservableObject {
             String(String.UnicodeScalarView(words.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) || $0 == "\n" })).prefix(300)
         }.map(String.init)
         let before = watch.handedBack(tab.id)
-        watch.show(tab, client: session.client, ask: ask, offer: request["take_over"] as? Bool == true)
+        watch.show(tab, client: session.name, ask: ask, offer: request["take_over"] as? Bool == true)
         // A need of yours until it is handed back or hidden, however many
         // times the agent asks (AgentNeeds): marked under its card, and said
         // if you are away.
         if ask != nil || request["take_over"] as? Bool == true {
-            AgentNeeds.shared.raise(session.id, client: session.client, tab: tab.id, .page,
+            AgentNeeds.shared.raise(session.id, client: session.name, tab: tab.id, .page,
                                     text: ask ?? "It asks you to take over a page")
         }
         let wait = min(max(request["wait"] as? Double ?? 0, 0), 600)
@@ -3306,7 +3365,7 @@ final class AgentControl: ObservableObject {
             guard Date().timeIntervalSince(started) < wait else {
                 let said = wait > 0 ? "Nothing was sent to you within \(Int(wait)) s" : "Nothing has been sent to you yet"
                 return done(AgentRefusal(code: "nothing_sent", message: said,
-                                         hint: "Ask the person to right-click the element in Lun and choose Send to \(session.client).").said)
+                                         hint: "Ask the person to right-click the element in Lun and choose Send to \(session.name).").said)
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { look() }
         }

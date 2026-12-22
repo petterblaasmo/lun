@@ -36,7 +36,7 @@ struct AgentNeed: Equatable, Identifiable {
     let session: UUID
     let tab: Tab.ID?
     let kind: Kind
-    /// Who asks, as it calls itself.
+    /// Who asks, as the window calls it (AgentSession.name).
     let client: String
     /// What it asks, in a line.
     var text: String
