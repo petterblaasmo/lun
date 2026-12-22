@@ -1178,6 +1178,13 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
           made = target.boxes[0];
           return at;
         },
+        // The name beside the made-up password, and whether it is still in
+        // its box.
+        madeFor: function () {
+          var both = made && made.isConnected ? pair(made) : null;
+          return both && both.user ? both.user.value.trim() : '';
+        },
+        madeStays: function () { return !!(made && made.isConnected && made.value); },
         fill: function (user, password) {
           var frame = inFrame();
           if (frame === false) return false;

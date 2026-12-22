@@ -141,8 +141,16 @@ final class StrongPasswordTests: XCTestCase {
 
     private let spot = CGRect(x: 40, y: 120, width: 280, height: 30)
     private let site = "https://example.com"
+    private let store = Remembered()
 
-    private func browser(entitled: Bool = true, on: Bool = true, pair: Bool = true, users: [String] = []) throws -> (Browser, Tab, StandInLink) {
+    private final class Remembered: MadePasswordStore {
+        var all: [HeldPassword.Kept] = []
+        func load() -> [HeldPassword.Kept] { all }
+        func save(_ all: [HeldPassword.Kept]) { self.all = all }
+    }
+
+    private func browser(entitled: Bool = true, on: Bool = true, pair: Bool = true, users: [String] = [],
+                         waits: TimeInterval = 45) throws -> (Browser, Tab, StandInLink) {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord()), link = StandInLink(), key = SymmetricKey(size: .bits128)
         link.key = key
@@ -150,6 +158,7 @@ final class StrongPasswordTests: XCTestCase {
         browser.applePasswords = ApplePasswords(makeLink: { link }, entitled: entitled)
         browser.prefs.applePasswords = on
         browser.passwordManagerOn = { _ in false }
+        browser.madePasswords = MadePasswords(store: store, waits: waits, anyWindow: { [weak browser] in browser })
         if pair { browser.applePasswords.testPair(with: link, key: key) }
         browser.newTab()
         let tab = try XCTUnwrap(browser.tabs.last)
@@ -187,6 +196,14 @@ final class StrongPasswordTests: XCTestCase {
         }
     }
 
+    /// "Use Strong Password" picked, and `password` in the page's box.
+    private func fill(_ browser: Browser, _ tab: Tab, _ password: String = "made", user: String = "") {
+        tab.madePassword = MadePassword(origin: site, password: password)
+        browser.madePasswords.hold(password, user: user, origin: site, host: "example.com", tab: tab, browser: browser,
+                                   box: NewPasswordBox(id: "g1"))
+        tab.madeFilled()
+    }
+
     /// The page's sign-up sent and moved on from, as Tab.settleSignIn says it.
     private func taken(_ tab: Tab, user: String, password: String) {
         tab.sentOrigin = site
@@ -196,18 +213,25 @@ final class StrongPasswordTests: XCTestCase {
     func testSavedOnlyOnceThePageTookItAndYouSaidSo() async throws {
         let (browser, tab, link) = try browser()
         defer { browser.closeAll(); browser.prefs.applePasswords = false }
-        tab.madePassword = MadePassword(origin: site, password: "made")
+        fill(browser, tab)
         tab.sentSignIn(user: "ada", password: "made")
+        XCTAssertNotNil(browser.madePasswords.all.first?.sent)
         try await Task.sleep(nanoseconds: 50_000_000)
         XCTAssertNil(browser.offering, "sent, and not known to have been taken")
         taken(tab, user: "ada", password: "made")
         try await settle("asked about") { browser.offering != nil }
         XCTAssertEqual(browser.offering?.apple, Browser.AppleSave(origin: site, tab: tab.id))
         XCTAssertEqual(browser.offering?.changed, false)
+        XCTAssertEqual(browser.offering?.unsure, false)
         XCTAssertTrue(link.saves.isEmpty, "not before you say so")
+        XCTAssertEqual(store.all.map(\.password), ["made"], "kept for a crash until then")
         browser.keepOffer()
-        try await settle("saved") { !link.saves.isEmpty }
+        try await settle("saved") { store.all.isEmpty }
         XCTAssertEqual(link.saves.first?.body["NPWD"] as? String, "made")
+        XCTAssertNil(browser.offering)
+        XCTAssertTrue(browser.madePasswords.all.isEmpty)
+        // Signing in with it afterwards asks nothing more.
+        taken(tab, user: "ada", password: "made")
         XCTAssertNil(browser.offering)
     }
 
@@ -215,7 +239,7 @@ final class StrongPasswordTests: XCTestCase {
         let (browser, tab, link) = try browser(users: ["ada"])
         defer { browser.closeAll(); browser.prefs.applePasswords = false }
         tab.appleFill = AppleFill(host: "example.com", user: "ada", password: "old")
-        tab.madePassword = MadePassword(origin: site, password: "made")
+        fill(browser, tab)
         taken(tab, user: "", password: "made")
         try await settle("asked about") { browser.offering != nil }
         XCTAssertEqual(browser.offering?.login.user, "ada")
@@ -229,26 +253,141 @@ final class StrongPasswordTests: XCTestCase {
         let (browser, tab, link) = try browser()
         defer { browser.closeAll(); browser.prefs.applePasswords = false }
         link.saveStatus = 5
-        tab.madePassword = MadePassword(origin: site, password: "made")
+        fill(browser, tab)
         taken(tab, user: "ada", password: "made")
         try await settle("asked about") { browser.offering != nil }
         browser.keepOffer()
         try await settle("asked again") { browser.offering != nil }
         XCTAssertNil(browser.offering?.apple)
         XCTAssertEqual(browser.offering?.login.password, "made")
+        XCTAssertEqual(store.all.count, 1, "held until it is saved somewhere")
     }
 
     func testATypedPasswordOrOneWithoutANameStaysWithLun() async throws {
         let (browser, tab, link) = try browser()
         defer { browser.closeAll(); browser.prefs.applePasswords = false }
-        tab.madePassword = MadePassword(origin: site, password: "made")
+        fill(browser, tab)
         taken(tab, user: "ada", password: "typed")
         XCTAssertNotNil(browser.offering)
-        XCTAssertNil(browser.offering?.apple)
+        XCTAssertNil(browser.offering?.made)
         taken(tab, user: "", password: "made")
-        try await settle("asked about") { browser.offering?.login.password == "made" }
+        XCTAssertEqual(browser.offering?.login.password, "typed", "one question at a time")
+        browser.dropOffer()
+        try await settle("the made-up one's turn") { browser.offering?.login.password == "made" }
         XCTAssertNil(browser.offering?.apple)
         XCTAssertTrue(link.saves.isEmpty)
+    }
+
+    // MARK: - never lost
+
+    /// A single-page form that keeps its box, or a site slower than a
+    /// sign-in is waited for: nothing says it was taken.
+    func testAFormThatKeepsItsBoxIsAskedAboutUnsure() async throws {
+        let (browser, tab, link) = try browser(waits: 0.1)
+        defer { browser.closeAll(); browser.prefs.applePasswords = false }
+        fill(browser, tab)
+        tab.sentSignIn(user: "ada", password: "made")
+        try await settle("asked about") { browser.offering != nil }
+        XCTAssertEqual(browser.offering?.unsure, true)
+        XCTAssertEqual(browser.offering?.login.user, "ada")
+        XCTAssertTrue(link.saves.isEmpty)
+        // The slow answer comes after all: the question is sure of it.
+        taken(tab, user: "ada", password: "made")
+        try await settle("sure") { browser.offering?.unsure == false }
+        browser.dropOffer()
+        try await Task.sleep(nanoseconds: 150_000_000)
+        XCTAssertNil(browser.offering, "answered once")
+        XCTAssertTrue(store.all.isEmpty)
+    }
+
+    func testATabClosedRightAfterSending() async throws {
+        let (browser, tab, link) = try browser()
+        defer { browser.closeAll(); browser.prefs.applePasswords = false }
+        browser.newTab()
+        fill(browser, tab)
+        tab.sentSignIn(user: "ada", password: "made")
+        browser.close(tab)
+        try await settle("asked about") { browser.offering != nil }
+        XCTAssertEqual(browser.offering?.unsure, true)
+        browser.keepOffer()
+        try await settle("saved") { store.all.isEmpty }
+        XCTAssertEqual(link.saves.first?.body["NPWD"] as? String, "made")
+    }
+
+    func testATabClosedWithoutAnySendSeen() async throws {
+        let (browser, tab, _) = try browser()
+        defer { browser.closeAll(); browser.prefs.applePasswords = false }
+        browser.newTab()
+        fill(browser, tab, user: "ada")
+        browser.close(tab)
+        try await settle("asked about") { browser.offering != nil }
+        XCTAssertEqual(browser.offering?.unsure, true)
+        XCTAssertEqual(browser.offering?.login.user, "ada")
+    }
+
+    func testARefusedTryAndAnotherWithTheSamePassword() async throws {
+        let (browser, tab, _) = try browser(waits: 0.2)
+        defer { browser.closeAll(); browser.prefs.applePasswords = false }
+        fill(browser, tab)
+        tab.sentSignIn(user: "ada", password: "made")
+        try await settle("asked about") { browser.offering != nil }
+        // The form is back: the same password is what goes in again.
+        XCTAssertEqual(browser.madePasswords.again(for: NewPasswordBox(id: "g2"), in: tab, origin: site), "made")
+        XCTAssertNil(browser.madePasswords.again(for: NewPasswordBox(id: "g2", maxLength: 12), in: tab, origin: site),
+                     "not into a box with other rules")
+        fill(browser, tab)
+        tab.sentSignIn(user: "ada2", password: "made")
+        XCTAssertNil(browser.offering, "the question about the first try comes down")
+        taken(tab, user: "ada2", password: "made")
+        try await settle("asked about") { browser.offering?.unsure == false }
+        XCTAssertEqual(browser.offering?.login.user, "ada2")
+        XCTAssertEqual(browser.madePasswords.all.count, 1)
+    }
+
+    func testARefusedOneGoesWhenAnotherIsTaken() async throws {
+        let (browser, tab, _) = try browser()
+        defer { browser.closeAll(); browser.prefs.applePasswords = false }
+        fill(browser, tab, "first")
+        tab.sentSignIn(user: "ada", password: "first")
+        fill(browser, tab, "second")
+        XCTAssertEqual(store.all.map(\.password), ["first", "second"], "either might be the one until then")
+        taken(tab, user: "ada", password: "second")
+        XCTAssertEqual(store.all.map(\.password), ["second"])
+    }
+
+    func testSaidNoToAndSentAgainItIsHeldAgain() async throws {
+        let (browser, tab, _) = try browser(waits: 0.1)
+        defer { browser.closeAll(); browser.prefs.applePasswords = false }
+        fill(browser, tab)
+        tab.sentSignIn(user: "ada", password: "made")
+        try await settle("asked about") { browser.offering != nil }
+        browser.dropOffer()
+        XCTAssertTrue(store.all.isEmpty)
+        tab.sentSignIn(user: "ada", password: "made")
+        XCTAssertEqual(store.all.map(\.password), ["made"])
+    }
+
+    func testAfterACrashItIsAskedAboutAtTheNextLaunch() async throws {
+        let kept = HeldPassword.Kept(id: UUID(), origin: site, host: "example.com", user: "ada", password: "made", made: Date())
+        let old = HeldPassword.Kept(id: UUID(), origin: site, host: "example.com", user: "eve", password: "older",
+                                    made: Date().addingTimeInterval(-MadePasswords.keepsFor - 60))
+        store.all = [old, kept]
+        let (browser, _, link) = try browser()
+        defer { browser.closeAll(); browser.prefs.applePasswords = false }
+        browser.madePasswords.pickUp()
+        try await settle("asked about") { browser.offering != nil }
+        XCTAssertEqual(browser.offering?.login.password, "made")
+        XCTAssertEqual(browser.offering?.unsure, true)
+        XCTAssertEqual(store.all, [kept], "one past its days is gone")
+        XCTAssertTrue(link.saves.isEmpty)
+    }
+
+    func testTheWaitingOnesStayOnThisMac() throws {
+        let kept = HeldPassword.Kept(id: UUID(), origin: site, host: "example.com", user: "ada", password: "made", made: Date())
+        let item = try XCTUnwrap(KeychainMadePasswords.item([kept], in: [:]))
+        XCTAssertEqual(item[kSecAttrAccessible as String] as? String, kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String)
+        XCTAssertEqual(item[kSecAttrSynchronizable as String] as? Bool, false)
+        XCTAssertEqual(KeychainMadePasswords().load(), [], "a test reads nobody's keychain")
     }
 
     // MARK: - the page
@@ -307,6 +446,14 @@ final class StrongPasswordTests: XCTestCase {
         XCTAssertEqual(at, 0)
         let values = try await run(web, "return ['mail','new','again'].map(function (i) { return document.getElementById(i).value; }).join('|');") as? String
         XCTAssertEqual(values, "|made|made")
+        let beside = try await run(web, """
+            document.getElementById('mail').value = 'ada@example.com';
+            var forms = window.__officeForms, was = [forms.madeFor(), forms.madeStays()];
+            document.getElementById('new').value = '';
+            return was.concat([forms.madeStays()]).join('|');
+            """) as? String
+        XCTAssertEqual(beside, "ada@example.com|true|false")
+        _ = try await run(web, "document.getElementById('new').value = 'made'; return 1;")
         let twice = try await run(web, "return window.__officeForms.generate('\(asked.id)', ['more']);") as? Int
         XCTAssertEqual(twice, -1)
     }

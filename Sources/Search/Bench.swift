@@ -4635,7 +4635,8 @@ final class Bench {
             }
             if let made = request["made"] as? [String], made.count == 2, let tab = browser.active {
                 browser.testOfferMade(Login(host: made[0], user: made[1], password: "made-up", used: nil, clear: false),
-                                      updating: request["updating"] as? Bool ?? false, on: tab)
+                                      updating: request["updating"] as? Bool ?? false,
+                                      unsure: request["unsure"] as? Bool ?? false, on: tab)
             }
             if let on = request["helper"] as? Bool { ApplePasswordsOffer.benchHelper = on }
             if request["forget"] as? Bool == true { browser.applePasswordsOffer.forget(); browser.prefs.applePasswords = false }

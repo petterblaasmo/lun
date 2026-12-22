@@ -93,21 +93,24 @@ struct ScreenQuestion: View {
 struct PasswordOffer: View {
     @ObservedObject var browser: Browser
     let offer: Browser.Offer
-    /// The pointer is over Never here.
+    /// The pointer is over Never here, or Copy.
     @State private var never = false
+    private var place: String { offer.apple == nil ? "in your Mac’s keychain" : "in Apple Passwords" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
                 SiteMark(host: offer.login.host, size: 28)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(offer.changed ? "Update your password?" : "Save your password?")
+                    Text(offer.unsure ? (offer.changed ? "Update to the new password?" : "Save the new password?")
+                         : offer.changed ? "Update your password?" : "Save your password?")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(Palette.ink)
-                    Text("For \(offer.login.host), \(offer.apple == nil ? "in your Mac’s keychain" : "in Apple Passwords")")
+                    Text(offer.unsure ? "Lun can’t tell whether \(offer.login.host) took it. \(offer.changed ? "Updating replaces the old one" : "Saves") \(place)."
+                         : "For \(offer.login.host), \(place)")
                         .font(.system(size: 12))
                         .foregroundStyle(Palette.muted)
-                        .lineLimit(2)
+                        .lineLimit(offer.unsure ? 4 : 2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -122,7 +125,15 @@ struct PasswordOffer: View {
             }
             .background(Palette.fill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             HStack(spacing: 6) {
-                if !offer.changed {
+                if offer.made != nil {
+                    // To try it at the site before answering.
+                    Button("Copy") { browser.copyMade() }
+                        .buttonStyle(Gives())
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(never ? Palette.ink : Palette.muted)
+                        .padding(.horizontal, 12)
+                        .hovers($never)
+                } else if !offer.changed {
                     Button("Never here") { browser.neverOffer() }
                         .buttonStyle(Gives())
                         .font(.system(size: 13, weight: .medium))
@@ -131,7 +142,8 @@ struct PasswordOffer: View {
                         .hovers($never)
                 }
                 Spacer(minLength: 0)
-                Pill("Not now", large: true) { browser.dropOffer() }
+                // Nobody has seen a made-up one: no is for good, and says so.
+                Pill(offer.made == nil ? "Not now" : "Discard", large: true) { browser.dropOffer() }
                 Pill(offer.changed ? "Update" : "Save", filled: true, large: true) { browser.keepOffer() }
             }
         }
