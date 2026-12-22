@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Search
 
-/// View › Peek at Sidebar (#301): the folded column out over the page from
+/// View › Peek at Sidebar (#301): the folded column out beside the page from
 /// the keyboard, as the pointer at the edge brings it, nothing docked. Held
 /// out until the key again, a tab picked or ⌘S; with the column beside the
 /// page there is nothing for it to do.
@@ -20,7 +20,7 @@ final class PeekColumnKeyTests: XCTestCase {
             press(browser)
             try await settle()
             XCTAssertTrue(browser.peekHeld, "held by the key")
-            XCTAssertTrue(browser.peeking, "out over the page")
+            XCTAssertTrue(browser.peeking, "out for a look")
             XCTAssertTrue(browser.folded, "nothing docked")
             press(browser)
             try await settle()

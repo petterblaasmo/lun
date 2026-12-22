@@ -41,9 +41,12 @@ import WebKit
 // for being out of sight, with cookies and storage of its connection's
 // own, in memory, that none of yours are in, and none of your extensions;
 // each closes when the agent goes, and its store goes with it. Asked for
-// (live), one is signed in as you are, in your space's store: its own
-// script, its storage and its inspector never reach it, and it stays when
-// the agent goes, under Done, until you close it (AgentDone).
+// (live), one is signed in as you are, in your space's store, with your
+// extensions: its own script, its storage and its inspector never reach
+// it, and it stays when the agent goes, under Done, until you close it
+// (AgentDone). An extension's own frames there (a password manager's menu)
+// and Lun's saved logins come up only while you have it taken over
+// (AgentRules.offersLogins), when the agent is refused the page.
 // Your own tabs it can list and read only if you ticked "Let it see my open
 // tabs", and it never clicks, types or goes anywhere in them, and waits on
 // nothing in them but their address and title. Private tabs it never sees.
@@ -174,6 +177,24 @@ enum AgentRules {
     /// scheme some other app would be handed.
     static func mayLoad(_ url: URL) -> Bool {
         ["http", "https", "about", "blob", "data"].contains(url.scheme?.lowercased() ?? "")
+    }
+
+    /// The same, for a frame of a live page (signed in as you) while you
+    /// have it taken over (AgentWatch): there an extension's own frame may
+    /// load too — a password manager's menu under a sign-in box — since
+    /// the agent is refused everything on that page meanwhile, and what the
+    /// menu fills is your doing. Never the page itself, and never while the
+    /// agent drives: 1Password's menu can't open for it to pick from.
+    static func mayLoad(_ url: URL, subframe: Bool, yours: Bool) -> Bool {
+        mayLoad(url) || (subframe && yours && Browser.extensionScheme(url.scheme ?? ""))
+    }
+
+    /// Whether Lun's own sign-in offers (saved logins, Apple Passwords)
+    /// hang from a box in this page: an agent's live page only while you
+    /// have it taken over and in front of you, never a headless one, and
+    /// never while the agent drives.
+    static func offersLogins(agent: Bool, asYou: Bool, heldByYou: Bool) -> Bool {
+        !agent || (asYou && heldByYou)
     }
 
     /// A key to press: "Enter", "Tab", "Escape", "Backspace", "Delete", the
@@ -1745,7 +1766,7 @@ final class AgentControl: ObservableObject {
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak session] in session?.justAdmitted = false }
         guard let browser = session.browser else { return }
         // Folded away, icons only (no room for the line), or a page full screen.
-        let bare = browser.folded || browser.layout.iconColumn || browser.active.map { browser.fillsHere($0) } == true
+        let bare = browser.tabsAway || browser.layout.iconColumn || browser.active.map { browser.fillsHere($0) } == true
         if bare {
             browser.announce(Self.admittedLine(session.client, stop: ShortcutStore.shared.display("file.stopAgent")))
         }
@@ -2150,7 +2171,10 @@ final class AgentControl: ObservableObject {
                     } else {
                         // A page of its own like the rest, under its card,
                         // but in your space's store: signed in as you are.
-                        tab = browser.openAgentPage(url, store: Spaces.store(for: browser.spaceID), load: false)
+                        // Your extensions too, as in your own tabs (AgentRules.mayLoad
+                        // keeps their frames for while you have it taken over).
+                        tab = browser.openAgentPage(url, store: Spaces.store(for: browser.spaceID), load: false,
+                                                    extensions: true)
                         tab.asYou = true
                     }
                     let taken = left != nil

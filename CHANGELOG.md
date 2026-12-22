@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.8
+
+- With the sidebar put away, pointing at the window's edge brings it out beside the page, which moves over to make room, on the same slide as ⌘S, and ⌘S then keeps it where it is. The floating card and its shadow are gone. The sidebar stays out while a mouse button is held down. Tabs across the top still come out over the page.
+- A live tab Claude works in, signed in as you, has your extensions. Take the page over and your saved logins come up in it, filled when you pick one, and an extension's own menu can open there; hand the page back and they go.
+
 ## 0.6.7
 
 - A pinned Split View can be kept in every space, as a single pin can: Keep in Every Space in its pin's menu. Every space shows the same split, in the same order and with the same pane sizes, and resizing it in one space resizes it in the others. Only in This Space takes both pages back. With Favorites on it isn't offered, since a favourite holds one page.

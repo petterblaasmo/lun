@@ -38,7 +38,7 @@ One record type, `Item`. Its record name says what it holds:
 | `pins.<space-uuid>` | `[PinDef]`: one space's pins, in order | any device |
 | `bookmarks` | `[Bookmark]`: the whole tree | any device |
 | `spaces` | `[Space]`: the Mac's spaces | the Mac |
-| `pinfolders.<space-uuid>` | `[{id, name, parent?, feed?}]`: one space's pin folders | the Mac; the iPhone keeps it as-is and doesn't apply it |
+| `pinfolders.<space-uuid>` | `[PinFolder]`: one space's pin folders (see "Pin folders") | any device |
 | `settings` | `SharedSettings` | any device |
 
 Fields of every `Item`:
@@ -63,6 +63,7 @@ DeviceTabs    { name: String, platform: "ios" | "macos", at: Date, tabs: [{ url:
                 groups: [{ id: UUID, name: String, colour: Int?, collapsed: Bool? }]? }
 SharedSettings{ engine: String?, custom: String?, suggest: String?, look: String? } // Engine / Look raw values
 DeviceHistory { name: String, at: Date, places: [{ url: String, title: String, count: Int, last: Date }] }
+PinFolder     { id: UUID, name: String, parent: UUID?, feed: String?, pinsAbove: [UUID]? }
 ```
 
 - Dates are JSONEncoder's default (seconds since 2001, a number).
@@ -88,6 +89,13 @@ DeviceHistory { name: String, at: Date, places: [{ url: String, title: String, c
   that rewrites a pin starts from the last version it read and changes only
   the fields it owns; anything else is kept as it was. A missing field
   means "unchanged", not "cleared".
+- `PinDef.listed` and `PinDef.folder` (optional, from the Mac): the pin is a
+  row rather than a square, and the pin folder that holds it (see "Pin
+  folders"). A device that clears one on a pin it rewrites, and doesn't
+  own the field, writes it as JSON `null`: `null` means cleared, and a
+  reader takes it as absent (not a row, in no folder). Left out, it is
+  unchanged, as above. The Mac, which owns both, leaves them out when
+  clear.
 - `PinDef.pair` (optional, from the Mac): a split view pinned as a split.
   The iPhone keeps it untouched on write-back and opens the pin's `home`,
   the split's first page.
@@ -110,6 +118,44 @@ DeviceHistory { name: String, at: Date, places: [{ url: String, title: String, c
 - `SharedSettings.suggest`: a custom engine's suggestions address, optional:
   https, with `%s` where the words go. Empty or absent, and a custom engine
   has none, as before. It may be on a different host than `custom`.
+
+## Pin folders
+
+A space's pinned rows can be in folders, as in Arc's pinned list; folders
+hold rows and other folders. Which folder a pin is in is the pin's own
+(`PinDef.folder`, in `pins.<space>`); the folders themselves are in
+`pinfolders.<space>`.
+
+- **Only rows go in a folder.** A pin with `listed` true and a `folder`
+  is drawn in that folder; a square (`listed` absent or false) is drawn
+  with the squares, whatever its `folder` says. A pin naming a folder the
+  record doesn't have, or a live folder, is at the top of the rows.
+- **The tree as it can be trusted.** A folder whose `parent` is missing,
+  is itself, is a live folder, or would hold itself through others (a
+  loop) is at the top. A second folder with an id already seen is
+  ignored.
+- **Order (`pinsAbove`).** At each level the pins keep their own order,
+  the rows' order in `pins.<space>`; the folders keep theirs, the
+  record's. Each folder stands under the last of its `pinsAbove` (the pins
+  of its level drawn above it) still in that level, and never above the
+  folder before it. A folder with none, or `pinsAbove` absent, is above
+  every pin of its level.
+- **Live folders (`feed`).** A folder with a `feed` (a web feed's
+  address) is filled from that feed, not by hand: it holds no pin and no
+  folder. Its posts are fetched by each device itself and never written to
+  the record. A device that can't show them may show the folder as a line
+  that opens the feed's address.
+- **Each device's own:** whether a folder is folded, and a live folder's
+  posts. Neither is in the record.
+- **Any device writes it.** A device writing `pinfolders.<space>` starts
+  from the last version it read and merges by folder `id`: it changes only
+  the folders it changed, and in each only the fields it owns; keys it
+  doesn't know, `feed` and `pinsAbove` ride along as they were unless it
+  changes them. A folder it removed leaves the list; one another device
+  added that it never read stays. Joining, iCloud's folders come first,
+  then this device's not already there by `id`. An empty
+  `pinfolders.<space>` is nothing (see "Nothing is never where a device
+  starts").
 
 ## Rules
 

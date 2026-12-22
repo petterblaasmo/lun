@@ -546,8 +546,8 @@ final class Browser: NSObject, ObservableObject {
         return searchURL(for: typed)
     }
 
-    /// ⌘S: the column folded away, and slid out over the page for a look
-    /// while it is (see Fold.swift). Written down with the window, so it is
+    /// ⌘S: the column folded away, and slid out beside the page for a look
+    /// while it is (see Fold.swift and tabsAway). Written down with the window, so it is
     /// still folded at the next launch (idea 738).
     @Published var folded = false {
         didSet { if folded != oldValue, !isPopup { Browsers.saveSoon() } }
@@ -560,7 +560,7 @@ final class Browser: NSObject, ObservableObject {
         // by ⌘S, or put back by a change of layout, a key-held peek is over.
         didSet {
             if oldValue, !peeking {
-                columnGoneAt = ProcessInfo.processInfo.systemUptime + Motion.columnAway
+                columnGoneAt = ProcessInfo.processInfo.systemUptime + (layout.sidebar ? Motion.columnAway : Motion.stripAway)
                 peekHeld = false
             }
         }
@@ -1514,6 +1514,29 @@ final class Browser: NSObject, ObservableObject {
         announce("Never for \(offer.login.host)")
     }
 
+    /// A tab sign-in offers may hang from and fill: one of this window's,
+    /// or an agent's live page you have taken over (AgentRules.offersLogins),
+    /// whose agent is refused everything on it meanwhile.
+    private func fillable(_ id: Tab.ID) -> Tab? {
+        if let tab = tabs.first(where: { $0.id == id }) { return tab }
+        return agentPages.first {
+            $0.id == id && AgentRules.offersLogins(agent: true, asYou: $0.asYou, heldByYou: AgentWatch.shared.held(id))
+        }
+    }
+
+    /// In front of you: the tab you are on, or a page you took over, on
+    /// this window's stage.
+    private func inFront(_ tab: Tab) -> Bool {
+        guard tab.agent else { return tab.id == activeID }
+        return watchingAgent && AgentLab.shared.hosted === tab && fillable(tab.id) === tab
+    }
+
+    /// Whether the list hanging from `id`'s page is the keys': the tab you
+    /// are on, by its id alone as before, or a page you took over in front.
+    private func listInFront(_ id: Tab.ID) -> Bool {
+        id == activeID || agentPages.contains { $0.id == id && inFront($0) }
+    }
+
     /// The caret in a sign-in box: the accounts kept for this site, and the
     /// Mac's passkeys for a page waiting for one, hang from the box, and go
     /// when the caret does. Nothing is filled on its own — the way Safari
@@ -1536,7 +1559,7 @@ final class Browser: NSObject, ObservableObject {
         }
         lowering?.cancel()
         field = (tab.id, spot, passwords, name, code)
-        guard tab.id == activeID, pickedInto != tab.id,
+        guard inFront(tab), pickedInto != tab.id,
               let host = curtain.host(of: tab.pageAddress)
         else { return }
         // A page that came over plain http can have been written by
@@ -1616,6 +1639,8 @@ final class Browser: NSObject, ObservableObject {
         }
         let contacts: [MeCard.Offer] = {
             guard case .contact(let kind, _) = fill else { return [] }
+            // Logins only in an agent's page you took over, not your details.
+            guard !tab.agent else { return [] }
             let mine = prefs.fillsContacts && MeCard.allowed ? MeCard.shared.offers(for: kind) : []
             // Addresses saved in Lun, never in a private tab.
             let saved = prefs.fillsCards && !tab.shy ? SavedAddress.offers(CardKeeper.shelf.addresses(), for: kind) : []
@@ -1700,7 +1725,7 @@ final class Browser: NSObject, ObservableObject {
             let found = await keeper.codes(for: appleHost, tab: tab.id) { [weak self] in
                 self?.appleAsk == ask
             }
-            guard let self, ask == appleAsk, let field, field.tab == tab.id, field.code, tab.id == activeID,
+            guard let self, ask == appleAsk, let field, field.tab == tab.id, field.code, inFront(tab),
                   ApplePasswords.offers(on: tab.pageAddress, privateTab: tab.shy) == appleHost
             else { return }
             let codes = found.filter { ApplePasswords.belongs([$0.domain], to: appleHost, wide: wide) }
@@ -1721,7 +1746,7 @@ final class Browser: NSObject, ObservableObject {
             let found = await keeper.logins(for: appleHost, tab: tab.id) { [weak self] in
                 self?.appleAsk == ask
             }
-            guard let self, ask == appleAsk, let field, field.tab == tab.id, tab.id == activeID,
+            guard let self, ask == appleAsk, let field, field.tab == tab.id, inFront(tab),
                   ApplePasswords.offers(on: tab.pageAddress, privateTab: tab.shy) == appleHost
             else { return }
             let mine = suggesting?.tab == tab.id ? suggesting?.logins ?? [] : []
@@ -1812,7 +1837,7 @@ final class Browser: NSObject, ObservableObject {
     /// still the page it was asked for, and not kept.
     func choose(_ apple: AppleLogin) {
         lowering?.cancel()
-        guard let list = suggesting, let tab = tabs.first(where: { $0.id == list.tab }), let appleHost = list.appleHost else { return }
+        guard let list = suggesting, let tab = fillable(list.tab), let appleHost = list.appleHost else { return }
         guard Date().timeIntervalSince(list.shown) > 0.5 else { return }
         suggesting = nil
         guard ApplePasswords.offers(on: tab.pageAddress, privateTab: tab.shy) == appleHost,
@@ -1835,7 +1860,7 @@ final class Browser: NSObject, ObservableObject {
             }
             // Touch ID can take a while: the page must still be the one
             // asked for, in front, and the account still this site's.
-            guard tabs.contains(where: { $0 === tab }), tab.id == activeID,
+            guard fillable(tab.id) === tab, inFront(tab),
                   ApplePasswords.offers(on: tab.pageAddress, privateTab: tab.shy) == appleHost,
                   ApplePasswords.belongs(found.sites, to: appleHost)
             else { return }
@@ -1853,7 +1878,7 @@ final class Browser: NSObject, ObservableObject {
     /// is still the page it was asked for, and not kept.
     func choose(_ code: AppleCode) {
         lowering?.cancel()
-        guard let list = suggesting, let tab = tabs.first(where: { $0.id == list.tab }), let appleHost = list.appleHost else { return }
+        guard let list = suggesting, let tab = fillable(list.tab), let appleHost = list.appleHost else { return }
         guard Date().timeIntervalSince(list.shown) > 0.5 else { return }
         suggesting = nil
         guard ApplePasswords.offers(on: tab.pageAddress, privateTab: tab.shy) == appleHost,
@@ -1870,7 +1895,7 @@ final class Browser: NSObject, ObservableObject {
             }
             // Touch ID can take a while: the page must still be the one
             // asked for, and in front.
-            guard tabs.contains(where: { $0 === tab }), tab.id == activeID,
+            guard fillable(tab.id) === tab, inFront(tab),
                   ApplePasswords.offers(on: tab.pageAddress, privateTab: tab.shy) == appleHost,
                   let page = tab.pageAddress
             else { return }
@@ -1992,7 +2017,7 @@ final class Browser: NSObject, ObservableObject {
     /// One of the accounts in the list, picked by name.
     func choose(_ login: Kept) {
         lowering?.cancel()
-        guard let list = suggesting, let tab = tabs.first(where: { $0.id == list.tab }) else { return }
+        guard let list = suggesting, let tab = fillable(list.tab) else { return }
         guard Date().timeIntervalSince(list.shown) > 0.5 else { return }
         suggesting = nil
         // The tab may have gone somewhere else while the list was up: a
@@ -2027,7 +2052,7 @@ final class Browser: NSObject, ObservableObject {
     /// again whether the tab is still on that site, since the Touch ID
     /// question may have stood a while; a page that moved on gets nothing.
     private func fill(_ kept: Kept, into tab: Tab, host: String, clear: Bool) {
-        guard tabs.contains(where: { $0.id == tab.id }), curtain.host(of: tab.pageAddress) == host,
+        guard fillable(tab.id) === tab, curtain.host(of: tab.pageAddress) == host,
               (tab.pageAddress?.scheme?.lowercased() == "http") == clear
         else { return }
         guard let login = Vault.login(kept) else {
@@ -2044,7 +2069,7 @@ final class Browser: NSObject, ObservableObject {
     /// page's request answered with it.
     func choose(_ passkey: Passkeys.Offered) {
         lowering?.cancel()
-        guard let list = suggesting, let tab = tabs.first(where: { $0.id == list.tab }), let web = tab.built else { return }
+        guard let list = suggesting, let tab = fillable(list.tab), let web = tab.built else { return }
         guard Date().timeIntervalSince(list.shown) > 0.5 else { return }
         suggesting = nil
         guard curtain.host(of: tab.pageAddress) == list.host,
@@ -2056,13 +2081,19 @@ final class Browser: NSObject, ObservableObject {
 
     func dropChoice() { suggesting = nil }
 
+    /// The list down if it hangs from `id`'s page: an agent's page handed
+    /// back is the agent's again, and nothing of yours stays offered there.
+    func dropChoice(for id: Tab.ID) {
+        if suggesting?.tab == id { suggesting = nil }
+    }
+
     /// ↓ or ↑ while the list hangs from the box the caret is in: the row lit
     /// moves, as in Safari. ↓ from the box lights the first; ↑ from the first
     /// goes back to the box, nothing lit; ↓ on the last stays there. False
     /// when the key isn't the list's: no list, or ↑ with nothing lit, which
     /// stays the page's.
     func moveChoice(by step: Int) -> Bool {
-        guard var list = suggesting, list.tab == activeID else { return false }
+        guard var list = suggesting, listInFront(list.tab) else { return false }
         let count = list.choices.count
         guard count > 0 else { return false }
         switch (list.lit, step > 0) {
@@ -2079,7 +2110,7 @@ final class Browser: NSObject, ObservableObject {
     /// your card's rows into the box alone, as a shift-click does. False with
     /// nothing lit: Return is the page's, and sends its form.
     func takeLitChoice(alone: Bool = false) -> Bool {
-        guard var list = suggesting, list.tab == activeID, let at = list.lit, list.choices.indices.contains(at) else { return false }
+        guard var list = suggesting, listInFront(list.tab), let at = list.lit, list.choices.indices.contains(at) else { return false }
         // Come to with the arrows: chosen, not a click already on its way
         // when the list came up, which the half second is there to refuse.
         list.shown = .distantPast
@@ -9020,13 +9051,17 @@ final class Browser: NSObject, ObservableObject {
     /// yours; none of your extensions; and never slowed for being out of
     /// sight, as a page in a window nobody sees otherwise is. Not loaded
     /// yet unless `load`: its inspector can go in first (AgentInspector).
-    func openAgentPage(_ url: URL, store: WKWebsiteDataStore, load: Bool = true) -> Tab {
-        let configuration = Web.configuration(store: store, extensions: false)
+    func openAgentPage(_ url: URL, store: WKWebsiteDataStore, load: Bool = true, extensions: Bool = false) -> Tab {
+        let configuration = Web.configuration(store: store, extensions: extensions)
         configuration.preferences.inactiveSchedulingPolicy = .none
         let tab = Tab(bench: true, configuration: configuration)
         tab.agent = true
         prepare(tab)
         agentPages.append(tab)
+        // In no row, so its extensions are told of it here, as of a peek;
+        // a content script on a page WebKit was never told of gets nothing
+        // from its extension (see openedAside).
+        if extensions, #available(macOS 15.4, *) { Extensions.shared.openedAside(tab) }
         if load { tab.go(to: Browser.page(url)) }
         return tab
     }
@@ -11690,7 +11725,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // agent, the page, or a link it clicked.
         if let tab = tab(for: webView), tab.agent,
            (action.shouldPerformDownload && !AgentControl.shared.savesDownloads(in: tab))
-            || !(action.request.url.map(AgentRules.mayLoad) ?? true) {
+            || !(action.request.url.map {
+                AgentRules.mayLoad($0, subframe: action.targetFrame?.isMainFrame == false,
+                                   yours: tab.asYou && AgentWatch.shared.held(tab.id))
+            } ?? true) {
             AgentControl.log.notice("a page in an agent's tab was kept from going somewhere")
             decisionHandler(.cancel)
             return

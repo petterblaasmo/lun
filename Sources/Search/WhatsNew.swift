@@ -90,12 +90,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.8",
+            date: "21 December",
+            headline: "The sidebar makes room.",
+            lead: "At the window's edge the sidebar comes out beside the page. Claude's live tabs have your extensions and logins.",
+            painting: "kittelsen-sledge-900.webp",
+            hero: Picture(light: "sidebar-light.jpg", dark: "sidebar-dark.jpg"),
+            features: [
+                Feature(symbol: "sidebar.left", title: "Sidebar at the edge", line: "Beside the page, not over it"),
+                Feature(symbol: "keyboard", title: "Then ⌘S", line: "Keeps it where it is"),
+                Feature(symbol: "puzzlepiece.extension", title: "Claude's live tabs", line: "Your extensions and logins"),
+            ],
+            more: ["Tabs on top still come out over the page"]
+        ),
+        Release(
             version: "0.6.7",
             date: "21 December",
             headline: "Split View in every space.",
             lead: "A pinned Split View can be kept in every space, with its pane sizes. Settings in a tab is wider on a large window.",
             painting: "thaulow-night-900.webp",
-            hero: Picture(light: "split-light.jpg", dark: "split-dark.jpg"),
             features: [
                 Feature(symbol: "rectangle.split.2x1", title: "Split View everywhere", line: "Keep in Every Space on its pin"),
                 Feature(symbol: "arrow.left.and.right", title: "Pane sizes", line: "The same in every space"),
