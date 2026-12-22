@@ -526,14 +526,9 @@ final class PinnedDrawing {
     private var since = CACurrentMediaTime()
     private var last: (size: CGSize, drawn: CGSize)?
     private var watch: CFRunLoopObserver?
-    private var resized: NSKeyValueObservation?
-    private weak var watched: CALayer?
-    /// The page's own layer in it, as wide as its layout: WebKit gives it its
-    /// new size before the clip's or after, in the same commit.
-    private var laidOut: NSKeyValueObservation?
-    private weak var watchedPage: CALayer?
-    /// Between WebKit's changes to those two, in either order: one of them is
-    /// still from before.
+    private var watched: [(layer: CALayer, seen: NSKeyValueObservation)] = []
+    /// Between WebKit's changes to its layers (`look`), in whatever order:
+    /// one of them is still from before.
     private var midCommit = false
     /// WebKit's own clip, round the view, lifted while the drawing is wider
     /// than the view and kept against its trailing edge: the stage cuts it.
@@ -624,7 +619,8 @@ final class PinnedDrawing {
             asked = nil
             return nil
         }
-        let drawn = root.convert(clip.bounds, from: clip).size
+        let seen = ride.whole ? Self.drawing(clip) : clip
+        let drawn = root.convert(seen.bounds, from: seen).size
         guard drawn.width > 0, drawn.height > 0 else { asked = nil; return nil }
         let bounds = stage.bounds.size
         func near(_ a: CGSize, _ b: CGSize) -> Bool { abs(a.width - b.width) < 1 && abs(a.height - b.height) < 1 }
@@ -647,6 +643,9 @@ final class PinnedDrawing {
         if let landed {
             if near(drawn, bounds) {
                 asked = nil
+                // Scroll bars that take room leave WebKit's clip short of the
+                // page for good: in its place all the same, not waited for.
+                if ride.whole, seen !== clip { givenUp = (bounds, root.convert(clip.bounds, from: clip).size) }
                 return nil
             }
             // Given up on a second after the slide, whatever was asked of it
@@ -676,7 +675,7 @@ final class PinnedDrawing {
         clipsStage = true
         // In the drawing's own terms, which the stage stretches.
         cover(stage, web: web, drawn: drawn, width: bounds.width / stretch)
-        look(clip)
+        look(clip, whole: ride.whole)
         return (shift, size, stretch)
     }
 
@@ -721,6 +720,13 @@ final class PinnedDrawing {
             }
         }
         return stretch
+    }
+
+    /// All of the page as WebKit last drew it, scroll bars that take room
+    /// and all, which its `clip` leaves out: with a mouse, a page was never
+    /// taken for drawn at its size.
+    static func drawing(_ clip: CALayer) -> CALayer {
+        clip.superlayer?.sublayers?.first { $0.name == "overhang areas" && $0.bounds.width >= clip.bounds.width } ?? clip
     }
 
     /// How wide the page in WebKit's `clip` is laid out, whatever its window.
@@ -833,23 +839,20 @@ final class PinnedDrawing {
     /// drawing. WebKit's commit of its layers, between two turns, can be
     /// sent on to the screen before the turn ends, and the page was a frame
     /// late now and then, a header's far end half a column off.
-    private func look(_ clip: CALayer) {
-        if resized == nil || watched !== clip {
+    ///
+    /// `whole`: the page's own layer and its whole drawing too, which WebKit
+    /// gives their new sizes before its clip's or after, in the same commit.
+    /// Placed by one of them alone, the page was stretched for the layout it
+    /// had before, 256 points off.
+    private func look(_ clip: CALayer, whole: Bool = false) {
+        let layers = whole ? [clip, Self.contentRoot(clip), Self.drawing(clip)].compactMap { $0 } : [clip]
+        if watched.count != layers.count || zip(watched, layers).contains(where: { $0.layer !== $1 }) {
             stopWatching()
-            watched = clip
-            resized = clip.observe(\.bounds) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.committing() }
+            watched = layers.map { layer in
+                (layer, layer.observe(\.bounds) { [weak self] _, _ in
+                    MainActor.assumeIsolated { self?.committing() }
+                })
             }
-        }
-        // Placed by the clip alone, the page was stretched for the layout it
-        // had before, 256 points off for a frame now and then.
-        if let page = Self.contentRoot(clip), laidOut == nil || watchedPage !== page {
-            let old = laidOut
-            watchedPage = page
-            laidOut = page.observe(\.bounds) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.committing() }
-            }
-            Self.end(old)
         }
         guard watch == nil else { return }
         watch = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue, true, 1_900_000) { [weak self] _, _ in
@@ -860,22 +863,17 @@ final class PinnedDrawing {
 
     /// Let go of from within its own call too: kept until that is over.
     private func stopWatching() {
-        Self.end(resized)
-        Self.end(laidOut)
-        resized = nil
-        laidOut = nil
+        guard !watched.isEmpty else { return }
+        let old = watched
+        watched = []
+        old.forEach { $0.seen.invalidate() }
+        DispatchQueue.main.async { withExtendedLifetime(old) {} }
     }
 
     private func committing() {
         midCommit = true
         moved()
         midCommit = false
-    }
-
-    private static func end(_ old: NSKeyValueObservation?) {
-        guard let old else { return }
-        old.invalidate()
-        DispatchQueue.main.async { withExtendedLifetime(old) {} }
     }
 
     private func unclip(_ keep: Bool) {

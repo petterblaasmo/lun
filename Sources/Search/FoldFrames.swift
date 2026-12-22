@@ -320,7 +320,7 @@ enum FoldFrames {
                     let r = layer.convert(layer.bounds, to: top)
                     return [Double(r.minX), Double(r.maxX)]
                 }
-                if let clip = PinnedDrawing.frameClip(web) { out["drawing"] = across(clip) }
+                if let clip = PinnedDrawing.frameClip(web) { out["drawing"] = across(PinnedDrawing.drawing(clip)) }
                 if let ghost = stage.ghost, let old = ghost.layer?.sublayers?.first {
                     out["old"] = across(old) + [Double((old.presentation() ?? old).opacity)]
                 }
