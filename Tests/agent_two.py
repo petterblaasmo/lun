@@ -60,6 +60,7 @@ PAGES = {
                 "<p id=in>Signed in</p></main>\"'><h1>Sign in</h1><p>With your shop account</p>"
                 "<label>Email<input id=email value='ingrid@fjordline.example'></label>"
                 "<label>Password<input type=password value='not-a-real-one'></label><button id=go>Sign in</button></form>",
+    "/spring": f"<title>Spring catalogue – Fjordline Books</title>{STYLE}{HEAD}<main><h1>Spring catalogue</h1></main>",
     "/shop": f"<title>New reader – Fjordline Books</title>{STYLE}{HEAD}<form onsubmit='event.preventDefault();"
              "document.getElementById(\"sent\").textContent=Number(document.getElementById(\"sent\").textContent)+1'>"
              "<h1>New reader</h1><p>Sent <span id=sent>0</span></p><label>Name<input id=name></label>"
@@ -124,7 +125,7 @@ def film(what, count=1):
 def arrive(url, **allow):
     """A client that calls itself claude-code, let in, with a page open."""
     c = ac.Client("claude-code")
-    n = c.send("tools/call", {"name": "open_tab", "arguments": {"url": url}})
+    n = c.send("tools/call", {"name": "open_tab", "arguments": {"url": url, "new": True}})
     until(lambda: agents().get("state") == "asking" or agents().get("waiting", 0) > 0)
     time.sleep(0.7)
     agents("allow", **allow)
@@ -154,6 +155,7 @@ def main():
         sv.setup(agents=True, sidebar=True)
         sv.launch()
         sv.cmd({"do": "ui", "look": "light"})
+        sv.sp("open", url=f"{BASE}/spring")
         dev = sv.sp("open", url=f"{BASE}/shop")["resultID"]
         until(lambda: any(x["title"].startswith("New reader") for x in sv.cmd({"do": "tabs"})["tabs"]))
 
@@ -165,7 +167,7 @@ def main():
         clients.append(b)
         t.ok("two of one name: the second has a number", names() == ["Claude Code", "Claude Code 2"], names())
         titles = [c.tool("read_page", page=p)[0].get("title") for c, p in ((a, pa), (b, pb))]
-        t.ok("their pages have the same title", titles[0] == titles[1], titles)
+        t.ok("their pages have the same title", titles[0] and titles[0] == titles[1], titles)
         # Where the first's button is, for your own click on it later.
         sign = node(a.tool("read_page", page=pa)[0], "button", "Sign in")["box"]
         picture("two-agents")
@@ -186,7 +188,7 @@ def main():
         film("asks", 3)
         began = time.time()
         read, err = b.tool("read_page", page=pb)
-        more, err2 = b.tool("open_tab", url=f"{BASE}/orders?state=waiting")
+        more, err2 = b.tool("open_tab", url=f"{BASE}/orders?state=waiting", new=True)
         took = time.time() - began
         t.ok("the second reads and opens a page meanwhile", not err and not err2 and "Ingrid Solheim" in str(read), (read, more))
         t.ok("without waiting for it", took < 15 and waiting.is_alive(), round(took, 1))
