@@ -240,6 +240,15 @@ struct Greys {
     let hairlineOnTile: Color
     /// The same over the split you're on (`raised`).
     let hairlineOnRaised: Color
+    /// Full ink and its half step back, a warning's colour and a mark's in
+    /// the space's: Palette's own, but for a row on a page's colour, which
+    /// may be neither light nor dark (on(_:)). There all are its ink, as a
+    /// colour of its own could be lost on the page's.
+    var ink = Palette.ink
+    var soft = Palette.soft
+    var warning = Palette.unsafe
+    var onPage = false
+    func accent(_ space: Color?) -> Color { onPage ? ink : Palette.accent(space) }
 
     // Black in a light window, white in a dark one, at the strength that
     // lands on the same grey as Palette's over the ground they lie on (the
@@ -259,6 +268,16 @@ struct Greys {
                              muted: shade(0.631, 0.611), faint: shade(0.1309, 0.2649),
                              hairlineOnTile: pair(NSColor(white: 1, alpha: 0.16), NSColor(white: 1, alpha: 0.06)),
                              hairlineOnRaised: pair(NSColor(white: 0, alpha: 0.09), NSColor(white: 0, alpha: 0.022)))
+
+    /// For the row above the page in the page's own colour (PageColour).
+    static func on(_ page: PageColour) -> Greys {
+        let row = RowInk(on: page)
+        let ink = row.ink.color, hover = row.hover.color, wash = row.wash.color
+        return Greys(wash: wash, hover: hover, tile: hover, tileHover: wash, pinLive: wash,
+                     washOnTile: hover, hoverOnTile: hover, raised: wash, lifts: false,
+                     muted: row.muted.color, faint: row.muted.color, hairlineOnTile: hover, hairlineOnRaised: hover,
+                     ink: ink, soft: ink, warning: ink, onPage: true)
+    }
 
     /// White in a light window, in a dark one what 14% of white does to the
     /// column under it.

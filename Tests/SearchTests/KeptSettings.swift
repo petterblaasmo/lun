@@ -89,6 +89,7 @@ enum KeptSettings {
         keep("scrollbarsFade", \.scrollbarsFade)
         keep("addressWidth", \.addressWidth)
         keep("addressPlace", \.addressPlace)
+        keep("pageColourAddress", \.pageColourAddress)
         keep("glass", \.glass)
         keep("glassGrain", \.glassGrain)
         keep("glassClear", \.glassClear)

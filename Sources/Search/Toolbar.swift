@@ -44,9 +44,29 @@ struct Toolbar: View {
     /// tabs down a side, so it is that strip's.
     static var inCard: CGFloat { 2 * (Metrics.strip(sidebar: true, compact: false) / 2 - Metrics.cardGap) }
 
+    /// The page the row takes its colour from (PageColour.swift): the one in
+    /// front, in Split View the one with the keys, whose address this is.
+    private var tinted: Tab? { prefs.pageColourAddress ? browser.active : nil }
+
     var body: some View {
-        HStack(spacing: 2) {
-            AddressRow(browser: browser, movesWindow: true)
+        Tinted(tint: tinted?.tint ?? .none) { colour in row(colour) }
+            // The choice turned on, or a tab come to whose colour isn't known.
+            .onChange(of: tinted?.id, initial: true) { tinted.map { $0.tint.refresh($0.built) } }
+    }
+
+    /// Watches the colour, which is the tab's. The row in it stays the same
+    /// view whatever the colour and whichever the tab, so an address being
+    /// typed isn't lost to one.
+    private struct Tinted<Row: View>: View {
+        @ObservedObject var tint: PageTint
+        @ViewBuilder let row: (PageColour?) -> Row
+        var body: some View { row(tint.colour) }
+    }
+
+    private func row(_ colour: PageColour?) -> some View {
+        let greys = colour.map(Greys.on) ?? .white
+        return HStack(spacing: 2) {
+            AddressRow(browser: browser, movesWindow: true, greys: greys)
                 // Its suggestions hang over the page below.
                 .zIndex(1)
             FetchDoor(browser: browser, fetches: browser.fetches)
@@ -75,6 +95,8 @@ struct Toolbar: View {
         // what the title bar's does. The band the controls sit in is theirs;
         // the address in it moves the window too, carried off (DragOrClick).
         .background(DragStrip(reserved: .greatestFiniteMagnitude, band: 30))
+        // The page's colour, over the row's own ground and the line under it.
+        .background { if let colour { PageGroundAbove(colour: colour, inCard: inCard) } }
         .background {
             if !inCard {
                 ZStack(alignment: .bottom) {
@@ -96,6 +118,23 @@ struct Toolbar: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
         }
-        .environment(\.greys, .white)
+        .environment(\.greys, greys)
+    }
+}
+
+/// The page's colour under the row. In the card it keeps to the card's round
+/// top and inside its edge, which is the row's as well as the page's.
+private struct PageGroundAbove: View {
+    let colour: PageColour
+    let inCard: Bool
+    @Environment(\.displayScale) private var scale
+
+    var body: some View {
+        let line = inCard ? 1 / max(scale, 1) : 0
+        let corner = inCard ? max(0, Metrics.cardRadius - line) : 0
+        UnevenRoundedRectangle(topLeadingRadius: corner, topTrailingRadius: corner, style: .continuous)
+            .fill(colour.color)
+            .padding([.top, .horizontal], line)
+            .allowsHitTesting(false)
     }
 }
