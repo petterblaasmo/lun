@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""A password manager in an agent's page you took over (#1718), in a hidden
-probe: unlocked from its app, it has to find the page you are looking at.
+"""A password manager in a page that is in no window's row: an agent's you
+took over (#1718), a peek and a small window (#1733). In a hidden probe:
+unlocked from its app, it has to find the page you are looking at.
 
     /usr/bin/python3 Tests/agent_password_manager.py [--film DIR]
 
@@ -16,10 +17,13 @@ Touch ID and no sign-in is involved.
 Checked: take over, unlock, menu, pick, hand back, take over again; the menu
 an agent's click asked for before the take-over, which comes in with it; that
 the agent never sees the menu, nor any extension its page as a tab of yours,
-once it is handed back; your own tabs, unaffected; and an ordinary tab, a
-peek and a small window beside it, for comparison (printed, not judged).
-Run as two parts at once, each a hidden app in a world of its own: --part
-taken or --part early runs one.
+once it is handed back; your own tabs, unaffected; the same in a profile of
+its own, whose extensions are its own. A peek is a tab of its window while it
+is in front, and a small window a window of its own: unlock, menu, pick, then
+closed, hidden, kept and lifted, with every tab an extension was told of gone
+once and none made twice, and a private page only for one let in. Run as
+parts, each a hidden app in a world of its own, two at a time: --part NAME
+runs one (taken, early, peek, little, profile).
 """
 
 import base64
@@ -30,6 +34,7 @@ import sys
 import tempfile
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -40,7 +45,7 @@ from agent_control import Client, agents, code, until  # noqa: E402
 
 # Two parts, each in a world of its own, run side by side. Named after the
 # import above, which takes a world for itself.
-PARTS = ("taken", "early")
+PARTS = ("taken", "early", "peek", "little", "profile")
 PART = sys.argv[sys.argv.index("--part") + 1] if "--part" in sys.argv else None
 # Short: the world's name is in its socket's path, which has a limit.
 sv.use(f"keyholder-{PART or 'taken'}")
@@ -97,6 +102,7 @@ chrome.runtime.onMessage.addListener((m, s, reply) => {
   else if (m === "unlock") { asked++; if (locked) port.postMessage({ do: "unlock" }); reply(true); }
   else if (m === "lock") { port.postMessage({ do: "lock" }); reply(true); }
   else if (m === "log") reply({ log, asked, locked });
+  else if (m === "current") { chrome.tabs.query({ active: true, currentWindow: true }).then(reply); return true; }
   else if (m === "beat") tell(s.tab.id, { beat: true });
   else if (m.fill) { tell(s.tab.id, m); reply(true); }
 });
@@ -245,6 +251,11 @@ def names(**query):
     return [x[0] for x in tabs(**query)]
 
 
+def current():
+    """The page you are on, as the worker asks for it: from no window's page."""
+    return [x["url"].partition("?")[2] or x["title"] for x in ask("chrome.runtime.sendMessage('current')")]
+
+
 def lock():
     ask("chrome.runtime.sendMessage('lock')")
     until(lambda: ask("chrome.runtime.sendMessage('log')")["locked"] is True, 5)
@@ -255,6 +266,7 @@ class Film:
 
     def __init__(self):
         self.n, self.on, self.said, self.lines = 0, False, "", []
+        self.take = lambda path: agents("watch", do2="picture", path=path, appearance="light")
 
     def start(self):
         if FILM is None:
@@ -276,7 +288,7 @@ class Film:
             path = self.folder / f"{self.n:05d}.png"
             at = time.time() - self.began
             try:
-                agents("watch", do2="picture", path=str(path), appearance="light")
+                self.take(str(path))
             except (RuntimeError, OSError):
                 pass
             until(path.exists, 1)
@@ -406,22 +418,219 @@ def part_early(a, rows):
     t.ok("and its menu is empty", shows("early", menu="gone"), seen("early"))
     agents("leave")
 
-    # ---- a peek and a small window
-    lock()
-    sv.cmd({"do": "peek", "url": f"{BASE}?peek"})
-    until(lambda: seen("peek").get("locked") == "true", 8)
-    sv.cmd({"do": "peek", "js": "document.querySelector('#kh-icon').click(); 1"})
-    print("  --   a peek, unlocked:", "its icon says so" if shows("peek", locked="false") else "its icon stays locked", names(active=True))
+
+def events(since, who):
+    """What Keyholder heard of `who`'s tab since then, in order."""
+    return [x.split()[0] for x in ask("chrome.runtime.sendMessage('log')")["log"][since:] if x.split()[1] == str(who)]
+
+
+def heard():
+    return len(ask("chrome.runtime.sendMessage('log')")["log"])
+
+
+def once(log):
+    return log.count("created") <= 1 and log.count("removed") <= 1
+
+
+def fill(who, where):
+    """Unlock, menu and pick in a page, your clicks through its window."""
+    film.say("A sign-in page. Click the locked icon")
+    sv.cmd({"do": "tap", "selector": "#kh-icon", where: True})
+    film.say("Unlocked in the password manager's app", 1.2)
+    t.ok("unlocked: its icon in the page says so", shows(who, locked="false"), seen(who))
+    film.say("Click the icon again", 1.2)
+    sv.cmd({"do": "tap", "selector": "#kh-icon", where: True})
+    t.ok("a click on it opens its menu", shows(who, menu="up"), seen(who))
+    film.say("Its menu", 1.6)
+    try:
+        sv.cmd({"do": "tap", "selector": "#kh-menu", where: True})
+    except RuntimeError:
+        pass
+    t.ok("a pick fills the field", shows(who, value="kari@studio.example", menu="none"), seen(who))
+    film.say("Pick an account: it is filled in", 1.8)
+
+
+def peek(who="peek"):
+    sv.cmd({"do": "peek", "url": f"{BASE}?{who}"})
+    until(lambda: seen(who).get("locked") is not None, 8)
+    return seen(who).get("tab")
+
+
+def part_peek(a, rows):
+    mark = heard()
+    film.take = lambda path: sv.cmd({"do": "peek", "picture": path})
+    page = peek()
+    front, listed = tabs(active=True), tabs()
+    t.ok("a peek is the tab in front, the only one", [x[0] for x in front] == ["peek"], front)
+    t.ok("last of its window's tabs, yours as they were", [x[0] for x in listed] == rows + ["peek"]
+         and [x[2] for x in listed] == list(range(len(listed))) and len({x[3] for x in listed}) == 1, listed)
+    t.ok("in the window you are in", current() == ["peek"], current())
+    film.start()
+    fill("peek", "peek")
+    film.stop()
     sv.cmd({"do": "peek", "url": "close"})
+    t.ok("closed: only your tabs, and yours in front", until(lambda: names() == rows and names(active=True) == ["mine"], 3), tabs())
+    log = events(mark, page)
+    t.ok("it came once and went once", log == ["created", "activated", "removed"], log)
+    mine = seen("mine")["tab"]
+    t.ok("and your tab came to the front once", events(mark, mine) == ["activated"], events(mark, mine))
+    t.ok("your tab was told of the unlock", shows("mine", locked="false"), seen("mine"))
+
+    # ---- hidden behind another tab, and back
+    other = sv.sp("open", url=f"{BASE}?other")["resultID"]
+    select = lambda id: sv.cmd({"do": "select", "id": id})
+    until(lambda: "other" in names(), 5)
+    here = next(x["id"] for x in sv.cmd({"do": "tabs"})["tabs"] if x["url"].endswith("?mine"))
+    select(here)
+    row = names()
+    mark = heard()
+    page = peek("stays")
+    select(other)
+    t.ok("behind another tab: no tab of any window", until(lambda: names() == row and names(active=True) == ["other"], 3), tabs())
+    # Its scripts still reach their extension: a tab, only in no window. Its
+    # menu is up only while Keyholder answers this tab.
+    sv.cmd({"do": "peek", "js": "document.querySelector('#kh-icon').click(); 1"})
+    t.ok("hidden, its page and Keyholder still reach each other", shows("stays", menu="up"), seen("stays"))
     lock()
+    ask("chrome.runtime.sendMessage('unlock')")
+    shows("other", locked="false")
+    select(here)
+    t.ok("back with its tab: in front again", until(lambda: names(active=True) == ["stays"], 3), tabs())
+    t.ok("and told of the unlock it missed", shows("stays", locked="false"), seen("stays"))
+    log = events(mark, page)
+    t.ok("taken out of the window and put back, never closed", log == ["created", "activated", "detached", "attached", "activated"], log)
+    others = seen("other")["tab"]
+    t.ok("the other tab came to the front once", events(mark, others) == ["activated"], events(mark, others))
+    select(other)
+    until(lambda: names(active=True) == ["other"], 3)
+    mark = heard()
+    sv.cmd({"do": "peek", "url": "close"})
+    t.ok("closed while hidden: it went, once", until(lambda: events(mark, page) == ["removed"], 3), events(mark, page))
+    t.ok("and nothing else changed", names() == row and names(active=True) == ["other"], tabs())
+
+    # ---- kept as a tab
+    select(here)
+    until(lambda: names(active=True) == ["mine"], 3)
+    mark = heard()
+    page = peek("kept")
+    sv.cmd({"do": "press", "code": 31, "chars": "o", "mods": ["cmd"]})
+    t.ok("kept: a tab of the row, in front", until(lambda: "kept" in names() and names(active=True) == ["kept"], 4), tabs())
+    log = events(mark, page)
+    t.ok("the same tab, neither closed nor made again", log == ["created", "activated"] and str(seen("kept")["tab"]) == str(page), log)
+    t.ok("once in its window", names().count("kept") == 1, tabs())
+
+    # ---- tabs.remove on a peek closes it
+    page = peek("removed")
+    ask(f"chrome.tabs.remove({page})")
+    t.ok("closed by an extension: the panel goes", until(lambda: "removed" not in names() and names(active=True) == ["kept"], 3), tabs())
+    private("peek")
+
+
+def private(where):
+    """A private page out of the row, for an extension not let in, then one that is."""
+    secret = sv.cmd({"do": "ext-private", "id": ident, "on": False})
+    t.ok("Keyholder isn't let into private pages", secret["private"] is False, secret)
+    was = names()
+    hidden = sv.cmd({"do": "open", "url": f"{BASE}?hidden", "private": True})["id"]
+    sv.cmd({"do": "select", "id": hidden})
+    mark = heard()
+    if where == "peek":
+        sv.cmd({"do": "peek", "url": f"{BASE}?secret"})
+    until(lambda: "secret" in told, 6)
+    t.ok("a private peek: nothing of it for an extension not let in", names() == was and len(names(active=True)) == 1
+         and seen("secret").get("locked") is None, (tabs(), seen("secret")))
+    time.sleep(0.5)
+    t.ok("nor any word of it", not [x for x in ask("chrome.runtime.sendMessage('log')")["log"][mark:] if x.startswith(("created", "attached"))])
+    sv.cmd({"do": "peek", "url": "close"})
+    t.ok("closed: still nothing", names() == was, tabs())
+
+
+def windows():
+    """In the order they were made, which is their numbers'."""
+    return sorted((w["id"], w["type"], w["incognito"], [x["url"].partition("?")[2] or x["title"] for x in w["tabs"]])
+                  for w in ask("chrome.windows.getAll({populate: true})"))
+
+
+def part_little(a, rows):
+    film.take = lambda path: sv.cmd({"do": "little", "what": "picture", "path": path})
+    mark = heard()
     sv.cmd({"do": "little", "what": f"{BASE}?little"})
-    until(lambda: seen("little").get("locked") == "true", 8)
+    until(lambda: seen("little").get("locked") is not None, 8)
+    page = seen("little")["tab"]
+    main = windows()[0][0]
+    t.ok("a small window is a window of its own, a popup with its page in front",
+         [(w[1], w[3]) for w in windows()] == [("normal", rows), ("popup", ["little"])], windows())
+    t.ok("each window has one tab in front", sorted(names(active=True)) == ["little", "mine"], tabs(active=True))
+    t.ok("your row is as it was", names(windowId=main) == rows, tabs())
+    sv.cmd({"do": "little", "what": "come"})
+    t.ok("in front, it is the window you are in", current() == ["little"], current())
+    sv.cmd({"do": "little", "what": "stage"})
+    film.start()
+    fill("little", "little")
+    film.stop()
+    sv.cmd({"do": "windows", "action": "front", "n": 1})
+    t.ok("behind: your window is the one you are in", current() == ["mine"], current())
+    sv.cmd({"do": "little", "what": "close"})
+    t.ok("closed: its window and tab are gone", until(lambda: len(windows()) == 1 and names() == rows, 3), windows())
+    log = events(mark, page)
+    t.ok("it came once and went once", log == ["created", "activated", "removed"], log)
+
+    # ---- kept as a tab
+    mark = heard()
+    sv.cmd({"do": "little", "what": f"{BASE}?kept"})
+    until(lambda: seen("kept").get("locked") is not None, 8)
+    page = seen("kept")["tab"]
+    sv.cmd({"do": "little", "what": "keep"})
+    t.ok("kept: a tab of your window, in front", until(lambda: len(windows()) == 1 and names(active=True) == ["kept"], 4), tabs())
+    log = events(mark, page)
+    t.ok("moved, neither closed nor made again", log == ["created", "activated", "detached", "attached", "activated"], log)
+
+    # ---- lifted out of the row, and closed there
+    row = [x for x in names() if x != "kept"]
+    mark = heard()
+    sv.cmd({"do": "little", "what": "lift"})
+    t.ok("lifted: a window of its own again", until(lambda: [w[3] for w in windows()] == [row, ["kept"]], 4), windows())
+    log = events(mark, page)
+    t.ok("moved out, neither closed nor made again", once(log) and "created" not in log and "removed" not in log, log)
+    lock()
+    shows("kept", locked="true")
     sv.cmd({"do": "little", "what": "js", "js": "document.querySelector('#kh-icon').click(); 1"})
-    print("  --   a small window, unlocked:", "its icon says so" if shows("little", locked="false") else "its icon stays locked", names(active=True))
+    t.ok("and it unlocks there", shows("kept", locked="false"), seen("kept"))
+    mark = heard()
+    ask(f"chrome.tabs.remove({page})")
+    t.ok("closed by an extension: its window goes, once", until(lambda: len(windows()) == 1 and events(mark, page) == ["removed"], 4),
+         (windows(), events(mark, page)))
+    t.ok("your row as it was", names() == row, tabs())
+
+
+def part_profile(a, rows):
+    """`a` and `own` are in the profile Work here, whose Keyholder is its own."""
+    page = live(a, "agent")
+    t.ok("watched, not taken: no tab of Work's", names() == rows and names(active=True) == ["mine"], tabs())
+    agents("watch", do2="take")
+    t.ok("taken over: in front of Work's window", until(lambda: names(active=True) == ["agent"], 4), tabs())
+    click("agent", "icon")
+    t.ok("unlocked: its icon in the page says so", shows("agent", locked="false"), seen("agent"))
+    click("agent", "icon")
+    t.ok("a click on it opens its menu", shows("agent", menu="up"), seen("agent"))
+    click("agent", "frame", up=0.25)
+    t.ok("a pick fills the field", shows("agent", value="kari@example.com", menu="none"), seen("agent"))
+    windows = sv.cmd({"do": "windows"})["windows"]
+    t.ok("Personal has none of it", not sv.cmd({"do": "extensions", "window": next(w["n"] for w in windows if w["profile"] == "Personal")})["extensions"])
+    agents("watch", do2="back")
+    t.ok("handed back: only Work's tabs", until(lambda: names() == rows and names(active=True) == ["mine"], 4), tabs())
+    agents("leave")
+    page = peek("peek")
+    t.ok("a peek in Work: in front of its window", until(lambda: names(active=True) == ["peek"], 3), tabs())
+    sv.cmd({"do": "peek", "url": "close"})
+    t.ok("and gone", until(lambda: names() == rows, 3), tabs())
+
+
+ident = None
 
 
 def main():
-    global own
+    global own, ident
     a = None
     folder = work / "ext"
     folder.mkdir()
@@ -432,12 +641,20 @@ def main():
     program.chmod(0o755)
     hosts = Path(sv.SUPPORT) / "NativeMessagingHosts"
     try:
-        sv.setup(agents=True)
+        sv.setup(**{"agents": True, "links.peek.stays": True})
         hosts.mkdir(parents=True, exist_ok=True)
         # Which extension may speak to it is known once it is in: any may
         # here, in a world of its own.
-        ident = None
         sv.launch()
+        if PART == "profile":
+            # Every command from here on is Work's, whose extensions are its
+            # own, and so is the agent: its pages are the window in front's.
+            sv.cmd({"do": "profile", "action": "new", "name": "Work"})
+            sv.cmd({"do": "profile", "action": "window", "name": "Work"})
+            work_window = next(w["n"] for w in sv.cmd({"do": "windows"})["windows"] if w["profile"] == "Work")
+            sv.cmd({"do": "windows", "action": "front", "n": work_window})
+            plain = sv.cmd
+            sv.cmd = lambda req: plain(req if req["do"] in ("windows", "quit") or "window" in req else {**req, "window": work_window})
         sv.cmd({"do": "ext-answer", "answer": "yes"})
         sv.cmd({"do": "ext-folder", "path": str(folder), "yes": True})
         find = lambda: next((x for x in sv.cmd({"do": "extensions"})["extensions"] if x["name"] == "Keyholder" and x["loaded"]), None)
@@ -465,8 +682,9 @@ def main():
         rows = names()
         t.ok("your tabs are the ones listed", sorted(rows) == sorted(["Keyholder", "mine"] + [r for r in rows if r not in ("Keyholder", "mine")]), rows)
 
-        a = connect()
-        (part_taken if PART == "taken" else part_early)(a, rows)
+        if PART in ("taken", "early", "profile"):
+            a = connect()
+        {"taken": part_taken, "early": part_early, "peek": part_peek, "little": part_little, "profile": part_profile}[PART](a, rows)
     finally:
         film.on = False
         if a:
@@ -478,10 +696,11 @@ def main():
 
 
 def both():
-    runs = [subprocess.Popen([sys.executable, __file__, "--part", part],
-                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for part in PARTS]
-    said = [run.communicate()[0] for run in runs]
-    print("\n".join(f"{part}:\n{out}" for part, out in zip(PARTS, said)))
+    def run(part):
+        return subprocess.run([sys.executable, __file__, "--part", part], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    with ThreadPoolExecutor(2) as two:
+        runs = list(two.map(run, PARTS))
+    print("\n".join(f"{part}:\n{run.stdout}" for part, run in zip(PARTS, runs)))
     sys.exit(1 if any(run.returncode for run in runs) else 0)
 
 
