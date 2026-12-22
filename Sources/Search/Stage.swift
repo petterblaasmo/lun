@@ -529,9 +529,12 @@ final class PinnedDrawing {
     private var resized: NSKeyValueObservation?
     private weak var watched: CALayer?
     /// The page's own layer in it, as wide as its layout: WebKit gives it its
-    /// new size after the clip's, in the same commit.
+    /// new size before the clip's or after, in the same commit.
     private var laidOut: NSKeyValueObservation?
     private weak var watchedPage: CALayer?
+    /// Between WebKit's changes to those two, in either order: one of them is
+    /// still from before.
+    private var midCommit = false
     /// WebKit's own clip, round the view, lifted while the drawing is wider
     /// than the view and kept against its trailing edge: the stage cuts it.
     private weak var unclipped: CALayer?
@@ -684,9 +687,11 @@ final class PinnedDrawing {
                        landed: Bool, now: CFTimeInterval) -> CGFloat {
         let laid = max(drawn.width, Self.contentWidth(clip) ?? 0)
         func same(_ a: CGFloat, _ b: CGFloat) -> Bool { abs(a - b) < 1 }
-        if let known = layouts.firstIndex(where: { same($0.width, drawn.width) }) {
-            layouts[known].layout = laid
-        } else {
+        // Known once WebKit's whole commit is in: taken between its two
+        // changes, a page's new width went down for its old size, and it was
+        // taken for one that is as wide at both.
+        if !midCommit {
+            layouts.removeAll { same($0.width, drawn.width) }
             layouts.append((drawn.width, laid))
         }
         if ends.map({ !same($0.from, goal.width) && !same($0.to, goal.width) }) ?? true { ends = (drawn.width, goal.width) }
@@ -701,7 +706,8 @@ final class PinnedDrawing {
         // Not drawn at that width yet: as wide as it, or as it is now where
         // that is wider still.
         func end(_ width: CGFloat) -> (width: CGFloat, layout: CGFloat) {
-            layouts.first { same($0.width, width) } ?? (width, laid > max(width, drawn.width) + 1 ? laid : width)
+            if midCommit, same(width, drawn.width), same(width, goal.width) { return (width, laid) }
+            return layouts.first { same($0.width, width) } ?? (width, laid > max(width, drawn.width) + 1 ? laid : width)
         }
         let width = stage.bounds.width
         var stretch: CGFloat = 1
@@ -832,7 +838,7 @@ final class PinnedDrawing {
             stopWatching()
             watched = clip
             resized = clip.observe(\.bounds) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.moved() }
+                MainActor.assumeIsolated { self?.committing() }
             }
         }
         // Placed by the clip alone, the page was stretched for the layout it
@@ -841,7 +847,7 @@ final class PinnedDrawing {
             let old = laidOut
             watchedPage = page
             laidOut = page.observe(\.bounds) { [weak self] _, _ in
-                MainActor.assumeIsolated { self?.moved() }
+                MainActor.assumeIsolated { self?.committing() }
             }
             Self.end(old)
         }
@@ -858,6 +864,12 @@ final class PinnedDrawing {
         Self.end(laidOut)
         resized = nil
         laidOut = nil
+    }
+
+    private func committing() {
+        midCommit = true
+        moved()
+        midCommit = false
     }
 
     private static func end(_ old: NSKeyValueObservation?) {
