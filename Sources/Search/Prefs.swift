@@ -441,6 +441,7 @@ final class Preferences: ObservableObject {
     /// How much black lies on the glass, over the blur and under the space's
     /// colour: nought, none, to one. For titles over a bright desktop, which
     /// Transparency can't help: it is how much colour there is, not how dark.
+    /// Drawn in a dark window only, and kept in a light one (GlassGround.darkLayer).
     @Published var glassDark: Double {
         didSet { store.set(glassDark, forKey: "window.glass.dark") }
     }

@@ -408,6 +408,17 @@ enum SpaceAppearance: String, CaseIterable, Codable, Hashable {
         }
     }
 
+    /// Whether the space's window is dark, asked from the picker: by what the
+    /// space asks for, since the picker's popover may be as the Mac is, and
+    /// for Auto by the app's, which the picker wears itself.
+    func isDark(or scheme: ColorScheme) -> Bool {
+        switch self {
+        case .auto: return scheme == .dark
+        case .light: return false
+        case .dark: return true
+        }
+    }
+
     /// Never fails: one a newer Search writes, or one that doesn't read,
     /// is Auto, the window as it always was. Failing here would fail the
     /// whole list of spaces.
@@ -976,6 +987,7 @@ struct SpaceLookPicker: View {
     @State private var pulling = false
     /// A drag's steps, which the picker follows (LookDraft).
     @ObservedObject private var draft: LookDraft
+    @Environment(\.colorScheme) private var scheme
 
     static let width: CGFloat = SpaceColourField.size.width + 32
     /// How many chips stand in a row.
@@ -1120,13 +1132,7 @@ struct SpaceLookPicker: View {
                     }
                     .accessibilityLabel("Glass Transparency")
                 }
-                amount("circle.bottomhalf.filled", "Glass Dark Layer") {
-                    TrackSlide(value: Binding(get: { browser.prefs.glassDark }, set: { browser.prefs.glassDark = $0 })) { _ in
-                        DarkTrack()
-                    }
-                    .accessibilityLabel("Glass Dark Layer")
-                    .help("How much black lies on the glass, under the colour: \(Int((browser.prefs.glassDark * 100).rounded()))%")
-                }
+                darkLayer
                 amount("circle.dotted", "Glass Grain") {
                     TrackSlide(value: Binding(get: { browser.prefs.glassGrain }, set: { browser.prefs.glassGrain = $0 })) { lit in
                         GrainTrack(lit: lit)
@@ -1136,6 +1142,33 @@ struct SpaceLookPicker: View {
             }
         }
     }
+
+    /// The glass's dark layer. A light window has none (GlassGround.darkLayer):
+    /// shown there with what is kept, but not to be had, and why under it.
+    private var darkLayer: some View {
+        let off = !space.windowAppearance.isDark(or: scheme)
+        return VStack(alignment: .leading, spacing: 2) {
+            amount("circle.bottomhalf.filled", "Glass Dark Layer") {
+                TrackSlide(value: Binding(get: { browser.prefs.glassDark }, set: { browser.prefs.glassDark = $0 })) { _ in
+                    DarkTrack()
+                }
+                .accessibilityLabel("Glass Dark Layer")
+                .accessibilityHint(off ? Self.darkLayerNeeds : "")
+                .disabled(off)
+                .help(off ? Self.darkLayerNeeds
+                      : "How much black lies on the glass, under the colour: \(Int((browser.prefs.glassDark * 100).rounded()))%")
+            }
+            if off {
+                Text(Self.darkLayerNeeds)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.leading, 26)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    static let darkLayerNeeds = "Only in dark windows"
 
     /// An amount's row: its symbol, then its track.
     private func amount(_ symbol: String, _ name: String, @ViewBuilder _ control: () -> some View) -> some View {
