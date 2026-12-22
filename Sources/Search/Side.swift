@@ -27,6 +27,10 @@ struct SideBar: View {
     /// On the window's ground, beside the page's card (see CardEdge): the
     /// ground's colour and no edge of its own, the card's edge being the line.
     var onFrame = false
+    /// Round, folded out over the page as a floating card (see Fold): the
+    /// column's own ground cut to it. Only the ground is cut, not the
+    /// column, whose edge to pull stands just past it.
+    var corner: CGFloat = 0
     /// The greys for that ground, handed down to every row, pin and door.
     private var greys: Greys { onFrame ? .frame : .white }
 
@@ -88,7 +92,8 @@ struct SideBar: View {
     fileprivate final class Room {
         var height: CGFloat = .infinity
         var needed: CGFloat = 0
-        /// The rows' own height, as last laid out.
+        /// The rows' own height, the bookmarks over them included, as last
+        /// laid out.
         var drawn: CGFloat = 0
         /// The tab in front and the room when the rows last fitted in a
         /// room measured: the column on screen, a plain stack at its top.
@@ -606,13 +611,14 @@ struct SideBar: View {
                 }
                 if landing { greys.hover }
                 // The space's colour, if it has one: over the ground, so the
-                // column stays opaque as it slides over the page and brings
+                // column stays opaque and folded out over the page it brings
                 // the same wash along. On glass the glass wears it.
                 if browser.columnGround { SpaceWash(browser) }
                 if prefs.splitView {
                     SplitDropZone(browser: browser, tab: nil, kind: .strip)
                 }
             }
+            .clipShape(RoundedRectangle(cornerRadius: corner, style: .continuous))
         }
         .overlay(alignment: innerEdge) {
             if !onFrame { Rectangle().fill(Palette.hairline).frame(width: 1) }
@@ -763,7 +769,7 @@ struct SideBar: View {
                     // by crossed that gutter, the lifted pin in front with
                     // them, up against the card. The map is only in sight
                     // while it moves, so nothing at rest is cut.
-                    .clipShape(RowsBand(inset: onFrame ? inset : 0))
+                    .clipShape(RowsBand(inset: onFrame && corner == 0 ? inset : 0))
             }
         }
         // The card for a new space, with its field, only while the fingers
@@ -791,7 +797,7 @@ struct SideBar: View {
             .overlay(alignment: .topLeading) {
                 if !icons {
                     LibraryPage(browser: browser, slide: browser.librarySlide, width: width, inset: inset)
-                        .clipShape(RowsBand(inset: onFrame ? inset : 0))
+                        .clipShape(RowsBand(inset: onFrame && corner == 0 ? inset : 0))
                         .padding(.horizontal, -inset)
                 }
             }
@@ -896,12 +902,6 @@ struct SideBar: View {
                             // over them, not under.
                             .zIndex(carriedPin ? 1 : 0)
                     }
-                    // The bookmarks bar, with it in the column: the same in
-                    // every space, so it stays put while the rows under it
-                    // scroll, and while a swipe brings another space in.
-                    if showsMarks {
-                        SideBookmarks(browser: browser, prefs: prefs, bookmarks: browser.bookmarks, compact: icons, lined: marksLined, room: marksRoom)
-                    }
                     // A row too long for the window scrolls between the pins
                     // and the foot, rather than running under the lights at one
                     // end and the foot at the other. While it fits it stays a
@@ -915,12 +915,16 @@ struct SideBar: View {
                     // was built again on every change of layout in the one it
                     // did, every row of it each time the pointer crossed a
                     // row (Bench "hoversweep": 22 rows a crossing, not 2).
-                    let needed = rowsHeight
+                    //
+                    // The bookmarks count as rows here (marked): held still
+                    // over the scroll, a long list of them left the tabs a
+                    // few lines at the foot to scroll in (#1706).
+                    let needed = marksHeight + rowsHeight
                     // Known now, for fitsNow: onChange tells it a pass late.
                     let _ = room.needed = needed
                     Group {
                         if fitsNow {
-                            rows.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                            marked.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                                 room.drawn = $0
                                 refit()
                             }
@@ -930,7 +934,7 @@ struct SideBar: View {
                                 // and distraction-free, matching other vertical-tab browsers.
                                 // The wheel and the trackpad still scroll smoothly.
                                 ScrollView(.vertical, showsIndicators: false) {
-                                    rows.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
+                                    marked.onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                                         room.drawn = $0
                                         refit()
                                         settleArrival(proxy)
@@ -1051,6 +1055,18 @@ struct SideBar: View {
         .frame(width: width, alignment: .topLeading)
     }
 
+    /// The rows under the bookmarks bar, with it in the column: one list,
+    /// which scrolls as one once it is taller than the room (preview draws
+    /// the same).
+    private var marked: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if showsMarks {
+                SideBookmarks(browser: browser, prefs: prefs, bookmarks: browser.bookmarks, compact: icons, lined: marksLined, room: marksRoom)
+            }
+            rows
+        }
+    }
+
     /// Whether the rows are drawn whole, unscrolled: as last measured,
     /// unless what they add up to is already past the room. `fits` follows
     /// a pass late, and a space of a thousand rows coming in (brought in
@@ -1110,6 +1126,11 @@ struct SideBar: View {
         let keeps = showsLine(kept: pins.count + listed.count + groups.count, listed: listed.count, loose: rest.filter { !$0.isBlank }.count)
         let (lines, tints) = previewLines(row, pins: pinLines, groups: groups, rest: rest, keeps: keeps)
         let cells = pinCells(pins.count)
+        // Over the rows and scrolled with them, as the column has them
+        // (marked).
+        let over = layout.sideBookmarks ? marks.flatMap { $0.isEmpty ? nil : $0 } : nil
+        let overLined = !keeps || !pinLines.isEmpty || !groups.isEmpty
+        let under = over.map { marksHeight($0, lined: overLined) } ?? 0
         return VStack(alignment: .leading, spacing: 0) {
             if !pins.isEmpty {
                 VStack(spacing: 0) {
@@ -1123,12 +1144,6 @@ struct SideBar: View {
                 }
                 .padding(.bottom, SideBar.underPins)
             }
-            if layout.sideBookmarks, let marks, !marks.isEmpty {
-                SideBookmarks(browser: browser, prefs: prefs, bookmarks: marks, compact: icons,
-                              lined: !keeps || !pinLines.isEmpty || !groups.isEmpty,
-                              room: marksRoom)
-                    .allowsHitTesting(false)
-            }
             // Scrolled as the column will be once the space lands, its tab
             // in the middle (see the rows' onChange), and only the lines in
             // sight made: drawn from the top, the column came in at its first
@@ -1139,8 +1154,11 @@ struct SideBar: View {
                 let room = geo.size.height
                 let whole = lines.last.map { $0.y + $0.height } ?? 0
                 let front = lines.first { $0.front }
-                let centred = front.map { min(max(0, $0.y + $0.height / 2 - room / 2), max(0, whole - room)) } ?? 0
-                let scrolled = at ?? centred
+                let centred = SideBar.centred(front.map { ($0.y, $0.height) }, of: whole, under: under, room: room)
+                // How far the rows' own top is past the room's: less than
+                // nothing while the bookmarks over them are in sight.
+                let past = at ?? centred
+                let scrolled = past - under
                 let shown = lines.filter { $0.y + $0.height >= scrolled && $0.y <= scrolled + room }
                 let _ = { browser.mapScrolled[space] = centred }()
                 VStack(alignment: .leading, spacing: 0) {
@@ -1162,10 +1180,29 @@ struct SideBar: View {
                         }
                     }
                 }
+                // Made whether in sight or not: only moved, so a swipe
+                // setting off builds none of them.
+                .overlay(alignment: .topLeading) {
+                    if let over {
+                        SideBookmarks(browser: browser, prefs: prefs, bookmarks: over, compact: icons,
+                                      lined: overLined, room: marksRoom)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .offset(y: -past)
+                    }
+                }
             }
             .clipped()
         }
         .allowsHitTesting(false)
+    }
+
+    /// How far down a space's list the map draws it: its tab in front in
+    /// the middle of the room, as the column's scroll goes to it, and never
+    /// past either end. `front` and `whole` are the rows' own; `under`, the
+    /// height of the bookmarks over them.
+    static func centred(_ front: (y: CGFloat, height: CGFloat)?, of whole: CGFloat, under: CGFloat, room: CGFloat) -> CGFloat {
+        guard let front else { return 0 }
+        return min(max(0, under + front.y + front.height / 2 - room / 2), max(0, under + whole - room))
     }
 
     /// A line of another space's rows as the swipe draws them, where it lies
@@ -1296,10 +1333,12 @@ struct SideBar: View {
     /// across with icons only.
     private var marksRoom: CGFloat { width - 2 * inset }
     private var marksHeight: CGFloat {
-        guard showsMarks else { return 0 }
-        let lines = SideBookmarks.lines(browser.bookmarks.roots, tiles: SideBookmarks.tiles(prefs, compact: icons),
+        showsMarks ? marksHeight(browser.bookmarks, lined: marksLined) : 0
+    }
+    private func marksHeight(_ marks: Bookmarks, lined: Bool) -> CGFloat {
+        let lines = SideBookmarks.lines(marks.roots, tiles: SideBookmarks.tiles(prefs, compact: icons),
                                         room: marksRoom, row: rowHeight)
-        return SideBookmarks.height(lines.count, row: rowHeight, lined: marksLined)
+        return SideBookmarks.height(lines.count, row: rowHeight, lined: lined)
     }
     /// The bookmarks' line under them, unless the keep line comes straight
     /// after: no pinned row, folder or group between (idea 1255). The one
@@ -3929,7 +3968,7 @@ struct Door: View {
                 // through, so it stands off whatever it lies on. An opaque
                 // mid grey vanished on glass with Transparency up, where the
                 // ground is whatever is behind the window.
-                .foregroundStyle(on || strong ? Palette.ink : (lit ? Palette.ink : greys.muted))
+                .foregroundStyle(on || strong ? greys.ink : (lit ? greys.ink : greys.muted))
                 .offset(x: nudge)
                 .frame(width: 26, height: 26)
                 .background(
@@ -4147,9 +4186,9 @@ private struct Rise: GeometryEffect {
 
 /// The column away, as ⌘S puts it, from the lights' row: where Safari and
 /// Arc keep theirs, beside the window's own buttons, so the column can be
-/// folded without a key (Preferences.foldButton). Out for a look (the
-/// pointer at the edge brought it), the same click keeps it out, as ⌘S does
-/// there.
+/// folded without a key (Preferences.foldButton). Out over the page (the
+/// pointer at the edge brought it), the same click keeps it out beside the
+/// page, as ⌘S does there.
 private struct FoldDoor: View {
     @ObservedObject var browser: Browser
     /// The column down the window's right side: the icon mirrored to it.

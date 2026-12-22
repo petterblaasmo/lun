@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.9
+
+- The address bar above the page can take the page's colour, bookmarks bar included, so a dark page has a dark bar: Settings › Appearance › Address bar › In the page's colour. Off until you turn it on.
+- The sidebar at the window's edge comes out over the page again, instead of moving the page over.
+- 1Password and other password managers unlock and open their menu in a page you've taken over from an agent, and unlock and fill in a peek and in a small window, as they do in a tab.
+- Two agents with the same name are told apart by a number, and allowing one to submit a form never lets the other's through.
+- In full screen, the tab bar hidden with ⌘S comes back when you point at the top edge, and stays while you cross the menu bar to reach it.
+- With bookmarks in the sidebar, a long list scrolls together with your tabs instead of pushing them out of reach.
+- Glass has a Dark layer for dark windows, in the space's Colour…: black under the colour, from 0 to 100%, so titles read over a bright desktop. Off until you turn it up.
+- The welcome shows where you are, counts what it brings over as it arrives, and has larger drawings of the two ways to hold your tabs.
+
 ## 0.6.8
 
 - With the sidebar put away, pointing at the window's edge brings it out beside the page, which moves over to make room, on the same slide as ⌘S, and ⌘S then keeps it where it is. The floating card and its shadow are gone. The sidebar stays out while a mouse button is held down. Tabs across the top still come out over the page.

@@ -22,6 +22,10 @@ enum BenchSeams {
     /// Parked off every screen as told, or by where the window is (nil): a
     /// hidden window is never ordered in to be parked (Browser.parked).
     nonisolated(unsafe) static var parked: Bool?
+    /// Where the pointer is as told, on the screen, or the Mac's own (nil):
+    /// a hidden window is never under the real one, so the folded tabs'
+    /// edge (Fold.follow) is reached only this way.
+    nonisolated(unsafe) static var pointer: NSPoint?
     /// Escape presses that went on to the window itself (sendEvent), where
     /// AppKit would take a window out of full screen on one.
     nonisolated(unsafe) static var escapes = 0

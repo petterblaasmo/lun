@@ -98,12 +98,26 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.9",
+            date: "23 December",
+            headline: "An address bar in colour.",
+            lead: "The address bar can take the page's colour. The sidebar is over the page again, and 1Password unlocks in more places.",
+            painting: "astrup-moonlight-900.webp",
+            hero: Picture(light: "address-light.jpg", dark: "address-dark.jpg"),
+            features: [
+                Feature(symbol: "paintpalette", title: "Address bar", line: "In the page's colour",
+                        action: .open("Choose", row: "address.shown", .settings("address.shown"))),
+                Feature(symbol: "sidebar.left", title: "Sidebar at the edge", line: "Over the page again"),
+                Feature(symbol: "key", title: "1Password", line: "In Peek and small windows too"),
+            ],
+            more: ["Bookmarks scroll with your tabs", "A dark layer for Glass", "Agents of one name told apart"]
+        ),
+        Release(
             version: "0.6.8",
             date: "21 December",
             headline: "The sidebar makes room.",
             lead: "At the window's edge the sidebar comes out beside the page. Claude's live tabs have your extensions and logins.",
             painting: "kittelsen-sledge-900.webp",
-            hero: Picture(light: "sidebar-light.jpg", dark: "sidebar-dark.jpg"),
             features: [
                 Feature(symbol: "sidebar.left", title: "Sidebar at the edge", line: "Beside the page, not over it"),
                 Feature(symbol: "keyboard", title: "Then ⌘S", line: "Keeps it where it is"),

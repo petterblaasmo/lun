@@ -545,8 +545,8 @@ final class Browser: NSObject, ObservableObject {
         return searchURL(for: typed)
     }
 
-    /// ⌘S: the column folded away, and slid out beside the page for a look
-    /// while it is (see Fold.swift and tabsAway). Written down with the window, so it is
+    /// ⌘S: the column folded away, and slid out over the page for a look
+    /// while it is (see Fold.swift). Written down with the window, so it is
     /// still folded at the next launch (idea 738).
     @Published var folded = false {
         didSet { if folded != oldValue, !isPopup { Browsers.saveSoon() } }
@@ -559,7 +559,7 @@ final class Browser: NSObject, ObservableObject {
         // by ⌘S, or put back by a change of layout, a key-held peek is over.
         didSet {
             if oldValue, !peeking {
-                columnGoneAt = ProcessInfo.processInfo.systemUptime + (layout.sidebar ? Motion.columnAway : Motion.stripAway)
+                columnGoneAt = ProcessInfo.processInfo.systemUptime + Motion.columnAway
                 peekHeld = false
             }
         }
@@ -9061,7 +9061,8 @@ final class Browser: NSObject, ObservableObject {
         // In no row, so its extensions are told of it here, as of a peek;
         // a content script on a page WebKit was never told of gets nothing
         // from its extension (see openedAside).
-        if extensions, #available(macOS 15.4, *) { Extensions.shared.openedAside(tab) }
+        // Of its own profile's extensions, whose controller it carries.
+        if extensions, #available(macOS 15.4, *) { tab.extensionOwner.openedAside(tab) }
         if load { tab.go(to: Browser.page(url)) }
         return tab
     }
@@ -9073,6 +9074,7 @@ final class Browser: NSObject, ObservableObject {
         dropQuestions(for: tab.id)
         dropCertificateAsks(for: tab.id)
         forgetCertificates(for: tab.id)
+        AgentWatch.shared.forgetFrames(of: tab.id)
         tab.close()
         agentPages.remove(at: index)
     }
@@ -11723,11 +11725,15 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // you gave it a folder (AgentFiles), none of Search's own pages, no
         // file:// and no link handed to another app, whoever asked — the
         // agent, the page, or a link it clicked.
+        if let tab = tab(for: webView), tab.agent, tab.asYou, let frame = action.targetFrame, !frame.isMainFrame,
+           let url = action.request.url, Browser.extensionScheme(url.scheme ?? "") {
+            AgentWatch.shared.framed(frame, url, in: tab)
+        }
         if let tab = tab(for: webView), tab.agent,
            (action.shouldPerformDownload && !AgentControl.shared.savesDownloads(in: tab))
             || !(action.request.url.map {
                 AgentRules.mayLoad($0, subframe: action.targetFrame?.isMainFrame == false,
-                                   yours: tab.asYou && AgentWatch.shared.held(tab.id))
+                                   yours: tab.asYou && AgentWatch.shared.takesFrames(tab.id))
             } ?? true) {
             AgentControl.log.notice("a page in an agent's tab was kept from going somewhere")
             decisionHandler(.cancel)
@@ -13146,6 +13152,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // Dark pages: a page's first frame is what it looks like. A peek's
         // and a small window's as well, which are in no row (#1439).
         if let tab = popupTab(for: webView) { duskLook(tab) }
+        // And what the row above it may take its colour from (PageColour).
+        if let tab = tab(for: webView) { tab.tint.changed(tab.built) }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -13158,6 +13166,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // small window stop here: the rest is for a tab in the row.
         if let tab = popupTab(for: webView) { duskLook(tab) }
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
+        // Again, for a page whose top came in late.
+        tab.tint.changed(tab.built)
         tab.notePDF()
         if ownBoxWatch == tab.id { watchOwnBox(tab) }
         let typed = typedTo.removeValue(forKey: tab.id)

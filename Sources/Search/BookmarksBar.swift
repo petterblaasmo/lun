@@ -9,7 +9,7 @@ extension Browser {
         // bookmarks with the column out of sight (#1625). With the address
         // above the page, its row stays when the column folds, and the bar
         // stays under it, as in other browsers (#1399).
-        if tabsAway, !layout.toolbar {
+        if folded, !layout.toolbar {
             return layout.sidebar && prefs.bookmarksNewTabOnly && active?.isBlank == true
         }
         return !prefs.bookmarksNewTabOnly || (active?.isBlank ?? true)
@@ -46,6 +46,10 @@ struct BookmarksBar: View {
     /// side: the ground's colour and no line of its own, the card's edge
     /// being the line (see CardEdge).
     var onFrame = false
+    /// The page's colour, with the row above in it too (PageColour.swift),
+    /// and whether the two are the page's card's first rows.
+    var page: PageColour? = nil
+    var inCard = false
     /// A drag drawn as under way, for the pictures of it: what is carried
     /// and where it would land.
     var carried: (id: Bookmark.ID, aim: BookmarkOutline.Aim)? = nil
@@ -98,6 +102,8 @@ struct BookmarksBar: View {
         return widths.count
     }
 
+    private var greys: Greys { page.map(Greys.on) ?? .white }
+
     var body: some View {
         let _ = Bench.count("bar")
         let roots = bookmarks.roots
@@ -135,14 +141,14 @@ struct BookmarksBar: View {
                     }
                     .background {
                         if aimed == BookmarkOutline.Aim(id: node.id, zone: .into) {
-                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Palette.hover)
+                            RoundedRectangle(cornerRadius: 6, style: .continuous).fill(greys.over)
                         }
                     }
                     .overlay(alignment: aimed?.zone == .after ? .trailing : .leading) {
                         if aimed?.id == node.id, let zone = aimed?.zone, zone != .into {
                             // In the gap beside it, where it will go.
                             Capsule()
-                                .fill(Palette.ink.opacity(0.55))
+                                .fill(greys.ink.opacity(0.55))
                                 .frame(width: 2, height: 18)
                                 .offset(x: (zone == .after ? 1 : -1) * (BookmarksBar.gap / 2 + 1))
                         }
@@ -210,11 +216,13 @@ struct BookmarksBar: View {
                 // In the card, one surface with a deep page under it, as
                 // the address row above is (DeepUnder).
                 if !browser.glassy, !onFrame { DeepUnder(browser: browser) }
+                if let page { PageGroundAbove(colour: page, inCard: inCard, head: false) }
             }
         }
         .overlay(alignment: .bottom) {
-            if !onFrame { Rectangle().fill(Palette.hairline).frame(height: 1) }
+            if !onFrame, page == nil { Rectangle().fill(Palette.hairline).frame(height: 1) }
         }
+        .environment(\.greys, greys)
         .onAppear {
             if let carried { dragging = carried.id; aimed = carried.aim }
         }
@@ -268,15 +276,16 @@ struct BookmarksBar: View {
     /// The » at the bar's end, when some don't fit: a menu of those.
     struct More: View {
         let act: () -> Void
+        @Environment(\.greys) private var greys
         @State private var hovering = false
 
         var body: some View {
             Button(action: act) {
                 Image(systemName: "chevron.right.2")
                     .font(.system(size: 9, weight: .semibold))
-                    .foregroundStyle(hovering ? Palette.ink : Palette.muted)
+                    .foregroundStyle(hovering ? greys.ink : greys.quiet)
                     .frame(width: 22, height: 22)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? Palette.hover : .clear))
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? greys.over : .clear))
                     .contentShape(Rectangle())
             }
             .buttonStyle(Gives(to: 0.9))
@@ -293,6 +302,7 @@ struct BookmarksBar: View {
         let node: Bookmark
         var iconsOnly = false
         let act: () -> Void
+        @Environment(\.greys) private var greys
         @State private var hovering = false
 
         /// Its icon alone: renamed to nothing, or every bookmark with icons
@@ -313,14 +323,14 @@ struct BookmarksBar: View {
                 if node.isFolder {
                     Image(systemName: "folder")
                         .font(.system(size: 10.5))
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(greys.quiet)
                 } else {
                     Mark(icon: Favicons.shared.cached(for: node.address), letter: String((node.host ?? "•").prefix(1)).uppercased(), size: 13)
                 }
                 if !bare {
                     Text(node.title)
                         .font(.system(size: 12))
-                        .foregroundStyle(Palette.ink)
+                        .foregroundStyle(greys.ink)
                         .lineLimit(1)
                         .frame(maxWidth: 150, alignment: .leading)
                         .fixedSize(horizontal: true, vertical: false)
@@ -328,13 +338,13 @@ struct BookmarksBar: View {
                 if node.isFolder {
                     Image(systemName: "chevron.down")
                         .font(.system(size: 7.5, weight: .semibold))
-                        .foregroundStyle(Palette.muted)
+                        .foregroundStyle(greys.quiet)
                 }
             }
             .padding(.horizontal, bare ? 0 : 8)
             .frame(minWidth: bare ? 22 : nil)
             .frame(height: 22)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? Palette.hover : .clear))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(hovering ? greys.over : .clear))
             .contentShape(Rectangle())
             .pressed(to: 0.96, act)
             .hovers($hovering)

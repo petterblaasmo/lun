@@ -556,6 +556,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     private(set) var documentGeneration: UInt64 = 0
 
+    /// The colour along its page's top, for the row above it.
+    let tint = PageTint()
+
     /// The page on screen didn't all arrive: the connection broke, or it was
     /// stopped. Until the next page.
     var brokeOff = false
@@ -629,6 +632,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// rather than in a dialog.
     @Published var failure: String? {
         didSet {
+            // Lun's own words are over the page, on the window's ground.
+            if failure != nil { tint.clear() }
             if failure == nil {
                 failureCode = 0
                 dead = false
@@ -1381,7 +1386,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     /// Settings, History and the rest, shown in this tab in place of a web
     /// page. Never with a web view behind it.
-    @Published private(set) var page: InternalPage?
+    @Published private(set) var page: InternalPage? {
+        didSet { if page != nil { tint.clear() } }
+    }
     /// The pages Back and Forward go to, between Search's own pages.
     private var trail: [InternalPage] = []
     private var ahead: [InternalPage] = []
@@ -1518,8 +1525,11 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             guard let self else { return }
             self.onSearch?(self, text)
         }
+        web.onSeen = { [weak self] in self?.tint.refresh(self?.built) }
+        web.onLook = { [weak self] in self?.tint.changesSoon(self?.built) }
         web.onFirstFrame = { [weak self] in
             self?.painted = true
+            self?.tint.changed(self?.built)
             // A tab waking from sleep: this view is the page coming back.
             // WebKit puts a page back where it was scrolled to as it first
             // lays it out, which is ahead of this, so nothing moves under the
@@ -1625,6 +1635,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                         self.committed = fresh
                     }
                     if moved { self.adoptIcon() }
+                    // The page's own pushState: another view of the same
+                    // document, which no load will say has come.
+                    if moved, self.built?.isLoading == false { self.tint.changesSoon(self.built) }
                     // A darkened page that moved to another address of its
                     // own is watched again for a while (see Dusk.swift).
                     if self.dusked, !moved { self.built?.evaluateInSearch("window.__officeDusk && window.__officeDusk.again()") }
@@ -4019,6 +4032,9 @@ final class PageView: WKWebView {
     var onTouch: (() -> Void)?
     /// The page's first frame is on screen (see showFirstFrame).
     var onFirstFrame: (() -> Void)?
+    /// Put in a window, with its size; and the window turned light or dark.
+    var onSeen: (() -> Void)?
+    var onLook: (() -> Void)?
     /// Told when the keys come to this page, however they got here — a
     /// click, or Tab walked past the other page's last field. With two
     /// pages up it makes this one the focused page (Browser.prepare), which
@@ -4223,6 +4239,11 @@ final class PageView: WKWebView {
         return abs(seen.width - bounds.width) > 0.01 || abs(seen.height - bounds.height) > 0.01
     }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        onLook?()
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         gateTrackingAreas()
@@ -4241,6 +4262,8 @@ final class PageView: WKWebView {
         if window != nil {
             LoadTurns.shared.shown(self)
             DNSRetry.shown(self)
+            // Once the stage has given it its size too.
+            DispatchQueue.main.async { [weak self] in self?.onSeen?() }
         }
         guard window != nil, onWindow != nil else { return }
         // Not in this very step: the stage puts the view in its window and

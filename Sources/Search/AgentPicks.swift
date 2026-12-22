@@ -80,13 +80,13 @@ final class AgentPicks {
         // A private page goes to no agent but one working in it.
         let reachable = shy ? mine : agents
         if reachable.count == 1, let session = reachable.first {
-            let send = Item(title: "Send to \(session.client)") { [weak self, weak tab, weak session] in
+            let send = Item(title: "Send to \(session.name)") { [weak self, weak tab, weak session] in
                 guard let tab, let session else { return }
                 self?.send(tab, to: session)
             }
-            send.toolTip = Self.sendTip(session.client)
+            send.toolTip = Self.sendTip(session.name)
             out.append(send)
-            out.append(Item(title: "Pick for \(session.client)…") { [weak self, weak tab, weak session] in
+            out.append(Item(title: "Pick for \(session.name)…") { [weak self, weak tab, weak session] in
                 guard let tab, let session else { return }
                 self?.startPicking(tab, for: session)
             })
@@ -95,11 +95,11 @@ final class AgentPicks {
                 let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
                 let menu = NSMenu(title: title)
                 for session in reachable {
-                    let one = Item(title: session.client + (picking ? "…" : "")) { [weak self, weak tab, weak session] in
+                    let one = Item(title: session.name + (picking ? "…" : "")) { [weak self, weak tab, weak session] in
                         guard let tab, let session else { return }
                         if picking { self?.startPicking(tab, for: session) } else { self?.send(tab, to: session) }
                     }
-                    if !picking { one.toolTip = Self.sendTip(session.client) }
+                    if !picking { one.toolTip = Self.sendTip(session.name) }
                     menu.addItem(one)
                 }
                 item.submenu = menu
@@ -131,7 +131,7 @@ final class AgentPicks {
     /// What the outline says once something is sent: received now, or kept
     /// until the agent asks.
     func sentLabel(_ session: AgentSession) -> String {
-        (listening[session.id] ?? 0) > 0 ? "Sent to \(session.client)" : "\(session.client) gets it next time it asks"
+        (listening[session.id] ?? 0) > 0 ? "Sent to \(session.name)" : "\(session.name) gets it next time it asks"
     }
 
     private final class Item: NSMenuItem {
@@ -492,7 +492,7 @@ extension AgentPicks {
     /// `timeout` runs out; picked, it is sent to `session`.
     func pick(_ tab: Tab, for session: AgentSession, timeout: TimeInterval, fromRightClick: Bool = false) async -> Picked {
         let web = tab.web
-        let words = fromRightClick ? "Click what to send to \(session.client)" : "\(session.client) asks you to pick an element"
+        let words = fromRightClick ? "Click what to send to \(session.name)" : "\(session.name) asks you to pick an element"
         if !fromRightClick { await Self.pause(in: tab) }
         guard await Self.run(web, PageScripts.call(Self.picker, [words, fromRightClick ? Self.fresh * 1000 : 0])) as? String == "picking" else {
             return .failed

@@ -231,14 +231,14 @@ struct AgentSummaryPanel: View {
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.muted)
                     .accessibilityHidden(true)
-                Text("\(done.client) is done")
+                Text("\(done.name) is done")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Palette.ink)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 CardButton(title: "Copy") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(summary.text(client: done.client, left: left.count), forType: .string)
+                    NSPasteboard.general.setString(summary.text(client: done.name, left: left.count), forType: .string)
                 }
                 .help("Copy what it did, with the detail")
             }
@@ -250,8 +250,8 @@ struct AgentSummaryPanel: View {
             if pages, !left.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(left) { tab in
-                        AgentPageRow(tab: tab, client: done.client, need: nil) { [done] in
-                            if let browser = done.browser { AgentLab.shared.watch(tab, client: done.client, in: browser) }
+                        AgentPageRow(tab: tab, client: done.name, need: nil) { [done] in
+                            if let browser = done.browser { AgentLab.shared.watch(tab, client: done.name, in: browser) }
                             dones.showSummary(false, for: done)
                         }
                     }

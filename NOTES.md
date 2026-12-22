@@ -1,1 +1,1 @@
-Lun 0.6.8: the sidebar at the window's edge comes out beside the page instead of over it, and Claude's live tabs have your extensions and logins once you take them over.
+Lun 0.6.9: the address bar can take the page's colour, the sidebar comes out over the page again, and 1Password unlocks in pages you take over from an agent, in Peek and in small windows.

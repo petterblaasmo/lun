@@ -45,7 +45,7 @@ final class DesignTokensTests: XCTestCase {
     /// for, or too small themselves, say so where they are drawn.
     func testAShadowIsAnElevation() throws {
         let own: [String: (shadows: Int, why: String)] = [
-            "Fold.swift": (1, "the strip slid out over the page: an edge's shadow, not a card's, cast one way"),
+            "Fold.swift": (2, "the column slid out over the page: a side's shadow, not a card's, cast one way"),
             "HomeStickers.swift": (1, "a sticker's die-cut edge, a filter inside its own drawing"),
             "UnreadBadge.swift": (1, "the unread badge: a point of shadow to lift it off an icon"),
             "BoostPanel.swift": (1, "a colour's dot on Boost's pad: a point of shadow to lift its white rim off the colours"),

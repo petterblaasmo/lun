@@ -36,7 +36,7 @@ struct AgentNeed: Equatable, Identifiable {
     let session: UUID
     let tab: Tab.ID?
     let kind: Kind
-    /// Who asks, as it calls itself.
+    /// Who asks, as the window calls it (AgentSession.name).
     let client: String
     /// What it asks, in a line.
     var text: String
@@ -84,6 +84,10 @@ final class AgentNeeds: ObservableObject {
     }
 
     func open(for tab: Tab.ID) -> AgentNeed? { all.first { $0.tab == tab } }
+
+    /// The same, for one agent's card: a dev tab of yours is listed under
+    /// each agent that works in it, and only one of them asks.
+    func open(for tab: Tab.ID, of session: UUID) -> AgentNeed? { all.first { $0.tab == tab && $0.session == session } }
 
     /// Whether an agent is waiting on you for anything.
     func needs(_ session: UUID) -> Bool { all.contains { $0.session == session } }

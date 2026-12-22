@@ -383,9 +383,8 @@ struct WebStage: NSViewRepresentable {
 /// them, heavy pages (YouTube, GitHub, Apple's documentation) fell 10 to 20
 /// frames behind and took the column's frames with them. One that keeps
 /// taking longer than `slow` over a size is given no more on the way: going
-/// wider, the last one at once, and going narrower, the last one in time to
-/// be drawn before the column lands. It is carried along at the size it has
-/// meanwhile, so it moves all the same.
+/// wider, the last one at once, and going narrower, as the column lands. It
+/// is carried along at the size it has meanwhile, so it moves all the same.
 struct PageRide {
     /// The page's size when the slide is over.
     var goal: CGSize
@@ -416,10 +415,8 @@ struct PageRide {
     /// gap opening between the column and the page (seen on screen,
     /// 11 Dec 2026). The rest is at the far edge.
     static let bare: CGFloat = 6
-    /// What may be left of the slide, at most, as a slow page going narrower
-    /// is drawn at its last size: 35 or 40 points beside a column of 250,
-    /// bare at the far edge and closing.
-    static let landing: CGFloat = 0.15
+    /// The column has as good as landed: ten points to go.
+    static let landing: CGFloat = 0.04
 
     /// Where a drawing `drawn` wide goes in a stage `width` wide: against
     /// the edge that stays, where a header's links would be seen to shake if
@@ -456,27 +453,12 @@ struct PageRide {
     /// for, whether WebKit has drawn that, and whether it is a slow page.
     func size(asked: CGSize, drawn: Bool, slow: Bool, stage: CGSize, took: CFTimeInterval = 0) -> CGSize {
         if left <= 0 { return goal }
-        if slow {
-            // In time to be drawn while the column still moves. Asked for as
-            // it landed, the page stood still at the wrong width for a few
-            // frames and then had its text jump into place (GitHub, 88
-            // points, 70 ms after the column looked done).
-            let rest = left * (1 - Self.gone(of: left, in: max(took, Self.slow)))
-            return goal.width > asked.width || rest < Self.landing ? goal : asked
-        }
+        if slow { return goal.width > asked.width || left < Self.landing ? goal : asked }
         guard drawn else { return asked }
         // Growing, a little ahead, so the page is there when the card is:
         // a size behind, a bare strip ran along the column's edge. What is
-        // too wide is cut.
-        guard goal.width > stage.width else {
-            // Narrowing, the size it will have by the time WebKit has drawn
-            // it. Asked for the size of the moment, the drawing was always
-            // that much late: 30 to 45 points of the page lay under the
-            // column as it came, and slid out from there after it.
-            let ahead = Self.gone(of: left, in: took > 0 ? took : Self.frame)
-            return CGSize(width: max(goal.width, min(asked.width, (stage.width + (goal.width - stage.width) * ahead).rounded(.up))),
-                          height: max(goal.height, (stage.height + (goal.height - stage.height) * ahead).rounded(.up)))
-        }
+        // too wide is cut, which is how it is left going narrower.
+        guard goal.width > stage.width else { return stage }
         let soon = max(Self.lead, took * 1.5 + Self.frame)
         let ahead = min(1, max(pace * CGFloat(soon), Self.gone(of: left, in: soon)))
         // Never back: the card slowing down, what is ahead of it now is
@@ -612,9 +594,7 @@ final class PinnedDrawing {
                 return nil
             }
         }
-        // One still being waited for takes at least as long as it has.
-        let taking = max(took, asked.map { now - $0 } ?? 0)
-        let size = landed != nil ? bounds : ride.size(asked: web.frame.size, drawn: done, slow: slow, stage: bounds, took: taking)
+        let size = landed != nil ? bounds : ride.size(asked: web.frame.size, drawn: done, slow: slow, stage: bounds, took: took)
         if !near(size, web.frame.size) { asked = now }
         // From two frames and a half late to three more.
         let behind = slow ? 1 : asked.map { min(1, max(0, (now - $0 - PageRide.usual) / 0.025)) } ?? 0
@@ -888,6 +868,7 @@ final class StageView: NSView {
             guard corner != oldValue, !cardDriven else { return }
             wantsLayer = true
             layer?.cornerRadius = corner
+            layer?.maskedCorners = roundCorners
             layer?.cornerCurve = .continuous
             layer?.masksToBounds = corner > 0
         }
@@ -956,6 +937,19 @@ final class StageView: NSView {
 
     /// Round at the foot alone, under the address row (CardClip.squareTop).
     var squaresTop = false
+    /// The rows above are in the page's colour (PaneStage.joined): square at
+    /// the top against them, whatever the window's card last said.
+    var joined = false {
+        didSet {
+            guard joined != oldValue else { return }
+            // Now, card or no card: in a window that hasn't moved since it
+            // opened, the card may have said nothing yet (CardClip's Rider,
+            // told before it had a window), and applyCard does nothing.
+            wantsLayer = true
+            layer?.maskedCorners = roundCorners
+            needsLayout = true
+        }
+    }
     /// The card in this view's middle across, or from its leading edge
     /// (CardClip.centred).
     private var cardCentred = true
@@ -966,7 +960,7 @@ final class StageView: NSView {
     /// page (CardClip.laid), the card's top on its way to the window's.
     private var cardDown: CGFloat = 0
     private var roundCorners: CACornerMask {
-        guard squaresTop else { return [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner] }
+        guard squaresTop || joined else { return [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner] }
         return isFlipped ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner] : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     }
 
@@ -1303,9 +1297,7 @@ final class StageView: NSView {
 
     func ride(_ ride: PageRide?) {
         if let ride {
-            // Turned back on the way, too: the pointer left the window's
-            // edge before the column was out, or came back to it.
-            if riding == nil || landed != nil || riding?.goal != ride.goal { pinned.startRide(growing: ride.goal.width > bounds.width) }
+            if riding == nil || landed != nil { pinned.startRide(growing: ride.goal.width > bounds.width) }
             riding = ride
             landed = nil
             needsLayout = true

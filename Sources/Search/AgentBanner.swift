@@ -147,10 +147,12 @@ private struct AgentStatusFace: View {
         Button { open.toggle() } label: {
             HStack(spacing: 6) {
                 AgentDot(lit: session.busy || needsYou, size: 6)
-                Text(session.client)
+                Text(session.name)
                     .font(.system(size: 12, weight: .medium))
                     .lineLimit(1)
-                    .truncationMode(.tail)
+                    // Cut in the middle, so the number that tells it from
+                    // another of the same name is never what goes.
+                    .truncationMode(session.number > 1 ? .middle : .tail)
                     .frame(maxWidth: 140, alignment: .leading)
                     .foregroundStyle(hovering || open ? Palette.ink : Palette.soft)
                 if needsYou { AgentNeedsBadge(size: 10) }
@@ -185,6 +187,16 @@ private struct AgentStatusFace: View {
                         .fill(hovering || open ? greys.hover : .clear))
                     .overlay(alignment: .topTrailing) {
                         if needsYou { AgentNeedsBadge(size: 9).offset(x: -2, y: 3) }
+                    }
+                    // No room for its name here: the number alone, on the
+                    // second of two agents of the same name.
+                    .overlay(alignment: .bottomTrailing) {
+                        if session.number > 1 {
+                            Image(systemName: "\(session.number).circle.fill")
+                                .font(.system(size: 9))
+                                .foregroundStyle(Palette.muted)
+                                .offset(x: -2, y: -3)
+                        }
                     }
                     .contentShape(Rectangle())
             }
@@ -256,12 +268,12 @@ struct AgentCard: View {
                 VStack(spacing: 0) {
                     ForEach(pages.prefix(rows)) { tab in
                         if session.own.contains(tab.id) {
-                            AgentPageRow(tab: tab, client: session.client, need: needs.open(for: tab.id)) { [session] in
+                            AgentPageRow(tab: tab, client: session.name, need: needs.open(for: tab.id, of: session.id)) { [session] in
                                 AgentControl.shared.look(at: tab, of: session)
                                 picked()
                             }
                         } else {
-                            AgentPageRow(tab: tab, client: session.client, need: needs.open(for: tab.id), yours: true) { [session] in
+                            AgentPageRow(tab: tab, client: session.name, need: needs.open(for: tab.id, of: session.id), yours: true) { [session] in
                                 AgentControl.shared.go(to: tab, of: session)
                                 picked()
                             }
@@ -313,7 +325,7 @@ struct AgentCard: View {
         .background(ClickSpot { [session, popover] in if !popover { session.stopButton = $0 } })
         .help(AgentWords.status(session, needs: needsYou) + (session.auto ? ". " + AgentWords.allowedHelp(session) : ""))
         .contextMenu {
-            Button("Stop \(session.client)") { [session] in AgentControl.shared.stop(session) }
+            Button("Stop \(session.name)") { [session] in AgentControl.shared.stop(session) }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(AgentWords.status(session, needs: needsYou) + (session.auto ? ", allowed" : ""))
@@ -323,10 +335,10 @@ struct AgentCard: View {
     private var showsStop: Bool { popover || hovering }
 
     private var name: some View {
-        Text(session.client)
+        Text(session.name)
             .font(.system(size: title))
             .lineLimit(1)
-            .truncationMode(.tail)
+            .truncationMode(session.number > 1 ? .middle : .tail)
             .foregroundStyle(hovering || popover ? Palette.ink : Palette.muted)
     }
 
@@ -353,7 +365,7 @@ struct AgentCard: View {
     private var stop: some View {
         CardButton(title: "Stop", act: { [session] in AgentControl.shared.stop(session) })
             .shortcutHelp { [session] keys in
-                let words = "Disconnect \(session.client)"
+                let words = "Disconnect \(session.name)"
                 return AgentWords.others == 0 ? keys.tip(words, "file.stopAgent") : words
             }
     }
@@ -426,7 +438,7 @@ struct AgentNeedsBadge: View {
 /// and its row is lit while it is there.
 struct AgentPageRow: View {
     @ObservedObject var tab: Tab
-    /// Whose page it is, as it calls itself.
+    /// Whose page it is, as the window calls it (AgentSession.name).
     let client: String
     let need: AgentNeed?
     /// A tab of yours it worked in (a dev server's), rather than a page of
@@ -570,7 +582,7 @@ struct AgentMark: View {
                 .background(Circle().fill(Palette.ground))
                 .offset(x: 3, y: 3)
                 .allowsHitTesting(false)
-                .help("A coding agent is working in this tab")
+                .help("\(AgentControl.shared.name(on: tab) ?? "A coding agent") is working in this tab")
                 .transition(.opacity)
         } else if tab.agent {
             Circle()
@@ -580,7 +592,7 @@ struct AgentMark: View {
                 .background(Circle().fill(Palette.ground))
                 .offset(x: 3, y: 3)
                 .allowsHitTesting(false)
-                .help("Opened by a coding agent")
+                .help("Opened by \(AgentControl.shared.name(on: tab) ?? "a coding agent")")
         }
     }
 }
@@ -605,7 +617,7 @@ enum AgentWords {
     /// Its row's, for its help and VoiceOver: "Claude Code is working".
     @MainActor
     static func status(_ session: AgentSession, needs: Bool = false) -> String {
-        needs ? "\(session.client) needs you" : session.busy ? "\(session.client) is working" : "\(session.client) is idle"
+        needs ? "\(session.name) needs you" : session.busy ? "\(session.name) is working" : "\(session.name) is idle"
     }
 
     /// Agents let in besides the one named: File › Stop Agent stops them all.
@@ -621,7 +633,7 @@ enum AgentWords {
         let allowed = AgentControl.shared.sessions.filter { $0.consent.state == .allowed }
         switch allowed.count {
         case 0: return "Stop Agent"
-        case 1: return "Stop \(allowed[0].client)"
+        case 1: return "Stop \(allowed[0].name)"
         default: return "Stop All Agents"
         }
     }
@@ -646,7 +658,7 @@ struct AgentQuestion: View {
                     .foregroundStyle(Palette.muted)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("“\(session.client)” wants to use Lun")
+                    Text("“\(session.name)” wants to use Lun")
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundStyle(Palette.ink)
                     Text(detail)

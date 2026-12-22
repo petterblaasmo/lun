@@ -240,6 +240,18 @@ struct Greys {
     let hairlineOnTile: Color
     /// The same over the split you're on (`raised`).
     let hairlineOnRaised: Color
+    /// Full ink and its half step back, a warning's colour and a mark's in
+    /// the space's: Palette's own, but for a row on a page's colour, which
+    /// may be neither light nor dark (on(_:)). There all are its ink, as a
+    /// colour of its own could be lost on the page's.
+    var ink = Palette.ink
+    var soft = Palette.soft
+    var warning = Palette.unsafe
+    var onPage = false
+    func accent(_ space: Color?) -> Color { onPage ? ink : Palette.accent(space) }
+    /// For what has Palette's opaque greys anywhere else (the bookmarks bar).
+    var quiet: Color { onPage ? muted : Palette.muted }
+    var over: Color { onPage ? hover : Palette.hover }
 
     // Black in a light window, white in a dark one, at the strength that
     // lands on the same grey as Palette's over the ground they lie on (the
@@ -259,6 +271,16 @@ struct Greys {
                              muted: shade(0.631, 0.611), faint: shade(0.1309, 0.2649),
                              hairlineOnTile: pair(NSColor(white: 1, alpha: 0.16), NSColor(white: 1, alpha: 0.06)),
                              hairlineOnRaised: pair(NSColor(white: 0, alpha: 0.09), NSColor(white: 0, alpha: 0.022)))
+
+    /// For the row above the page in the page's own colour (PageColour).
+    static func on(_ page: PageColour) -> Greys {
+        let row = RowInk(on: page)
+        let ink = row.ink.color, hover = row.hover.color, wash = row.wash.color
+        return Greys(wash: wash, hover: hover, tile: hover, tileHover: wash, pinLive: wash,
+                     washOnTile: hover, hoverOnTile: hover, raised: wash, lifts: false,
+                     muted: row.muted.color, faint: row.muted.color, hairlineOnTile: hover, hairlineOnRaised: hover,
+                     ink: ink, soft: ink, warning: ink, onPage: true)
+    }
 
     /// White in a light window, in a dark one what 14% of white does to the
     /// column under it.
@@ -493,7 +515,7 @@ enum Metrics {
         return CGFloat(min(depth, nestWhole)) * nestStep + CGFloat(max(0, depth - nestWhole)) * nestStepDeep
     }
     /// How far past its edge the pointer may go and still be on a column
-    /// out for a look (Fold.onColumn): a hand aiming at a row's close
+    /// out over the page (Fold.onColumn): a hand aiming at a row's close
     /// button, at the column's very edge, overshoots it by a few points.
     static let columnSlack: CGFloat = 24
     /// Pulled this far under sideMin, with Narrow to icons on, the column is
@@ -964,8 +986,8 @@ enum Motion {
     /// under the pointer, about 3 points on a pill and 7 on a column row.
     static let give: CGFloat = 0.97
 
-    /// The folded strip coming out over the page, and going back. (The
-    /// column takes the page along: see docking.) On glide it was slow both ways, next to Arc and Dia timed frame by
+    /// The folded column or strip coming out over the page, and going back.
+    /// On glide it was slow both ways, next to Arc and Dia timed frame by
     /// frame on the same Mac: each slides its sidebar 90% of the way out in
     /// about 95ms and back in about 70ms, where glide took over 200ms. These
     /// match them. Going in is damped all the way, since nothing is arriving
@@ -981,12 +1003,7 @@ enum Motion {
     static var columnAway: TimeInterval {
         if reduced { return 0 }
         if fadesColumn { return fade }
-        return slide(out: false) ?? dockResponse
-    }
-
-    /// The same of the folded strip, on its own quicker spring (Motion.fold).
-    static var stripAway: TimeInterval {
-        reduced ? 0 : slide(out: false) ?? 0.2
+        return slide(out: false) ?? 0.2
     }
 
     /// When ⌘S's slide looks done: the slide's length, or once the spring
@@ -999,13 +1016,12 @@ enum Motion {
         return dockResponse * 1.5
     }
 
-    /// The column put away or brought back beside the page, by ⌘S or by the
-    /// pointer at the window's edge. Longer than `fold`'s numbers: the page
-    /// goes with it, laid out again as it does (PageRide), and at 90% in
-    /// 95 ms there were two or three sizes of it to see, which read as a
-    /// jump. Damped all the way, so the page never turns back on itself.
-    /// 90% in 210 ms; at 160 ms it still read as there at once.
-    static let dockResponse: Double = 0.34
+    /// ⌘S putting the column away or back beside the page. Longer than its
+    /// coming out over the page on `fold`'s numbers: here the page goes with
+    /// it, laid out again as it does (PageRide), and at 90% in 95ms there
+    /// were two or three sizes of it to see, which read as a jump. Damped
+    /// all the way, so the page never turns back on itself. 90% in 160ms.
+    static let dockResponse: Double = 0.26
 
     static func docking(out: Bool) -> Animation? {
         if reduced { return nil }

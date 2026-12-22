@@ -187,6 +187,7 @@ struct SpaceColourField: View {
     private static let rimKnob = -1
 
     private var space: Space { browser.lookSpace(id) }
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let _ = Bench.count("field")
@@ -227,6 +228,8 @@ struct SpaceColourField: View {
         return ZStack {
             shape.fill(ground)
             if glassy {
+                let black = GlassGround.darkLayer(browser.prefs.glassDark, dark: space.windowAppearance.isDark(or: scheme))
+                if black > 0 { shape.fill(Color.black.opacity(black)) }
                 PickerGlassTint(look: space.look, clear: browser.prefs.glassClear)
             } else {
                 SpaceWash(look: space.look)
