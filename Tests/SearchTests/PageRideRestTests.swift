@@ -320,7 +320,7 @@ final class PageRideRestTests: XCTestCase {
                 for step in stride(from: from, through: to, by: from < to ? 1 : -1) {
                     ride(stage, gone: CGFloat(step) / 12, out: from < to, right: right)
                     let what = "right \(right), \(from) to \(to), at \(step)"
-                    let clip = try XCTUnwrap(PinnedDrawing.frameClip(web)), root = try XCTUnwrap(web.layer)
+                    let clip = PinnedDrawing.drawing(try XCTUnwrap(PinnedDrawing.frameClip(web))), root = try XCTUnwrap(web.layer)
                     let drawn = root.convert(clip.bounds, from: clip).width
                     XCTAssertEqual(drawn * slot.stretched, slot.bounds.width, accuracy: 1, what)
                     if slot.stretched != 1 { stretches += 1 }

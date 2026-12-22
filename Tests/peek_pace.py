@@ -18,6 +18,7 @@ Then the page beside the column, frame by frame, on a look out and away and
 on four turned back every 130 ms, with the column on the left and the right.
 `APP=<path>` times another build; `--json` prints the numbers only; `--off`
 times the column coming out over the page, as it does with the switch off;
+`--bars` has the scroll bars take room, as they do with a mouse;
 `--track PATH` writes each frame of one look out and back there.
 
 Checked: the column moves on every frame of its slide (p95 one frame, none
@@ -41,6 +42,11 @@ import split_view as sv  # noqa: E402
 if os.environ.get("APP"):
     sv.APP = os.environ["APP"]
 sv.use("peek-pace")
+if "--bars" in sys.argv:
+    # Scroll bars that take room, as with a mouse: for this copy alone.
+    _run = sv.subprocess.run
+    sv.subprocess.run = lambda args, *a, **k: _run(
+        [*args, "--args", "-AppleShowScrollBars", "Always"] if args[0] == "open" else args, *a, **k)
 t = sv.T()
 ONLY_JSON = "--json" in sys.argv
 # The switch off: the column out over the page as a card, for comparison.
@@ -189,8 +195,10 @@ def summary(presses, final, hz):
         drawn = p.get("drawn", [])
         # The sizes drawn after the press, the one it started at left out.
         sizes.append(max(0, len(drawn) - 1))
-        at = [ms for ms, w in drawn if abs(w - final) <= 1]
-        settled.append(at[-1] if at and abs(drawn[-1][1] - final) <= 1 else -1)
+        # Short of the page by a scroll bar that takes room.
+        short = 18 if "--bars" in sys.argv else 1
+        at = [ms for ms, w in drawn if abs(w - final) <= short]
+        settled.append(at[-1] if at and abs(drawn[-1][1] - final) <= short else -1)
     out["sizes"] = med(sizes)
     out["finalMs"] = med(settled)
     out["busyMs"] = med([p["busyMs"] for p in presses])
