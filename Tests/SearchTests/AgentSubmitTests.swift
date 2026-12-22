@@ -46,8 +46,11 @@ final class AgentSubmitTests: XCTestCase {
         return browser
     }
 
+    /// One agent throughout: an answer kept is for the one that asked.
+    private static let agent = UUID()
+
     private func hold(_ tab: Tab, refused: @escaping (AgentRefusal) -> Void = { _ in }) -> Bool {
-        AgentAsk.shared.clear(tab, client: "Claude Code", session: UUID(), what: "button “Send”", submits: true,
+        AgentAsk.shared.clear(tab, client: "Claude Code", session: Self.agent, what: "button “Send”", submits: true,
                               resume: {}, refuse: refused)
     }
 
