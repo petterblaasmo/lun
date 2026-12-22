@@ -642,6 +642,10 @@ enum Chromium {
         // not in the keychain.
         if Store.testing {
             let file = source.root.appendingPathComponent("Safe Storage")
+            // "Safe Storage asks" beside it: macOS's question still up, for
+            // as long as the file is there, half a minute at most.
+            let asks = source.root.appendingPathComponent("Safe Storage asks").path
+            for _ in 0..<600 where !Thread.isMainThread && FileManager.default.fileExists(atPath: asks) { usleep(50_000) }
             return (try? String(contentsOf: file, encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines)
         }
         var out: CFTypeRef?

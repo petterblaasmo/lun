@@ -7537,6 +7537,56 @@ final class Bench {
                         "window": [Double(size.width), Double(size.height)]])
             }
 
+        case "welcome":
+            // The welcome as VoiceOver meets it: every element's role, label
+            // and value, in order, and with "press" one of its buttons
+            // pressed by its label, as VoiceOver presses it (a hidden
+            // window's SwiftUI takes no click). Never the default browser's:
+            // that one asks macOS on the real screen, whatever world this is.
+            guard Store.testing else { answer(["error": "welcome only works on a --test run"]); return }
+            guard browser.welcoming, let root = browser.window?.contentView else { answer(["error": "the welcome isn't up"]); return }
+            // "return": ⏎ as a key window hands it to its views, which a
+            // hidden one never is. Not for the page about the default
+            // browser, where it would ask macOS.
+            if request["return"] as? Bool == true, let window = browser.window,
+               let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, characters: "\r",
+                                            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
+                answer(["taken": window.performKeyEquivalent(with: event)])
+                return
+            }
+            // SwiftUI makes its elements only once something listens, and
+            // they answer by name without saying they are NSAccessibility.
+            let listening = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+            if NSApp.responds(to: listening) { NSApp.perform(listening, with: true as NSNumber, with: "AXEnhancedUserInterface") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (request["press"] == nil ? 0.3 : 0)) {
+                var heard: [[String: String]] = []
+                var pressable: [String: NSObject] = [:]
+                func ask(_ one: NSObject, _ name: String) -> Any? {
+                    one.responds(to: NSSelectorFromString(name)) ? one.value(forKey: name) : nil
+                }
+                func walk(_ one: NSObject, _ depth: Int) {
+                    guard depth < 60 else { return }
+                    let role = (ask(one, "accessibilityRole") as? String) ?? ""
+                    let label = [ask(one, "accessibilityLabel"), ask(one, "accessibilityTitle")].compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+                    let value = ask(one, "accessibilityValue").map { "\($0)" } ?? ""
+                    if !label.isEmpty || !value.isEmpty {
+                        let on = one.responds(to: NSSelectorFromString("isAccessibilityEnabled")) ? one.value(forKey: "accessibilityEnabled") as? Bool ?? true : true
+                        heard.append(["role": role, "label": label, "value": value, "enabled": on ? "yes" : "no"])
+                        // The last by a name: the window's own Back is
+                        // under the welcome, and comes first.
+                        if role == "AXButton" || role == "AXCheckBox" { pressable[label] = one }
+                    }
+                    for child in ask(one, "accessibilityChildren") as? [NSObject] ?? [] { walk(child, depth + 1) }
+                }
+                walk(root, 0)
+                guard let label = request["press"] as? String else { answer(["heard": heard]); return }
+                guard label != "Make Lun the Default" else { answer(["error": "that would ask macOS on the real screen"]); return }
+                guard let button = pressable[label] else { answer(["error": "no button “\(label)”", "heard": heard]); return }
+                button.perform(NSSelectorFromString("accessibilityPerformPress"))
+                answer(["pressed": label])
+            }
+
         case "ui":
             // Open or close the app's own panels, to reproduce what a person
             // did without a person.
@@ -7889,9 +7939,9 @@ final class Bench {
 
         default:
             answer(["error": "unknown command “\(verb)”", "commands": [
-                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
 
-                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
             ]])
         }
     }
