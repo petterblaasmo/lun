@@ -9226,7 +9226,7 @@ final class StandInLink: AppleLink {
               let sealed = (object(payload["SMSG"])["SDATA"] as? String).flatMap({ Data(hexString: $0) }).map({ [UInt8]($0) }),
               sealed.count > 32 else { return }
         // To the helper the IV comes last, from it first.
-        let plain = try SRPClient.open(Array(sealed.suffix(16)) + sealed.dropLast(16), key: key)
+        let plain = try SecretChannel.open(Array(sealed.suffix(16)) + sealed.dropLast(16), key: key)
         var reply: [String: Any] = users.isEmpty ? ["STATUS": 3]
             : ["STATUS": 0, "Entries": users.map { ["USR": $0, "sites": [site]] as [String: Any] }]
         if command == 6 {
@@ -9234,7 +9234,7 @@ final class StandInLink: AppleLink {
             guard let saveStatus else { return }
             reply = ["STATUS": saveStatus]
         }
-        let out = try SRPClient.seal(JSONSerialization.data(withJSONObject: reply), key: key)
+        let out = try SecretChannel.seal(JSONSerialization.data(withJSONObject: reply), key: key)
         let framed = Data(out.suffix(16) + out.dropLast(16)).hexString
         let answer: [String: Any] = ["cmd": command, "tabId": message["tabId"] ?? 0,
                                      "payload": ["QID": payload["QID"] ?? "", "SMSG": ["TID": "0x01", "SDATA": framed]]]
