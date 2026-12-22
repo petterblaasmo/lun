@@ -113,8 +113,7 @@ final class PaneStage: NSView {
     func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true, cut: CGFloat = 0,
               at: CGPoint? = nil, ride: Ride? = nil) {
         if let ride {
-            // Turned back on the way, it is a slide of its own from there.
-            if self.ride.map({ !NSEdgeInsetsEqual($0.goal, ride.goal) }) ?? true { (rideFrom, ridePace, rideLast) = (0, 0, nil) }
+            if self.ride == nil { (rideFrom, ridePace, rideLast) = (0, 0, nil) }
             rideFrom = max(rideFrom, ride.far)
             let now = CACurrentMediaTime()
             if let last = rideLast, now - last.at > 0.004, ride.far > 0 {

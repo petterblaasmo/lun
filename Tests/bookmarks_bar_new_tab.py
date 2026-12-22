@@ -64,8 +64,8 @@ def main():
                      frame[2] > 0 and frame[0] < blank["frames"][0][0] - 30, (frame, blank["frames"][0]))
                 sv.cmd({"do": "ui", "peek": True})
                 peeking = bar()
-                t.ok("column: an edge peek has the new tab's bar beside it, as unfolded",
-                     peeking["barForTab"] is True and peeking["frames"][0] == blank["frames"][0], peeking)
+                t.ok("column: an edge peek leaves the new tab's bar in place",
+                     peeking["barForTab"] is True and peeking["frames"][0] == frame, peeking)
                 sv.cmd({"do": "ui", "peek": False})
                 sv.cmd({"do": "ui", "hides": True})
                 auto = bar()
