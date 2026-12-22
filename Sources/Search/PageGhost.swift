@@ -7,7 +7,7 @@ import QuartzCore
 ///
 /// A page laid out once is at its new layout from one frame to the next,
 /// its middle 128 points off with a column of 256. So both drawings are
-/// stretched to the card at every frame (PageRide.stretch), which puts what
+/// stretched to the card at every frame (PageRide.layout), which puts what
 /// is at the page's edges and in its middle where the card has it, and this
 /// one fades to show the other once WebKit has drawn it.
 ///
@@ -17,6 +17,11 @@ import QuartzCore
 final class PageGhost: FoldCover {
     /// The size the page had when it was drawn.
     let size: CGSize
+    /// How wide it was laid out: more than that for a page wider than its
+    /// window.
+    let laid: CGFloat
+    /// The width of the stage it was last put over.
+    private(set) var over: CGFloat = 0
     private let copy: CALayer
     private(set) var goingAway = false
     private var turn = 0
@@ -29,10 +34,11 @@ final class PageGhost: FoldCover {
     /// drawn over the window's own colour.
     override var isOpaque: Bool { false }
 
-    init?(of page: CALayer, drawn size: CGSize) {
+    init?(of page: CALayer, drawn size: CGSize, laid: CGFloat) {
         var budget = Self.most
         guard let copy = Self.copy(page, &budget) else { return nil }
         self.size = size
+        self.laid = max(1, laid)
         self.copy = copy
         super.init(frame: CGRect(origin: .zero, size: size))
         wantsLayer = true
@@ -42,6 +48,7 @@ final class PageGhost: FoldCover {
         copy.opacity = 1
         copy.anchorPoint = .zero
         copy.position = .zero
+        layer?.masksToBounds = true
         layer?.addSublayer(copy)
         CATransaction.commit()
     }
@@ -49,16 +56,17 @@ final class PageGhost: FoldCover {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    /// Over the page's drawing in `stage`, now `width` wide, which the stage
-    /// then stretches with it.
-    func lie(over stage: NSView, width: CGFloat) {
+    /// Over the page in `stage`, `stretch` as wide as it was drawn and cut at
+    /// `width`, both in the terms of the page's drawing now, which the stage
+    /// stretches together with this one.
+    func lie(over stage: NSView, stretch: CGFloat, width: CGFloat) {
+        over = stage.bounds.width
         let place = CGRect(x: stage.bounds.minX, y: stage.isFlipped ? stage.bounds.minY : stage.bounds.maxY - size.height,
-                           width: width, height: size.height)
-        guard frame != place || copy.transform.m11 != width / size.width else { return }
-        frame = place
+                           width: min(width, size.width * stretch), height: size.height)
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        copy.transform = CATransform3DMakeScale(width / size.width, 1, 1)
+        if frame != place { frame = place }
+        if copy.transform.m11 != stretch { copy.transform = CATransform3DMakeScale(stretch, 1, 1) }
         CATransaction.commit()
     }
 
