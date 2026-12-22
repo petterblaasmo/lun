@@ -100,7 +100,7 @@ def checks():
     c = col(wheel=3000)
     t.ok("…and to the last tab", c["offset"] + c["visible"] >= c["content"] - 2, c)
     tabs = [x["id"] for x in sv.sp("state")["tabs"]]
-    for n in (0, 19, 9):
+    for n in (19, 0, 9):
         sv.sp("select", id=tabs[n]); time.sleep(0.8)
         c = col()
         t.ok(f"tab {n + 1}, gone to, is in sight", inside(c), c)
@@ -140,14 +140,23 @@ def pictures(folder, name, look):
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
 
+    # Not staged: a window staged off every screen takes no wheel.
     def picture(to, **f):
-        r = sv.cmd({"do": "layershot", "stage": True, "path": f"{OUT}/{to}", "frames": 1, "scale": 2, **f})
+        r = sv.cmd({"do": "layershot", "path": f"{OUT}/{to}", "frames": 1, "scale": 2, **f})
         os.replace(r["frames"][-1]["file"], folder / f"{to}.png")
+
+    def dress():
+        tab = sv.sp("state")["tabs"][0]["id"]
+        sv.ev(tab, "document.title='Autumn trip plan';document.body.style.cssText='margin:0;padding:72px;font:17px/1.6 system-ui;"
+                   "color-scheme:light dark;background:Canvas;color:CanvasText';document.body.innerHTML="
+                   "'<h1>Autumn trip plan</h1><p>Friday: the late ferry, then the cabin.<p>Saturday: up to the ridge before the wind turns.'")
     if look == "frames":
         start(MARKS, (20, 0), (20, 16))
+        dress()
+        time.sleep(0.8)
         col(wheel=-3000)
         c = col()
-        for n in range(int((c["content"] - c["visible"]) / 15) + 2):
+        for n in range(int((c.get("content", 0) - c.get("visible", 0)) / 15) + 2):
             picture(f"{name}-frame-{n:03d}")
             col(wheel=15)
         sv.quit()
@@ -155,15 +164,16 @@ def pictures(folder, name, look):
         picture(f"{name}-fits")
         return
     start(MARKS, (20, 0), (20, 16), look)
-    tab = sv.sp("state")["tabs"][0]["id"]
-    sv.ev(tab, "document.title='Autumn trip plan';document.body.style.cssText='margin:0;padding:72px;font:17px/1.6 system-ui;"
-               "color-scheme:light dark;background:Canvas;color:CanvasText';document.body.innerHTML="
-               "'<h1>Autumn trip plan</h1><p>Friday: the late ferry, then the cabin.<p>Saturday: up to the ridge before the wind turns.'")
+    dress()
     time.sleep(0.8)
     col(wheel=-3000)
     picture(f"{name}-{look}-top", wide=True)
-    col(wheel=3000)
+    # Down to where the bookmarks end and the tabs start.
+    col(wheel=620)
     picture(f"{name}-{look}-scrolled", wide=True)
+    space(action="hold", dx=-120); time.sleep(0.4)
+    picture(f"{name}-{look}-swipe", wide=True)
+    space(action="release"); time.sleep(1)
 
 
 parser = argparse.ArgumentParser()
