@@ -312,7 +312,19 @@ enum FoldFrames {
                 walk(root, 0)
                 out["bars"] = bars
             }
-            if let stage = web.superview as? StageView { out["pinned"] = Double(stage.pinnedShift) }
+            if let stage = web.superview as? StageView {
+                out["pinned"] = Double(stage.pinnedShift)
+                // From where to where WebKit's drawing is seen, stretched
+                // as it is, and the old one over it and how much it shows.
+                func across(_ layer: CALayer) -> [Double] {
+                    let r = layer.convert(layer.bounds, to: top)
+                    return [Double(r.minX), Double(r.maxX)]
+                }
+                if let clip = PinnedDrawing.frameClip(web) { out["drawing"] = across(clip) }
+                if let ghost = stage.ghost, let old = ghost.layer?.sublayers?.first {
+                    out["old"] = across(old) + [Double((old.presentation() ?? old).opacity)]
+                }
+            }
         }
         func catches(in view: NSView) -> [NSView] {
             (String(describing: type(of: view)) == "Catch" ? [view] : []) + view.subviews.flatMap(catches)

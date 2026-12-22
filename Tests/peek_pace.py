@@ -14,13 +14,19 @@ out again on every resize), and a plain one.
 Per page and way, the medians over the presses: the frames the column moved
 on, the gap between two of them (p95 and worst), the sizes WebKit drew the
 page at on the way, and when it last drew a new one (ms from the press).
+Then the page beside the column, frame by frame, on a look out and away and
+on four turned back every 130 ms, with the column on the left and the right.
 `APP=<path>` times another build; `--json` prints the numbers only; `--off`
 times the column coming out over the page, as it does with the switch off;
 `--track PATH` writes each frame of one look out and back there.
 
 Checked: the column moves on every frame of its slide (p95 one frame, none
 past three but in one press of six), and the page is drawn at no more than
-two sizes on the way, the last of them before the column has landed.
+two sizes on the way, the last of them before the column has landed. And
+that the look is one movement (`continuity`): the page's near edge keeps its
+distance to the column's, the page as drawn and its old drawing over it fill
+the card from edge to edge, so nothing is bare and nothing of the page goes
+further in a frame than the card's own edge does, nor turns round.
 """
 import json
 import os
@@ -43,6 +49,8 @@ OFF = "--off" in sys.argv
 # where the column and the page stood at each (for a chart).
 TRACK = sys.argv[sys.argv.index("--track") + 1] if "--track" in sys.argv else None
 tracks = {}
+# How each look held together (continuity).
+kept = {}
 
 
 def code_page():
@@ -106,6 +114,60 @@ def do_GET(self):
 sv.H.do_GET = do_GET
 
 
+def continuity(press, right):
+    """One look's frames: how far the page's near edge strays from the
+    column's; the most that is bare of either drawing, or past the card;
+    how much further than the card's near edge the drawing's near edge,
+    middle or far edge goes in one frame; and the steps the middle took back.
+    In points. Middle and edges are where the page's own are drawn, by
+    WebKit's layers, so a page put at its new place at once shows."""
+    frames = [f for f in press["track"] if f.get("drawing") and f.get("slot") and f.get("column") is not None]
+    if len(frames) < 3:
+        return None
+    apart, bare, ahead, back = [], 0, 0, 0
+    marks = []
+    for f in frames:
+        near, far = f["slot"][0], f["slot"][0] + f["slot"][2]
+        apart.append(f["column"] - far if right else near - f["column"])
+        spans = [f["drawing"]] + ([f["old"][:2]] if f.get("old") else [])
+        bare = max([bare] + [max(abs(a - near), abs(b - far)) for a, b in spans])
+        a, b = f["drawing"]
+        marks.append((far if right else near, a, (a + b) / 2, b))
+    way = marks[-1][2] - marks[0][2]
+    for one, two in zip(marks, marks[1:]):
+        edge = abs(two[0] - one[0])
+        ahead = max([ahead] + [abs(y - x) - edge for x, y in zip(one[1:], two[1:])])
+        if (two[2] - one[2]) * way < 0 and abs(two[2] - one[2]) > 1:
+            back += 1
+    middle = statistics.median(apart)
+    return {"went": round(abs(marks[-1][0] - marks[0][0])), "apart": round(max(abs(a - middle) for a in apart), 1), "bare": round(bare, 1),
+            "ahead": round(ahead, 1), "back": back, "old": sum(1 for f in frames if f.get("old")), "frames": len(frames)}
+
+
+def looks(page, side):
+    """A look out and away, and four turned back on the way."""
+    ask = {"do": "foldframes", "steps": ["peek"], "track": True}
+    whole = sv.cmd({**ask, "times": 2, "span": 0.6, "rest": 0.3})["presses"]
+    for _ in range(3):
+        turned = sv.cmd({**ask, "times": 4, "span": 0.13, "rest": 0})["presses"]
+        # A Mac busy with something else gives too few frames to tell by.
+        if all(continuity(p, side == "right") for p in turned):
+            break
+        time.sleep(1)
+    for what, presses in (("whole", whole), ("turned back", turned)):
+        for n, press in enumerate(presses):
+            c = continuity(press, side == "right")
+            say = f"{page}, column {side}, {what} {n + 1}, {'out' if press['peeking'] else 'away'}"
+            if not ONLY_JSON:
+                print("  ", say, c)
+            kept.setdefault(page, {}).setdefault(side, []).append({"look": what, "out": press["peeking"], **(c or {})})
+            t.ok(f"{say}: one movement",
+                 c is not None and c["apart"] <= 1.5 and c["bare"] <= 1.5 and c["ahead"] <= 1.5
+                 and c["old"] > 0 and (what != "whole" or c["back"] == 0 and c["went"] > 200), c)
+    time.sleep(0.6)
+    return whole
+
+
 def med(xs):
     return statistics.median(xs) if xs else 0
 
@@ -164,11 +226,11 @@ try:
                          "widths": [wide, narrow]}
         if not ONLY_JSON:
             print(page, json.dumps(results[page]))
+        whole = [] if OFF else looks(page, "left")
         if TRACK:
-            b = sv.cmd({"do": "foldframes", "times": 2, "steps": ["peek"], "span": 0.9, "rest": 0.6, "track": True})
             tracks[page] = [{"peeking": p["peeking"], "drawn": p["drawn"],
-                             "frames": [{k: f.get(k) for k in ("t", "column", "slot", "page", "pageSize", "pinned")} for f in p["track"]]}
-                            for p in b["presses"]]
+                             "frames": [{k: f.get(k) for k in ("t", "column", "slot", "drawing", "old", "page", "pageSize")} for f in p["track"]]}
+                            for p in whole]
         t.ok(f"{page}: staged off every screen", a["frame"][0] <= -10000, a["frame"])
         worst = sorted(p["worst"] for p in presses)
         t.ok(f"{page}: no gap past three frames, but in one press", worst[-2] <= 3 * frame + 1, (worst, frame))
@@ -179,10 +241,25 @@ try:
             t.ok(f"{page}, {way}: its last size drawn before the column landed",
                  0 <= r["finalMs"] <= r["lastMove"] + frame, (r["finalMs"], r["lastMove"]))
     sv.quit()
+    if not OFF:
+        # The column on the right: the page's far edge is the one that goes.
+        subprocess.run(["defaults", "write", sv.SUITE, "sidebar.position", "-string", "right"])
+        sv.launch()
+        sv.cmd({"do": "resize", "width": 1280, "height": 820, "steps": 1})
+        time.sleep(1.5)
+        sv.cmd({"do": "foldframes", "times": 1, "rest": 0.8})
+        if not sv.cmd({"do": "probe"})["folded"]:
+            sv.cmd({"do": "foldframes", "times": 1, "rest": 0.8})
+        ids = {x["url"]: x["id"] for x in sv.sp("state")["tabs"]}
+        for page in ("code", "video"):
+            sv.cmd({"do": "select", "id": ids[f"{sv.BASE}/{page}"]})
+            time.sleep(1.5)
+            looks(page, "right")
+        sv.quit()
     if TRACK:
         json.dump(tracks, open(TRACK, "w"))
 finally:
     if ONLY_JSON:
-        print(json.dumps(results))
+        print(json.dumps({**results, "continuity": kept}))
     t.done(); sv.finish()
 sys.exit(1 if t.failed else 0)
