@@ -6194,6 +6194,9 @@ final class Bench {
             // of the cost, so a carry's frames are drawn on their beat.
             let scale = (request["scale"] as? Double).map { CGFloat($0) } ?? window.backingScaleFactor
             let started = CACurrentMediaTime()
+            // "real": put together as the window server does it (LayerPicture),
+            // which is the only way to see a corner cut round or left square.
+            let real = request["real"] as? Bool == true
             var shots: [[String: Any]] = []
             var pictures: [(Int, CGImage)] = []
             // Where the hand was sent for "carry", and when: [ms, x, y].
@@ -6209,7 +6212,7 @@ final class Bench {
                         column.contentView = nil
                         column.orderOut(nil)
                     }
-                    answer(["frames": shots, "scale": Double(scale), "hands": hands])
+                        answer(["frames": shots, "scale": Double(scale), "hands": hands])
                     return
                 }
                 let size = drawn.bounds.size
@@ -6218,7 +6221,13 @@ final class Bench {
                 let across = request["wide"] as? Bool == true ? size.width : min(size.width, 420)
                 let w = Int(across * scale), h = Int(size.height * scale)
                 var shot: [String: Any] = ["t": Int((CACurrentMediaTime() - started) * 1000), "space": browser.space.name]
-                if let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                if real {
+                    let drawing = CACurrentMediaTime()
+                    if let image = LayerPicture.window(drawn, scale: scale)?.cropping(to: CGRect(x: 0, y: 0, width: w, height: h)) {
+                        pictures.append((index, image))
+                    }
+                    shot["ms"] = (CACurrentMediaTime() - drawing) * 1000
+                } else if let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
                     ctx.scaleBy(x: scale, y: scale)
                     let drawing = CACurrentMediaTime()

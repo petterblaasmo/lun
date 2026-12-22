@@ -211,22 +211,22 @@ struct AddressLine: View {
             HStack(spacing: 6) {
                 if let title = tab.page?.title {
                     // One of Lun's own pages: its name.
-                    Text(title).foregroundStyle(Palette.ink).lineLimit(1)
+                    Text(title).foregroundStyle(greys.ink).lineLimit(1)
                 } else if let rest {
                     if rest.kind == .notSecure {
                         Image(systemName: "exclamationmark.triangle")
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Palette.unsafe)
+                            .foregroundStyle(greys.warning)
                             .help("Not secure")
                             .accessibilityLabel("Not secure")
                     }
                     HStack(spacing: 0) {
-                        AtRestLine(rest: rest, size: 13, ink: Palette.ink, dim: greys.muted, says: false, weight: .regular)
+                        AtRestLine(rest: rest, size: 13, ink: greys.ink, dim: greys.muted, says: false, weight: .regular)
                             .layoutPriority(1)
                             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { site = $0 }
                             // Its whole width, uncut, to tell when it is cut.
                             .background {
-                                AtRestLine(rest: rest, size: 13, ink: Palette.ink, dim: greys.muted, says: false, weight: .regular)
+                                AtRestLine(rest: rest, size: 13, ink: greys.ink, dim: greys.muted, says: false, weight: .regular)
                                     .fixedSize()
                                     .hidden()
                                     .accessibilityHidden(true)
@@ -315,6 +315,8 @@ struct AddressLine: View {
             .overlay(alignment: .topLeading) {
                 if editing && !inColumn {
                     AddressCard(browser: browser, height: height, width: min(width, Metrics.fieldWidth), line: min(width, Metrics.fieldWidth))
+                        // A card of its own over the row, not on its colour.
+                        .environment(\.greys, .white)
                 }
             }
             .animation(editing ? Motion.settle : Motion.quick, value: editing)
@@ -491,6 +493,7 @@ struct SiteDoor: View {
     @ObservedObject var styles: SiteStyles
     let act: () -> Void
     @ObservedObject private var card = SiteCardPanel.up
+    @Environment(\.greys) private var greys
     @Environment(\.addressAwake) private var awake
     @Environment(\.devMarkSlot) private var devMark
     @FocusState private var focused: Bool
@@ -522,7 +525,7 @@ struct SiteDoor: View {
             .overlay(alignment: .topTrailing) {
                 if boosted {
                     Circle()
-                        .fill(Palette.accent(browser.washSpace.tint))
+                        .fill(greys.accent(browser.washSpace.tint))
                         .frame(width: 6, height: 6)
                         .padding(2)
                         .allowsHitTesting(false)
@@ -563,6 +566,8 @@ struct AddressRow: View {
     /// Above the page with the tabs down a side (Toolbar): the address and
     /// the air after the three doors move the window too (#396).
     var movesWindow = false
+    /// What it is drawn with: another ground's in the page's colour.
+    var greys = Greys.white
     private var bookmarks: Bookmarks { browser.bookmarks }
 
     var body: some View {
@@ -581,7 +586,7 @@ struct AddressRow: View {
         }
         // The site controls wait for the pointer here too (Wakes).
         .modifier(Wakes(browser: browser))
-        .environment(\.greys, .white)
+        .environment(\.greys, greys)
     }
 
     /// Watches the tab: its address changes with nothing of the browser's.

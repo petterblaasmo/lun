@@ -13152,6 +13152,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // Dark pages: a page's first frame is what it looks like. A peek's
         // and a small window's as well, which are in no row (#1439).
         if let tab = popupTab(for: webView) { duskLook(tab) }
+        // And what the row above it may take its colour from (PageColour).
+        if let tab = tab(for: webView) { tab.tint.changed(tab.built) }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -13164,6 +13166,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // small window stop here: the rest is for a tab in the row.
         if let tab = popupTab(for: webView) { duskLook(tab) }
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
+        // Again, for a page whose top came in late.
+        tab.tint.changed(tab.built)
         tab.notePDF()
         if ownBoxWatch == tab.id { watchOwnBox(tab) }
         let typed = typedTo.removeValue(forKey: tab.id)

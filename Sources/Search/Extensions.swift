@@ -3508,6 +3508,8 @@ private struct ExtensionButtons: View {
                                           set: { if !$0 { extensions.menuOwner = PuzzleList.closed(owner: extensions.menuOwner, key: key, live: live) } }),
                      hangingFrom: edge) {
                 ExtensionMenu(browser: browser, extensions: extensions)
+                    // A popover on its own ground, whatever its button is on.
+                    .environment(\.greys, .white)
             }
             // Hidden, it stays as a point to hang the list and popups
             // from: an extension's own key still opens them.
@@ -3553,7 +3555,7 @@ private struct ExtensionButtons: View {
 
         private var corner: CGFloat { plated ? 10 : 8 }
         private var ground: Color {
-            plated ? (hovering ? greys.pinLive : greys.tile) : hovering ? Palette.hover : .clear
+            plated ? (hovering ? greys.pinLive : greys.tile) : hovering ? greys.hover : .clear
         }
 
         var body: some View {

@@ -72,6 +72,7 @@ enum SettingsFile {
         bool("sidebar.icons.crossMiddle", \.iconCrossInMiddle),
         bool("address.shown", \.addressLine),
         choice("address.place", \.addressPlace),
+        bool("address.pageColour", \.pageColourAddress),
         bool("bookmarks.bar", \.bookmarksBar),
         bool("bookmarks.side", \.bookmarksInSidebar),
         sites("tabs.awakeSites", \.awakeSites),

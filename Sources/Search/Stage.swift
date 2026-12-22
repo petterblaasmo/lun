@@ -868,6 +868,7 @@ final class StageView: NSView {
             guard corner != oldValue, !cardDriven else { return }
             wantsLayer = true
             layer?.cornerRadius = corner
+            layer?.maskedCorners = roundCorners
             layer?.cornerCurve = .continuous
             layer?.masksToBounds = corner > 0
         }
@@ -936,6 +937,19 @@ final class StageView: NSView {
 
     /// Round at the foot alone, under the address row (CardClip.squareTop).
     var squaresTop = false
+    /// The rows above are in the page's colour (PaneStage.joined): square at
+    /// the top against them, whatever the window's card last said.
+    var joined = false {
+        didSet {
+            guard joined != oldValue else { return }
+            // Now, card or no card: in a window that hasn't moved since it
+            // opened, the card may have said nothing yet (CardClip's Rider,
+            // told before it had a window), and applyCard does nothing.
+            wantsLayer = true
+            layer?.maskedCorners = roundCorners
+            needsLayout = true
+        }
+    }
     /// The card in this view's middle across, or from its leading edge
     /// (CardClip.centred).
     private var cardCentred = true
@@ -946,7 +960,7 @@ final class StageView: NSView {
     /// page (CardClip.laid), the card's top on its way to the window's.
     private var cardDown: CGFloat = 0
     private var roundCorners: CACornerMask {
-        guard squaresTop else { return [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner] }
+        guard squaresTop || joined else { return [.layerMinXMinYCorner, .layerMaxXMinYCorner, .layerMinXMaxYCorner, .layerMaxXMaxYCorner] }
         return isFlipped ? [.layerMinXMaxYCorner, .layerMaxXMaxYCorner] : [.layerMinXMinYCorner, .layerMaxXMinYCorner]
     }
 

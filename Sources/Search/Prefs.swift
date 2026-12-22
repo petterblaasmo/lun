@@ -420,6 +420,11 @@ final class Preferences: ObservableObject {
     @Published var addressPlace: AddressPlace {
         didSet { store.set(addressPlace.rawValue, forKey: "address.place") }
     }
+    /// That row in the colour along the page's top (PageColour.swift),
+    /// rather than the window's own. Off unless asked for.
+    @Published var pageColourAddress: Bool {
+        didSet { store.set(pageColourAddress, forKey: "address.pageColour") }
+    }
     /// The ground the card and the column sit on as glass: what is behind
     /// the window shows through, blurred (see Glass.swift). Off unless
     /// turned on.
@@ -1634,6 +1639,7 @@ final class Preferences: ObservableObject {
         Scrollbars.fade = fades
         addressWidth = store.string(forKey: "address.width").flatMap(AddressWidth.init) ?? .small
         addressPlace = store.string(forKey: "address.place").flatMap(AddressPlace.init) ?? .side
+        pageColourAddress = store.bool(forKey: "address.pageColour")
         glass = store.bool(forKey: "window.glass")
         menuBarOverPage = store.bool(forKey: "window.menuBarOver")
         glassDark = min(1, max(0, store.double(forKey: "window.glass.dark")))
@@ -2040,6 +2046,7 @@ final class Preferences: ObservableObject {
         take(\.scrollbarsFade, store.bool(forKey: "scrollbars.fade"))
         take(\.addressWidth, "address.width", store.string(forKey: "address.width").flatMap(AddressWidth.init), or: .small)
         take(\.addressPlace, "address.place", store.string(forKey: "address.place").flatMap(AddressPlace.init), or: .side)
+        take(\.pageColourAddress, store.bool(forKey: "address.pageColour"))
         take(\.glass, store.bool(forKey: "window.glass"))
         take(\.menuBarOverPage, store.bool(forKey: "window.menuBarOver"))
         take(\.glassDark, min(1, max(0, store.double(forKey: "window.glass.dark"))))

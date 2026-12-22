@@ -55,6 +55,8 @@ final class FollowFileTests: XCTestCase {
             "bookmarksIconsOnly",
             // The address bar above the page or in the sidebar (#235).
             "addressPlace",
+            // That row in the page's colour (#1701).
+            "pageColourAddress",
             // The New Tab row under the tabs in the column (#359).
             "showsNewTabRow",
             // The app icon in the Dock is part of the look.

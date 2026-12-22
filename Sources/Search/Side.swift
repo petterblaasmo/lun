@@ -3968,7 +3968,7 @@ struct Door: View {
                 // through, so it stands off whatever it lies on. An opaque
                 // mid grey vanished on glass with Transparency up, where the
                 // ground is whatever is behind the window.
-                .foregroundStyle(on || strong ? Palette.ink : (lit ? Palette.ink : greys.muted))
+                .foregroundStyle(on || strong ? greys.ink : (lit ? greys.ink : greys.muted))
                 .offset(x: nudge)
                 .frame(width: 26, height: 26)
                 .background(

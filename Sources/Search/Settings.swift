@@ -1298,6 +1298,19 @@ struct SettingsPanel: View {
                 }
                 .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
+        case "address.shown":
+            // The row in the page's colour, folded in: a line, not a row of
+            // its own, and only with the row there to take it (#1701).
+            if browser.layout.toolbar {
+                Rule()
+                Line("In the page's colour", "The address bar takes the colour along the top of the page") {
+                    Switch(on: Binding(
+                        get: { prefs.pageColourAddress },
+                        set: { on in withAnimation(Motion.dissolve) { prefs.pageColourAddress = on } }
+                    ))
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
+            }
         case "launcher.on":
             // Also with Lun in front, folded in: only with the key on (#776).
             if prefs.launcher {
