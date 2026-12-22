@@ -25,15 +25,19 @@ final class AgentDone: ObservableObject {
     @MainActor
     final class Done: Identifiable {
         let id = UUID()
+        /// What it calls itself: the same agent, back, is known by it.
         let client: String
+        /// What the window called it (AgentSession.name).
+        let name: String
         fileprivate(set) var pages: [Tab.ID]
         weak var browser: Browser?
         /// What it did (AgentSummary), and whether that is open.
         fileprivate(set) var summary: AgentSummary
         fileprivate(set) var summaryOpen = false
 
-        init(client: String, pages: [Tab.ID], browser: Browser, summary: AgentSummary) {
+        init(client: String, name: String, pages: [Tab.ID], browser: Browser, summary: AgentSummary) {
             self.client = client
+            self.name = name
             self.pages = pages
             self.browser = browser
             self.summary = summary
@@ -48,7 +52,7 @@ final class AgentDone: ObservableObject {
         /// "Claude Code is done · 2 pages".
         var line: String {
             let count = left.count
-            return "\(client) is done" + (count == 0 ? "" : count == 1 ? " · 1 page" : " · \(count) pages")
+            return "\(name) is done" + (count == 0 ? "" : count == 1 ? " · 1 page" : " · \(count) pages")
         }
     }
 
@@ -60,10 +64,11 @@ final class AgentDone: ObservableObject {
 
     /// An agent gone: Done in its window, if it did anything or left a
     /// page; stopped by you, only if it left a page.
-    func finished(client: String, pages: [Tab], in browser: Browser, summary: AgentSummary, stopped: Bool = false) {
+    func finished(client: String, name: String? = nil, pages: [Tab], in browser: Browser, summary: AgentSummary, stopped: Bool = false) {
         all.removeAll { $0.browser == nil }
         guard !pages.isEmpty || (!summary.isEmpty && !stopped) else { return }
-        all.append(Done(client: client.isEmpty ? "Agent" : client, pages: pages.map(\.id), browser: browser, summary: summary))
+        let client = client.isEmpty ? "Agent" : client
+        all.append(Done(client: client, name: name ?? client, pages: pages.map(\.id), browser: browser, summary: summary))
         var here = dones(in: browser)
         while here.count > Self.most, let quiet = here.first(where: { $0.left.isEmpty }) ?? here.first {
             if quiet.left.isEmpty { all.removeAll { $0 === quiet } } else { close(quiet) }
@@ -126,9 +131,9 @@ final class AgentDone: ObservableObject {
     /// For the bench.
     var state: [[String: Any]] {
         all.map { done in
-            ["client": done.client, "left": done.left.map { Bench.short($0) }, "line": done.line,
+            ["client": done.client, "name": done.name, "left": done.left.map { Bench.short($0) }, "line": done.line,
              "asleep": done.left.filter(\.asleep).map { Bench.short($0) },
-             "summary": done.summary.text(client: done.client, left: done.left.count),
+             "summary": done.summary.text(client: done.name, left: done.left.count),
              "sentence": done.summary.sentence(left: done.left.count), "summaryOpen": done.summaryOpen]
         }
     }
@@ -233,14 +238,14 @@ private struct AgentDoneFace: View {
                 }
                 .buttonStyle(Gives(to: 0.98))
                 .focusable(false)
-                .help("What \(done.client) did")
+                .help("What \(done.name) did")
                 if hovering { cross.transition(.opacity) }
             }
             if !pages.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(pages) { tab in
-                        AgentPageRow(tab: tab, client: done.client, need: nil) { [browser] in
-                            AgentLab.shared.watch(tab, client: done.client, in: browser)
+                        AgentPageRow(tab: tab, client: done.name, need: nil) { [browser] in
+                            AgentLab.shared.watch(tab, client: done.name, in: browser)
                         }
                     }
                 }
@@ -269,7 +274,7 @@ private struct AgentDoneFace: View {
         Button(action: open) {
             HStack(spacing: 5) {
                 check
-                Text(done.client)
+                Text(done.name)
                     .font(.system(size: 12))
                     .lineLimit(1)
                     .truncationMode(.tail)

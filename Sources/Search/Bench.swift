@@ -908,7 +908,7 @@ final class Bench {
             // one's alone, as its card's.
             case "stop":
                 if let client = request["client"] as? String {
-                    guard let one = agents.sessions.first(where: { $0.client == client }) else {
+                    guard let one = agents.sessions.first(where: { $0.name == client }) else {
                         answer(["error": "no agent \(client)"]); return
                     }
                     agents.stop(one)
@@ -916,10 +916,11 @@ final class Bench {
                     agents.stopSession()
                 }
             // An agent's page picked under its card (AgentControl.look), as
-            // a click on its row would: "page" its handle, or "id" the tab's.
+            // a click on its row would: "page" its handle (with "client", that
+            // agent's: each counts its pages from p1), or "id" the tab's.
             case "look":
                 if let handle = request["page"] as? String {
-                    guard agents.lookForTest(handle) else { answer(missing(request)); return }
+                    guard agents.lookForTest(handle, client: request["client"] as? String) else { answer(missing(request)); return }
                     break
                 }
                 let ref = (request["id"] as? String ?? "").lowercased()
@@ -940,7 +941,9 @@ final class Bench {
             // bar's button and its cross would: taken over, handed back,
             // left; and what it is.
             case "watch":
-                if let tab = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) })
+                // The one on the stage, with two agents asking at once.
+                if let tab = AgentLab.shared.hosted.flatMap({ AgentWatch.shared.shown($0.id) ? $0 : nil })
+                    ?? Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) })
                     ?? AgentLab.shared.hosted {
                     switch request["do2"] as? String ?? "state" {
                     case "take": AgentWatch.shared.press(tab.id, take: true)
@@ -1027,9 +1030,11 @@ final class Bench {
             }
             out["live"] = live
             out["active"] = browser.active.map { Bench.short($0) } ?? ""
-            if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
+            if let shown = AgentLab.shared.hosted.flatMap({ AgentWatch.shared.shown($0.id) ? $0 : nil })
+                ?? Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                 var watched = AgentWatch.shared.state(shown.id)
                 watched["inWindow"] = AgentLab.shared.hosted === shown
+                watched["bar"] = AgentLab.shared.model?.client ?? ""
                 out["watch"] = watched
             } else {
                 out["watch"] = ["shown": false]

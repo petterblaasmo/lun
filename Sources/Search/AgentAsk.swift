@@ -96,7 +96,7 @@ final class AgentAsk: ObservableObject {
     func clear(_ tab: Tab, client: String, session: UUID, what: String, submits: Bool,
                resume: @escaping () -> Void, refuse: @escaping (AgentRefusal) -> Void) -> Bool {
         guard submits, let host = Self.site(tab.address), sites.contains(host) else { return true }
-        let key = "\(tab.id)|\(what)"
+        let key = Self.key(tab.id, session, what)
         if granted.remove(key) != nil { return true }
         if declined.remove(key) != nil {
             refuse(Self.declined(host))
@@ -107,6 +107,11 @@ final class AgentAsk: ObservableObject {
             old.resume = nil
             old.refuse = nil
             waiting(Self.waiting(old.host))
+        }
+        // Another agent's, in a tab of yours both work in: no longer up, so
+        // no longer a need of that one's.
+        if let old = questions[tab.id], old.session != session {
+            AgentNeeds.shared.resolve(old.session, tab: tab.id, .submit)
         }
         let question = Question(what: what, host: host, client: client, session: session)
         question.resume = resume
@@ -128,7 +133,7 @@ final class AgentAsk: ObservableObject {
         guard let question = questions.removeValue(forKey: tab.id) else { return }
         AgentMarks.shared.release(tab.id)
         AgentNeeds.shared.resolve(question.session, tab: tab.id, .submit)
-        granted.insert("\(tab.id)|\(question.what)")
+        granted.insert(Self.key(tab.id, question.session, question.what))
         let resume = question.resume
         question.resume = nil
         question.refuse = nil
@@ -145,8 +150,25 @@ final class AgentAsk: ObservableObject {
             question.refuse = nil
             refuse(Self.declined(question.host))
         } else {
-            declined.insert("\(tab.id)|\(question.what)")
+            declined.insert(Self.key(tab.id, question.session, question.what))
         }
+    }
+
+    /// What an answer kept for the next try is for: that step, in that tab,
+    /// by the agent you answered. Two agents may work in one dev tab of
+    /// yours, and a yes to one never lets the other's same step through.
+    private static func key(_ tab: Tab.ID, _ session: UUID, _ what: String) -> String { "\(tab)|\(session)|\(what)" }
+
+    /// An agent gone: what it asked in a tab of yours goes too, as nobody is
+    /// left to hear the answer.
+    func forget(session: UUID) {
+        for (id, question) in questions where question.session == session {
+            questions[id] = nil
+            AgentMarks.shared.release(id)
+            AgentNeeds.shared.resolve(session, tab: id, .submit)
+        }
+        granted = granted.filter { !$0.contains("|\(session)|") }
+        declined = declined.filter { !$0.contains("|\(session)|") }
     }
 
     /// Its agent gone: nothing left asked in its tabs.
@@ -172,7 +194,7 @@ final class AgentAsk: ObservableObject {
     /// For the bench.
     var state: [String: Any] {
         ["sites": sites.sorted(),
-         "questions": questions.map { ["tab": String($0.key.uuidString.prefix(8)).lowercased(), "what": $0.value.what,
+         "questions": questions.map { ["tab": String($0.key.uuidString.prefix(8)).lowercased(), "what": $0.value.what, "client": $0.value.client,
                                         "waiting": $0.value.waiting] }]
     }
 }

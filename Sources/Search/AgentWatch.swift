@@ -113,6 +113,8 @@ final class AgentWatch {
         watch.returning = false
         guard watch.held, watches[watch.tab.id] === watch else { return }
         watch.held = false
+        // Done as asked: the bar no longer says it asks.
+        watch.ask = nil
         watch.handedBack += 1
         AgentNeeds.shared.resolve(page: watch.tab.id)
         // The keys out of the page, and with them any password lock (#693).
