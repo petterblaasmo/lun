@@ -168,8 +168,13 @@ final class ToggleLookTests: XCTestCase {
         }
     }
 
-    /// The app takes a look on the run loop's next turn (Look.apply).
-    private func settle() { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
+    /// The app takes a look on the main queue's next turn (Look.apply): once
+    /// a turn asked for after it has come, it has it, however slow the Mac.
+    private func settle() {
+        let turn = expectation(description: "the main queue's next turn")
+        DispatchQueue.main.async { turn.fulfill() }
+        wait(for: [turn], timeout: 30)
+    }
 
     /// A new tab with its field up, or with `floating` a page with ⌘T's over it.
     private func withBrowser(floating: Bool = false, _ body: (Browser) throws -> Void) rethrows {
