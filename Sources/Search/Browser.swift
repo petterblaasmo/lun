@@ -11187,6 +11187,7 @@ final class Browser: NSObject, ObservableObject {
     func take(_ offer: Suggestion) {
         // ⌘K's own last row, chosen with the pointer: a new tab, as Return.
         let aside = summoning && active?.isBlank == false
+        let finding = summoning
         summoning = false
         if case .command(let command) = offer.kind {
             command.run(on: self)
@@ -11197,6 +11198,8 @@ final class Browser: NSObject, ObservableObject {
                tab.shy == blank.shy, split(for: tab)?.contains(blank.id) != true {
                 fill(blank, with: tab)
             } else {
+                // Found: the words were for that, not the empty tab's own.
+                if finding { typed = "" }
                 select(tab)
             }
         } else if launching || aside {
@@ -11350,6 +11353,7 @@ final class Browser: NSObject, ObservableObject {
         if let picked, offers.indices.contains(picked),
            let id = offers[picked].tab,
            let tab = tabs.first(where: { $0.id == id }) {
+            let finding = summoning
             summoning = false
             // From the empty page of a pair: that tab comes into the pair.
             if let blank = active, blank.isBlank, split(for: blank) != nil, !aside,
@@ -11357,6 +11361,8 @@ final class Browser: NSObject, ObservableObject {
                 fill(blank, with: tab)
                 return
             }
+            // Found: the words were for that, not the empty tab's own.
+            if finding { typed = "" }
             select(tab)
             editing = false
             typed = ""

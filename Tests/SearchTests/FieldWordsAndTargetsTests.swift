@@ -98,4 +98,23 @@ final class FieldWordsAndTargetsTests: XCTestCase {
         XCTAssertFalse(browser.parked[home]?.tabs.contains { $0 === empty } ?? true)
         browser.switchSpace(to: home)
     }
+
+    /// ⌘K on an empty tab, its words forgotten once they found a tab, by
+    /// Return or by a click. An empty tab with nothing typed goes when left.
+    func testWordsThatFoundATabAreNotTheEmptyTabsOwn() throws {
+        for click in [false, true] {
+            let one = page("one"), empty = blank()
+            browser.showRow([one, empty], active: empty.id)
+            empty.draft = "on"
+            browser.typed = "on"
+            browser.summon()
+            browser.typed = "one"
+            let row = try XCTUnwrap(browser.offers.first)
+            XCTAssertEqual(row.tab, one.id)
+            if click { browser.take(row) } else { browser.submit() }
+            XCTAssertEqual(browser.activeID, one.id)
+            XCTAssertEqual(browser.typed, "")
+            XCTAssertEqual(empty.draft, "")
+        }
+    }
 }
