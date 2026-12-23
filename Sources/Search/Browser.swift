@@ -105,6 +105,8 @@ final class Browser: NSObject, ObservableObject {
                 DispatchQueue.main.async { held.forEach { $0.present() } }
             }
             guard oldValue != activeID else { return }
+            // Last, once the tab just left has its words (see below).
+            defer { leavePrivateWords() }
             // Another window's card may take the page this one just left
             // (PageHandover.swift): once this change is through.
             if mirrors, twinsJoined {
@@ -6404,6 +6406,24 @@ final class Browser: NSObject, ObservableObject {
     private var launchDraft = ""
     /// Typed over a private page: only another private page gets it back.
     private var launchDraftIsPrivate = false
+
+    /// The tab last in front is private, and so is what is in the field.
+    /// Kept, as that tab may be out of the row by the time another is in
+    /// front: nothing is, for a moment, when a window's only tab moves away.
+    private var wordsArePrivate = false
+
+    /// Another tab is in front, however it came there: words typed over a
+    /// private page, or in a private new tab, don't stay in the field over a
+    /// regular one. Picking a tab always let go of them, but not a page
+    /// opening a window in front, nor the only tab moved to another window
+    /// or space, which leaves an empty one with the field still up (upstream
+    /// Search #2771).
+    private func leavePrivateWords() {
+        guard let front = active else { return }
+        let crossed = wordsArePrivate && !front.shy
+        wordsArePrivate = front.shy
+        if crossed, !typed.isEmpty { typed = "" }
+    }
 
     /// The words in the field now up, for another of its keys to carry on
     /// with: ⌘T, ⌘L and ⌘K change where Return goes, not what was typed.

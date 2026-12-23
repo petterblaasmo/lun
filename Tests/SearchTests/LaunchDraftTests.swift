@@ -73,4 +73,59 @@ final class LaunchDraftTests: XCTestCase {
         browser.launch()
         XCTAssertEqual(browser.typed, "swift actors")
     }
+
+    /// The window's only tab, private, moved to another space with the field
+    /// up: the regular tab left in its place has none of its words, nor a
+    /// question for the engine. Each key's field alike.
+    func testTheOnlyPrivateTabMovedAwayTakesItsWordsWithIt() {
+        let prefs = browser.prefs
+        let was = (prefs.usesSpaces, prefs.engineSuggests, browser.spaces)
+        prefs.usesSpaces = true
+        prefs.engineSuggests = true
+        let other = Space(id: UUID(), name: "Other", colour: 0)
+        browser.spaces.append(other)
+        defer {
+            (prefs.usesSpaces, prefs.engineSuggests, browser.spaces) = was
+            Disk.drain()
+            try? FileManager.default.removeItem(at: Store.file("session-\(other.id.uuidString).json"))
+        }
+        let raise: [(String, () -> Void)] = [
+            ("⌘T", { self.browser.launch() }), ("⌘K", { self.browser.summon() }), ("⌘L", { self.browser.edit() })]
+        for (key, up) in raise {
+            let secret = page("secret", shy: true)
+            browser.showRow([secret], active: secret.id)
+            up()
+            browser.typed = "a private matter"
+            browser.move(secret, toSpace: other.id)
+            XCTAssertEqual(browser.active?.shy, false, key)
+            XCTAssertEqual(browser.typed, "", key)
+            XCTAssertNil(browser.engineQuestion(for: browser.typed), key)
+            browser.dismiss()
+        }
+    }
+
+    /// A page that opens a window in front puts its tab there without
+    /// picking it (createWebViewWith): the words of a private new tab stay
+    /// that tab's, out of the field over the regular one.
+    func testARegularTabPutInFrontHasNoneOfThePrivateWords() {
+        let secret = Tab(shy: true), regular = Tab(configuration: Web.configuration(space: browser.spaceID))
+        browser.showRow([secret, regular], active: secret.id)
+        browser.typed = "a private matter"
+        browser.activeID = regular.id
+        XCTAssertEqual(browser.typed, "")
+        XCTAssertEqual(regular.draft, "")
+        browser.select(secret)
+        XCTAssertEqual(browser.typed, "a private matter", "its own words, back in it alone")
+        XCTAssertEqual(regular.draft, "")
+    }
+
+    func testARegularTabsWordsAreStillItsDraft() {
+        let one = Tab(configuration: Web.configuration(space: browser.spaceID)), two = page("two"), secret = page("secret", shy: true)
+        browser.showRow([one, two, secret], active: one.id)
+        browser.typed = "swift actors"
+        browser.select(secret)
+        browser.select(two)
+        browser.select(one)
+        XCTAssertEqual(browser.typed, "swift actors")
+    }
 }
