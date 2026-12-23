@@ -9127,6 +9127,30 @@ final class Browser: NSObject, ObservableObject {
             ?? pins.first { Browser.samePage(url, $0.address) }
     }
 
+    /// A bookmark clicked in the column, or in a folder's menu opened from
+    /// it: the tab already on its address in this space, and a new one only
+    /// when there is none (#1746). The bookmark has its row there already,
+    /// and each click added another for its page under it. Nothing ties the
+    /// two together: a tab that has gone on to another page isn't the
+    /// bookmark's any more. ⌘-click still opens another.
+    func openSideBookmark(_ url: URL, behind: Bool = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false) {
+        guard !behind, let tab = openTab(at: url) else { return openBookmark(url, behind: behind) }
+        select(entry(tab))
+        // After it, so that words in an empty tab left behind are kept as
+        // its draft; and for the tab already in front, which select leaves
+        // with the field still over it.
+        editing = false
+        typed = ""
+    }
+
+    /// The tab of this window's space that is on `url`: the one in front if
+    /// it is, else a pin, else the first in the row. Never a script's or an
+    /// agent's, nor a private one from a window that isn't, or the reverse.
+    func openTab(at url: URL) -> Tab? {
+        let open = tabs.filter { $0.shy == isPrivate && !$0.bench && Browser.samePage(url, $0.address) }
+        return open.first { $0.id == activeID } ?? open.first { $0.pin != nil } ?? open.first
+    }
+
     func openBookmark(_ url: URL) {
         openBookmark(url, behind: NSApp.currentEvent?.modifierFlags.contains(.command) ?? false)
     }
