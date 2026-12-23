@@ -172,6 +172,12 @@ final class SideBookmarkReuseTests: XCTestCase {
 
         XCTAssertEqual(browser.activeSplit?.contains(left.id), true)
         XCTAssertEqual(count(mark, in: browser), 1)
+
+        // The keys go to the bookmark's own half, on screen beside the other.
+        browser.focusPane(right)
+        XCTAssertEqual(browser.activeID, right.id)
+        browser.openSideBookmark(mark, behind: false)
+        XCTAssertEqual(browser.activeID, left.id)
     }
 
     func testAnEmptyTabIsUsedOnlyWhenThePageIsOpenNowhere() throws {

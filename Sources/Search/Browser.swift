@@ -9135,7 +9135,8 @@ final class Browser: NSObject, ObservableObject {
     /// bookmark's any more. ⌘-click still opens another.
     func openSideBookmark(_ url: URL, behind: Bool = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false) {
         guard !behind, let tab = openTab(at: url) else { return openBookmark(url, behind: behind) }
-        select(entry(tab))
+        // Its own half of a pair, not the one that had the keys last.
+        select(tab)
         // After it, so that words in an empty tab left behind are kept as
         // its draft; and for the tab already in front, which select leaves
         // with the field still over it.
