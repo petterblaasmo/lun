@@ -168,6 +168,11 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         open.first { $0.file.download === download }?.file.ended(url)
     }
 
+    /// Lun asks for the same file again by itself: the window waits for it.
+    static func fileAskedAgain(_ download: WKDownload, as again: WKDownload) {
+        open.first { $0.file.download === download }?.file.download = again
+    }
+
     /// A page came after all, on Try again or Reload.
     static func pageCame(_ webView: WKWebView) {
         open.first { $0.tab.built === webView }?.file.clear()
@@ -1037,7 +1042,7 @@ final class LittleFile: ObservableObject {
     /// Nil while the window has a page, or waits for one.
     @Published var name: String?
     @Published private(set) var state = State.coming
-    private(set) weak var download: WKDownload?
+    fileprivate(set) weak var download: WKDownload?
 
     func began(_ download: WKDownload) {
         self.download = download

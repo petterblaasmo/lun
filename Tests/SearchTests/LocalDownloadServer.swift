@@ -84,6 +84,13 @@ final class LocalDownloadServer {
         return requests.filter { $0.path == path }.count
     }
 
+    /// The next request for it is the first again.
+    func forget(_ path: String) {
+        requestsLock.lock()
+        defer { requestsLock.unlock() }
+        requests.removeAll { $0.path == path }
+    }
+
     func ranges(_ path: String) -> [String?] {
         requestsLock.lock()
         defer { requestsLock.unlock() }
@@ -163,6 +170,30 @@ final class LocalDownloadServer {
                 + "Content-Length: 0\r\n"
                 + "Connection: close\r\n\r\n"
             _ = sendAll(client, Data(headers.utf8))
+            return
+        }
+
+        // Servers that hang up. "impatient": the first time, on a line nobody
+        // reads, a second after what the line takes; "gone": the same every
+        // time; "silent": keeps the line the first time and sends no more.
+        // "instant": with the first bytes; "empty": before them; "unsaid":
+        // with them, the file's length not said. The last three once.
+        let hangsUp: (bytes: Int, wait: TimeInterval)? = switch request.path {
+        case "/impatient.bin" where attempt == 1, "/gone.bin": (1024 * 1024, 1)
+        case "/silent.bin" where attempt == 1: (1024 * 1024, 30)
+        case "/instant.bin" where attempt == 1, "/unsaid.bin" where attempt == 1: (128 * 1024, 0)
+        case "/empty.bin" where attempt == 1: (0, 0)
+        default: nil
+        }
+        if let hangsUp {
+            let unsaid = request.path == "/unsaid.bin"
+            let headers = "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\n"
+                + "Content-Disposition: attachment; filename=\"fixture.bin\"\r\n"
+                + (unsaid ? "Transfer-Encoding: chunked\r\n" : "Accept-Ranges: bytes\r\nETag: \"fixture-v1\"\r\nContent-Length: \(payload.count)\r\n")
+                + "Connection: close\r\n\r\n"
+                + (unsaid ? String(hangsUp.bytes, radix: 16) + "\r\n" : "")
+            _ = sendAll(client, Data(headers.utf8) + payload.prefix(hangsUp.bytes) + (unsaid ? Data("\r\n".utf8) : Data()))
+            Thread.sleep(forTimeInterval: hangsUp.wait)
             return
         }
 
