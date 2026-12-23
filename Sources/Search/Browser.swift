@@ -11204,6 +11204,9 @@ final class Browser: NSObject, ObservableObject {
                 if finding { typed = "" }
                 select(tab)
             }
+        } else if let page = InternalPage(url: offer.url) {
+            // search://settings and the rest: the page's own tab, as Return.
+            show(page)
         } else {
             goFromField(to: offer.url, fromSwitcher: aside, aside: false, front: false,
                         typedAddress: false, guessed: false)

@@ -165,4 +165,24 @@ final class FieldWordsAndTargetsTests: XCTestCase {
         XCTAssertEqual(one.address?.host(), "one.example")
         XCTAssertFalse(browser.editing)
     }
+
+    /// search://history clicked is History in its own tab, as with Return:
+    /// not in the empty tab ⌘K was pressed on, nor over ⌘L's page.
+    func testAClickedPageOfLunsGetsItsOwnTab() throws {
+        let one = page("one"), empty = blank()
+        browser.showRow([one, empty], active: empty.id)
+        browser.summon()
+        browser.typed = "search://history"
+        browser.take(try XCTUnwrap(browser.offers.last))
+        XCTAssertNil(empty.page, "not in the empty tab")
+        let history = try XCTUnwrap(browser.active)
+        XCTAssertEqual(history.page?.kind, .history)
+
+        browser.select(one)
+        browser.edit()
+        browser.typed = "search://history"
+        browser.take(Suggestion(key: "search://history", title: "", url: InternalPage(.history).url, kind: .known))
+        XCTAssertNil(one.page)
+        XCTAssertEqual(browser.activeID, history.id, "one of each")
+    }
 }
