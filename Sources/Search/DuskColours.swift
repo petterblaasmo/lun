@@ -733,6 +733,7 @@ enum DuskColours {
 
       var refresh = function () {
         if (!started || over) return;
+        listen();
         took.refreshes++;
         var t = performance.now();
         // A root whose host has left the page goes with it.
@@ -1027,18 +1028,27 @@ enum DuskColours {
         if (/^insert(Paragraph|LineBreak)$/.test(type)) return at.collapsed && !!words;
         return /^delete(Content|Word)/.test(type) && !at.collapsed && words && at.endOffset - at.startOffset < words;
       };
-      addEventListener('beforeinput', function (e) {
+      var edited = function (e) {
         var el = e.composedPath()[0];
         if (showing && el && el.isContentEditable && !plain(e)) lend();
-      }, true);
-      ['copy', 'cut'].forEach(function (type) { addEventListener(type, lend, true); });
+      };
       // Not something the page has made draggable: a picture of it is what
       // is dragged, and that is to look as it does.
-      addEventListener('dragstart', function (e) {
+      var dragged = function (e) {
         var el = e.composedPath()[0];
         if (el && el.nodeType !== 1) el = el.parentElement;
         if (el && !el.closest('[draggable="true"]')) lend();
-      }, true);
+      };
+      // Again at every refresh, which does nothing where they are there
+      // still: a frame written with document.open(), as some editors' are,
+      // has every listener taken off it.
+      var listen = function () {
+        addEventListener('beforeinput', edited, true);
+        addEventListener('copy', lend, true);
+        addEventListener('cut', lend, true);
+        addEventListener('dragstart', dragged, true);
+      };
+      listen();
 
       return {
         start: start,
