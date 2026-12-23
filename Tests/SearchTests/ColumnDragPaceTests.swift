@@ -38,7 +38,9 @@ final class ColumnDragPaceTests: XCTestCase {
     func testCarryingARowPublishesNothingUntilItIsLetGo() async throws {
         let browser = makeBrowser(tabs: 25)
         browser.select(browser.tabs[0])
-        let window = makeWindow(browser, height: 900)
+        // Tall enough for every row: scrolled to the row pressed, as a slow
+        // Mac did, another place is under the hand.
+        let window = makeWindow(browser, height: 1000)
         try await settle()
         let order = browser.tabs.map(\.id)
         let step = browser.layout.sideRow + 2  // and the gap under it (SideBar.gap)
@@ -173,6 +175,9 @@ final class ColumnDragPaceTests: XCTestCase {
     /// not a gap's two points lower.
     func testCarryingTheFirstRowMovesNoOtherButTheOnePassed() async throws {
         let browser = makeBrowser(tabs: 4)
+        // It rests half across the row it passed: on a slow Mac long enough
+        // for letting go to make a split of the two.
+        browser.prefs.splitView = false
         let t = browser.tabs
         browser.select(t[0])
         let window = makeWindow(browser, height: 300)
