@@ -93,6 +93,10 @@ final class FetchEntry: ObservableObject, Identifiable {
     var inDefaultFolder = false
     /// Already asked about once after the folder refused it (idea 1324).
     var askedAfterRefusal = false
+    /// The question where to save it is up; and when it was answered. A
+    /// server may hang up meanwhile (see Browser.asksAgain, #1749).
+    var asking = false
+    var answered: Date?
     var download: WKDownload?
     @Published var pendingStop: StopAction?
     var operationID = UUID()
