@@ -420,6 +420,11 @@ final class Preferences: ObservableObject {
     @Published var addressPlace: AddressPlace {
         didSet { store.set(addressPlace.rawValue, forKey: "address.place") }
     }
+    /// That row in the colour along the page's top (PageColour.swift),
+    /// rather than the window's own. Off unless asked for.
+    @Published var pageColourAddress: Bool {
+        didSet { store.set(pageColourAddress, forKey: "address.pageColour") }
+    }
     /// The ground the card and the column sit on as glass: what is behind
     /// the window shows through, blurred (see Glass.swift). Off unless
     /// turned on.
@@ -437,6 +442,13 @@ final class Preferences: ObservableObject {
     /// How much grain lies over it, nought to one (GlassGround.mostGrain).
     @Published var glassGrain: Double {
         didSet { store.set(glassGrain, forKey: "window.glass.grain") }
+    }
+    /// How much black lies on the glass, over the blur and under the space's
+    /// colour: nought, none, to one. For titles over a bright desktop, which
+    /// Transparency can't help: it is how much colour there is, not how dark.
+    /// Drawn in a dark window only, and kept in a light one (GlassGround.darkLayer).
+    @Published var glassDark: Double {
+        didSet { store.set(glassDark, forKey: "window.glass.dark") }
     }
     /// How see-through the glass is: nought, as much of the space's colour
     /// as glass takes (GlassGround.mostTint); one, the glass alone, frosted,
@@ -1627,8 +1639,10 @@ final class Preferences: ObservableObject {
         Scrollbars.fade = fades
         addressWidth = store.string(forKey: "address.width").flatMap(AddressWidth.init) ?? .small
         addressPlace = store.string(forKey: "address.place").flatMap(AddressPlace.init) ?? .side
+        pageColourAddress = store.bool(forKey: "address.pageColour")
         glass = store.bool(forKey: "window.glass")
         menuBarOverPage = store.bool(forKey: "window.menuBarOver")
+        glassDark = min(1, max(0, store.double(forKey: "window.glass.dark")))
         glassGrain = (store.object(forKey: "window.glass.grain") as? Double).map { min(1, max(0, $0)) } ?? 0.2
         glassClear = (store.object(forKey: "window.glass.clear") as? Double).map { min(1, max(0, $0)) } ?? 0.5
         glassStyle = store.string(forKey: "window.glass.style").flatMap(GlassStyle.init) ?? .frosted
@@ -2032,8 +2046,10 @@ final class Preferences: ObservableObject {
         take(\.scrollbarsFade, store.bool(forKey: "scrollbars.fade"))
         take(\.addressWidth, "address.width", store.string(forKey: "address.width").flatMap(AddressWidth.init), or: .small)
         take(\.addressPlace, "address.place", store.string(forKey: "address.place").flatMap(AddressPlace.init), or: .side)
+        take(\.pageColourAddress, store.bool(forKey: "address.pageColour"))
         take(\.glass, store.bool(forKey: "window.glass"))
         take(\.menuBarOverPage, store.bool(forKey: "window.menuBarOver"))
+        take(\.glassDark, min(1, max(0, store.double(forKey: "window.glass.dark"))))
         take(\.glassGrain, "window.glass.grain", (store.object(forKey: "window.glass.grain") as? Double).map { min(1, max(0, $0)) }, or: 0.2)
         take(\.glassClear, "window.glass.clear", (store.object(forKey: "window.glass.clear") as? Double).map { min(1, max(0, $0)) }, or: 0.5)
         take(\.glassStyle, "window.glass.style", store.string(forKey: "window.glass.style").flatMap(GlassStyle.init), or: .frosted)

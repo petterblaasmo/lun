@@ -5871,7 +5871,12 @@ enum ExtensionShims {
         } : null;
         mendArgs(chrome.tabs.onUpdated, [2], told);
         // Given no tab, but in line behind the ones that are.
-        for (const name of ["onActivated", "onHighlighted", "onMoved", "onAttached", "onDetached", "onReplaced"]) mendArgs(chrome.tabs[name], []);
+        for (const name of ["onActivated", "onHighlighted", "onMoved", "onReplaced"]) mendArgs(chrome.tabs[name], []);
+        // WebKit says both of a page that only left a window, or only came
+        // into one (a peek hidden or back, Extensions.settle): the half
+        // about no window is left out, as Chrome has none.
+        mendArgs(chrome.tabs.onAttached, [], null, (args) => !!args[1] && args[1].newWindowId === -1);
+        mendArgs(chrome.tabs.onDetached, [], null, (args) => !!args[1] && args[1].oldWindowId === -1);
         mendArgs(chrome.action && chrome.action.onClicked, [0], null, null, true);
         mendArgs(chrome.contextMenus && chrome.contextMenus.onClicked, [1], null, null, true);
         mendArgs(chrome.menus && chrome.menus.onClicked, [1], null, null, true);
@@ -7874,14 +7879,14 @@ enum ExtensionShims {
         // nothing.
         case "tabs.private":
             guard let places = first as? [Any] else {
-                return owner.browsers.contains { $0.tabs.contains { $0.shy && owner.seen($0, for: context) } }
+                return owner.seesPrivate(context)
             }
             // A place that finds no tab says so (null), for a caller that
             // has to count "not known" as private (see inPrivateTab).
             return places.map { place -> Any in located(place, context: context, owner: owner).map { $0.shy } ?? NSNull() }
         case "tabs.move", "tabs.discard", "tabs.activate":
             guard let tab = located(first, context: context, owner: owner), let browser = owner.browser(of: tab) else { throw Unsupported(what: "No tab there") }
-            let visible = owner.visibleTabs(of: browser, for: context)
+            let visible = owner.rowTabs(of: browser, for: context)
             switch api {
             case "tabs.move":
                 let wanted = args.dropFirst().first as? Int ?? -1

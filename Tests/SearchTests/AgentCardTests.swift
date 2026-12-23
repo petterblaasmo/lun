@@ -57,6 +57,31 @@ final class AgentCardTests: XCTestCase {
         XCTAssertEqual(agents.shownIn, ObjectIdentifier(browser))
     }
 
+    /// Two agents of one name are told apart by a number, wherever the window
+    /// names them; one alone, or two of different names, have none.
+    func testTwoOfOneNameAreNumbered() throws {
+        XCTAssertEqual(AgentRules.number(for: "Codex", among: ["Claude Code"]), 1)
+        XCTAssertEqual(AgentRules.number(for: "Claude Code", among: ["Claude Code"]), 2)
+        XCTAssertEqual(AgentRules.number(for: "Claude Code", among: ["Claude Code 2"]), 1, "the first gone: its place is free")
+        XCTAssertEqual(AgentRules.number(for: "claude code", among: ["Claude Code"]), 2, "by any case")
+        XCTAssertEqual(AgentRules.number(for: "Claude Code", among: ["Claude Code", "Claude Code 2"]), 3,
+                       "one that calls itself by a numbered name can't share it")
+
+        let browser = Browser(record: WindowRecord())
+        browsers.append(browser)
+        let agents = AgentControl.shared
+        let shared = try XCTUnwrap(browser.tabs.first)
+        agents.showForTest("Claude Code", in: browser, also: ["Codex", "Claude Code"], yours: [shared])
+        XCTAssertEqual(agents.sessions.map(\.name), ["Claude Code", "Codex", "Claude Code 2"])
+        XCTAssertEqual(agents.sessions.map(\.client), ["Claude Code", "Codex", "Claude Code"], "what it is remembered by")
+        XCTAssertEqual(AgentWords.status(agents.sessions[2]), "Claude Code 2 is working")
+        XCTAssertEqual(agents.lineSession(for: shared)?.name, "Claude Code")
+
+        // The first gone, the second keeps its name.
+        agents.stop(agents.sessions[0])
+        XCTAssertEqual(agents.sessions.map(\.name), ["Codex", "Claude Code 2"])
+    }
+
     /// File › Stop Agent says what it stops: the one agent let in by name,
     /// or all of them. A question still up is left for Don't Allow, and
     /// with nobody let in its key does nothing.

@@ -56,7 +56,6 @@ final class TabLayoutPerWindowDrawnTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         browser.welcoming = false
-        browser.newsShowing = false
         browser.folded = false
         for (n, title) in titles.enumerated() {
             if n > 0 { browser.newTab() }

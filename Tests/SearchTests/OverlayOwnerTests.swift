@@ -203,7 +203,6 @@ final class OverlayOwnerTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         let tab = try XCTUnwrap(browser.active ?? browser.tabs.last)
         tab.restore(url: try XCTUnwrap(URL(string: "https://one.example/")), title: "one")
         XCTAssertEqual(browser.active?.isBlank, false)

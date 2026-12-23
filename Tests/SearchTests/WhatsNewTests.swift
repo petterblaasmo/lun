@@ -4,9 +4,8 @@ import XCTest
 @testable import Search
 
 /// What's new after an update, for Lun's own versions (WhatsNew.swift): which
-/// versions have an entry, what each says, who is shown the notice and where
-/// it goes. Lun's
-/// numbers (0.1.x) are lower than upstream's (1.0.x), so nothing here may
+/// versions have an entry, what each says, who gets the
+/// changelog opened and when. Lun's numbers (0.1.x) are lower than upstream's (1.0.x), so nothing here may
 /// rest on one of theirs being the earlier.
 @MainActor
 final class WhatsNewTests: XCTestCase {
@@ -36,7 +35,7 @@ final class WhatsNewTests: XCTestCase {
     private func due(_ version: String, seen: String?, welcoming: Bool = false, testing: Bool = false) -> Bool {
         store.removeObject(forKey: WhatsNew.seenKey)
         if let seen { store.set(seen, forKey: WhatsNew.seenKey) }
-        return WhatsNew.due(prefs: Shared.prefs, welcoming: welcoming, version: version, store: store, testing: testing)
+        return WhatsNew.due(welcoming: welcoming, version: version, store: store, testing: testing)
     }
 
     private func release(_ version: String) throws -> WhatsNew.Release {
@@ -51,7 +50,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testEveryVersionOfLunHasACardNewestFirst() {
         let versions = WhatsNew.releases.map(\.version)
-        XCTAssertEqual(versions, ["0.6.8", "0.6.7", "0.6.6", "0.6.5", "0.6.4", "0.6.3", "0.6.2", "0.6.1", "0.6.0", "0.5.3", "0.5.2", "0.5.1", "0.5.0", "0.4.11", "0.4.10", "0.4.9", "0.4.8", "0.4.7", "0.4.6", "0.4.5", "0.4.4", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.11", "0.3.10", "0.3.9", "0.3.8", "0.3.7", "0.3.6", "0.3.5", "0.3.4", "0.3.3", "0.3.2", "0.3.1", "0.3.0", "0.2.2", "0.2.1", "0.2.0", "0.1.13", "0.1.12", "0.1.11", "0.1.10", "0.1.9", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.1.2", "0.1.1", "0.1.0"])
+        XCTAssertEqual(versions, ["0.6.9", "0.6.8", "0.6.7", "0.6.6", "0.6.5", "0.6.4", "0.6.3", "0.6.2", "0.6.1", "0.6.0", "0.5.3", "0.5.2", "0.5.1", "0.5.0", "0.4.11", "0.4.10", "0.4.9", "0.4.8", "0.4.7", "0.4.6", "0.4.5", "0.4.4", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.11", "0.3.10", "0.3.9", "0.3.8", "0.3.7", "0.3.6", "0.3.5", "0.3.4", "0.3.3", "0.3.2", "0.3.1", "0.3.0", "0.2.2", "0.2.1", "0.2.0", "0.1.13", "0.1.12", "0.1.11", "0.1.10", "0.1.9", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.1.2", "0.1.1", "0.1.0"])
         for (newer, older) in zip(versions, versions.dropFirst()) {
             XCTAssertTrue(WhatsNew.older(older, than: newer), "\(older) before \(newer)")
         }
@@ -82,7 +81,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testEachVersionsDateAsItCameOut() {
         XCTAssertEqual(WhatsNew.releases.map(\.date),
-                       ["21 December", "21 December", "21 December", "19 December", "19 December", "18 December", "17 December", "17 December", "16 December", "16 December", "16 December", "14 December", "14 December", "13 December", "13 December", "11 December", "10 December", "10 December", "9 December", "9 December", "9 December", "9 December", "8 December", "7 December", "7 December", "7 December", "7 December", "6 December", "6 December", "6 December", "6 December", "6 December", "6 December", "5 December", "5 December", "4 December", "4 December", "4 December", "4 December", "4 December", "3 December", "3 December", "3 December", "2 December", "2 December", "1 December", "1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
+                       ["23 December", "21 December", "21 December", "21 December", "19 December", "19 December", "18 December", "17 December", "17 December", "16 December", "16 December", "16 December", "14 December", "14 December", "13 December", "13 December", "11 December", "10 December", "10 December", "9 December", "9 December", "9 December", "9 December", "8 December", "7 December", "7 December", "7 December", "7 December", "6 December", "6 December", "6 December", "6 December", "6 December", "6 December", "5 December", "5 December", "4 December", "4 December", "4 December", "4 December", "4 December", "3 December", "3 December", "3 December", "2 December", "2 December", "1 December", "1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
     }
 
     func testTheMockedUpCardsSayWhatTheMockupSays() throws {
@@ -114,17 +113,11 @@ final class WhatsNewTests: XCTestCase {
         }
     }
 
-    // MARK: - the notice and the page
-
-    func testTheNoticeSpeaksForTheNewest() {
-        XCTAssertEqual(WhatsNew.latest.version, WhatsNew.current?.version ?? WhatsNew.releases[0].version)
-    }
-
     // MARK: - the pills
 
     /// The choices a pill may stand for: those Settings keeps after the
     /// switches PR 388 retires.
-    private let offered: Set<String> = ["pins.favorites", "icloud", "handoff", "space.colour", "launcher.on", "spaces"]
+    private let offered: Set<String> = ["address.shown", "pins.favorites", "icloud", "handoff", "space.colour", "launcher.on", "spaces"]
 
     func testEveryPillIsAChoiceSettingsStillHas() throws {
         var rows: [String] = []
@@ -137,7 +130,7 @@ final class WhatsNewTests: XCTestCase {
                 rows.append(row.id)
             }
         }
-        XCTAssertEqual(rows, ["space.colour", "pins.favorites", "space.colour", "icloud", "spaces", "launcher.on"])
+        XCTAssertEqual(rows, ["address.shown", "space.colour", "pins.favorites", "space.colour", "icloud", "spaces", "launcher.on"])
     }
 
     func testOnlyAFeatureWithSomethingToDoHasAPill() throws {
@@ -199,33 +192,55 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertEqual(SettingsIndex.item("launcher.on")?.page, .browsing)
     }
 
-
     func testTheChangelogIsAtThisVersionsEntry() {
         XCTAssertEqual(WhatsNew.page(for: "0.6.3").absoluteString, "https://lunbrowser.com/changelog#0.6.3")
         XCTAssertEqual(WhatsNew.page().fragment, Updater.version)
     }
 
-    func testWhatsNewOpensTheChangelogInATabAndTheNoticeGoes() {
+    func testWhatsNewOpensTheChangelogInATab() {
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll() }
-        browser.newsShowing = true
         let before = browser.activeID
         WhatsNew.showAgain(in: browser)
-        XCTAssertFalse(browser.newsShowing, "the notice is answered")
         XCTAssertNotEqual(browser.activeID, before, "a new tab, in front")
-        let tab = browser.active
-        XCTAssertEqual((tab?.pending ?? tab?.address)?.absoluteString, WhatsNew.page().absoluteString)
+        XCTAssertEqual(address(browser.active), WhatsNew.page().absoluteString)
         XCTAssertNil(browser.pageTab(.notes), "no page of notes")
     }
 
-    func testTheNoticeSaysTheHeadlineAndWhereItGoes() {
-        XCTAssertTrue(WhatsNew.notice.hasSuffix("What's New opens lunbrowser.com/changelog in a new tab."))
-        if let current = WhatsNew.current { XCTAssertTrue(WhatsNew.notice.hasPrefix(current.headline)) }
+    func testAfterAnUpdateItOpensInFrontAndOnlyOnce() {
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let before = browser.activeID
+        XCTAssertTrue(due("0.6.9", seen: "0.6.8"))
+        WhatsNew.arrive(in: browser, version: "0.6.9", store: store)
+        XCTAssertNotEqual(browser.activeID, before)
+        XCTAssertEqual(address(browser.active), "https://lunbrowser.com/changelog#0.6.9")
+        XCTAssertFalse(WhatsNew.due(welcoming: false, version: "0.6.9", store: store, testing: false))
     }
 
+    func testItOpensBehindWhatIsBeingTyped() {
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        browser.newTab()
+        browser.typed = "half an addr"
+        let before = browser.activeID
+        WhatsNew.arrive(in: browser, version: "0.6.9", store: store)
+        XCTAssertEqual(browser.activeID, before)
+        XCTAssertEqual(browser.typed, "half an addr")
+        XCTAssertTrue(browser.tabs.contains { address($0) == "https://lunbrowser.com/changelog#0.6.9" })
+    }
 
+    /// The site is written after the release is out: until then its page is
+    /// missing, or ends at the version before.
+    func testItWaitsForTheSiteToHaveTheVersion() {
+        let page = Data("<article class=\"cl-rel\" id=\"0.6.10\">".utf8)
+        XCTAssertTrue(WhatsNew.lists("0.6.10", status: 200, body: page))
+        XCTAssertFalse(WhatsNew.lists("0.6.11", status: 200, body: page))
+        XCTAssertFalse(WhatsNew.lists("0.6.1", status: 200, body: page), "not the start of another's")
+        XCTAssertFalse(WhatsNew.lists("0.6.10", status: 404, body: page))
+    }
 
-
+    private func address(_ tab: Search.Tab?) -> String? { (tab?.pending ?? tab?.address)?.absoluteString }
 
     // MARK: - the pictures
 
@@ -233,6 +248,9 @@ final class WhatsNewTests: XCTestCase {
         // lunbrowser.com's changelog copies them from WhatsNew/.
         let folder = root.appendingPathComponent("WhatsNew")
         let paintings = WhatsNew.releases.map(\.painting)
+        XCTAssertEqual(paintings, ["astrup-moonlight-900.webp", "kittelsen-sledge-900.webp", "thaulow-night-900.webp", "munthe-evening-900.webp", "ekenaes-laundry-900.webp", "wentzel-evening-900.webp", "borgen-evening-900.webp", "sohlberg-akershus-900.webp", "kittelsen-road-900.webp", "astrup-kollen-900.webp", "backer-blue-900.webp", "balke-lighthouse-900.webp", "backer-lamplight-900.webp", "munch-winter-900.webp", "fearnley-winter-900.webp", "dahl-sognefjord-900.webp", "thaulow-river-900.webp", "thaulow-aker-900.jpg", "nielsen-hvaler-900.jpg", "sohlberg-roros-900.jpg", "jorde-christmas-900.jpg", "hansteen-snow-900.jpg", "munthe-snow-900.jpg", "wentzel-thaw-900.jpg", "sinding-reine-900.jpg", "collett-mesna-900.jpg", "eckersberg-valley-900.jpg", "backer-einabu-900.jpg", "ulfsten-harbour-900.jpg", "gloersen-vagsli-900.jpg", "baade-moonlight-900.jpg", "cappelen-holden-900.jpg", "kittelsen-sprite-900.jpg", "heyerdahl-mill-900.jpg", "krohg-leiv-900.jpg", "backer-evening-900.jpg", "egedius-storm-900.jpg", "skredsvig-grez-900.jpg", "normann-fishing-village-900.jpg", "munthe-courtyard-900.jpg", "werenskiold-september-900.jpg", "hertervig-tarn-900.jpg", "peterssen-summer-900.jpg", "sohlberg-rondane-900.jpg", "kittelsen-soria-900.jpg", "thaulow-simoa-900.jpg", "astrup-midsummer-900.jpg", "fearnley-labro-900.jpg", "gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
+                                   "dahl-stalheim-900.webp", "nielsen-hellesund-900.webp", "balke-nordkapp-900.webp",
+                                   "munch-starry-900.webp"])
         XCTAssertEqual(Set(paintings).count, paintings.count, "one painting each")
         for painting in paintings {
             XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent(painting).path), painting)
@@ -244,7 +262,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testOnlyTheNewestHasAPictureOfItsOwn() throws {
         let folder = root.appendingPathComponent("WhatsNew")
-        let hero = try XCTUnwrap(try release("0.6.8").hero)
+        let hero = try XCTUnwrap(try release("0.6.9").hero)
         for file in [hero.light, hero.dark] {
             XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent(file).path), file)
         }
@@ -262,7 +280,7 @@ final class WhatsNewTests: XCTestCase {
         }
         // A painting and a picture of its own for each release: the newest
         // only keeps its picture, so it grows by about a painting a version.
-        XCTAssertLessThan(bytes, 2_300_000)
+        XCTAssertLessThan(bytes, 2_350_000)
         let build = try String(contentsOf: root.appendingPathComponent("build.sh"), encoding: .utf8)
         XCTAssertFalse(build.contains("WhatsNew/"), "the app doesn't carry them: the site shows them")
         XCTAssertFalse(build.contains("CHANGELOG.md"), "the changelog is no longer in the app")
@@ -279,28 +297,22 @@ final class WhatsNewTests: XCTestCase {
 
     // MARK: - who is shown it
 
-    func testANewInstallIsNotShownTheNotice() {
+    func testANewInstallIsNotShownIt() {
         XCTAssertFalse(due("0.1.6", seen: nil, welcoming: true))
         XCTAssertEqual(store.string(forKey: WhatsNew.seenKey), "0.1.6", "and this version counts as seen")
-        XCTAssertFalse(WhatsNew.due(prefs: Shared.prefs, welcoming: false, version: "0.1.6", store: store, testing: false))
+        XCTAssertFalse(WhatsNew.due(welcoming: false, version: "0.1.6", store: store, testing: false))
     }
 
-    func testAnUpdateIsShownItOnceWhateverWasSeenLast() {
+    func testAnUpdateIsShownItWhateverWasSeenLastUntilItHasBeen() {
         // Nothing: every Lun before 0.1.4, which kept no version. 1.0.20:
         // a store upstream's Search wrote, a later number than any of Lun's.
         for seen in [nil, "0.1.2", "0.1.4", "1.0.20", "1.0.22"] {
             XCTAssertTrue(due("0.1.6", seen: seen), seen ?? "nothing")
-            XCTAssertEqual(store.string(forKey: WhatsNew.seenKey), "0.1.6")
-            XCTAssertFalse(WhatsNew.due(prefs: Shared.prefs, welcoming: false, version: "0.1.6", store: store, testing: false),
-                           "once: \(seen ?? "nothing")")
+            XCTAssertEqual(store.string(forKey: WhatsNew.seenKey), seen, "not seen before it has opened")
+            XCTAssertTrue(WhatsNew.due(welcoming: false, version: "0.1.6", store: store, testing: false), "so asked again")
         }
         XCTAssertFalse(due("0.1.6", seen: "0.1.6"))
     }
-
-
-
-
-
 
     func testAVersionWithNoCardShowsNone() {
         for version in ["0.1.99", "1.0.20", "dev"] {

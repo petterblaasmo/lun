@@ -123,7 +123,6 @@ final class LightsInRowTests: XCTestCase {
         browsers.append(second)
         second.folded = false
         second.welcoming = false
-        second.newsShowing = false
         first.window = nil
         second.window = window
         window.contentView = NSHostingView(rootView: ContentView(browser: second))
@@ -143,9 +142,10 @@ final class LightsInRowTests: XCTestCase {
         browser.folded = true
         XCTAssertTrue(browser.lightsInRow)
         browser.peeking = true
-        XCTAssertFalse(browser.lightsInRow, "out for a look, the column has them, as when it stays")
+        XCTAssertFalse(browser.lightsInRow, "the column out over the row's start has them")
+        XCTAssertTrue(browser.rowKeepsLights, "which keeps their room, so nothing in it moves")
         prefs.sidePosition = .right
-        XCTAssertFalse(browser.lightsInRow, "from the right too")
+        XCTAssertTrue(browser.lightsInRow, "from the right it is clear of them")
         browser.peeking = false
         browser.fullScreen = true
         XCTAssertFalse(browser.lightsInRow, "full screen: macOS's")
@@ -186,7 +186,6 @@ final class LightsInRowTests: XCTestCase {
             = (true, true, .page, .left, false, false, false, false, true, false)
         browser.folded = false
         browser.welcoming = false
-        browser.newsShowing = false
         browser.tabs.last?.restore(url: URL(string: "about:blank#one")!, title: "one")
         let window = FarWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1000, height: 560),
                                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

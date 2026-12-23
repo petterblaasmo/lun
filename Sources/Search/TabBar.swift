@@ -307,8 +307,6 @@ struct TabBar: View {
                         AgentDoneStatus(browser: browser, style: .door)
                         // A newer Search waiting (UpdateNotice).
                         UpdateNoticePill(prefs: browser.prefs)
-                        // Just updated: What's New (WhatsNew.swift).
-                        WhatsNewPill(browser: browser)
                         // Only while a download is running, and a moment after.
                         FetchDoor(browser: browser, fetches: browser.fetches)
                         // The site controls, Boost first in their card,
@@ -3011,15 +3009,20 @@ struct MiddleClick: NSViewRepresentable {
 /// by the render server and costs this process nothing.
 struct Ring: NSViewRepresentable {
     var size: CGFloat = 10
+    /// Another colour than the quiet grey, on a ground that isn't the window's.
+    var colour: NSColor? = nil
 
     func makeNSView(context: Context) -> RingView { RingView() }
-    func updateNSView(_ view: RingView, context: Context) {}
+    func updateNSView(_ view: RingView, context: Context) { view.colour = colour }
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: RingView, context: Context) -> CGSize? {
         CGSize(width: size, height: size)
     }
 
     final class RingView: NSView {
         private let ring = CAShapeLayer()
+        var colour: NSColor? {
+            didSet { if colour != oldValue { viewDidChangeEffectiveAppearance() } }
+        }
 
         override init(frame: NSRect) {
             super.init(frame: frame)
@@ -3056,7 +3059,7 @@ struct Ring: NSViewRepresentable {
         override func viewDidChangeEffectiveAppearance() {
             super.viewDidChangeEffectiveAppearance()
             effectiveAppearance.performAsCurrentDrawingAppearance {
-                ring.strokeColor = Palette.NS.muted.withAlphaComponent(0.7).cgColor
+                ring.strokeColor = (colour ?? Palette.NS.muted.withAlphaComponent(0.7)).cgColor
             }
         }
 

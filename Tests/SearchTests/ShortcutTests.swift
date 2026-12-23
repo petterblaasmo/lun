@@ -56,7 +56,6 @@ final class ShortcutTests: XCTestCase {
         prefs.floatingNewTab = false
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         // On a page, so ⌘T makes a tab rather than going to the empty one.
         browser.tabs[0].restore(url: URL(string: "about:blank#page")!, title: "Page")
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 900, height: 600),

@@ -862,6 +862,7 @@ final class DuskRelay: NSObject, WKScriptMessageHandler {
             }
             if tab.dusked != on {
                 tab.dusked = on
+                tab.tint.changesSoon(tab.built)
                 Dusk.shared.heard()
                 // Every frame on the page follows it.
                 for frame in tab.duskFrames {

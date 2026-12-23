@@ -20,7 +20,6 @@ final class CommandTKeepsTypedTests: XCTestCase {
         prefs.floatingNewTab = false
         let browser = Browser(record: WindowRecord(), privately: privately)
         browser.welcoming = false
-        browser.newsShowing = false
         return (browser, {
             browser.closeAll()
             prefs.floatingNewTab = floating

@@ -408,6 +408,17 @@ enum SpaceAppearance: String, CaseIterable, Codable, Hashable {
         }
     }
 
+    /// Whether the space's window is dark, asked from the picker: by what the
+    /// space asks for, since the picker's popover may be as the Mac is, and
+    /// for Auto by the app's, which the picker wears itself.
+    func isDark(or scheme: ColorScheme) -> Bool {
+        switch self {
+        case .auto: return scheme == .dark
+        case .light: return false
+        case .dark: return true
+        }
+    }
+
     /// Never fails: one a newer Search writes, or one that doesn't read,
     /// is Auto, the window as it always was. Failing here would fail the
     /// whole list of spaces.
@@ -976,6 +987,7 @@ struct SpaceLookPicker: View {
     @State private var pulling = false
     /// A drag's steps, which the picker follows (LookDraft).
     @ObservedObject private var draft: LookDraft
+    @Environment(\.colorScheme) private var scheme
 
     static let width: CGFloat = SpaceColourField.size.width + 32
     /// How many chips stand in a row.
@@ -1101,7 +1113,7 @@ struct SpaceLookPicker: View {
     }
 
     /// The strength and, without glass, the grain; with glass, the glass's
-    /// own two amounts as well.
+    /// own three amounts as well.
     private var amounts: some View {
         VStack(alignment: .leading, spacing: 12) {
             amount("drop.halffull", "Strength") { strengthControl }
@@ -1110,7 +1122,8 @@ struct SpaceLookPicker: View {
                 amount("aqi.medium", "Grain") { grainControl }
             }
             // With the window as glass (Settings › Appearance › Window ›
-            // Glass): how much of the colour lies over it, and its grain.
+            // Glass): how much of the colour lies over it, how much
+            // black under that, and its grain.
             // For every space alike, as the glass is the window's.
             if browser.prefs.glass {
                 amount("square.on.square.dashed", "Glass Transparency") {
@@ -1119,6 +1132,7 @@ struct SpaceLookPicker: View {
                     }
                     .accessibilityLabel("Glass Transparency")
                 }
+                darkLayer
                 amount("circle.dotted", "Glass Grain") {
                     TrackSlide(value: Binding(get: { browser.prefs.glassGrain }, set: { browser.prefs.glassGrain = $0 })) { lit in
                         GrainTrack(lit: lit)
@@ -1128,6 +1142,33 @@ struct SpaceLookPicker: View {
             }
         }
     }
+
+    /// The glass's dark layer. A light window has none (GlassGround.darkLayer):
+    /// shown there with what is kept, but not to be had, and why under it.
+    private var darkLayer: some View {
+        let off = !space.windowAppearance.isDark(or: scheme)
+        return VStack(alignment: .leading, spacing: 2) {
+            amount("circle.bottomhalf.filled", "Glass Dark Layer") {
+                TrackSlide(value: Binding(get: { browser.prefs.glassDark }, set: { browser.prefs.glassDark = $0 })) { _ in
+                    DarkTrack()
+                }
+                .accessibilityLabel("Glass Dark Layer")
+                .accessibilityHint(off ? Self.darkLayerNeeds : "")
+                .disabled(off)
+                .help(off ? Self.darkLayerNeeds
+                      : "How much black lies on the glass, under the colour: \(Int((browser.prefs.glassDark * 100).rounded()))%")
+            }
+            if off {
+                Text(Self.darkLayerNeeds)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Palette.muted)
+                    .padding(.leading, 26)
+                    .accessibilityHidden(true)
+            }
+        }
+    }
+
+    static let darkLayerNeeds = "Only in dark windows"
 
     /// An amount's row: its symbol, then its track.
     private func amount(_ symbol: String, _ name: String, @ViewBuilder _ control: () -> some View) -> some View {
@@ -1328,6 +1369,17 @@ struct GlassTrack: View {
         ZStack(alignment: .leading) {
             Palette.fill
             Palette.faint.mask(alignment: .leading) { Rectangle().frame(width: lit) }
+        }
+    }
+}
+
+/// The glass's dark layer: the bare track darkening to black, whole along
+/// its length as the strength's is, so it says what pulling it does.
+struct DarkTrack: View {
+    var body: some View {
+        ZStack {
+            Palette.fill
+            LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
         }
     }
 }

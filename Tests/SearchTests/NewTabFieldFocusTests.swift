@@ -18,7 +18,6 @@ final class NewTabFieldFocusTests: XCTestCase {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         let prefs = browser.prefs
         let saved = prefs.floatingNewTab
         prefs.floatingNewTab = false

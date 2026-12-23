@@ -25,7 +25,7 @@ struct AgentYourLine: View {
         HStack(spacing: 8) {
             AgentDot(lit: session.busy || question != nil)
                 .frame(width: 14)
-            Text(session.client)
+            Text(session.name)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(Palette.ink)
                 .lineLimit(1)
@@ -39,9 +39,9 @@ struct AgentYourLine: View {
                     .layoutPriority(-1)
                 Spacer(minLength: 8)
                 Pill("Don’t") { ask.deny(tab) }
-                    .help("Tell \(session.client) not to")
+                    .help("Tell \(session.name) not to")
                 Pill("Submit", filled: true) { ask.allow(tab) }
-                    .help("Let \(session.client) press it")
+                    .help("Let \(session.name) press it")
             } else {
                 Text(status)
                     .font(.system(size: 12))
@@ -51,7 +51,7 @@ struct AgentYourLine: View {
                     .layoutPriority(-1)
                 Spacer(minLength: 8)
                 CardButton(title: "Stop", act: { [session] in AgentControl.shared.stop(session) })
-                    .help("Disconnect \(session.client)")
+                    .help("Disconnect \(session.name)")
             }
         }
         .padding(.leading, 8)
@@ -65,7 +65,7 @@ struct AgentYourLine: View {
         }
         .overlay(alignment: .top) { if ruled { Palette.hairline.frame(height: 1) } }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(question == nil ? "\(session.client), \(status)" : "\(session.client) asks before submitting")
+        .accessibilityLabel(question == nil ? "\(session.name), \(status)" : "\(session.name) asks before submitting")
     }
 
     /// The space's colour over the window's: faint, and stronger while it

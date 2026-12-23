@@ -34,6 +34,8 @@ extension Browser {
     func followPeek() {
         guard let page = peekTab else { return }
         let shown = peekInFront
+        // In front, it is the tab extensions find there; hidden, it isn't.
+        if #available(macOS 15.4, *) { Extensions.of(profileID).settle(self) }
         if let web = page.built {
             web.setAllMediaPlaybackSuspended(!shown) {}
             // A view out of its window goes on capturing (see Tab.close).
@@ -66,12 +68,12 @@ extension Browser {
                        configuration: Web.configuration(shy: tab.shy, space: spaceID))
         prepare(page)
         page.go(to: url)
-        // Not in the row, so extensions are told of it here (see openedAside).
-        if #available(macOS 15.4, *) { Extensions.of(profileID).openedAside(page) }
         withAnimation(Motion.settle) {
             peekTab = page
             peekFrom = tab.id
         }
+        // Not in the row, so extensions are told of it here (see openedAside).
+        if #available(macOS 15.4, *) { Extensions.of(profileID).openedAside(page, over: self) }
     }
 
     /// A plain click in a pin, on a link to another site, with Settings ›
@@ -127,11 +129,11 @@ extension Browser {
         page.opener = tab.id
         page.setAddressOptimistically(url)
         if let host = url.host()?.lowercased() { tab.peeked = (Vault.registrable(host), Date()) }
-        if #available(macOS 15.4, *) { Extensions.of(profileID).openedAside(page) }
         withAnimation(Motion.settle) {
             peekTab = page
             peekFrom = tab.id
         }
+        if #available(macOS 15.4, *) { Extensions.of(profileID).openedAside(page, over: self) }
         return page
     }
 

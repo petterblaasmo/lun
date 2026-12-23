@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ for
 lunbrowser.com/changelog. The app doesn't carry them.
 
+- `astrup-moonlight-900.webp`: Mountain Farm in Moonlight (Seter i måneskinn), by Nikolai Astrup, cropped.
+  https://commons.wikimedia.org/wiki/File:Bergen,_KODE_3,_Nikolai_Astrup-Seter_i_måneskinn_(cropped).jpg
 - `astrup-kollen-900.webp`: The Fell (Kollen), by Nikolai Astrup, 1906, cropped.
   https://commons.wikimedia.org/wiki/File:Kollen_(The_Fell)_by_Nikolai_Astrup,_1906,_Bergen_Kunstmuseum.JPG
 - `backer-blue-900.webp`: Blue Interior, by Harriet Backer, 1883, cropped.

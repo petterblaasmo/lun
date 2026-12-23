@@ -2,13 +2,11 @@ import SwiftUI
 
 // What's new, once, after an update.
 //
-// The first time a newer version opens, a small notice at the foot of the
-// column (where "Update ready" stands) says so: a dot, "Lun 0.6.3 is here"
-// and What's New, which opens lunbrowser.com/changelog at that version in a
-// new tab. With the tabs across the top it is a pill at the strip's end.
-// Its × (or right-click › Hide) puts it away, and either way it doesn't come
-// back for that version. Not after a fresh install: the welcome is for that.
-// Lun opens the page only when asked: nothing is fetched by itself.
+// The first time a newer version opens, lunbrowser.com/changelog opens by
+// itself in a new tab, at that version, and doesn't come back for it. Not
+// after a fresh install: the welcome is for that. The page is asked for
+// first: offline, or before the site has the version (it is written after
+// the release is out), nothing opens and the next launch asks again.
 //
 // Search › What's New…, the About window's button and Settings › About ›
 // What's new open the same page.
@@ -90,12 +88,26 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.9",
+            date: "23 December",
+            headline: "An address bar in colour.",
+            lead: "The address bar can take the page's colour. The sidebar is over the page again, and 1Password unlocks in more places.",
+            painting: "astrup-moonlight-900.webp",
+            hero: Picture(light: "address-light.jpg", dark: "address-dark.jpg"),
+            features: [
+                Feature(symbol: "paintpalette", title: "Address bar", line: "In the page's colour",
+                        action: .open("Choose", row: "address.shown", .settings("address.shown"))),
+                Feature(symbol: "sidebar.left", title: "Sidebar at the edge", line: "Over the page again"),
+                Feature(symbol: "key", title: "1Password", line: "In Peek and small windows too"),
+            ],
+            more: ["Bookmarks scroll with your tabs", "A dark layer for Glass", "Agents of one name told apart"]
+        ),
+        Release(
             version: "0.6.8",
             date: "21 December",
             headline: "The sidebar makes room.",
             lead: "At the window's edge the sidebar comes out beside the page. Claude's live tabs have your extensions and logins.",
             painting: "kittelsen-sledge-900.webp",
-            hero: Picture(light: "sidebar-light.jpg", dark: "sidebar-dark.jpg"),
             features: [
                 Feature(symbol: "sidebar.left", title: "Sidebar at the edge", line: "Beside the page, not over it"),
                 Feature(symbol: "keyboard", title: "Then ⌘S", line: "Keeps it where it is"),
@@ -864,10 +876,6 @@ enum WhatsNew {
     /// This version's entry, when it has one.
     static var current: Release? { releases.first { $0.version == Updater.version && $0.says } }
 
-    /// The entry the notice speaks for: this version's, or the newest there
-    /// is in a build that has none.
-    static var latest: Release { current ?? releases[0] }
-
     /// Version strings in order: 0.1.10 after 0.1.9.
     static func older(_ one: String, than other: String) -> Bool {
         let a = one.split(separator: ".").compactMap { Int($0) }
@@ -888,172 +896,60 @@ enum WhatsNew {
         return parts.url!
     }
 
-    /// At launch, once: whether the notice is due. Not on a fresh install
-    /// (the welcome is up, and this version counts as seen), nor in a test
-    /// world unless the bench asks; otherwise once per version that has an
-    /// entry, and only with something in it to say.
+    /// Whether the changelog is yet to be opened for VERSION. Not on a fresh
+    /// install (the welcome is up, and this version counts as seen), nor in
+    /// a test world; otherwise once per version that has an entry with
+    /// something in it to say. Noted as seen only once it opens (`arrive`).
     ///
     /// The version last seen is only ever asked whether it is this one,
     /// never which of the two is later: a Lun before 0.1.4 kept none, and
     /// a number left by upstream (1.0.x, later than any of Lun's) is no
-    /// version of Lun's, so both get this version's notice.
-    @MainActor static func due(prefs: Preferences, welcoming: Bool, version: String = Updater.version,
+    /// version of Lun's, so both get this version's.
+    @MainActor static func due(welcoming: Bool, version: String = Updater.version,
                                store: UserDefaults = Store.settings, testing: Bool = Store.testing) -> Bool {
         guard let release = releases.first(where: { $0.version == version }), !testing else { return false }
-        let seen = store.string(forKey: seenKey)
-        store.set(release.version, forKey: seenKey)
-        return !welcoming && seen != release.version && release.says
+        if welcoming { store.set(version, forKey: seenKey) }
+        return !welcoming && release.says && store.string(forKey: seenKey) != version
     }
 
-    /// Search › What's New…, the About window's button (idea 968),
-    /// Settings › About › What's new and the notice's own button: the
-    /// changelog, at this version, in a new tab in front. The notice goes.
+    /// At launch: the changelog, once after an update, when the site has it.
+    @MainActor static func openIfDue(in browser: Browser) {
+        guard due(welcoming: browser.welcoming) else { return }
+        Task { @MainActor [weak browser] in
+            guard await isOut(), let browser else { return }
+            arrive(in: browser)
+        }
+    }
+
+    /// The changelog in a new tab, and this version noted as seen. In front,
+    /// unless something is being typed in the address field, which it would
+    /// take away.
+    @MainActor static func arrive(in browser: Browser, version: String = Updater.version,
+                                  store: UserDefaults = Store.settings) {
+        store.set(version, forKey: seenKey)
+        _ = browser.open(page(for: version), foreground: browser.typed.isEmpty)
+    }
+
+    /// Whether the site's changelog has VERSION's entry. Asked with fixed
+    /// words and nothing kept (OptIn.session).
+    static func isOut(_ version: String = Updater.version, session: URLSession = OptIn.session) async -> Bool {
+        var request = URLRequest(url: page(for: version))
+        request.httpShouldHandleCookies = false
+        request.setValue("text/html", forHTTPHeaderField: "Accept")
+        request.setValue("Lun", forHTTPHeaderField: "User-Agent")
+        request.setValue("en", forHTTPHeaderField: "Accept-Language")
+        guard let (data, response) = try? await session.data(for: request) else { return false }
+        return lists(version, status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+    }
+
+    static func lists(_ version: String, status: Int, body: Data) -> Bool {
+        status == 200 && String(decoding: body, as: UTF8.self).contains("id=\"\(version)\"")
+    }
+
+    /// Search › What's New…, the About window's button (idea 968) and
+    /// Settings › About › What's new: the changelog, at this version, in a
+    /// new tab in front.
     @MainActor static func showAgain(in browser: Browser) {
-        browser.newsShowing = false
         _ = browser.open(page(), foreground: true)
-    }
-}
-
-/// After an update, at the foot of the column where "Update ready" stands:
-/// one outlined line with a dot, "Lun 0.6.3 is here" and What's New in
-/// bold; × under the pointer. Drawn as UpdateBubble is.
-struct WhatsNewNotice: View {
-    @ObservedObject var browser: Browser
-    let row: CGFloat
-    let title: CGFloat
-
-    @State private var hovering = false
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.row, style: .continuous)
-        let version = Updater.version
-        HStack(spacing: 8) {
-            Circle()
-                .fill(Palette.eyebrow)
-                .frame(width: 6, height: 6)
-            ViewThatFits(in: .horizontal) {
-                words("Lun \(version) is here")
-                words("Lun \(version)")
-                // Narrowest of all: the button says the rest.
-                words("New")
-            }
-            Spacer(minLength: 0)
-            if hovering {
-                WhatsNewCross { browser.newsShowing = false }
-                    .transition(.opacity)
-            }
-            WhatsNewButton(title: "What's New", size: title) { WhatsNew.showAgain(in: browser) }
-        }
-        .padding(.horizontal, 10)
-        .frame(height: row)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(shape.strokeBorder(Palette.hairline, lineWidth: 1))
-        .contentShape(shape)
-        .hovers($hovering)
-        .animation(Motion.quick, value: hovering)
-        .contextMenu {
-            Button("What's New") { WhatsNew.showAgain(in: browser) }
-            Button("Hide") { browser.newsShowing = false }
-        }
-        .help(WhatsNew.notice)
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel("Lun \(version) is here")
-    }
-
-    private func words(_ text: String) -> some View {
-        Text(text)
-            .font(.system(size: title))
-            .foregroundStyle(Palette.soft)
-            .lineLimit(1)
-            .truncationMode(.tail)
-    }
-}
-
-/// With the tabs across the top: a small pill at the far end of the strip,
-/// the click What's New, Hide on a right-click.
-struct WhatsNewPill: View {
-    @ObservedObject var browser: Browser
-    @State private var hovering = false
-
-    var body: some View {
-        if browser.newsShowing {
-            Button { WhatsNew.showAgain(in: browser) } label: {
-                HStack(spacing: 4) {
-                    Circle()
-                        .fill(Palette.eyebrow)
-                        .frame(width: 5, height: 5)
-                    Text("New in \(Updater.version)")
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(hovering ? Palette.ink : Palette.soft)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Palette.ground.opacity(hovering ? 1 : 0.6), in: Capsule())
-                .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-                .contentShape(Capsule())
-                .fixedSize()
-            }
-            .buttonStyle(.plain)
-            .focusable(false)
-            .hovers($hovering)
-            .contextMenu {
-                Button("What's New") { WhatsNew.showAgain(in: browser) }
-                Button("Hide") { browser.newsShowing = false }
-            }
-            .help(WhatsNew.notice)
-            .animation(Motion.quick, value: hovering)
-        }
-    }
-}
-
-extension WhatsNew {
-    /// The notice's help: the release's own headline, and where it goes.
-    static var notice: String {
-        let headline = current?.headline ?? ""
-        return (headline.isEmpty ? "" : headline + " ") + "What's New opens lunbrowser.com/changelog in a new tab."
-    }
-}
-
-/// What's New on the notice: bold words, no capsule.
-private struct WhatsNewButton: View {
-    let title: String
-    let size: CGFloat
-    let act: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: act) {
-            Text(title)
-                .font(.system(size: size, weight: .semibold))
-                .foregroundStyle(Palette.ink.opacity(hovering ? 0.7 : 1))
-                .lineLimit(1)
-                .fixedSize()
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(Gives(to: 0.95))
-        .focusable(false)
-        .hovers($hovering)
-    }
-}
-
-/// Put away for this version: the update notice's cross.
-private struct WhatsNewCross: View {
-    let act: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: act) {
-            Image(systemName: "xmark")
-                .font(.system(size: 8, weight: .semibold))
-                .foregroundStyle(Palette.muted)
-                .frame(width: 15, height: 15)
-                .background(Palette.ink.opacity(hovering ? 0.07 : 0), in: Circle())
-                .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .focusable(false)
-        .hovers($hovering)
-        .help("Hide until the next version")
     }
 }

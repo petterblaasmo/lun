@@ -14,6 +14,8 @@ struct SplitStage: View {
     var corner: CGFloat = 0
     /// The card's top square, under the row above it (CardClip.squareTop).
     var squareTop = false
+    /// The rows above are in the page's colour (PaneStage.joined).
+    var joined = false
     /// The page lent to WebKit's full screen window, as the window has it:
     /// told with the rest of the chrome, in the same pass (see
     /// ContentView.immersing), never on the stage's own.
@@ -81,6 +83,7 @@ struct SplitStage: View {
             accounts: browser.suggestionShown.map { (browser, $0) },
             pairing: browser.applePairing.map { (browser, $0) },
             corner: corner,
+            joined: joined,
             immersed: immersed
         )
         .overlay(alignment: .topLeading) {
@@ -201,7 +204,7 @@ private struct PaneLayers: View {
     /// else on screen says so.
     @ViewBuilder
     private var whose: some View {
-        if paired, !focused, hovered || browser.tabsAway, let host = tab.address?.host(), !tab.isBlank {
+        if paired, !focused, hovered || browser.folded, let host = tab.address?.host(), !tab.isBlank {
             Text(host.hasPrefix("www.") ? String(host.dropFirst(4)) : host)
                 .font(.system(size: 12))
                 .foregroundStyle(Palette.muted)

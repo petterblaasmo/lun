@@ -38,7 +38,6 @@ final class SettingsPagesDrawnTests: XCTestCase {
         browser.prefs.sideHides = false
         browser.folded = false
         browser.welcoming = false
-        browser.newsShowing = false
         let aurora = try XCTUnwrap(SpaceGradient.presets.firstIndex { $0.name == "Aurora" })
         browser.chooseLook(browser.space.id, dark ? .colour(1) : .preset(aurora))
         browser.tabs.last?.restore(url: URL(string: "about:blank#fjords")!, title: "Seven fjords worth the ferry")

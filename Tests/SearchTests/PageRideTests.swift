@@ -34,22 +34,7 @@ final class PageRideTests: XCTestCase {
         let ride = PageRide(goal: narrow, left: 0.5, leading: true)
         let stage = CGSize(width: 1125, height: 800)
         XCTAssertEqual(ride.size(asked: wide, drawn: false, slow: false, stage: stage), wide)
-        XCTAssertLessThan(ride.size(asked: wide, drawn: true, slow: false, stage: stage).width, stage.width)
-    }
-
-    /// Drawn 20 ms after it is asked, at the size of the moment it was
-    /// always that far behind, its edge under the column coming over it.
-    func testNarrowingItIsAskedForWhereTheColumnWillBe() {
-        let stage = CGSize(width: 1125, height: 800)
-        func width(asked: CGFloat = 1250, left: CGFloat = 0.5, took: Double = 0) -> CGFloat {
-            PageRide(goal: narrow, left: left, leading: true)
-                .size(asked: CGSize(width: asked, height: 800), drawn: true, slow: false, stage: stage, took: took).width
-        }
-        XCTAssertEqual(width(), 1114)
-        XCTAssertEqual(width(took: 0.02), 1099)
-        // Never wider again than it was asked a moment ago, nor past the end.
-        XCTAssertEqual(width(asked: 1090, took: 0.02), 1090)
-        XCTAssertEqual(width(took: 5), narrow.width)
+        XCTAssertEqual(ride.size(asked: wide, drawn: true, slow: false, stage: stage), stage)
     }
 
     func testGrowingItIsAskedAheadAndNeverPastTheEnd() {
@@ -58,8 +43,8 @@ final class PageRideTests: XCTestCase {
             PageRide(goal: wide, left: left, leading: true, pace: pace)
                 .size(asked: CGSize(width: asked, height: 800), drawn: true, slow: false, stage: stage, took: took).width
         }
-        // Where the card will be 35 ms on: 150 points to go, 33.4% of them gone by then.
-        XCTAssertEqual(width(), 1151)
+        // Where the card will be 35 ms on: 150 points to go, 41.8% of them gone by then.
+        XCTAssertEqual(width(), 1163)
         // Whole points, and quicker than the spring, as the card goes.
         XCTAssertEqual(width(pace: 20.3), 1207)
         XCTAssertEqual(width(pace: 100), wide.width)
@@ -74,7 +59,7 @@ final class PageRideTests: XCTestCase {
 
     func testWhatIsLeftOfTheSlide() {
         // As it starts it has no speed, and still some way to go soon.
-        XCTAssertEqual(PageRide.gone(of: 1, in: 0.035), 0.138, accuracy: 0.002)
+        XCTAssertEqual(PageRide.gone(of: 1, in: 0.035), 0.208, accuracy: 0.002)
         XCTAssertEqual(PageRide.gone(of: 0.6, in: 0), 0, accuracy: 0.001)
         XCTAssertEqual(PageRide.gone(of: 0, in: 0.035), 0)
     }
@@ -83,14 +68,8 @@ final class PageRideTests: XCTestCase {
         let stage = CGSize(width: 1125, height: 800)
         // Growing, at its last size at once.
         XCTAssertEqual(PageRide(goal: wide, left: 0.9, leading: true).size(asked: narrow, drawn: true, slow: true, stage: stage), wide)
-        // Narrowing, in time to be drawn before the column lands: the
-        // sooner, the longer it takes.
-        func asked(left: CGFloat, took: Double) -> CGSize {
-            PageRide(goal: narrow, left: left, leading: true).size(asked: wide, drawn: false, slow: true, stage: stage, took: took)
-        }
-        XCTAssertEqual(asked(left: 0.5, took: 0.045), wide)
-        XCTAssertEqual(asked(left: 0.25, took: 0.045), narrow)
-        XCTAssertEqual(asked(left: 0.5, took: 0.1), narrow)
-        XCTAssertEqual(asked(left: 0.03, took: 0), narrow)
+        // Narrowing, only as the column lands.
+        XCTAssertEqual(PageRide(goal: narrow, left: 0.5, leading: true).size(asked: wide, drawn: true, slow: true, stage: stage), wide)
+        XCTAssertEqual(PageRide(goal: narrow, left: 0.03, leading: true).size(asked: wide, drawn: true, slow: true, stage: stage), narrow)
     }
 }

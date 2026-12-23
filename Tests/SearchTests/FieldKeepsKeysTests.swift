@@ -41,7 +41,6 @@ final class FieldKeepsKeysTests: XCTestCase {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         let prefs = browser.prefs
         let saved = (prefs.floatingNewTab, prefs.defaultSidebar)
         let window = NSWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 900, height: 600),

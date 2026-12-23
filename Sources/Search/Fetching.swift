@@ -790,7 +790,7 @@ struct FetchDoor: View {
                     if let library {
                         LibraryGlyph(fetches: fetches, tint: library || hovering ? Palette.ink : greys.muted, check: checking)
                     } else {
-                        FetchGlyph(fetches: fetches, rest: hovering ? Palette.ink : Palette.muted, check: checking)
+                        FetchGlyph(fetches: fetches, rest: hovering ? greys.ink : greys.muted, check: checking)
                     }
                 }
                 // A quick file's ring is gone before anyone looks, and people
@@ -872,6 +872,7 @@ struct FetchGlyph: View {
     /// The resting arrow's colour.
     var rest: Color = Palette.muted
     var check = false
+    @Environment(\.greys) private var greys
 
     var body: some View {
         ZStack {
@@ -884,25 +885,25 @@ struct FetchGlyph: View {
                 if check {
                     Image(systemName: "checkmark")
                         .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Palette.soft)
+                        .foregroundStyle(greys.soft)
                         .transition(.opacity)
                 } else {
                     Image(systemName: "arrow.down")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(Palette.soft)
+                        .foregroundStyle(greys.soft)
                         .transition(.opacity)
                 }
             } else if let fraction = fetches.fraction {
                 Circle()
-                    .stroke(Palette.muted.opacity(0.3), lineWidth: 1.5)
+                    .stroke(greys.muted.opacity(0.3), lineWidth: 1.5)
                 Circle()
                     .trim(from: 0, to: max(0.02, fraction))
-                    .stroke(Palette.soft, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .stroke(greys.soft, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
                     .rotationEffect(.degrees(-90))
                     .animation(Motion.quick, value: fraction)
             } else {
                 // No size given: turning, on Core Animation's time.
-                Ring(size: 12)
+                Ring(size: 12, colour: greys.onPage ? NSColor(greys.muted) : nil)
             }
         }
         .frame(width: 12, height: 12)

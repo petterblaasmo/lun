@@ -99,6 +99,7 @@ final class SettingsFileTests: XCTestCase {
         defer {
             (prefs.engine, prefs.defaultSidebar, prefs.awakeSites, prefs.keywords, prefs.tabLife,
              prefs.glassGrain, prefs.launcherKey) = was
+            prefs.glassDark = 0
             shortcuts.resetAll()
         }
         prefs.engine = .kagi
@@ -107,6 +108,7 @@ final class SettingsFileTests: XCTestCase {
         prefs.keywords = [Keyword(keyword: "w", template: "https://en.wikipedia.org/wiki/%s")]
         prefs.tabLife = .week
         prefs.glassGrain = 0.35
+        prefs.glassDark = 0.6
         prefs.launcherKey = .suggested
         shortcuts.assign(KeyCombo("y", shift: true, option: true), to: "view.fold")
         let data = try SettingsFile.data(prefs, shortcuts: shortcuts)
@@ -117,16 +119,17 @@ final class SettingsFileTests: XCTestCase {
         prefs.keywords = []
         prefs.tabLife = .never
         prefs.glassGrain = 0.2
+        prefs.glassDark = 0
         prefs.launcherKey = nil
         shortcuts.resetAll()
 
         let reading = try XCTUnwrap(SettingsFile.read(data, against: prefs, shortcuts: shortcuts))
         XCTAssertEqual(Set(reading.changes.map(\.key)), ["search.engine", "sidebar", "tabs.awakeSites",
-                                                         "search.keywords", "tabs.close.after", "window.glass.grain",
+                                                         "search.keywords", "tabs.close.after", "window.glass.grain", "window.glass.dark",
                                                          "launcher.key"])
         XCTAssertEqual(reading.shortcutCount, 1)
         XCTAssertEqual(reading.ignored, [])
-        XCTAssertEqual(SettingsFile.said(reading), "7 settings and 1 shortcut")
+        XCTAssertEqual(SettingsFile.said(reading), "8 settings and 1 shortcut")
         // Nothing moves until it is taken.
         XCTAssertEqual(prefs.engine, .bing)
         reading.apply()
@@ -136,6 +139,7 @@ final class SettingsFileTests: XCTestCase {
         XCTAssertEqual(prefs.keywords.map(\.template), ["https://en.wikipedia.org/wiki/%s"])
         XCTAssertEqual(prefs.tabLife, .week)
         XCTAssertEqual(prefs.glassGrain, 0.35)
+        XCTAssertEqual(prefs.glassDark, 0.6)
         XCTAssertEqual(prefs.launcherKey, .suggested)
         XCTAssertEqual(shortcuts.key(for: "view.fold"), KeyCombo("y", shift: true, option: true))
         // Through the property, so the settings' own line says it too.

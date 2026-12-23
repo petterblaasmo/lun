@@ -32,6 +32,8 @@ struct PaneStageView: NSViewRepresentable {
     var pairing: (browser: Browser, pairing: Browser.ApplePairing)? = nil
     /// Each page's corners, as a card (see CardEdge).
     var corner: CGFloat = 0
+    /// The rows above the pages are in their colour (see PaneStage.joined).
+    var joined = false
     /// The page filling the screen, if one is (see SplitStage.immersed).
     var immersed: Tab.ID? = nil
 
@@ -39,6 +41,7 @@ struct PaneStageView: NSViewRepresentable {
 
     func updateNSView(_ stage: PaneStage, context: Context) {
         stage.corner = corner
+        stage.joined = joined
         stage.immersedID = immersed
         stage.onCommit = commit
         stage.onFocus = focus
@@ -61,6 +64,20 @@ final class PaneStage: NSView {
             guard corner != oldValue else { return }
             for slot in slots { slot.corner = corner }
             paint()
+            needsLayout = true
+        }
+    }
+    /// The rows above the pages are in the page's colour, one surface with
+    /// it (PageColour.swift): no page is round at the top against them, or
+    /// the window's ground showed as two notches in the colour (#1701).
+    /// Kept here and handed to each slot as it is made. The card's own word
+    /// (`clip`'s squareTop) reaches only the slots there are when it comes,
+    /// and none until the window next moves its card if it came before the
+    /// window did (CardClip's Rider).
+    var joined = false {
+        didSet {
+            guard joined != oldValue else { return }
+            for slot in slots { slot.joined = joined }
             needsLayout = true
         }
     }
@@ -113,8 +130,7 @@ final class PaneStage: NSView {
     func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true, cut: CGFloat = 0,
               at: CGPoint? = nil, ride: Ride? = nil) {
         if let ride {
-            // Turned back on the way, it is a slide of its own from there.
-            if self.ride.map({ !NSEdgeInsetsEqual($0.goal, ride.goal) }) ?? true { (rideFrom, ridePace, rideLast) = (0, 0, nil) }
+            if self.ride == nil { (rideFrom, ridePace, rideLast) = (0, 0, nil) }
             rideFrom = max(rideFrom, ride.far)
             let now = CACurrentMediaTime()
             if let last = rideLast, now - last.at > 0.004, ride.far > 0 {
@@ -411,6 +427,7 @@ final class PaneStage: NSView {
         while slots.count < tabs.count {
             let slot = StageView()
             slot.corner = corner
+            slot.joined = joined
             addSubview(slot, positioned: .below, relativeTo: divider)
             slots.append(slot)
             let shadow = CALayer()
@@ -1220,6 +1237,9 @@ extension PaneStage {
             view.layer?.backgroundColor = Palette.NS.ground.cgColor
             // Moving as a card, when the pages are cards.
             view.layer?.cornerRadius = corner
+            // Its foot's corners alone, under rows in the pages' colour. An
+            // image view is the way up the stage isn't.
+            if joined { view.layer?.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner] }
             view.layer?.cornerCurve = .continuous
             view.layer?.masksToBounds = corner > 0
             addSubview(view, positioned: .below, relativeTo: divider)

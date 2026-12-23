@@ -908,7 +908,7 @@ final class Bench {
             // one's alone, as its card's.
             case "stop":
                 if let client = request["client"] as? String {
-                    guard let one = agents.sessions.first(where: { $0.client == client }) else {
+                    guard let one = agents.sessions.first(where: { $0.name == client }) else {
                         answer(["error": "no agent \(client)"]); return
                     }
                     agents.stop(one)
@@ -916,10 +916,11 @@ final class Bench {
                     agents.stopSession()
                 }
             // An agent's page picked under its card (AgentControl.look), as
-            // a click on its row would: "page" its handle, or "id" the tab's.
+            // a click on its row would: "page" its handle (with "client", that
+            // agent's: each counts its pages from p1), or "id" the tab's.
             case "look":
                 if let handle = request["page"] as? String {
-                    guard agents.lookForTest(handle) else { answer(missing(request)); return }
+                    guard agents.lookForTest(handle, client: request["client"] as? String) else { answer(missing(request)); return }
                     break
                 }
                 let ref = (request["id"] as? String ?? "").lowercased()
@@ -940,7 +941,9 @@ final class Bench {
             // bar's button and its cross would: taken over, handed back,
             // left; and what it is.
             case "watch":
-                if let tab = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) })
+                // The one on the stage, with two agents asking at once.
+                if let tab = AgentLab.shared.hosted.flatMap({ AgentWatch.shared.shown($0.id) ? $0 : nil })
+                    ?? Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) })
                     ?? AgentLab.shared.hosted {
                     switch request["do2"] as? String ?? "state" {
                     case "take": AgentWatch.shared.press(tab.id, take: true)
@@ -950,32 +953,8 @@ final class Bench {
                     // drawing, with the page put in as WebKit pictures it; in
                     // the appearance asked for.
                     case "picture":
-                        let web = tab.web
-                        if let window = web.window, let frame = window.contentView?.superview, let path = request["path"] as? String {
-                            if let named = request["appearance"] as? String {
-                                window.appearance = NSAppearance(named: named == "light" ? .aqua : .darkAqua)
-                                frame.layoutSubtreeIfNeeded()
-                                frame.display()
-                            }
-                            if let chrome = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
-                                frame.cacheDisplay(in: frame.bounds, to: chrome)
-                                let rect = web.convert(web.bounds, to: frame)
-                                web.takeSnapshot(with: WKSnapshotConfiguration()) { image, _ in
-                                    MainActor.assumeIsolated {
-                                        guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: chrome.pixelsWide,
-                                                                         pixelsHigh: chrome.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4,
-                                                                         hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
-                                                                         bytesPerRow: 0, bitsPerPixel: 0) else { return }
-                                        rep.size = frame.bounds.size
-                                        NSGraphicsContext.saveGraphicsState()
-                                        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
-                                        chrome.draw(in: frame.bounds)
-                                        image?.draw(in: rect)
-                                        NSGraphicsContext.restoreGraphicsState()
-                                        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
-                                    }
-                                }
-                            }
+                        if let path = request["path"] as? String {
+                            picture(of: tab.web, to: path, appearance: request["appearance"] as? String) {}
                         }
                     // A real click in the window at a point of the page (its
                     // CSS pixels from the top left): what reaches the page,
@@ -1051,9 +1030,11 @@ final class Bench {
             }
             out["live"] = live
             out["active"] = browser.active.map { Bench.short($0) } ?? ""
-            if let shown = Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
+            if let shown = AgentLab.shared.hosted.flatMap({ AgentWatch.shared.shown($0.id) ? $0 : nil })
+                ?? Browsers.all.flatMap({ $0.agentPages }).first(where: { AgentWatch.shared.shown($0.id) }) {
                 var watched = AgentWatch.shared.state(shown.id)
                 watched["inWindow"] = AgentLab.shared.hosted === shown
+                watched["bar"] = AgentLab.shared.model?.client ?? ""
                 out["watch"] = watched
             } else {
                 out["watch"] = ["shown": false]
@@ -1492,15 +1473,9 @@ final class Bench {
             }
 
         case "news":
-            // The notice after an update (see WhatsNew.swift): "on" shows it
-            // in the window, and false puts it away; "path" draws it off
-            // screen to a PNG ("about": the About window instead).
+            // The changelog (see WhatsNew.swift), and "path": the About
+            // window, whose button opens it too, drawn off screen to a PNG.
             guard Store.testing else { answer(["error": "news only works on a --test run"]); return }
-            if let on = request["on"] as? Bool {
-                browser.newsShowing = on
-                answer(["showing": on])
-                return
-            }
             // "again": Search › What's New…, pressed through the menu as a
             // hand would (idea 968); back come the item's state and the
             // address of the tab it opened.
@@ -1515,16 +1490,13 @@ final class Bench {
                 app.performActionForItem(at: index)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
                     let tab = browser.active, opened = tab?.id != before ? (tab?.pending ?? tab?.address)?.absoluteString : nil
-                    answer(["opened": opened ?? NSNull(), "enabled": enabled, "showing": browser.newsShowing,
+                    answer(["opened": opened ?? NSNull(), "enabled": enabled,
                             "menu": app.items.filter { !$0.isSeparatorItem && !$0.isHidden }.map(\.title)])
                 }
                 return
             }
             guard let path = request["path"] as? String else { answer(["error": "news needs a path"]); return }
-            let root: AnyView = request["about"] as? Bool == true
-                ? AnyView(AboutView(whatsNew: {}))
-                : AnyView(WhatsNewNotice(browser: browser, row: browser.layout.sideRow, title: browser.prefs.sideTitle)
-                    .frame(width: 260).padding(20).background(Palette.ground))
+            let root = AboutView(whatsNew: {})
             let host = NSHostingView(rootView: root)
             host.frame = NSRect(origin: .zero, size: host.fittingSize)
             let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
@@ -2286,6 +2258,26 @@ final class Bench {
         case "paceframes":
             guard Store.testing else { answer(["error": "paceframes is for test runs"]); return }
             PaceFrames.run(browser, request, answer)
+
+        case "edgepointer":
+            // The pointer put at "x" across and "down" from the window's top
+            // (above it: negative), as the folded tabs' watch sees it, and
+            // moved there: the watch's own monitor hears the move. Without
+            // them, the Mac's own again. The window is to be staged first
+            // (layershot), so that it is there to be under it.
+            guard Store.testing, NSApp.isHidden, let window = browser.window else { answer(["error": "edgepointer is for hidden test runs"]); return }
+            BenchSeams.pointer = (request["x"] as? Double).flatMap { x in (request["down"] as? Double).map { down in
+                NSPoint(x: window.frame.minX + x, y: window.frame.maxY - down)
+            } }
+            if let at = BenchSeams.pointer,
+               let move = NSEvent.mouseEvent(with: .mouseMoved, location: window.convertPoint(fromScreen: at), modifierFlags: [],
+                                             timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                                             context: nil, eventNumber: 0, clickCount: 0, pressure: 0) {
+                NSApp.postEvent(move, atStart: false)
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 0.3)) {
+                answer(["folded": browser.folded, "peeking": browser.peeking])
+            }
 
         case "foldframes":
             guard Store.testing else { answer(["error": "foldframes is for test runs"]); return }
@@ -4692,6 +4684,12 @@ final class Bench {
                 answer(["process": page?.built.flatMap(Stuck.process).map(Int.init) ?? 0, "failure": page?.failure ?? ""])
                 return
             }
+            // "picture": the window with the peek over it, to a PNG.
+            if let path = request["picture"] as? String {
+                guard let page = browser.peekTab?.built else { answer(["error": "no peek"]); return }
+                picture(of: page, to: path, appearance: "light") { answer(["saved": path]) }
+                return
+            }
             // "js": run in the peek's page, in front or hidden.
             if let js = request["js"] as? String {
                 guard let page = browser.peekTab?.built else { answer(["error": "no peek"]); return }
@@ -6197,6 +6195,9 @@ final class Bench {
             // of the cost, so a carry's frames are drawn on their beat.
             let scale = (request["scale"] as? Double).map { CGFloat($0) } ?? window.backingScaleFactor
             let started = CACurrentMediaTime()
+            // "real": put together as the window server does it (LayerPicture),
+            // which is the only way to see a corner cut round or left square.
+            let real = request["real"] as? Bool == true
             var shots: [[String: Any]] = []
             var pictures: [(Int, CGImage)] = []
             // Where the hand was sent for "carry", and when: [ms, x, y].
@@ -6212,7 +6213,7 @@ final class Bench {
                         column.contentView = nil
                         column.orderOut(nil)
                     }
-                    answer(["frames": shots, "scale": Double(scale), "hands": hands])
+                        answer(["frames": shots, "scale": Double(scale), "hands": hands])
                     return
                 }
                 let size = drawn.bounds.size
@@ -6221,7 +6222,13 @@ final class Bench {
                 let across = request["wide"] as? Bool == true ? size.width : min(size.width, 420)
                 let w = Int(across * scale), h = Int(size.height * scale)
                 var shot: [String: Any] = ["t": Int((CACurrentMediaTime() - started) * 1000), "space": browser.space.name]
-                if let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
+                if real {
+                    let drawing = CACurrentMediaTime()
+                    if let image = LayerPicture.window(drawn, scale: scale)?.cropping(to: CGRect(x: 0, y: 0, width: w, height: h)) {
+                        pictures.append((index, image))
+                    }
+                    shot["ms"] = (CACurrentMediaTime() - drawing) * 1000
+                } else if let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0,
                                        space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) {
                     ctx.scaleBy(x: scale, y: scale)
                     let drawing = CACurrentMediaTime()
@@ -6635,6 +6642,13 @@ final class Bench {
                         answer(["saved": path])
                     } catch { answer(["error": error.localizedDescription]) }
                 }
+                return
+            case "picture":
+                // The newest one with its page in it, to a PNG at "path".
+                guard Store.testing, let path = request["path"] as? String, let page = LittleWindow.all.last?.tab.built else {
+                    answer(["error": "little picture needs a test run, a small window and a path"]); return
+                }
+                picture(of: page, to: path, appearance: "light") { answer(["saved": path]) }
                 return
             case "come":
                 // Brought forward, as a link to the page it has does.
@@ -7527,6 +7541,56 @@ final class Bench {
                         "window": [Double(size.width), Double(size.height)]])
             }
 
+        case "welcome":
+            // The welcome as VoiceOver meets it: every element's role, label
+            // and value, in order, and with "press" one of its buttons
+            // pressed by its label, as VoiceOver presses it (a hidden
+            // window's SwiftUI takes no click). Never the default browser's:
+            // that one asks macOS on the real screen, whatever world this is.
+            guard Store.testing else { answer(["error": "welcome only works on a --test run"]); return }
+            guard browser.welcoming, let root = browser.window?.contentView else { answer(["error": "the welcome isn't up"]); return }
+            // "return": ⏎ as a key window hands it to its views, which a
+            // hidden one never is. Not for the page about the default
+            // browser, where it would ask macOS.
+            if request["return"] as? Bool == true, let window = browser.window,
+               let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                            windowNumber: window.windowNumber, context: nil, characters: "\r",
+                                            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
+                answer(["taken": window.performKeyEquivalent(with: event)])
+                return
+            }
+            // SwiftUI makes its elements only once something listens, and
+            // they answer by name without saying they are NSAccessibility.
+            let listening = NSSelectorFromString("accessibilitySetValue:forAttribute:")
+            if NSApp.responds(to: listening) { NSApp.perform(listening, with: true as NSNumber, with: "AXEnhancedUserInterface") }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (request["press"] == nil ? 0.3 : 0)) {
+                var heard: [[String: String]] = []
+                var pressable: [String: NSObject] = [:]
+                func ask(_ one: NSObject, _ name: String) -> Any? {
+                    one.responds(to: NSSelectorFromString(name)) ? one.value(forKey: name) : nil
+                }
+                func walk(_ one: NSObject, _ depth: Int) {
+                    guard depth < 60 else { return }
+                    let role = (ask(one, "accessibilityRole") as? String) ?? ""
+                    let label = [ask(one, "accessibilityLabel"), ask(one, "accessibilityTitle")].compactMap { $0 as? String }.first { !$0.isEmpty } ?? ""
+                    let value = ask(one, "accessibilityValue").map { "\($0)" } ?? ""
+                    if !label.isEmpty || !value.isEmpty {
+                        let on = one.responds(to: NSSelectorFromString("isAccessibilityEnabled")) ? one.value(forKey: "accessibilityEnabled") as? Bool ?? true : true
+                        heard.append(["role": role, "label": label, "value": value, "enabled": on ? "yes" : "no"])
+                        // The last by a name: the window's own Back is
+                        // under the welcome, and comes first.
+                        if role == "AXButton" || role == "AXCheckBox" { pressable[label] = one }
+                    }
+                    for child in ask(one, "accessibilityChildren") as? [NSObject] ?? [] { walk(child, depth + 1) }
+                }
+                walk(root, 0)
+                guard let label = request["press"] as? String else { answer(["heard": heard]); return }
+                guard label != "Make Lun the Default" else { answer(["error": "that would ask macOS on the real screen"]); return }
+                guard let button = pressable[label] else { answer(["error": "no button “\(label)”", "heard": heard]); return }
+                button.perform(NSSelectorFromString("accessibilityPerformPress"))
+                answer(["pressed": label])
+            }
+
         case "ui":
             // Open or close the app's own panels, to reproduce what a person
             // did without a person.
@@ -7879,9 +7943,9 @@ final class Bench {
 
         default:
             answer(["error": "unknown command “\(verb)”", "commands": [
-                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
 
-                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
             ]])
         }
     }
@@ -8701,7 +8765,38 @@ final class Bench {
     /// The tab a request names, or with "little": true the newest small
     /// window's, which is in no row.
     private func page(_ request: [String: Any], in browser: Browser) -> Tab? {
-        request["little"] as? Bool == true ? LittleWindow.all.last?.tab : find(request, in: browser)
+        if request["peek"] as? Bool == true { return browser.peekTab }
+        return request["little"] as? Bool == true ? LittleWindow.all.last?.tab : find(request, in: browser)
+    }
+
+    /// The window a page is in as it draws itself, with the page over it as
+    /// WebKit draws it: never the screen.
+    private func picture(of web: WKWebView, to path: String, appearance: String?, _ done: @escaping () -> Void) {
+        guard let window = web.window, let frame = window.contentView?.superview else { return done() }
+        if let appearance {
+            window.appearance = NSAppearance(named: appearance == "light" ? .aqua : .darkAqua)
+            frame.layoutSubtreeIfNeeded()
+            frame.display()
+        }
+        guard let chrome = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) else { return done() }
+        frame.cacheDisplay(in: frame.bounds, to: chrome)
+        let rect = web.convert(web.bounds, to: frame)
+        web.takeSnapshot(with: WKSnapshotConfiguration()) { image, _ in
+            MainActor.assumeIsolated {
+                defer { done() }
+                guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: chrome.pixelsWide,
+                                                 pixelsHigh: chrome.pixelsHigh, bitsPerSample: 8, samplesPerPixel: 4,
+                                                 hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB,
+                                                 bytesPerRow: 0, bitsPerPixel: 0) else { return }
+                rep.size = frame.bounds.size
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                chrome.draw(in: frame.bounds)
+                image?.draw(in: rect)
+                NSGraphicsContext.restoreGraphicsState()
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+            }
+        }
     }
 
     private func missing(_ request: [String: Any]) -> [String: Any] {

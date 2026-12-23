@@ -80,7 +80,7 @@ def picture(name):
 
 def presses():
     """The frames of ⌘S away and of ⌘S back."""
-    a = sv.cmd({"do": "foldframes", "times": 2, "track": True, "span": 0.9, "rest": 0.5})
+    a = sv.cmd({"do": "foldframes", "times": 2, "track": True, "span": 0.6, "rest": 0.5})
     return [[f for f in p["track"] if "buttons" in f] for p in a["presses"]]
 
 
@@ -106,7 +106,7 @@ def trades(name):
     for way, frames in zip(("away", "back"), presses()):
         seen = [f for f in frames if shown(f)]
         rest = [f for f in (frames[0], frames[-1])]
-        t.ok(f"{name}, {way}: whole at either end", all(shown(f) and f["lightsAlpha"] > 0.99 for f in rest),
+        t.ok(f"{name}, {way}: whole at either end", all(shown(f) and f["lightsAlpha"] == 1 for f in rest),
              [(f["lightsHidden"], f["lightsAlpha"]) for f in rest])
         in_row = [f["buttons"][0][0] == 26 and f["buttons"][1][0] == 49 for f in seen]
         over = [(a["lightsAlpha"], b["lightsAlpha"]) for a, b, was, now in zip(seen, seen[1:], in_row, in_row[1:]) if was != now]
@@ -125,12 +125,12 @@ try:
         hidden, lights = at_rest()
         t.ok(f"{name}: folded, at the start of the row", not hidden and near(lights, ROW), (hidden, lights))
         picture(f"{name.replace(' ', '-')}-folded")
-        # The column out for a look has them in its own corner, as when it
-        # stays.
+        # The column out over the page has them in its own corner.
         sv.cmd({"do": "ui", "peek": True}); time.sleep(0.4)
         hidden, lights = at_rest()
-        t.ok(f"{name}: the column out for a look, in its corner",
-             not hidden and near(lights, CORNER), (hidden, lights))
+        gap = 8 if cards else 0
+        t.ok(f"{name}: the column out over the page, in its corner",
+             not hidden and near(lights, [[x + gap, y + gap] for x, y in CORNER]), (hidden, lights))
         picture(f"{name.replace(' ', '-')}-peek")
         sv.cmd({"do": "ui", "peek": False}); time.sleep(0.4)
         t.ok(f"{name}: and back in the row after", near(at_rest()[1], ROW), at_rest())
@@ -154,12 +154,11 @@ try:
 
     world(side="right", **{"layout.cards": True})
     picture("right-out")
-    right = at_rest()[1]
     sv.cmd({"do": "ui", "folded": True}); time.sleep(0.8)
     t.ok("on the right: folded, at the start of the row", not at_rest()[0] and near(at_rest()[1], ROW), at_rest())
     picture("right-folded")
     sv.cmd({"do": "ui", "peek": True}); time.sleep(0.4)
-    t.ok("on the right: the column out for a look has them, as when it stays", near(at_rest()[1], right), at_rest())
+    t.ok("on the right: the column out over the page leaves them there", near(at_rest()[1], ROW), at_rest())
     picture("right-peek")
     sv.cmd({"do": "ui", "peek": False, "folded": False}); time.sleep(0.6)
     trades("on the right")
@@ -170,7 +169,7 @@ try:
     picture("icons-folded")
     sv.cmd({"do": "ui", "peek": True}); time.sleep(0.4)
     at = at_rest()[1]
-    t.ok("icons only: out for a look, one above the other", len({x for x, _ in at}) == 1 and len({y for _, y in at}) == 3, at)
+    t.ok("icons only: out over the page, one above the other", len({x for x, _ in at}) == 1 and len({y for _, y in at}) == 3, at)
     picture("icons-peek")
     sv.cmd({"do": "ui", "peek": False, "folded": False}); time.sleep(0.6)
     trades("icons only")
