@@ -14,7 +14,6 @@ final class OmniboxTransitionTests: XCTestCase {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         let prefs = browser.prefs
         let saved = (prefs.floatingNewTab, prefs.splitView, prefs.defaultSidebar)
         defer {
@@ -78,7 +77,6 @@ final class OmniboxTransitionTests: XCTestCase {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         let prefs = browser.prefs
         let saved = (prefs.fieldOnWindow, prefs.splitView, prefs.defaultSidebar, prefs.sidePosition, prefs.cards)
         defer {

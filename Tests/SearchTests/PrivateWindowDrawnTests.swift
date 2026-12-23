@@ -51,7 +51,6 @@ final class PrivateWindowDrawnTests: XCTestCase {
         browser.prefs.sideHides = false
         browser.folded = false
         browser.welcoming = false
-        browser.newsShowing = false
     }
 
     func testAPrivateWindowWearsItsOwnGround() async throws {

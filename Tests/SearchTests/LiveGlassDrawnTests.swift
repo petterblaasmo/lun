@@ -42,7 +42,6 @@ final class LiveGlassDrawnTests: XCTestCase {
             let browser = Browser(record: WindowRecord())
             browsers.append(browser)
             browser.welcoming = false
-            browser.newsShowing = false
             let prefs = browser.prefs
             prefs.liquidTabs = true
             prefs.defaultSidebar = true
@@ -76,7 +75,6 @@ final class LiveGlassDrawnTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         browser.welcoming = false
-        browser.newsShowing = false
         browser.prefs.liquidTabs = true
         browser.prefs.defaultSidebar = true
         browser.prefs.glass = false

@@ -68,7 +68,6 @@ final class PastedLinkOpenTabTests: XCTestCase {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         for path in paths + ["/front"] {
             browser.newTab()
             try XCTUnwrap(browser.active).go(to: XCTUnwrap(URL(string: site + path)))

@@ -52,7 +52,6 @@ final class EscapeStopsLoadingTests: XCTestCase {
         _ = NSApplication.shared
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         defer { browser.closeAll() }
         let tab = browser.open(URL(string: "http://127.0.0.1:\(port)/hangs")!, foreground: true)
         var until = Date().addingTimeInterval(10)

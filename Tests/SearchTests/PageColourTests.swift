@@ -303,7 +303,7 @@ final class PageColourTests: XCTestCase {
         restore = { (prefs.sidePosition, prefs.cards, prefs.bookmarksBar) = was; before?() }
         (prefs.sidePosition, prefs.cards, prefs.bookmarksBar) = (side, true, false)
         let browser = try XCTUnwrap(browser)
-        (browser.folded, browser.welcoming, browser.newsShowing) = (false, false, false)
+        (browser.folded, browser.welcoming) = (false, false)
         let window = FarWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1000, height: 560),
                                styleMask: [.titled, .closable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false

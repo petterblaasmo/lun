@@ -81,7 +81,6 @@ final class PDFPagesTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         browser.welcoming = false
-        browser.newsShowing = false
         browser.newTab()
         let tab = try XCTUnwrap(browser.active)
         tab.web.load(URLRequest(url: server.url("/guide.pdf")))
@@ -97,7 +96,6 @@ final class PDFPagesTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         browsers.append(browser)
         browser.welcoming = false
-        browser.newsShowing = false
         browser.newTab()
         let tab = try XCTUnwrap(browser.active)
         let document = try XCTUnwrap(PDFDocument(data: Data(Self.pdf(pages: 12).utf8)))

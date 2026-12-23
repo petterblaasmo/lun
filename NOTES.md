@@ -1,1 +1,1 @@
-Lun 0.6.9: the address bar can take the page's colour, the sidebar comes out over the page again, and 1Password unlocks in pages you take over from an agent, in Peek and in small windows.
+Lun 0.6.10: the page can make room for the sidebar at the window's edge, and after an update what's new opens by itself on lunbrowser.com.

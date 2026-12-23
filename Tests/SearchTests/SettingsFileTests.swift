@@ -36,6 +36,7 @@ final class SettingsFileTests: XCTestCase {
         let constants: [String: String?] = [
             "Self.agentsOffKey": Preferences.agentsOffKey,
             "DevMode.localKey": DevMode.localKey, "Motion.instantKey": Motion.instantKey, "Motion.lightKey": Motion.lightKey,
+            "Motion.makesRoomKey": Motion.makesRoomKey,
             "Motion.slidesKey": Motion.slidesKey, "PageTranslator.alwaysKey": PageTranslator.alwaysKey,
             "Preferences.backspaceKey": Preferences.backspaceKey, "Preferences.confirmQuitKey": Preferences.confirmQuitKey,
             "Preferences.tabLinksKey": Preferences.tabLinksKey,

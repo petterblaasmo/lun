@@ -207,7 +207,6 @@ final class PDFExportTests: XCTestCase {
     private func browser() -> Browser {
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         browsers.append(browser)
         return browser
     }

@@ -330,8 +330,6 @@ final class Browser: NSObject, ObservableObject {
         if overlay != .tabField, editingTab != nil { cancelTabEdit() }
         return true
     }
-    /// What's new, once after an update (see WhatsNew.swift).
-    @Published var newsShowing = false
     /// Help › Search for iPhone… (see IPhoneAsk.swift).
     @Published var iphoneAsking = false
 
@@ -546,8 +544,8 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// ⌘S: the column folded away, and slid out over the page for a look
-    /// while it is (see Fold.swift). Written down with the window, so it is
-    /// still folded at the next launch (idea 738).
+    /// while it is, or beside it (see Fold.swift and tabsAway). Written down
+    /// with the window, so it is still folded at the next launch (idea 738).
     @Published var folded = false {
         didSet { if folded != oldValue, !isPopup { Browsers.saveSoon() } }
     }
@@ -4228,7 +4226,8 @@ final class Browser: NSObject, ObservableObject {
                 announce("“Let coding agents use Lun” was turned on outside Settings, and stays off")
             }
             welcoming = !prefs.welcomed
-            newsShowing = WhatsNew.due(prefs: prefs, welcoming: welcoming)
+            // The changelog, once after an update.
+            WhatsNew.openIfDue(in: self)
             // Once a day, quietly: is there a newer one?
             Updater.shared.checkIfDue { [weak self] line in self?.announce(line) }
             // With your other Macs, if that is on (see Sync.swift).
@@ -6868,8 +6867,7 @@ final class Browser: NSObject, ObservableObject {
     func closePanel() -> Bool {
         // Settings, History and the rest are tabs now (InternalPages.swift):
         // ⌘W closes them as it closes any tab, and Escape leaves them be.
-        if newsShowing { newsShowing = false }
-        else if iphoneAsking { iphoneAsking = false }
+        if iphoneAsking { iphoneAsking = false }
         else { return false }
         return true
     }

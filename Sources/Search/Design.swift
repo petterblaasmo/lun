@@ -117,16 +117,13 @@ enum Palette {
     /// At the strongest a space can have, so it reads at a glance.
     static let privateStrength = SpaceStrength.vivid
 
-    // MARK: lunbrowser.com's, for the changelog card (WhatsNew.swift)
+    // MARK: lunbrowser.com's
 
     /// The small word over a heading, as the site's eyebrow (--eyebrow in
     /// its css/tokens.css): the warm of its paper, deepened in a light
-    /// window and lifted in a dark one, so "New in Lun" reads in the
-    /// site's voice. Nothing else in the app wears it.
+    /// window and lifted in a dark one, so a word of the site's
+    /// ("Coming to iPhone") reads in its voice.
     static let eyebrow = Color(nsColor: NS.eyebrow)
-    /// Over a painting in a dark window, as the site's --art-dim: the
-    /// picture a little quieter, so it doesn't glare beside the greys.
-    static let artDim = Color(nsColor: NS.artDim)
 
     /// The same colours for the AppKit corners of the app — a text field's
     /// ink, a window's background — which want an NSColor and keep it.
@@ -181,9 +178,6 @@ enum Palette {
         static let unsafe = tint(light: (0.71, 0.33, 0.04), dark: (0.98, 0.75, 0.14))
         // #A8521B and #F0A46E, the site's.
         static let eyebrow = tint(light: (168.0 / 255, 82.0 / 255, 27.0 / 255), dark: (240.0 / 255, 164.0 / 255, 110.0 / 255))
-        static let artDim = NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? NSColor(white: 0, alpha: 0.28) : .clear
-        }
 
         private static func tint(light: (CGFloat, CGFloat, CGFloat), dark: (CGFloat, CGFloat, CGFloat)) -> NSColor {
             NSColor(name: nil) { appearance in
@@ -515,7 +509,7 @@ enum Metrics {
         return CGFloat(min(depth, nestWhole)) * nestStep + CGFloat(max(0, depth - nestWhole)) * nestStepDeep
     }
     /// How far past its edge the pointer may go and still be on a column
-    /// out over the page (Fold.onColumn): a hand aiming at a row's close
+    /// out for a look (Fold.onColumn): a hand aiming at a row's close
     /// button, at the column's very edge, overshoots it by a few points.
     static let columnSlack: CGFloat = 24
     /// Pulled this far under sideMin, with Narrow to icons on, the column is
@@ -1021,6 +1015,7 @@ enum Motion {
     /// it, laid out again as it does (PageRide), and at 90% in 95ms there
     /// were two or three sizes of it to see, which read as a jump. Damped
     /// all the way, so the page never turns back on itself. 90% in 160ms.
+    /// Out for a look beside the page too, the same both ways.
     static let dockResponse: Double = 0.26
 
     static func docking(out: Bool) -> Animation? {
@@ -1048,6 +1043,10 @@ enum Motion {
     }
 
     nonisolated static let slidesKey = "sidebar.slides"
+
+    /// Where Settings' "Page makes room for the sidebar" is kept
+    /// (Preferences.sideMakesRoom).
+    nonisolated static let makesRoomKey = "sidebar.makesRoom"
 
     /// Slide the column in and out with the Mac's Reduce Motion on: the
     /// column fades in place where it would slide, as Apple's own sidebars
@@ -1726,6 +1725,8 @@ struct CardClip: ViewModifier, Animatable {
     /// Where the card is going, not animated, while `laid` is set: what the
     /// pages are laid out for as they go along (PageRide).
     var goal = EdgeInsets()
+    /// The pages laid out at `goal` at once (PageRide.whole).
+    var whole = false
 
     var animatableData: AnimatablePair<AnimatablePair<CGFloat, CGFloat>,
                                        AnimatablePair<AnimatablePair<CGFloat, CGFloat>, AnimatablePair<CGFloat, CGFloat>>> {
@@ -1746,7 +1747,7 @@ struct CardClip: ViewModifier, Animatable {
             NSEdgeInsets(top: pixel(insets.top - laid.top), left: pixel(insets.leading - laid.leading),
                          bottom: pixel(insets.bottom - laid.bottom), right: pixel(insets.trailing - laid.trailing))
         }
-        let ride = laid.map { PaneStage.Ride(now: within(card, $0), goal: within(goal, $0)) }
+        let ride = laid.map { PaneStage.Ride(now: within(card, $0), goal: within(goal, $0), whole: whole) }
         return content.background(Rider(across: on ? across : nil, corner: on ? max(0, corner) : 0, squareTop: squareTop,
                                         centred: centred, cut: pixel(max(0, cut)), at: on ? at : nil, ride: on ? ride : nil))
     }

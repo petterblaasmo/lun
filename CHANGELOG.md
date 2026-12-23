@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.6.10
+
+- Page makes room for the sidebar, in Settings › Appearance › Tabs: the sidebar at the window's edge comes out beside the page, and the page moves along with it. Off until you turn it on.
+- After an update, what's new opens by itself in a new tab, on lunbrowser.com/changelog, instead of a card over the window. Once per version, and only when the page has it.
+- What's New… in the Lun menu, About and Settings › About open the same page, and Lun no longer carries the card's paintings.
+
 ## 0.6.9
 
 - The address bar above the page can take the page's colour, bookmarks bar included, so a dark page has a dark bar: Settings › Appearance › Address bar › In the page's colour. Off until you turn it on.

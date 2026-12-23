@@ -138,7 +138,6 @@ final class InternationalAddressTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         let prefs = browser.prefs
         let saved = (prefs.returnTakesTop, prefs.arcTabPopup, prefs.engineSuggests, prefs.commandBar, prefs.floatingNewTab)
         browser.history.record(berries, title: "Kart")

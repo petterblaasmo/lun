@@ -282,10 +282,6 @@ cp Autoconsent/autoconsent.js Autoconsent/rules.json Autoconsent/LICENSE "$APP/C
 # with a diagram in it, in reading mode.
 mkdir -p "$APP/Contents/Resources/Mermaid"
 cp Mermaid/mermaid.js Mermaid/LICENSE "$APP/Contents/Resources/Mermaid/"
-# The What's New card's pictures (WhatsNew.swift): a painting of
-# lunbrowser.com's for each version, and 0.1.6's feature as Lun draws it.
-mkdir -p "$APP/Contents/Resources/WhatsNew"
-cp WhatsNew/*.webp WhatsNew/*.jpg "$APP/Contents/Resources/WhatsNew/"
 
 # Symbols stay out of the app. The linker leaves every function's name and a
 # map back to the source in the binary — 15,000 entries, more than half of
