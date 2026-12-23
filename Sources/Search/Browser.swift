@@ -6025,12 +6025,15 @@ final class Browser: NSObject, ObservableObject {
             // Find stays open with what it was looking for, and looks in
             // this page instead (see activeID).
             cancelTabEdit()
+            // The empty page of the pair keeps its words, as select() has it.
+            keepDraft()
             summoning = false
             suggesting = nil
             looked = nil
             editing = false
             typed = ""
             activeID = tab.id
+            if tab.isBlank { typed = tab.draft }
             tab.touch()
             rememberSession()
         } else {

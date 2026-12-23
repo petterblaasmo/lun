@@ -1,0 +1,72 @@
+import AppKit
+import XCTest
+@testable import Search
+
+/// The address field's words stay with the tab they were typed in, and a
+/// choice in it opens where Return would open it, whichever of ⌘T, ⌘L and ⌘K
+/// raised it (#1752, upstream Search #2771). No window is shown.
+@MainActor
+final class FieldWordsAndTargetsTests: XCTestCase {
+    private var browser: Browser!
+    private var was: (floating: Bool, split: Bool, spaces: Bool, command: Bool) = (false, false, false, false)
+    private var files: [URL] = []
+    private let site = SearchSite(name: "Site", host: "site.example", template: "https://site.example/?q=%s")
+
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    override func setUp() async throws {
+        _ = NSApplication.shared
+        NSApp.setActivationPolicy(.prohibited)
+        browser = Browser(record: WindowRecord())
+        browser.welcoming = false
+        let prefs = browser.prefs
+        was = (prefs.floatingNewTab, prefs.splitView, prefs.usesSpaces, prefs.commandBar)
+        prefs.floatingNewTab = true
+    }
+
+    override func tearDown() async throws {
+        browser.closeAll()
+        let prefs = browser.prefs
+        (prefs.floatingNewTab, prefs.splitView, prefs.usesSpaces, prefs.commandBar) = was
+        browser = nil
+        Disk.drain()
+        for file in files { try? FileManager.default.removeItem(at: file) }
+    }
+
+    private func page(_ name: String) -> Tab {
+        let tab = Tab(configuration: Web.configuration(space: browser.spaceID))
+        browser.prepare(tab)
+        tab.restore(url: URL(string: "https://\(name).example/")!, title: name)
+        return tab
+    }
+
+    private func blank() -> Tab {
+        let tab = Tab(configuration: Web.configuration(space: browser.spaceID))
+        browser.prepare(tab)
+        return tab
+    }
+
+    /// Where a tab is, or is on its way to.
+    private func place(_ tab: Tab?) -> String? { tab?.address?.absoluteString }
+
+    // MARK: - words typed in an empty tab
+
+    func testWordsInAnEmptyHalfOfASplitAreThereOnComingBack() {
+        browser.prefs.splitView = true
+        let one = page("one"), empty = blank()
+        browser.showRow([one, empty], active: empty.id, splits: [TabSplit(tabs: [one.id, empty.id], focused: empty.id)])
+        browser.typed = "fjords"
+        browser.focusPane(one)
+        XCTAssertEqual(browser.typed, "", "the page beside it has no words of its own")
+        browser.focusPane(empty)
+        XCTAssertEqual(browser.typed, "fjords")
+        // Emptied, it stays empty.
+        browser.typed = ""
+        browser.focusPane(one)
+        browser.focusPane(empty)
+        XCTAssertEqual(browser.typed, "")
+    }
+}
