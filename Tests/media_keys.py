@@ -5,6 +5,7 @@ Build first (`./build.sh`), then `python3 Tests/media_keys.py`. It uses the
 split suite's harness: started hidden, no window made or shown, everything
 removed afterwards. Whether Search is the Mac's Now Playing app, the one the
 play/pause keys and AirPods taps go to, is read from WebKit (`nowplaying`).
+A hidden probe is never the app in front: `front` tells the rule it is.
 The sound is a quiet tone the page makes itself. The last part plays a
 YouTube video, and is skipped when YouTube doesn't load.
 """
@@ -97,6 +98,19 @@ try:
     audio("a.muted = true, a.play(), 1"); time.sleep(1.5)
     t.ok("unmuted by the page while held: forgotten, so its own mute stays", audio("a.muted") is True)
     audio("a.pause(), a.muted = false, 1")
+
+    # In front the paused tab keeps the keys, and through a short switch to
+    # another app too (#1731); away for longer, they go back.
+    def front(on): sv.cmd({"do": "front", "on": on})
+    front(True)
+    audio("a.play(), 1"); time.sleep(1.5); audio("a.pause(), 1"); time.sleep(KEEP + 2)
+    t.ok("in front, paused a while: Search keeps the keys", keys())
+    front(False); time.sleep(3)
+    t.ok("just left: still Search's", keys())
+    front(True); time.sleep(KEEP + 2)
+    t.ok("left for a moment and back: still Search's", keys() and audio("a.muted") is False)
+    front(False); time.sleep(KEEP + 2)
+    t.ok("left for longer: the keys go back", not keys())
 
     # In a frame of its own: looked in too.
     ev(f"var f = document.createElement('iframe'); f.src = '{sv.BASE}/inner'; document.body.appendChild(f); 1"); time.sleep(2.5)

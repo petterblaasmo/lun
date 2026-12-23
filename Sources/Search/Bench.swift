@@ -747,6 +747,18 @@ final class Bench {
             }
             unsafeBitCast(imp, to: Ask.self)(tab.web, ask, reply)
 
+        case "front":
+            // A hidden probe is never the active app: the media keys' rule is
+            // told here that it came to the front, or left it (#1731). Only
+            // that rule: posted for real, the app's own notifications would
+            // have the probe hidden again and noted as brought forward.
+            guard Store.testing, let on = request["on"] as? Bool else {
+                answer(["error": "front needs on, and a --test run"]); return
+            }
+            MediaKeysKeeper.shared.active = { on }
+            if on { MediaKeysKeeper.shared.cameBack() } else { MediaKeysKeeper.shared.left() }
+            answer(["front": on])
+
         case "imageData":
             // What Copy Image fetches, timed, without touching the pasteboard:
             // a test run must never take the person's clipboard.
@@ -7943,9 +7955,9 @@ final class Bench {
 
         default:
             answer(["error": "unknown command “\(verb)”", "commands": [
-                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "agent", "kept", "eval", "picturemenu", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
 
-                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
+                "tabs", "open", "cookies", "go", "openmark", "tiles", "close", "wait", "sleep", "weigh", "select", "text", "nowplaying", "front", "player", "agent", "eval", "click", "type", "submit", "shot", "snap", "probe", "key", "textcheck", "resize", "hit", "cross", "pointer", "film", "float", "window", "pages", "picture", "pdf", "place", "group", "tospace", "field", "bookmark", "marks", "menu", "keyeq", "fill", "pin", "middle", "windows", "alive", "quit", "towindow", "news", "pull", "magnify", "wheel", "notches", "space", "split", "strip", "column", "fold", "consent", "devtools", "update", "site", "little", "ui", "import", "import-preview", "import-file", "import-file-start", "import-file-status", "import-file-cancel", "remove-folder", "passwords", "accounts", "welcome", "find", "answer", "visible", "seam", "notifications", "popups", "suggest", "translate", "profile", "settings",
             ]])
         }
     }
