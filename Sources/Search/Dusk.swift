@@ -354,6 +354,20 @@ final class Dusk: ObservableObject {
         tell();
       };
 
+      // Copied or dragged, a picture takes every rule that matches it along,
+      // and it was pasted into an email turned over. So the filter is set
+      // aside while WebKit copies, which it does at once, and is back in the
+      // same turn's timer or frame, before anything is drawn. The colours
+      // see to their own (DuskColours).
+      var bare = function () {
+        if (!filtering) return;
+        sheet.disabled = true;
+        var again = function () { sheet.disabled = false; };
+        requestAnimationFrame(again);
+        setTimeout(again, 0);
+      };
+      ['copy', 'cut', 'dragstart'].forEach(function (type) { addEventListener(type, bare, true); });
+
       // Any colour the page can name, lab() and oklch() included, as sRGB:
       // drawn once into a pixel and read back.
       var pixel = doc.createElement('canvas');

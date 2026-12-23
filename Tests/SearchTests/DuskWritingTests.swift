@@ -40,6 +40,9 @@ final class DuskWritingTests: XCTestCase {
 
     // MARK: - the page
 
+    /// Dark on nothing: turned over in a darkened page, whichever way.
+    private static let icon = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='8'/%3E%3C/svg%3E"
+
     private static let lines = "one<div>two</div><blockquote style=\"color:#0000ff\">three</blockquote><div>four</div>"
 
     /// What is done, from what, where, and what is typed after it.
@@ -85,7 +88,7 @@ final class DuskWritingTests: XCTestCase {
     private func open(_ css: String) async throws {
         web.loadHTMLString("""
         <!doctype html><style>body { background: #fff; font: 14px Arial } \(css)</style>
-        <p id=art>Read <span class=q>this</span></p><div id=e class=box contenteditable></div>
+        <p id=art>Read <span class=q>this</span> <img width=20 height=20 src="\(Self.icon)"></p><div id=e class=box contenteditable></div>
         """, baseURL: URL(string: "https://mail.example/"))
         try await until("document.readyState === 'complete' && !!document.getElementById('e')")
         guard try await js("CSS.supports('color', 'oklch(from red l c h)')") as? Bool == true else {
@@ -224,24 +227,47 @@ final class DuskWritingTests: XCTestCase {
         try await open(".box, #art { color: #222 } .q { color: #500050; background: #f4f4f4 }")
         try await darken()
         let dark = try await ink()
-        window.makeFirstResponder(web)
-        _ = try await js("getSelection().selectAllChildren(document.getElementById('art'))")
-        web.perform(NSSelectorFromString("copy:"), with: nil)
-        var html = ""
-        for _ in 0..<100 where html.isEmpty {
-            try await Task.sleep(for: .milliseconds(50))
-            html = clipboard.board.string(forType: .html) ?? ""
-        }
+        let html = try await copied(to: clipboard)
         XCTAssertTrue(html.contains("color: rgb(34, 34, 34)") && html.contains("rgb(80, 0, 80)"), html)
-        XCTAssertFalse(html.contains("oklch") || html.contains("transition"), "nothing of Lun's goes along: \(html)")
+        XCTAssertFalse(html.contains("oklch") || html.contains("transition") || html.contains("filter"), "nothing of Lun's goes along: \(html)")
         try await until("getComputedStyle(document.getElementById('e')).color === '\(dark)'")
 
         _ = try await js("var e = document.getElementById('e'); e.innerHTML = 'one<div>two</div>'; e.focus(); getSelection().collapse(e.children[0].firstChild, 1)")
         web.perform(NSSelectorFromString("paste:"), with: nil)
         try await until("document.getElementById('e').textContent.indexOf('this') > 0")
         let pasted = try await js("document.getElementById('e').innerHTML") as? String ?? ""
-        XCTAssertTrue(pasted.contains("rgb(80, 0, 80)"), pasted)
-        XCTAssertFalse(pasted.contains("oklch"), pasted)
+        XCTAssertFalse(pasted.contains("oklch") || pasted.contains("color"), "it looks the same without: \(pasted)")
+    }
+
+    /// Where the filter does the darkening (before macOS 15, or a page the
+    /// colours gave up on), a picture isn't copied turned over.
+    func testAPictureIsNotCopiedTurnedOver() async throws {
+        let clipboard = OwnClipboard()
+        Store.settings.set("filter", forKey: "dusk.mode")
+        defer {
+            Store.settings.removeObject(forKey: "dusk.mode")
+            clipboard.release()
+        }
+        try await open("")
+        _ = try await web.evaluateJavaScript(Dusk.shared.forced(for: "mail.example", true) + "; true", in: nil, contentWorld: Web.world)
+        let turned = "getComputedStyle(document.documentElement).filter.indexOf('invert') === 0"
+        try await until(turned)
+        let html = try await copied(to: clipboard)
+        XCTAssertTrue(html.contains("<img"), html)
+        XCTAssertFalse(html.contains("filter"), html)
+        try await until(turned)
+    }
+
+    /// The article, copied by the menu's own Copy.
+    private func copied(to clipboard: OwnClipboard) async throws -> String {
+        window.makeFirstResponder(web)
+        _ = try await js("getSelection().selectAllChildren(document.getElementById('art'))")
+        web.perform(NSSelectorFromString("copy:"), with: nil)
+        for _ in 0..<100 {
+            try await Task.sleep(for: .milliseconds(50))
+            if let html = clipboard.board.string(forType: .html), !html.isEmpty { return html }
+        }
+        return ""
     }
 }
 
