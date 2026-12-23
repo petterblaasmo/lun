@@ -483,6 +483,7 @@ enum DuskColours {
       // classes).
       var paint = function (tops, alone) {
         if (!unreadable) return;
+        back();
         roots.forEach(watchClasses);
         var t = performance.now(), writing = 0;
         var all = [];
@@ -732,6 +733,7 @@ enum DuskColours {
 
       var refresh = function () {
         if (!started || over) return;
+        listen();
         took.refreshes++;
         var t = performance.now();
         // A root whose host has left the page goes with it.
@@ -981,6 +983,78 @@ enum DuskColours {
         twins.forEach(function (t) { list.push(t.sheet); });
         return list;
       };
+
+      // Something being written: an email, a post. When two lines are joined
+      // with ⌫, a list is made or something is pasted, WebKit keeps the
+      // writing's look by writing the colour it computes onto it, and what is
+      // copied, cut or dragged is given its computed colours too. Those were
+      // ours: an email went out light grey, on the reader's white page
+      // (#1750). So ours are set aside while WebKit does it, and it writes
+      // what it would have without us. It tells before each edit, whether
+      // typed, pasted, dropped or a script's, and does it at once: ours are
+      // back in the same turn's timer or frame, before anything is drawn.
+      // Held still for the change alone, not for what WebKit does then: it
+      // copies every rule that matches, and that one would go along. (Not
+      // quietly's way, which works the style out once more: this is waited
+      // for.)
+      var lent = false, lentFrame = 0, lentTimer = 0;
+      var swap = function (on) {
+        still.disabled = false;
+        own().forEach(function (s) { s.disabled = on; });
+        settle();
+        still.disabled = true;
+      };
+      var lend = function () {
+        if (!showing || lent) return;
+        lent = true;
+        swap(true);
+        lentFrame = requestAnimationFrame(back);
+        lentTimer = setTimeout(back, 0);
+      };
+      var back = function () {
+        if (!lent) return;
+        lent = false;
+        cancelAnimationFrame(lentFrame);
+        clearTimeout(lentTimer);
+        swap(!showing);
+      };
+      // Typing, Return and ⌫ within a line's words put no colour on
+      // anything, and setting ours aside has the page's style worked out
+      // again: not at every key. All the words gone is another matter, as
+      // their look is kept for what is typed next, and so is Return on an
+      // empty line, which takes it out of a list. (insertHTML says it is
+      // insertText too, with no text to tell.)
+      var plain = function (e) {
+        var type = e.inputType, ranges = e.getTargetRanges(), at = ranges[0];
+        if (/^history/.test(type)) return true;
+        if (ranges.length !== 1) return false;
+        var words = at.startContainer === at.endContainer && at.startContainer.nodeType === 3 && at.startContainer.length;
+        if (/^insert(Text|CompositionText)$/.test(type) && typeof e.data === 'string')
+          return at.collapsed || words && at.endOffset - at.startOffset < words;
+        if (/^insert(Paragraph|LineBreak)$/.test(type)) return at.collapsed && !!words;
+        return /^delete(Content|Word)/.test(type) && !at.collapsed && words && at.endOffset - at.startOffset < words;
+      };
+      var edited = function (e) {
+        var el = e.composedPath()[0];
+        if (showing && el && el.isContentEditable && !plain(e)) lend();
+      };
+      // Not something the page has made draggable: a picture of it is what
+      // is dragged, and that is to look as it does.
+      var dragged = function (e) {
+        var el = e.composedPath()[0];
+        if (el && el.nodeType !== 1) el = el.parentElement;
+        if (el && !el.closest('[draggable="true"]')) lend();
+      };
+      // Again at every refresh, which does nothing where they are there
+      // still: a frame written with document.open(), as some editors' are,
+      // has every listener taken off it.
+      var listen = function () {
+        addEventListener('beforeinput', edited, true);
+        addEventListener('copy', lend, true);
+        addEventListener('cut', lend, true);
+        addEventListener('dragstart', dragged, true);
+      };
+      listen();
 
       return {
         start: start,
