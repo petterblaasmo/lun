@@ -70,6 +70,7 @@ enum SettingsFile {
         choice("sidebar.position", \.sidePosition),
         bool("sidebar.icons", \.sideIcons),
         bool("sidebar.icons.crossMiddle", \.iconCrossInMiddle),
+        bool(Motion.makesRoomKey, \.sideMakesRoom),
         bool("address.shown", \.addressLine),
         choice("address.place", \.addressPlace),
         bool("address.pageColour", \.pageColourAddress),

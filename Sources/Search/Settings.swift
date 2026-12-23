@@ -1297,6 +1297,12 @@ struct SettingsPanel: View {
                     Switch(on: $prefs.iconCrossInMiddle)
                 }
                 .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
+                // The hidden sidebar beside the page rather than over it.
+                Rule()
+                Line("Page makes room for the sidebar", "With the sidebar hidden, the window's edge brings it out beside the page, not over it") {
+                    Switch(on: $prefs.sideMakesRoom)
+                }
+                .padding(.leading, SettingsPanel.iconColumn + SettingsPanel.iconGap)
             }
         case "address.shown":
             // The row in the page's colour, folded in: a line, not a row of

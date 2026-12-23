@@ -180,6 +180,240 @@ final class PageRideRestTests: XCTestCase {
         }
     }
 
+    /// With "Page makes room for the sidebar" on, the folded column out for
+    /// a look has the page make the very room ⌘S would, never coming over
+    /// it; ⌘S then keeps it, and nothing moves.
+    func testALookTakesTheRoomCommandSWouldAndKeepingItMovesNothing() async throws {
+        let (browser, window, web) = try await page()
+        let prefs = browser.prefs
+        prefs.sideMakesRoom = true
+        let (cards, place0, line) = (prefs.cards, prefs.addressPlace, prefs.addressLine)
+        defer { (prefs.cards, prefs.addressPlace, prefs.addressLine) = (cards, place0, line) }
+        prefs.addressLine = true
+        for side in [SidebarPosition.left, .right] {
+            for card in [true, false] {
+                for address in [AddressPlace.side, .page] {
+                    (prefs.sidePosition, prefs.cards, prefs.addressPlace) = (side, card, address)
+                    let what = "\(side), card \(card), address \(address)"
+                    let out = try await still(browser, window, web, folded: false)
+                    let gone = try await still(browser, window, web, folded: true)
+                    XCTAssertNotEqual(out.width, gone.width, what)
+
+                    browser.peek(true)
+                    try await rested()
+                    XCTAssertTrue(browser.folded && browser.peeking, what)
+                    XCTAssertEqual(place(of: web), out, "\(what): out for a look")
+                    settled(web, what)
+                    browser.peek(false)
+                    try await rested()
+                    XCTAssertEqual(place(of: web), gone, "\(what): away again")
+
+                    browser.peek(true)
+                    try await rested()
+                    browser.toggleFold()
+                    for _ in 0..<8 {
+                        XCTAssertEqual(place(of: web), out, "\(what): kept, and nothing moved")
+                        try await Task.sleep(for: .milliseconds(30))
+                    }
+                    XCTAssertFalse(browser.folded || browser.peeking, what)
+                    settled(web, "\(what), kept")
+                }
+            }
+        }
+    }
+
+    /// The pointer gone before the column was out, back before it was away,
+    /// and ⌘S on the way.
+    func testALookTurnedBackOnTheWay() async throws {
+        let (browser, window, web) = try await page()
+        browser.prefs.sideMakesRoom = true
+        let out = try await still(browser, window, web, folded: false)
+        let gone = try await still(browser, window, web, folded: true)
+        func turn(_ looks: [Bool]) async throws {
+            for look in looks {
+                browser.peek(look)
+                try await Task.sleep(for: .milliseconds(70))
+            }
+        }
+        try await turn([true, false])
+        try await rested()
+        XCTAssertEqual(place(of: web), gone, "left before it was out")
+        settled(web, "left")
+        try await turn([true, false, true])
+        try await rested()
+        XCTAssertEqual(place(of: web), out, "back before it was away")
+        settled(web, "back")
+        try await turn([false, true])
+        browser.toggleFold()
+        try await rested()
+        XCTAssertFalse(browser.folded)
+        XCTAssertEqual(place(of: web), out, "⌘S on its way out keeps it")
+        settled(web, "kept on the way")
+    }
+
+    /// Nothing slides: the page has its room first, as with ⌘S.
+    func testALookUnderReduceMotion() async throws {
+        let (browser, window, web) = try await page()
+        browser.prefs.sideMakesRoom = true
+        Motion.testReduceMotion = true
+        defer { Motion.testReduceMotion = nil }
+        let out = try await still(browser, window, web, folded: false)
+        let gone = try await still(browser, window, web, folded: true)
+        browser.peek(true)
+        try await rested()
+        XCTAssertEqual(place(of: web), out)
+        browser.peek(false)
+        try await rested()
+        XCTAssertFalse(browser.peeking || browser.foldingAway)
+        XCTAssertEqual(place(of: web), gone)
+        // Asked back while it waits for the page to be drawn without it.
+        browser.peek(true)
+        try await rested()
+        browser.peek(false)
+        XCTAssertTrue(browser.foldingAway)
+        browser.peek(true)
+        try await rested()
+        XCTAssertTrue(browser.peeking)
+        XCTAssertEqual(place(of: web), out)
+        // And kept by ⌘S while it does.
+        browser.peek(false)
+        XCTAssertTrue(browser.foldingAway)
+        browser.toggleFold()
+        try await rested()
+        XCTAssertFalse(browser.folded || browser.peeking || browser.foldingAway)
+        XCTAssertEqual(place(of: web), out)
+    }
+
+    /// Out for a look and back, the page is laid out at its new size once,
+    /// as the column starts, and only carried after that (PageRide.whole):
+    /// given every size on the way, a heavy page fell behind the column.
+    func testALookLaysThePageOutOnce() async throws {
+        let (browser, window, web) = try await page()
+        browser.prefs.sideMakesRoom = true
+        let out = try await still(browser, window, web, folded: false)
+        let gone = try await still(browser, window, web, folded: true)
+        for look in [true, false, true, false] {
+            browser.peek(look)
+            var widths: [CGFloat] = []
+            for _ in 0..<50 {
+                if widths.last != web.frame.width { widths.append(web.frame.width) }
+                try await Task.sleep(for: .milliseconds(8))
+            }
+            try await rested()
+            let goal = look ? out.width : gone.width
+            XCTAssertEqual(widths.filter { $0 != goal }.count, widths.count > 1 ? 1 : 0, "look \(look): \(widths)")
+            XCTAssertEqual(widths.last, goal, "look \(look): \(widths)")
+            settled(web, "look \(look)")
+        }
+    }
+
+    /// What is on the page goes with the column: at every frame of a look,
+    /// turned back on the way too, the page's drawing and its old one over it
+    /// are as wide as the card, whatever size WebKit has drawn. Each frame
+    /// given here, so a Mac that animates nothing tells as well.
+    func testALookTakesThePageAlong() async throws {
+        let (stage, slot, web) = try await staged("<body style='margin:0;background:#c00'>")
+        for right in [false, true] {
+            var ghosts = 0, stretches = 0
+            // Out, away, and out half way and away again.
+            for (from, to) in [(0, 12), (12, 0), (0, 6), (6, 0)] {
+                for step in stride(from: from, through: to, by: from < to ? 1 : -1) {
+                    ride(stage, gone: CGFloat(step) / 12, out: from < to, right: right)
+                    let what = "right \(right), \(from) to \(to), at \(step)"
+                    let clip = PinnedDrawing.drawing(try XCTUnwrap(PinnedDrawing.frameClip(web))), root = try XCTUnwrap(web.layer)
+                    let drawn = root.convert(clip.bounds, from: clip).width
+                    XCTAssertEqual(drawn * slot.stretched, slot.bounds.width, accuracy: 1, what)
+                    if slot.stretched != 1 { stretches += 1 }
+                    if let ghost = slot.ghost {
+                        ghosts += 1
+                        XCTAssertEqual(ghost.frame.width * slot.stretched, slot.bounds.width, accuracy: 1, what)
+                    }
+                    try await Task.sleep(for: .milliseconds(16))
+                }
+            }
+            XCTAssertGreaterThan(stretches, 6, "right \(right): it went by way of the sizes between")
+            XCTAssertGreaterThan(ghosts, 0, "right \(right): its old drawing over the new")
+            stage.clip(card: nil, corner: 10)
+            try await rested()
+            settled(web, "right \(right)")
+        }
+    }
+
+    /// A page wider than its window is laid out the same at both sizes: it
+    /// goes along as it is, never stretched.
+    func testALookAtAWidePageStretchesNothing() async throws {
+        let (stage, slot, web) = try await staged("<body style='margin:0;width:1900px;height:900px;background:#dde'>wide", drawn: 1900)
+        let clip = try XCTUnwrap(PinnedDrawing.frameClip(web))
+        XCTAssertEqual(PinnedDrawing.contentWidth(clip), 1900)
+        for (from, to) in [(0, 12), (12, 0)] {
+            for step in stride(from: from, through: to, by: from < to ? 1 : -1) {
+                ride(stage, gone: CGFloat(step) / 12, out: from < to, right: false)
+                XCTAssertEqual(slot.stretched, 1, "\(from) to \(to), at \(step)")
+                try await Task.sleep(for: .milliseconds(16))
+            }
+        }
+        stage.clip(card: nil, corner: 10)
+        try await rested()
+        settled(web, "wide")
+    }
+
+    /// A page drawn on a stage by itself, and its slot there. Waits for WebKit
+    /// to have drawn it, `drawn` points wide if given: a busy Mac takes seconds.
+    private func staged(_ html: String, drawn: CGFloat? = nil) async throws -> (PaneStage, StageView, WKWebView) {
+        let one = try stages(pages: 1).slid
+        let web = try XCTUnwrap(one.webs.first)
+        web.loadHTMLString(html, baseURL: URL(string: "https://ride.invalid/"))
+        try await Task.sleep(for: .milliseconds(900))
+        for _ in 0..<200 {
+            if !web.isLoading, let clip = PinnedDrawing.frameClip(web),
+               drawn == nil || PinnedDrawing.contentWidth(clip) == drawn { break }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        return (one.stage, try XCTUnwrap(web.superview as? StageView), web)
+    }
+
+    /// One frame of a look, the column (248 points) `gone` of its way out.
+    private func ride(_ stage: PaneStage, gone: CGFloat, out: Bool, right: Bool) {
+        func insets(_ x: CGFloat) -> NSEdgeInsets {
+            NSEdgeInsets(top: 0, left: right ? 0 : (248 * x).rounded(), bottom: 0, right: right ? (248 * x).rounded() : 0)
+        }
+        stage.clip(card: nil, corner: 10, at: .zero, ride: .init(now: insets(gone), goal: insets(out ? 1 : 0), whole: true))
+        stage.layoutSubtreeIfNeeded()
+    }
+
+    /// ⌘S's own slide is laid out as it goes: nothing stretched, no old
+    /// drawing over it.
+    func testCommandSStretchesNothing() async throws {
+        let (browser, window, web) = try await page()
+        browser.prefs.sideMakesRoom = true
+        _ = try await still(browser, window, web, folded: false)
+        let slot = try XCTUnwrap(web.superview as? StageView)
+        for _ in 0..<2 {
+            browser.toggleFold()
+            for _ in 0..<40 {
+                XCTAssertEqual(slot.stretched, 1)
+                XCTAssertNil(slot.ghost)
+                try await Task.sleep(for: .milliseconds(8))
+            }
+        }
+    }
+
+    /// Off, as it comes: the folded column comes out over the page, which
+    /// keeps its size and its place.
+    func testALookOverThePageLeavesItBe() async throws {
+        let (browser, window, web) = try await page()
+        XCTAssertFalse(browser.prefs.sideMakesRoom, "off unless asked for")
+        let gone = try await still(browser, window, web, folded: true)
+        for look in [true, false] {
+            browser.peek(look)
+            for _ in 0..<30 {
+                XCTAssertEqual(place(of: web), gone, "look \(look)")
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            XCTAssertEqual(browser.peeking, look)
+        }
+    }
+
     func testTheWindowResizedOnTheWay() async throws {
         let (browser, window, web) = try await page()
         for folded in [false, true] {
@@ -247,8 +481,10 @@ final class PageRideRestTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
         let prefs = Shared.prefs
         let was = (prefs.defaultSidebar, prefs.splitView, prefs.sideWidth, prefs.sideHides, prefs.sidePosition)
+        let makesRoom = prefs.sideMakesRoom
         restore = {
             (prefs.defaultSidebar, prefs.splitView, prefs.sideWidth, prefs.sideHides, prefs.sidePosition) = was
+            prefs.sideMakesRoom = makesRoom
             NSApp.setActivationPolicy(policy)
         }
         let browser = Browser(record: WindowRecord())
@@ -291,6 +527,7 @@ final class PageRideRestTests: XCTestCase {
         guard let slot = web.superview as? StageView else { return XCTFail("\(what): not on a stage") }
         XCTAssertEqual(web.frame, slot.bounds, what)
         XCTAssertEqual(slot.pinnedShift, 0, what)
+        XCTAssertEqual(slot.stretched, 1, what)
         XCTAssertFalse(slot.subviews.contains { $0 is FoldCover }, "\(what): nothing left over the page")
     }
 }

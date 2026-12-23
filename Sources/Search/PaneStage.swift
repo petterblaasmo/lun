@@ -110,6 +110,8 @@ final class PaneStage: NSView {
     struct Ride {
         let now: NSEdgeInsets
         let goal: NSEdgeInsets
+        /// The pages given their size at `goal` at once (PageRide.whole).
+        var whole = false
         /// How far the edge furthest from its place has yet to go.
         var far: CGFloat {
             max(abs(now.left - goal.left), abs(now.right - goal.right), abs(now.top - goal.top), abs(now.bottom - goal.bottom))
@@ -130,7 +132,11 @@ final class PaneStage: NSView {
     func clip(card: (() -> CGSize)?, corner: CGFloat, squareTop: Bool = false, centred: Bool = true, cut: CGFloat = 0,
               at: CGPoint? = nil, ride: Ride? = nil) {
         if let ride {
-            if self.ride == nil { (rideFrom, ridePace, rideLast) = (0, 0, nil) }
+            // Turned back on the way, laid out whole, it is a slide of its
+            // own from there.
+            if self.ride.map({ ride.whole && !NSEdgeInsetsEqual($0.goal, ride.goal) }) ?? true {
+                (rideFrom, ridePace, rideLast) = (0, 0, nil)
+            }
             rideFrom = max(rideFrom, ride.far)
             let now = CACurrentMediaTime()
             if let last = rideLast, now - last.at > 0.004, ride.far > 0 {
@@ -593,7 +599,7 @@ final class PaneStage: NSView {
                 slot.ride(PageRide(goal: CGSize(width: goals[index], height: goal.height - (area.height - frame.height)),
                                    left: rideFrom > 1 ? min(1, ride.far / rideFrom) : 0,
                                    leading: abs(ride.now.left) + abs(ride.goal.left) > abs(ride.now.right) + abs(ride.goal.right),
-                                   pace: ridePace))
+                                   pace: ridePace, whole: ride.whole))
             } else {
                 slot.ride(nil)
             }
