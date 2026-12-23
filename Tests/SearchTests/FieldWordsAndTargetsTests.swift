@@ -207,4 +207,24 @@ final class FieldWordsAndTargetsTests: XCTestCase {
         XCTAssertEqual(browser.tabs.count, 3)
         XCTAssertEqual(browser.activeID, one.id)
     }
+
+    /// The site in ⌘L's field is that field's: words typed as a tab's
+    /// address are searched for with your engine.
+    func testASiteInTheFieldIsNotForATabsOwnAddress() {
+        let prefs = browser.prefs, engine = (prefs.engine, prefs.customEngine)
+        prefs.engine = .custom
+        prefs.customEngine = "https://engine.example/?q=%s"
+        defer { (prefs.engine, prefs.customEngine) = engine }
+        let one = page("one"), two = page("two")
+        browser.showRow([one, two], active: one.id)
+        browser.edit()
+        browser.siteChip = site
+        XCTAssertEqual(browser.fieldDestination(for: "pandas"), site.url(for: "pandas"))
+        XCTAssertEqual(browser.destination(for: "pandas"), browser.searchURL(for: "pandas"))
+        browser.beginTabEdit(two, card: false)
+        XCTAssertEqual(browser.editingTab, two.id)
+        browser.tabDraft = "pandas"
+        browser.commitTabEdit()
+        XCTAssertEqual(place(two), "https://engine.example/?q=pandas")
+    }
 }

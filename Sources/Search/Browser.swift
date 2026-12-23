@@ -535,8 +535,15 @@ final class Browser: NSObject, ObservableObject {
         Engine.url(for: text, template: prefs.engine.template(custom: prefs.customEngine))
     }
 
-    func destination(for typed: String) -> URL? {
+    /// Where words in the address field go: the site Tab put there, if any.
+    /// That site is this field's alone: a tab's own address, Paste and Go and
+    /// the field from any app ask destination(for:).
+    func fieldDestination(for typed: String) -> URL? {
         if let site = siteChip { return site.url(for: typed) }
+        return destination(for: typed)
+    }
+
+    func destination(for typed: String) -> URL? {
         if let url = Address.file(from: typed) ?? Address.url(from: typed) { return url }
         if let (keyword, rest) = Keyword.match(typed, in: prefs.keywords),
            let url = Engine.url(for: rest, template: keyword.template) {
@@ -11087,7 +11094,7 @@ final class Browser: NSObject, ObservableObject {
     /// On a blank tab that tab takes it, as before; over a page, a new tab.
     private func switcherFallback() -> Suggestion? {
         let words = typed.trimmingCharacters(in: .whitespaces)
-        guard !words.isEmpty, let url = destination(for: words) else { return nil }
+        guard !words.isEmpty, let url = fieldDestination(for: words) else { return nil }
         let isAddress = Address.file(from: words) ?? Address.url(from: words) != nil
         let here = active?.isBlank ?? true
         let title = isAddress
@@ -11417,7 +11424,7 @@ final class Browser: NSObject, ObservableObject {
         } else if ending != nil {
             target = endingPlace ?? Address.url(from: completed)
         } else {
-            target = destination(for: typed)
+            target = fieldDestination(for: typed)
         }
 
         guard let url = target else {
