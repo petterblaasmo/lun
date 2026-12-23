@@ -993,12 +993,21 @@ enum DuskColours {
       // what it would have without us. It tells before each edit, whether
       // typed, pasted, dropped or a script's, and does it at once: ours are
       // back in the same turn's timer or frame, before anything is drawn.
+      // Held still for the change alone, not for what WebKit does then: it
+      // copies every rule that matches, and that one would go along. (Not
+      // quietly's way, which works the style out once more: this is waited
+      // for.)
       var lent = false, lentFrame = 0, lentTimer = 0;
+      var swap = function (on) {
+        still.disabled = false;
+        own().forEach(function (s) { s.disabled = on; });
+        settle();
+        still.disabled = true;
+      };
       var lend = function () {
         if (!showing || lent) return;
         lent = true;
-        still.disabled = false;
-        own().forEach(function (s) { s.disabled = true; });
+        swap(true);
         lentFrame = requestAnimationFrame(back);
         lentTimer = setTimeout(back, 0);
       };
@@ -1007,10 +1016,7 @@ enum DuskColours {
         lent = false;
         cancelAnimationFrame(lentFrame);
         clearTimeout(lentTimer);
-        still.disabled = false;
-        own().forEach(function (s) { s.disabled = !showing; });
-        settle();
-        still.disabled = true;
+        swap(!showing);
       };
       // Typing, Return and ⌫ within a line's words put no colour on
       // anything, and setting ours aside has the page's style worked out

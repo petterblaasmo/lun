@@ -105,7 +105,8 @@ final class DuskWritingTests: XCTestCase {
     }
 
     private func ink() async throws -> String {
-        try XCTUnwrap(try await js("getComputedStyle(document.getElementById('e')).color") as? String)
+        let colour = try await js("getComputedStyle(document.getElementById('e')).color") as? String
+        return try XCTUnwrap(colour)
     }
 
     private func js(_ script: String) async throws -> Any? { try await web.evaluateJavaScript(script) }
@@ -190,6 +191,31 @@ final class DuskWritingTests: XCTestCase {
         try await until("getComputedStyle(document.getElementById('e')).color === '\(dark)'")
     }
 
+    /// A document written anew, as some editors write their frame's, loses
+    /// every listener on it, and Lun's are put back.
+    func testADocumentWrittenAnewIsStillHeard() async throws {
+        try await open(".box { color: #222 }")
+        try await darken()
+        _ = try await js("""
+        document.open();
+        document.write('<!doctype html><style>body { background: #fff } .box { color: #222 }</style><div id=e class=box contenteditable>one<div>two</div></div>');
+        document.close(); true
+        """)
+        try await until("getComputedStyle(document.getElementById('e')).color.indexOf('oklch') === 0")
+        // Looked for once a second.
+        try await Task.sleep(for: .milliseconds(1500))
+        let joined = try await js("""
+        (function () {
+          var e = document.getElementById('e');
+          e.focus();
+          getSelection().collapse(e.children[0].firstChild, 0);
+          document.execCommand('delete');
+          return e.innerHTML;
+        })()
+        """) as? String
+        XCTAssertEqual(joined, "onetwo")
+    }
+
     /// Copied from a darkened page, by the menu's own Copy, and pasted into
     /// the box: the site's colours on the clipboard, and in the box.
     func testWhatIsCopiedHasTheSitesColours() async throws {
@@ -207,13 +233,13 @@ final class DuskWritingTests: XCTestCase {
             html = clipboard.board.string(forType: .html) ?? ""
         }
         XCTAssertTrue(html.contains("color: rgb(34, 34, 34)") && html.contains("rgb(80, 0, 80)"), html)
-        XCTAssertFalse(html.contains("oklch"), html)
+        XCTAssertFalse(html.contains("oklch") || html.contains("transition"), "nothing of Lun's goes along: \(html)")
         try await until("getComputedStyle(document.getElementById('e')).color === '\(dark)'")
 
         _ = try await js("var e = document.getElementById('e'); e.innerHTML = 'one<div>two</div>'; e.focus(); getSelection().collapse(e.children[0].firstChild, 1)")
         web.perform(NSSelectorFromString("paste:"), with: nil)
         try await until("document.getElementById('e').textContent.indexOf('this') > 0")
-        let pasted = try XCTUnwrap(try await js("document.getElementById('e').innerHTML") as? String)
+        let pasted = try await js("document.getElementById('e').innerHTML") as? String ?? ""
         XCTAssertTrue(pasted.contains("rgb(80, 0, 80)"), pasted)
         XCTAssertFalse(pasted.contains("oklch"), pasted)
     }
