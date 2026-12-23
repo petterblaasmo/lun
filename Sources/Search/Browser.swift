@@ -7157,7 +7157,9 @@ final class Browser: NSObject, ObservableObject {
     /// row is parked with in front.
     func leaveBlankForSpace() -> Tab.ID? {
         guard let blank = active, blank.isBlank else { return activeID }
-        if blank.draft.isEmpty { blank.draft = typed }
+        // As they are now: come back to and typed on, or cleared, it still
+        // held those of the last time it was left. Not ⌘K's words.
+        keepDraft()
         guard goesWhenLeft(blank, forAnotherSpace: true) else { return activeID }
         let back = tabBefore(blank)?.id
         tabs.removeAll { $0.id == blank.id }

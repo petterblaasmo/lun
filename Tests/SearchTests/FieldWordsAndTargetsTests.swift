@@ -69,4 +69,33 @@ final class FieldWordsAndTargetsTests: XCTestCase {
         browser.focusPane(empty)
         XCTAssertEqual(browser.typed, "")
     }
+
+    func testWordsChangedInAnEmptyTabGoThroughAnotherSpaceAsTheyAre() {
+        browser.prefs.usesSpaces = true
+        let spaces = browser.spaces, home = browser.spaceID, away = UUID()
+        defer { browser.spaces = spaces }
+        browser.spaces = [Space(id: home, name: "Home", colour: 0), Space(id: away, name: "Away", colour: 1)]
+        files.append(Store.file("session-\(away.uuidString).json"))
+        let one = page("one"), empty = blank()
+        browser.showRow([one, empty], active: empty.id)
+        browser.typed = "fjords"
+        for words in ["fjords", "fjords in june"] {
+            browser.typed = words
+            browser.switchSpace(to: away)
+            browser.switchSpace(to: home)
+            XCTAssertEqual(browser.activeID, empty.id)
+            XCTAssertEqual(browser.typed, words)
+        }
+        // ⌘K's words, looking for a tab, are not the empty tab's.
+        browser.summon()
+        browser.typed = "one"
+        browser.switchSpace(to: away)
+        browser.switchSpace(to: home)
+        XCTAssertEqual(browser.typed, "fjords in june")
+        // Cleared, it is an empty tab like any other, and goes.
+        browser.typed = ""
+        browser.switchSpace(to: away)
+        XCTAssertFalse(browser.parked[home]?.tabs.contains { $0 === empty } ?? true)
+        browser.switchSpace(to: home)
+    }
 }
