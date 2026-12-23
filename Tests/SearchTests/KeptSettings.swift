@@ -72,6 +72,7 @@ enum KeptSettings {
         keep("sidePanelWidth", \.sidePanelWidth)
         keep("sidePosition", \.sidePosition)
         keep("sideHides", \.sideHides)
+        keep("sideMakesRoom", \.sideMakesRoom)
         keep("slidesColumn", \.slidesColumn)
         keep("roomyTabs", \.roomyTabs)
         keep("doorsUp", \.doorsUp)
