@@ -733,7 +733,11 @@ final class Browser: NSObject, ObservableObject {
     /// True while the field is a switcher rather than an address bar. ⌘K asks
     /// one question — which of the pages I already have open — and answering it
     /// with somewhere you went last week would be answering a different one.
-    @Published private(set) var summoning = false
+    @Published private(set) var summoning = false {
+        // The walk is down that list: with ⌘T pressed after it, letting go
+        // of ⌘ took the first row of ⌘T's instead.
+        didSet { if !summoning, cycling { cycling = false } }
+    }
     /// True between the first ⌘K and letting go of ⌘.
     var cycling = false
 

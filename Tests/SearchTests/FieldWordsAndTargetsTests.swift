@@ -250,4 +250,25 @@ final class FieldWordsAndTargetsTests: XCTestCase {
             browser.switchSpace(to: home)
         }
     }
+
+    /// ⌘ held, K twice, then T, and ⌘ let go of: ⌘T's field stays up, where
+    /// the walk down ⌘K's list took its New Tab row.
+    func testLettingGoOfCommandAfterCommandTTakesNothing() {
+        let one = page("one"), two = page("two")
+        browser.showRow([one, two], active: one.id)
+        browser.summon()
+        browser.stepSummon()
+        browser.launch()
+        browser.landSummon()
+        XCTAssertTrue(browser.launching)
+        XCTAssertEqual(browser.tabs.count, 2)
+        XCTAssertEqual(browser.activeID, one.id)
+        // The walk still lands where it stopped without ⌘T.
+        browser.dismiss()
+        browser.summon()
+        browser.picked = nil
+        browser.stepSummon()
+        browser.landSummon()
+        XCTAssertEqual(browser.activeID, two.id)
+    }
 }
