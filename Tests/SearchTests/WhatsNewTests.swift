@@ -50,7 +50,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testEveryVersionOfLunHasACardNewestFirst() {
         let versions = WhatsNew.releases.map(\.version)
-        XCTAssertEqual(versions, ["0.6.10", "0.6.9", "0.6.8", "0.6.7", "0.6.6", "0.6.5", "0.6.4", "0.6.3", "0.6.2", "0.6.1", "0.6.0", "0.5.3", "0.5.2", "0.5.1", "0.5.0", "0.4.11", "0.4.10", "0.4.9", "0.4.8", "0.4.7", "0.4.6", "0.4.5", "0.4.4", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.11", "0.3.10", "0.3.9", "0.3.8", "0.3.7", "0.3.6", "0.3.5", "0.3.4", "0.3.3", "0.3.2", "0.3.1", "0.3.0", "0.2.2", "0.2.1", "0.2.0", "0.1.13", "0.1.12", "0.1.11", "0.1.10", "0.1.9", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.1.2", "0.1.1", "0.1.0"])
+        XCTAssertEqual(versions, ["0.6.11", "0.6.10", "0.6.9", "0.6.8", "0.6.7", "0.6.6", "0.6.5", "0.6.4", "0.6.3", "0.6.2", "0.6.1", "0.6.0", "0.5.3", "0.5.2", "0.5.1", "0.5.0", "0.4.11", "0.4.10", "0.4.9", "0.4.8", "0.4.7", "0.4.6", "0.4.5", "0.4.4", "0.4.3", "0.4.2", "0.4.1", "0.4.0", "0.3.11", "0.3.10", "0.3.9", "0.3.8", "0.3.7", "0.3.6", "0.3.5", "0.3.4", "0.3.3", "0.3.2", "0.3.1", "0.3.0", "0.2.2", "0.2.1", "0.2.0", "0.1.13", "0.1.12", "0.1.11", "0.1.10", "0.1.9", "0.1.8", "0.1.7", "0.1.6", "0.1.5", "0.1.4", "0.1.3", "0.1.2", "0.1.1", "0.1.0"])
         for (newer, older) in zip(versions, versions.dropFirst()) {
             XCTAssertTrue(WhatsNew.older(older, than: newer), "\(older) before \(newer)")
         }
@@ -81,7 +81,7 @@ final class WhatsNewTests: XCTestCase {
 
     func testEachVersionsDateAsItCameOut() {
         XCTAssertEqual(WhatsNew.releases.map(\.date),
-                       ["23 December", "23 December", "21 December", "21 December", "21 December", "19 December", "19 December", "18 December", "17 December", "17 December", "16 December", "16 December", "16 December", "14 December", "14 December", "13 December", "13 December", "11 December", "10 December", "10 December", "9 December", "9 December", "9 December", "9 December", "8 December", "7 December", "7 December", "7 December", "7 December", "6 December", "6 December", "6 December", "6 December", "6 December", "6 December", "5 December", "5 December", "4 December", "4 December", "4 December", "4 December", "4 December", "3 December", "3 December", "3 December", "2 December", "2 December", "1 December", "1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
+                       ["24 December", "23 December", "23 December", "21 December", "21 December", "21 December", "19 December", "19 December", "18 December", "17 December", "17 December", "16 December", "16 December", "16 December", "14 December", "14 December", "13 December", "13 December", "11 December", "10 December", "10 December", "9 December", "9 December", "9 December", "9 December", "8 December", "7 December", "7 December", "7 December", "7 December", "6 December", "6 December", "6 December", "6 December", "6 December", "6 December", "5 December", "5 December", "4 December", "4 December", "4 December", "4 December", "4 December", "3 December", "3 December", "3 December", "2 December", "2 December", "1 December", "1 December", "30 November", "29 November", "29 November", "28 November", "28 November", "26 November", nil])
     }
 
     func testTheMockedUpCardsSayWhatTheMockupSays() throws {
@@ -248,7 +248,7 @@ final class WhatsNewTests: XCTestCase {
         // lunbrowser.com's changelog copies them from WhatsNew/.
         let folder = root.appendingPathComponent("WhatsNew")
         let paintings = WhatsNew.releases.map(\.painting)
-        XCTAssertEqual(paintings, ["hertervig-borgoya-900.webp", "astrup-moonlight-900.webp", "kittelsen-sledge-900.webp", "thaulow-night-900.webp", "munthe-evening-900.webp", "ekenaes-laundry-900.webp", "wentzel-evening-900.webp", "borgen-evening-900.webp", "sohlberg-akershus-900.webp", "kittelsen-road-900.webp", "astrup-kollen-900.webp", "backer-blue-900.webp", "balke-lighthouse-900.webp", "backer-lamplight-900.webp", "munch-winter-900.webp", "fearnley-winter-900.webp", "dahl-sognefjord-900.webp", "thaulow-river-900.webp", "thaulow-aker-900.jpg", "nielsen-hvaler-900.jpg", "sohlberg-roros-900.jpg", "jorde-christmas-900.jpg", "hansteen-snow-900.jpg", "munthe-snow-900.jpg", "wentzel-thaw-900.jpg", "sinding-reine-900.jpg", "collett-mesna-900.jpg", "eckersberg-valley-900.jpg", "backer-einabu-900.jpg", "ulfsten-harbour-900.jpg", "gloersen-vagsli-900.jpg", "baade-moonlight-900.jpg", "cappelen-holden-900.jpg", "kittelsen-sprite-900.jpg", "heyerdahl-mill-900.jpg", "krohg-leiv-900.jpg", "backer-evening-900.jpg", "egedius-storm-900.jpg", "skredsvig-grez-900.jpg", "normann-fishing-village-900.jpg", "munthe-courtyard-900.jpg", "werenskiold-september-900.jpg", "hertervig-tarn-900.jpg", "peterssen-summer-900.jpg", "sohlberg-rondane-900.jpg", "kittelsen-soria-900.jpg", "thaulow-simoa-900.jpg", "astrup-midsummer-900.jpg", "fearnley-labro-900.jpg", "gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
+        XCTAssertEqual(paintings, ["balke-stetind-900.jpg", "hertervig-borgoya-900.webp", "astrup-moonlight-900.webp", "kittelsen-sledge-900.webp", "thaulow-night-900.webp", "munthe-evening-900.webp", "ekenaes-laundry-900.webp", "wentzel-evening-900.webp", "borgen-evening-900.webp", "sohlberg-akershus-900.webp", "kittelsen-road-900.webp", "astrup-kollen-900.webp", "backer-blue-900.webp", "balke-lighthouse-900.webp", "backer-lamplight-900.webp", "munch-winter-900.webp", "fearnley-winter-900.webp", "dahl-sognefjord-900.webp", "thaulow-river-900.webp", "thaulow-aker-900.jpg", "nielsen-hvaler-900.jpg", "sohlberg-roros-900.jpg", "jorde-christmas-900.jpg", "hansteen-snow-900.jpg", "munthe-snow-900.jpg", "wentzel-thaw-900.jpg", "sinding-reine-900.jpg", "collett-mesna-900.jpg", "eckersberg-valley-900.jpg", "backer-einabu-900.jpg", "ulfsten-harbour-900.jpg", "gloersen-vagsli-900.jpg", "baade-moonlight-900.jpg", "cappelen-holden-900.jpg", "kittelsen-sprite-900.jpg", "heyerdahl-mill-900.jpg", "krohg-leiv-900.jpg", "backer-evening-900.jpg", "egedius-storm-900.jpg", "skredsvig-grez-900.jpg", "normann-fishing-village-900.jpg", "munthe-courtyard-900.jpg", "werenskiold-september-900.jpg", "hertervig-tarn-900.jpg", "peterssen-summer-900.jpg", "sohlberg-rondane-900.jpg", "kittelsen-soria-900.jpg", "thaulow-simoa-900.jpg", "astrup-midsummer-900.jpg", "fearnley-labro-900.jpg", "gude-bridal-900.webp", "kielland-summer-900.webp", "gude-winter-900.webp",
                                    "dahl-stalheim-900.webp", "nielsen-hellesund-900.webp", "balke-nordkapp-900.webp",
                                    "munch-starry-900.webp"])
         XCTAssertEqual(Set(paintings).count, paintings.count, "one painting each")
@@ -260,10 +260,11 @@ final class WhatsNewTests: XCTestCase {
         }
     }
 
-    func testOnlyTheNewestHasAPictureOfItsOwn() throws {
+    /// Not every one has: a release with nothing new to see has only its
+    /// painting.
+    func testOnlyTheNewestMayHaveAPictureOfItsOwn() {
         let folder = root.appendingPathComponent("WhatsNew")
-        let hero = try XCTUnwrap(try release("0.6.10").hero)
-        for file in [hero.light, hero.dark] {
+        for file in WhatsNew.releases[0].hero.map({ [$0.light, $0.dark] }) ?? [] {
             XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appendingPathComponent(file).path), file)
         }
         XCTAssertTrue(WhatsNew.releases.dropFirst().allSatisfy { $0.hero == nil })

@@ -88,12 +88,24 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.11",
+            date: "24 December",
+            headline: "Downloads that finish.",
+            lead: "A download that failed resumes or retries as one file. What you write on a darkened site keeps its own colours.",
+            painting: "balke-stetind-900.jpg",
+            features: [
+                Feature(symbol: "arrow.clockwise", title: "Failed downloads", line: "Resume or Retry, with no second file"),
+                Feature(symbol: "folder", title: "Choosing a folder", line: "Asked for again if the server hung up"),
+                Feature(symbol: "paintbrush", title: "Darkened sites", line: "Text keeps the site's colours, in an email too"),
+            ],
+            more: ["Pictures copied from a darkened site as they are"]
+        ),
+        Release(
             version: "0.6.10",
             date: "23 December",
             headline: "Room for the sidebar.",
             lead: "The page can make room for the sidebar at the window's edge. After an update, what's new opens by itself.",
             painting: "hertervig-borgoya-900.webp",
-            hero: Picture(light: "sidebar-light.jpg", dark: "sidebar-dark.jpg"),
             features: [
                 Feature(symbol: "sidebar.left", title: "Page makes room", line: "The sidebar beside the page, not over it"),
                 Feature(symbol: "gearshape", title: "Your choice", line: "Settings › Appearance › Tabs, off at first"),
