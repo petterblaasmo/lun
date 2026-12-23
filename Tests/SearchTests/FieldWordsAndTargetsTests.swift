@@ -227,4 +227,27 @@ final class FieldWordsAndTargetsTests: XCTestCase {
         browser.commitTabEdit()
         XCTAssertEqual(place(two), "https://engine.example/?q=pandas")
     }
+
+    // MARK: - what the field is up for
+
+    /// ⌘T's or ⌘K's field up, and a space with an empty tab in front gone to:
+    /// that tab's own field.
+    func testAnotherSpacesEmptyTabHasItsOwnField() {
+        browser.prefs.usesSpaces = true
+        let spaces = browser.spaces, home = browser.spaceID, away = UUID()
+        defer { browser.spaces = spaces }
+        browser.spaces = [Space(id: home, name: "Home", colour: 0), Space(id: away, name: "Away", colour: 1)]
+        files.append(Store.file("session-\(away.uuidString).json"))
+        let one = page("one")
+        for (key, up) in [("⌘T", { self.browser.launch() }), ("⌘K", { self.browser.summon() })] {
+            browser.showRow([one], active: one.id)
+            up()
+            XCTAssertNotEqual(browser.fieldMode, .thisTab, key)
+            browser.switchSpace(to: away)
+            XCTAssertEqual(browser.active?.isBlank, true, key)
+            XCTAssertEqual(browser.fieldMode, .blank, key)
+            XCTAssertTrue(browser.editing, key)
+            browser.switchSpace(to: home)
+        }
+    }
 }
