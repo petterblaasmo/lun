@@ -88,12 +88,25 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.10",
+            date: "23 December",
+            headline: "Room for the sidebar.",
+            lead: "The page can make room for the sidebar at the window's edge. After an update, what's new opens by itself.",
+            painting: "hertervig-borgoya-900.webp",
+            hero: Picture(light: "sidebar-light.jpg", dark: "sidebar-dark.jpg"),
+            features: [
+                Feature(symbol: "sidebar.left", title: "Page makes room", line: "The sidebar beside the page, not over it"),
+                Feature(symbol: "gearshape", title: "Your choice", line: "Settings › Appearance › Tabs, off at first"),
+                Feature(symbol: "sparkles", title: "What's new", line: "Opens by itself after an update"),
+            ],
+            more: ["A smaller app, without the paintings"]
+        ),
+        Release(
             version: "0.6.9",
             date: "23 December",
             headline: "An address bar in colour.",
             lead: "The address bar can take the page's colour. The sidebar is over the page again, and 1Password unlocks in more places.",
             painting: "astrup-moonlight-900.webp",
-            hero: Picture(light: "address-light.jpg", dark: "address-dark.jpg"),
             features: [
                 Feature(symbol: "paintpalette", title: "Address bar", line: "In the page's colour",
                         action: .open("Choose", row: "address.shown", .settings("address.shown"))),

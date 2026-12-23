@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ for
 lunbrowser.com/changelog. The app doesn't carry them.
 
+- `hertervig-borgoya-900.webp`: Island Borgøya, by Lars Hertervig, 1867, cropped.
+  https://commons.wikimedia.org/wiki/File:Lars_Hertervig_-_Island_Borgøya_-_NG.M.02890_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `astrup-moonlight-900.webp`: Mountain Farm in Moonlight (Seter i måneskinn), by Nikolai Astrup, cropped.
   https://commons.wikimedia.org/wiki/File:Bergen,_KODE_3,_Nikolai_Astrup-Seter_i_måneskinn_(cropped).jpg
 - `astrup-kollen-900.webp`: The Fell (Kollen), by Nikolai Astrup, 1906, cropped.
