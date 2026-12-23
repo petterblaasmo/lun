@@ -1056,9 +1056,21 @@ final class Bench {
 
         case "downloads-rows":
             // The Downloads panel's current rows and its Completed list, and
-            // with "press": RETRY or RESUME, that row's own button, as the
-            // panel calls it (Tests/download_retry.py). Only on a test run.
+            // with "press": RETRY, RESUME or REMOVE, that row's own button,
+            // as the panel calls it (Tests/download_retry.py). "hold": the
+            // question where to save is asked, and answered with the
+            // Downloads folder after that many seconds, held as the save
+            // panel holds it and with no panel; below zero, not asked any
+            // more (Tests/download_external_drive.py). Only on a test run.
             guard Store.testing else { answer(["error": "downloads-rows only works on a --test run"]); return }
+            if let hold = request["hold"] as? Double {
+                browser.prefs.asksWhereToSave = hold >= 0
+                Browser.picksForTest = hold < 0 ? nil : { name, folder in
+                    let until = Date().addingTimeInterval(hold)
+                    while Date() < until { RunLoop.current.run(mode: .modalPanel, before: min(until, Date().addingTimeInterval(0.1))) }
+                    return folder.appendingPathComponent(name)
+                }
+            }
             let entries = browser.fetches.entries
             if let press = request["press"] as? String {
                 let index = request["index"] as? Int ?? 0
@@ -1066,7 +1078,8 @@ final class Bench {
                 switch press {
                 case "retry": browser.retryDownload(entries[index])
                 case "resume": browser.resumeDownload(entries[index])
-                default: answer(["error": "press retry or resume"]); return
+                case "remove": browser.cancelDownload(entries[index])
+                default: answer(["error": "press retry, resume or remove"]); return
                 }
             }
             answer([
