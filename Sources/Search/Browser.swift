@@ -11351,6 +11351,8 @@ final class Browser: NSObject, ObservableObject {
     /// `taken`: → has put the ending in the text, which only the editor knows.
     func submit(aside: Bool = false, front: Bool = false, taken: Bool = false) {
         if aside, launching, !summoning, siteChip == nil, submitAsShown(taken: taken) { return }
+        // With a site in that field, its search in front too, as Return opens it.
+        let aside = aside && !(launching && siteChip != nil)
         // Words given to ⌘K over a page go to a new tab (see switcherFallback).
         let fromSwitcher = summoning && active?.isBlank == false
         // A page already open is switched to, not opened again.

@@ -185,4 +185,26 @@ final class FieldWordsAndTargetsTests: XCTestCase {
         XCTAssertNil(one.page)
         XCTAssertEqual(browser.activeID, history.id, "one of each")
     }
+
+    /// ⌘Return in ⌘T's field opens in front, with a site to search in it as
+    /// without one. In ⌘L's it still opens behind the page.
+    func testCommandReturnInCommandTsFieldOpensASitesSearchInFront() {
+        let one = page("one")
+        browser.showRow([one], active: one.id)
+        browser.launch()
+        browser.siteChip = site
+        browser.typed = "pandas"
+        browser.submit(aside: true)
+        XCTAssertEqual(browser.tabs.count, 2)
+        XCTAssertNotEqual(browser.activeID, one.id)
+        XCTAssertEqual(place(browser.active), "https://site.example/?q=pandas")
+
+        browser.select(one)
+        browser.edit()
+        browser.siteChip = site
+        browser.typed = "llamas"
+        browser.submit(aside: true)
+        XCTAssertEqual(browser.tabs.count, 3)
+        XCTAssertEqual(browser.activeID, one.id)
+    }
 }
