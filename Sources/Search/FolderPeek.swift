@@ -32,6 +32,13 @@ enum FolderPeek {
     private static var resign: Any?
 
     static var isShown: Bool { panel != nil }
+    /// The folder whose list is up.
+    static var shown: UUID? { panel == nil ? nil : folder }
+
+    /// A test's window is never key and its app never active, and the
+    /// pointer is wherever the person left it: a test says both.
+    static var testInFront = false
+    static var testPointer: NSPoint?
 
     /// The pointer onto a folder's heading (`on`) or off it. `view` stands
     /// behind the heading, measured only when the list opens.
@@ -69,7 +76,8 @@ enum FolderPeek {
         if browser.folderPeek(id).isEmpty { return "no pages" }
         if browser.folded && !browser.peeking { return "column away" }
         if opening, NSEvent.pressedMouseButtons != 0 { return "a button is down" }
-        guard let window = browser.window, window.isVisible, window.isKeyWindow, NSApp.isActive else {
+        guard let window = browser.window, window.isVisible,
+              testInFront || (window.isKeyWindow && NSApp.isActive) else {
             return "window not in front"
         }
         return nil
@@ -136,7 +144,7 @@ enum FolderPeek {
                 guard let panel, let browser, let folder else { return hide() }
                 guard refusal(folder, in: browser, opening: false) == nil, browser.folderPeek(folder).map(\.id) == pages
                 else { return hide() }
-                let pointer = NSEvent.mouseLocation
+                let pointer = testPointer ?? NSEvent.mouseLocation
                 let now = ProcessInfo.processInfo.systemUptime
                 if heading.insetBy(dx: -4, dy: -2).contains(pointer) || panel.frame.insetBy(dx: -4, dy: -4).contains(pointer) {
                     awaySince = nil
