@@ -483,6 +483,7 @@ enum DuskColours {
       // classes).
       var paint = function (tops, alone) {
         if (!unreadable) return;
+        back();
         roots.forEach(watchClasses);
         var t = performance.now(), writing = 0;
         var all = [];
@@ -981,6 +982,63 @@ enum DuskColours {
         twins.forEach(function (t) { list.push(t.sheet); });
         return list;
       };
+
+      // Something being written: an email, a post. When two lines are joined
+      // with ⌫, a list is made or something is pasted, WebKit keeps the
+      // writing's look by writing the colour it computes onto it, and what is
+      // copied, cut or dragged is given its computed colours too. Those were
+      // ours: an email went out light grey, on the reader's white page
+      // (#1750). So ours are set aside while WebKit does it, and it writes
+      // what it would have without us. It tells before each edit, whether
+      // typed, pasted, dropped or a script's, and does it at once: ours are
+      // back in the same turn's timer or frame, before anything is drawn.
+      var lent = false, lentFrame = 0, lentTimer = 0;
+      var lend = function () {
+        if (!showing || lent) return;
+        lent = true;
+        still.disabled = false;
+        own().forEach(function (s) { s.disabled = true; });
+        lentFrame = requestAnimationFrame(back);
+        lentTimer = setTimeout(back, 0);
+      };
+      var back = function () {
+        if (!lent) return;
+        lent = false;
+        cancelAnimationFrame(lentFrame);
+        clearTimeout(lentTimer);
+        still.disabled = false;
+        own().forEach(function (s) { s.disabled = !showing; });
+        settle();
+        still.disabled = true;
+      };
+      // Typing, Return and ⌫ within a line's words put no colour on
+      // anything, and setting ours aside has the page's style worked out
+      // again: not at every key. All the words gone is another matter, as
+      // their look is kept for what is typed next, and so is Return on an
+      // empty line, which takes it out of a list. (insertHTML says it is
+      // insertText too, with no text to tell.)
+      var plain = function (e) {
+        var type = e.inputType, ranges = e.getTargetRanges(), at = ranges[0];
+        if (/^history/.test(type)) return true;
+        if (ranges.length !== 1) return false;
+        var words = at.startContainer === at.endContainer && at.startContainer.nodeType === 3 && at.startContainer.length;
+        if (/^insert(Text|CompositionText)$/.test(type) && typeof e.data === 'string')
+          return at.collapsed || words && at.endOffset - at.startOffset < words;
+        if (/^insert(Paragraph|LineBreak)$/.test(type)) return at.collapsed && !!words;
+        return /^delete(Content|Word)/.test(type) && !at.collapsed && words && at.endOffset - at.startOffset < words;
+      };
+      addEventListener('beforeinput', function (e) {
+        var el = e.composedPath()[0];
+        if (showing && el && el.isContentEditable && !plain(e)) lend();
+      }, true);
+      ['copy', 'cut'].forEach(function (type) { addEventListener(type, lend, true); });
+      // Not something the page has made draggable: a picture of it is what
+      // is dragged, and that is to look as it does.
+      addEventListener('dragstart', function (e) {
+        var el = e.composedPath()[0];
+        if (el && el.nodeType !== 1) el = el.parentElement;
+        if (el && !el.closest('[draggable="true"]')) lend();
+      }, true);
 
       return {
         start: start,
