@@ -147,4 +147,22 @@ final class FieldWordsAndTargetsTests: XCTestCase {
         XCTAssertTrue(browser.launching)
         XCTAssertEqual(browser.typed, "")
     }
+
+    // MARK: - where a choice goes
+
+    /// ⌘L over a peek is about the peek: a row clicked goes there, as Return
+    /// does, and the page under it stays.
+    func testAClickedRowGoesToThePeekTheFieldIsAbout() {
+        let one = page("one"), peek = page("peek")
+        browser.showRow([one], active: one.id)
+        browser.peekTab = peek
+        browser.peekFrom = one.id
+        defer { browser.closePeek() }
+        browser.edit()
+        XCTAssertTrue(browser.editingPeek)
+        browser.take(Suggestion(key: "two.example", title: "", url: URL(string: "https://two.example/")!, kind: .visited))
+        XCTAssertEqual(peek.address?.host(), "two.example")
+        XCTAssertEqual(one.address?.host(), "one.example")
+        XCTAssertFalse(browser.editing)
+    }
 }

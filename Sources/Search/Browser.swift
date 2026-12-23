@@ -11204,10 +11204,9 @@ final class Browser: NSObject, ObservableObject {
                 if finding { typed = "" }
                 select(tab)
             }
-        } else if launching || aside {
-            open(offer.url, foreground: true, from: active, loose: true)
         } else {
-            (active ?? tabs.first)?.go(to: offer.url)
+            goFromField(to: offer.url, fromSwitcher: aside, aside: false, front: false,
+                        typedAddress: false, guessed: false)
         }
         editing = false
         typed = ""
