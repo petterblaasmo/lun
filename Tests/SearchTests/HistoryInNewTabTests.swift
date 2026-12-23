@@ -24,7 +24,6 @@ final class HistoryInNewTabTests: XCTestCase {
     private func between() async throws -> (Browser, Search.Tab, () -> Void) {
         let browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         let done = {
             browser.closeAll()
             Session.write(now: true, space: browser.spaceID, Session.Shape(tabs: [], active: -1))

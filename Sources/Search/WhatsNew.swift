@@ -2,30 +2,21 @@ import SwiftUI
 
 // What's new, once, after an update.
 //
-// The first time a newer version opens, a small card says what it brought,
-// as lunbrowser.com says it: one of the site's paintings, a sentence, three
-// things worth knowing, each with a pill where there is something to turn
-// on or choose, and the rest in one line. Few words (Drice). Closed, it
-// doesn't come back for that version. Not after a fresh install: the
-// welcome is for that. ‹ and › at its foot step through every version
-// before, back to 0.1.0, in the same card.
+// The first time a newer version opens, lunbrowser.com/changelog opens by
+// itself in a new tab, at that version, and doesn't come back for it. Not
+// after a fresh install: the welcome is for that. The page is asked for
+// first: offline, or before the site has the version (it is written after
+// the release is out), nothing opens and the next launch asks again.
 //
-// The updater always goes straight to the newest version, however many
-// came out in between. When it jumped several, a quiet line at the card's
-// foot says how many were missed, and opens, only if asked, on a list of
-// them; each one goes to its own card.
+// Search › What's New…, the About window's button and Settings › About ›
+// What's new open the same page.
 //
-// The card wears the window's space: its ground is the column's, the
-// space's colour at its strength and grain, and its small word, its pills
-// and its arrows take that colour. A space without one leaves it plain.
-//
-// The versions are Lun's (0.1.x). Upstream's cards (1.0.4 to 1.0.20) are
-// not kept: all of that was in the first Lun, and a number of theirs is
-// later than every one of Lun's.
-//
-// A release fills in its own card in `releases`: what it says, its
-// painting (in WhatsNew/ at the checkout's root, copied into the app by
-// build.sh), its three features and the "And more." line.
+// The page is written from `releases` below (lunbrowser.com's
+// scripts/changelog.mjs reads this file as it stands, with CHANGELOG.md and
+// the paintings in WhatsNew/ at the checkout's root): a release fills in its
+// own entry, its headline, lead, painting, three features and the "And
+// more." line. Keep `static let releases: [Release] = [` and the labels as
+// they are, for the site to read them.
 
 enum WhatsNew {
     /// A picture in WhatsNew/, one for a light window and one for a dark.
@@ -36,8 +27,8 @@ enum WhatsNew {
         func name(dark: Bool) -> String { dark ? self.dark : light }
     }
 
-    /// What the card can open for a feature, which it has no way to do
-    /// itself: it is the window's to open (see App.swift).
+    /// What a feature's pill opened, from when its entry was a card in the
+    /// window. Kept with the entries as they were written; nothing reads it.
     enum Opening: Equatable {
         /// The space's Colour… popover, as the space's menu opens it.
         case spaceColour
@@ -45,9 +36,9 @@ enum WhatsNew {
         case settings(String)
     }
 
-    /// The pill at the end of a feature's row. Each says which row of
-    /// Settings it stands for, so a pill is only ever offered for a choice
-    /// Settings still has.
+    /// The pill at the end of a feature's row, from when the entry was a
+    /// card. Each says which row of Settings it stands for, so a pill is
+    /// only ever written for a choice Settings still has.
     enum Action {
         /// The same switch as in Settings. "Turn on"; once on, the pill
         /// says so, and a second press turns it off again. Read and set
@@ -81,8 +72,7 @@ enum WhatsNew {
         var date: String? = nil
         var headline = ""
         var lead = ""
-        /// One of the site's paintings, the same in light and dark (made
-        /// quieter in dark by Palette.artDim).
+        /// One of the site's paintings, in WhatsNew/ at the checkout's root.
         var painting = ""
         /// The headline feature as Lun draws it, floating on the painting.
         /// Without one, the painting carries the version and its date.
@@ -883,20 +873,8 @@ enum WhatsNew {
         ),
     ]
 
-    /// This version's card, when it has one.
+    /// This version's entry, when it has one.
     static var current: Release? { releases.first { $0.version == Updater.version && $0.says } }
-
-    /// The card Search › What's New… and Settings › About open: this
-    /// version's, or the newest there is in a build that has none.
-    static var latest: Release { current ?? releases[0] }
-
-    /// The version a step from VERSION goes to, older with ‹ and newer
-    /// with ›; none past either end.
-    static func step(from version: String, back: Bool) -> Release? {
-        guard let at = releases.firstIndex(where: { $0.version == version }) else { return nil }
-        let to = back ? at + 1 : at - 1
-        return releases.indices.contains(to) ? releases[to] : nil
-    }
 
     /// Version strings in order: 0.1.10 after 0.1.9.
     static func older(_ one: String, than other: String) -> Bool {
@@ -911,632 +889,67 @@ enum WhatsNew {
 
     static let seenKey = "whatsnew.seen"
 
-    /// The versions an update jumped over, newest first, for the card shown
-    /// at this launch: set by `due`, empty when there were none.
-    @MainActor static var missed: [Release] = []
-
-    /// The versions with a card between SEEN and VERSION, newest first.
-    /// None unless SEEN is one of Lun's: a Lun before 0.1.4 kept no version,
-    /// and upstream's 1.0.x are no versions of Lun's.
-    static func missed(from seen: String?, to version: String) -> [Release] {
-        guard let seen, releases.contains(where: { $0.version == seen }) else { return [] }
-        return releases.filter { $0.says && older(seen, than: $0.version) && older($0.version, than: version) }
+    /// lunbrowser.com's changelog, at VERSION's entry.
+    static func page(for version: String = Updater.version) -> URL {
+        var parts = URLComponents(string: "https://lunbrowser.com/changelog")!
+        parts.fragment = version
+        return parts.url!
     }
 
-    /// At launch, once: whether the card is due. Not on a fresh install (the
-    /// welcome is up, and this version counts as seen), nor in a test world
-    /// unless the bench asks; otherwise once per version that has a card,
-    /// and only with something on it to say.
+    /// Whether the changelog is yet to be opened for VERSION. Not on a fresh
+    /// install (the welcome is up, and this version counts as seen), nor in
+    /// a test world; otherwise once per version that has an entry with
+    /// something in it to say. Noted as seen only once it opens (`arrive`).
     ///
     /// The version last seen is only ever asked whether it is this one,
     /// never which of the two is later: a Lun before 0.1.4 kept none, and
     /// a number left by upstream (1.0.x, later than any of Lun's) is no
-    /// version of Lun's, so both are shown this version's card.
-    @MainActor static func due(prefs: Preferences, welcoming: Bool, version: String = Updater.version,
+    /// version of Lun's, so both get this version's.
+    @MainActor static func due(welcoming: Bool, version: String = Updater.version,
                                store: UserDefaults = Store.settings, testing: Bool = Store.testing) -> Bool {
         guard let release = releases.first(where: { $0.version == version }), !testing else { return false }
-        let seen = store.string(forKey: seenKey)
-        store.set(release.version, forKey: seenKey)
-        guard !welcoming, seen != release.version, release.says else { return false }
-        missed = missed(from: seen, to: release.version)
-        return true
+        if welcoming { store.set(version, forKey: seenKey) }
+        return !welcoming && release.says && store.string(forKey: seenKey) != version
+    }
+
+    /// At launch: the changelog, once after an update, when the site has it.
+    @MainActor static func openIfDue(in browser: Browser) {
+        guard due(welcoming: browser.welcoming) else { return }
+        Task { @MainActor [weak browser] in
+            guard await isOut(), let browser else { return }
+            arrive(in: browser)
+        }
+    }
+
+    /// The changelog in a new tab, and this version noted as seen. In front,
+    /// unless something is being typed in the address field, which it would
+    /// take away.
+    @MainActor static func arrive(in browser: Browser, version: String = Updater.version,
+                                  store: UserDefaults = Store.settings) {
+        store.set(version, forKey: seenKey)
+        _ = browser.open(page(for: version), foreground: browser.typed.isEmpty)
+    }
+
+    /// Whether the site's changelog has VERSION's entry. Asked with fixed
+    /// words and nothing kept (OptIn.session).
+    static func isOut(_ version: String = Updater.version, session: URLSession = OptIn.session) async -> Bool {
+        var request = URLRequest(url: page(for: version))
+        request.httpShouldHandleCookies = false
+        request.setValue("text/html", forHTTPHeaderField: "Accept")
+        request.setValue("Lun", forHTTPHeaderField: "User-Agent")
+        request.setValue("en", forHTTPHeaderField: "Accept-Language")
+        guard let (data, response) = try? await session.data(for: request) else { return false }
+        return lists(version, status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+    }
+
+    static func lists(_ version: String, status: Int, body: Data) -> Bool {
+        status == 200 && String(decoding: body, as: UTF8.self).contains("id=\"\(version)\"")
     }
 
     /// Search › What's New…, the About window's button (idea 968) and
-    /// Settings › About › What's New…: the card again, exactly as after an
-    /// update. Nothing is marked: the card was already seen once.
+    /// Settings › About › What's new: the changelog, at this version, in a
+    /// new tab in front.
     @MainActor static func showAgain(in browser: Browser) {
-        browser.newsShowing = true
-    }
-
-    /// A feature's pill that opens something: the card is put away first,
-    /// so what opens isn't under its scrim.
-    @MainActor static func open(_ opening: Opening, in browser: Browser) {
-        browser.newsShowing = false
-        switch opening {
-        case .spaceColour:
-            // Hung from where the pill was pressed, as Settings' Colour… is.
-            SpaceLookPopover.anchor = NSEvent.mouseLocation
-            // Once the card has gone: the popover is shown in its window.
-            DispatchQueue.main.async { SpaceLookPopover.show(for: browser) }
-        case .settings(let row):
-            let page = SettingsIndex.item(row)?.page ?? .general
-            browser.lead(to: InternalPage(.settings, page.rawValue))
-        }
-    }
-
-    // MARK: - the space's colour
-
-    /// The colour of LOOK (Browser.wash) the card's accents take: the one
-    /// the space's dot wears (Space.tint), a gradient's first, a private
-    /// window's violet. None for a space without one.
-    static func tint(_ look: SpaceLook?) -> OKLab? {
-        switch look {
-        case .colour(let colour)?:
-            guard colour > 0, Spaces.colours.indices.contains(colour),
-                  let c = NSColor(Spaces.colours[colour]).usingColorSpace(.sRGB) else { return nil }
-            return OKLab(r: c.redComponent, g: c.greenComponent, b: c.blueComponent)
-        case .own(let lab)?:
-            return lab
-        case .gradient(let gradient)?:
-            return gradient.drawn.first
-        case nil:
-            return nil
-        }
-    }
-
-    /// The small word over the headline in the space's colour, as dark (or,
-    /// in a dark window, as light) as Palette.eyebrow is, so it reads as
-    /// well as the plain card's: a space's colour is held to be light
-    /// enough to wash with, too light for words on white.
-    static func eyebrow(_ look: SpaceLook?, dark: Bool) -> Color {
-        guard var lab = tint(look) else { return Palette.eyebrow }
-        let (r, g, b) = dark ? eyebrowDark : eyebrowLight
-        let bound = OKLab(r: r, g: g, b: b).L
-        lab.L = dark ? max(lab.L, bound) : min(lab.L, bound)
-        let (sr, sg, sb) = lab.srgb
-        return Color(.sRGB, red: sr, green: sg, blue: sb)
-    }
-
-    /// Palette.eyebrow's two halves, #A8521B and #F0A46E.
-    private static let eyebrowLight = (168.0 / 255, 82.0 / 255, 27.0 / 255)
-    private static let eyebrowDark = (240.0 / 255, 164.0 / 255, 110.0 / 255)
-
-    /// What a pill or an arrow lies on: the space's colour as the dot lies
-    /// on it (SpaceDot), more under the pointer; the plain fills without.
-    static func fill(_ look: SpaceLook?, hovering: Bool) -> Color {
-        guard let lab = tint(look) else { return hovering ? Palette.fillHover : Palette.fill }
-        let (r, g, b) = lab.srgb
-        return Color(.sRGB, red: r, green: g, blue: b).opacity(hovering ? 0.24 : 0.14)
-    }
-
-    // MARK: - the card's pictures
-
-    /// WhatsNew/: in the app, where build.sh puts it. A debug build run out
-    /// of the build folder (swift test, where Bundle.main is xctest's) has
-    /// no bundle around it and reads the checkout's own.
-    static let pictures: URL? = {
-        var places = [Bundle.main.resourceURL?.appendingPathComponent("WhatsNew")]
-        #if DEBUG
-        places.append(URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("WhatsNew"))
-        #endif
-        return places.compactMap { $0 }.first { folder in
-            releases.contains { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0.painting).path) }
-        }
-    }()
-
-    /// Read once each: the card is drawn again under every hover.
-    @MainActor private static var read: [String: NSImage] = [:]
-
-    @MainActor static func image(_ name: String) -> NSImage? {
-        if let image = read[name] { return image }
-        guard let file = pictures?.appendingPathComponent(name), let image = NSImage(contentsOf: file) else { return nil }
-        read[name] = image
-        return image
-    }
-}
-
-/// The card: a release's changelog, as lunbrowser.com would set it, with
-/// ‹ and › to the versions either side.
-struct WhatsNewCard: View {
-    /// The version it opens on.
-    let release: WhatsNew.Release
-    @ObservedObject var prefs: Preferences
-    /// The window's space (Browser.wash): its colour on the small word, the
-    /// pills and the arrows. None: Lun's own orange and greys.
-    var look: SpaceLook? = nil
-    /// The window, for the ground its column is drawn on. None: the plain
-    /// raised card.
-    var browser: Browser? = nil
-    let close: () -> Void
-    /// What a feature's pill opens (WhatsNew.Opening): the window's to do.
-    var opening: (WhatsNew.Opening) -> Void = { _ in }
-    /// The versions the update jumped over (WhatsNew.missed), said on
-    /// `release`'s own page.
-    var missed: [WhatsNew.Release] = []
-
-    @Environment(\.colorScheme) private var scheme
-    /// Watched for Sync with iCloud's pill, which reads iCloud's switch,
-    /// not a preference.
-    @ObservedObject private var icloud = ICloudSync.shared
-    /// The version stepped to, when it isn't `release`.
-    @State private var stepped: String?
-    /// Which way the last step went, for the page to slide that way.
-    @State private var back = true
-    /// Whether the list of missed versions is open: shut until asked for,
-    /// open from the start only in the bench's pictures.
-    @State var listing = false
-    /// Whether the card has come up: its parts arrive one after another
-    /// the first time, and stay put when ‹ and › step between versions.
-    @State private var arrived = false
-
-    /// As wide as the site's card, a little narrower than a panel: it has
-    /// a column of text, not a list, with room either side to breathe.
-    static let width: CGFloat = 480
-    /// The text's distance from the card's sides, the foot's too.
-    static let side: CGFloat = 30
-    /// The band the painting fills, inset from the card's edges by `inset`
-    /// with its corners matching the card's.
-    static let heroHeight: CGFloat = 216
-    static let inset: CGFloat = 8
-    /// The window's picture on it: from the painting's corner, at the scale
-    /// the site's drawn windows are (a 1000-point window 720 wide).
-    static let heroLead: CGFloat = 28
-    static let heroTop: CGFloat = 30
-    static let heroScale: CGFloat = 0.72
-
-    /// The release on the card now.
-    private var shown: WhatsNew.Release {
-        stepped.flatMap { version in WhatsNew.releases.first { $0.version == version } } ?? release
-    }
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.panel, style: .continuous)
-        let release = shown
-        VStack(alignment: .leading, spacing: 0) {
-            page(release)
-                .id(release.version)
-                .transition(.page(forward: !back))
-            if release.version == self.release.version && !missed.isEmpty {
-                Missed(missed: missed, since: self.release.version, look: look, listing: $listing) { go(to: $0) }
-            }
-            foot(release)
-        }
-        .frame(width: Self.width, alignment: .leading)
-        .animation(Motion.glide, value: release.version)
-        .onAppear { arrived = true }
-        .clipShape(shape)
-        .background {
-            if let browser { Ground(browser: browser, look: look).clipShape(shape) }
-        }
-        .elevated(.overlay, in: shape)
-    }
-
-    private func go(back: Bool) {
-        guard let next = WhatsNew.step(from: shown.version, back: back) else { return }
-        guard back != self.back else { stepped = next.version; return }
-        // The page going takes the way it was last drawn with: turned
-        // first, so it leaves the way this step goes.
-        self.back = back
-        DispatchQueue.main.async { stepped = next.version }
-    }
-
-    /// To a missed version's card, sliding back as ‹ does: › comes up again.
-    private func go(to version: String) {
-        guard !back else { stepped = version; return }
-        back = true
-        DispatchQueue.main.async { stepped = version }
-    }
-
-    // MARK: - a version's page
-
-    private func page(_ release: WhatsNew.Release) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            hero(release)
-                .arriving(0, arrived)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(release.version == WhatsNew.releases.first?.version
-                     ? "New in Lun \(release.version)" : "Lun \(release.version)")
-                    .font(.system(size: 12.5, weight: .semibold))
-                    .foregroundStyle(WhatsNew.eyebrow(look, dark: scheme == .dark))
-                    .arriving(1, arrived)
-                Text(release.headline)
-                    .font(.system(size: 24, weight: .bold))
-                    .kerning(-0.72)
-                    .foregroundStyle(Palette.ink)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.top, 8)
-                    .padding(.bottom, 10)
-                    .accessibilityAddTraits(.isHeader)
-                    .arriving(1, arrived)
-                Text(release.lead)
-                    .font(.system(size: 14))
-                    .lineSpacing(4.5)
-                    .foregroundStyle(Palette.muted)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .arriving(2, arrived)
-                features(release)
-                    .padding(.top, 20)
-                if !release.more.isEmpty {
-                    more(release)
-                        .arriving(6, arrived)
-                }
-            }
-            .padding(.horizontal, Self.side)
-            .padding(.top, 26)
-        }
-        .frame(width: Self.width, alignment: .topLeading)
-    }
-
-    // MARK: - the painting, and the feature or the date on it
-
-    private func hero(_ release: WhatsNew.Release) -> some View {
-        let width = Self.width - 2 * Self.inset
-        let shot = release.hero.flatMap { WhatsNew.image($0.name(dark: scheme == .dark)) }
-        return ZStack(alignment: .topLeading) {
-            if let painting = WhatsNew.image(release.painting) {
-                Image(nsImage: painting)
-                    .resizable()
-                    .interpolation(.high)
-                    .aspectRatio(contentMode: .fill)
-                    .frame(width: width, height: Self.heroHeight)
-                    .clipped()
-            }
-            // Quieter in a dark window, as the site's paintings are.
-            Palette.artDim
-            if let shot {
-                window(shot)
-            } else {
-                Dated(version: release.version, date: release.date)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                    .padding(14)
-            }
-        }
-        .frame(width: width, height: Self.heroHeight, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: Radius.panel - Self.inset, style: .continuous))
-        .padding([.horizontal, .top], Self.inset)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(release.headline)
-    }
-
-    private func window(_ shot: NSImage) -> some View {
-        let shape = RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-        // The picture is drawn at twice its points. Its whole height, set
-        // here: the band would squeeze it to fit.
-        let across = shot.size.width / 2 * Self.heroScale
-        let tall = across * shot.size.height / max(1, shot.size.width)
-        return Image(nsImage: shot)
-            .resizable()
-            .interpolation(.high)
-            .frame(width: across, height: tall)
-            .clipShape(shape)
-            .elevated(.overlay, in: shape)
-            .padding(.leading, Self.heroLead)
-            .padding(.top, Self.heroTop)
-    }
-
-    /// The version in bold and the day it came out, on a painting with no
-    /// picture of its own.
-    private struct Dated: View {
-        let version: String
-        let date: String?
-
-        var body: some View {
-            HStack(spacing: 6) {
-                Text(version)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Palette.ink)
-                if let date {
-                    Text(date).foregroundStyle(Palette.muted)
-                }
-            }
-            .font(.system(size: 12).monospacedDigit())
-            .padding(.horizontal, 10)
-            .frame(height: 26)
-            .elevated(.lift, in: Capsule())
-        }
-    }
-
-    // MARK: - three things worth knowing
-
-    /// The square a feature's symbol sits on.
-    static let tile: CGFloat = 32
-
-    private func features(_ release: WhatsNew.Release) -> some View {
-        let accent = WhatsNew.eyebrow(look, dark: scheme == .dark)
-        return VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(release.features.enumerated()), id: \.offset) { index, feature in
-                HStack(spacing: 14) {
-                    Image(systemName: feature.symbol)
-                        .font(.system(size: 14, weight: .medium))
-                        .foregroundStyle(accent)
-                        .frame(width: Self.tile, height: Self.tile)
-                        .background(accent.opacity(scheme == .dark ? 0.16 : 0.10),
-                                    in: RoundedRectangle(cornerRadius: Radius.row, style: .continuous))
-                        .accessibilityHidden(true)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(feature.title)
-                            .font(.system(size: 13.5, weight: .semibold))
-                            .foregroundStyle(Palette.ink)
-                        line(feature)
-                    }
-                    Spacer(minLength: 8)
-                    if let action = feature.action { offer(action, for: feature) }
-                }
-                .padding(.vertical, 8)
-                .arriving(3 + index, arrived)
-            }
-        }
-    }
-
-    private func line(_ feature: WhatsNew.Feature) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 0) {
-            if !feature.keys.isEmpty {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    ForEach(feature.keys, id: \.self) { Keycap(key: $0) }
-                }
-                .accessibilityElement()
-                .accessibilityLabel(feature.keys.joined())
-            }
-            Text(feature.line)
-                .font(.system(size: 12.5))
-                .foregroundStyle(Palette.muted)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    @ViewBuilder
-    private func offer(_ action: WhatsNew.Action, for feature: WhatsNew.Feature) -> some View {
-        switch action {
-        case .turnOn(_, let get, let set):
-            let on = get(prefs)
-            Offer(title: on ? "On" : "Turn on", done: on, look: look) { set(prefs, !on) }
-                .help(on ? "Turn \(feature.title) off" : "Turn \(feature.title) on")
-        case .open(let title, _, let what):
-            Offer(title: title, done: false, look: look) { opening(what) }
-        }
-    }
-
-    // MARK: - and the rest, as chips
-
-    /// "And more" and each of the rest on a soft chip, wrapping a chip at a
-    /// time, so no word is left alone on a line.
-    private func more(_ release: WhatsNew.Release) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("And more")
-                .font(.system(size: 12.5, weight: .semibold))
-                .foregroundStyle(Palette.ink)
-            ChipFlow(gap: 6) {
-                ForEach(release.more, id: \.self) { item in
-                    Text(item)
-                        .font(.system(size: 12.5))
-                        .foregroundStyle(Palette.soft)
-                        .padding(.horizontal, 10)
-                        .frame(height: 26)
-                        .background(Palette.chip, in: Capsule())
-                        .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 0.5))
-                }
-            }
-        }
-        .padding(.top, 18)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("And more: " + release.more.joined(separator: ", "))
-    }
-
-    // MARK: - the foot: ‹ version ›, and Done
-
-    private func foot(_ release: WhatsNew.Release) -> some View {
-        let earlier = WhatsNew.step(from: release.version, back: true)
-        let later = WhatsNew.step(from: release.version, back: false)
-        return HStack(spacing: 6) {
-            Step(symbol: "chevron.left", label: "Earlier version", look: look, enabled: earlier != nil) { go(back: true) }
-            Text(release.version)
-                .font(.system(size: 12.5).monospacedDigit())
-                .foregroundStyle(Palette.muted)
-                .padding(.horizontal, 4)
-                .accessibilityLabel("Version \(release.version)")
-            Step(symbol: "chevron.right", label: "Later version", look: look, enabled: later != nil) { go(back: false) }
-            Spacer()
-            Pill("Done", filled: true, large: true, action: close)
-        }
-        .padding(.horizontal, Self.side)
-        .padding(.top, 24)
-        .padding(.bottom, 24)
-    }
-
-    /// "You missed 2 updates", above the foot when the update jumped over
-    /// some: Show opens the list, a version and its headline a row each,
-    /// and a row goes to that version's card.
-    private struct Missed: View {
-        let missed: [WhatsNew.Release]
-        let since: String
-        let look: SpaceLook?
-        @Binding var listing: Bool
-        let go: (String) -> Void
-
-        private var count: String {
-            missed.count == 1 ? "1 update" : "\(missed.count) updates"
-        }
-
-        var body: some View {
-            VStack(alignment: .leading, spacing: 0) {
-                Rule(inset: 0)
-                HStack(spacing: 8) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Palette.soft)
-                    Text("You missed \(count) on the way here")
-                        .font(.system(size: 13))
-                        .foregroundStyle(Palette.muted)
-                    Spacer(minLength: 8)
-                    Offer(title: listing ? "Hide" : "Show", done: false, look: look) {
-                        withAnimation(Motion.glide) { listing.toggle() }
-                    }
-                    .accessibilityLabel(listing ? "Hide the missed updates" : "Show the missed updates")
-                }
-                .padding(.top, 11)
-                if listing {
-                    VStack(alignment: .leading, spacing: 2) {
-                        ForEach(missed, id: \.version) { release in
-                            Row(release: release, look: look) { go(release.version) }
-                        }
-                    }
-                    .padding(.top, 8)
-                    .transition(.opacity)
-                }
-            }
-            .padding(.horizontal, WhatsNewCard.side)
-            .padding(.top, 22)
-        }
-
-        /// One missed version: its number, its headline, and an arrow to its card.
-        private struct Row: View {
-            let release: WhatsNew.Release
-            let look: SpaceLook?
-            let action: () -> Void
-            @State private var hovering = false
-
-            var body: some View {
-                Button(action: action) {
-                    HStack(spacing: 10) {
-                        Text(release.version)
-                            .font(.system(size: 12.5).monospacedDigit())
-                            .foregroundStyle(Palette.muted)
-                            .frame(width: 40, alignment: .leading)
-                        Text(release.headline)
-                            .font(.system(size: 13.5, weight: .medium))
-                            .foregroundStyle(Palette.ink)
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(Palette.soft)
-                    }
-                    .padding(.horizontal, 8)
-                    .frame(height: 30)
-                    .background(hovering ? WhatsNew.fill(look, hovering: false) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(Gives(to: 0.98))
-                .hovers($hovering)
-                .padding(.horizontal, -8)
-                .accessibilityLabel("Lun \(release.version): \(release.headline)")
-            }
-        }
-    }
-
-    /// A small round arrow at the foot, dimmed at the end of the list.
-    private struct Step: View {
-        let symbol: String
-        let label: String
-        let look: SpaceLook?
-        let enabled: Bool
-        let action: () -> Void
-        @State private var hovering = false
-
-        var body: some View {
-            Button(action: action) {
-                Image(systemName: symbol)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Palette.soft)
-                    .frame(width: 30, height: 30)
-                    .background(WhatsNew.fill(look, hovering: hovering && enabled), in: Circle())
-                    .contentShape(Circle())
-            }
-            .buttonStyle(Gives(to: 0.94))
-            .hovers($hovering)
-            .disabled(!enabled)
-            .opacity(enabled ? 1 : 0.35)
-            .accessibilityLabel(label)
-            .help(label)
-        }
-    }
-
-    /// A key, as the site sets one: small, on a step of fill.
-    private struct Keycap: View {
-        let key: String
-
-        var body: some View {
-            Text(key)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(Palette.muted)
-                .padding(.horizontal, 4)
-                .background(Palette.fillHover, in: RoundedRectangle(cornerRadius: Radius.control, style: .continuous))
-        }
-    }
-
-    /// The small pill at the end of a feature's row: a Pill's ground, a
-    /// step smaller, in the space's colour, and a tick once what it turned
-    /// on is on.
-    private struct Offer: View {
-        let title: String
-        let done: Bool
-        let look: SpaceLook?
-        let action: () -> Void
-        @State private var hovering = false
-
-        var body: some View {
-            Button(action: action) {
-                HStack(spacing: 4) {
-                    if done {
-                        Image(systemName: "checkmark").font(.system(size: 10, weight: .semibold))
-                    }
-                    Text(title).font(.system(size: 12, weight: .medium))
-                }
-                .foregroundStyle(Palette.ink)
-                .lineLimit(1)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(WhatsNew.fill(look, hovering: hovering), in: Capsule())
-                .contentShape(Capsule())
-            }
-            .buttonStyle(Gives(to: 0.96))
-            .hovers($hovering)
-        }
-    }
-
-    /// What the column is drawn on, the space's colour and all (Side.swift),
-    /// as the downloads card has it: the glass, or the ground with the
-    /// space's wash at its strength and grain. A space without a colour
-    /// leaves the card's own raised grey.
-    private struct Ground: View {
-        @ObservedObject var browser: Browser
-        let look: SpaceLook?
-
-        var body: some View {
-            ZStack {
-                if browser.glassy {
-                    GlassGround(browser, frosted: true)
-                } else if look != nil {
-                    Palette.ground
-                    SpaceWash(browser)
-                }
-            }
-            .environment(\.washStrength, browser.washStrength)
-            .environment(\.washGrain, browser.washGrain)
-        }
-    }
-}
-
-/// A part of the What's New card coming in after the one before it: up a
-/// little and into view, each 40 ms after the last. Under Reduce Motion it
-/// only fades; with animations reduced in Settings it is simply there.
-private struct Arriving: ViewModifier {
-    let order: Int
-    let arrived: Bool
-
-    func body(content: Content) -> some View {
-        content
-            .opacity(arrived ? 1 : 0)
-            .offset(y: arrived || Motion.reduced ? 0 : 6)
-            .animation(Motion.reduced ? Motion.dissolve : Motion.glide?.delay(Double(order) * 0.04), value: arrived)
-    }
-}
-
-private extension View {
-    func arriving(_ order: Int, _ arrived: Bool) -> some View {
-        modifier(Arriving(order: order, arrived: arrived))
+        _ = browser.open(page(), foreground: true)
     }
 }

@@ -152,7 +152,6 @@ final class FullScreenRevealPageTests: XCTestCase {
         browser.prefs.usesSpaces = false
         browser.folded = false
         browser.welcoming = false
-        browser.newsShowing = false
         browser.tabs.last?.restore(url: URL(string: "https://first.example/")!, title: "Fjords")
         if split, let first = browser.tabs.first {
             browser.newTab()

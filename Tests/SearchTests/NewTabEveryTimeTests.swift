@@ -21,7 +21,6 @@ final class NewTabEveryTimeTests: XCTestCase {
         prefs.floatingNewTab = false
         let browser = Browser(record: WindowRecord(), privately: privately)
         browser.welcoming = false
-        browser.newsShowing = false
         return (browser, {
             browser.closeAll()
             (prefs.newTabEveryTime, prefs.floatingNewTab) = before

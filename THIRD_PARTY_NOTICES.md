@@ -108,11 +108,11 @@ dev branch. None of Zen's code, CSS or icons is copied: the window is
 written in Swift with Lun's own colours, symbols and motion, and "Zen" is
 "Lun" wherever the window says its name.
 
-### Paintings on the What's New card
+### Paintings on the changelog
 
 In the public domain (the painters died long ago), from Wikimedia Commons,
-as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ and in
-the app at Contents/Resources/WhatsNew/.
+as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ for
+lunbrowser.com/changelog. The app doesn't carry them.
 
 - `astrup-moonlight-900.webp`: Mountain Farm in Moonlight (Seter i måneskinn), by Nikolai Astrup, cropped.
   https://commons.wikimedia.org/wiki/File:Bergen,_KODE_3,_Nikolai_Astrup-Seter_i_måneskinn_(cropped).jpg

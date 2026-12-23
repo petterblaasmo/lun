@@ -893,7 +893,7 @@ enum SettingsIndex {
               more: "Only while a new version is waiting. Its × or right-click › Hide puts it away until the next version; Restart is also in the Lun menu.",
               keys: [UpdateNotice.key], words: ["update ready", "restart to update", "update notice", "new version"]),
         .init(id: "about.notes", group: "updates", icon: "sparkles",
-              title: "What's new", detail: "Every version's notes, newest first", words: ["release notes", "changelog"]),
+              title: "What's new", detail: "Every version's notes, newest first, on lunbrowser.com", words: ["release notes", "changelog"]),
         .init(id: "about.feedback", group: "updates", icon: "envelope",
               title: "Found something wrong?", detail: "Opens a draft with the version already in it", words: ["bug", "feedback", "report"]),
         .init(id: "about.licences", group: "updates", icon: "doc.text",

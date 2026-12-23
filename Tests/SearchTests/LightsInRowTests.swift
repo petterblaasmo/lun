@@ -123,7 +123,6 @@ final class LightsInRowTests: XCTestCase {
         browsers.append(second)
         second.folded = false
         second.welcoming = false
-        second.newsShowing = false
         first.window = nil
         second.window = window
         window.contentView = NSHostingView(rootView: ContentView(browser: second))
@@ -187,7 +186,6 @@ final class LightsInRowTests: XCTestCase {
             = (true, true, .page, .left, false, false, false, false, true, false)
         browser.folded = false
         browser.welcoming = false
-        browser.newsShowing = false
         browser.tabs.last?.restore(url: URL(string: "about:blank#one")!, title: "one")
         let window = FarWindow(contentRect: NSRect(x: -20_000, y: -20_000, width: 1000, height: 560),
                                styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],

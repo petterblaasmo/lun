@@ -68,7 +68,6 @@ final class ToolbarTests: XCTestCase {
         let browser = Browser(record: WindowRecord())
         defer { browser.closeAll() }
         browser.welcoming = false
-        browser.newsShowing = false
         let prefs = browser.prefs
         prefs.addressLine = true
         prefs.defaultSidebar = true

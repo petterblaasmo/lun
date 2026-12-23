@@ -60,7 +60,6 @@ final class SettingsLookDrawnTests: XCTestCase {
         browser.prefs.sideHides = false
         browser.folded = false
         browser.welcoming = false
-        browser.newsShowing = false
         browser.chooseLook(browser.space.id, look)
         browser.tabs.last?.restore(url: URL(string: "about:blank#fjords")!, title: "Seven fjords worth the ferry")
         browser.show(InternalPage(.settings, page.rawValue))

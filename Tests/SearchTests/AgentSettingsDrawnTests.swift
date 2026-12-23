@@ -30,7 +30,6 @@ final class AgentSettingsDrawnTests: XCTestCase {
         browsers.append(browser)
         browser.prefs.glass = false
         browser.welcoming = false
-        browser.newsShowing = false
         let page = SettingsIndex.item("agents")?.page ?? .general
         let host = NSHostingView(rootView: SettingsPanel(browser: browser, prefs: browser.prefs, found: found)
             .environment(\.asTab, true)

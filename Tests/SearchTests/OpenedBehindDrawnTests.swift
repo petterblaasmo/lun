@@ -57,7 +57,6 @@ final class OpenedBehindDrawnTests: XCTestCase {
         browser.prefs.defaultSidebar = true
         browser.prefs.lazyTabs = true
         browser.welcoming = false
-        browser.newsShowing = false
         browser.folded = true
         let page = try XCTUnwrap(browser.active ?? browser.tabs.last)
         page.restore(url: URL(string: "about:blank#fjords")!, title: "Seven fjords worth the ferry")

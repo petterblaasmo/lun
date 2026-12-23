@@ -23,7 +23,6 @@ final class SearchTabsEveryTabTests: XCTestCase {
         NSApp.setActivationPolicy(.prohibited)
         browser = Browser(record: WindowRecord())
         browser.welcoming = false
-        browser.newsShowing = false
         hides = browser.prefs.fieldHidesPage
         browser.prefs.fieldHidesPage = false
     }
