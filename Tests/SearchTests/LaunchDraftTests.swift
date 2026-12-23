@@ -128,4 +128,35 @@ final class LaunchDraftTests: XCTestCase {
         browser.select(one)
         XCTAssertEqual(browser.typed, "swift actors")
     }
+
+    /// The field over other apps, raised with a private page in front in
+    /// Lun, then with a regular one.
+    func testTheFieldFromAnyAppKeepsNoPrivateWordsForARegularPage() {
+        let prefs = Shared.prefs, launcher = Launcher.shared, front = Front.shared.browser
+        let was = (prefs.launcher, prefs.bench)
+        prefs.launcher = true
+        // Its panel and key left alone, as the bench has them.
+        prefs.bench = true
+        Front.shared.set(browser)
+        defer {
+            launcher.dismiss(keeping: false)
+            Front.shared.set(front)
+            (prefs.launcher, prefs.bench) = was
+        }
+        let secret = page("secret", shy: true), regular = page("regular")
+        browser.showRow([secret, regular], active: secret.id)
+        launcher.show()
+        launcher.type("a private matter")
+        launcher.dismiss()
+        launcher.show()
+        XCTAssertEqual(launcher.typed, "a private matter", "the same page")
+        launcher.dismiss()
+        browser.select(regular)
+        launcher.show()
+        XCTAssertEqual(launcher.typed, "")
+        launcher.type("swift actors")
+        launcher.dismiss()
+        launcher.show()
+        XCTAssertEqual(launcher.typed, "swift actors")
+    }
 }

@@ -70,6 +70,9 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
     /// What was typed when the field was put away without going anywhere,
     /// for the next time, as ⌘T keeps its words.
     private var draft = ""
+    /// Typed with a private page or window in front in Lun: it doesn't come
+    /// back with a regular one there, as ⌘T's doesn't (#1752).
+    private var draftIsPrivate = false
     /// The window whose profile answers what is typed, and that Return goes
     /// to: the one in front when the key was pressed.
     private weak var target: Browser?
@@ -200,7 +203,9 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
         guard Shared.prefs.launcher, !up else { return }
         target = Browsers.front.flatMap { $0.isPopup ? nil : $0 } ?? Browsers.primary ?? SceneSlot.shared.browser
         up = true
-        typed = draft
+        let isPrivate = target.map { $0.isPrivate || $0.active?.shy == true } ?? false
+        typed = draftIsPrivate && !isPrivate ? "" : draft
+        draftIsPrivate = isPrivate
         draft = ""
         guess()
         focusRequest += 1
