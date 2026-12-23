@@ -117,4 +117,34 @@ final class FieldWordsAndTargetsTests: XCTestCase {
             XCTAssertEqual(empty.draft, "")
         }
     }
+
+    /// "new tab" typed in an empty tab: that tab is the new one, rather than
+    /// left behind with the command in its field.
+    func testACommandsWordsStayInNoTab() throws {
+        browser.prefs.floatingNewTab = false
+        browser.prefs.commandBar = true
+        for click in [false, true] {
+            let one = page("one"), empty = blank()
+            browser.showRow([one, empty], active: empty.id)
+            browser.typed = "new tab"
+            let row = try XCTUnwrap(browser.offers.first)
+            XCTAssertEqual(row.kind, .command(.newTab))
+            if click { browser.take(row) } else { browser.submit() }
+            XCTAssertEqual(browser.typed, "")
+            XCTAssertEqual(browser.tabs.filter(\.isBlank).map(\.draft), [""])
+        }
+    }
+
+    /// Nor in ⌘T's field, for the next ⌘T.
+    func testACommandsWordsDoNotComeBackAtTheNextCommandT() {
+        browser.prefs.commandBar = true
+        browser.showRow([page("one")], active: nil)
+        browser.launch()
+        browser.typed = "history"
+        browser.submit()
+        XCTAssertEqual(browser.active?.page?.kind, .history)
+        browser.launch()
+        XCTAssertTrue(browser.launching)
+        XCTAssertEqual(browser.typed, "")
+    }
 }

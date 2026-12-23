@@ -11190,6 +11190,8 @@ final class Browser: NSObject, ObservableObject {
         let finding = summoning
         summoning = false
         if case .command(let command) = offer.kind {
+            // As in submit(): what named it is no tab's words.
+            typed = ""
             command.run(on: self)
         } else if let id = offer.tab, let tab = tabs.first(where: { $0.id == id }) {
             // From the empty page of a pair, as Return takes it (submit):
@@ -11386,6 +11388,9 @@ final class Browser: NSObject, ObservableObject {
         // Return goes where it always went.
         let chosen = (picked.flatMap { offers.indices.contains($0) ? offers[$0] : nil }) ?? offers.first
         if case .command(let command) = chosen?.kind {
+            // Cleared first: the command opens tabs, and "new tab" stayed in
+            // the empty tab it was typed in, or came back at the next ⌘T.
+            typed = ""
             command.run(on: self)
             editing = false
             typed = ""
