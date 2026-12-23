@@ -43,7 +43,7 @@ final class DuskWritingTests: XCTestCase {
     /// Dark on nothing: turned over in a darkened page, whichever way.
     private static let icon = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20'%3E%3Ccircle cx='10' cy='10' r='8'/%3E%3C/svg%3E"
 
-    private static let lines = "one<div>two</div><blockquote style=\"color:#0000ff\">three</blockquote><div>four</div>"
+    private nonisolated static let lines = "one<div>two</div><blockquote style=\"color:#0000ff\">three</blockquote><div>four</div>"
 
     /// What is done, from what, where, and what is typed after it.
     private struct Edit {
