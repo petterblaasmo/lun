@@ -153,6 +153,51 @@ final class DevTabRecorderTests: XCTestCase {
         XCTAssertNotNil(again, "recorded again from its next load; recording: \(DevTabRecorder.shared.recording(tab.id)), ready: \(DevTabRecorder.shared.inspector(for: tab) != nil)")
     }
 
+    func testWebInspectorOpenedOverAClosedOneIsLeftUp() async throws {
+        // The status line asks the recorder each second. Finding an
+        // inspector it wasn't in, it closed yours and connected its own,
+        // which came up in its place (issue 1742).
+        let (browser, tab) = makeTab()
+        defer { browser.closeAll() }
+        DevTabRecorder.shared.set(true, tabs: [])
+        tab.web.load(URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/logs"))))
+        let recorder = try await until(within: 30) { DevTabRecorder.shared.inspector(for: tab) }
+        let link = try XCTUnwrap(DeveloperInspectorLink(tab.web))
+        // Closed, as a developer tools package closes it on its way out.
+        link.close()
+        let frontend = try await openWebInspector(tab.web, link)
+        defer { link.close() }
+
+        for _ in 0..<10 {
+            _ = await Self.ask(recorder, "return lunAgent.tally();")
+            try await Task.sleep(nanoseconds: 100_000_000)
+        }
+        XCTAssertTrue(link.visible, "still up")
+        let kept = try? await frontend.evaluateJavaScript("window.openedByYou === true") as? Bool
+        XCTAssertEqual(kept, true, "and the one that was opened, not another")
+    }
+
+    func testConnectingPutsWebInspectorAwayForGood() async throws {
+        // What a developer tools package does as it opens over Web Inspector:
+        // that closed, and came up again by itself (issue 1742).
+        let (browser, tab) = makeTab()
+        defer { browser.closeAll() }
+        tab.web.load(URLRequest(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(server.port)/logs"))))
+        let link = try XCTUnwrap(DeveloperInspectorLink(tab.web))
+        _ = try await openWebInspector(tab.web, link)
+        defer { link.close() }
+
+        // Asked again a second later, as the tab's recorder asks.
+        for _ in 0..<2 {
+            link.connect()
+            for _ in 0..<50 {
+                XCTAssertFalse(link.visible, "Web Inspector came back up")
+                try await Task.sleep(nanoseconds: 20_000_000)
+            }
+        }
+        XCTAssertNotNil(link.frontend(besides: tab.web), "connected, without its window")
+    }
+
     func testTurnedOffClosesEveryInspector() {
         let (browser, tab) = makeTab()
         defer { browser.closeAll() }
@@ -177,6 +222,18 @@ final class DevTabRecorderTests: XCTestCase {
         browser.insert(tab, at: browser.tabs.count)
         _ = tab.web
         return (browser, tab)
+    }
+
+    /// Web Inspector opened on the page as View › Web Inspector does, its
+    /// own page marked once it is up. Its window is never seen (NoWindows).
+    private func openWebInspector(_ web: WKWebView, _ link: DeveloperInspectorLink) async throws -> WKWebView {
+        let inspector = try XCTUnwrap(web.perform(NSSelectorFromString("_inspector"))?.takeUnretainedValue() as? NSObject)
+        inspector.perform(NSSelectorFromString("show"))
+        return try await until(within: 30) {
+            guard link.visible, let page = link.frontend(besides: web),
+                  (try? await page.evaluateJavaScript("window.openedByYou = true")) as? Bool == true else { return nil }
+            return page
+        }
     }
 
     /// What the Agent Lab's status line counts, from the tab's recorder.
