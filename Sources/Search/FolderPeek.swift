@@ -27,17 +27,29 @@ enum FolderPeek {
     private static var heading: NSRect = .zero
     private static var awaySince: TimeInterval?
     private static var waiting: DispatchWorkItem?
+    /// The heading `waiting` is for, and its window: two windows of a space
+    /// draw the same folders. Only its own leaving calls it off, since from
+    /// one folder to the next the last one's leaving, and its list going,
+    /// come while the next one's waits.
+    private static var waitingFor: UUID?
+    private static weak var waitingIn: Browser?
     private static var watching: DispatchWorkItem?
     private static var monitor: Any?
     private static var resign: Any?
 
     static var isShown: Bool { panel != nil }
+    /// The folder whose list is up.
+    static var shown: UUID? { panel == nil ? nil : folder }
+
+    /// A test's window is never key and its app never active, and the
+    /// pointer is wherever the person left it: a test says both.
+    static var testInFront = false
+    static var testPointer: NSPoint?
 
     /// The pointer onto a folder's heading (`on`) or off it. `view` stands
     /// behind the heading, measured only when the list opens.
     static func hover(_ on: Bool, folder id: UUID, view: NSView?, in browser: Browser) {
-        waiting?.cancel()
-        waiting = nil
+        if on || (waitingFor == id && waitingIn === browser) { callOff() }
         // Back on the heading from its list: the list stays as it is.
         if folder == id, self.browser === browser, panel != nil { return }
         guard on, refusal(id, in: browser) == nil else { return }
@@ -48,14 +60,15 @@ enum FolderPeek {
             }
         }
         waiting = work
+        waitingFor = id
+        waitingIn = browser
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     /// The heading gone from the column: its list with it.
     static func gone(_ id: UUID, from browser: Browser) {
-        waiting?.cancel()
-        waiting = nil
-        if folder == id, self.browser === browser { hide() }
+        if waitingFor == id, waitingIn === browser { callOff() }
+        if folder == id, self.browser === browser { putAway() }
     }
 
     /// Why the list for `id` would not be shown now, nil when it would.
@@ -69,7 +82,8 @@ enum FolderPeek {
         if browser.folderPeek(id).isEmpty { return "no pages" }
         if browser.folded && !browser.peeking { return "column away" }
         if opening, NSEvent.pressedMouseButtons != 0 { return "a button is down" }
-        guard let window = browser.window, window.isVisible, window.isKeyWindow, NSApp.isActive else {
+        guard let window = browser.window, window.isVisible,
+              testInFront || (window.isKeyWindow && NSApp.isActive) else {
             return "window not in front"
         }
         return nil
@@ -133,15 +147,15 @@ enum FolderPeek {
     private static func watch() {
         let work = DispatchWorkItem {
             MainActor.assumeIsolated {
-                guard let panel, let browser, let folder else { return hide() }
+                guard let panel, let browser, let folder else { return putAway() }
                 guard refusal(folder, in: browser, opening: false) == nil, browser.folderPeek(folder).map(\.id) == pages
-                else { return hide() }
-                let pointer = NSEvent.mouseLocation
+                else { return putAway() }
+                let pointer = testPointer ?? NSEvent.mouseLocation
                 let now = ProcessInfo.processInfo.systemUptime
                 if heading.insetBy(dx: -4, dy: -2).contains(pointer) || panel.frame.insetBy(dx: -4, dy: -4).contains(pointer) {
                     awaySince = nil
                 } else if let since = awaySince {
-                    if now - since > grace { return hide() }
+                    if now - since > grace { return putAway() }
                 } else {
                     awaySince = now
                 }
@@ -160,9 +174,21 @@ enum FolderPeek {
         browser.select(tab)
     }
 
+    /// The list away, and none on its way either.
     static func hide() {
+        callOff()
+        putAway()
+    }
+
+    private static func callOff() {
         waiting?.cancel()
         waiting = nil
+        waitingFor = nil
+        waitingIn = nil
+    }
+
+    /// The list away, one waiting for another heading left to come.
+    private static func putAway() {
         watching?.cancel()
         watching = nil
         if let monitor { NSEvent.removeMonitor(monitor) }
