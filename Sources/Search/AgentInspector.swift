@@ -137,6 +137,11 @@ final class AgentInspector {
             case .failure(let error):
                 let message = (error as NSError).userInfo["WKJavaScriptExceptionMessage"] as? String ?? error.localizedDescription
                 if message.contains("Can't find variable: lunAgent"), let self, self.ready {
+                    // Not when that is Web Inspector, opened since the last
+                    // one closed: yours, and left up (DevTabRecorder).
+                    guard !self.link.visible else {
+                        return done(.failure(AgentRefusal(code: "no_inspector", message: "Web Inspector is open on this page")))
+                    }
                     self.ready = false
                     self.connect { ok in
                         guard ok else {

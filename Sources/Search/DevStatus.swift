@@ -7,8 +7,9 @@ import SwiftUI
 // zoom, the console's errors and the failed requests since the page last
 // loaded (as its dev tab's recorder has them, DevTabRecorder, for a site on
 // this Mac), in red only while there are any; and the tools the floating
-// bar had: Web Inspector, a reload that skips the cache, the cache kept off
-// for the site's reloads, and × to turn Developer Mode off for the site.
+// bar had: the inspector ⌥⌘I opens, a reload that skips the cache, the cache
+// kept off for the site's reloads, and × to turn Developer Mode off for the
+// site.
 //
 // It takes a line of the window rather than floating over the page, as the
 // Lab's does: the stage makes the page that much shorter (PaneStage), so
@@ -151,6 +152,8 @@ struct DevStatusLine: View {
     /// The counts to draw at once, for a picture of the line.
     var shown: LabTally?
     @ObservedObject private var mode = DevMode.shared
+    /// For the hammer's name, which a package installed or removed changes.
+    @ObservedObject private var packages = DevToolsPackages.shared
     @State private var tally: LabTally?
     @State private var width: CGFloat = 0
 
@@ -217,7 +220,7 @@ struct DevStatusLine: View {
         let url = tab.pageAddress
         let noCache = mode.skipsCache(url)
         return HStack(spacing: 0) {
-            tool("hammer", "Web Inspector", keys: "view.inspector") { browser.toggleWebInspector() }
+            tool("hammer", packages.inspectorTitle, keys: "view.inspector") { browser.toggleInspector() }
             tool("arrow.clockwise", "Reload Ignoring Cache", keys: "view.reloadOrigin") { tab.reload(fromOrigin: true) }
             tool(noCache ? "externaldrive.fill.badge.xmark" : "externaldrive.badge.xmark",
                  noCache ? "Turn Cache Back On for This Site's Reloads" : "Turn Cache Off for This Site's Reloads", on: noCache) {

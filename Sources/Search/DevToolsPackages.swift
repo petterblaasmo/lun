@@ -390,6 +390,13 @@ final class DevToolsPackages: ObservableObject {
         return Self.inspectorKeys.filter { id, _ in package.offer.menu.contains { $0.id == id } }
     }
 
+    /// What ⌥⌘I opens, for a button that does the same: the package's tools
+    /// as its menu names them, while it takes the key, or Web Inspector.
+    var inspectorTitle: String {
+        guard takenKeys["devtools"] != nil else { return "Web Inspector" }
+        return primary?.offer.menu.first { $0.id == "devtools" }?.title ?? "Web Inspector"
+    }
+
     /// ⌥⌘I, ⌥⌘J or ⌥⌘C, for the package that takes it: true if it did.
     func take(_ item: String, in browser: Browser) -> Bool {
         guard takenKeys[item] != nil else { return false }

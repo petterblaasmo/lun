@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.13
+
+- A video you paused keeps the Play/Pause key through a short switch to another app. It used to lose the key the moment you left Lun, once it had been paused for ten seconds, and coming back didn't return it, so the key could open Apple Music. Now it lets go after ten seconds in another app. Until then, Play/Pause there still plays your video, unless that app has started playing something.
+- On a site in Developer Mode, the hammer in the line under the page opens what ⌥⌘I opens: Developer Tools if you've installed them, otherwise Web Inspector. View › Web Inspector still opens Web Inspector.
+- Web Inspector no longer comes back for a moment by itself when Developer Tools opens in its place. If you have Developer Tools installed, update them to 1.4 in Settings to get this.
+- On a site on this Mac, Web Inspector is no longer closed and opened again by the line under the page. The line shows no counts while Web Inspector is open.
+
 ## 0.6.12
 
 - Words typed in the address field stay where you typed them. An empty tab keeps its words in Split View and when you change space, ⌘K's words no longer stay behind in the tab under it, and words typed in ⌘T over a private page never come back over a regular one.

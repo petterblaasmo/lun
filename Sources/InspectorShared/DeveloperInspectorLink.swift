@@ -41,17 +41,22 @@ final class DeveloperInspectorLink {
     static func available(_ web: WKWebView) -> Bool { DeveloperInspectorLink(web) != nil }
 
     /// Web Inspector's own window, if it is up on this page.
-    var visible: Bool {
-        let selector = NSSelectorFromString("isVisible")
+    var visible: Bool { asks("isVisible") }
+
+    private func asks(_ name: String) -> Bool {
+        let selector = NSSelectorFromString(name)
         guard inspector.responds(to: selector) else { return false }
         typealias Getter = @convention(c) (AnyObject, Selector) -> Bool
         return unsafeBitCast(inspector.method(for: selector), to: Getter.self)(inspector, selector)
     }
 
-    /// Connected without a window: Web Inspector's window, if up, closes.
+    /// Connected without a window: Web Inspector's window, if up, goes, and
+    /// its connection is kept. Closed and connected again at once, WebKit
+    /// brought the window back by itself, and once more each time it was
+    /// then asked to connect (issue 1742).
     func connect() {
-        if visible { send("close") }
-        send("connect")
+        if visible { hide() }
+        if !asks("isConnected") { send("connect") }
     }
 
     /// Web Inspector's window came up over the hidden one: hidden again.

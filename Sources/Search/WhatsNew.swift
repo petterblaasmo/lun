@@ -88,6 +88,19 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.13",
+            date: "25 December",
+            headline: "Play stays with your video.",
+            lead: "Look at another app for a moment, and Play/Pause still resumes the video you paused in Lun, not Apple Music.",
+            painting: "skredsvig-snow-900.webp",
+            features: [
+                Feature(symbol: "playpause", title: "Play/Pause", line: "Stays with a paused video for ten seconds away"),
+                Feature(symbol: "hammer", title: "Developer Mode's hammer", line: "Opens Developer Tools, if you've installed them"),
+                Feature(symbol: "macwindow", title: "Web Inspector", line: "No longer comes back by itself"),
+            ],
+            more: ["Developer Tools 1.4"]
+        ),
+        Release(
             version: "0.6.12",
             date: "24 December",
             headline: "Your words stay put.",
