@@ -706,6 +706,9 @@ extension Browser {
         }
         handOverRowKeys(leaving)
         returnSpaceVideo()
+        // Away first, which ends ⌘T's or ⌘K's: an empty tab in front here
+        // has a field of its own, not the one raised over the space left.
+        editing = false
         editing = active?.isBlank ?? true
         typed = active.map { $0.isBlank ? $0.draft : "" } ?? ""
         // A row read from its file just now may hold tabs whose time ran out

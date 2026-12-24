@@ -646,10 +646,11 @@ final class Bench {
             answer(said)
 
         case "openmark":
-            // A bookmark opened as the bar opens one. Only on a SEARCH_PROBE run.
+            // A bookmark opened as the bar opens one, or with "side" as the
+            // column's does. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "openmark only works on a --test run"]); return }
             guard let text = request["url"] as? String, let url = URL(string: text) else { answer(["error": "openmark needs a url"]); return }
-            browser.openBookmark(url)
+            if request["side"] as? Bool == true { browser.openSideBookmark(url) } else { browser.openBookmark(url) }
             answer(["active": browser.active?.id.uuidString ?? ""])
 
         case "pin":

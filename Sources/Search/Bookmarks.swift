@@ -1570,6 +1570,9 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
     fileprivate static let mark = 0x5EAC
     /// A folder's Open All, and the line above it.
     private static let foot = 0x5EAD
+    /// The last menu made for a folder in the column, whose bookmarks open
+    /// as the column's own do (see open).
+    private var sideMenu: NSMenu?
 
     func start(for browser: Browser) {
         guard self.browser == nil else { return }
@@ -1665,7 +1668,13 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
 
     /// A folder of the bookmarks bar, opened as a menu at the pointer: the
     /// same items as the menu bar's, folders opening as they are reached.
-    func popUp(_ folder: Bookmark) {
+    /// `inSidebar`: the folder is in the column (SideBookmarks).
+    func popUp(_ folder: Bookmark, inSidebar: Bool = false) {
+        show(menu(of: folder, inSidebar: inSidebar))
+    }
+
+    /// That menu, unshown, for the tests to pick from.
+    func menu(of folder: Bookmark, inSidebar: Bool = false) -> NSMenu {
         let menu = NSMenu(title: folder.title)
         let made = items(for: folder.children ?? [])
         if made.isEmpty {
@@ -1675,7 +1684,8 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
         }
         for item in made { menu.addItem(item) }
         addOpenAll(to: menu, folder.children ?? [])
-        show(menu)
+        if inSidebar { sideMenu = menu }
+        return menu
     }
 
     /// The bookmarks bar's », at the pointer: those the bar has no room
@@ -1819,7 +1829,10 @@ final class BookmarkMenu: NSObject, NSMenuDelegate {
             return
         }
         guard let url = node.url.flatMap(URL.init(string:)) else { return }
-        browser.openBookmark(url)
+        // Told by the menu at the top: a folder in the folder is one more.
+        var top = item.menu
+        while let above = top?.supermenu { top = above }
+        if let top, top === sideMenu { browser.openSideBookmark(url) } else { browser.openBookmark(url) }
     }
 
     /// Whether the event that picked an item was a right-click, or a

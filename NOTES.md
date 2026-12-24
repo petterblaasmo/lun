@@ -1,1 +1,1 @@
-Lun 0.6.11: a download that failed can be resumed or retried as one file, and text you write or copy on a darkened site keeps its own colours.
+Lun 0.6.12: words in the address field stay where you typed them, a sidebar bookmark goes to its open tab, Toggle Dark Mode, and iCloud bookmarks are merged instead of replaced.

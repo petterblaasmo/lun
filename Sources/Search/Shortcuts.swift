@@ -267,6 +267,9 @@ struct Command: Identifiable {
         // Out as the pointer at the edge brings it, nothing docked (#301).
         // No key until you give one: ⌘S is the fold's.
         Command("view.peekColumn", "Peek at Sidebar or Tab Bar", .view, nil) { $0.peekColumn() },
+        // Lun itself, light or dark (#1744); one website is Darken This
+        // Site's. No key until you give one: the ⌘D keys are taken.
+        Command("view.look", "Toggle Dark Mode", .view, nil) { $0.prefs.toggleLook() },
         // Every tab group of the space at once, as Arc's folders (⌥⌘[ and ⌥⌘],
         // beside ⌘[ and ⌘], which go back and forward).
         Command("view.foldGroups", "Fold All Groups", .view, KeyCombo("[", option: true)) { $0.foldAllGroups(true) },
@@ -796,6 +799,7 @@ extension Command {
     static let styles: Set<String> = ["view.style"]
     /// New Tab and Open Address raise the field, and put it away when it
     /// is up: a key held down runs them once, or its repeats would raise
-    /// and lower the field over and over. Every other command repeats.
-    static let once: Set<String> = ["file.newTab", "file.openAddress"]
+    /// and lower the field over and over. Toggle Dark Mode too: held, it
+    /// would flash every window. Every other command repeats.
+    static let once: Set<String> = ["file.newTab", "file.openAddress", "view.look"]
 }

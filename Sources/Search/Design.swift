@@ -322,6 +322,16 @@ enum Look: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Light from dark and dark from light; following the Mac, the other of
+    /// what it shows now.
+    func opposite(darkNow: Bool) -> Look {
+        switch self {
+        case .light: return .dark
+        case .dark: return .light
+        case .system: return darkNow ? .light : .dark
+        }
+    }
+
     /// What the app is told to be. Nothing, for "system": the app then
     /// follows the Mac, and changes with it.
     var appearance: NSAppearance? {

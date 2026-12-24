@@ -265,6 +265,9 @@ final class Preferences: ObservableObject {
             look.apply()
         }
     }
+    /// View › Toggle Dark Mode (#1744): the same setting, light or dark. Back
+    /// to following the Mac is Settings › Appearance's.
+    func toggleLook() { look = look.opposite(darkNow: Dusk.frameIsDark) }
     /// The painted wall behind the blank tab (see HomeTheme). Off unless chosen.
     @Published var homeTheme: HomeTheme {
         didSet { store.set(homeTheme.rawValue, forKey: "home.theme") }

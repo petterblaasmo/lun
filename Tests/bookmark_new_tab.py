@@ -1,4 +1,5 @@
-"""A bookmark opens in a tab of its own, never in place of a pin (Drice, 15 Oct).
+"""A bookmark opens in a tab of its own, never in place of a pin (Drice, 15 Oct),
+and one in the column goes to the tab already open for it (#1746).
 
 Build first (`./build.sh`), then `python3 Tests/bookmark_new_tab.py`. Hidden.
 """
@@ -38,6 +39,20 @@ def main():
         sv.cmd({"do": "openmark", "url": f"{sv.BASE}/d"}); time.sleep(1.2)
         now = tabs()
         t.ok("an ordinary tab keeps its page too", any(x["url"].endswith("/c") for x in now) and len(now) == before + 1, [x["url"] for x in now])
+        before = len(tabs())
+        for _ in range(3):
+            sv.cmd({"do": "select", "id": c}); time.sleep(0.4)
+            sv.cmd({"do": "openmark", "url": f"{sv.BASE}/bar"}); time.sleep(0.8)
+        t.ok("from the bar, a tab each time", len(tabs()) == before + 3, [x["url"] for x in tabs()])
+        before = len(tabs())
+        for n in range(3):
+            sv.cmd({"do": "select", "id": c}); time.sleep(0.4)
+            sv.cmd({"do": "openmark", "url": f"{sv.BASE}/side", "side": True}); time.sleep(0.8)
+            now = [x["id"] for x in tabs() if x["url"].endswith("/side")]
+            t.ok(f"from the column, click {n + 1}: its one tab, in front",
+                 len(tabs()) == before + 1 and now == [sv.sp("state")["activeID"]], [x["url"] for x in tabs()])
+        sv.cmd({"do": "openmark", "url": f"{sv.BASE}/a", "side": True}); time.sleep(0.8)
+        t.ok("from the column: the pin on that page", sv.sp("state")["activeID"] == a and len(tabs()) == before + 1, [x["url"] for x in tabs()])
     finally:
         t.done()
         sv.finish()
