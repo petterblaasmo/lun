@@ -2,7 +2,9 @@ import XCTest
 @testable import Search
 
 /// Idea 1350: with Search in front, the tab paused last keeps the media keys
-/// with no time limit; in the background, the ten-second hand-back stays.
+/// with no time limit; in the background, the ten-second hand-back stays, and
+/// starts over on leaving (#1731). Nothing here waits: the keeper's timer is
+/// fired by hand.
 @MainActor
 final class MediaKeysKeeperTests: XCTestCase {
     final class FakeTab: HandsKeysBack {
@@ -31,18 +33,136 @@ final class MediaKeysKeeperTests: XCTestCase {
         let tab = FakeTab()
         _ = keeper.paused(tab)
         XCTAssertTrue(keeper.handsBack(tab))
-        XCTAssertNil(keeper.left(), "nothing was kept")
+        keeper.left()
+        XCTAssertNil(keeper.grace, "nothing was kept: no timer for it")
     }
 
-    func testGoingToTheBackgroundHandsBackTheKeptTab() {
+    func testStayingInTheBackgroundHandsBackTheKeptTab() throws {
         let (keeper, flip) = keeper(active: true)
         let tab = FakeTab()
         _ = keeper.paused(tab)
         XCTAssertFalse(keeper.handsBack(tab))
         flip()
-        XCTAssertTrue(keeper.left() === tab)
-        XCTAssertNil(keeper.left(), "handed back once")
+        keeper.left()
+        XCTAssertEqual(tab.handed, 0, "only just left")
+        let grace = try XCTUnwrap(keeper.grace)
+        XCTAssertEqual(grace.fireDate.timeIntervalSinceNow, MediaKeys.wait, accuracy: 2)
+        grace.fire()
+        XCTAssertEqual(tab.handed, 1)
         XCTAssertFalse(keeper.keeping)
+        XCTAssertNil(keeper.grace)
+        keeper.left()
+        XCTAssertNil(keeper.grace, "handed back once")
+    }
+
+    /// Through the app's own notifications, as in use.
+    func testAShortSwitchToAnotherAppChangesNothing() throws {
+        _ = NSApplication.shared
+        var active = true
+        let keeper = MediaKeysKeeper()
+        keeper.active = { active }
+        keeper.keepsInBackground = { false }
+        let tab = FakeTab()
+        _ = keeper.paused(tab)
+        XCTAssertFalse(keeper.handsBack(tab))
+        for _ in 1...2 {
+            active = false
+            NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+            let grace = try XCTUnwrap(keeper.grace)
+            active = true
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            XCTAssertFalse(grace.isValid, "back in front: called off")
+            XCTAssertNil(keeper.grace)
+        }
+        XCTAssertEqual(tab.handed, 0)
+        XCTAssertTrue(keeper.keeping)
+    }
+
+    func testTheTenSecondsRunningOutJustAfterLeavingWait() {
+        let (keeper, flip) = keeper(active: true)
+        let tab = FakeTab()
+        _ = keeper.paused(tab)
+        flip()
+        keeper.left()
+        XCTAssertFalse(keeper.handsBack(tab), "a second after leaving: kept a little longer")
+        keeper.grace?.fire()
+        XCTAssertEqual(tab.handed, 1)
+    }
+
+    func testLeavingTwiceStartsTheTenSecondsOver() throws {
+        let (keeper, flip) = keeper(active: true)
+        let tab = FakeTab()
+        _ = keeper.paused(tab)
+        XCTAssertFalse(keeper.handsBack(tab))
+        flip()
+        keeper.left()
+        let first = try XCTUnwrap(keeper.grace)
+        keeper.left()
+        XCTAssertFalse(first.isValid, "one timer at most")
+        XCTAssertEqual(keeper.grace?.isValid, true)
+        XCTAssertEqual(tab.handed, 0)
+    }
+
+    func testAnotherTabPausedJustAfterLeavingHasItsOwnTenSeconds() {
+        let (keeper, flip) = keeper(active: true)
+        let first = FakeTab(), second = FakeTab()
+        _ = keeper.paused(first)
+        XCTAssertFalse(keeper.handsBack(first))
+        flip()
+        keeper.left()
+        XCTAssertTrue(keeper.paused(second) === first, "a newer pause takes the keys at once")
+        XCTAssertNil(keeper.grace)
+        XCTAssertTrue(keeper.handsBack(second))
+    }
+
+    func testPlayedOrClosedJustAfterLeavingLeavesNoTimer() throws {
+        let (keeper, flip) = keeper(active: true)
+        let tab = FakeTab(), other = FakeTab()
+        _ = keeper.paused(tab)
+        XCTAssertFalse(keeper.handsBack(tab))
+        flip()
+        keeper.left()
+        let grace = try XCTUnwrap(keeper.grace)
+        keeper.forget(other)
+        XCTAssertTrue(grace.isValid, "another tab playing: this one is still paused last")
+        keeper.forget(tab)
+        XCTAssertFalse(grace.isValid)
+        XCTAssertNil(keeper.grace)
+        XCTAssertEqual(tab.handed, 0)
+    }
+
+    /// Its page went to another before its ten seconds were up: they never
+    /// run out (Tab.leaving).
+    func testATabThatWentElsewhereIsLetGoOf() {
+        let (keeper, flip) = keeper(active: true)
+        let tab = FakeTab()
+        _ = keeper.paused(tab)
+        flip()
+        keeper.left()
+        keeper.grace?.fire()
+        XCTAssertEqual(tab.handed, 0)
+        keeper.left()
+        XCTAssertNil(keeper.grace, "no timer each time Search is left")
+    }
+
+    func testTheSettingSwitchedJustAfterLeaving() {
+        var keep = false, active = true
+        let keeper = MediaKeysKeeper(watching: false)
+        keeper.active = { active }
+        keeper.keepsInBackground = { keep }
+        let tab = FakeTab()
+        _ = keeper.paused(tab)
+        XCTAssertFalse(keeper.handsBack(tab))
+        active = false
+        keeper.left()
+        keep = true
+        keeper.grace?.fire()
+        XCTAssertEqual(tab.handed, 0, "on by now: kept")
+        XCTAssertTrue(keeper.keeping)
+        XCTAssertNil(keeper.grace)
+        keep = false
+        keeper.settingChanged()
+        XCTAssertEqual(tab.handed, 1, "off again, in the background: handed back at once")
     }
 
     func testOnlyTheTabPausedLastKeepsThem() {
@@ -62,9 +182,11 @@ final class MediaKeysKeeperTests: XCTestCase {
         let tab = FakeTab()
         _ = keeper.paused(tab)
         XCTAssertFalse(keeper.handsBack(tab))
-        keeper.played(tab)
+        keeper.forget(tab)
+        XCTAssertFalse(keeper.keeping)
         flip()
-        XCTAssertNil(keeper.left(), "playing: nothing to hand back on leaving")
+        keeper.left()
+        XCTAssertNil(keeper.grace, "playing: nothing to hand back on leaving")
     }
 
     func testAPauseWhileAnotherAppIsInFrontHandsBackAfterItsTenSeconds() {
@@ -86,7 +208,8 @@ final class MediaKeysKeeperTests: XCTestCase {
         XCTAssertNil(keeper.paused(first))
         XCTAssertFalse(keeper.handsBack(first), "with keep-in-background on, ten seconds in the background still keeps the keys")
         XCTAssertTrue(keeper.keeping)
-        XCTAssertNil(keeper.left(), "going to the background does not hand back while the setting is on")
+        keeper.left()
+        XCTAssertNil(keeper.grace, "going to the background does not hand back while the setting is on")
         XCTAssertTrue(keeper.keeping)
 
         // A newer paused tab still hands back the older kept tab.
@@ -109,7 +232,9 @@ final class MediaKeysKeeperTests: XCTestCase {
         keeper.settingChanged()
         XCTAssertEqual(first.handed, 0)
         active = false
-        XCTAssertTrue(keeper.left() === first)
+        keeper.left()
+        keeper.grace?.fire()
+        XCTAssertEqual(first.handed, 1)
     }
 
     func testKeepMediaKeysSettingIsOffByDefaultAndFindable() {

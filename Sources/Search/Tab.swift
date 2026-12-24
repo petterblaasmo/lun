@@ -3156,7 +3156,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         quiet = nil
         paceLeft?.invalidate()
         paceLeft = nil
-        if on { MediaKeysKeeper.shared.played(self); keepPace(true) }
+        if on { MediaKeysKeeper.shared.forget(self); keepPace(true) }
         guard was, !on else { return }
         paceLeft = Timer.scheduledTimer(withTimeInterval: Self.paceGrace, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -3345,6 +3345,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         noisy = false
         quiet?.invalidate()
         quiet = nil
+        MediaKeysKeeper.shared.forget(self)
         media.forget()
         // What the player paused went with the page: nothing to play again,
         // and the suspension with the view.
