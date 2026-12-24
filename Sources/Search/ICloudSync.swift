@@ -870,7 +870,7 @@ final class ICloudSync: ObservableObject {
             pending = nil
             publish()
         }
-        if saving { write() }
+        if saving { write(now: true) }
     }
 
     /// The switch turned on: always as a device joining.
@@ -1509,16 +1509,21 @@ final class ICloudSync: ObservableObject {
         }
     }
 
-    /// The ledger on disk, now: quitting doesn't wait for `save`.
-    private func write() {
+    /// The ledger on disk. After the lists it speaks of, on the queue that
+    /// writes them: one that says a bookmark was read, beside a
+    /// bookmarks.json from before it, would send that bookmark's deletion
+    /// at the next launch. `now`: quitting, once that queue is empty.
+    private func write(now: Bool = false) {
         saving = false
-        guard let file, let data = try? JSONEncoder().encode(ledger) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: .atomic)
+        guard let file else { return }
+        let ledger = ledger
+        Disk.write(file, now: now) { try? JSONEncoder().encode(ledger) }
     }
 
     private func load() -> ICloudLedger? {
-        guard let file, let data = try? Data(contentsOf: file),
+        guard let file else { return nil }
+        Disk.settle(file)
+        guard let data = try? Data(contentsOf: file),
               let saved = try? JSONDecoder().decode(ICloudLedger.self, from: data) else { return nil }
         // Copied from another Mac: its tabs are that Mac's, not this one's.
         let own = saved.claimed(by: mac).deviceKey
