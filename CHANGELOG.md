@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.11
+
+- A download that failed at once can be resumed, or retried under its own name. Resume said the file had changed, and Retry left the failed file beside a second one. On any drive, exFAT and FAT ones included.
+- With Ask where to save on, a download whose server hung up while you chose a folder is asked for once more by itself, to the folder you picked. It used to fail with about 1 MB saved.
+- Text you write or copy on a site darkened with Darken This Site keeps the site's own colours. Joining two lines, making a list or pasting could leave Lun's light grey in it, hard to read in an email on a white page.
+- Pictures copied from a darkened site are no longer turned over where you paste them.
+
 ## 0.6.10
 
 - Page makes room for the sidebar, in Settings › Appearance › Tabs: the sidebar at the window's edge comes out beside the page, and the page moves along with it. Off until you turn it on.
