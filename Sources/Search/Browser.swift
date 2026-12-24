@@ -12569,12 +12569,14 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
     /// From the start, to the folder it went to, under the name it was asked
     /// for: numbered afresh, " 2" and on, past whatever is there now, the
-    /// last attempt's half-written file let go first.
-    func retryDownload(_ entry: FetchEntry) {
+    /// last attempt's half-written file let go first. `ended`: the attempt
+    /// it follows by itself, whose small window goes on with this one.
+    func retryDownload(_ entry: FetchEntry, after ended: WKDownload? = nil) {
         let folder = entry.destination?.deletingLastPathComponent() ?? downloadsFolder
         guard let operation = fetches.beginRetry(entry, destination: { Self.free(entry.retryName, in: folder) }),
               let request = operation.request else { return }
         operation.webView.startDownload(using: request) { download in
+            if let ended { LittleWindow.fileAskedAgain(ended, as: download) }
             self.continueDownload(download, operation)
         }
     }
@@ -13392,6 +13394,8 @@ extension Browser: WKDownloadDelegate {
         let name = Browser.fileName(asked ?? suggestedFilename)
         let folders = asked.map(Browser.downloadFolders) ?? []
         let isPrivate = unlisted.contains(ObjectIdentifier(download))
+        let entry = fetches.entry(for: download)
+        entry?.asking = chosen == nil && prefs.asksWhereToSave
         var file = chosen ?? (folders.isEmpty || prefs.asksWhereToSave ? whereToSave(name, isPrivate: isPrivate) : saveInside(folders, name))
         // A downloads folder Search can't write to — gone, read-only, or one
         // macOS keeps it out of (Privacy & Security › Files and Folders) —
@@ -13399,10 +13403,13 @@ extension Browser: WKDownloadDelegate {
         // with Ask where to save on: a folder picked there is one it may use.
         var askedInstead = false
         if chosen == nil, !prefs.asksWhereToSave, let to = file, !(Browser.checksFolderForTest ?? Browser.canWrite)(to.deletingLastPathComponent()) {
+            entry?.asking = true
             file = askWhere(name, in: downloadsFolder)
             askedInstead = true
             if let file { keepDownloadsFolder(file.deletingLastPathComponent(), for: to.deletingLastPathComponent()) }
         }
+        let held = entry?.asking == true
+        entry?.asking = false
         guard let file else {
             forgetAsked(download.originalRequest?.url)
             LittleWindow.fileEnded(download, saved: nil)
@@ -13410,8 +13417,20 @@ extension Browser: WKDownloadDelegate {
                 ended.owner.relinquish(download)
             } else {
                 relinquish(download)
+                // Failed while the question was up: called off, not failed.
+                if held, let entry { fetches.removeStopped(entry) }
             }
             completionHandler(nil)
+            return
+        }
+        // Failed while the question was up: WebKit waits a minute for the
+        // answer at most. Asked for again, to the place picked (#1749).
+        if held, let entry, entry.state == .failed {
+            completionHandler(nil)
+            guard !isPrivate, entry.canRetry else { return }
+            entry.destination = file
+            entry.retryName = file.lastPathComponent
+            DispatchQueue.main.async { self.retryDownload(entry, after: download) }
             return
         }
         LittleWindow.fileGoes(download, to: file)
@@ -13420,6 +13439,7 @@ extension Browser: WKDownloadDelegate {
         // gave it: never from "report 2.pdf", whose own " 2" is not its name.
         if chosen == nil { fetches.entry(for: download)?.retryName = prefs.asksWhereToSave || askedInstead ? file.lastPathComponent : name }
         if chosen == nil { fetches.entry(for: download)?.inDefaultFolder = !prefs.asksWhereToSave && !askedInstead }
+        if held { entry?.answered = Date() }
         completionHandler(file)
         announce("Downloading \(file.lastPathComponent)")
     }
@@ -13665,9 +13685,18 @@ extension Browser: WKDownloadDelegate {
         resumeData: Data?
     ) {
         let entry = fetches.entry(for: download)
+        // A private one has no row to go on in.
+        let listed = !unlisted.contains(ObjectIdentifier(download))
         guard let ended = fetches.fail(download, error: error, resumeData: resumeData) else { return }
         ended.owner.forgetName(download)
         ended.owner.relinquish(download)
+        // The question where to save it is still up, and its answer decides.
+        if let entry, listed, entry.asking, entry.canRetry { return }
+        if let entry, listed, Browser.asksAgain(entry, error) {
+            entry.answered = nil
+            DispatchQueue.main.async { self.retryDownload(entry, after: download) }
+            return
+        }
         LittleWindow.fileEnded(download, saved: nil)
         if let entry, Browser.movesAfterRefusal(entry, error) {
             entry.askedAfterRefusal = true
@@ -13675,6 +13704,20 @@ extension Browser: WKDownloadDelegate {
             return
         }
         if ended.announceFailure { announce("Download failed") }
+    }
+
+    /// A download whose server hung up while you were choosing where to save
+    /// it (#1749). WebKit takes the first megabyte or so and leaves the rest
+    /// until it has a place to write; a server that gives up on a line nobody
+    /// reads closes it, and the download failed the moment the panel closed.
+    /// Asked for once more, to the place picked, now that nothing holds it
+    /// up. Not one that had got under way since: that is Resume's.
+    static func asksAgain(_ entry: FetchEntry, _ error: Error) -> Bool {
+        guard let answered = entry.answered, Date().timeIntervalSince(answered) < 30,
+              entry.completedBytes < 16 << 20, entry.canRetry else { return false }
+        let error = error as NSError
+        return error.domain == NSURLErrorDomain
+            && [NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut].contains(error.code)
     }
 
     /// A download the downloads folder refused before a byte was written

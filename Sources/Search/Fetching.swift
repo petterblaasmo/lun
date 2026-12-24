@@ -34,11 +34,21 @@ final class FetchEntry: ObservableObject, Identifiable {
     var stallAfter: TimeInterval = 10
     private var stallWatch: Task<Void, Never>?
 
-    private struct PartialFileVersion: Equatable {
+    struct PartialFileVersion: Equatable {
         let volume: UInt64
         let inode: UInt64
         let size: UInt64
         let modified: Date
+        let created: Date?
+
+        /// Written to since, but the same file. An exFAT or FAT drive has no
+        /// number for a file with nothing in it: macOS gives it a stand-in
+        /// from the very top, and its own with its first byte (#1749).
+        func isSameFile(as later: PartialFileVersion) -> Bool {
+            guard volume == later.volume else { return false }
+            return inode == later.inode
+                || size == 0 && inode > UInt64(Int64.max) && created != nil && created == later.created
+        }
     }
 
     /// What the row says while WebKit is stopping it.
@@ -83,10 +93,16 @@ final class FetchEntry: ObservableObject, Identifiable {
     var inDefaultFolder = false
     /// Already asked about once after the folder refused it (idea 1324).
     var askedAfterRefusal = false
+    /// The question where to save it is up; and when it was answered. A
+    /// server may hang up meanwhile (see Browser.asksAgain, #1749).
+    var asking = false
+    var answered: Date?
     var download: WKDownload?
     @Published var pendingStop: StopAction?
     var operationID = UUID()
     private var destinationWasAbsent: Bool?
+    /// When it was given its place, nothing being there yet.
+    private var placed: Date?
     private var partialFileVersion: PartialFileVersion?
 
     init(name: String, request: URLRequest?, webView: WKWebView?) {
@@ -136,23 +152,41 @@ final class FetchEntry: ObservableObject, Identifiable {
     }
 
     /// At a terminal callback progress can be ahead of the last queued KVO
-    /// measurement. Refresh size and date only for a file identity already
-    /// claimed during active progress; never claim an unknown path here.
-    func recordTerminal(_ progress: Progress) {
+    /// measurement. Refresh size and date for a file identity already
+    /// claimed during active progress. A download that ended before it was
+    /// measured claims the file it began here, and no other.
+    func recordTerminal(_ progress: Progress, error: Error? = nil) {
         record(progress, trackFile: false)
         guard destinationWasAbsent == true, let destination,
-              let expected = partialFileVersion,
-              let current = Self.partialFileVersion(at: destination),
-              current.volume == expected.volume, current.inode == expected.inode else { return }
+              let current = Self.partialFileVersion(at: destination) else { return }
+        guard partialFileVersion?.isSameFile(as: current) ?? began(current, endedBy: error) else { return }
         partialFileVersion = current
+    }
+
+    /// Whether a file never measured is the one this download began. The
+    /// first bytes and the failure can come together, and WebKit reports no
+    /// progress at all for a file whose length the server doesn't say; that
+    /// file then stood in the way of Resume, and Retry left it behind
+    /// (#1749). It was made since the download got its place, and holds just
+    /// what was received.
+    private func began(_ file: PartialFileVersion, endedBy error: Error?) -> Bool {
+        // A FAT drive keeps the time to two seconds.
+        guard let placed, let created = file.created, created.timeIntervalSince(placed) > -2,
+              file.size == UInt64(completedBytes) else { return false }
+        // An empty one could be another's, there just before WebKit's own:
+        // WebKit then calls the download cancelled, having written nothing.
+        guard completedBytes == 0, let error else { return true }
+        return (error as NSError).code != NSURLErrorCancelled && !Self.failedWritingFile(error)
     }
 
     func reached(_ file: URL) {
         if destination != file {
             destinationWasAbsent = !FileManager.default.fileExists(atPath: file.path)
             partialFileVersion = nil
+            placed = Date()
         } else if destinationWasAbsent == nil {
             destinationWasAbsent = !FileManager.default.fileExists(atPath: file.path)
+            placed = Date()
         }
         destination = file
         name = file.lastPathComponent
@@ -300,10 +334,7 @@ final class FetchEntry: ObservableObject, Identifiable {
     private func trackPartialFile() {
         guard completedBytes > 0, destinationWasAbsent == true, let destination,
               let current = Self.partialFileVersion(at: destination) else { return }
-        if let previous = partialFileVersion,
-           (previous.volume != current.volume || previous.inode != current.inode) {
-            return
-        }
+        if let previous = partialFileVersion, !previous.isSameFile(as: current) { return }
         partialFileVersion = current
     }
 
@@ -313,7 +344,8 @@ final class FetchEntry: ObservableObject, Identifiable {
               let inode = (attributes[.systemFileNumber] as? NSNumber)?.uint64Value,
               let size = (attributes[.size] as? NSNumber)?.uint64Value,
               let modified = attributes[.modificationDate] as? Date else { return nil }
-        return PartialFileVersion(volume: volume, inode: inode, size: size, modified: modified)
+        return PartialFileVersion(volume: volume, inode: inode, size: size, modified: modified,
+                                  created: attributes[.creationDate] as? Date)
     }
 }
 
@@ -598,7 +630,7 @@ final class Fetches: ObservableObject {
         if item.stopAction != nil { return nil }
         if let entry = item.entry {
             catchUp()
-            entry.recordTerminal(download.progress)
+            entry.recordTerminal(download.progress, error: error)
             entry.failed(error, resumeData: resumeData)
             // A private download has no row to resume it from: what it
             // left half-written goes.

@@ -208,6 +208,166 @@ final class DownloadLifecycleTests: XCTestCase {
         XCTAssertTrue(browser.loot.kept.allSatisfy { $0.path.hasPrefix(picked.path) })
     }
 
+    /// The server hung up while you were choosing where to save the file: it
+    /// is asked for once more, and arrives under the name picked (#1749). An
+    /// extension's is still the extension's.
+    @available(macOS 15.4, *)
+    func testAServerThatHungUpBehindTheSavePanelIsAskedAgain() async throws {
+        let picked = answersTheSavePanel { Self.hold(until: Date().addingTimeInterval(2.5)) }
+        defer { Browser.picksForTest = nil; browser.prefs.asksWhereToSave = false }
+        let extensions = Extensions.of(browser.profileID)
+        defer { extensions.askedDownloads = [:]; extensions.ownDownloads["saver"] = nil }
+        extensions.askedDownloads[fixture.url("/impatient.bin")] = "saver"
+
+        let tab = try await openFixturePage()
+        _ = try await startDownload("/impatient.bin", in: tab)
+        try await waitUntil { browser.loot.kept.contains { $0.path == picked.path } }
+        XCTAssertEqual(fixture.count("/impatient.bin"), 2)
+        XCTAssertEqual(try Data(contentsOf: picked), fixture.expectedBytes())
+        XCTAssertEqual(try filesSaved(), ["picked.bin"], "nothing half-written beside it")
+        XCTAssertTrue(browser.fetches.entries.isEmpty)
+        XCTAssertNil(extensions.askedDownloads[fixture.url("/impatient.bin")])
+        XCTAssertEqual(extensions.ownDownloads["saver"], [picked.path])
+    }
+
+    func testAServerThatHangsUpEachTimeIsAskedAgainOnce() async throws {
+        let picked = answersTheSavePanel { Self.hold(until: Date().addingTimeInterval(1.5)) }
+        defer { Browser.picksForTest = nil; browser.prefs.asksWhereToSave = false }
+        let tab = try await openFixturePage()
+        let entry = try await startDownload("/gone.bin", in: tab)
+        try await waitUntil { entry.state == .failed && fixture.count("/gone.bin") == 2 }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(fixture.count("/gone.bin"), 2)
+        XCTAssertEqual(entry.state, .failed)
+        XCTAssertEqual(entry.destination, picked)
+        XCTAssertEqual(try filesSaved(), ["picked.bin"])
+    }
+
+    func testAPrivateDownloadIsNotAskedForAgain() async throws {
+        _ = answersTheSavePanel { Self.hold(until: Date().addingTimeInterval(1.5)) }
+        defer { Browser.picksForTest = nil; browser.prefs.asksWhereToSave = false }
+        let tab = try privateTab()
+        page = tab
+        window.contentView = tab.web
+        tab.go(to: fixture.url("/page"))
+        try await waitUntil { tab.committed == fixture.url("/page") && !tab.loading }
+        _ = try await requestDownload("/impatient.bin", from: tab.web)
+        try await waitUntil { browser.downloading.isEmpty }
+        try await Task.sleep(for: .milliseconds(500))
+        XCTAssertEqual(fixture.count("/impatient.bin"), 1)
+        XCTAssertTrue(browser.fetches.entries.isEmpty)
+        XCTAssertEqual(try filesSaved(), [], "what it left half-written goes")
+    }
+
+    /// WebKit waits a minute for the answer, then fails the download with
+    /// the panel still up. The place picked still gets the file.
+    func testADownloadThatTimedOutBehindTheSavePanelGoesWhereYouPicked() async throws {
+        let failed = { [unowned self] in browser.fetches.entries.first?.state == .failed }
+        let picked = answersTheSavePanel { Self.hold(until: Date().addingTimeInterval(20)) { failed() } }
+        defer { Browser.picksForTest = nil; browser.prefs.asksWhereToSave = false }
+        let tab = try await openFixturePage()
+        _ = try await requestDownload("/silent.bin", from: tab.web, timeout: 3)
+        try await waitUntil { browser.loot.kept.contains { $0.path == picked.path } }
+        XCTAssertEqual(fixture.count("/silent.bin"), 2)
+        XCTAssertEqual(try Data(contentsOf: picked), fixture.expectedBytes())
+        XCTAssertEqual(try filesSaved(), ["picked.bin"])
+        XCTAssertTrue(browser.fetches.entries.isEmpty)
+    }
+
+    func testCallingOffTheSavePanelOfADownloadThatTimedOutLeavesNoRow() async throws {
+        let failed = { [unowned self] in browser.fetches.entries.first?.state == .failed }
+        _ = answersTheSavePanel(with: nil) { Self.hold(until: Date().addingTimeInterval(20)) { failed() } }
+        defer { Browser.picksForTest = nil; browser.prefs.asksWhereToSave = false }
+        let tab = try await openFixturePage()
+        _ = try await requestDownload("/silent.bin", from: tab.web, timeout: 3)
+        try await waitUntil { browser.fetches.entries.isEmpty && browser.downloading.isEmpty }
+        XCTAssertEqual(fixture.count("/silent.bin"), 1)
+        XCTAssertEqual(try filesSaved(), [])
+    }
+
+    /// With no question to wait on, or well under way, a lost line stays
+    /// failed, for Resume or Retry; and a form is never sent twice.
+    func testOnlyADownloadHeldForAnAnswerIsAskedAgain() {
+        let lost = URLError(.networkConnectionLost), web = WKWebView()
+        var request = URLRequest(url: URL(string: "https://a.example/a.bin")!)
+        let entry = FetchEntry(name: "a.bin", request: request, webView: web)
+        entry.failed(lost, resumeData: nil)
+        XCTAssertFalse(Browser.asksAgain(entry, lost))
+        entry.answered = Date()
+        XCTAssertTrue(Browser.asksAgain(entry, lost))
+        XCTAssertFalse(Browser.asksAgain(entry, URLError(.cannotWriteToFile)))
+        entry.answered = Date(timeIntervalSinceNow: -60)
+        XCTAssertFalse(Browser.asksAgain(entry, lost), "a minute after the answer it was not the question")
+        entry.answered = Date()
+        let progress = Progress(totalUnitCount: 100 << 20)
+        progress.completedUnitCount = 20 << 20
+        entry.record(progress)
+        XCTAssertFalse(Browser.asksAgain(entry, lost), "20 MB in is worth resuming, not starting over")
+
+        request.httpMethod = "POST"
+        let form = FetchEntry(name: "a.bin", request: request, webView: web)
+        form.failed(lost, resumeData: nil)
+        form.answered = Date()
+        XCTAssertFalse(Browser.asksAgain(form, lost))
+    }
+
+    /// The first bytes and the failure together, no bytes at all, or a file
+    /// whose length was not said: no measurement claimed the file, Resume
+    /// said it had changed, and Retry left it beside a "fixture 2.bin"
+    /// (#1749).
+    func testADownloadThatFailedAtOnceStillOwnsItsFile() async throws {
+        let tab = try await openFixturePage()
+        for (path, resumes) in [("/instant.bin", true), ("/instant.bin", false), ("/empty.bin", false), ("/unsaid.bin", false)] {
+            fixture.forget(path)
+            let entry = try await startDownload(path, in: tab)
+            try await waitUntil { entry.state == .failed }
+            XCTAssertTrue(entry.partialFileIsOurs, "\(path), resumes: \(resumes)")
+            if resumes { browser.resumeDownload(entry) } else { browser.retryDownload(entry) }
+            try await waitUntil { browser.fetches.entries.isEmpty && browser.downloading.isEmpty }
+            XCTAssertEqual(try filesSaved(), ["fixture.bin"], "\(path), resumes: \(resumes)")
+            let file = downloadFolder.appendingPathComponent("fixture.bin")
+            XCTAssertEqual(try Data(contentsOf: file), fixture.expectedBytes(), "\(path), resumes: \(resumes)")
+            try FileManager.default.removeItem(at: file)
+        }
+    }
+
+    func testAFilePutInThePlaceOfOneThatFailedAtOnceIsLeftAlone() async throws {
+        let tab = try await openFixturePage()
+        let entry = try await startDownload("/instant.bin", in: tab)
+        try await waitUntil { entry.state == .failed }
+        let destination = try XCTUnwrap(entry.destination)
+        let theirs = Data("a file placed here after the failure".utf8)
+        try theirs.write(to: destination, options: .atomic)
+        browser.resumeDownload(entry)
+        XCTAssertEqual(entry.state, .failed)
+        XCTAssertFalse(entry.canResume)
+        browser.retryDownload(entry)
+        try await waitUntil { browser.fetches.entries.isEmpty && browser.downloading.isEmpty }
+        XCTAssertEqual(try Data(contentsOf: destination), theirs)
+        XCTAssertEqual(try filesSaved(), ["fixture 2.bin", "fixture.bin"])
+    }
+
+    /// Ask each time, answered with "picked.bin" (or as given) once `held`
+    /// returns.
+    private func answersTheSavePanel(with name: String? = "picked.bin", held: @escaping () -> Void) -> URL {
+        browser.prefs.asksWhereToSave = true
+        let picked = downloadFolder.appendingPathComponent("picked.bin")
+        Browser.picksForTest = { _, _ in
+            held()
+            return name == nil ? nil : picked
+        }
+        return picked
+    }
+
+    /// As the save panel holds a download: WebKit is still heard meanwhile.
+    private static func hold(until end: Date, or done: () -> Bool = { false }) {
+        while Date() < end, !done() { RunLoop.current.run(mode: .modalPanel, before: Date().addingTimeInterval(0.05)) }
+    }
+
+    private func filesSaved() throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: downloadFolder.path).sorted()
+    }
+
     /// Ask each time: the panel opens where the last file was saved (#1604),
     /// and at the downloads folder when that one is gone.
     func testAskEachTimeOpensWhereTheLastFileWasSaved() async throws {
@@ -621,8 +781,8 @@ final class DownloadLifecycleTests: XCTestCase {
         return try XCTUnwrap(browser.fetches.entry(for: download))
     }
 
-    private func requestDownload(_ path: String, from webView: WKWebView) async throws -> WKDownload {
-        let request = URLRequest(url: fixture.url(path))
+    private func requestDownload(_ path: String, from webView: WKWebView, timeout: TimeInterval = 60) async throws -> WKDownload {
+        let request = URLRequest(url: fixture.url(path), timeoutInterval: timeout)
         return await withCheckedContinuation { continuation in
             webView.startDownload(using: request) { download in
                 // WebKit requires the delegate before this callback returns.

@@ -114,6 +114,8 @@ In the public domain (the painters died long ago), from Wikimedia Commons,
 as lunbrowser.com shows them: 900 px wide, as WebP (JPEG where noted), kept in WhatsNew/ for
 lunbrowser.com/changelog. The app doesn't carry them.
 
+- `balke-stetind-900.jpg`: Stetind in Fog, by Peder Balke, 1864, cropped (JPEG).
+  https://commons.wikimedia.org/wiki/File:Peder_Balke_-_Stetind_in_Fog_-_NG.M.03335_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `hertervig-borgoya-900.webp`: Island Borgøya, by Lars Hertervig, 1867, cropped.
   https://commons.wikimedia.org/wiki/File:Lars_Hertervig_-_Island_Borgøya_-_NG.M.02890_-_National_Museum_of_Art,_Architecture_and_Design.jpg
 - `astrup-moonlight-900.webp`: Mountain Farm in Moonlight (Seter i måneskinn), by Nikolai Astrup, cropped.
