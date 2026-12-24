@@ -162,7 +162,7 @@ final class FileDestinationTests: XCTestCase {
 
         let site = SearchSite(name: "Fixture", host: "example.test", template: "https://example.test/?q=%s")
         browser.siteChip = site
-        XCTAssertEqual(browser.destination(for: file.path), site.url(for: file.path))
+        XCTAssertEqual(browser.fieldDestination(for: file.path), site.url(for: file.path))
         browser.siteChip = nil
         try FileManager.default.removeItem(at: file)
         XCTAssertEqual(browser.destination(for: file.path), browser.searchURL(for: file.path))
