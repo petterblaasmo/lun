@@ -149,6 +149,11 @@ enum BookmarksFile {
     /// An address as `write` puts it.
     static func link(_ url: String) -> String { "HREF=\"\(SpacesExport.escape(url))\"" }
 
+    /// Every address in a page `write` made, as `link` puts it.
+    static func links(in page: String) -> Set<String> {
+        Set(page.components(separatedBy: "HREF=\"").dropFirst().map { "HREF=\"" + $0.prefix { $0 != "\"" } + "\"" })
+    }
+
     private static let tagExpression = try! NSRegularExpression(
         pattern: #"<(H3|A)\b([^>]*)>(.*?)</\1\s*>|<(/?)DL\b[^>]*>"#, options: [.caseInsensitive, .dotMatchesLineSeparators])
     private static let hrefExpression = attributeExpression("HREF")

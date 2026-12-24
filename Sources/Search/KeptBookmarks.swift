@@ -32,11 +32,12 @@ enum KeptBookmarks {
     /// are safe. No new file when the ones there have them already: five
     /// deleted one by one on a phone would push out the one worth having.
     static func keep(_ bookmarks: [Bookmark], losing: [Bookmark], in folder: URL = folder, now: Date = Date()) -> Bool {
-        let links = losing.compactMap(\.url).map(BookmarksFile.link)
-        let there = files(in: folder)
-        if there.prefix(limit).contains(where: { file in
+        let links = Set(losing.compactMap(\.url).map(BookmarksFile.link))
+        // Taken apart once: looking a thousand addresses up in the text of a
+        // big list, one by one, held the main thread for seconds.
+        if files(in: folder).prefix(limit).contains(where: { file in
             guard let text = try? String(contentsOf: file, encoding: .utf8) else { return false }
-            return links.allSatisfy(text.contains)
+            return links.isSubset(of: BookmarksFile.links(in: text))
         }) { return true }
 
         let manager = FileManager.default
