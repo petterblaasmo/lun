@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.12
+
+- Words typed in the address field stay where you typed them. An empty tab keeps its words in Split View and when you change space, ⌘K's words no longer stay behind in the tab under it, and words typed in ⌘T over a private page never come back over a regular one.
+- What you pick in the address field opens where you'd expect. With ⌘L over a peek, a suggestion you click opens in the peek, not in the page under it. With a site picked in ⌘T, ⌘Return opens in front. A site picked in one field is no longer used by another, and a Lun page picked in ⌘K, such as History, opens in a tab of its own.
+- ⌘T's or ⌘K's field no longer follows you to a space with an empty tab, and pressing ⌘K twice and then T with ⌘ held no longer opens an empty tab by itself.
+- A click on a bookmark in the sidebar goes to the tab already open on its address in this space, and opens one only when there is none. ⌘-click, the bookmarks bar and the Bookmarks menu still open another tab.
+- Toggle Dark Mode switches Lun between light and dark: in the View menu, in the address field when you type "dark" or "theme", or on a key you give it in Settings › Shortcuts.
+- With Peek into folded folders on, going from one folder straight to the next shows the second one's tabs too.
+- With Sync with iCloud on, bookmarks from another device are merged with yours one by one, where the latest list used to replace yours. A list that has lost half its bookmarks or more, and at least three, deletes nothing. Before sync deletes any bookmarks, Lun keeps the list in a file that Bring Things Over › File… reads. The iPhone app doesn't merge this way yet, so it can still overwrite a bookmark you just added on the Mac.
+
 ## 0.6.11
 
 - A download that failed at once can be resumed, or retried under its own name. Resume said the file had changed, and Retry left the failed file beside a second one. On any drive, exFAT and FAT ones included.

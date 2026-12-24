@@ -88,6 +88,19 @@ enum WhatsNew {
     /// Newest first: the card opens on the first and ‹ goes down the list.
     static let releases: [Release] = [
         Release(
+            version: "0.6.12",
+            date: "24 December",
+            headline: "Your words stay put.",
+            lead: "What you type in the address field stays where you typed it. A sidebar bookmark goes to the tab it already has open.",
+            painting: "gude-inlet-900.webp",
+            features: [
+                Feature(symbol: "character.cursor.ibeam", title: "Address field", line: "Words and picks stay in the field they're from"),
+                Feature(symbol: "bookmark", title: "Sidebar bookmarks", line: "Go to the open tab, not another one"),
+                Feature(symbol: "circle.lefthalf.filled", title: "Toggle Dark Mode", line: "In the View menu and the address field"),
+            ],
+            more: ["iCloud bookmarks merged one by one", "The next folded folder's tabs show as well"]
+        ),
+        Release(
             version: "0.6.11",
             date: "24 December",
             headline: "Downloads that finish.",
