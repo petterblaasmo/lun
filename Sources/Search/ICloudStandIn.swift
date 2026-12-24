@@ -44,14 +44,19 @@ final class ICloudFolderEngine: ICloudEngine {
 
     func fetch() async throws {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
+        var arrivals: [(key: String, data: Data, at: Date, fields: Data?)] = []
         for name in names.sorted() where name.hasSuffix(".json") {
             let key = String(name.dropLast(".json".count))
             if let only, !key.hasPrefix(only) { continue }
             guard let raw = try? Data(contentsOf: file(key)), seen[key] != raw,
                   let stored = try? JSONDecoder().decode(Stored.self, from: raw) else { continue }
             seen[key] = raw
-            owner?.arrived(key, data: stored.data, at: stored.at, fields: nil)
+            arrivals.append((key, stored.data, stored.at, nil))
         }
+        // Records another device deleted since.
+        let gone = seen.keys.filter { !names.contains($0 + ".json") && (only.map($0.hasPrefix) ?? true) }.sorted()
+        for key in gone { seen[key] = nil }
+        owner?.fetched(arrivals, gone: gone)
     }
 
     /// Everything due, written; the keys written, in order. A record

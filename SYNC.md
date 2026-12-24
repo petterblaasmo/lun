@@ -36,7 +36,8 @@ One record type, `Item`. Its record name says what it holds:
 | `device.<device-uuid>` | `DeviceTabs`: this device's open tabs | that device only |
 | `history.<device-uuid>` | `DeviceHistory`: the places this device visited last | that device only |
 | `pins.<space-uuid>` | `[PinDef]`: one space's pins, in order | any device |
-| `bookmarks` | `[Bookmark]`: the whole tree | any device |
+| `bookmarks` | `[Bookmark]`: the whole tree, or its first part (see "Big bookmark lists") | any device |
+| `bookmarks.2`, `bookmarks.3`… | `[Bookmark]`: the next parts of a tree too big for one record | any device |
 | `spaces` | `[Space]`: the Mac's spaces | the Mac |
 | `pinfolders.<space-uuid>` | `[PinFolder]`: one space's pin folders (see "Pin folders") | any device |
 | `settings` | `SharedSettings` | any device |
@@ -119,6 +120,38 @@ PinFolder     { id: UUID, name: String, parent: UUID?, feed: String?, pinsAbove:
   https, with `%s` where the words go. Empty or absent, and a custom engine
   has none, as before. It may be on a different host than `custom`.
 
+## Big bookmark lists
+
+A record can't be over about 1 MB (CloudKit), and a big import (a few
+thousand pages) is past that: the save fails and nothing goes up. So a big
+tree goes up in parts:
+
+- `bookmarks` is always the first part, in the shape it always had: a list
+  of `Bookmark`. The next parts are `bookmarks.2`, `bookmarks.3`…, the same
+  shape. A tree that fits is the one `bookmarks` record.
+- The tree is cut in reading order (depth first), each part filled up to
+  **700,000 bytes** (compact JSON, sorted keys, slashes unescaped) before
+  the next starts. A folder that continues in the next part is there again,
+  with the **same `id` and `title`** and the rest of its children.
+- **When to cut.** The iPhone cuts a tree over 700,000 bytes. The Mac first
+  cuts one over 900,000, because a Lun that knows only `bookmarks` shows
+  only what is in the first part; one that is already in parts it cuts over
+  700,000, as the iPhone does.
+- **Reading.** A device reads **every** `bookmarks` / `bookmarks.N` record it
+  has as one tree: parts in numeric order, folders with the same `id` merged,
+  a bookmark that is in two parts once. The records of one fetch are read
+  together, never one after the other.
+- **Writing.** A device sends only the parts whose JSON differs from the
+  last it wrote or read, and nothing when its tree equals the tree the
+  records say, however they were cut (so two devices that cut a little
+  differently never answer each other forever). When the tree gets shorter
+  the Mac writes the parts above the last one as an empty list (`[]`), and
+  a reader takes one another device deleted the same way. A save over a
+  version the writer hasn't read is refused; a deletion isn't, and would
+  take what another device had just put there.
+- A part missing between two others, or one that can't be read, says
+  nothing about what was in it: nothing is taken for deleted.
+
 ## Pin folders
 
 A space's pinned rows can be in folders, as in Arc's pinned list; folders
@@ -159,7 +192,8 @@ hold rows and other folders. Which folder a pin is in is the pin's own
 
 ## Rules
 
-- **Latest wins, per record.** A change sets `at` to now. A record that
+- **Latest wins, per record**, but for `spaces` and `bookmarks`, which are
+  merged (below). A change sets `at` to now. A record that
   arrives with an older `at` than the local one is ignored and the local
   one is sent again. A `serverRecordChanged` conflict keeps whichever has
   the newer `at`. Not while the device is still joining for that record
@@ -174,6 +208,47 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   on one side keeps that change, and one changed on both is the newer
   list's. When that differs from the list that came, it goes up, stamped
   now. The record's shape is unchanged; the iPhone never writes `spaces`.
+- **`bookmarks` merges bookmark by bookmark (Mac; the iPhone should).** Taking
+  the latest list whole let a phone that had lost its own clear every other
+  device's with the one page it bookmarked next (#1743). A list from another
+  device, fetched or handed back with a `serverRecordChanged` conflict, is
+  met with the device's own against its **base**: the list iCloud last had as
+  far as the device knows, kept per record between launches (the last one it
+  read, or the last one iCloud took from it; never one still on its way up).
+  - What either side added stays. What is in the base, missing on one side
+    and unchanged on the other was deleted, and goes. An edit or a move
+    beats a deletion; what is kept from a deleted folder goes to the top.
+  - `title`, `url` and the folder it is in are each a change of their own;
+    one changed on both sides is the newer list's. The order is the newer
+    list's, unless only the other side moved things about.
+  - The same address bookmarked on both sides since the base is one
+    bookmark, the one from iCloud.
+  - **A lost list deletes nothing.** When at least **three** bookmarks, and
+    at least **half**, of the base are missing from a list that comes (by
+    `id` and by address; folders aren't counted), it was lost or is an old
+    one. What it adds and changes is taken and nothing is deleted. An empty
+    list is no exception, so emptying a list of three or more on one device
+    doesn't empty the others: it comes back there.
+  - **With no base nothing was deleted**: joining, sync turned off and on
+    again and another account forget the base, and the two lists are added
+    together. A Mac updated from 0.6.11 takes the records it last read or
+    wrote as its base, but for one still unsent.
+  - When the result differs from the list that came it goes up, stamped now
+    or, if that is later, a second after the version it goes over: a device
+    that takes the latest whole must take this one, whatever its clock
+    says, or it would send its own again. When it doesn't differ nothing
+    goes up.
+  - **At launch** the same test is made of the device's own list against the
+    last one read or written: a lost one, or an empty one, is filled from
+    that before anything is sent. Fewer missing were deleted just before the
+    app ended.
+- **Kept before sync deletes (Mac).** Before bookmarks are taken from a
+  device's list because another device's lacks them, the list as it was is
+  written to a file on that device, and if it can't be nothing is deleted.
+  The Mac keeps the last five in `Bookmarks Before Sync` in its own folder,
+  as bookmarks pages that Bring Things Over › File… reads; it writes none
+  when one of the five already has every bookmark about to go. They are never
+  synced.
 - **Joining merges.** The first time a device turns sync on, it fetches
   everything first, and joins only once that fetch has succeeded: after a
   failed fetch it writes nothing and tries again later. Pins (per space) and bookmarks already on the device
@@ -190,7 +265,7 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   with the device's own as joining merges, whatever the two stamps say,
   and the union, stamped now, goes up over the version just read. When
   the union is that version, nothing goes up and the join is over for the
-  record. From then on latest wins. Taking the later stamp here would
+  record. From then on the rules above hold. Taking the later stamp here would
   lose everything the other device had, which nobody removed. A device
   keeps which records it is still joining for between launches.
 - **Nothing is never where a device starts.** "Nothing" is an empty
@@ -211,7 +286,9 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   and sign-ins with them; nothing in the record can tell the devices that
   read it which kind it is. So a removal made just before the app quits is
   stamped and kept then, and sent when it next runs: unsent, it would read
-  at that launch as a store that didn't load.
+  at that launch as a store that didn't load. An empty `bookmarks` isn't
+  simply taken by a reader: from three bookmarks up it is a lost list
+  (above).
 - **No echo.** Each app keeps the last JSON it wrote or read per record, in
   its own canonical encoding (sorted keys), and sends only when the new
   JSON differs.
@@ -236,7 +313,8 @@ hold rows and other folders. Which folder a pin is in is the pin's own
 ## Where this lives
 
 - iPhone: `Sources/Sync.swift` (engine, shapes, bookmarks, the two lists).
-- Mac: `Sources/Search/ICloudSync.swift` (engine, shapes, merge), and
+- Mac: `Sources/Search/ICloudSync.swift` (engine, shapes, merge),
+  `Sources/Search/BookmarkMerge.swift` (the bookmarks' parts and merge) and
   `Sources/Search/SyncDefault.swift` (on for a new install once its welcome
   is left, with the switch in sight on the welcome's first page; an install
   from before keeps what it had and is offered it first on the What's New

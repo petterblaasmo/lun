@@ -119,6 +119,41 @@ enum BookmarksFile {
         return root
     }
 
+    /// The list as such a file, which `parse` reads back and any browser
+    /// brings in.
+    static func write(_ roots: [Bookmark]) -> String {
+        var out = """
+        <!DOCTYPE NETSCAPE-Bookmark-file-1>
+        <META HTTP-EQUIV="Content-Type" CONTENT="text/html; charset=UTF-8">
+        <TITLE>Bookmarks</TITLE>
+        <H1>Bookmarks</H1>
+        <DL><p>
+
+        """
+        func add(_ nodes: [Bookmark], _ depth: Int) {
+            let indent = String(repeating: "    ", count: depth)
+            for node in nodes {
+                if let url = node.url {
+                    out += "\(indent)<DT><A \(link(url))>\(SpacesExport.escape(node.title))</A>\n"
+                } else {
+                    out += "\(indent)<DT><H3>\(SpacesExport.escape(node.title))</H3>\n\(indent)<DL><p>\n"
+                    add(node.children ?? [], depth + 1)
+                    out += "\(indent)</DL><p>\n"
+                }
+            }
+        }
+        add(roots, 1)
+        return out + "</DL><p>\n"
+    }
+
+    /// An address as `write` puts it.
+    static func link(_ url: String) -> String { "HREF=\"\(SpacesExport.escape(url))\"" }
+
+    /// Every address in a page `write` made, as `link` puts it.
+    static func links(in page: String) -> Set<String> {
+        Set(page.components(separatedBy: "HREF=\"").dropFirst().map { "HREF=\"" + $0.prefix { $0 != "\"" } + "\"" })
+    }
+
     private static let tagExpression = try! NSRegularExpression(
         pattern: #"<(H3|A)\b([^>]*)>(.*?)</\1\s*>|<(/?)DL\b[^>]*>"#, options: [.caseInsensitive, .dotMatchesLineSeparators])
     private static let hrefExpression = attributeExpression("HREF")
