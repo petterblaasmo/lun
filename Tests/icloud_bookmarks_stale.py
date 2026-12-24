@@ -90,6 +90,13 @@ def agreed():
     folders.append(path)
     phone = Phone(path)
     st = pair("start", folder=path)
+    # Turning on joins by itself as well: when that one is first, "start"
+    # answers before it is done, with nothing sent.
+    for _ in range(50):
+        if st["joined"]: break
+        time.sleep(0.1)
+        st = pair("state")
+    pair("sync")
     if not st["joined"] or mac() != ALL or phone.read() != ALL:
         raise RuntimeError(f"not agreed: {st}, {mac()}, {phone.read()}")
     return phone
