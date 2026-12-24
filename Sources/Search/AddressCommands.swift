@@ -148,7 +148,7 @@ enum AddressCommand: Equatable {
         "view.reader": "reader view", "tabs.mute": "mute", "view.float": "picture in picture pip",
         "view.inspector": "devtools developer tools", "bookmarks.add": "bookmark", "view.hide": "zapper",
         "view.style": "boost css", "view.developerMode": "dev localhost cache inspector",
-        "view.clearSiteData": "cookies storage reset",
+        "view.clearSiteData": "cookies storage reset", "view.look": "light theme appearance",
         // Its name until it opened a window (#352).
         "file.newPrivateTab": "tab incognito",
     ]

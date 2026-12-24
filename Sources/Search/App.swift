@@ -257,6 +257,8 @@ struct SearchApp: App {
                        : (browser.sidebar ? "Peek at Sidebar" : "Peek at Tab Bar")) { browser.peekColumn() }
                     .shortcut("view.peekColumn")
                     .disabled(!browser.canPeekColumn)
+                Button("Toggle Dark Mode") { browser.prefs.toggleLook() }
+                    .shortcut("view.look")
                 Picker("Tabs Wear", selection: Binding(
                     get: { browser.prefs.glyph },
                     set: { browser.prefs.glyph = $0 }
