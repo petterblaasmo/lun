@@ -1,1 +1,1 @@
-Lun 0.6.12: words in the address field stay where you typed them, a sidebar bookmark goes to its open tab, Toggle Dark Mode, and iCloud bookmarks are merged instead of replaced.
+Lun 0.6.13: Play/Pause stays with your paused video through a short switch to another app, and the developer bar's hammer opens the Developer Tools you installed.
