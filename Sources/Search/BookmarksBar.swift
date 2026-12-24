@@ -527,8 +527,9 @@ struct BookmarkActions: View {
 /// The bookmarks bar at the top of the column (Settings › Appearance › Tabs
 /// › Show the bookmarks bar in the sidebar), in every space, before the pinned rows:
 /// a row for each bookmark and folder on the bar, and a line under them.
-/// A bookmark opens as it does from the bar; a folder opens as the bar's
-/// menu. With the column icons only, each is a tile, its name the
+/// A bookmark goes to the tab already open for it, where the bar opens
+/// another (Browser.openSideBookmark); a folder opens as the bar's menu.
+/// With the column icons only, each is a tile, its name the
 /// tooltip. With the bar's own Show Icons Only, the bookmarks between two
 /// folders are tiles side by side, as many as fit across, and the folders
 /// keep their rows and names, as on the bar.
@@ -665,9 +666,9 @@ struct SideBookmarks: View {
             .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .pressed {
                 if node.isFolder {
-                    BookmarkMenu.shared.popUp(node)
+                    BookmarkMenu.shared.popUp(node, inSidebar: true)
                 } else if let url {
-                    browser.openBookmark(url)
+                    browser.openSideBookmark(url)
                 }
             }
             .overlay {
