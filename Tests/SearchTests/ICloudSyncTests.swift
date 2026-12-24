@@ -30,6 +30,8 @@ final class ICloudSyncTests: XCTestCase {
         weak var sync: ICloudSync?
         /// What iCloud has, handed over on the next fetch.
         var cloud: [(key: String, data: Data, at: Date)] = []
+        /// Records another device deleted, told on the next fetch.
+        var gone: [String] = []
         var saved: [String] = []
         var deleted: [String] = []
         var fetches = 0
@@ -57,7 +59,8 @@ final class ICloudSyncTests: XCTestCase {
             if failing { throw URLError(.notConnectedToInternet) }
             let incoming = cloud
             cloud = []
-            for record in incoming { sync?.arrived(record.key, data: record.data, at: record.at, fields: nil) }
+            sync?.fetched(incoming.map { ($0.key, $0.data, $0.at, nil) }, gone: gone)
+            gone = []
         }
         func send() async throws { check("send"); sends += 1 }
         func eraseZone() async throws { check("eraseZone"); erased = true }
@@ -90,6 +93,14 @@ final class ICloudSyncTests: XCTestCase {
         func adopt(pinFolders: [PinFolder], space: UUID) { folderList[space] = PinTree.sanitized(pinFolders); adopted.append("folders") }
         func bookmarks() -> [Bookmark] { marks }
         func adopt(bookmarks: [Bookmark]) { marks = bookmarks; adopted.append("bookmarks") }
+        /// The lists kept before sync took something out of them, newest
+        /// last, and whether they can be (a full disk).
+        var kept: [[Bookmark]] = []
+        var keeps = true
+        func keep(_ bookmarks: [Bookmark], losing: [Bookmark]) -> Bool {
+            if keeps { kept.append(bookmarks) }
+            return keeps
+        }
         func settings() -> SharedSettings { shared }
         func adopt(settings: SharedSettings) { shared = settings; adopted.append("settings") }
         /// Nil: still being read from its file.
@@ -693,27 +704,26 @@ final class ICloudSyncTests: XCTestCase {
 
     // MARK: - after joining
 
+    /// The bookmarks and the spaces aside, which are merged.
     func testLatestWinsRecordByRecord() async {
         let mac = FakeMac(), engine = FakeEngine()
         let sync = await joined(mac, engine)
         engine.saved = []
-        mac.marks = [Bookmark.site("Ours", URL(string: "https://ours.example/")!)]
+        mac.pinList[first] = [pin("o", "https://ours.example/")]
         sync.publish()
-        XCTAssertEqual(engine.saved, ["bookmarks"])
+        XCTAssertEqual(engine.saved, [pinsKey(first)])
         engine.saved = []
-        let ourAt = sync.ledger.at["bookmarks"]!
+        let ourAt = sync.ledger.at[pinsKey(first)]!
 
         // Older than ours: ignored, and ours goes up again.
-        sync.arrived("bookmarks", data: json([Bookmark.site("Old", URL(string: "https://old.example/")!)]),
-                     at: ourAt.addingTimeInterval(-10), fields: nil)
-        XCTAssertEqual(mac.marks.map(\.title), ["Ours"])
-        XCTAssertEqual(engine.saved, ["bookmarks"])
+        sync.arrived(pinsKey(first), data: json([pin("x", "https://old.example/")]), at: ourAt.addingTimeInterval(-10), fields: nil)
+        XCTAssertEqual(mac.pins(first).map(\.letter), ["o"])
+        XCTAssertEqual(engine.saved, [pinsKey(first)])
 
         // Newer: taken.
         engine.saved = []
-        sync.arrived("bookmarks", data: json([Bookmark.site("New", URL(string: "https://new.example/")!)]),
-                     at: ourAt.addingTimeInterval(10), fields: nil)
-        XCTAssertEqual(mac.marks.map(\.title), ["New"])
+        sync.arrived(pinsKey(first), data: json([pin("n", "https://new.example/")]), at: ourAt.addingTimeInterval(10), fields: nil)
+        XCTAssertEqual(mac.pins(first).map(\.letter), ["n"])
         XCTAssertEqual(engine.saved, [])
     }
 
