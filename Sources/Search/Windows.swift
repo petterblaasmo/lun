@@ -326,6 +326,8 @@ enum Browsers {
     static func register(_ browser: Browser) {
         guard !all.contains(where: { $0 === browser }) else { return }
         all.append(browser)
+        // One made up in a window closed since, or by an earlier Lun.
+        DispatchQueue.main.async { MainActor.assumeIsolated { MadePasswords.shared.askNext() } }
         if Front.shared.browser == nil { Front.shared.set(browser) }
         // Start each controller once, then attach subsequent windows to it.
         if #available(macOS 15.4, *) { Extensions.of(browser.profileID).start(for: browser) }

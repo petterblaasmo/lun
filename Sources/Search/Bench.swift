@@ -1,6 +1,7 @@
 import AppKit
 import AuthenticationServices
 import Combine
+import CryptoKit
 import LocalAuthentication
 import LunIcon
 import SwiftUI
@@ -4632,6 +4633,18 @@ final class Bench {
                     browser.applePasswords = ApplePasswords(makeLink: { link }, entitled: true)
                     browser.applePasswords.standIn = link
                 }
+            }
+            // "generate": [x, y, w, h], "Use Strong Password" under a box there
+            // on the tab in front. "made": [site, name], the question after it.
+            if let at = request["generate"] as? [Double], at.count == 4, let tab = browser.active {
+                browser.testSuggest(Browser.Suggesting(
+                    tab: tab.id, spot: CGRect(x: at[0], y: at[1], width: at[2], height: at[3]), logins: [],
+                    host: tab.pageAddress?.host() ?? "", clear: false, generation: NewPasswordBox(id: "bench"), page: tab.pageAddress))
+            }
+            if let made = request["made"] as? [String], made.count == 2, let tab = browser.active {
+                browser.testOfferMade(Login(host: made[0], user: made[1], password: "made-up", used: nil, clear: false),
+                                      updating: request["updating"] as? Bool ?? false,
+                                      unsure: request["unsure"] as? Bool ?? false, on: tab)
             }
             if let on = request["helper"] as? Bool { ApplePasswordsOffer.benchHelper = on }
             if request["forget"] as? Bool == true { browser.applePasswordsOffer.forget(); browser.prefs.applePasswords = false }
@@ -9296,12 +9309,47 @@ final class LoopClock: @unchecked Sendable {
 
 /// Apple's helper, stood in for in a test run (bench `appleoffer`): it starts,
 /// counts that it did, and never answers, so a pairing begun from the offer
-/// waits for a code that never comes. Apple's own is never run from a test.
+/// waits for a code that never comes. Given a key (ApplePasswords.testPair) it
+/// answers what accounts it has and takes new ones, all made up and in
+/// memory. Apple's own is never run from a test.
 final class StandInLink: AppleLink {
     var onMessage: (([String: Any]) -> Void)?
     var onEnd: (() -> Void)?
     private(set) var starts = 0
+    var key: SymmetricKey?
+    /// Names it has, all for `site`.
+    var users: [String] = []
+    var site = "example.com"
+    /// What a save is answered with; nil: no answer.
+    var saveStatus: Int? = 0
+    /// The saves asked for: the query's name and what was sealed in it.
+    private(set) var saves: [(query: String, body: [String: Any])] = []
+
     func start() throws { starts += 1 }
-    func send(_ message: [String: Any]) throws {}
     func stop() {}
+
+    func send(_ message: [String: Any]) throws {
+        func object(_ value: Any?) -> [String: Any] {
+            if let value = value as? [String: Any] { return value }
+            return (try? JSONSerialization.jsonObject(with: Data((value as? String ?? "").utf8))) as? [String: Any] ?? [:]
+        }
+        let payload = object(message["payload"])
+        guard let key, let command = message["cmd"] as? Int, [4, 6].contains(command),
+              let sealed = (object(payload["SMSG"])["SDATA"] as? String).flatMap({ Data(hexString: $0) }).map({ [UInt8]($0) }),
+              sealed.count > 32 else { return }
+        // To the helper the IV comes last, from it first.
+        let plain = try SecretChannel.open(Array(sealed.suffix(16)) + sealed.dropLast(16), key: key)
+        var reply: [String: Any] = users.isEmpty ? ["STATUS": 3]
+            : ["STATUS": 0, "Entries": users.map { ["USR": $0, "sites": [site]] as [String: Any] }]
+        if command == 6 {
+            saves.append((payload["QID"] as? String ?? "", object(String(decoding: plain, as: UTF8.self))))
+            guard let saveStatus else { return }
+            reply = ["STATUS": saveStatus]
+        }
+        let out = try SecretChannel.seal(JSONSerialization.data(withJSONObject: reply), key: key)
+        let framed = Data(out.suffix(16) + out.dropLast(16)).hexString
+        let answer: [String: Any] = ["cmd": command, "tabId": message["tabId"] ?? 0,
+                                     "payload": ["QID": payload["QID"] ?? "", "SMSG": ["TID": "0x01", "SDATA": framed]]]
+        DispatchQueue.main.async { self.onMessage?(answer) }
+    }
 }

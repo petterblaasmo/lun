@@ -983,6 +983,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private(set) var fieldTyped = ""
     /// A box that takes something other than a sign-in.
     enum Fill: Equatable {
+        /// A new password: one made up for it (StrongPassword).
+        case generate(NewPasswordBox)
         /// A detail on your own card in Contacts (MeCard): its kind, as
         /// autocomplete names it ("email", "postal-code"…), and the page's
         /// number for the box, which a pick has to find the caret still in.
@@ -1218,6 +1220,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// it isn't offered a second place in Search's keychain. A keyed hash of
     /// the password, never the password.
     var appleFill: AppleFill?
+    /// The password last made up for this page (StrongPassword), so the one
+    /// it sends is known for it. A keyed hash, never the password.
+    var madePassword: MadePassword?
 
     /// A tab a script opened through the bench, beside yours. Signed in as
     /// you, so it sees what you see — but never selected for you, never in
@@ -2217,7 +2222,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// Whether the sign-in worked is only known afterwards: a page that
     /// comes back without a password box took it, one that still has the
     /// box refused it, and only the first is worth remembering.
-    private var sent: (host: String, user: String, password: String, clear: Bool, at: Date)?
+    private var sent: (host: String, user: String, password: String, clear: Bool, at: Date, origin: String?)?
+
+    /// The origin the login handed to `onCredentials` was sent from.
+    var sentOrigin: String?
 
     func sentSignIn(user: String, password: String) {
         // The host now, while the page is still the sign-in page: a moment
@@ -2228,7 +2236,34 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // A password page with no name on it: the name is the one the step
         // before was sent with.
         let user = user.isEmpty ? givenName() ?? "" : user
-        sent = (bare, user, password, pageAddress?.scheme?.lowercased() == "http", Date())
+        sent = (bare, user, password, pageAddress?.scheme?.lowercased() == "http", Date(),
+                pageAddress.flatMap(Self.origin(of:)))
+        noteMadeSent()
+    }
+
+    /// The made-up password went out: held on to again if it was said no to
+    /// after an earlier try.
+    private func noteMadeSent() {
+        guard let sent, let origin = sent.origin, let owner = delegate as? Browser,
+              madePassword?.matches(origin: origin, password: sent.password) == true else { return }
+        owner.madePasswords.hold(sent.password, user: sent.user, origin: origin, host: sent.host, tab: self, browser: owner, box: nil)
+        owner.madePasswords.sent(sent.password, user: sent.user, origin: origin, tab: self)
+    }
+
+    /// One was just put in the page, which may have sent it before this
+    /// side heard it was in.
+    func madeFilled() { noteMadeSent() }
+
+    /// Saved or said no to: the try it was sent with asks nothing more.
+    /// Saved, it is a login like any other from here on: one that Apple
+    /// Passwords took is known as filled in from there. Said no to and sent
+    /// once more, it is held again (noteMadeSent).
+    func madeAnswered(_ made: HeldPassword.Kept, saved: Bool, inApple user: String?) {
+        if sent?.password == made.password { sent = nil }
+        guard saved, madePassword?.matches(origin: made.origin, password: made.password) == true else { return }
+        madePassword = nil
+        guard let user else { return }
+        appleFill = AppleFill(host: made.host, user: user, password: made.password)
     }
 
     /// A form of this page's on its way out, as the browser is asked
@@ -2249,8 +2284,20 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// server says no — and offering in between is offering a password that
     /// may be wrong.
     func settleSignIn(navigated: Bool = true) {
+        // A made-up password never seen going out, and its box gone with
+        // the page before: asked about, unsure.
+        if navigated, madePassword != nil {
+            built?.evaluateInSearch("!!(window.__officeForms && window.__officeForms.madeStays())") { [weak self] stays in
+                MainActor.assumeIsolated {
+                    guard let self, (stays as? Bool) != true else { return }
+                    (self.delegate as? Browser)?.madePasswords.left(self, unsentOnly: true)
+                }
+            }
+        }
         guard let sent else { return }
-        guard Date().timeIntervalSince(sent.at) < 45 else {
+        // A slow site's answer about a made-up password is still worth having.
+        guard Date().timeIntervalSince(sent.at) < 45
+            || madePassword?.matches(origin: sent.origin, password: sent.password) == true else {
             self.sent = nil
             return
         }
@@ -2273,6 +2320,13 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                 if (still as? Bool) == true { return }
                 self.sent = nil
                 self.named = nil
+                // One made up for the page is kept only once the page is
+                // known to have moved on, not when it couldn't be asked.
+                if self.madePassword?.matches(origin: sent.origin, password: sent.password) == true, (still as? Bool) != false {
+                    self.sent = sent
+                    return
+                }
+                self.sentOrigin = sent.origin
                 self.onCredentials?(self, sent.host, sent.user, sent.password, sent.clear)
             }
         }
@@ -2294,6 +2348,21 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// alone (see `fill`).
     func fillCode(_ code: String, onlyOn page: URL, done: ((Bool) -> Void)? = nil) {
         callForms("code(code)", ["code": code], onlyOn: page, done: done)
+    }
+
+    /// The first of `made` the page's own pattern takes, into the box it was
+    /// offered under and the one that repeats it, on that page alone. `done`
+    /// hears which one went in, or nil, and the name beside it.
+    func fillMade(_ made: [String], box: String, onlyOn page: URL, done: @escaping (String?, String) -> Void) {
+        guard let origin = Self.origin(of: page) else { done(nil, ""); return }
+        web.callInSearch("""
+            if (location.origin !== origin || !window.__officeForms) return null;
+            var at = window.__officeForms.generate(box, made);
+            return { at: at, user: at < 0 ? '' : window.__officeForms.madeFor() };
+            """, arguments: ["origin": origin, "box": box, "made": made]) { at in
+            let said = at as? [String: Any]
+            done((said?["at"] as? Int).flatMap { made.indices.contains($0) ? made[$0] : nil }, said?["user"] as? String ?? "")
+        }
     }
 
     /// A first step's name alone, picked from the accounts under its box.
@@ -3317,6 +3386,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         DevTabRecorder.shared.forget(id)
         loadGeneration &+= 1
         seekingTwin = false
+        // Closed, put down or asleep with a made-up password in its page.
+        if madePassword != nil { ((delegate as? Browser)?.madePasswords ?? .shared).left(self) }
         sent = nil
         popupGesture.clear()
         if !blockedPopups.isEmpty { blockedPopups = [] }

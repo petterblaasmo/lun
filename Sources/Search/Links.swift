@@ -270,7 +270,9 @@ final class Links: NSObject, NSApplicationDelegate {
             // with no code while its helper still runs (AppleKeeper.swift),
             // or let go if Apple Passwords has been turned off since.
             if Shared.prefs.applePasswords || Self.leftoverKeeper {
-                Task { await ApplePasswords.shared.resume() }
+                Task { await ApplePasswords.shared.resume(); MadePasswords.shared.pickUpIfEntitled() }
+            } else {
+                MadePasswords.shared.pickUpIfEntitled()
             }
         }
         let plain = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
