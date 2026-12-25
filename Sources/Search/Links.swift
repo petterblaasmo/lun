@@ -15,6 +15,12 @@ final class Links: NSObject, NSApplicationDelegate {
     /// sight. Addresses are kept private, as a hash of the host.
     static let log = Logger(subsystem: "com.lunbrowser.lun", category: "Links")
 
+    /// A keeper's socket left from an earlier Lun (AppleKeeper.swift).
+    private static var leftoverKeeper: Bool {
+        guard #available(macOS 15.4, *) else { return false }
+        return FileManager.default.fileExists(atPath: AppleKeeper.socket.path)
+    }
+
     /// Whether links from other apps are taken, and the app and its windows
     /// brought forward for them: always in the browser people use. A test
     /// world takes none unless SEARCH_TAKES_LINKS asks, for trying the real
@@ -260,6 +266,12 @@ final class Links: NSObject, NSApplicationDelegate {
             FullScreenReturn.start()
             // The Mac's screenshots in Downloads, once asked for (Screenshots.swift).
             if Shared.prefs.screenshotsInDownloads { Screenshots.shared.watch(true) }
+            // The pairing with Apple Passwords the last Lun kept, picked up
+            // with no code while its helper still runs (AppleKeeper.swift),
+            // or let go if Apple Passwords has been turned off since.
+            if Shared.prefs.applePasswords || Self.leftoverKeeper {
+                Task { await ApplePasswords.shared.resume() }
+            }
         }
         let plain = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
         if !plain {
