@@ -543,6 +543,14 @@ if [ "$DEV" != 1 ] && [ -f "Search.provisionprofile" ]; then
     /usr/libexec/PlistBuddy -c "Delete :com.apple.developer.web-browser.public-key-credential" build/Search.signing.entitlements >/dev/null
     echo "passkeys: the profile has no browser passkey entitlement yet (Apple approves it on request), built without passkeys"
   fi
+  # Apple Pay on websites (ApplePay.swift, #1603). Apple doesn't document
+  # this entitlement, so it is in none of the files above and goes in only
+  # when a profile Apple issued says true for it; until then pages don't see
+  # Apple Pay. ApplePayTests runs these lines.
+  if [ "$(/usr/libexec/PlistBuddy -c "Print :Entitlements:com.apple.developer.web-payments" "$PROFILE_PLIST" 2>/dev/null || true)" = "true" ]; then
+    /usr/libexec/PlistBuddy -c "Add :com.apple.developer.web-payments bool true" build/Search.signing.entitlements >/dev/null
+    echo "Apple Pay: the profile carries the web payments entitlement, Apple Pay on websites is in"
+  fi
   ENTITLEMENTS="build/Search.signing.entitlements"
   rm -f "$PROFILE_PLIST"
 fi
