@@ -10,6 +10,7 @@ import json
 import subprocess
 import sys
 import threading
+import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -28,10 +29,18 @@ class Raw:
                                   stderr=subprocess.DEVNULL, text=True, start_new_session=True)
         self.n = 0
 
-    def ask(self, method, params=None):
+    def tell(self, method, params):
+        self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "method": method, "params": params}) + "\n")
+        self.p.stdin.flush()
+
+    def put(self, method, params=None):
         self.n += 1
         self.p.stdin.write(json.dumps({"jsonrpc": "2.0", "id": self.n, "method": method, "params": params or {}}) + "\n")
         self.p.stdin.flush()
+        return self.n
+
+    def ask(self, method, params=None):
+        self.put(method, params)
         return json.loads(self.p.stdout.readline())
 
     def close(self):
@@ -96,6 +105,29 @@ def main():
         t.ok("initialize asking for 2026-07-28 gets the newest handshake version",
              asked.get("result", {}).get("protocolVersion") == "2025-11-25", asked)
         newest.close()
+
+        # What a client needs to know of a tool before it calls it.
+        tools = {x["name"]: x for x in old.ask("tools/list")["result"]["tools"]}
+        t.ok("each tool has a title and says whether it only looks", all(x.get("title") and "readOnlyHint" in x.get("annotations", {})
+             for x in tools.values()) and tools["outline_page"]["annotations"] == {"readOnlyHint": True}
+             and tools["click"]["annotations"] == {"readOnlyHint": False, "destructiveHint": True}
+             and tools["open_tab"]["annotations"]["destructiveHint"] is False, tools["click"].get("annotations"))
+
+        # Called off: no answer, and the next call comes straight on.
+        threading.Thread(target=lambda: (until(lambda: agents().get("state") == "asking", 20), agents("allow")), daemon=True).start()
+        opened = json.loads(old.ask("tools/call", {"name": "open_tab", "arguments": {"url": "http://127.0.0.1:9/"}})["result"]["content"][0]["text"])
+        page = opened.get("page", "p1")
+        for what, name, arguments in (("a wait", "wait_for", {"page": page, "text": "never", "timeout": 25}),
+                                      ("get_selection's wait", "get_selection", {"wait": 25})):
+            waiting = old.put("tools/call", {"name": name, "arguments": arguments})
+            queued = old.put("tools/call", {"name": "list_tabs", "arguments": {}})
+            time.sleep(0.5)
+            began = time.time()
+            old.tell("notifications/cancelled", {"requestId": queued})
+            old.tell("notifications/cancelled", {"requestId": waiting, "reason": "the person pressed Esc"})
+            after = old.ask("tools/call", {"name": "list_tabs", "arguments": {}})
+            t.ok(f"{what} is called off, and one behind it: neither answered, the next at once",
+                 after.get("id") == old.n and "tabs" in after["result"]["content"][0]["text"] and time.time() - began < 2, (time.time() - began, after))
     finally:
         for c in (new, old):
             if c:
