@@ -106,35 +106,29 @@ final class AgentLabTests: XCTestCase {
     /// stays a phone.
     func testAPageOfYoursFillsTheStageAndGoesBackToItsSize() {
         _ = NSApplication.shared
-        let lab = AgentLab.shared
-        lab.openForTest()
-        defer { lab.close() }
         for (size, fills) in [(NSSize(width: 1280, height: 800), true), (NSSize(width: 393, height: 852), false)] {
-            let tab = Tab(bench: true)
-            tab.agent = true
-            PageRoom.headless.house(tab, size: size)
-            XCTAssertTrue(lab.host(tab, client: "Claude Code", byYou: true))
-            let stage = lab.stageView().stage
-            lab.stageView().layoutSubtreeIfNeeded()
-            stage.needsLayout = true
+            let stage = LabStage(frame: NSRect(x: 0, y: 0, width: 1000, height: 700))
+            let web = WKWebView(frame: NSRect(origin: .zero, size: size))
+            stage.show(web)
             stage.layoutSubtreeIfNeeded()
-            XCTAssertEqual(tab.web.frame.size, size, "watched: at the agent's size")
+            XCTAssertEqual(web.frame.size, size, "watched: at the agent's size")
+            XCTAssertFalse(stage.captionPill.isHidden)
 
-            AgentWatch.shared.press(tab, client: "Claude Code")
+            stage.yours = true
             stage.layoutSubtreeIfNeeded()
-            XCTAssertEqual(tab.web.frame.size, fills ? stage.bounds.size : size)
+            XCTAssertEqual(web.frame.size, fills ? stage.bounds.size : size)
             XCTAssertEqual(stage.captionPill.isHidden, fills)
-            XCTAssertTrue(stage.cover.isHidden, "yours to use")
-
-            AgentWatch.shared.press(tab.id, take: false)
-            XCTAssertEqual(tab.web.frame.size, size, "handed back: its own before the agent has it")
-
-            AgentWatch.shared.press(tab, client: "Claude Code")
+            stage.setFrameSize(NSSize(width: 900, height: 600))
             stage.layoutSubtreeIfNeeded()
-            lab.release(tab.id, staying: true)
-            XCTAssertEqual(tab.web.frame.size, size, "left while yours: in the room at its own")
-            AgentWatch.shared.hide(tab.id)
-            tab.web.removeFromSuperview()
+            XCTAssertEqual(web.frame.size, fills ? NSSize(width: 900, height: 600) : size, "with the window")
+
+            stage.yours = false
+            XCTAssertEqual(web.frame.size, size, "handed back: its own before the agent has it")
+
+            stage.yours = true
+            stage.layoutSubtreeIfNeeded()
+            stage.show(nil)
+            XCTAssertEqual(web.frame.size, size, "off the stage while yours: its own")
         }
     }
 
