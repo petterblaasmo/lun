@@ -23,7 +23,8 @@ extension PageScripts {
     /// options: mode ("see", "read" or "seek"), open (section ids), want
     /// (words), most (lines), depth (levels opened), chars (read's budget),
     /// mark (what brackets an element's number in the text, for the caller
-    /// to turn into a handle; the page can't know it).
+    /// to turn into a handle; the page can't know it), exact (depth levels
+    /// and no more, however little they say).
     static func outline(key: String, snap: Int, options: [String: Any]) -> String {
         call(outlineBody, [key, snap, options])
     }
@@ -649,7 +650,22 @@ extension PageScripts {
       } else if (countAll(root) + attn.length <= most) {
         whole();
       } else {
+        // Opened deeper while it says next to nothing: a page that is one
+        // <main> was a single line, and another turn to see inside it. Not
+        // so deep that its end is cut off.
         open(root, depth, '', false);
+        for (var deep = depth + 1; !o.exact && lines.length < 12 && deep <= 6; deep++) {
+          var before = [lines, printed.slice(), cutoff];
+          lines = []; cutoff = 0; asking = null;
+          printed.length = said.length;
+          open(root, deep, '', false);
+          if (cutoff && before[0].length > 2) {
+            lines = before[0]; cutoff = before[2];
+            printed.length = 0;
+            Array.prototype.push.apply(printed, before[1]);
+            break;
+          }
+        }
       }
       return finish(lines);
     })
