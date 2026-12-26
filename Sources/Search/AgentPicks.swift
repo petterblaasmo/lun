@@ -46,6 +46,8 @@ final class AgentPicks {
     /// while one waits, the agent has it at once; otherwise only once it
     /// asks, as nothing in MCP lets Lun tell it first.
     private var listening: [UUID: Int] = [:]
+    /// Agents that stopped waiting for a pick they asked for.
+    fileprivate var abandoned: Set<UUID> = []
     private var counter = 0
 
     /// How long a right-click's element is taken as the one meant.
@@ -488,6 +490,12 @@ extension AgentPicks {
         case failed
     }
 
+    /// Its client stopped waiting for the pick it asked for: the picker is
+    /// taken down.
+    func abandon(_ session: UUID) {
+        if listening[session] != nil { abandoned.insert(session) }
+    }
+
     /// The picker on the tab's page until something is picked, stopped or
     /// `timeout` runs out; picked, it is sent to `session`.
     func pick(_ tab: Tab, for session: AgentSession, timeout: TimeInterval, fromRightClick: Bool = false) async -> Picked {
@@ -498,9 +506,10 @@ extension AgentPicks {
             return .failed
         }
         let ends = Date().addingTimeInterval(timeout)
+        abandoned.remove(session.id)
         while Date() < ends {
             try? await Task.sleep(nanoseconds: 200_000_000)
-            guard AgentControl.shared.sessions.contains(where: { $0 === session }) else { break }
+            guard AgentControl.shared.sessions.contains(where: { $0 === session }), abandoned.remove(session.id) == nil else { break }
             switch await Self.run(web, "window.__lunPickerState || ''") as? String ?? "" {
             case "picking":
                 continue

@@ -171,6 +171,18 @@ final class AgentAsk: ObservableObject {
         declined = declined.filter { !$0.contains("|\(session)|") }
     }
 
+    /// Its client called off what waits for an answer: nobody is asked any
+    /// more, and an answer given just after never lets the next try through.
+    func withdraw(session: UUID) {
+        for (id, question) in questions where question.session == session && question.waiting {
+            question.resume = nil
+            question.refuse = nil
+            questions[id] = nil
+            AgentMarks.shared.release(id)
+            AgentNeeds.shared.resolve(session, tab: id, .submit)
+        }
+    }
+
     /// Its agent gone: nothing left asked in its tabs.
     func forget(_ tabs: Set<Tab.ID>) {
         for id in tabs {
