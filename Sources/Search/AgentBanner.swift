@@ -431,7 +431,8 @@ struct AgentNeedsBadge: View {
 /// instead, with a mark in the space's colour. A click shows it in your
 /// window's stage, and while it is there its row is the one you are on, as
 /// a tab's is. A tab of yours says so at its end, so that every title
-/// starts on the one line.
+/// starts on the one line. One you took over and left has Hand Back there,
+/// as its agent waits for as long as you have it.
 struct AgentPageRow: View {
     @ObservedObject var tab: Tab
     /// Whose page it is, as the window calls it (AgentSession.name).
@@ -478,7 +479,7 @@ struct AgentPageRow: View {
             Button(action: act) {
                 HStack(spacing: 8) {
                     Mark(icon: tab.icon, letter: tab.monogram, size: Self.icon, globe: true)
-                        .overlay(alignment: .bottomTrailing) { if !yours, tab.agentWorking { AgentMark(tab: tab) } }
+                        .overlay(alignment: .bottomTrailing) { if !yours, tab.agentWorking, !held { AgentMark(tab: tab) } }
                     Text(line)
                         .font(.system(size: 13, weight: need == nil && !lit ? .regular : .medium))
                         .foregroundStyle(need != nil || hovering || lit ? Palette.ink : Palette.muted)
@@ -502,7 +503,7 @@ struct AgentPageRow: View {
                     }
                 }
                 .padding(.leading, 10)
-                .padding(.trailing, need?.kind == .submit ? 4 : 10)
+                .padding(.trailing, need?.kind == .submit || left ? 4 : 10)
                 .frame(maxWidth: .infinity, minHeight: AgentStatus.tabRow, maxHeight: AgentStatus.tabRow, alignment: .leading)
                 .contentShape(Rectangle())
             }
@@ -525,6 +526,15 @@ struct AgentPageRow: View {
                     .fixedSize()
                     .padding(.trailing, 10)
                     .help("Submit? " + (asks.question(for: tab)?.said ?? need.text))
+            } else if left {
+                Button("Hand Back") { AgentWatch.shared.press(tab.id, take: false) }
+                    .buttonStyle(Gives(to: 0.97))
+                    .focusable(false)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(greys.accent(tint))
+                    .fixedSize()
+                    .padding(.trailing, 10)
+                    .help("You have this page; \(client) waits until you hand it back")
             }
         }
         .background {
@@ -540,6 +550,9 @@ struct AgentPageRow: View {
 
     /// On your stage now.
     private var lit: Bool { lab.hosted === tab }
+    /// Yours, and not in front: nothing else says that its agent waits.
+    private var left: Bool { !lit && held }
+    private var held: Bool { AgentWatch.shared.held(tab.id) }
 
     private var badge: some View { AgentNeedsBadge() }
 }

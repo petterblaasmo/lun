@@ -862,7 +862,7 @@ final class AgentControl: ObservableObject {
                                                   resume: { [weak self] in self?.run(verb, request, in: session, answer) },
                                                   refuse: { answer($0.said) })
                 guard !clear else { return go() }
-                guard yours, AgentAsk.shared.question(for: tab) != nil else { return }
+                guard AgentAsk.shared.question(for: tab) != nil else { return }
                 AgentMarks.shared.hold(tab, verb: AgentMarks.asking, box: Self.box(now) ?? box) { [weak self, weak tab, weak session] place in
                     guard let self, let tab, let session else { return place(nil) }
                     self.page(tab, session, look) { found in
