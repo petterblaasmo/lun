@@ -118,6 +118,29 @@ enum PageScripts {
       }
       return out;
     }
+    // A read's elements, kept under `key` for touch, and those of the reads
+    // before it, `most` in all: a handle works until its element goes.
+    function keep(key, snap, els, most) {
+      var old = globalThis[key], kept = { snap: snap, els: els };
+      if (most > 1) {
+        kept.says = els.map(function (el) { return role(el) + ' "' + name(el) + '"'; });
+        kept.older = old ? [old].concat(old.older || []).slice(0, most - 1) : [];
+        if (old) { old.older = null; old.past = true; }
+      }
+      globalThis[key] = kept;
+    }
+    function keptRead(key, snap) {
+      var kept = globalThis[key];
+      if (!kept || kept.snap === snap) return kept || null;
+      return (kept.older || []).filter(function (k) { return k.snap === snap; })[0] || null;
+    }
+    // What a handle from an earlier read is now, when that is no longer what
+    // was read: a page can make its Save button its Delete button.
+    function turned(kept, i) {
+      if (!kept.past || !kept.says || kept.says[i] === undefined) return null;
+      var now = role(kept.els[i]) + ' "' + name(kept.els[i]) + '"';
+      return now === kept.says[i] ? null : 'It was ' + kept.says[i] + ' and is ' + now + ' now';
+    }
     function described(el) {
       var s = el.tagName.toLowerCase();
       if (el.id) s += '#' + el.id;
@@ -128,7 +151,7 @@ enum PageScripts {
     """#
 
     private static let readBody = #"""
-    (function (key, snap, most, longest, withText) {
+    (function (key, snap, most, longest, withText, reads) {
       var found = candidates(), els = [], nodes = [], cut = false, vw = innerWidth, vh = innerHeight;
       for (var i = 0; i < found.length; i++) {
         var el = found[i], r0 = wanted(el);
@@ -151,7 +174,7 @@ enum PageScripts {
         n.inView = r.bottom > 0 && r.right > 0 && r.top < vh && r.left < vw;
         els.push(el); nodes.push(n);
       }
-      globalThis[key] = { snap: snap, els: els };
+      keep(key, snap, els, reads);
       var out = { url: location.href, title: document.title, nodes: nodes, nodesTruncated: cut,
         viewport: { width: vw, height: vh, scrollY: Math.round(scrollY),
           scrollHeight: document.documentElement ? document.documentElement.scrollHeight : 0 } };
@@ -172,10 +195,12 @@ enum PageScripts {
         var b = e.getBoundingClientRect();
         return [Math.round(b.left), Math.round(b.top), Math.round(b.width), Math.round(b.height)];
       }
-      var kept = globalThis[key];
-      if (!kept || kept.snap !== snap) return no('stale_element', 'The page has changed since that read_page');
+      var kept = keptRead(key, snap);
+      if (!kept) return no('stale_element', 'The page has changed since that read_page');
       var el = kept.els[i];
       if (!el || !el.isConnected) return no('detached', 'That element is no longer in the page');
+      var other = how === 'verify' || how === 'submit' ? null : turned(kept, i);
+      if (other) return no('changed_element', other);
       // attach (AgentFiles): a click like any other, on a file field or
       // what opens it, answered from the agent's folder. A field drawn out
       // of sight, as most are, is clicked through a label of it in sight.
@@ -243,6 +268,17 @@ enum PageScripts {
           if (document.querySelector(q) !== el) q = null;
         }
         return JSON.stringify({ ok: true, selector: q, at: [Math.round(x), Math.round(y)], box: boxOf(el) });
+      }
+      // Ticked or not, as asked, through a click of its own when it isn't.
+      if (how === 'check') {
+        var ticked = function () { return el.tagName === 'INPUT' ? el.checked : el.getAttribute('aria-checked') === 'true'; };
+        if (el.disabled || el.getAttribute('aria-disabled') === 'true') return no('disabled', 'That element is disabled');
+        if (ticked() !== (text === 'true')) {
+          if (text !== 'true' && /radio$/.test(role(el))) return no('not_unticked', 'A radio button is unticked by ticking another');
+          el.focus();
+          el.click();
+        }
+        return JSON.stringify({ ok: true, checked: ticked(), box: boxOf(el) });
       }
       if (how === 'press') { el.click(); return JSON.stringify({ ok: true }); }
       // One option of a list chosen, by its value or by the words it shows,
@@ -437,13 +473,13 @@ enum PageScripts {
     }
 
     /// The page's visible controls and headings, with the element list kept
-    /// under `key` for touch.
-    static func read(key: String, snap: Int, most: Int, longest: Int, text: Bool) -> String {
-        call(readBody, [key, snap, most, longest, text])
+    /// under `key` for touch, as the newest of `keeps`.
+    static func read(key: String, snap: Int, most: Int, longest: Int, text: Bool, keeps: Int = 1) -> String {
+        call(readBody, [key, snap, most, longest, text, keeps])
     }
 
     /// One element of the last read under `key`: "click", "press", "scroll",
-    /// "focus", "set", "submit", "verify" or "check". `strict` refuses file
+    /// "focus", "set", "submit", "verify", "select" or "check". `strict` refuses file
     /// fields. A nil text for "verify" checks against what "focus" kept.
     static func touch(key: String, snap: Int, index: Int, how: String, text: String?,
                       replace: Bool, strict: Bool = false) -> String {

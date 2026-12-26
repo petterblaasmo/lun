@@ -24,7 +24,8 @@ extension PageScripts {
     /// (words), most (lines), depth (levels opened), chars (read's budget),
     /// mark (what brackets an element's number in the text, for the caller
     /// to turn into a handle; the page can't know it), exact (depth levels
-    /// and no more, however little they say).
+    /// and no more, however little they say), keeps (how many reads' handles
+    /// go on working).
     static func outline(key: String, snap: Int, options: [String: Any]) -> String {
         call(outlineBody, [key, snap, options])
     }
@@ -607,7 +608,7 @@ extension PageScripts {
       var said = printed.slice();
       var tail = [];
       function finish(body) {
-        globalThis[key] = { snap: snap, els: printed };
+        keep(key, snap, printed, o.keeps || 1);
         var opened = open_.length ? ' §' + open_.join(' §') : '';
         if (cutoff) tail.unshift('… ' + cutoff + ' more lines: ' + (mode === 'seek' ? 'max_lines ' + most * 2 :
           opened ? 'outline_page' + opened + ' max_lines ' + most * 2 + ', or find_in_page' : 'open a section (outline_page §name), or max_lines ' + most * 2));

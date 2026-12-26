@@ -18,6 +18,7 @@ enum AgentPhrases {
         switch name(verb) {
         case "click": "Click"
         case "type": "Type"
+        case "tick": "Tick"
         case "select_option": "Choose"
         case "hover": "Point"
         case "drag": "Drag"
@@ -31,7 +32,7 @@ enum AgentPhrases {
     static func failure(_ code: String) -> String {
         switch code {
         case "timeout": "Took too long"
-        case "stale_page", "stale_element", "stale_request": "The page had changed"
+        case "stale_page", "stale_element", "changed_element", "stale_request": "The page had changed"
         case "person_has_it": "You had the page"
         case "waiting_for_person": "Waited for you"
         case "not_clicked": "Couldn't click it"
@@ -69,7 +70,7 @@ enum AgentPhrases {
     /// Verbs Lun is sent under another name than the tool's.
     private static let aliases = [
         "attach": "attach_file", "files": "list_files", "context": "dev_context", "find": "find_in_page",
-        "section": "read_section", "status": "view_state", "screenshots": "screenshot", "compare": "compare_screenshot",
+        "section": "read_section", "status": "view_state", "screenshots": "screenshot", "compare": "compare_screenshot", "fill": "fill_form",
     ]
 
     private static func phrase(_ step: LabStep, done: Bool) -> String {
@@ -108,6 +109,7 @@ enum AgentPhrases {
         case "hover": return thing.map { say("Pointing at \($0)", "Pointed at \($0)") } ?? say("Pointing", "Pointed")
         case "drag": return thing.map { say("Dragging \($0)", "Dragged \($0)") } ?? say("Dragging", "Dragged")
         case "type": return thing.map { say("Typing in \($0)", "Typed in \($0)") } ?? say("Typing", "Typed")
+        case "fill_form": return say("Filling in a form", "Filled in a form")
         case "select_option":
             if let thing, let after = step.after, done { return "Chose \(after) in \(thing)" }
             return thing.map { say("Choosing in \($0)", "Chose in \($0)") } ?? say("Choosing an option", "Chose an option")

@@ -3,7 +3,7 @@ import WebKit
 
 // Dragging, and a page as a PDF, for an agent's own tab.
 //
-// drag: from one element of the last read_page to another (or by dx, dy).
+// drag: from one element of an agent's reads to another (or by dx, dy).
 // A pointer's drag — mouse down at the first's middle, moves along the
 // way, up at the end — as sliders, sortable lists and canvases take it.
 // An element that drags the HTML way (draggable, or a link or a picture)
@@ -18,23 +18,26 @@ extension PageScripts {
     /// Both ends of a drag, in the view's CSS pixels, the first scrolled
     /// into view and checked as a click's is; and whether it drags the
     /// HTML way.
-    static func dragEnds(key: String, snap: Int, from: Int, to: Int, dx: Double, dy: Double) -> String {
-        call(dragBody, [key, snap, from, to, dx, dy])
+    static func dragEnds(key: String, snap: Int, from: Int, toSnap: Int, to: Int, dx: Double, dy: Double) -> String {
+        call(dragBody, [key, snap, from, toSnap, to, dx, dy])
     }
 
     /// The page's own drag events, dragstart to dragend, from one end to
     /// the other.
-    static func htmlDrag(key: String, snap: Int, from: Int, to: Int, dx: Double, dy: Double) -> String {
-        call(htmlDragBody, [key, snap, from, to, dx, dy])
+    static func htmlDrag(key: String, snap: Int, from: Int, toSnap: Int, to: Int, dx: Double, dy: Double) -> String {
+        call(htmlDragBody, [key, snap, from, toSnap, to, dx, dy])
     }
 
     private static let dragBody = #"""
-    (function (key, snap, i, j, dx, dy) {
+    (function (key, snap, i, toSnap, j, dx, dy) {
       function no(code, message) { return JSON.stringify({ error: code, message: message }); }
-      var kept = globalThis[key];
-      if (!kept || kept.snap !== snap) return no('stale_element', 'The page has changed since that read_page');
-      var from = kept.els[i], to = j >= 0 ? kept.els[j] : null;
+      var kept = keptRead(key, snap);
+      var goal = j >= 0 ? keptRead(key, toSnap) : null;
+      if (!kept || (j >= 0 && !goal)) return no('stale_element', 'The page has changed since that read_page');
+      var from = kept.els[i], to = goal ? goal.els[j] : null;
       if (!from || !from.isConnected || (j >= 0 && (!to || !to.isConnected))) return no('detached', 'That element is no longer in the page');
+      var other = turned(kept, i) || (to ? turned(goal, j) : null);
+      if (other) return no('changed_element', other);
       from.scrollIntoView({ block: 'center', inline: 'center' });
       var a = from.getBoundingClientRect();
       if (!a.width || !a.height || !visible(from)) return no('not_visible', 'The element to drag is hidden');
@@ -58,11 +61,11 @@ extension PageScripts {
     """#
 
     private static let htmlDragBody = #"""
-    (function (key, snap, i, j, dx, dy) {
-      var kept = globalThis[key], from = kept && kept.els[i];
+    (function (key, snap, i, toSnap, j, dx, dy) {
+      var kept = keptRead(key, snap), from = kept && kept.els[i];
       if (!from) return JSON.stringify({ error: 'detached', message: 'That element is no longer in the page' });
       var a = from.getBoundingClientRect(), x0 = a.left + a.width / 2, y0 = a.top + a.height / 2, x1, y1, to;
-      if (j >= 0) { to = kept.els[j]; var b = to.getBoundingClientRect(); x1 = b.left + b.width / 2; y1 = b.top + b.height / 2; }
+      if (j >= 0) { to = keptRead(key, toSnap).els[j]; var b = to.getBoundingClientRect(); x1 = b.left + b.width / 2; y1 = b.top + b.height / 2; }
       else { x1 = x0 + dx; y1 = y0 + dy; to = document.elementFromPoint(x1, y1) || document.body; }
       var data = new DataTransfer();
       function fire(el, type, x, y) {

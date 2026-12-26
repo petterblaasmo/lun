@@ -80,8 +80,12 @@ struct PageQuiet: Equatable {
 extension PageScripts {
     /// The page watched from here on, for `watched`: started just before
     /// something is done in it, so a document that comes after it is told
-    /// from this one.
-    static func watch(key: String) -> String { call(watching + "(function (key) { start(key, false); return '{}'; })", [key]) }
+    /// from this one. `notes` what is on it as well, for `changes`.
+    static func watch(key: String, notes: Bool = false) -> String {
+        call(watching + noting + """
+            (function (key, notes) { var w = start(key, false); if (notes) w.before = note(); w.last = performance.now(); return '{}'; })
+            """, [key, notes])
+    }
 
     /// What the watching has seen: PageQuiet's fields. A document nobody was
     /// watching arrived since, and is watched from now.
