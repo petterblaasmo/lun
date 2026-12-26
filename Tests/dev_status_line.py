@@ -27,8 +27,8 @@ import split_view as sv  # noqa: E402
 
 sv.use("dev-status")
 PICTURES = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else None
-LINE = 28
-PANEL = 180
+LINE = 32
+PANEL = 188
 
 APP = """<!doctype html><meta charset=utf-8><title>Dev app</title>
 <style>:root{color-scheme:light dark}body{font:16px system-ui;margin:0;padding:32px}

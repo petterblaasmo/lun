@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-// Developer Mode's panel (DevStatus.swift): over the status line, what went
+// Developer Mode's panel (DevStatus.swift): a card between the page and the
+// status line, in the window's own colours, with what went
 // wrong in the page since it last loaded, its console and its requests, as
 // the page's recorder has them (DevTabRecorder) — the same the Agent Lab and
 // a coding agent read. Opened from the line's Console or Network, for the
@@ -41,7 +42,8 @@ final class DevPanel: ObservableObject {
         var copied: String { [mark, text, detail].filter { !$0.isEmpty }.joined(separator: " ") }
     }
 
-    static let height: CGFloat = 180
+    /// What it takes of the page: the card, and the gap over it.
+    static let height: CGFloat = 188
     /// The newest this many of each, since the page last loaded.
     static let most = 200
 
@@ -121,46 +123,30 @@ final class DevPanel: ObservableObject {
     }
 }
 
-/// The panel, drawn: its tabs, Copy All and ×, then the rows.
+/// The panel, drawn: which of the three, Copy All and ×, then the rows.
 struct DevPanelView: View {
     @ObservedObject var tab: Tab
     let kind: DevPanel.Kind
-    /// A hairline over it; not right under a page, which has its own (DevFoot).
-    var ruled = true
     @StateObject private var panel = DevPanel()
     @ObservedObject private var mode = DevMode.shared
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                ForEach(DevPanel.Kind.allCases) { each in
-                    Button { mode.show(each, for: tab) } label: {
-                        Text(each.title)
-                            .foregroundStyle(each == kind ? LabColours.text : LabColours.muted)
-                            .padding(.vertical, 4)
-                            .overlay(alignment: .bottom) {
-                                if each == kind { LabColours.agent.frame(height: 2).offset(y: 2) }
-                            }
-                            .contentShape(Rectangle())
-                    }
-                    .buttonStyle(Gives())
-                    .accessibilityAddTraits(each == kind ? .isSelected : [])
-                }
+            HStack(spacing: 12) {
+                Segmented(options: DevPanel.Kind.allCases.map { ($0, $0.title) },
+                          selection: Binding(get: { kind }, set: { mode.show($0, for: tab) }))
                 Spacer(minLength: 0)
                 if !panel.rows.isEmpty {
-                    DevTextButton(title: kind == .problems ? "Copy All" : "Copy") { Self.copy(panel.rows.map(\.copied)) }
+                    TextLink(kind == .problems ? "Copy All" : "Copy") { Self.copy(panel.rows.map(\.copied)) }
                 }
-                DevIconButton(symbol: "xmark", help: "Close") { mode.show(nil, for: tab) }
+                IconButton("xmark", label: "Close", glyph: 10) { mode.show(nil, for: tab) }
             }
-            .font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 12)
-            .frame(height: 30)
-            .overlay(alignment: .bottom) { LabColours.line.frame(height: 1) }
+            .padding(.leading, 8)
+            .padding(.trailing, 6)
+            .padding(.top, 8)
+            .padding(.bottom, 6)
             rows
         }
-        .background(LabColours.raised)
-        .overlay(alignment: .top) { if ruled { LabColours.line.frame(height: 1) } }
-        .environment(\.colorScheme, .dark)
         .task(id: "\(tab.id)\(kind.rawValue)") {
             while !Task.isCancelled {
                 await panel.load(tab, kind)
@@ -182,12 +168,14 @@ struct DevPanelView: View {
                         ForEach(panel.rows) { row in DevPanelRow(row: row).id(row.id) }
                         if panel.omitted > 0 {
                             Text("\(panel.omitted) more before these")
-                                .font(.system(size: 11))
-                                .foregroundStyle(LabColours.muted)
-                                .padding(.horizontal, 12)
+                                .font(.system(size: 12))
+                                .foregroundStyle(Palette.muted)
+                                .padding(.horizontal, 8)
                                 .padding(.vertical, 4)
                         }
                     }
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 6)
                 }
                 // The newest in view, as a console keeps it.
                 .onChange(of: panel.rows.last?.id) { _, last in
@@ -201,9 +189,11 @@ struct DevPanelView: View {
     private func note(_ text: String) -> some View {
         Text(text)
             .font(.system(size: 12))
-            .foregroundStyle(LabColours.muted)
+            .foregroundStyle(Palette.muted)
+            .multilineTextAlignment(.center)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .padding(.horizontal, 12)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 16)
     }
 
     static func copy(_ lines: [String]) {
@@ -213,54 +203,58 @@ struct DevPanelView: View {
     }
 }
 
+/// A message or a request: its sign or its method, what it says in the
+/// page's own words, set as code, and where or how it went. Copy under the
+/// pointer.
 private struct DevPanelRow: View {
     let row: DevPanel.Row
     @State private var hovering = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text(row.mark)
-                .foregroundStyle(row.bad ? Color(nsColor: Palette.NS.unsafe) : row.warns ? Color.yellow.opacity(0.85) : LabColours.muted)
-                .frame(width: 56, alignment: .leading)
+        HStack(spacing: 8) {
+            mark.frame(width: 34, alignment: .leading)
             Text(row.text)
-                .foregroundStyle(LabColours.text)
+                .font(.system(size: 11.5, design: .monospaced))
+                .foregroundStyle(Palette.ink)
                 .lineLimit(1)
                 .truncationMode(.middle)
                 .help(row.text)
             Spacer(minLength: 8)
+            IconButton("doc.on.doc", label: "Copy", glyph: 10, size: 20, hit: 24) { DevPanelView.copy([row.copied]) }
+                .opacity(hovering ? 1 : 0)
             Text(row.detail)
-                .foregroundStyle(row.bad && row.mark.uppercased() == row.mark ? Color(nsColor: Palette.NS.unsafe) : LabColours.muted)
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(row.bad && request ? Palette.unsafe : Palette.muted)
                 .lineLimit(1)
                 .fixedSize()
-            DevTextButton(title: "Copy") { DevPanelView.copy([row.copied]) }
-                .opacity(hovering ? 1 : 0)
         }
-        .font(.system(size: 11.5, design: .monospaced))
-        .padding(.horizontal, 12)
-        .frame(height: 22)
-        .background(hovering ? LabColours.fill : .clear)
+        .padding(.horizontal, 8)
+        .frame(height: 24)
+        .background(RoundedRectangle(cornerRadius: Radius.control, style: .continuous).fill(hovering ? Palette.hover : .clear))
         .contentShape(Rectangle())
         .hovers($hovering)
         .contextMenu {
             Button("Copy") { DevPanelView.copy([row.copied]) }
         }
+        .accessibilityElement(children: .combine)
     }
-}
 
-/// A word to press, in the Lab's look.
-struct DevTextButton: View {
-    let title: String
-    let act: () -> Void
-    @State private var hovering = false
+    /// A request's mark is its method, a message's its level.
+    private var request: Bool { row.mark.uppercased() == row.mark }
 
-    var body: some View {
-        Button(action: act) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(hovering ? LabColours.text : LabColours.agent)
-                .contentShape(Rectangle())
+    @ViewBuilder private var mark: some View {
+        if request {
+            Text(row.mark)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(row.bad ? Palette.unsafe : Palette.muted)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+        } else {
+            Image(systemName: row.bad ? "exclamationmark.circle.fill" : row.warns ? "exclamationmark.triangle" : "chevron.right")
+                .font(.system(size: row.bad || row.warns ? 11 : 8, weight: row.bad ? .regular : .semibold))
+                .foregroundStyle(row.bad || row.warns ? Palette.unsafe : Palette.muted)
+                .frame(width: 13)
+                .accessibilityLabel(row.mark)
         }
-        .buttonStyle(Gives())
-        .hovers($hovering)
     }
 }
