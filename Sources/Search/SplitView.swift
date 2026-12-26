@@ -106,6 +106,9 @@ struct SplitStage: View {
                         // Where a coding agent acts on the page (AgentMarks).
                         AgentMarkLayer(tab: tab, page: frame)
                             .environment(\.spaceTint, browser.washSpace.tint)
+                        // What it asks before it submits there (AgentAsk).
+                        AgentAskLayer(tab: tab, page: frame)
+                            .environment(\.spaceTint, browser.washSpace.tint)
                     }
                 }
                 // Move, take out or close the page under the pointer, with
