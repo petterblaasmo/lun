@@ -30,6 +30,9 @@ struct Refusal: Error {
     }
 }
 
+/// The client called the request off: it is owed no answer.
+struct Cancelled: Error {}
+
 /// Where this program and Lun's app agree things are.
 enum LunVersion {
     /// The app this program came in, by the place it runs from:
@@ -84,11 +87,26 @@ final class LunConnection {
     private var counter = 0
     /// The hello whose answer hasn't come: the person hasn't answered yet.
     private var asking: Int?
+    /// A pipe a byte is put in to end the wait for an answer (interrupt).
+    private var wake: [Int32] = [-1, -1]
 
     init(world: String?, dataFolder: String? = nil) {
         self.world = world
         self.dataFolder = dataFolder
         path = AgentSocketPlace.socket(for: dataFolder ?? Self.folder(world: world))
+        if pipe(&wake) == 0 { for end in wake { _ = fcntl(end, F_SETFL, O_NONBLOCK) } }
+    }
+
+    /// Ends the wait for an answer now under way, from another thread.
+    func interrupt() {
+        var byte: UInt8 = 1
+        _ = write(wake[1], &byte, 1)
+    }
+
+    /// A new call: what was meant for the one before is gone.
+    func uninterrupted() {
+        var bytes = [UInt8](repeating: 0, count: 64)
+        while Darwin.read(wake[0], &bytes, bytes.count) > 0 {}
     }
 
     var connected: Bool { fd >= 0 }
@@ -282,7 +300,7 @@ final class LunConnection {
                 if number == nil || number is NSNull || (number as? NSNumber)?.intValue == n { return answer }
             }
             let left = deadline.timeIntervalSinceNow
-            guard left > 0, Self.readable(fd, within: left) else { return nil }
+            guard left > 0, try answered(within: left) else { return nil }
             let chunk = Self.receive(from: fd) ?? Data()
             if chunk.isEmpty {
                 drop()
@@ -291,6 +309,23 @@ final class LunConnection {
                               "Don't ask again unless the person says so.")
             }
             buffer.append(chunk)
+        }
+    }
+
+    /// Whether Lun said something within `seconds`; thrown out of it by an
+    /// interrupt.
+    private func answered(within seconds: TimeInterval) throws -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while true {
+            var entries = [pollfd(fd: fd, events: Int16(POLLIN), revents: 0), pollfd(fd: wake[0], events: Int16(POLLIN), revents: 0)]
+            let left = max(0, deadline.timeIntervalSinceNow)
+            let ready = poll(&entries, nfds_t(entries.count), Int32(min(left * 1000, Double(Int32.max))))
+            if ready < 0, errno == EINTR { continue }
+            if ready > 0, entries[1].revents != 0 {
+                uninterrupted()
+                throw Cancelled()
+            }
+            return ready > 0
         }
     }
 
@@ -326,7 +361,15 @@ final class LunConnection {
         if fd < 0 { try connect() }
         try waitForAnswer()
         let n = try send(request)
-        guard var answer = try receive(n, patience: patience) else {
+        let came: [String: Any]?
+        do {
+            came = try receive(n, patience: patience)
+        } catch let cancelled as Cancelled {
+            // Lun takes down what it waits for, and is ready for the next.
+            _ = try? send(["do": "cancel", "of": n])
+            throw cancelled
+        }
+        guard var answer = came else {
             throw Refusal("no_answer", "\(request["do"] as? String ?? "") got no answer within \(Int(patience)) s")
         }
         answer.removeValue(forKey: "n")
