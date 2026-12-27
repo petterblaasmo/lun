@@ -90,11 +90,12 @@ final class SleepingWindowTests: XCTestCase {
             XCTAssertNil(tab.sleepingPlace, way)
             tab.close()
         }
-        // Asleep still in the space it was moved to, and its history with it.
+        // Moved to a space with sign-ins of its own: asleep still, at its
+        // place, but without what the old space's sites had kept.
         let moved = asleep()
         moved.rehome(in: UUID())
         XCTAssertTrue(moved.asleep)
-        XCTAssertNotNil(moved.sleepingSession)
+        XCTAssertNil(moved.sleepingSession, "a sign-in kept there would follow it into another space")
         XCTAssertNotNil(moved.sleepingPlace)
         moved.close()
     }

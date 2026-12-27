@@ -2604,10 +2604,15 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// A page moved to another space must use that space's cookies. WebKit
     /// binds the store when the view is made, so keep its restorable state
     /// and build the view again with the destination's store.
+    ///
+    /// What the page kept in sessionStorage stays behind, asleep or awake:
+    /// it is every site's the tab has been to, sign-ins among it, and the
+    /// new space is someone else to them. Its history and its place go with it.
     func rehome(in space: UUID) {
         guard !shy, !bench, store !== Spaces.store(for: space) else { return }
+        sleepingSession = nil
         if let built {
-            forgetSleep()
+            sleepingPlace = nil
             memory = built.isLoading || unloaded ? nil : built.interactionState
             pending = address ?? built.url
             picture = nil
