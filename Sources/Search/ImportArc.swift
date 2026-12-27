@@ -144,7 +144,7 @@ struct SidebarTook: Equatable {
     /// The same words as before it came.
     var said: String {
         let here = ImportSource.tally([(spaces, "space"), (pins + tabs, "pin"), (open, "open tab")])
-        let put = archived == 0 ? nil : "\(archived.formatted()) older in Archived Tabs"
+        let put = archived == 0 ? nil : "\(archived.formatted()) older in Archived Tabs for 30 days"
         return isEmpty ? "All here already" : [here.isEmpty ? nil : here, put].compactMap { $0 }.joined(separator: ". ")
     }
 }

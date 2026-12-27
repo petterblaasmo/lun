@@ -100,9 +100,10 @@ struct WelcomeFind: Equatable {
                              : read.isEmpty ? "\(one.name)'s, read with its key." : "\(one.name)'s too, read with its key.")
             }
         }
-        // One profile comes and not the others: nothing is left behind unsaid.
+        // One profile comes and not the others: nothing is left behind unsaid,
+        // and once it has come, where the rest is to be had.
         let several = finds.filter(\.several)
-        if !several.isEmpty { lines.append(others(several, alone: alone)) }
+        if !several.isEmpty { lines.append(others(several, alone: alone, came: took != nil)) }
         return lines
     }
 
@@ -117,17 +118,23 @@ struct WelcomeFind: Equatable {
             + (alone ? "." : " from \(ImportSource.listed(some.map(\.name))).")
     }
 
-    private static func others(_ several: [WelcomeFind], alone: Bool) -> String {
+    private static func others(_ several: [WelcomeFind], alone: Bool, came: Bool) -> String {
         guard several.allSatisfy(\.known) else { return "Looking in the other profiles…" }
         let more = several.filter { $0.elsewhere > 0 }
         guard !more.isEmpty else {
-            return several.allSatisfy(\.picked.isEmpty) ? "From all profiles. Bookmarks and history are put together."
-                : "No more spaces in the other profiles."
+            guard several.allSatisfy(\.picked.isEmpty) else { return "No more spaces in the other profiles." }
+            // Each of its profiles is one here, with a window and sign-ins of
+            // its own: the spaces counted aren't all in the one that opens.
+            let apart = several.contains { find in find.counts.filter { !$0.key.isEmpty && $0.value.spaces > 0 }.count > 1 }
+            return came && apart ? "The other profiles' spaces are in File › Profile."
+                : "Profiles stay apart. Bookmarks and history are put together."
         }
         let whose = alone ? "its" : ImportSource.listed(more.map { "\($0.name)'s" })
-        guard !more.contains(where: \.asksKey) else { return "More spaces in \(whose) other profiles." }
+        // Brought from once, a browser can't be picked here again.
+        let end = came ? ": File › Bring Things Over…" : "."
+        guard !more.contains(where: \.asksKey) else { return "More spaces in \(whose) other profiles" + end }
         let count = more.reduce(0) { $0 + $1.elsewhere }
-        return "\(count.formatted()) more \(count == 1 ? "space" : "spaces") in \(whose) other profiles."
+        return "\(count.formatted()) more \(count == 1 ? "space" : "spaces") in \(whose) other profiles" + end
     }
 }
 

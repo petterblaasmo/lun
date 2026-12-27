@@ -193,7 +193,8 @@ def main():
         press("Passwords")
 
         press("Bring Over from Arc")
-        t.ok("then what came", until(lambda: has("2 spaces, 12 pins, and 51 open tabs. 10 older in Archived Tabs.")), labels())
+        t.ok("then what came", until(lambda: has("2 spaces, 12 pins, and 51 open tabs. 10 older in Archived Tabs for 30 days.")), labels())
+        t.ok("and where the other profile's space is to be had", has("1 more space in its other profiles: File › Bring Things Over…"), labels())
         t.ok("told to VoiceOver on the kind's own line", any(l.startswith("Spaces and pins, 2 spaces") for l in labels()), labels())
         t.ok("and no trouble with it", not has("nothing readable"), labels())
         shot("2-came")

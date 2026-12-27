@@ -154,7 +154,7 @@ final class ImportOpenTabsTests: XCTestCase {
         let haul = await bring(browser, source, profile: source.usual)
 
         XCTAssertEqual(haul.took, SidebarTook(spaces: 2, pins: 4, tabs: 0, open: 51, archived: 12))
-        XCTAssertEqual(haul.took.said, "2 spaces, 4 pins, and 51 open tabs. 12 older in Archived Tabs")
+        XCTAssertEqual(haul.took.said, "2 spaces, 4 pins, and 51 open tabs. 12 older in Archived Tabs for 30 days")
         let record = try XCTUnwrap(ImportRecords.of("Arc"))
         XCTAssertEqual([record.spaces, record.pinned, record.tabs], [2, 4, 63], "pinned and open apart")
 
