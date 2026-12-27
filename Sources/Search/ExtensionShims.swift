@@ -2944,30 +2944,57 @@ enum ExtensionShims {
         workerPorts.delete(watch);
         cancelWorkerWatch(watch);
       }) : null;
-      const watchWorker = () => {
-        if (!hasWorker) return null;
+      const tellPort = (watch) => {
+        const port = watch.ref && watch.ref.deref();
+        if (port) workerDisconnect.get(port)?.(true);
+      };
+      // Asks the browser to say when this port's worker is gone, or, for one
+      // known to be `gone`, when there is another.
+      const observeWorker = (watch, gone = false) => {
         const token = workerObserver + ":" + (++workerSequence), expected = workerGeneration;
         let answer;
         try {
           if (inContent) {
             const bridge = root.webkit?.messageHandlers?.searchWorkerRecovery;
-            if (!bridge) return null; // Unknown WebKit world layout: keep native behavior.
-            answer = bridge.postMessage({ generation: expected, token });
+            if (!bridge) return false; // Unknown WebKit world layout: keep native behavior.
+            answer = bridge.postMessage(gone ? { generation: expected, token, gone } : { generation: expected, token });
           } else answer = native("background.observe", [expected, token]);
-        } catch (e) { return null; }
-        const watch = { token, generation: expected, waiting: true, ref: null };
+        } catch (e) { return false; }
+        Object.assign(watch, { token, generation: expected, waiting: true, resting: gone });
         Promise.resolve(answer).then((generation) => {
-          if (!watch.waiting) return;
+          if (!watch.waiting || watch.token !== token) return;
           watch.waiting = false;
           // nil means cancellation. The same context generation is valid:
           // WebKit can replace only the background, as during an idle wake.
-          if (!Number.isSafeInteger(generation) || generation < watch.generation) return;
-          workerGeneration = Math.max(workerGeneration, generation);
-          const port = watch.ref && watch.ref.deref();
-          if (port) workerDisconnect.get(port)?.(true);
-        }, () => { watch.waiting = false; });
-        return watch;
+          const same = Number.isSafeInteger(generation) && generation >= expected;
+          if (!same && !gone) return;
+          if (same) workerGeneration = Math.max(workerGeneration, generation);
+          // WebKit lets an idle worker go after half a minute. Told of it at
+          // once, every open tab of an extension that keeps a port connects
+          // again there and then, which starts the worker again, every half
+          // minute for as long as the tabs are open. So a page nobody is
+          // looking at hears of it when somebody does, when it next has
+          // something to say, or when there is a new worker, which has to
+          // know its port.
+          if (same && !gone && inContent && document.hidden === true && generation === expected && observeWorker(watch, true)) return;
+          tellPort(watch);
+        }, () => {
+          if (!watch.waiting || watch.token !== token) return;
+          watch.waiting = false;
+          if (gone) tellPort(watch);
+        });
+        return true;
       };
+      const watchWorker = () => {
+        if (!hasWorker) return null;
+        const watch = { token: "", generation: workerGeneration, waiting: false, resting: false, ref: null };
+        return observeWorker(watch) ? watch : null;
+      };
+      if (inContent && root.addEventListener) {
+        root.addEventListener("visibilitychange", () => {
+          if (document.hidden === false) for (const watch of [...workerPorts]) if (watch.resting) tellPort(watch);
+        });
+      }
       if (typeof document !== "undefined" && root.addEventListener) {
         root.addEventListener("pagehide", (event) => {
           if (!event.persisted) for (const watch of workerPorts) cancelWorkerWatch(watch);
@@ -3019,6 +3046,9 @@ enum ExtensionShims {
           const set = (key, value) => Object.defineProperty(port, key, { value, configurable: true, writable: true });
           set("onDisconnect", disconnected);
           set("postMessage", (message) => {
+            // Its worker is gone, which this page wasn't told while nobody
+            // looked at it: WebKit takes the message and wakes nothing.
+            if (watch && watch.resting) finish(true);
             if (closed) throw new Error("Attempting to use a disconnected port object");
             checkWorker();
             return post.call(port, message);
@@ -7655,19 +7685,10 @@ enum ExtensionShims {
             // it, and then never tries again: every message waits for ever.
             // Tried twice more, then the extension is taken up afresh.
             for attempt in 0..<3 {
-                // WebKit never calls back after some failed starts; eight
-                // seconds without an answer counts as a failure.
-                let error: Error? = await withCheckedContinuation { done in
-                    var finished = false
-                    let finish: (Error?) -> Void = { result in
-                        guard !finished else { return }
-                        finished = true
-                        done.resume(returning: result)
-                    }
-                    context.loadBackgroundContent { error in MainActor.assumeIsolated { finish(error) } }
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 8) { finish(Unsupported(what: "no answer from WebKit")) }
+                guard await Extensions.startBackground(of: context) != nil else {
+                    owner.workerStarted(id)
+                    return nil
                 }
-                guard error != nil else { return nil }
                 if attempt < 2 { try? await Task.sleep(for: .milliseconds(400)) }
             }
             owner.revive(id, because: "its worker wouldn't start")
@@ -7679,7 +7700,7 @@ enum ExtensionShims {
         // A page found the worker gone though WebKit believes it runs (see
         // the shim's ping).
         case "background.revive":
-            return owner.revive(id, because: "its worker stopped answering")
+            return owner.revive(id, because: "its worker stopped answering", checkFirst: false)
 
         // MARK: session rules kept as dynamic ones (see the shim)
         // "given": this load's set has been given. "kept": whether any are

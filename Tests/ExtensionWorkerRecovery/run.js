@@ -3,7 +3,9 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const path = require('node:path');
 const source = process.argv[2] ? fs.readFileSync(process.argv[2], 'utf8') : fs.readFileSync(path.join(__dirname, '../../Sources/Search/ExtensionShims.swift'), 'utf8');
-const script = source.split('nonisolated static let script = #"""\n')[1].split('\n    """#')[0];
+const script = source.split('nonisolated static let script = #"""\n')[1].split('\n    """#')[0]
+  // Swift's interpolations, as the app fills them: here, left empty.
+  .replace(/\\#\([A-Za-z.]+\)/g, '');
 // A content script carries only the shim's part up to its early return
 // (ExtensionShims.contentShim); the content-script cases run that part, as
 // installed.
@@ -125,14 +127,13 @@ async function test(name, run) { await run(); console.log('PASS ' + name); passe
       assert.equal(state.runtime.onConnect.hasListener(listen), false);
       state.runtime.onConnect.fire(state.makePort()); assert.equal(received, 1);
     });
-    await test(kind + ': BFCache preserves subscription and page exit cancels', async () => {
-      const state = load(content); state.runtime.connect();
-      const leave = persisted => state.handlers.pagehide.forEach(f => f({ persisted }));
-      leave(true); await drain();
-      assert.equal(state.calls.includes('background.unobserve'), false);
-      state.subscriptions[0].resolve(1); await drain();
-      state.runtime.connect(); leave(false); await drain();
-      if (!content) assert.equal(state.calls.includes('background.unobserve'), true);
+    await test(kind + ': leaving the page closes its port and cancels', async () => {
+      for (const persisted of [true, false]) {
+        const state = load(content), port = state.runtime.connect();
+        state.handlers.pagehide.forEach(f => f({ persisted })); await drain();
+        assert.equal(port.disconnects, 1);
+        assert.ok(state.cancellations > 0);
+      }
     });
     await test(kind + ': throwing connect creates no subscription', async () => {
       const failure = new Error('native connect refused');
@@ -204,6 +205,66 @@ async function test(name, run) { await run(); console.log('PASS ' + name); passe
     port.onDisconnect.addListener(() => count++);
     await drain(); assert.equal(count, 0);
     port.nativeDisconnect.fire(port); assert.equal(count, 1);
+  });
+  // An idle worker let go, while nobody looks at the page: connecting again
+  // there and then would start it again in every open tab, every half minute.
+  const hidden = (content = true) => {
+    const state = load(content, 0, state => { state.root.document.hidden = true; }), port = state.runtime.connect();
+    let count = 0;
+    port.onDisconnect.addListener(() => count++);
+    const look = () => { state.root.document.hidden = false; state.handlers.visibilitychange.forEach(f => f()); };
+    return { state, port, look, count: () => count };
+  };
+  await test('hidden page: hears its worker went once somebody looks', async () => {
+    const { state, look, count } = hidden();
+    state.subscriptions[0].resolve(0); await drain();
+    assert.equal(count(), 0);
+    assert.equal(state.subscriptions[1].gone, true, 'it asks to hear of the next worker');
+    look(); await drain();
+    assert.equal(count(), 1);
+    state.subscriptions[1].resolve(0); look(); await drain();
+    assert.equal(count(), 1, 'said once');
+  });
+  await test('hidden page: hears of it with the next worker', async () => {
+    const { state, count } = hidden();
+    state.subscriptions[0].resolve(0); await drain();
+    state.subscriptions[1].resolve(0); await drain();
+    assert.equal(count(), 1);
+    assert.equal(state.subscriptions.length, 2, 'and does not ask a third time');
+  });
+  await test('hidden page: hears of it when it next says something', async () => {
+    const { state, port, count } = hidden();
+    port.postMessage('heard');
+    state.subscriptions[0].resolve(0); await drain();
+    assert.equal(count(), 0);
+    // WebKit takes this and wakes nothing: it was lost, and nobody knew.
+    assert.throws(() => port.postMessage('lost'), /disconnected port/);
+    assert.equal(count(), 1);
+    assert.deepEqual([...port.posts], ['heard']);
+    const fresh = state.runtime.connect();
+    fresh.postMessage('on the new one');
+    assert.equal(fresh.posts.length, 1);
+  });
+  await test('hidden page: a replaced or removed extension is told at once', async () => {
+    const replaced = hidden();
+    replaced.state.subscriptions[0].resolve(1); await drain();
+    assert.equal(replaced.count(), 1);
+    for (const end of ['resolve', 'reject']) {
+      const removed = hidden();
+      removed.state.subscriptions[0].resolve(0); await drain();
+      removed.state.subscriptions[1][end](null); await drain();
+      assert.equal(removed.count(), 1, end);
+    }
+  });
+  await test('hidden page: a healthy port is left alone when the page is looked at', async () => {
+    const { look, count } = hidden();
+    look(); await drain();
+    assert.equal(count(), 0);
+  });
+  await test("hidden page: the extension's own pages are told at once", async () => {
+    const { state, count } = hidden(false);
+    state.subscriptions[0].resolve(0); await drain();
+    assert.equal(count(), 1);
   });
   await test('newly loaded shim subscribes to its own generation', async () => {
     for (const content of [true, false]) {
