@@ -1907,6 +1907,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // (see YouTubeAds.swift). Every frame; each script does nothing in a
         // frame that isn't YouTube's.
         scripts += YouTubeAds.scripts(for: Dusk.host(of: url ?? pageAddress))
+        // A YouTube video that stands still after an ad, Shield or not.
+        if YouTubePlayback.needed { add(YouTubePlayback.script(hosts: YouTubeAds.hostsThisRun), .atDocumentStart, mainFrameOnly: false, in: .page) }
         if !css.isEmpty {
             add(Veiling.style(css), .atDocumentStart, mainFrameOnly: true, in: Web.world)
         }
