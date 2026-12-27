@@ -160,6 +160,25 @@ final class PeekKeepTests: XCTestCase {
         XCTAssertEqual(browser.activeID, page.id)
     }
 
+    /// Laid out once more after the page went to the tab's stage, the panel
+    /// took it back, and the tab was blank once the panel had gone.
+    func testThePanelDoesNotTakeThePageBack() throws {
+        let from = try XCTUnwrap(browser.active)
+        let stage = self.stage()
+        _ = try shown(from, on: stage)
+        let page = try peek()
+        let panel = StageView(frame: CGRect(x: 300, y: 60, width: 700, height: 500))
+        stage.superview?.addSubview(panel)
+        panel.show(page.web)
+        XCTAssertTrue(page.built?.superview === panel)
+
+        browser.keepPeek(instant: true)
+        XCTAssertTrue(page.built?.superview?.superview === stage, "the tab's at once")
+        panel.needsLayout = true
+        panel.layoutSubtreeIfNeeded()
+        XCTAssertTrue(page.built?.superview?.superview === stage, "and still")
+    }
+
     // MARK: - where it grows to
 
     /// A stage in a window, with the column's room left beside it.
