@@ -143,6 +143,7 @@ class Lun:
                 moved.append(abs(self.ev("scrollY") - was))
         cost = self.turn(does, count)
         if min(moved) < 300: sys.exit(f"{self.name}: a stroke didn't scroll ({moved})")
+        cost["moved"] = statistics.median(moved)
         return cost
 
     def notches(self, smooth, gap, count=50):
@@ -222,6 +223,9 @@ def main():
             for gap, kinds in raw[page].items():
                 table(f"{page}, notches {gap}, a notch (last one in {kinds['glide'][-1]['steps']} steps)", kinds, "jump", "glide")
         elif len(builds) == 2:
+            # Builds before the bench's points were points went eight times as far.
+            far = [statistics.median(t["moved"] for t in raw[page][n]) for n in ("before", "after")]
+            if max(far) > 1.1 * min(far): sys.exit(f"{page}: not the same strokes, {far} points each")
             table(f"{page}, a stroke", raw[page], "before", "after")
         else:
             print(f"\n{page}, a stroke:", {k: round(said(raw[page]["after"], k, 0)[0], 1) for k in ("page", "gpu", "lun", "all")}, "ms")

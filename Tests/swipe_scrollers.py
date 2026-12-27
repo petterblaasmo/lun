@@ -179,8 +179,8 @@ def listening():
     for dy in (-900, 600, -900):
         sv.cmd({"do": "wheel", "id": tab, "dx": 0, "dy": dy, "steps": 20, "ms": 300, "glide": 20})
     t.ok("scrolled up and down: never listens to the wheel", listens(tab) == [False, 0], listens(tab))
-    # Not far enough to go back.
-    sv.cmd({"do": "wheel", "id": tab, "dx": 20, "dy": 0, "steps": 5, "ms": 100})
+    # Towards the page ahead, and there is none: it can only stay.
+    sv.cmd({"do": "wheel", "id": tab, "dx": -20, "dy": 0, "steps": 5, "ms": 100})
     t.ok("a gesture sideways: listens", listens(tab) == [True, 1], listens(tab))
     time.sleep(2.5)
     t.ok("two seconds later: no more", listens(tab) == [False, 1], listens(tab))

@@ -4889,10 +4889,12 @@ final class Bench {
                 cg.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
                 cg.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
                 cg.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
-                cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: y)
-                cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: x)
+                // The points last: the lines set after them made each step
+                // eight times as long as it was told to be.
                 cg.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: Int64(y))
                 cg.setIntegerValueField(.scrollWheelEventDeltaAxis2, value: Int64(x))
+                cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis1, value: y)
+                cg.setDoubleValueField(.scrollWheelEventPointDeltaAxis2, value: x)
                 if let event = NSEvent(cgEvent: cg) { web.scrollWheel(with: event) }
             }
             // Whether the swipe's disc came out during the gesture, and armed.
