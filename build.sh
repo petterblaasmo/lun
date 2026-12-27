@@ -338,8 +338,10 @@ rm -rf "$ICONSET"
 # the fallback. (macOS 14 and 15 show the flat pictures actool puts in
 # Assets.car, drawn from the same document: the same mark, to within a
 # pixel, on a plate with Apple's own corners.) --optimization space keeps
-# those pictures zipped rather than lzfse'd: 666 KB of catalog instead of
-# 800, every style still in it.
+# those pictures zipped rather than lzfse'd: 1.35 MB of catalog instead of
+# 1.56, every style still in it. Most of that is one drawing twice, 512
+# points at 2x and 1024 at 1x: actool makes both whatever it is asked, and
+# they pack badly because Apple's renderer dithers the plate's flat colour.
 ICONNAME=""
 ICONCAR="build/AppIcon.car"
 rm -rf "$ICONCAR"
@@ -625,7 +627,7 @@ else
   mkdir -p "$STAGE"
   cp -R "$APP" "$STAGE/"
   ln -s /Applications "$STAGE/Applications"
-  hdiutil create -volname "$NAME" -srcfolder "$STAGE" -ov -format UDZO -quiet "$DMG"
+  hdiutil create -volname "$NAME" -srcfolder "$STAGE" -ov -format ULMO -quiet "$DMG"
   rm -rf "$STAGE"
 fi
 rm -rf "$ART"
