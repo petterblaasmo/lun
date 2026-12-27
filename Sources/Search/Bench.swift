@@ -4879,6 +4879,55 @@ final class Bench {
                         "size": [Double(web.bounds.width), Double(web.bounds.height)], "pdf": tab.showsPDF])
             }
 
+        case "pinch":
+            // Two fingers together (below nought) or apart on the window, a
+            // list of steps "every" ms apart: heard as the window hears them
+            // (PinchToTabs), and else handed to the page. "end": "lift",
+            // "cancel" or "hold", which leaves the fingers down for a picture
+            // or for more ("more": the same pinch going on). "x", "y": where,
+            // from the window's top left, the page's middle unless said.
+            // "after": how long to watch it once the last step is sent, where
+            // it is each 60th of a second in "way".
+            guard Store.testing else { answer(["error": "pinch only works on a --test run"]); return }
+            guard let window = browser.window, let height = window.contentView?.bounds.height else { answer(["error": "no window"]); return }
+            if request.keys.contains("reduceMotion") { Motion.testReduceMotion = request["reduceMotion"] as? Bool }
+            let web = browser.active?.built
+            var spot = web.map { $0.convert(NSPoint(x: $0.bounds.midX, y: $0.bounds.midY), to: nil) }
+                ?? NSPoint(x: window.frame.width / 2, y: height / 2)
+            if let x = request["x"] as? Double, let y = request["y"] as? Double { spot = NSPoint(x: x, y: height - y) }
+            func send(_ part: NSEvent.Phase, _ by: Double = 0) {
+                let step = PinchStep.make(part, by: CGFloat(by), at: spot, in: window)
+                if !browser.pinch.hears(step) { web?.magnify(with: step) }
+            }
+            final class Felt { var taps: [String] = []; var way: [Double] = [] }
+            let felt = Felt(), told = Touch.listener
+            Touch.listener = { felt.taps.append("\($0)"); told?($0) }
+            let every = (request["every"] as? Double ?? 16) / 1000
+            var steps = (request["steps"] as? [Double] ?? []).map { (NSEvent.Phase.changed, $0) }
+            if request["more"] as? Bool != true { steps.insert((.began, 0), at: 0) }
+            switch request["end"] as? String ?? "lift" {
+            case "lift": steps.append((.ended, 0))
+            case "cancel": steps.append((.cancelled, 0))
+            default: break
+            }
+            for (n, step) in steps.enumerated() {
+                DispatchQueue.main.asyncAfter(deadline: .now() + every * Double(n)) { send(step.0, step.1) }
+            }
+            let sent = every * Double(max(0, steps.count - 1)), after = (request["after"] as? Double ?? 60) / 1000
+            for n in 0..<Int(after * 60) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + sent + Double(n) / 60) { felt.way.append(Double(browser.pinch.shown)) }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + sent + after) {
+                Touch.listener = told
+                let pinch = browser.pinch
+                func box(_ r: CGRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map { Double($0) } }
+                answer(["progress": Double(pinch.progress), "shown": Double(pinch.shown), "flying": pinch.flight != nil,
+                        "pages": pinch.flight?.pages.map { ["place": box($0.place), "card": box($0.card)] } ?? [],
+                        "owner": pinch.pinch.map { "\($0.owner)" } ?? "", "armed": pinch.pinch?.armed ?? false,
+                        "grid": browser.tabSwitcher.overview, "taps": felt.taps, "way": felt.way,
+                        "magnification": Double(web?.magnification ?? 1), "active": browser.active.map { Bench.short($0) } ?? ""])
+            }
+
         case "wheel":
             // Two fingers on the trackpad over the page, any way: DX, DY
             // points in STEPS events over MS milliseconds, with a trackpad's

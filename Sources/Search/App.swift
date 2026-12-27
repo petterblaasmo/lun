@@ -1550,6 +1550,8 @@ struct ContentView: View {
             glass: browser.panelGlass,
             pick: { [browser] id in browser.commitTabSwitch(picking: id) }
         )
+        .modifier(PinchedGrid(pinch: browser.pinch, stage: .init(insets: pageInsets, corner: cardCorner,
+                                                                 squareTop: topCard || rowsInCard)))
     }
 
     /// The window held, dressed and named for the page in front (see

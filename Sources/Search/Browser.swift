@@ -243,6 +243,8 @@ final class Browser: NSObject, ObservableObject {
     }
 
     let tabSwitcher = TabSwitcher()
+    /// Fingers together on the page, and it goes to its card among them.
+    lazy var pinch = PinchToTabs(browser: self)
 
     /// The tab whose page is currently out in the little window. Nothing
     /// floating means no window: the two are checked against each other rather

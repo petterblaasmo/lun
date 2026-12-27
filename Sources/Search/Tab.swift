@@ -3643,6 +3643,7 @@ final class PageView: WKWebView {
 
     override func magnify(with event: NSEvent) {
         if event.phase == .began { smartZoom.stop() }
+        if PinchToTabs.keeps(event, on: self) { return }
         if !peekPinch(event.phase, by: event.magnification) { super.magnify(with: event) }
     }
 
