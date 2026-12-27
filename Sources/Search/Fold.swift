@@ -431,7 +431,20 @@ extension Browser {
         slideTabs(out: out, whole: true) { self.peeking = out }
     }
 
-    /// View › Peek at Sidebar: the folded column out from the
+    /// View › Hide Sidebar, as it reads now: the column, or the strip.
+    var foldTitle: String {
+        if layout.shrinks, !folded { return prefs.sideIcons ? "Show Sidebar Titles" : "Show Sidebar as Icons Only" }
+        return "\(folded ? "Show" : "Hide") \(sidebar ? "Sidebar" : "Tab Bar")"
+    }
+
+    /// View › Show Sidebar Briefly, right under it. Hide only while folded,
+    /// when the line above says Show: the two never read the same.
+    var peekColumnTitle: String {
+        let tabs = sidebar ? "Sidebar" : "Tab Bar"
+        return folded && peekHeld ? "Hide \(tabs)" : "Show \(tabs) Briefly"
+    }
+
+    /// View › Show Sidebar Briefly: the folded column out from the
     /// keyboard, as the pointer at the edge brings it, nothing docked — for
     /// a hand on the keys, or a Dock on the same edge (#301). The pointer
     /// leaving it is no reason for it to go, or it went at the first move

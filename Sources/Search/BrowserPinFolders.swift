@@ -46,7 +46,7 @@ extension Browser {
     }
 
     /// A folded folder's pages as its peek lists them (PinTree.peek), none
-    /// while Peek into folded folders is off. A page on screen is being
+    /// while List a folded folder's pages is off. A page on screen is being
     /// looked at now, as the session counts it.
     func folderPeek(_ id: UUID) -> [Tab] {
         guard prefs.pinFolderPeek, showsPinFolderRows else { return [] }

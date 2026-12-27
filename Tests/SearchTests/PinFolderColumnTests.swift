@@ -456,7 +456,7 @@ final class PinFolderColumnTests: XCTestCase {
         XCTAssertEqual(Pins.defs(browser.spaceID).first { $0.id == two.pinID }?.folder, work)
     }
 
-    /// Peek into folded folders (FolderPeek.swift): off unless turned on;
+    /// List a folded folder's pages (FolderPeek.swift): off unless turned on;
     /// on, a folded folder's own pages, the one looked at last first, and a
     /// click on one opens it with the folder left folded. Times are made up:
     /// no clock decides the order.

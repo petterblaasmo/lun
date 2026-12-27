@@ -223,7 +223,8 @@ final class SettingsIndexTests: XCTestCase {
 
     /// A row given a new name is still found by the one people learned.
     func testARenamedRowIsFoundByItsOldName() {
-        for (old, id) in [("bring things over", "general.import")] {
+        for (old, id) in [("bring things over", "general.import"), ("little lun", "links.little"),
+                          ("peek into folded folders", "pins.folderPeek")] {
             XCTAssertTrue(SettingsIndex.find(old).contains { $0.id == id }, old)
         }
     }

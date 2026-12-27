@@ -127,7 +127,7 @@ struct PlayerRow: View {
             if tab.stilled && hovering {
                 // Paused from here and not wanted again: the row goes until
                 // the tab plays again.
-                PlayerButton(symbol: "xmark", help: "Put Away") { tab.handPause() }
+                PlayerButton(symbol: "xmark", help: "Dismiss") { tab.handPause() }
                     .transition(.opacity)
             }
             PlayerButton(symbol: tab.stilled ? "play.fill" : "pause.fill", help: tab.stilled ? "Play" : "Pause") {

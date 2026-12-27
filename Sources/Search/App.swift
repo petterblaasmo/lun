@@ -16,7 +16,7 @@ struct SearchApp: App {
     @ObservedObject private var profiles = Profiles.shared
     /// Only for History's tabs on your other devices (Sync with iCloud).
     @ObservedObject private var icloud = ICloudSync.shared
-    /// Only for History's Put-Away Groups (PutAwayGroups.swift).
+    /// Only for History's Archived Groups (PutAwayGroups.swift).
     @ObservedObject private var putAway = PutAwayGroups.shared
     /// Only for Help › Search for iPhone…, for now (IPhoneAsk.swift).
     @ObservedObject private var iphoneAsk = IPhoneAskWatch.shared
@@ -246,17 +246,11 @@ struct SearchApp: App {
                 .shortcut("view.sidebar")
                 // Folded away, not moved (see Fold.swift) — the column, or the
                 // strip across the top.
-                Button(browser.layout.shrinks && !browser.folded
-                       ? (browser.prefs.sideIcons ? "Show Sidebar Titles" : "Show Sidebar as Icons Only")
-                       : browser.sidebar
-                       ? (browser.folded ? "Show Sidebar" : "Hide Sidebar")
-                       : (browser.folded ? "Show Tab Bar" : "Hide Tab Bar")) { browser.toggleFold() }
+                Button(browser.foldTitle) { browser.toggleFold() }
                     .shortcut("view.fold")
                 // Folded, a look at it over the page from the keyboard,
-                // put away by a click on the page, a tab, Esc or this again.
-                Button(browser.peekHeld
-                       ? (browser.sidebar ? "Put Sidebar Away" : "Put Tab Bar Away")
-                       : (browser.sidebar ? "Peek at Sidebar" : "Peek at Tab Bar")) { browser.peekColumn() }
+                // hidden by a click on the page, a tab, Esc or this again.
+                Button(browser.peekColumnTitle) { browser.peekColumn() }
                     .shortcut("view.peekColumn")
                     .disabled(!browser.canPeekColumn)
                 Button("Toggle Dark Mode") { browser.prefs.toggleLook() }
@@ -568,7 +562,7 @@ struct SearchApp: App {
                 // Groups put away from the space in front (#1407).
                 let kept = browser.prefs.usesTabGroups && !browser.isPrivate ? putAway.kept(in: browser.spaceID) : []
                 if !kept.isEmpty {
-                    Section("Put-Away Groups") {
+                    Section("Archived Groups") {
                         ForEach(kept) { group in
                             Button(group.name) { browser.bringBack(group.id) }
                         }

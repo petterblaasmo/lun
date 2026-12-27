@@ -84,6 +84,9 @@ final class AddressCommandTests: XCTestCase {
         // And by the name it had before.
         XCTAssertEqual(AddressCommand.listed("import from", in: browser).first, .menu("file.import"))
         XCTAssertEqual(AddressCommand.listed("bring things", in: browser), [.menu("file.import")])
+        browser.folded = true
+        XCTAssertEqual(AddressCommand.listed("peek at", in: browser), [.menu("view.peekColumn")])
+        browser.folded = false
         XCTAssertEqual(AddressCommand.menu("view.hide").title, "Hide Elements…")
         XCTAssertEqual(AddressCommand.menu("view.hide").key, ShortcutStore.shared.key(for: "view.hide")?.display)
         XCTAssertEqual(AddressCommand.page(.privacy).title, "Privacy & Passwords Settings")

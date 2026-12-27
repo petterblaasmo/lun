@@ -52,7 +52,7 @@ final class TabMenuTests: XCTestCase {
         let menu = menu(tabs[1])
         XCTAssertEqual(titles(menu), [
             "Reload", "Duplicate", "Rename", "Pin", "Add to Bookmarks", "Move to", "Open in Split View",
-            "Copy", "Share…", "Site Information…", "Mute Tab", "Put to Sleep", "Close Tab", "Close More",
+            "Copy", "Share…", "Site Settings…", "Mute Tab", "Put to Sleep", "Close Tab", "Close More",
         ])
         XCTAssertEqual(try titles(sub("Move to", menu)), ["New Group", "New Window", "Small Window", "Side Panel"])
         XCTAssertEqual(try titles(sub("Copy", menu)), ["Address", "Clean Link", "Markdown Link"])
@@ -93,6 +93,21 @@ final class TabMenuTests: XCTestCase {
         let away = titles(menu(tab))
         XCTAssertTrue(away.contains("Back to Pinned Page"), "\(away)")
         XCTAssertTrue(away.contains("Replace Pinned Page with Current URL"), "\(away)")
+    }
+
+    /// Letting a grouped tab's page go and keeping its row is one line, the
+    /// same as on any other tab.
+    func testAGroupedTabHasOneLineForSleep() throws {
+        guard #available(macOS 14.4, *) else { throw XCTSkip("NSHostingMenu needs macOS 14.4") }
+        let tabs = row("a", "b", "c")
+        browser.addTabGroup(containing: [tabs[0], tabs[1]])
+        for tab in tabs { _ = tab.wake() }
+        for tab in tabs {
+            let lines = titles(menu(tab))
+            XCTAssertEqual(lines.filter { $0 == "Put to Sleep" }.count, 1, "\(lines)")
+            XCTAssertEqual(lines.filter { $0 == "Close Tab" }.count, 1, "\(lines)")
+            XCTAssertFalse(lines.contains("Put Away"), "\(lines)")
+        }
     }
 
     func testPickedTabsHaveTheSameShape() throws {

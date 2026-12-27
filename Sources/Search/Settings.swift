@@ -582,7 +582,7 @@ struct SettingsPanel: View {
         var detail: String {
             switch self {
             case .choices: return "Each site will ask again before it uses the camera, the microphone or your location, or sends notifications."
-            case .history: return "The addresses you went to in that time, in every space, and the tabs Lun put away then. Cookies and sign-ins stay. This can't be undone."
+            case .history: return "The addresses you went to in that time, in every space, and the tabs Lun archived then. Cookies and sign-ins stay. This can't be undone."
             case .cookies: return "Cookies and everything sites keep on this Mac are removed. Your saved passwords stay."
             case .cache: return "Only what was fetched to draw pages. You stay signed in, and pages take a little longer the first time."
             }

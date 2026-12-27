@@ -747,7 +747,7 @@ final class Preferences: ObservableObject {
         didSet { store.set(showsAddress, forKey: "tabs.address") }
     }
     /// A click on the tab you're on opens its address to edit and nothing
-    /// else: no site card under it. Site Information… in the tab's menu
+    /// else: no site card under it. Site Settings… in the tab's menu
     /// still shows the card. Off unless turned on (idea 951).
     @Published var tabClickAddressOnly: Bool {
         didSet { store.set(tabClickAddressOnly, forKey: "tabs.clickAddressOnly") }

@@ -5171,11 +5171,11 @@ final class Bench {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.closeTabGroup(group.id)
             } else if request["putAway"] as? Bool == true {
-                // Put Group Away, from its heading's menu (#1407).
+                // Archive Group, from its heading's menu (#1407).
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.putGroupAway(group.id)
             } else if request["bringBack"] as? Bool == true {
-                // One picked from Put-Away Groups, by its name.
+                // One picked from Archived Groups, by its name.
                 guard let kept = PutAwayGroups.shared.kept(in: browser.spaceID).first(where: { $0.name == named }) else {
                     answer(["error": "no group “\(named)” put away"]); return
                 }
@@ -7876,12 +7876,12 @@ final class Bench {
             // The address kept in sight clicked: its field, in place, as
             // AddressLine's own click opens it.
             if request["inline"] as? Bool == true, !browser.editing { browser.edit(); browser.inlineEdit = true }
-            // The tab's menu › Site Information… on the tab on screen.
+            // The tab's menu › Site Settings… on the tab on screen.
             // `siteinfoid`: on that tab (a pin, say), as its own menu does.
             if request["siteinfo"] as? Bool == true,
                let tab = (request["siteinfoid"] as? String).flatMap({ id in browser.tabs.first { $0.id.uuidString.lowercased().hasPrefix(id.lowercased()) } }) ?? browser.active {
                 if Browser.offersSiteInformation(tab) { browser.showSiteInformation(tab) }
-                else { answer(["error": "Site Information… isn't offered for that tab"]); return }
+                else { answer(["error": "Site Settings… isn't offered for that tab"]); return }
             }
             // The card's Block Ads and Trackers line, switched as a click on
             // its switch does: the setting for the site, the page reloaded.

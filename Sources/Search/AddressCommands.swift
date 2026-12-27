@@ -153,7 +153,7 @@ enum AddressCommand: Equatable {
         // Its name until it opened a window (#352).
         "file.newPrivateTab": "tab incognito",
         // Names that changed, for whoever learned the old one.
-        "file.import": "bring things over",
+        "file.import": "bring things over", "view.peekColumn": "peek at", "tabs.sleep": "away",
     ]
 
     /// A menu command, offered only where the menu has it, and enabled.

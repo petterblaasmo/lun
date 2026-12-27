@@ -181,7 +181,7 @@ struct ArchivePanel: View {
 
     var body: some View {
         let listed = self.listed
-        Plate("Archived Tabs", line: "Tabs Lun put away because you left them alone. Each stays here for 30 days.", width: 600,
+        Plate("Archived Tabs", line: "Tabs Lun archived because you left them alone. Each stays here for 30 days.", width: 600,
               tools: AnyView(tools), close: { browser.archiving = false }) {
             if listed.isEmpty {
                 Nothing(hunt.isEmpty ? empty : "Nothing matches.")
@@ -225,14 +225,14 @@ struct ArchivePanel: View {
             // "After 12 hours" alone didn't say what happens then. In a tab,
             // where there is the room; a card's title row has none to spare.
             if asTab {
-                Text("Put tabs away")
+                Text("Archive tabs")
                     .font(.system(size: 12))
                     .foregroundStyle(Palette.muted)
                     .lineLimit(1)
                     .fixedSize()
                     .accessibilityHidden(true)
             }
-            PopUp("Put tabs away", shows: browser.prefs.tabLife.title,
+            PopUp("Archive tabs", shows: browser.prefs.tabLife.title,
                     selection: Binding(get: { browser.prefs.tabLife }, set: { browser.prefs.tabLife = $0 })) {
                 ForEach(TabLife.allCases) { Text($0.title).tag($0) }
             }

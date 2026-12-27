@@ -267,7 +267,7 @@ struct Command: Identifiable {
         Command("view.fold", "Hide Sidebar or Tab Bar", .view, KeyCombo("s")) { $0.toggleFold() },
         // Out as the pointer at the edge brings it, nothing docked (#301).
         // No key until you give one: ⌘S is the fold's.
-        Command("view.peekColumn", "Peek at Sidebar or Tab Bar", .view, nil) { $0.peekColumn() },
+        Command("view.peekColumn", "Show Sidebar or Tab Bar Briefly", .view, nil) { $0.peekColumn() },
         // Lun itself, light or dark (#1744); one website is Darken This
         // Site's. No key until you give one: the ⌘D keys are taken.
         Command("view.look", "Toggle Dark Mode", .view, nil) { $0.prefs.toggleLook() },

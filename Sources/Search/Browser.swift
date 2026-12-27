@@ -2580,7 +2580,7 @@ final class Browser: NSObject, ObservableObject {
         announce("Cache cleared")
     }
 
-    /// One site's cookies, storage and caches, from Site Information (#455):
+    /// One site's cookies, storage and caches, from Site Settings (#455):
     /// a sign-in gone wrong or a site stuck in a bad state needs a fresh
     /// start without signing out of every other site, as Clear Browsing
     /// Data does. Only the store the tab loads from, as another space keeps
@@ -2604,7 +2604,7 @@ final class Browser: NSObject, ObservableObject {
         return tab
     }
     var canClearSiteData: Bool { siteDataTab != nil }
-    /// As Site Information's Clear Cookies and Site Data, from a key.
+    /// As Site Settings' Clear Cookies and Site Data, from a key.
     func clearSiteData() {
         guard let tab = siteDataTab else { return }
         clearSiteData(of: tab)
@@ -3458,7 +3458,7 @@ final class Browser: NSObject, ObservableObject {
     private var tabFinished: (text: String, place: URL)?
     /// Whether this edit brings the site card under the field: not for a
     /// click with Settings › "Clicking the tab you're on edits its address
-    /// only" on; always for Site Information… (SiteCardPanel.follow).
+    /// only" on; always for Site Settings… (SiteCardPanel.follow).
     private(set) var tabEditCard = true
 
     /// A click on the tab you're on does nothing: Settings' switch is on and
@@ -3479,7 +3479,7 @@ final class Browser: NSObject, ObservableObject {
         }
         // A click, with the address already in sight in its bar: the tab
         // keeps its name (Settings › Tabs › Clicking the tab you're on keeps
-        // its name). Site Information… and ⌘L still open it.
+        // its name). Site Settings… and ⌘L still open it.
         if card == nil, clickKeepsTabName { return }
         // The column of icons has no row to type in: the field over the
         // page, with the address in it, as ⌘L brings it.
@@ -8256,7 +8256,7 @@ final class Browser: NSObject, ObservableObject {
         writeSession(now: true)
     }
 
-    /// Put Group Away, in a group's menu (#1407): the group, the groups
+    /// Archive Group, in a group's menu (#1407): the group, the groups
     /// inside it and their tabs out of the row, every page let go, kept in
     /// PutAwayGroups until brought back. Not a close: nothing for ⇧⌘T, which
     /// would bring back a second copy of what the list still holds.
@@ -8287,7 +8287,7 @@ final class Browser: NSObject, ObservableObject {
         removeEmptyGroup(group.parent)
         dropClosedGroups()
         writeSession(now: true)
-        announce("Put \(group.name) Away")
+        announce("Archived \(group.name)")
     }
 
     /// A group put away, back at the end of the row as it was, open, its

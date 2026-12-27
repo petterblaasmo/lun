@@ -5,7 +5,7 @@ address only" (idea 951), in a hidden probe.
 Build first (`./build.sh debug`), then `python3 Tests/site_card_click.py`.
 Off, as it starts: a click on the tab you're on opens its address with the
 site card under it, as before. On: the address opens, to edit, and no card
-comes; the tab's menu › Site Information… still brings the card. In the
+comes; the tab's menu › Site Settings… still brings the card. In the
 row across the top and in the column. The card is a child window of the
 hidden probe's window, never on a screen.
 """
@@ -39,7 +39,7 @@ def run(t, name, sidebar, only):
     t.ok(f"{label}: nothing left up after the edit", not gone["editing"] and not gone["card"], gone)
     sv.cmd({"do": "ui", "siteinfo": True}); time.sleep(0.9)
     info = state()
-    t.ok(f"{label}: Site Information… shows the card", info["card"] and info["editing"], info)
+    t.ok(f"{label}: Site Settings… shows the card", info["card"] and info["editing"], info)
     sv.cmd({"do": "ui", "finishedit": True}); time.sleep(0.5)
     sv.quit()
 

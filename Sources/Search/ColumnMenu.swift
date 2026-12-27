@@ -44,7 +44,7 @@ enum ColumnMenu {
         // there is no group to right-click, this is where one is looked for.
         let kept = browser.prefs.usesTabGroups && !browser.isPrivate ? PutAwayGroups.shared.kept(in: browser.spaceID) : []
         if !kept.isEmpty {
-            let item = NSMenuItem(title: "Put-Away Groups", action: nil, keyEquivalent: "")
+            let item = NSMenuItem(title: "Archived Groups", action: nil, keyEquivalent: "")
             let groups = NSMenu()
             for group in kept {
                 let back = NSMenuItem(title: group.name, action: #selector(Do.go), keyEquivalent: "")
@@ -71,7 +71,8 @@ enum ColumnMenu {
             add("Paste and Go") { [weak browser] in browser?.open(url, foreground: true) }
         }
         menu.addItem(.separator())
-        if !strip { add("Hide Sidebar") { [weak browser] in browser?.toggleFold() } }
+        // Out for a look, it stays: as the button at the column's top says it.
+        if !strip { add(browser.folded ? "Keep the Sidebar Out" : "Hide Sidebar") { [weak browser] in browser?.toggleFold() } }
         add(strip ? "Tab Settings…" : "Sidebar Settings…") { [weak browser] in
             browser?.settingsPage = .tabs
             browser?.tuning = true

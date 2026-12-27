@@ -2,7 +2,7 @@ import AppKit
 import XCTest
 @testable import Search
 
-/// Put Group Away (#1407): a group and the groups inside it leave the row
+/// Archive Group (#1407): a group and the groups inside it leave the row
 /// with their pages let go, are kept in a list that survives a relaunch,
 /// and come back whole, asleep, from that list — never from ⇧⌘T as well.
 @MainActor

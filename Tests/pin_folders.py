@@ -79,7 +79,7 @@ try:
     pf(action="delete", name="Docs")
     st = pf(action="state")
     t.ok("delete Docs: b goes up into Work", ["b", "Work"] in (st.get("saved") or []), st.get("saved"))
-    # Peek into folded folders (#447): off unless turned on; on, the folded
+    # List a folded folder's pages (#447): off unless turned on; on, the folded
     # folder's own pages, the one looked at last first. Times set by `age`,
     # not by waiting; a hidden probe shows no list, so it is opened here as
     # its row's click does.

@@ -1161,7 +1161,7 @@ private struct TabPill: View, Equatable {
     /// when the row made the pill: the pill isn't made again when the tab
     /// lets its page go, and the cross only shows under the pointer.
     private var crossSymbol: String { browser.putsAway(tab) ? "minus" : "xmark" }
-    private var crossHelp: String { browser.putsAway(tab) ? "Put Away" : "Close Tab" }
+    private var crossHelp: String { browser.putsAway(tab) ? "Put to Sleep" : "Close Tab" }
 
     /// The cross's key, as tall as the pill or the card's tab leaves room for.
     private var crossKey: CrossKey {
@@ -2221,7 +2221,7 @@ struct TabMenu: View {
         let _ = Bench.count("tabmenu")
         // Right-clicked among tabs picked in the column: only what can be
         // done to all of them, and done to all of them. Rename, a pin's
-        // letter or Site Information… name one tab, so they wait for one.
+        // letter or Site Settings… name one tab, so they wait for one.
         if browser.isPickedAmongOthers(tab) { manyMenu } else { singleMenu }
     }
 
@@ -2485,20 +2485,25 @@ struct TabMenu: View {
             Button("Share…") {}.disabled(true)
         }
         // The card a click on the tab you are on shows under its address.
-        Button("Site Information…") { browser.showSiteInformation(tab) }
+        Button("Site Settings…") { browser.showSiteInformation(tab) }
             .disabled(!Browser.offersSiteInformation(tab))
         Divider()
         Button(tab.muted ? "Unmute Tab" : "Mute Tab") { tab.toggleMute() }
         CaptureMenuItems(tab: tab)
         // Its page let go of now, as it would be after half an hour unseen:
         // the row keeps its title and picture, and it loads again when gone
-        // to. Not the tab on screen, nor one that has to stay awake (#310).
+        // to. Not one that has to stay awake (#310).
+        // The tab in front can't sleep while it is looked at: that one goes
+        // back to the tab before it first, as Tabs › Put to Sleep does.
+        let front = browser.tabInFront === tab && browser.frontSleep?.tab === tab
         Button("Put to Sleep") {
+            if front { return browser.sleepFront() }
             browser.sleep(tab, byHand: true) { outcome in
                 if outcome != "asleep" { browser.announce("Stays awake: \(outcome)") }
             }
         }
-        .disabled(browser.awake(because: tab, byHand: true) != nil)
+        .shortcut(key("tabs.sleep"))
+        .disabled(!front && browser.awake(because: tab, byHand: true) != nil)
         // Why it can't be, and why it hasn't on its own: a line to read,
         // not to choose (Browser.awakeLine).
         if let line = browser.awakeLine(for: tab) {
@@ -2711,10 +2716,8 @@ struct TabMenu: View {
     @ViewBuilder
     private var closeLines: some View {
         if browser.putsAway(tab) {
-            // A grouped tab's page: put away, as its minus and ⌘W do, or
-            // closed for real, out of the group (idea 1189).
-            Button("Put Away") { browser.putAway(tab) }
-                .shortcut(key("file.closeTab"))
+            // Closed for real, out of its group (idea 1189), where ⌘W only
+            // lets its page go: no key beside it.
             Button("Close Tab") { browser.close(tab) }
         } else {
             Button("Close Tab", action: close)
