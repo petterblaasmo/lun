@@ -260,6 +260,9 @@ final class Links: NSObject, NSApplicationDelegate {
             FullScreenReturn.start()
             // The Mac's screenshots in Downloads, once asked for (Screenshots.swift).
             if Shared.prefs.screenshotsInDownloads { Screenshots.shared.watch(true) }
+            // A week to try Lun as the default browser, and what is asked
+            // after it (DefaultForAWeek.swift).
+            DefaultForAWeek.shared.start()
         }
         let plain = notification.userInfo?[NSApplication.launchIsDefaultUserInfoKey] as? Bool ?? true
         if !plain {
@@ -994,16 +997,24 @@ final class Links: NSObject, NSApplicationDelegate {
 
     private static let probe = URL(string: "https://example.com")!
 
+    /// The app links from other apps go to now.
+    static var opener: URL? { NSWorkspace.shared.urlForApplication(toOpen: probe) }
+
     /// True when this app is where links from other apps go.
     static var isDefault: Bool {
-        guard let handler = NSWorkspace.shared.urlForApplication(toOpen: probe) else { return false }
+        guard let handler = opener else { return false }
         return handler.standardizedFileURL == Bundle.main.bundleURL.standardizedFileURL
     }
 
-    /// Asks macOS to send http and https here. The system puts up its own
-    /// confirmation; the answer arrives through `done`, on the main thread.
-    static func becomeDefault(_ done: @escaping (Bool) -> Void) {
-        let app = Bundle.main.bundleURL
+    /// Asks macOS to send http and https here.
+    static func becomeDefault(_ done: @escaping (Bool) -> Void) { makeDefault(Bundle.main.bundleURL, done) }
+
+    /// Asks macOS to send http and https to `app`. The system puts up its
+    /// own confirmation; the answer arrives through `done`, on the main
+    /// thread. Never from a test run, whichever button was pressed: the
+    /// dialog and the default browser are the real Mac's.
+    static func makeDefault(_ app: URL, _ done: @escaping (Bool) -> Void) {
+        guard !Store.testing else { done(false); return }
         let group = DispatchGroup()
         var worked = true
         for scheme in ["http", "https"] {

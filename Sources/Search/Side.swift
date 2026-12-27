@@ -23,6 +23,7 @@ struct SideBar: View {
     @ObservedObject private var agents = AgentControl.shared
     @ObservedObject private var agentsDone = AgentDone.shared
     @ObservedObject private var updater = Updater.shared
+    @ObservedObject private var week = DefaultForAWeek.shared
     @Environment(\.colorScheme) private var colourScheme
     /// On the window's ground, beside the page's card (see CardEdge): the
     /// ground's colour and no edge of its own, the card's edge being the line.
@@ -85,6 +86,9 @@ struct SideBar: View {
     /// The pinned extensions' rows under the address, as laid out: what
     /// the rows below it start after (rowsEnd).
     @State private var extensionRows: CGFloat = 0
+    /// The card at the foot after a week with Lun, as laid out: a narrow
+    /// column has its two answers one under the other.
+    @State private var weekHeight: CGFloat = 0
     /// The space whose row the scroll last went to: another one is a space
     /// coming in, not a tab picked (see the rows' onChange).
     @State private var scrolledSpace: UUID?
@@ -495,7 +499,7 @@ struct SideBar: View {
             .padding(.bottom, CGFloat(browser.players.count) * (rowHeight + SideBar.playerGap)
                      + (agentHere && !icons ? agentCards : 0)
                      + (agentDoneHere ? AgentDoneStatus.height(in: browser, row: rowHeight) + SideBar.playerGap : 0)
-                     + (updateHere ? rowHeight + SideBar.playerGap : 0))
+                     + noticeRoom)
 
             VStack(spacing: 0) {
                 Spacer()
@@ -529,6 +533,14 @@ struct SideBar: View {
                         .padding(.horizontal, Metrics.sideInset)
                         .padding(.bottom, SideBar.playerGap)
                         .transition(.opacity)
+                } else if let had = weekHere {
+                    // Lun the default browser for a week: keep it, or go
+                    // back (DefaultForAWeek).
+                    DefaultWeekCard(had: had, size: prefs.sideTitle, keep: week.keep) { week.goBack(in: browser) }
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { weekHeight = $0 }
+                        .padding(.horizontal, Metrics.sideInset)
+                        .padding(.bottom, SideBar.playerGap)
+                        .transition(.opacity)
                 }
                 // Up from under the column's edge as the top goes, with the
                 // rows' end: moved, not resized, as the edge held resizes it
@@ -553,6 +565,7 @@ struct SideBar: View {
             .animation(Motion.settle, value: agentHere)
             .animation(Motion.settle, value: agentDoneHere)
             .animation(Motion.settle, value: updateHere)
+            .animation(Motion.settle, value: weekHere)
         }
         .onChange(of: width) { _, _ in settleDoors() }
         .onChange(of: live == nil) { _, _ in settleDoors() }
@@ -2876,6 +2889,13 @@ struct SideBar: View {
     /// "Update ready" is showing at the foot (UpdateNotice); not in the
     /// column of icons, where there is no room for its words.
     private var updateHere: Bool { !icons && UpdateNotice.shown(updater, prefs) != nil }
+    /// The browser to go back to, on the card after a week with Lun; that
+    /// waits for the column to have words too.
+    private var weekHere: DefaultForAWeek.Handler? { icons ? nil : week.shown(in: browser) }
+    /// What either of the two takes at the foot, with the gap under it.
+    private var noticeRoom: CGFloat {
+        updateHere ? rowHeight + SideBar.playerGap : weekHere != nil ? weekHeight + SideBar.playerGap : 0
+    }
     /// An agent's card is showing in this window (AgentControl): for as
     /// long as it is connected, quiet while it is idle.
     private var agentHere: Bool { !agents.shown(in: browser).isEmpty }

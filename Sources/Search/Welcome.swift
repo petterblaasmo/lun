@@ -56,6 +56,8 @@ struct WelcomePanel: View {
     // The default browser.
     @State private var isDefault = Links.isDefault
     @State private var asked = false
+    /// The browser there is to go back to, once its page is reached.
+    @State private var had: String?
 
     private var picks: [ImportSource] {
         let ids = chosen ?? Set(sources.first.map { [$0.id] } ?? [])
@@ -410,10 +412,11 @@ struct WelcomePanel: View {
             }
             heading(isDefault ? "Lun is your default browser." : "Make Lun your default browser.",
                     "Links you click in Mail, Slack and other apps open here.")
-            if asked, !isDefault {
-                Text("macOS asks in its own dialog.")
+            if let aside {
+                Text(aside)
                     .font(.system(size: 13))
                     .foregroundStyle(Palette.muted)
+                    .contentTransition(.opacity)
                     .transition(.opacity)
             }
 
@@ -433,6 +436,15 @@ struct WelcomePanel: View {
         }
         .animation(Motion.settle, value: isDefault)
         .animation(Motion.settle, value: asked)
+    }
+
+    /// The line under the heading: the week to try Lun in, what macOS does
+    /// at the press, and what comes of it. One line for all three, so the
+    /// page stays where it is as they follow each other.
+    private var aside: String? {
+        if isDefault { return DefaultForAWeek.shared.note.map { "After a week, Lun asks if you want \($0.had.name) back." } }
+        if asked { return "macOS asks in its own dialog." }
+        return had.map { "Try it for a week. Lun remembers you had \($0)." }
     }
 
     /// Light, and skippable like every page: Start Browsing goes on
@@ -459,7 +471,7 @@ struct WelcomePanel: View {
         case 3 where !isDefault:
             return ("Make Lun the Default", {
                 asked = true
-                Links.becomeDefault { _ in isDefault = Links.isDefault }
+                DefaultForAWeek.shared.tryLun { isDefault = $0 }
             })
         default:
             return (page < pages - 1 ? "Continue" : "Start Browsing", next)
@@ -529,6 +541,7 @@ struct WelcomePanel: View {
             for source in sources { finds[source.id] = WelcomeFind(source) }
             count()
         }
+        if target == 3 { had = DefaultForAWeek.shared.previous?.name }
         page = target
     }
 

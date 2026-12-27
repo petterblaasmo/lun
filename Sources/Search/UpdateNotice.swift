@@ -169,20 +169,7 @@ struct UpdateNoticePill: View {
     var body: some View {
         if let shown = UpdateNotice.shown(updater, prefs) {
             Button { UpdateNotice.act(shown.kind) } label: {
-                HStack(spacing: 4) {
-                    Image(systemName: "arrow.down.circle")
-                        .font(.system(size: 10, weight: .medium))
-                    Text(UpdateNotice.title(shown.kind))
-                        .font(.system(size: 12, weight: .medium))
-                        .lineLimit(1)
-                }
-                .foregroundStyle(hovering ? Palette.ink : Palette.soft)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 3)
-                .background(Palette.ground.opacity(hovering ? 1 : 0.6), in: Capsule())
-                .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
-                .contentShape(Capsule())
-                .fixedSize()
+                NoticePillFace(symbol: "arrow.down.circle", title: UpdateNotice.title(shown.kind), lit: hovering)
             }
             .buttonStyle(.plain)
             .focusable(false)
@@ -196,6 +183,32 @@ struct UpdateNoticePill: View {
                   : "A new version of Lun is out. Click to install it.")
             .animation(Motion.quick, value: hovering)
         }
+    }
+}
+
+/// What such a pill looks like, here and for a week with Lun
+/// (DefaultWeekPill).
+struct NoticePillFace: View {
+    let symbol: String
+    let title: String
+    /// Under the pointer.
+    let lit: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .medium))
+            Text(title)
+                .font(.system(size: 12, weight: .medium))
+                .lineLimit(1)
+        }
+        .foregroundStyle(lit ? Palette.ink : Palette.soft)
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Palette.ground.opacity(lit ? 1 : 0.6), in: Capsule())
+        .overlay(Capsule().strokeBorder(Palette.hairline, lineWidth: 1))
+        .contentShape(Capsule())
+        .fixedSize()
     }
 }
 

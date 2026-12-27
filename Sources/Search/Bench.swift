@@ -7632,13 +7632,13 @@ final class Bench {
             // The welcome as VoiceOver meets it: every element's role, label
             // and value, in order, and with "press" one of its buttons
             // pressed by its label, as VoiceOver presses it (a hidden
-            // window's SwiftUI takes no click). Never the default browser's:
-            // that one asks macOS on the real screen, whatever world this is.
+            // window's SwiftUI takes no click). The default browser's asks a
+            // made-up Mac (DefaultBrowserStandIn, told by "week"), as any
+            // button does in a test world.
             guard Store.testing else { answer(["error": "welcome only works on a --test run"]); return }
             guard browser.welcoming, let root = browser.window?.contentView else { answer(["error": "the welcome isn't up"]); return }
             // "return": ⏎ as a key window hands it to its views, which a
-            // hidden one never is. Not for the page about the default
-            // browser, where it would ask macOS.
+            // hidden one never is.
             if request["return"] as? Bool == true, let window = browser.window,
                let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
                                             windowNumber: window.windowNumber, context: nil, characters: "\r",
@@ -7672,11 +7672,43 @@ final class Bench {
                 }
                 walk(root, 0)
                 guard let label = request["press"] as? String else { answer(["heard": heard]); return }
-                guard label != "Make Lun the Default" else { answer(["error": "that would ask macOS on the real screen"]); return }
                 guard let button = pressable[label] else { answer(["error": "no button “\(label)”", "heard": heard]); return }
                 button.perform(NSSelectorFromString("accessibilityPerformPress"))
                 answer(["pressed": label])
             }
+
+        case "week":
+            // A week as the default browser (DefaultForAWeek), on this
+            // world's made-up Mac. "had": a browser by name, links opening in
+            // it now; "agrees": what macOS's dialog is answered, null to
+            // leave it up, and "answer" to answer it then; "gone": that
+            // browser deleted; "changed": the default changed by hand to it.
+            // "days" sets the note's date back, "settled" puts the launch
+            // behind, "press" is an answer on the card, "keep" or "back".
+            // Always where it all stands, by window, the oldest first.
+            let week = DefaultForAWeek.shared
+            guard Store.testing, let mac = week.mac as? DefaultBrowserStandIn else {
+                answer(["error": "week only works on a --test run"]); return
+            }
+            if let name = request["had"] as? String {
+                mac.had(.init(id: "com.example.\(name.lowercased())", path: "/Applications/\(name).app", name: name))
+            }
+            if request.keys.contains("agrees") { mac.agrees = request["agrees"] as? Bool }
+            if let yes = request["answer"] as? Bool { mac.answer(yes) }
+            if request["changed"] as? Bool == true { mac.opens = mac.installed.first }
+            if request["gone"] as? Bool == true { mac.installed = [] }
+            if let days = request["days"] as? Double { week.note?.since.addTimeInterval(-days * 86_400) }
+            if request["settled"] as? Bool == true { week.launched = .distantPast }
+            week.look()
+            switch request["press"] as? String {
+            case "keep": week.keep()
+            case "back": week.goBack(in: browser)
+            default: break
+            }
+            answer(["had": week.note?.had.name ?? "", "over": week.over, "due": week.card != nil,
+                    "shown": Browsers.all.map { week.shown(in: $0)?.name ?? "" },
+                    "opens": mac.opens?.name ?? "", "asked": mac.asked.map(\.lastPathComponent),
+                    "announced": browser.announcement ?? ""])
 
         case "ui":
             // Open or close the app's own panels, to reproduce what a person
