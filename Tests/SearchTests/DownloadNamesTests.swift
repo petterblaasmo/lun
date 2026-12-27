@@ -80,6 +80,39 @@ final class DownloadNamesTests: XCTestCase {
         XCTAssertEqual(free("report.pdf"), "report 2.pdf")
     }
 
+    // MARK: what a failure was about
+
+    /// WebKit's errors as macOS 26.6 gives them.
+    private func webKits(_ code: Int, over beneath: Int32? = nil) -> NSError {
+        let under = beneath.map { NSError(domain: NSPOSIXErrorDomain, code: Int($0)) }
+        return NSError(domain: NSURLErrorDomain, code: code, userInfo: under.map { [NSUnderlyingErrorKey: $0] } ?? [:])
+    }
+
+    func testATakenNameIsToldFromAFolderThatRefuses() throws {
+        let place = folder.appendingPathComponent("report.pdf")
+        let taken = webKits(NSURLErrorCannotCreateFile, over: EEXIST)
+        XCTAssertFalse(DownloadNames.wasTaken(place, received: 0, taken), "nothing is there any more")
+        try put("report.pdf")
+        XCTAssertTrue(DownloadNames.wasTaken(place, received: 0, taken))
+        XCTAssertTrue(DownloadNames.wasTaken(place, received: 0, webKits(NSURLErrorCancelled)))
+        XCTAssertTrue(DownloadNames.wasTaken(place, received: 0, webKits(NSURLErrorCannotCreateFile)))
+        XCTAssertFalse(DownloadNames.wasTaken(place, received: 10, taken), "it had begun: the file is its own")
+        XCTAssertFalse(DownloadNames.wasTaken(place, received: 0, webKits(NSURLErrorCannotCreateFile, over: EACCES)))
+        XCTAssertFalse(DownloadNames.wasTaken(place, received: 0, webKits(NSURLErrorTimedOut)))
+        try Data().write(to: place)
+        XCTAssertFalse(DownloadNames.wasTaken(place, received: 0, webKits(NSURLErrorCancelled)), "WebKit's own, maybe")
+        XCTAssertTrue(DownloadNames.wasTaken(place, received: 0, taken))
+    }
+
+    @MainActor func testOnlyAFolderThatRefusesIsAskedAbout() {
+        for beneath in [nil, EACCES, EPERM, EROFS] as [Int32?] {
+            XCTAssertTrue(FetchEntry.refusedByFolder(webKits(NSURLErrorCannotCreateFile, over: beneath)), "\(beneath ?? 0)")
+        }
+        for beneath in [EEXIST, ENAMETOOLONG, EILSEQ, EINVAL] {
+            XCTAssertFalse(FetchEntry.refusedByFolder(webKits(NSURLErrorCannotCreateFile, over: beneath)), "\(beneath)")
+        }
+    }
+
     /// Replace, answered in the save panel about a file that is another
     /// download's, half-written: that one is left to come in.
     @MainActor func testAFileStillComingInIsNeverMadeWayFor() throws {

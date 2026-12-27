@@ -174,6 +174,8 @@ final class AgentDownload: NSObject, WKDownloadDelegate, ComingIn {
     }
 
     func download(_ download: WKDownload, didFailWithError error: Error, resumeData: Data?) {
+        // What stands there is somebody else's, and stays.
+        if let saved, DownloadNames.wasTaken(saved, received: download.progress.completedUnitCount, error) { self.saved = nil }
         fail()
     }
 

@@ -98,6 +98,8 @@ final class FetchEntry: ObservableObject, Identifiable, ComingIn {
     var inDefaultFolder = false
     /// Already asked about once after the folder refused it (idea 1324).
     var askedAfterRefusal = false
+    /// Given another name once, its own having been taken on the way.
+    var tookAnotherName = false
     /// The question where to save it is up; and when it was answered. A
     /// server may hang up meanwhile (see Browser.asksAgain, #1749).
     var asking = false
@@ -311,8 +313,11 @@ final class FetchEntry: ObservableObject, Identifiable, ComingIn {
     /// The folder said no: WebKit's "Cannot create file" (the Networking
     /// process writes the file, and macOS's Files and Folders privacy can
     /// keep it out of Downloads even when Search itself may write there),
-    /// or a permission error from the file system, as itself or beneath.
+    /// or a permission error from the file system, as itself or beneath. Not
+    /// when what is beneath is about the name: one that is taken, too long,
+    /// or not one this disk can write. Another folder is no answer to that.
     nonisolated static func refusedByFolder(_ error: Error) -> Bool {
+        if let why = DownloadNames.posix(error), [EEXIST, ENAMETOOLONG, EILSEQ, EINVAL].contains(why) { return false }
         var error: NSError? = error as NSError
         while let found = error {
             switch found.domain {

@@ -53,6 +53,33 @@ enum DownloadNames {
         }
     }
 
+    /// Whether a download that got nothing in failed because something had
+    /// come to stand at its place, `place`, since it was told to go there:
+    /// another app's file, or another copy of Lun's. Not the folder's doing,
+    /// though WebKit's words are the same for both, "Cannot create file": what
+    /// macOS said beneath tells them apart, EEXIST from EACCES. A file that
+    /// was there a little longer has the download called cancelled instead,
+    /// with nothing beneath. An empty one may be what WebKit itself had just
+    /// made, and says nothing.
+    static func wasTaken(_ place: URL, received: Int64, _ error: Error) -> Bool {
+        guard received == 0, exists(place) else { return false }
+        if let why = posix(error) { return why == EEXIST }
+        let error = error as NSError
+        guard error.domain == NSURLErrorDomain,
+              [NSURLErrorCancelled, NSURLErrorCannotCreateFile].contains(error.code) else { return false }
+        return ((try? FileManager.default.attributesOfItem(atPath: place.path))?[.size] as? NSNumber)?.int64Value ?? 0 > 0
+    }
+
+    /// What the file system said, as the error itself or beneath it.
+    static func posix(_ error: Error) -> Int32? {
+        var error: NSError? = error as NSError
+        while let found = error {
+            if found.domain == NSPOSIXErrorDomain { return Int32(found.code) }
+            error = found.userInfo[NSUnderlyingErrorKey] as? NSError
+        }
+        return nil
+    }
+
     /// Something is there, a link to nothing included: WebKit makes no file
     /// over that either.
     static func exists(_ file: URL) -> Bool {

@@ -13835,6 +13835,14 @@ extension Browser: WKDownloadDelegate {
             DispatchQueue.main.async { self.retryDownload(entry, after: download) }
             return
         }
+        // Only its name was taken, by a file put there since it was given
+        // it: another name in the same folder, and nothing to ask (#1773).
+        if let entry, !entry.tookAnotherName, entry.canRetry, let place = entry.destination,
+           DownloadNames.wasTaken(place, received: entry.completedBytes, error) {
+            entry.tookAnotherName = true
+            DispatchQueue.main.async { self.retryDownload(entry, after: download) }
+            return
+        }
         LittleWindow.fileEnded(download, saved: nil)
         if let entry, Browser.movesAfterRefusal(entry, error) {
             entry.askedAfterRefusal = true

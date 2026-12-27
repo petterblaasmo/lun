@@ -138,6 +138,32 @@ final class DownloadSameNameTests: XCTestCase {
         XCTAssertNil(MarkDownloadedTests.whereFrom(file), "a private download said where it was from")
     }
 
+    /// A file another app puts there after the name was given and before
+    /// WebKit makes its own: the download takes the next name. The folder is
+    /// not at fault, so no other is asked for, and yours stays your own.
+    func testANameTakenOnTheWayIsNotAFolderThatRefuses() async throws {
+        let tab = try await world.page()
+        let theirs = world.folder.appendingPathComponent("fixture.bin")
+        var asked = 0
+        Browser.picksForTest = { _, _ in asked += 1; return nil }
+        // Asked just before WebKit is told where.
+        Browser.checksFolderForTest = { _ in
+            if !FileManager.default.fileExists(atPath: theirs.path) { try? Data("theirs".utf8).write(to: theirs) }
+            return true
+        }
+        world.fixture.answer("/taken.bin", .init(bytes: 40_000))
+
+        await world.start("/taken.bin", in: tab)
+        try await world.wait { world.quiet && browser.loot.kept.count == 1 }
+
+        XCTAssertEqual(asked, 0, "asked where to save it")
+        XCTAssertEqual(browser.prefs.downloads.standardizedFileURL, world.folder.standardizedFileURL)
+        XCTAssertEqual(world.saved, ["fixture 2.bin", "fixture.bin"])
+        XCTAssertEqual(try Data(contentsOf: theirs), Data("theirs".utf8))
+        XCTAssertEqual(world.size("fixture 2.bin"), 40_000)
+        XCTAssertEqual(world.fixture.count("/taken.bin"), 2)
+    }
+
     /// The PDF bar writes its file at once, past a name given out.
     func testThePDFBarsFileGoesPastADownloadsName() async throws {
         let tab = try await world.page()
