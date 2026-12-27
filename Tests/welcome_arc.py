@@ -134,6 +134,16 @@ def shot(name):
     sv.cmd({"do": "ui", "look": "light"}); time.sleep(0.4)
 
 
+# Work's pinned rows as Arc draws them, and Lun has to.
+WORK = [(0, "The roadmap"), (0, "Project"), (1, "Brief"), (1, "Drafts"), (2, "First draft"), (2, "Second draft"),
+        (0, "Orders"), (0, "Stock"), (0, "Handbook")]
+
+
+def drawn():
+    """The pinned rows as the column draws them: how far in, and the name."""
+    return [(depth, name) for _, depth, name, _ in sv.cmd({"do": "pinfolder"})["lines"]]
+
+
 def rows(space):
     """A space's pinned rows as the column has them: a page by its host's
     first word, a folder by its name with what is in it."""
@@ -212,6 +222,7 @@ def main():
         t.ok("rows and folders in folders, the split's pages where it stood",
              rows(ids["Work"]) == ["roadmap", {"Project": ["brief", {"Drafts": ["first-draft", "second-draft"]}]}, "orders", "stock", "handbook"],
              rows(ids["Work"]))
+        t.ok("the column draws them in that order", drawn() == WORK, drawn())
         t.ok("and the other space's, from the older file", rows(ids["Home"]) == ["recipes", {"Garden": ["seeds"]}], rows(ids["Home"]))
 
         # Today's tabs: the fifty used last, in Arc's order.
@@ -237,6 +248,7 @@ def main():
         # And as the next launch finds it.
         sv.quit(); sv.launch()
         st = sv.cmd({"do": "space"})
+        t.ok("and the pinned rows in Arc's order", drawn() == WORK, drawn())
         t.ok("a relaunch has both, with their tabs", st["current"] == "Work" and st["every"] == ["Work", "Home"] and st["tabs"] >= 50, (st["current"], st["every"], st["tabs"]))
     finally:
         t.done()
