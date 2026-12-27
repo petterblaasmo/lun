@@ -17,6 +17,9 @@ struct ImportRecord: Codable, Equatable {
     /// takeArc). Absent in a record from before they were kept.
     var spaces: Int?
     var pinned: Int?
+    /// Which profile here each of its own became, by its folder ("Profile
+    /// 1"), so its spaces find their way back to the same one next time.
+    var profiles: [String: UUID]?
 }
 
 @MainActor
@@ -38,6 +41,17 @@ enum ImportRecords {
         record.bookmarkIDs += ids
         if spaces > 0 { record.spaces = (record.spaces ?? 0) + spaces }
         if pinned > 0 { record.pinned = (record.pinned ?? 0) + pinned }
+        records[name] = record
+        all = records
+    }
+
+    /// Where its profiles' spaces went (see Browser.takeArc).
+    static func went(_ name: String, profiles: [String: UUID]) {
+        var records = all
+        var record = records[name] ?? ImportRecord(date: Date())
+        let known = record.profiles ?? [:]
+        record.profiles = known.merging(profiles) { $1 }
+        guard record.profiles != known else { return }
         records[name] = record
         all = records
     }

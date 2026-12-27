@@ -5190,10 +5190,11 @@ final class Browser: NSObject, ObservableObject {
     /// a profile in Arc, become the pins of that profile's spaces. A lone space, with spaces off, comes
     /// into the one there is; more than one turns spaces on. Nothing twice:
     /// a page already in the row, or a pin already there, isn't added again.
+    /// `main`: the other browser's profile that is this window's own, when
+    /// it isn't its first (see `own` below).
     @discardableResult
-    func takeArc(_ sidebar: ArcSidebar, from source: ImportSource? = nil, profile: String? = nil)
-        -> (spaces: Int, pins: Int, tabs: Int) {
-        var made = 0, pins = 0, added = 0
+    func takeArc(_ sidebar: ArcSidebar, from source: ImportSource? = nil, profile: String? = nil, main: String? = nil) -> SidebarTook {
+        var took = SidebarTook()
         // This profile's home as it was before: replaced by the spaces that
         // come in, below, if nothing was ever put in it.
         let home = homeSpaceID
@@ -5203,22 +5204,33 @@ final class Browser: NSObject, ObservableObject {
         // Arc's profiles become Search's (see Profiles.swift): its first,
         // "Default", is this window's; each other one a profile of the same
         // name, made if there is none, with its spaces in it, signed in
-        // with that profile's own cookies.
-        let others = Set(sidebar.spaces.map(\.profile)).subtracting(["Default"])
+        // with that profile's own cookies. The welcome brings the one picked
+        // there into the window it stands over (`main`), and Dia's first is
+        // "Profile 1": taken for another, its spaces came where nobody was
+        // looking. Where each went is kept, so bringing it over again, from
+        // anywhere, finds its spaces there and not a second set.
+        let folders = Set(sidebar.spaces.map(\.profile))
+        let before = source.flatMap { ImportRecords.of($0.name)?.profiles } ?? [:]
+        let own = before.first { $0.value == profileID }?.key
+            ?? [main, "Default", source?.firstProfile].compactMap { $0 }.first(where: folders.contains) ?? "Default"
+        let others = folders.subtracting([own])
         let named = others.isEmpty ? [:] : (sidebar.profileNames ?? Arc.profileNames())
-        var profileFor: [String: UUID] = ["Default": profileID]
+        var profileFor: [String: UUID] = [own: profileID]
         for folder in others.sorted() {
             let name = named[folder] ?? folder
-            if let same = Profiles.shared.list.first(where: { $0.id != profileID && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
+            if let went = before[folder], went != profileID, Profiles.shared.list.contains(where: { $0.id == went }) {
+                profileFor[folder] = went
+            } else if let same = Profiles.shared.list.first(where: { $0.id != profileID && $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame }) {
                 profileFor[folder] = same.id
             } else {
                 let home = sidebar.spaces.first { $0.profile == folder }
                     .map { Space(id: UUID(), name: $0.name, colour: 0, icon: $0.symbol, sharesSignIns: true) }
                 profileFor[folder] = Profiles.shared.add(named: name, home: home).id
                 // Its first space, made with it, is a space this brought in.
-                if home != nil { made += 1 }
+                if home != nil { took.spaces += 1 }
             }
         }
+        if let source { ImportRecords.went(source.name, profiles: profileFor.filter { folders.contains($0.key) }) }
         if sidebar.spaces.count > 1 || (prefs.usesSpaces && !sidebar.spaces.isEmpty) {
             if !prefs.usesSpaces { prefs.usesSpaces = true }
             var all = Spaces.read()
@@ -5235,7 +5247,7 @@ final class Browser: NSObject, ObservableObject {
                     if let grain = arc.grain { space.wearGrain(grain.amount) }
                     all.append(space)
                     targets.append((space.id, arc, profile))
-                    made += 1
+                    took.spaces += 1
                 }
             }
             if all.count != Spaces.read().count {
@@ -5268,8 +5280,14 @@ final class Browser: NSObject, ObservableObject {
         // else each space's own.
         let sharesEverySpace = !sidebar.everySpace.isEmpty && prefs.showsSharedPins
         let everySpace = sharesEverySpace ? [] : sidebar.everySpace
+        // A favourite every space of a profile gets is one, not one a space:
+        // the count is what Arc showed.
+        var favoured: [UUID: Set<URL>] = [:]
         for target in targets {
             var defs = Pins.defs(target.id)
+            // The pins every space here shows already: with Favorites on,
+            // Arc's favourites are among them from the last time.
+            let shared = prefs.showsSharedPins ? Pins.shared(target.profile) : []
             // The pins this space had before any of this, for telling a
             // favourite that is already here from one this import is adding.
             let had = defs
@@ -5283,12 +5301,12 @@ final class Browser: NSObject, ObservableObject {
             // and comparing the two as strings brought it in a second time.
             // Only against the pins that were already here: two favourites of
             // Arc's own on one site are two favourites, and stay two.
-            for favourite in favourites where !had.contains(where: { Browser.samePin($0, favourite.url) })
+            for favourite in favourites where !(had + shared).contains(where: { Browser.samePin($0, favourite.url) })
                 && !defs.contains(where: { $0.home == favourite.url.absoluteString }) {
                 let host = favourite.url.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
                 defs.append(PinDef(id: UUID(), letter: host.first.map { String($0).uppercased() } ?? "•",
                                    home: favourite.url.absoluteString, title: favourite.title, name: favourite.name, titled: true))
-                pins += 1
+                if favoured[target.profile, default: []].insert(favourite.url).inserted { took.pins += 1 }
                 brought.append(favourite.url)
             }
             let pinned = Browser.opened(target.space?.pinned ?? [])
@@ -5308,12 +5326,12 @@ final class Browser: NSObject, ObservableObject {
             let rows: [(id: UUID, item: ArcSidebar.Item, folder: UUID?)] = filed?.pages
                 ?? (prefs.listsPins ? pinned.filter { $0.folder == nil }.map { (UUID(), $0.item, nil) } : [])
             for page in rows where !had.contains(where: { Browser.samePin($0, page.item.url) })
-                && !defs.contains(where: { $0.home == page.item.url.absoluteString }) {
+                && !(defs + shared).contains(where: { $0.home == page.item.url.absoluteString }) {
                 let host = page.item.url.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
                 defs.append(PinDef(id: page.id, letter: host.first.map { String($0).uppercased() } ?? "•",
                                    home: page.item.url.absoluteString, title: page.item.title,
                                    name: page.item.name, listed: true, folder: page.folder, titled: true))
-                pins += 1
+                took.pins += 1
             }
             if let filed {
                 // Each folder stands under the pins above it that were made:
@@ -5335,13 +5353,13 @@ final class Browser: NSObject, ObservableObject {
             brought += (target.space?.open ?? []).map(\.item.url)
             if target.profile == profileID {
                 pinsChanged(in: target.id)
-                added += takeAsleep(pages, into: target.id)
+                took.tabs += takeAsleep(pages, into: target.id)
             } else if let owner = Browsers.all.first(where: { $0.profileID == target.profile && $0.usesFiles }) {
                 // Another profile's window holds that space's row.
                 owner.pinsChanged(in: target.id)
-                added += owner.takeAsleep(pages, into: target.id)
+                took.tabs += owner.takeAsleep(pages, into: target.id)
             } else {
-                added += takeAsleep(pages, into: target.id, files: true)
+                took.tabs += takeAsleep(pages, into: target.id, files: true)
             }
         }
         // The home there was before, untouched — no pins and no tab but an
@@ -5364,7 +5382,7 @@ final class Browser: NSObject, ObservableObject {
                 let host = item.url.host()?.replacingOccurrences(of: "www.", with: "") ?? ""
                 shared.append(PinDef(id: UUID(), letter: host.first.map { String($0).uppercased() } ?? "•",
                                      home: item.url.absoluteString, title: item.title, name: item.name, titled: true))
-                pins += 1
+                took.pins += 1
                 brought.append(item.url)
             }
             if Pins.setShared(shared, from: self) { sharedPinsChanged() }
@@ -5373,8 +5391,11 @@ final class Browser: NSObject, ObservableObject {
         // are favourites here too.
         gatherFavourites()
         if prefs.usesSpaces { preloadSpaces() }
+        // Set Up Like Arc pressed before this turned Spaces on, and its Undo
+        // would turn them off under the ones that just came.
+        if !targets.isEmpty { LikeArc.shared.spacesCame() }
         adoptIcons(for: brought, from: source, profile: profile)
-        return (made, pins, added)
+        return took
     }
 
     /// A space nothing was put in: no pins, and no tab but an empty one.

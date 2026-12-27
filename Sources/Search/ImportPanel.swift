@@ -43,7 +43,7 @@ struct ImportPanel: View {
     /// Zen's Essentials (see takeArc).
     @State private var wantsArc = true
     /// How many spaces and pinned things Arc or Zen has, by browser and profile.
-    @State private var arcCounts: [String: (spaces: Int, pinned: Int)] = [:]
+    @State private var arcCounts: [String: SidebarCount] = [:]
     /// Opened for the extensions: the first browser counted with some is
     /// picked, until you pick one yourself.
     @State private var forExtensions = false
@@ -210,7 +210,7 @@ struct ImportPanel: View {
     /// rows are on: with them on, the pages Arc keeps loose become rows under
     /// the pins and the ones it filed stay tabs in a group of that folder's
     /// name, so that neither the keeping nor the folder is lost.
-    private func arcDetail(_ arc: (spaces: Int, pinned: Int), _ source: ImportSource) -> String {
+    private func arcDetail(_ arc: SidebarCount, _ source: ImportSource) -> String {
         let spaces = arc.spaces == 1 ? "1 space" : "\(arc.spaces) spaces"
         let favourites = source.name == "Zen" ? "Essentials" : "favourites"
         // Counted only once its key is handed over, on Bring Over.
@@ -671,12 +671,12 @@ struct ImportPanel: View {
             said[3] = Said(ok: true, text: extensions.count == 1 ? "1 extension to confirm" : "\(extensions.count) extensions to confirm")
         }
         func land(_ sidebar: ArcSidebar) {
-            let (spaces, pins, tabs) = browser.takeArc(sidebar, from: source, profile: profile)
-            ImportRecords.note(source.name, spaces: spaces, pinned: pins + tabs)
+            let took = browser.takeArc(sidebar, from: source, profile: profile)
+            ImportRecords.note(source.name, spaces: took.spaces, pinned: took.pins + took.tabs)
             arcLanded = source.sessionRepeatsSpaces
             func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n.formatted()) \(one)s" }
-            said[4] = Said(ok: true, text: spaces + pins + tabs == 0 ? "\(source.name)'s spaces and pins were all here already"
-                           : "\(count(spaces, "new space")), \(count(pins, "pin")), \(count(tabs, "pinned tab"))")
+            said[4] = Said(ok: true, text: took.isEmpty ? "\(source.name)'s spaces and pins were all here already"
+                           : "\(count(took.spaces, "new space")), \(count(took.pins, "pin")), \(count(took.tabs, "pinned tab"))")
         }
         if wantsArc, arcCounts[key(source, profile)] != nil {
             if source.sidebarAsksKey {

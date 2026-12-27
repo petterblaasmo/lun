@@ -625,14 +625,14 @@ extension ImportSource {
 
     /// Their counts for the sheet. Dia's can't be counted without its key:
     /// one space per profile with a sidebar, said as "its spaces".
-    func moreCounts(profile: String?) -> (spaces: Int, pinned: Int)? {
+    func moreCounts(profile: String?) -> SidebarCount? {
         guard case .chromium(let source) = self else { return nil }
         switch source.name {
         case "Ardia", "Yab":
-            return moreSidebar(profile: profile).map { ($0.spaces.count, $0.pinnedCount + $0.favorites.count) }
+            return moreSidebar(profile: profile).map { SidebarCount($0) }
         case "Dia":
             let found = DiaTabs.databases(in: source, profile: profile).count
-            return found > 0 ? (found, found) : nil
+            return found > 0 ? SidebarCount(spaces: found, pinned: found) : nil
         default: return nil
         }
     }

@@ -76,6 +76,50 @@ struct ArcSidebar: Equatable {
     var pinnedCount: Int { spaces.reduce(0) { $0 + Arc.count($1.pinned) + ($1.favorites?.count ?? 0) } }
 }
 
+/// What a browser's sidebar holds, for the sheet's and the welcome's counts.
+struct SidebarCount: Equatable {
+    var spaces = 0
+    /// Its pinned pages and its favourites.
+    var pinned = 0
+
+    init(spaces: Int = 0, pinned: Int = 0) { self.spaces = spaces; self.pinned = pinned }
+
+    init(_ sidebar: ArcSidebar) {
+        self.init(spaces: sidebar.spaces.count, pinned: sidebar.pinnedCount + sidebar.favorites.count)
+    }
+
+    var isEmpty: Bool { spaces + pinned == 0 }
+
+    static func + (a: SidebarCount, b: SidebarCount) -> SidebarCount {
+        SidebarCount(spaces: a.spaces + b.spaces, pinned: a.pinned + b.pinned)
+    }
+
+    /// "3 spaces and 24 pins": a kind there is none of isn't worth a word.
+    var said: String { ImportSource.tally([(spaces, "space"), (pinned, "pin")]) }
+}
+
+/// What came of a sidebar brought over (Browser.takeArc).
+struct SidebarTook: Equatable {
+    /// Spaces that weren't here.
+    var spaces = 0
+    /// Pins made, squares and rows.
+    var pins = 0
+    /// Its pinned pages that came as tabs, where Pinned rows are off, and a
+    /// spaces file's open ones.
+    var tabs = 0
+
+    var isEmpty: Bool { spaces + pins + tabs == 0 }
+
+    static func + (a: SidebarTook, b: SidebarTook) -> SidebarTook {
+        SidebarTook(spaces: a.spaces + b.spaces, pins: a.pins + b.pins, tabs: a.tabs + b.tabs)
+    }
+
+    /// The same words as before it came.
+    var said: String {
+        isEmpty ? "All here already" : ImportSource.tally([(spaces, "space"), (pins + tabs, "pin")])
+    }
+}
+
 enum Arc {
     /// Beside Arc's profiles, under Chromium.base: a test run reads a
     /// made-up one from its own folder.
@@ -114,8 +158,8 @@ enum Arc {
     }
 
     /// How many spaces and pinned things there are, for the sheet's counts.
-    static func counts(profile: String?) -> (spaces: Int, pinned: Int)? {
-        sidebar(profile: profile).map { ($0.spaces.count, $0.pinnedCount + $0.favorites.count) }
+    static func counts(profile: String?) -> SidebarCount? {
+        sidebar(profile: profile).map { SidebarCount($0) }
     }
 
     static func parse(_ data: Data, profile wanted: String?) -> ArcSidebar? {
@@ -371,7 +415,26 @@ extension ImportSource {
         }
     }
 
-    func arcCounts(profile: String?) -> (spaces: Int, pinned: Int)? {
+    /// Whether it keeps such a sidebar at all, from its files being there
+    /// alone: quick enough to ask as the welcome's page is drawn. What is in
+    /// it, arcCounts reads.
+    var hasSidebar: Bool {
+        func there(_ files: URL...) -> Bool { files.contains { FileManager.default.fileExists(atPath: $0.path) } }
+        switch self {
+        case .chromium(let source):
+            switch source.name {
+            case "Arc": return there(Arc.file)
+            case "Ardia": return there(Ardia.folder.appendingPathComponent("session.json"))
+            case "Yab": return there(Yab.folder.appendingPathComponent("spaces.json"), Yab.folder.appendingPathComponent("session.json"))
+            case "Dia": return !DiaTabs.databases(in: source, profile: nil).isEmpty
+            default: return false
+            }
+        case .mozilla(let source): return source.keepsSpaces
+        case .webkit: return false
+        }
+    }
+
+    func arcCounts(profile: String?) -> SidebarCount? {
         switch self {
         case .chromium(let source) where source.name == "Arc": return Arc.counts(profile: profile)
         case .mozilla(let source) where source.keepsSpaces: return Zen.counts(in: source, profile: profile)

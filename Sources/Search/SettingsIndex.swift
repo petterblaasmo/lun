@@ -1476,6 +1476,11 @@ final class LikeArc: ObservableObject {
         return changed
     }
 
+    /// Spaces came over from another browser after it was set up: they stay
+    /// on whatever Undo puts back. Off, every space but the first would be
+    /// out of sight, with the tabs and pins just brought in them.
+    func spacesCame() { before?.spaces = true }
+
     func undo(_ prefs: Preferences) {
         guard let before else { return }
         prefs.restore(before)

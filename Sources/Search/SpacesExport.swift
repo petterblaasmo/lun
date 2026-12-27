@@ -381,10 +381,10 @@ extension Browser {
               let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= SpacesExport.limit,
               let data = try? Data(contentsOf: url), let bundle = SpacesExport.bundle(data)
         else { return nil }
-        let (spaces, pins, tabs) = takeArc(SpacesExport.sidebar(bundle))
+        let took = takeArc(SpacesExport.sidebar(bundle))
         func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n.formatted()) \(one)s" }
-        return spaces + pins + tabs == 0 ? "Those spaces were all here already"
-            : "\(count(spaces, "new space")), \(count(pins, "pin")), \(count(tabs, "tab"))"
+        return took.isEmpty ? "Those spaces were all here already"
+            : "\(count(took.spaces, "new space")), \(count(took.pins, "pin")), \(count(took.tabs, "tab"))"
     }
 }
 
