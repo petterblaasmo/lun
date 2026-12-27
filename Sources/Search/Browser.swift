@@ -147,7 +147,7 @@ final class Browser: NSObject, ObservableObject {
             clearTabSelection()
             // What was found belongs to the page just left; the words typed
             // go on to be looked for on this one.
-            invalidateFindPage(retryOnActiveTab: true)
+            followFind()
             guard let old = oldValue else { return }
             linkStatus.dismiss()
             let left = tabs.first { $0.id == old }
@@ -905,11 +905,11 @@ final class Browser: NSObject, ObservableObject {
     @Published var settingsFind = 0
 
     func openFind() {
-        if active?.page?.kind == .settings {
+        if tabInFront?.page?.kind == .settings {
             settingsFind += 1
             return
         }
-        guard active?.isWeb == true else { return }
+        guard tabInFront?.isWeb == true else { return }
         finding = true
         findFocus += 1
     }
@@ -920,14 +920,15 @@ final class Browser: NSObject, ObservableObject {
         resetFindState()
         // The keyboard back to the page, as in Safari. Left with the window,
         // the Mac's keyboard navigation handed it to the first button next.
-        if let web = active?.built, let window = web.window,
+        if let web = tabInFront?.built, let window = web.window,
            window.firstResponder === window || window.firstResponder is NSText {
             window.makeFirstResponder(web)
         }
     }
 
     func look(forward: Bool) {
-        guard let tab = active else {
+        // The page being read: a peek, while it is over the tab's.
+        guard let tab = tabInFront else {
             missed = false
             findResult = nil
             return
@@ -971,7 +972,7 @@ final class Browser: NSObject, ObservableObject {
         findSteps = 0
         Task { [weak self, weak web] in
             guard let self else { return }
-            guard let web, self.activeID == spec.tab, self.active?.built === web else {
+            guard let web, self.tabInFront?.id == spec.tab, self.tabInFront?.built === web else {
                 if self.findAsking == asking { self.findAsking = nil }
                 return
             }
@@ -987,7 +988,7 @@ final class Browser: NSObject, ObservableObject {
             guard self.findAsking == asking else { return }
             self.findAsking = nil
             if !result.stale, self.findGeneration == generation, self.findSpec == spec,
-               self.activeID == spec.tab, self.active?.built === web {
+               self.tabInFront?.id == spec.tab, self.tabInFront?.built === web {
                 self.findResult = result
                 self.missed = result.available && !result.found
                     && (!result.nativeFallback || !spec.wholeWords || result.wholeWordsAvailable)
@@ -1030,8 +1031,19 @@ final class Browser: NSObject, ObservableObject {
         if let web { clearFind(on: web) }
         guard retryOnActiveTab, finding,
               !needle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-              let tab = active, !tab.loading, tab.isWeb else { return }
+              let tab = tabInFront, !tab.loading, tab.isWeb else { return }
         look(forward: true)
+    }
+
+    /// Another page came in front, a peek over it or away from it: an open
+    /// find bar goes with it, and what was found is the page's just left. A
+    /// peek kept is the same page as before, with its count and its match.
+    /// `another`: over a peek it is another bar than over the tab's page, and
+    /// takes the keys if this one has them.
+    func followFind(another: Bool = false) {
+        if another, finding { seeking.takesKeys = seeking.hasKeys }
+        guard finding || findSpec != nil, findSpec?.tab != tabInFront?.id else { return }
+        invalidateFindPage(retryOnActiveTab: true)
     }
 
     /// ⌘⇧M. Whatever is making noise in this tab stops making noise.
@@ -13189,6 +13201,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                 // the tab has no row yet (#1263).
                 page.didCommit()
                 page.applyRememberedZoom()
+                // A link followed in a peek, under an open find bar.
+                if page.id == tabInFront?.id { invalidateFindPage(retryOnActiveTab: false) }
             }
             return
         }
@@ -13200,10 +13214,8 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // A page that went somewhere else starts a new run of links.
         if linkRun?.opener == tab.id { linkRun = nil }
         tab.extensionReturn.finished(navigation)
-        if tab.id == activeID {
-            invalidateFindPage(retryOnActiveTab: false)
-            linkStatus.dismiss()
-        }
+        if tab.id == tabInFront?.id { invalidateFindPage(retryOnActiveTab: false) }
+        if tab.id == activeID { linkStatus.dismiss() }
         tab.failure = nil
         tab.typing = false
         // Whatever you last set this site to, before it draws a single frame
@@ -13268,7 +13280,15 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // Dark pages again once it has all come in, for a page that drew its
         // look late, or never had a first frame to say so. A peek and a
         // small window stop here: the rest is for a tab in the row.
-        if let tab = popupTab(for: webView) { duskLook(tab) }
+        if let tab = popupTab(for: webView) {
+            duskLook(tab)
+            // The find bar still open over a page that has just come in: look
+            // for the same words on it.
+            if tab.id == tabInFront?.id, finding, findSpec == nil,
+               !needle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                look(forward: true)
+            }
+        }
         guard let tab = anyTab(for: webView), let url = tab.address else { return }
         // Again, for a page whose top came in late.
         tab.tint.changed(tab.built)
@@ -13276,12 +13296,6 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if ownBoxWatch == tab.id { watchOwnBox(tab) }
         let typed = typedTo.removeValue(forKey: tab.id)
         tab.uncover()
-        // The find bar still open over a page that has just come in: look
-        // for the same words on it.
-        if tab.id == activeID, finding, findSpec == nil,
-           !needle.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            look(forward: true)
-        }
         tellStore(tab)
         // A page that arrived after a password went out: did the sign-in take?
         tab.settleSignIn()

@@ -33,6 +33,18 @@ class SlidingHost<Content: View>: NSHostingView<Content> {
         slide(from: start, to: (0, 1), on: kind)
     }
 
+    /// In its place already, with nothing to see: it was drawn right there a
+    /// frame ago by something else.
+    func stand() {
+        guard leaving || !came else { return }
+        came = true
+        leaving = false
+        slides += 1
+        setAccessibilityHidden(false)
+        layer?.removeAnimation(forKey: SlideKey.offset)
+        layer?.removeAnimation(forKey: SlideKey.fade)
+    }
+
     /// Out to `offset`, then `gone`, which takes it out of its superview: at
     /// once where nothing should move. Asked again on the way, nothing.
     func go(to offset: CGFloat, on kind: Motion.Kind, then gone: @escaping @MainActor () -> Void) {

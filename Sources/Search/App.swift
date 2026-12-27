@@ -202,7 +202,7 @@ struct SearchApp: App {
                 Button("Find on Page…") { run("edit.find") }
                     .shortcut("edit.find")
                     // On the Settings tab, ⌘F finds a setting.
-                    .disabled(aside || !(browser.active?.isWeb ?? false) && browser.active?.page?.kind != .settings)
+                    .disabled(aside || !(browser.tabInFront?.isWeb ?? false) && browser.tabInFront?.page?.kind != .settings)
                 Button("Find Next") { run("edit.findNext") }
                     .shortcut("edit.findNext")
                     .disabled(aside || !browser.finding)
@@ -1089,7 +1089,7 @@ struct ContentView: View {
                     }
                 }
                 .overlay(alignment: .topTrailing) {
-                    if browser.finding {
+                    if browser.finding, !browser.peekInFront {
                         FindBar(browser: browser)
                             // Down with the bars over the page's top, not under them.
                             .offset(y: revealed)
@@ -2561,7 +2561,8 @@ struct ContentView: View {
                 return true
             }
             if browser.peekInFront {
-                browser.closePeek()
+                // The find bar over it first, then the peek.
+                if browser.finding { browser.closeFind() } else { browser.closePeek() }
                 return true
             }
             // The column its key brought out, unless its address field is

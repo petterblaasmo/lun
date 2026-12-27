@@ -1431,6 +1431,13 @@ extension AnyTransition {
         .move(edge: edge).combined(with: .opacity)
     }
 
+    /// The find bar over a peek, as far as the stage's own slides over a
+    /// tab's page (SlidingHost).
+    static var findBar: AnyTransition {
+        .asymmetric(insertion: .offset(y: Motion.barIn).combined(with: .opacity),
+                    removal: .offset(y: Motion.barOut).combined(with: .opacity))
+    }
+
     /// One page of several replacing another: in from where it is going,
     /// out the other way.
     static func page(forward: Bool) -> AnyTransition {

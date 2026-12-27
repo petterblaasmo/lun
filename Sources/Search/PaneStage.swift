@@ -229,11 +229,15 @@ final class PaneStage: NSView {
     private var focused: Tab.ID?
     private var findBar: FindHost?
     private var findWidth: CGFloat?
+    /// The bar coming next was over a peek, which is now the page here
+    /// (Browser.landPeek): in its place at once.
+    var findStands = false
 
     /// The controls belong to the stage so they stay above WebKit, below
     /// window panels, and follow every layout of the focused page. Kept
     /// until the bar has faded; ⌘F before then has the same one turn round.
     func showFind(_ browser: Browser?) {
+        defer { findStands = false }
         guard let browser else {
             findBar?.go(to: Motion.barOut, on: .quick) { [weak self] in
                 self?.findBar?.removeFromSuperview()
@@ -257,7 +261,7 @@ final class PaneStage: NSView {
             view.onPillFrame = bar.rootView.onPillFrame
             bar.rootView = view
         }
-        bar.come(from: Motion.barIn, on: .settle)
+        if findStands { bar.stand() } else { bar.come(from: Motion.barIn, on: .settle) }
         needsLayout = true
     }
 
@@ -647,9 +651,9 @@ final class PaneStage: NSView {
                     findWidth = page.width
                     bar.rootView.availableWidth = page.width
                 }
-                let width = min(440, page.width)
+                let width = min(FindHost.room.width, page.width)
                 bar.frame = CGRect(x: page.maxX - width, y: page.minY,
-                                   width: width, height: min(60, page.height))
+                                   width: width, height: min(FindHost.room.height, page.height))
             }
         }
         if let host = pairingCard {
@@ -1381,7 +1385,9 @@ extension PaneStage {
 /// The find bar's box over the page's corner is wider and taller than its
 /// pill; a press where the pill isn't goes to the page under it, rather than
 /// to the box, which would have kept the click or carried the window off.
-private final class FindHost: SlidingHost<FindBar> {
+final class FindHost: SlidingHost<FindBar> {
+    /// The most of the page's corner it takes.
+    static let room = CGSize(width: 440, height: 60)
     var pillFrame = CGRect.zero
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -1476,6 +1482,34 @@ struct CardsOverPage: View {
                 PairingOver(browser: browser, pairing: pairing)
             }
         }
+    }
+}
+
+/// The find bar over a page that isn't on a PaneStage, a peek's (PeekFind):
+/// in a host of its own there too, so it is over WebKit's page, and a press
+/// beside its pill is the page's.
+struct FindOver: NSViewRepresentable {
+    let browser: Browser
+    let pageWidth: CGFloat
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: FindHost, context: Context) -> CGSize? {
+        guard let width = proposal.width, let height = proposal.height, width.isFinite, height.isFinite else { return nil }
+        return CGSize(width: width, height: height)
+    }
+
+    func makeNSView(context: Context) -> FindHost {
+        let host = FindHost(rootView: FindBar(browser: browser, availableWidth: pageWidth))
+        host.sizingOptions = []
+        host.rootView.onPillFrame = { [weak host] in host?.pillFrame = $0 }
+        return host
+    }
+
+    func updateNSView(_ host: FindHost, context: Context) {
+        // Closed, it keeps the words it had while it fades (FindState).
+        guard browser.finding, host.rootView.seeking !== browser.seeking || host.rootView.availableWidth != pageWidth else { return }
+        var bar = FindBar(browser: browser, availableWidth: pageWidth)
+        bar.onPillFrame = host.rootView.onPillFrame
+        host.rootView = bar
     }
 }
 

@@ -113,6 +113,7 @@ extension Browser {
         }
         // Not in the row, so extensions are told of it here (see openedAside).
         if #available(macOS 15.4, *) { Extensions.of(profileID).openedAside(page, over: self) }
+        followFind(another: true)
     }
 
     /// The tab a link on this page is peeked at from, by the click or by
@@ -219,6 +220,7 @@ extension Browser {
         settleCapture(for: page)
         if let web = page.built { cancelDisplay(for: web) }
         page.close()
+        followFind(another: true)
     }
 
     /// Kept, by ⌘O, ⌘↩, its button or a pinch: the panel grows to the place
@@ -276,6 +278,11 @@ extension Browser {
         let seen = peekInFront, grown = peekGrowth != nil
         let from = peekSource
         let place = seen ? placeForNew() : placeForLink(from: from)
+        // The find bar over it is over the tab from here on, where it is.
+        if seen, finding {
+            seeking.takesKeys = seeking.hasKeys
+            if let window { PaneStage.stages.object(forKey: window)?.findStands = true }
+        }
         // Kept from a grouped tab, it joins that group, as a link opened
         // from there does (see open).
         if prefs.usesTabGroups, !page.shy, let from { page.groupID = from.groupID }
@@ -394,6 +401,7 @@ struct PeekPanel: View {
                 }
                 .frame(width: frame.width, height: frame.height)
                 .offset(x: frame.minX, y: frame.minY)
+            PeekFind(browser: browser, finding: browser.finding, page: frame)
             // They stay where they were and are gone at once: the panel
             // grows over them.
             if growth == nil {
@@ -455,6 +463,26 @@ struct PeekPanel: View {
             .help(help)
             .hovers($hovering)
         }
+    }
+}
+
+/// Find on Page, in the corner of the peek it looks in: where the stage has
+/// it over a tab's page (PaneStage.showFind), sliding as far.
+private struct PeekFind: View {
+    let browser: Browser
+    let finding: Bool
+    let page: CGRect
+
+    var body: some View {
+        let width = min(FindHost.room.width, page.width)
+        ZStack {
+            if finding {
+                FindOver(browser: browser, pageWidth: page.width).transition(.findBar)
+            }
+        }
+        .frame(width: width, height: min(FindHost.room.height, page.height))
+        .offset(x: page.maxX - width, y: page.minY)
+        .animation(finding ? Motion.settle : Motion.quick, value: finding)
     }
 }
 

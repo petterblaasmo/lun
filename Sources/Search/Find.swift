@@ -15,6 +15,13 @@ final class FindState: ObservableObject {
     /// Goes up with every ⌘F, for the field to take the keys.
     @Published var focus: Int
     @Published var result: PageFind.Result?
+    /// Whether the bar that comes in next takes the keys: the first with
+    /// these words does. One that takes over from another as a peek comes or
+    /// goes does only if that one had them (Browser.followFind): with the
+    /// caret in the page, it stays there.
+    var takesKeys = true
+    /// Whether the field has them now, by the bar's own word.
+    var hasKeys = false
 
     /// `focus`: where the one before had got to, so that a bar turned round
     /// on its way out hears the next ⌘F as one more.
@@ -159,8 +166,9 @@ struct FindBar: View {
                maxHeight: availableWidth == nil ? nil : .infinity, alignment: .topTrailing)
         .coordinateSpace(name: "find")
         .animation(Motion.quick, value: seeking.missed)
-        .onAppear(perform: focus)
+        .onAppear { if seeking.takesKeys { focus() } }
         .onChange(of: seeking.focus) { _, _ in focus() }
+        .onChange(of: focused) { _, now in seeking.hasKeys = now }
     }
 
     /// Return goes to the next match and ⇧Return to the one before, as in
@@ -177,6 +185,7 @@ struct FindBar: View {
     /// Not once it is closed: the page has the keys then, and the bar is only
     /// fading.
     private func focus() {
+        seeking.takesKeys = false
         focused = true
         DispatchQueue.main.async {
             if !focused, open { focused = true }
