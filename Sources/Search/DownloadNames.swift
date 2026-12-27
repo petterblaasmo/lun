@@ -164,8 +164,10 @@ enum DownloadNames {
         let tellsCase: Bool
 
         init(_ folder: URL) {
+            // What a link leads to: asked of the link, these are its own.
+            let folder = folder.resolvingSymlinksInPath()
             let values = try? folder.resourceValues(forKeys: [.canonicalPathKey, .volumeSupportsCaseSensitiveNamesKey])
-            path = values?.canonicalPath ?? folder.resolvingSymlinksInPath().standardizedFileURL.path
+            path = values?.canonicalPath ?? folder.standardizedFileURL.path
             tellsCase = values?.volumeSupportsCaseSensitiveNames == true
         }
 
