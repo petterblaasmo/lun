@@ -113,17 +113,15 @@ enum AgentFiles {
 
 /// One download in an agent's tab, saved into its folder.
 @MainActor
-final class AgentDownload: NSObject, WKDownloadDelegate {
-    /// Names taken by downloads still running, so two at once never pick
-    /// the same free name.
-    private static var taken: Set<String> = []
-
+final class AgentDownload: NSObject, WKDownloadDelegate, ComingIn {
     let download: WKDownload
     private let folder: URL
     private let page: URL?
     private let changed: (AgentFile) -> Void
     private(set) var file: AgentFile
     private var saved: URL?
+    /// The folder can be your Downloads: its names and yours are one row.
+    var claim: URL? { file.done || file.failed ? nil : saved }
     private var watch: NSKeyValueObservation?
 
     init(_ download: WKDownload, into folder: URL, page: URL?, changed: @escaping (AgentFile) -> Void) {
@@ -157,16 +155,9 @@ final class AgentDownload: NSObject, WKDownloadDelegate {
             fail()
             return completionHandler(nil)
         }
-        let name = AgentFiles.name(suggestedFilename)
-        var place = Browser.free(name, in: folder)
-        var n = 2
-        while Self.taken.contains(place.path) {
-            let stem = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
-            place = Browser.free(ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)", in: folder)
-            n += 1
-        }
-        Self.taken.insert(place.path)
+        let place = DownloadNames.free(AgentFiles.name(suggestedFilename), in: folder)
         saved = place
+        Shared.fetches.follow(self)
         file.name = place.lastPathComponent
         changed(file)
         AgentControl.log.notice("an agent's download is going into its folder")
@@ -175,7 +166,6 @@ final class AgentDownload: NSObject, WKDownloadDelegate {
 
     func downloadDidFinish(_ download: WKDownload) {
         guard let saved else { return }
-        Self.taken.remove(saved.path)
         Browser.markDownloaded(saved, from: download.originalRequest?.url, on: page)
         file.bytes = Int64((try? saved.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
         file.done = true
@@ -189,10 +179,7 @@ final class AgentDownload: NSObject, WKDownloadDelegate {
 
     private func fail() {
         guard !file.done, !file.failed else { return }
-        if let saved {
-            Self.taken.remove(saved.path)
-            try? FileManager.default.removeItem(at: saved)
-        }
+        if let saved { try? FileManager.default.removeItem(at: saved) }
         file.failed = true
         watch = nil
         changed(file)

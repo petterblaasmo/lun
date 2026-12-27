@@ -9677,7 +9677,7 @@ final class Browser: NSObject, ObservableObject {
         // The page went on to a PDF while its name was being chosen.
         if tab.showsPDF {
             let name = file.deletingPathExtension().lastPathComponent + ".pdf"
-            return exportShownPDF(tab, to: Browser.free(name, in: file.deletingLastPathComponent()), finished: finished)
+            return exportShownPDF(tab, to: DownloadNames.free(name, in: file.deletingLastPathComponent()), finished: finished)
         }
         // Where it was saved from goes with the file, but not a private tab's.
         let page = tab.shy || !tab.web.configuration.websiteDataStore.isPersistent ? nil : tab.web.url
@@ -12707,7 +12707,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// it follows by itself, whose small window goes on with this one.
     func retryDownload(_ entry: FetchEntry, after ended: WKDownload? = nil) {
         let folder = entry.destination?.deletingLastPathComponent() ?? downloadsFolder
-        guard let operation = fetches.beginRetry(entry, destination: { Self.free(entry.retryName, in: folder) }),
+        guard let operation = fetches.beginRetry(entry, destination: { DownloadNames.free(entry.retryName, in: folder) }),
               let request = operation.request else { return }
         operation.webView.startDownload(using: request) { download in
             if let ended { LittleWindow.fileAskedAgain(ended, as: download) }
@@ -13689,7 +13689,7 @@ extension Browser: WKDownloadDelegate {
     /// and a folder picked from a private window isn't remembered.
     private func whereToSave(_ name: String, isPrivate: Bool) -> URL? {
         let name = Browser.fileName(name), downloads = downloadsFolder
-        guard prefs.asksWhereToSave else { return Browser.free(name, in: downloads) }
+        guard prefs.asksWhereToSave else { return DownloadNames.free(name, in: downloads) }
         guard let file = askWhere(name, in: prefs.panelFolder(for: downloads)) else { return nil }
         if !isPrivate { prefs.savedLast(in: file.deletingLastPathComponent(), for: downloads) }
         return file
@@ -13721,15 +13721,18 @@ extension Browser: WKDownloadDelegate {
     /// again saved "Photo 1 2.jpg" beside the file meant to be replaced. The
     /// old file goes to the Trash first, where it can still be found; if it
     /// won't go, the new one takes a free name beside it instead of failing.
-    nonisolated static func makingWay(
+    /// So it does beside a file still coming in: that one is another
+    /// download's, half-written, and is never thrown away under it.
+    static func makingWay(
         for file: URL,
         remove: (URL) throws -> Void = { try FileManager.default.trashItem(at: $0, resultingItemURL: nil) }
     ) -> URL {
-        let files = FileManager.default
-        guard files.fileExists(atPath: file.path) else { return file }
-        try? remove(file)
-        if !files.fileExists(atPath: file.path) { return file }
-        return free(file.lastPathComponent, in: file.deletingLastPathComponent())
+        if !DownloadNames.isClaimed(file) {
+            guard DownloadNames.exists(file) else { return file }
+            try? remove(file)
+            if !DownloadNames.exists(file) { return file }
+        }
+        return DownloadNames.free(file.lastPathComponent, in: file.deletingLastPathComponent())
     }
 
     /// The folders in a name an extension asked for ("photos/2026/a.jpg"),
@@ -13750,8 +13753,8 @@ extension Browser: WKDownloadDelegate {
         let folder = folders.reduce(downloadsFolder) { $0.appendingPathComponent($1, isDirectory: true) }
         guard folder.standardizedFileURL.path.hasPrefix(downloadsFolder.standardizedFileURL.path + "/"),
               (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
-        else { return Browser.free(name, in: downloadsFolder) }
-        return Browser.free(name, in: folder)
+        else { return DownloadNames.free(name, in: downloadsFolder) }
+        return DownloadNames.free(name, in: folder)
     }
 
     private static func fileName(_ name: String) -> String {
@@ -13871,20 +13874,9 @@ extension Browser: WKDownloadDelegate {
         guard entry.state == .failed, let refused = entry.destination?.deletingLastPathComponent() else { return }
         let target: URL
         if downloadsFolder.standardizedFileURL != refused.standardizedFileURL, Browser.canWrite(in: downloadsFolder) {
-            // Not a name another download is about to write: refused together,
-            // they all come here at once, before any file is made.
-            let taken = Set(fetches.entries.compactMap { $0 === entry ? nil : $0.destination?.standardizedFileURL.path })
-            var name = entry.retryName
-            var file = Self.free(name, in: downloadsFolder)
-            var n = 2
-            while taken.contains(file.standardizedFileURL.path) {
-                let stem = (entry.retryName as NSString).deletingPathExtension
-                let ext = (entry.retryName as NSString).pathExtension
-                name = ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"
-                file = Self.free(name, in: downloadsFolder)
-                n += 1
-            }
-            target = file
+            // Refused together, they all come here at once, before any file
+            // is made: each is given a name of its own.
+            target = DownloadNames.free(entry.retryName, in: downloadsFolder)
         } else {
             // One question at a time: those that fail while it is up wait
             // for its answer, and follow the folder picked.
@@ -13934,21 +13926,6 @@ extension Browser: WKDownloadDelegate {
         guard files.createFile(atPath: probe.path, contents: nil) else { return false }
         try? files.removeItem(at: probe)
         return true
-    }
-
-    /// WebKit refuses to write over a file that is already there, so the name
-    /// gains a number rather than the download quietly failing.
-    nonisolated static func free(_ name: String, in folder: URL) -> URL {
-        let stem = (name as NSString).deletingPathExtension
-        let ext = (name as NSString).pathExtension
-        var candidate = folder.appendingPathComponent(name)
-        var n = 2
-        while FileManager.default.fileExists(atPath: candidate.path) {
-            let next = ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"
-            candidate = folder.appendingPathComponent(next)
-            n += 1
-        }
-        return candidate
     }
 }
 

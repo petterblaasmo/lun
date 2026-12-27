@@ -6,7 +6,7 @@ import WebKit
 /// store it was asked with live only for this process; neither is part of
 /// the saved history.
 @MainActor
-final class FetchEntry: ObservableObject, Identifiable {
+final class FetchEntry: ObservableObject, Identifiable, ComingIn {
     enum State: Equatable {
         case downloading
         case pausing
@@ -86,6 +86,9 @@ final class FetchEntry: ObservableObject, Identifiable {
     let page: URL?
     private(set) var store: WKWebsiteDataStore?
     var destination: URL?
+    /// Its name is its own from when it is given until it has ended (see
+    /// DownloadNames). A paused one may still have no file: nothing had come.
+    var claim: URL? { state == .failed ? nil : destination }
     /// The name asked for, before " 2" and so on: a retry is numbered afresh.
     var retryName: String
     /// Going to the downloads folder of its own accord, not to one you
@@ -355,6 +358,14 @@ final class FetchEntry: ObservableObject, Identifiable {
 final class Fetches: ObservableObject {
     @Published private(set) var entries: [FetchEntry] = []
 
+    /// Everything with a file on its way in, a private window's and a coding
+    /// agent's too. Each says itself whether its name is still its own, and
+    /// none is kept here, so no name can stay taken after its download.
+    private let comingIn = NSHashTable<AnyObject>.weakObjects()
+    func follow(_ one: ComingIn) { comingIn.add(one) }
+    /// The places given out, whether or not their files are there yet.
+    var claims: [URL] { comingIn.allObjects.compactMap { ($0 as? ComingIn)?.claim } }
+
     /// A running download, or one just done: the circle is up.
     @Published private(set) var showing = false
     /// How far the running ones are, together; nil while none says its size.
@@ -446,6 +457,7 @@ final class Fetches: ObservableObject {
             let name = suggested.flatMap { $0.isEmpty ? nil : $0 } ?? "download"
             let made = FetchEntry(name: name, request: request, webView: webView)
             made.download = download
+            follow(made)
             if listed { entries.append(made) }
             entry = made
             started += 1

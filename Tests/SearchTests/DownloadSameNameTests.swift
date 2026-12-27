@@ -1,0 +1,127 @@
+import AppKit
+import WebKit
+import XCTest
+@testable import Search
+
+/// Downloads of one name, asked for in the same moment (#1773): WebKit makes
+/// a file a moment after it is told where, so a name already given out has to
+/// count as taken. Given the same place, one of the two failed with "Cannot
+/// create file" or "cancelled", or never ended at all.
+@MainActor
+final class DownloadSameNameTests: XCTestCase {
+    private var world: DownloadWorld!
+    private var browser: Browser { world.browser }
+
+    override class func setUp() {
+        TestWorld.enter()
+        super.setUp()
+    }
+
+    override func setUp() async throws {
+        try await super.setUp()
+        world = try DownloadWorld()
+    }
+
+    override func tearDown() async throws {
+        await world?.close()
+        world = nil
+        Browser.checksFolderForTest = nil
+        Browser.picksForTest = nil
+        try await super.tearDown()
+    }
+
+    /// Two files the server answers for in the same moment.
+    private func twins(_ round: Int, _ one: String = "fixture.bin", _ other: String = "fixture.bin") -> [String] {
+        let paths = ["/twin-\(round)-a.bin", "/twin-\(round)-b.bin"]
+        func named(_ name: String) -> String {
+            "attachment; filename*=UTF-8''" + name.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
+        }
+        world.fixture.answer(paths[0], .init(disposition: named(one), bytes: 40_000, with: paths[1]))
+        world.fixture.answer(paths[1], .init(disposition: named(other), bytes: 50_000, with: paths[0]))
+        return paths
+    }
+
+    func testTwoOfOneNameAtOnceAreTwoFiles() async throws {
+        let tab = try await world.page()
+        for round in 1...6 {
+            for path in twins(round) { await world.start(path, in: tab) }
+            try await world.wait("round \(round)") { world.quiet && browser.loot.kept.count == 2 * round }
+        }
+        XCTAssertEqual(world.saved.count, 12)
+        XCTAssertEqual(Set(world.saved), Set(["fixture.bin"] + (2...12).map { "fixture \($0).bin" }))
+        XCTAssertEqual(world.saved.compactMap(world.size).sorted(), Array(repeating: 40_000, count: 6) + Array(repeating: 50_000, count: 6))
+        XCTAssertEqual(browser.prefs.downloads.standardizedFileURL, world.folder.standardizedFileURL)
+    }
+
+    func testNamesTheDiskTakesForOneAreTwoFilesToo() async throws {
+        let tab = try await world.page()
+        let pairs = [("Bilde.png", "bilde.png"),
+                     ("blå.png".precomposedStringWithCanonicalMapping, "blå.png".decomposedStringWithCanonicalMapping)]
+        for (round, pair) in pairs.enumerated() {
+            for path in twins(round, pair.0, pair.1) { await world.start(path, in: tab) }
+            try await world.wait(pair.0) { world.quiet && browser.loot.kept.count == 2 * (round + 1) }
+        }
+        XCTAssertEqual(world.saved.compactMap(world.size).sorted(), [40_000, 40_000, 50_000, 50_000])
+    }
+
+    /// A private window's download has no row, and its name is as taken.
+    func testAPrivateWindowsNameIsTakenForAllTheOthers() async throws {
+        let open = try await world.page(), shy = try await world.page(shy: true)
+        let paths = twins(1)
+        await world.start(paths[0], in: open)
+        await world.start(paths[1], in: shy)
+        try await world.wait { world.quiet && world.saved.count == 2 }
+        XCTAssertEqual(world.saved.compactMap(world.size).sorted(), [40_000, 50_000])
+        XCTAssertEqual(browser.loot.kept.count, 1, "the private one is listed nowhere")
+    }
+
+    /// However a download ends, its name is there for the next one.
+    func testANameIsGivenBackWhenItsDownloadEnds() async throws {
+        let tab = try await world.page()
+        func claimed() -> [String] {
+            browser.fetches.claims.filter { $0.deletingLastPathComponent().standardizedFileURL == world.folder.standardizedFileURL }
+                .map(\.lastPathComponent).sorted()
+        }
+        // Finished, and its file taken away.
+        await world.start("/done.bin", in: tab)
+        try await world.wait { !claimed().isEmpty }
+        try await world.wait { world.quiet }
+        XCTAssertEqual(claimed(), [])
+        try FileManager.default.removeItem(at: world.folder.appendingPathComponent("fixture.bin"))
+
+        // Cancelled.
+        let entry = await world.start("/cancel.bin", in: tab)
+        try await world.wait { (entry?.completedBytes ?? 0) > 0 }
+        XCTAssertEqual(claimed(), ["fixture.bin"])
+        browser.cancelDownload(try XCTUnwrap(entry))
+        try await world.wait { world.quiet }
+        XCTAssertEqual(claimed(), [])
+        XCTAssertEqual(world.saved, [])
+
+        // Failed: tried again it has its own name, not a number.
+        let failed = await world.start("/retry.bin", in: tab)
+        try await world.wait { failed?.state == .failed }
+        XCTAssertEqual(claimed(), [])
+        browser.retryDownload(try XCTUnwrap(failed))
+        XCTAssertEqual(claimed(), ["fixture.bin"], "its again from the moment it is asked for")
+        try await world.wait { world.quiet }
+        XCTAssertEqual(world.saved, ["fixture.bin"])
+
+        // The save panel called off.
+        browser.prefs.asksWhereToSave = true
+        Browser.picksForTest = { _, _ in nil }
+        await world.start("/called-off.bin", in: tab)
+        try await world.wait { world.quiet }
+        XCTAssertEqual(claimed(), [])
+    }
+
+    /// The PDF bar writes its file at once, past a name given out.
+    func testThePDFBarsFileGoesPastADownloadsName() async throws {
+        let tab = try await world.page()
+        let entry = await world.start("/cancel.bin", in: tab)
+        try await world.wait { entry?.destination != nil }
+        browser.webView(tab.web, saveDataToFile: Data("%PDF".utf8), suggestedFilename: "fixture.bin",
+                        mimeType: "application/pdf", originatingURL: nil)
+        XCTAssertTrue(world.saved.contains("fixture 2.bin"), "\(world.saved)")
+    }
+}
