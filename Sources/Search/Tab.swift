@@ -1354,7 +1354,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private var memory: Any?
 
     /// What that history leaves out: the page's sessionStorage (KeptSession)
-    /// and its place in a part of it that scrolls by itself (KeptPlace). Set
+    /// and its place where WebKit doesn't put it back (KeptPlace). Set
     /// and dropped with `memory`, but for a wake: these stay until the woken
     /// page has arrived. On the tab, not in a list of every sleeping tab's:
     /// another window's tab going to sleep once took this one's with it.
@@ -1950,7 +1950,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if let kept = KeptSession.script(for: self) {
             scripts.append(WKUserScript(source: kept, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Web.world))
         }
-        // Its place in a part of the page that scrolls by itself (KeptPlace).
+        // Its place, in a part of the page that scrolls by itself or on a
+        // page that draws its list late (KeptPlace).
         if let place = KeptPlace.script(for: self) {
             scripts.append(WKUserScript(source: place, injectionTime: .atDocumentStart, forMainFrameOnly: true, in: Web.world))
         }

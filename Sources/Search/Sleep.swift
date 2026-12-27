@@ -596,7 +596,8 @@ enum KeptSession {
     }
 }
 
-// A tab wakes where it was in a page that scrolls inside itself (idea 1149).
+// A tab wakes where it was, in a page that scrolls inside itself (idea 1149)
+// and in one that draws its list late.
 //
 // The view made to wake a tab brings back the window's scroll with its
 // history (`interactionState`), and nothing else. Google Docs, Sheets, Notion
@@ -611,6 +612,13 @@ enum KeptSession {
 // once the person has scrolled, clicked or typed; never once the page has
 // moved the element itself; and only for the woken document, not a later one
 // in the tab (dropped as it commits, like KeptSession). Held in memory only.
+//
+// With nothing scrolled inside the page, the window's own scroll is kept the
+// same way. WebKit puts it back as the page loads, and gives up once it has:
+// a feed or a single-page site that draws its list a moment later was still
+// too short then, and woke at its top, or at what was its foot. The page's
+// own choice stands here too: a place it scrolls to once it has drawn, its
+// foot included, and the part its address names (#part).
 @MainActor
 enum KeptPlace {
     private static let read = """
@@ -627,7 +635,10 @@ enum KeptPlace {
               if (a > area) { best = el; area = a; }
             }
             // Not a menu or a list off to the side: a quarter of the page at least.
-            if (!best || area < view / 4) return null;
+            if (!best || area < view / 4) {
+              const [x, y] = [Math.round(scrollX), Math.round(scrollY)];
+              return x || y ? JSON.stringify([location.href, '', '', y, x]) : null;
+            }
             const step = (el) => {
               let i = 1;
               for (let s = el.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === el.tagName) i++;
@@ -651,7 +662,8 @@ enum KeptPlace {
         """
 
     /// Read the page before its view goes: `[address, path, classes, top, left]`
-    /// as JSON. A page that doesn't answer keeps nothing.
+    /// as JSON, with no path for the window's own scroll. A page that doesn't
+    /// answer keeps nothing.
     static func capture(_ tab: Tab, then: @escaping (String?) -> Void) {
         guard let web = tab.built else { return then(nil) }
         web.evaluateJavaScript(read, in: nil, in: Web.world) { result in
@@ -677,7 +689,19 @@ enum KeptPlace {
                 // The person's own, not one the page made up.
                 const person = (e) => { if (e.isTrusted) stop(); };
                 for (const t of kinds) addEventListener(t, person, true);
+                // No path: the window's own scroll.
+                const whole = !path, want = [top, left];
+                const near = (a, b) => Math.abs(a - b) <= 1;
+                // On the part its address names, the page's choice.
+                const aimed = () => {
+                  const part = location.hash.length > 1 && document.querySelector(':target');
+                  if (!part) return false;
+                  const y = part.getBoundingClientRect().top;
+                  return y > -2 && y < innerHeight;
+                };
+                let short = '';
                 const find = () => {
+                  if (whole) return document.body && document.scrollingElement;
                   let el = null;
                   try { el = document.querySelector(path); } catch (e) {}
                   if (!el && like) { try { const all = document.querySelectorAll(like); if (all.length === 1) el = all[0]; } catch (e) {} }
@@ -690,14 +714,26 @@ enum KeptPlace {
                   const el = find();
                   if (!el) return;
                   const now = [el.scrollTop, el.scrollLeft];
+                  const far = [el.scrollHeight - el.clientHeight, el.scrollWidth - el.clientWidth];
+                  if (whole && !placed) {
+                    // WebKit put it back already, or as far as a page still
+                    // too short goes: its foot then, nobody's choice.
+                    const there = (n, i) => near(n, want[i]);
+                    const ends = (n, i) => far[i] < Math.abs(want[i]) && near(Math.abs(n), far[i]);
+                    if (now.every(there)) placed = [...now];
+                    else if (now.every((n, i) => there(n, i) || ends(n, i)) && !aimed()) short = String(now);
+                    if (!placed && String(now) === short) now[0] = now[1] = 0;
+                  }
                   // Moved by the page itself since: its place, not ours.
                   if (placed ? (now[0] !== placed[0] || now[1] !== placed[1]) && (now[0] || now[1])
                              : (now[0] || now[1])) return stop();
-                  if (el.scrollHeight - el.clientHeight < Math.abs(top) || el.scrollWidth - el.clientWidth < Math.abs(left)) return;
-                  el.scrollTop = top; el.scrollLeft = left;
+                  // To the pixel: a place at the very foot was rounded.
+                  if (far[0] + 1 < Math.abs(top) || far[1] + 1 < Math.abs(left)) return;
+                  if (whole) scrollTo({ top, left, behavior: 'instant' });
+                  else { el.scrollTop = top; el.scrollLeft = left; }
                   placed = [el.scrollTop, el.scrollLeft];
                   // There, and stays there a moment: an app that lays out again may move it back to the top.
-                  if (placed[0] === top && placed[1] === left && !look.at) look.at = Date.now();
+                  if (near(placed[0], top) && near(placed[1], left) && !look.at) look.at = Date.now();
                   if (look.at && Date.now() - look.at > 1500) stop();
                 };
                 timer = setInterval(look, 100);
