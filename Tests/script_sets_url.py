@@ -88,8 +88,8 @@ def until(done, within=10):
     return False
 
 
-def page(url):
-    id = sv.sp("open", url=url)["resultID"]
+def page(url, **f):
+    id = sv.sp("open", url=url, **f)["resultID"]
     until(lambda: js(id, "document.readyState") == "complete" and js(id, "location.href") == url)
     return id
 
@@ -164,13 +164,19 @@ def refusals(t, n, two):
     secret = state()["activeID"]
     js(secret, f"location.href = '{SITE}/private'; true")
     there(secret, f"{SITE}/private")
-    last = page(f"{SITE}/last")
+    # What a private tab opens goes to a private window (#352).
+    sv.sp("open", url=f"{SITE}/secret")
+    t.ok("a private window beside it", until(lambda: [x["url"] for x in state(2)["tabs"]] == [f"{SITE}/secret"]))
+    said = script(2, set=FOCUS, tab=1, wait=0.5)
+    t.ok("a private window has no tab to a script", (said["number"], said["windows"][1]["tabs"], said["windows"][1]["current"]) == (-1719, [], None), said)
+    t.ok("  and its page stays", state(2)["tabs"][0]["url"] == f"{SITE}/secret", state(2)["tabs"])
+    sv.cmd({"do": "windows", "action": "close", "n": 2})
+    time.sleep(1)
+    sv.sp("select", id=two)
+    page(f"{SITE}/last", atEnd=True)
     private = f"{SITE}/private"
-    if row(last)["shy"]:
-        t.ok("a tab opened from a private one is private too", True)
-        sv.sp("close", id=last)
-        sv.sp("select", id=two)
-        last = page(f"{SITE}/last")
+    order = [x["url"] for x in state()["tabs"]]
+    t.ok("a private tab between two others", 0 < order.index(private) < len(order) - 1, order)
     now = tabs()
     t.ok("a private tab isn't in the list", private not in now and len(now) == len(listed) + 1, now)
     t.ok("nor its title", "private" not in script()["windows"][0]["names"])
@@ -221,11 +227,11 @@ def asleep(t):
     script(back=True, tab=n)
     t.ok("nobody there: Back brings the page it slept on", there(first, f"{SITE}/deep"), failed())
 
-    # A pin.
+    # A pin, asleep as Put to Sleep leaves it.
     pin = page(f"{SITE}/pinned")
     sv.cmd({"do": "pin", "id": pin})
     sv.sp("select", id=front)
-    sv.sp("sleep", id=pin)
+    sv.cmd({"do": "sleep", "id": pin, "hand": True})
     slept = until(lambda: row(pin)["asleep"], 4)
     t.ok("a pin asleep", slept, row(pin))
     script(set=FOCUS, tab=number(f"{SITE}/pinned"))
