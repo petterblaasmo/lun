@@ -215,6 +215,17 @@ struct ICloudLedger: Codable, Equatable {
     /// device's places from then are not offered here either, though that
     /// device still has them. Optional, so a ledger from before it reads.
     var cleared: [Cleared]?
+    /// Lists every device shares whose version in iCloud this Lun can't
+    /// read, as they came: a newer Lun wrote them. Ours isn't sent over one
+    /// (ICloudSync.outgoing), and a Lun that can read it takes it at its
+    /// first launch (`reread`), since iCloud won't hand it over again.
+    /// Optional, so a ledger from before it reads.
+    var unread: [String: Unread]?
+
+    struct Unread: Codable, Equatable {
+        var data: Data
+        var at: Date
+    }
 
     struct Cleared: Codable, Equatable {
         var from: Date
@@ -1103,6 +1114,7 @@ final class ICloudSync: ObservableObject {
         // A Mac that hasn't joined settles it when it has (`join`), once it
         // has seen whether there is one.
         if ledger.joined || ledger.knowsZone { engine?.makesZone(!ledger.knowsZone) }
+        reread()
         // What the last run offered and never saw taken (a quit came first).
         if let unsent = ledger.unsent, !unsent.isEmpty { engine?.save(unsent.sorted()) }
         let poke: (Notification) -> Void = { [weak self] _ in self?.schedule() }
@@ -1721,26 +1733,53 @@ final class ICloudSync: ObservableObject {
     /// all (they ride along when it writes the record again), or nil for a
     /// record it can't read.
     private func canonical(_ key: String, _ data: Data) -> Data? {
-        let readable: Bool
-        if key.hasPrefix("device.") {
-            readable = ICloudMerge.decode(DeviceTabs.self, data) != nil
-        } else if key.hasPrefix("history.") {
-            readable = ICloudMerge.decode(DeviceHistory.self, data) != nil
-        } else if key.hasPrefix("pins.") {
-            readable = ICloudMerge.decode([PinDef].self, data) != nil
-        } else if key.hasPrefix("pinfolders.") {
-            readable = ICloudMerge.decode([PinFolder].self, data) != nil
-        } else if key == "spaces" {
-            readable = ICloudMerge.decode([Space].self, data) != nil
-        } else if ICloudMerge.bookmarksPart(key) != nil {
-            readable = ICloudMerge.decode([Bookmark].self, data) != nil
-        } else if key == "settings" {
-            readable = ICloudMerge.decode(SharedSettings.self, data) != nil
-        } else {
-            // A record a newer Search writes: kept, never applied.
-            return data
-        }
+        // A record a newer Search writes: kept, never applied.
+        guard let readable = isReadable(key, data) else { return data }
         return readable ? ICloudMerge.canonical(data) : nil
+    }
+
+    /// Whether this Lun can read what a record holds; nil for a record it
+    /// doesn't know.
+    private func isReadable(_ key: String, _ data: Data) -> Bool? {
+        if key.hasPrefix("device.") {
+            return ICloudMerge.decode(DeviceTabs.self, data) != nil
+        } else if key.hasPrefix("history.") {
+            return ICloudMerge.decode(DeviceHistory.self, data) != nil
+        } else if key.hasPrefix("pins.") {
+            return ICloudMerge.decode([PinDef].self, data) != nil
+        } else if key.hasPrefix("pinfolders.") {
+            return ICloudMerge.decode([PinFolder].self, data) != nil
+        } else if key == "spaces" {
+            return ICloudMerge.decode([Space].self, data) != nil
+        } else if ICloudMerge.bookmarksPart(key) != nil {
+            return ICloudMerge.decode([Bookmark].self, data) != nil
+        } else if key == "settings" {
+            return ICloudMerge.decode(SharedSettings.self, data) != nil
+        }
+        return nil
+    }
+
+    /// The version iCloud has now, before it is met: kept as it came when
+    /// this Lun can't read it, so nothing here goes over it.
+    private func note(_ key: String, _ data: Data, at stamp: Date, fields: Data?) {
+        // A device's own records are only ever written by that device.
+        guard ICloudAnswer.staysInZone(key) || ICloudMerge.bookmarksPart(key) != nil,
+              !CloudKitEngine.isOlder(fields, than: ledger.fields[key]) else { return }
+        if isReadable(key, data) == false {
+            ledger.unread = (ledger.unread ?? [:]).merging([key: ICloudLedger.Unread(data: data, at: stamp)]) { $1 }
+        } else {
+            ledger.unread?[key] = nil
+        }
+    }
+
+    /// Versions the Lun before this one couldn't read, and this one can:
+    /// met as if they had just come.
+    private func reread() {
+        let found = (ledger.unread ?? [:]).filter { isReadable($0.key, $0.value.data) == true }
+        guard !found.isEmpty else { return }
+        for key in found.keys { ledger.unread?[key] = nil }
+        fetched(found.sorted { (order($0.key), $0.key) < (order($1.key), $1.key) }
+            .map { (key: $0.key, data: $0.value.data, at: $0.value.at, fields: ledger.fields[$0.key]) }, gone: [])
     }
 
     /// The value kept for a key, made this Mac's.
@@ -1804,9 +1843,11 @@ final class ICloudSync: ObservableObject {
         save()
     }
 
-    /// The engine's record for a key, to send: its JSON and its stamp.
+    /// The engine's record for a key, to send: its JSON and its stamp. None
+    /// over a version this Lun can't read: that would delete what a newer
+    /// one put there. It waits, unsent, until there is one it can.
     func outgoing(_ key: String) -> (data: Data, at: Date, fields: Data?)? {
-        guard let data = ledger.values[key] else { return nil }
+        guard let data = ledger.values[key], ledger.unread?[key] == nil else { return nil }
         return (data, ledger.at[key] ?? Date(), ledger.fields[key])
     }
 
@@ -1954,6 +1995,8 @@ final class ICloudSync: ObservableObject {
         // more is taken from it.
         guard on else { return }
         if arrivals.contains(where: { isRemade($0.key, $0.fields) }) { zoneGone(); return }
+        for record in arrivals { note(record.key, record.data, at: record.at, fields: record.fields) }
+        for key in gone { ledger.unread?[key] = nil }
         fetched(arrivals, gone: gone)
         for record in arrivals { settled(record.key, record.data) }
         for key in gone where ledger.values[key] == nil { confirmed(key) }
@@ -1988,6 +2031,7 @@ final class ICloudSync: ObservableObject {
                 guard let theirs = error.serverRecord else { continue }
                 let found = CloudKitEngine.contents(theirs), fields = CloudKitEngine.fields(of: theirs)
                 if isRemade(key, fields) { zoneGone(); return }
+                if let found { note(key, found.data, at: found.at, fields: fields) }
                 conflict(key, serverData: found?.data, serverAt: found?.at ?? .distantPast, fields: fields)
                 if let found { settled(key, found.data) }
             case .zoneGone:
@@ -2175,13 +2219,19 @@ final class ICloudSync: ObservableObject {
         case .signedOut, .offForSearch, .restricted, .needsAttention, .unreachable:
             return ICloudSync.line(account) ?? "Checking iCloud…"
         case .signedIn:
-            if let problem { return "Signed in to iCloud · \(problem)" }
+            if let problem = problem ?? unreadLine { return "Signed in to iCloud · \(problem)" }
             guard let lastSynced else { return "Signed in to iCloud · syncing…" }
             let when = RelativeDateTimeFormatter().localizedString(for: lastSynced, relativeTo: Date())
             let count = devices.count
             let with = count == 0 ? "" : count == 1 ? " · 1 other device" : " · \(count) other devices"
             return "Signed in to iCloud · synced \(when)\(with)"
         }
+    }
+
+    /// Why a list here isn't in step though all is well with iCloud.
+    private var unreadLine: String? {
+        guard let key = ledger.unread?.keys.min(by: { (order($0), $0) < (order($1), $1) }) else { return nil }
+        return "Your \(ICloudSync.what(key)) there are from a newer Lun. Update this one to sync them"
     }
 
     /// What a record is, for the line when it can't go up.

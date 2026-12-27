@@ -759,13 +759,39 @@ final class ICloudNetsTests: XCTestCase {
         here.engine.flush()
         XCTAssertEqual(cloud.items["spaces"]?.data, strange)
         XCTAssertEqual(mac.spaceList.count, 3, "and what is here stays")
+        XCTAssertTrue(said(here).contains("Your spaces there are from a newer Lun"), said(here))
         // One that reads again, from the updated Mac: the two are met.
         cloud.put("spaces", json([Space.first(), mac.spaceList[1], space("New", 6)].map(ICloudMerge.forCloud)),
                   at: Date(timeIntervalSinceNow: 10))
         try await here.engine.fetch()
         here.engine.flush()
         XCTAssertEqual(Set(upstairs(cloud)), ["Personal", "Work", "Play", "New"])
+        XCTAssertFalse(said(here).contains("newer Lun"), said(here))
         here.sync.turnOff()
+    }
+
+    /// The Lun that can read it, updated here: iCloud handed that version
+    /// over long ago and won't again, so it is met at the first launch.
+    func testAListKeptUnreadIsMetByALunThatCanReadIt() async throws {
+        let mac = FakeMac(), cloud = Cloud(), file = temporary()
+        let work = space("Work")
+        mac.spaceList = [Space.first(), work]
+        let before = await joined(mac, cloud, file: file)
+        var ledger = before.sync.ledger
+        before.sync.turnOff()
+        before.sync.flush()
+
+        // Its version, now one that reads; and a space made here meanwhile.
+        ledger.unread = ["spaces": ICloudLedger.Unread(
+            data: json([Space.first(), work, space("Theirs", 4)].map(ICloudMerge.forCloud)), at: Date(timeIntervalSinceNow: 5))]
+        ledger.unsent = ["spaces"]
+        try JSONEncoder().encode(ledger).write(to: file)
+        mac.spaceList.append(space("Ours", 5))
+        let after = launched(mac, cloud, file: file)
+        XCTAssertEqual(Set(mac.spaceList.map(\.name)), ["Personal", "Work", "Theirs", "Ours"])
+        XCTAssertEqual(after.sync.ledger.unread, [:])
+        XCTAssertNotNil(after.sync.outgoing("spaces"), "ours goes up again, with both")
+        after.sync.turnOff()
     }
 
     /// Offline once, and the line under the switch said so until Lun was
