@@ -160,7 +160,7 @@ enum ClientCertificates {
         return URLCredential(identity: identity, certificates: between.isEmpty ? nil : between, persistence: .none)
     }
 
-    private static func selfSigned(_ cert: SecCertificate) -> Bool {
+    static func selfSigned(_ cert: SecCertificate) -> Bool {
         let subject = SecCertificateCopyNormalizedSubjectSequence(cert) as Data?
         let issuer = SecCertificateCopyNormalizedIssuerSequence(cert) as Data?
         return subject != nil && subject == issuer

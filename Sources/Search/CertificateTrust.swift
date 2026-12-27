@@ -36,7 +36,7 @@ final class ChallengeReply {
 final class CertificateCheck {
     static let shared = CertificateCheck()
 
-    enum Verdict: Equatable, Sendable { case trusted, untrusted }
+    enum Verdict: Equatable, Sendable { case trusted, untrusted(CertificateTrouble) }
 
     /// Eight at a time. One at a time, a single site whose issuer doesn't
     /// answer held up every other connection in every tab until it had timed
@@ -76,7 +76,77 @@ final class CertificateCheck {
 
     /// Only a plain yes is trusted; an error is a no.
     nonisolated static func system(_ trust: SecTrust) -> Verdict {
-        SecTrustEvaluateWithError(trust, nil) ? .trusted : .untrusted
+        var error: CFError?
+        return SecTrustEvaluateWithError(trust, &error) ? .trusted : .untrusted(CertificateTrouble(error, trust))
+    }
+}
+
+/// What is wrong with a certificate, in a sentence for the question about
+/// it: one that ran out last week, one for another site and a router's own
+/// are very different risks, and all of them read the same.
+///
+/// SecTrust names the gravest of several problems: an issuer it doesn't know
+/// before a wrong name, and a wrong name before a date. So a date is blamed
+/// only where nothing else is wrong. Were it the other way round, someone in
+/// the middle could have their own certificate pass for one merely out of
+/// date by letting it run out. CertificateTroubleTests holds it to that.
+enum CertificateTrouble: Equatable, Sendable {
+    /// The day it ran out; nil when it is one it relies on that did.
+    case expired(Date?)
+    case notYetValid(Date)
+    case otherName
+    case selfMade
+    case unknownIssuer
+    /// Anything else, said as every bad certificate was before: withdrawn,
+    /// too weak, set never to be trusted.
+    case other
+
+    init(_ error: CFError?, _ trust: SecTrust) {
+        let leaf = (SecTrustCopyCertificateChain(trust) as? [SecCertificate])?.first
+        switch error.map({ OSStatus(CFErrorGetCode($0)) }) {
+        case errSecCertificateExpired, errSecCertificateNotValidYet:
+            // One not valid yet comes back as expired as well: its own days
+            // say which.
+            let now = Date(timeIntervalSinceReferenceDate: SecTrustGetVerifyTime(trust))
+            let days = leaf.flatMap(Self.days)
+            if let days, now < days.from { self = .notYetValid(days.from) }
+            else { self = .expired(days.flatMap { now > $0.to ? $0.to : nil }) }
+        case errSecHostNameMismatch:
+            self = .otherName
+        case errSecNotTrusted, errSecCreateChainFailed:
+            self = leaf.map(ClientCertificates.selfSigned) == true ? .selfMade : .unknownIssuer
+        default:
+            self = .other
+        }
+    }
+
+    /// Follows the site's name in the question. A certificate says whatever
+    /// whoever made it wrote, so none of its own words are repeated here.
+    var says: String {
+        // In English like the words round it, whatever the Mac speaks (Recall).
+        func day(_ date: Date) -> String {
+            date.formatted(Date.FormatStyle(locale: Locale(identifier: "en_GB")).day().month(.wide).year())
+        }
+        switch self {
+        case .expired(let date?): return "Its certificate ran out on \(day(date)), or this Mac's clock is wrong."
+        case .expired(nil): return "Its certificate has run out, or this Mac's clock is wrong."
+        case .notYetValid(let date): return "Its certificate isn't valid until \(day(date)), or this Mac's clock is wrong."
+        case .otherName: return "Its certificate was made for another site."
+        case .selfMade: return "It made its own certificate, so nobody else vouches for it."
+        case .unknownIssuer: return "Its certificate comes from an issuer this Mac doesn't know."
+        case .other: return "Its certificate isn't trusted by this Mac."
+        }
+    }
+
+    /// The first and the last day it is valid.
+    private static func days(_ certificate: SecCertificate) -> (from: Date, to: Date)? {
+        let keys = [kSecOIDX509V1ValidityNotBefore, kSecOIDX509V1ValidityNotAfter]
+        guard let values = SecCertificateCopyValues(certificate, keys as CFArray, nil) as? [CFString: Any] else { return nil }
+        let dates = keys.compactMap { key in
+            ((values[key] as? [CFString: Any])?[kSecPropertyKeyValue] as? NSNumber)
+                .map { Date(timeIntervalSinceReferenceDate: $0.doubleValue) }
+        }
+        return dates.count == 2 ? (dates[0], dates[1]) : nil
     }
 }
 

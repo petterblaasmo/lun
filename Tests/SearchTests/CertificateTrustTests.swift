@@ -36,7 +36,7 @@ final class CertificateTrustTests: XCTestCase {
 
     override func tearDown() async throws {
         // Nothing left held on a thread of its own, whatever failed.
-        check.letGo(.untrusted, times: 20)
+        check.letGo(.untrusted(.other), times: 20)
         CertificateCheck.shared.look = CertificateCheck.system
         ProxyNetwork.testProtocols = []
         CaptivePortal.forget()
@@ -90,7 +90,7 @@ final class CertificateTrustTests: XCTestCase {
     func testABadOneIsRefusedUnlessThePersonContinues() async throws {
         let told = ask(tab().web, FakeCertificate.staging.trust())
         try await assertHeld(told)
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         try await told.settled()
         XCTAssertEqual(told.answers, [.cancelAuthenticationChallenge])
         XCTAssertNil(told.credentials[0])
@@ -98,12 +98,23 @@ final class CertificateTrustTests: XCTestCase {
         XCTAssertTrue(Dialogs.excused.isEmpty)
     }
 
+    func testTheQuestionSaysWhatIsWrongAndLetsYouLook() async throws {
+        let told = ask(tab().web, FakeCertificate.staging.trust())
+        check.letGo(.untrusted(.selfMade))
+        try await told.settled()
+        let question = try XCTUnwrap(Dialogs.lastInTest)
+        XCTAssertEqual(question.detail?.hasPrefix(CertificateTrouble.selfMade.says + " Someone could be reading"), true)
+        XCTAssertEqual(question.aside?.title, "Show Certificate")
+        XCTAssertEqual([question.confirm, question.cancel], ["Continue Anyway", "Go Back"])
+        XCTAssertTrue(question.returnCancels, "Return is Go Back's")
+    }
+
     func testABadOneIsLetThroughByContinueAnywayAlone() async throws {
         Dialogs.agreesInTest = [title]
         let trust = FakeCertificate.staging.trust()
         let told = ask(tab().web, trust)
         try await assertHeld(told)
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         try await told.settled()
         XCTAssertEqual(told.answers, [.useCredential])
         XCTAssertNotNil(told.credentials[0])
@@ -116,7 +127,7 @@ final class CertificateTrustTests: XCTestCase {
     func testSomethingAPagePulledInIsNeverAskedAbout() async throws {
         Dialogs.agreesInTest = [title]
         let told = ask(tab(at: "https://news.example/").web, FakeCertificate.staging.trust())
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         try await told.settled()
         XCTAssertEqual(told.answers, [.performDefaultHandling])
         XCTAssertTrue(Dialogs.askedInTest.isEmpty)
@@ -125,7 +136,7 @@ final class CertificateTrustTests: XCTestCase {
     func testThisMacItselfIsTakenOnTrustOnceChecked() async throws {
         let told = ask(tab(at: "https://localhost/").web, FakeCertificate.staging.trust(for: "localhost"), host: "localhost")
         try await assertHeld(told)
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         try await told.settled()
         XCTAssertEqual(told.answers, [.useCredential])
         XCTAssertTrue(Dialogs.askedInTest.isEmpty)
@@ -135,12 +146,12 @@ final class CertificateTrustTests: XCTestCase {
         Dialogs.excused = [Dialogs.excuse("staging.example", FakeCertificate.staging.trust())]
         let web = tab().web
         let same = ask(web, FakeCertificate.staging.trust())
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         try await same.settled()
         XCTAssertEqual(same.answers, [.useCredential])
         XCTAssertTrue(Dialogs.askedInTest.isEmpty)
         let changed = ask(web, FakeCertificate.selfMade.trust())
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         try await changed.settled()
         XCTAssertEqual(changed.answers, [.cancelAuthenticationChallenge])
         XCTAssertEqual(Dialogs.askedInTest, [title])
@@ -150,7 +161,7 @@ final class CertificateTrustTests: XCTestCase {
         let web = tab().web
         let told = (0..<3).map { _ in ask(web, FakeCertificate.staging.trust()) }
         try await assertHeld(told[0])
-        check.letGo(.untrusted, times: 3)
+        check.letGo(.untrusted(.other), times: 3)
         for one in told {
             try await one.settled()
             XCTAssertEqual(one.answers, [.cancelAuthenticationChallenge])
@@ -166,7 +177,7 @@ final class CertificateTrustTests: XCTestCase {
         let told = ask(tab.web, FakeCertificate.staging.trust())
         try await assertHeld(told)
         browser.close(tab)
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         try await told.settled()
         XCTAssertNotEqual(told.answers, [.useCredential])
         XCTAssertTrue(Dialogs.askedInTest.isEmpty, "no page left to ask about")
@@ -178,7 +189,7 @@ final class CertificateTrustTests: XCTestCase {
         let told = ask(tab.web, FakeCertificate.staging.trust())
         try await assertHeld(told)
         tab.failed(at: URL(string: "https://news.example/"))
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         try await told.settled()
         XCTAssertEqual(told.answers, [.performDefaultHandling], "judged by where the tab is now")
         XCTAssertTrue(Dialogs.askedInTest.isEmpty)
@@ -189,7 +200,7 @@ final class CertificateTrustTests: XCTestCase {
         let told = ask(tab().web, trust)
         try await assertHeld(told)
         Dialogs.excused.insert(Dialogs.excuse("staging.example", trust))
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         try await told.settled()
         XCTAssertEqual(told.answers, [.useCredential], "the excuses are read once the check is done")
         XCTAssertTrue(Dialogs.askedInTest.isEmpty)
@@ -201,7 +212,7 @@ final class CertificateTrustTests: XCTestCase {
         try await assertHeld(told)
         browser.closeAll()
         browser = nil
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         try await told.settled()
         XCTAssertNotEqual(told.answers, [.useCredential])
         XCTAssertTrue(Dialogs.askedInTest.isEmpty)
@@ -216,7 +227,7 @@ final class CertificateTrustTests: XCTestCase {
         web = nil
         XCTAssertNil(web)
         try await assertHeld(told)
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         try await told.settled()
         XCTAssertNotEqual(told.answers, [.useCredential])
         XCTAssertTrue(Dialogs.askedInTest.isEmpty)
@@ -230,7 +241,7 @@ final class CertificateTrustTests: XCTestCase {
         ProxyNetwork.testProtocols = [HeldGateway.self]
         let tab = tab()
         let told = ask(tab.web, FakeCertificate.staging.trust())
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         for _ in 0..<500 where !HeldGateway.asked { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(told.answers.isEmpty, "answered before the look was done")
         HeldGateway.answer(511)
@@ -246,7 +257,7 @@ final class CertificateTrustTests: XCTestCase {
         ProxyNetwork.testProtocols = [HeldGateway.self]
         let tab = tab()
         let told = ask(tab.web, FakeCertificate.staging.trust())
-        check.letGo(.untrusted)
+        check.letGo(.untrusted(.other))
         for _ in 0..<500 where !HeldGateway.asked { try await Task.sleep(for: .milliseconds(10)) }
         browser.close(tab)
         HeldGateway.answer(503)
@@ -286,7 +297,7 @@ final class CertificateTrustTests: XCTestCase {
         }
         XCTAssertTrue(verdicts.isEmpty, "never before ask returns")
         for _ in 0..<1000 where verdicts.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
-        XCTAssertEqual(verdicts, [.untrusted])
+        XCTAssertEqual(verdicts, [.untrusted(.selfMade)])
         XCTAssertFalse(seen.wasOnMain)
     }
 
@@ -301,7 +312,7 @@ final class CertificateTrustTests: XCTestCase {
         checks.ask(FakeCertificate.staging.trust()) { _ in done.append("quick") }
         for _ in 0..<500 where done.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(done, ["quick"])
-        slow.letGo(.untrusted)
+        slow.letGo(.untrusted(.other))
         for _ in 0..<500 where done.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertEqual(done, ["quick", "slow"])
     }
@@ -311,7 +322,7 @@ final class CertificateTrustTests: XCTestCase {
 private final class HeldCheck: @unchecked Sendable {
     private let lock = NSLock()
     private let gate = DispatchSemaphore(value: 0)
-    private var verdict = CertificateCheck.Verdict.untrusted
+    private var verdict = CertificateCheck.Verdict.untrusted(.other)
     private var seen = 0, onMain = false
 
     var begun: Bool { lock.withLock { seen > 0 } }

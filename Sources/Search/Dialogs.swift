@@ -305,9 +305,9 @@ extension Browser {
             switch verdict {
             case .trusted:
                 reply.answer(.performDefaultHandling)
-            case .untrusted:
+            case .untrusted(let trouble):
                 guard let self, let webView else { return reply.answer(.cancelAuthenticationChallenge) }
-                self.untrusted(webView, host, trust, reply)
+                self.untrusted(webView, host, trust, trouble, reply)
             }
         }
     }
@@ -315,7 +315,13 @@ extension Browser {
     /// A certificate that doesn't hold up (see `trust`). The excuses, the tab
     /// and its address are looked at here, once the check is done, and not
     /// before: any of them may have changed while it ran.
-    private func untrusted(_ webView: WKWebView, _ host: String, _ trust: SecTrust, _ reply: ChallengeReply) {
+    private func untrusted(
+        _ webView: WKWebView,
+        _ host: String,
+        _ trust: SecTrust,
+        _ trouble: CertificateTrouble,
+        _ reply: ChallengeReply
+    ) {
         // The exact certificate that was shown, not the site: another bad one
         // on the same name asks again.
         let excuse = Dialogs.excuse(host, trust)
@@ -343,7 +349,7 @@ extension Browser {
         // question (#508). One look first: held, the page fails as untrusted,
         // as it would have, and says to sign in instead.
         guard CaptivePortal.mayBeHeld(host), !tab.forWiFiSignIn else {
-            askTrust(webView, host, excuse, settle)
+            askTrust(webView, host, trust, trouble, excuse, settle)
             return
         }
         Task { @MainActor [weak self, weak webView] in
@@ -358,7 +364,7 @@ extension Browser {
                 return settle(.leftToWebKit)
             }
             tab.wifiSignIn = nil
-            self.askTrust(webView, host, excuse, settle)
+            self.askTrust(webView, host, trust, trouble, excuse, settle)
         }
     }
 
@@ -376,16 +382,20 @@ extension Browser {
     private func askTrust(
         _ webView: WKWebView,
         _ host: String,
+        _ trust: SecTrust,
+        _ trouble: CertificateTrouble,
         _ excuse: String,
         _ settle: @escaping (TrustAnswers.Answer) -> Void
     ) {
         // Over its own tab only, as a page's own questions are (see ask).
         ask(from: webView, show: {
             // Go Back is the answer Return gives; Continue Anyway is the
-            // one that takes the risk, in the warning's colour.
+            // one that takes the risk, in the warning's colour. Looking at
+            // the certificate answers nothing.
             let question = Question("\(host) can't prove who it is",
-                                    detail: "Its certificate isn't trusted by this Mac. Someone could be reading what you send. Continue only if you know why it looks like this.",
-                                    confirm: "Continue Anyway", cancel: "Go Back", destructive: true, returnCancels: true)
+                                    detail: trouble.says + " Someone could be reading what you send. Continue only if you know why it looks like this.",
+                                    confirm: "Continue Anyway", cancel: "Go Back", destructive: true, returnCancels: true,
+                                    aside: .init(title: "Show Certificate") { SiteCard.show(trust, over: $0) })
             Dialogs.show(question, over: webView) { ok in
                 guard ok else { return settle(.goBack) }
                 Dialogs.excused.insert(excuse)
@@ -531,6 +541,8 @@ enum Dialogs {
 
     /// A test run's questions, in the order they would have been shown.
     static var askedInTest: [String] = []
+    /// The last of them, for the bench to read and to draw (`question`).
+    static var lastInTest: Question?
     /// Titles a test run answers with the confirm button, each once (bench
     /// `agree`); every other question is answered as cancelled.
     static var agreesInTest: [String] = []
@@ -547,6 +559,7 @@ enum Dialogs {
         // to it (agreesInTest).
         if Store.testing {
             askedInTest.append(question.title)
+            lastInTest = question
             let agreed = agreesInTest.firstIndex(of: question.title).map { agreesInTest.remove(at: $0) } != nil
             finish(agreed)
             return

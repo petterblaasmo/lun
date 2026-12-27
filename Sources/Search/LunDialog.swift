@@ -27,8 +27,17 @@ final class Question: ObservableObject {
         var picked = 0
     }
 
+    /// Something to look at before answering, as quiet words under the
+    /// detail: it leaves the question up and unanswered.
+    struct Aside {
+        let title: String
+        /// Given the question's own sheet, to hang what it opens from.
+        let show: (NSWindow) -> Void
+    }
+
     let title: String
     let detail: String?
+    let aside: Aside?
     let confirm: String
     /// nil: something said, with nothing to answer but `confirm`.
     let cancel: String?
@@ -52,9 +61,10 @@ final class Question: ObservableObject {
 
     init(_ title: String, detail: String? = nil, confirm: String, cancel: String? = "Cancel",
          destructive: Bool = false, returnCancels: Bool = false, icon: NSImage? = nil,
-         fields: [Field] = [], choice: Choice? = nil, check: String? = nil) {
+         fields: [Field] = [], choice: Choice? = nil, check: String? = nil, aside: Aside? = nil) {
         self.title = title
         self.detail = detail
+        self.aside = aside
         self.confirm = confirm
         self.cancel = cancel
         self.destructive = destructive
@@ -174,6 +184,11 @@ final class QuestionSheet: NSPanel {
     }
 
     fileprivate func close(answering ok: Bool) {
+        // What was opened from it to look at (Question.Aside) goes first.
+        if let over = attachedSheet {
+            endSheet(over)
+            over.orderOut(nil)
+        }
         if let parent = sheetParent ?? hangsFrom {
             parent.endSheet(self, returnCode: ok ? .OK : .cancel)
         } else if alone, NSApp.modalWindow === self {
@@ -215,6 +230,11 @@ struct QuestionCard: View {
                     }
                     .frame(maxHeight: 240)
                     .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let aside = question.aside {
+                TextLink(aside.title, underlined: true, size: 13) {
+                    if let sheet = question.window { aside.show(sheet) }
                 }
             }
             if !question.fields.isEmpty {

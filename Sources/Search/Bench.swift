@@ -6635,6 +6635,48 @@ final class Bench {
             if let title = request["title"] as? String { Dialogs.agreesInTest.append(title) }
             answer(["agrees": Dialogs.agreesInTest, "dialogs": Dialogs.askedInTest])
 
+        case "question":
+            // The last question a page's site had asked (Dialogs.show), which
+            // a test run never puts up: what it says, and with "path" its card
+            // drawn off screen. "made": one made up for a picture instead.
+            // "appearance": "light" or "dark" rather than the Mac's.
+            guard Store.testing else { answer(["error": "question only works on a --test run"]); return }
+            let made = (request["made"] as? [String: Any]).map { made in
+                Question(made["title"] as? String ?? "", detail: made["detail"] as? String,
+                         confirm: made["confirm"] as? String ?? "OK", cancel: made["cancel"] as? String,
+                         destructive: made["destructive"] as? Bool ?? false, returnCancels: made["returnCancels"] as? Bool ?? false,
+                         fields: (made["fields"] as? [[String: Any]] ?? []).map {
+                             .init(placeholder: $0["placeholder"] as? String ?? "", initial: $0["initial"] as? String ?? "",
+                                   secret: $0["secret"] as? Bool ?? false)
+                         })
+            }
+            guard let question = made ?? Dialogs.lastInTest else { answer(["error": "nothing asked yet"]); return }
+            var said: [String: Any] = ["title": question.title, "detail": question.detail ?? "",
+                                       "aside": question.aside?.title ?? "", "check": question.check ?? "", "checked": question.checked,
+                                       // Which boxes had something in them, never what.
+                                       "filled": question.texts.map { !$0.isEmpty }]
+            guard let path = request["path"] as? String else { answer(said); return }
+            let host = NSHostingView(rootView: QuestionCard(question: question).background(Palette.frame))
+            host.frame = NSRect(origin: .zero, size: host.fittingSize)
+            let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+            switch request["appearance"] as? String {
+            case "dark": window.appearance = NSAppearance(named: .darkAqua)
+            case "light": window.appearance = NSAppearance(named: .aqua)
+            default: window.appearance = NSApp.effectiveAppearance
+            }
+            window.contentView = host
+            host.layoutSubtreeIfNeeded()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "nothing drawn"]); return }
+                host.cacheDisplay(in: host.bounds, to: picture)
+                do {
+                    try picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                    said["saved"] = path
+                    answer(said)
+                } catch { answer(["error": error.localizedDescription]) }
+                window.contentView = nil
+            }
+
         case "clientcert":
             // A site's certificate question in a test run (ClientCertificates):
             // "answer" sets what the next pickers choose — the identity at
