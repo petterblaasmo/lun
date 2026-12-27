@@ -229,11 +229,18 @@ struct SideBar: View {
     /// vertical tabs give; or, narrowing to icons and pulled on past the
     /// least to the line, the strip (no width held; the strip's is fixed) —
     /// the same in either direction while it is held. Between the line and
-    /// the least the column stays at the least.
+    /// the least the column stays at the least, and within usualHold of its
+    /// usual width it stays at that, coming from either side.
     static func held(_ wanted: CGFloat, narrows: Bool) -> (narrow: Bool, width: CGFloat?) {
         if narrows, wanted < Metrics.narrowLine { return (true, nil) }
+        if abs(wanted - Metrics.side) <= usualHold { return (false, Metrics.side) }
         return (false, min(Metrics.sideMax, max(Metrics.sideMin, wanted)))
     }
+
+    /// How near its usual width the column is held at it, so that width can
+    /// be found again by hand. No more: it is also how far the edge can be
+    /// from the pointer, and so how far it moves at once as the hold lets go.
+    static let usualHold: CGFloat = 5
 
     /// The least room the lights keep with back, forward and reload beside
     /// them: what they had at 176, the column's least width before it went
@@ -694,6 +701,7 @@ struct SideBar: View {
                     let wanted = (grabbed ?? layout.columnWidth) + delta
                     let held = SideBar.held(wanted, narrows: prefs.narrowsToIcons)
                     if held.narrow != prefs.narrowed, prefs.narrowsToIcons {
+                        Touch.tap(held.narrow ? .latch : .unlatch)
                         // The strip comes and goes on the column's own
                         // glide: its width, the rows and the foot with
                         // it. Set at once, the column went from the least
@@ -705,6 +713,8 @@ struct SideBar: View {
                             onDrag(live)
                         }
                     } else {
+                        // As its usual width takes hold, not while it holds.
+                        if held.width == Metrics.side, (live ?? layout.columnWidth) != Metrics.side { Touch.tap(.notch) }
                         live = held.width
                         onDrag(live)
                     }
