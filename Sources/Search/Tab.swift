@@ -4533,6 +4533,8 @@ final class PageView: WKWebView {
     private var armedNow = false
     private var showing = false
     private var going = false
+    /// Let go and counted, the page yet to say whether it was its own.
+    private var released = false
     /// ⌘ held while swiping: letting go opens that page in a new tab and
     /// this one stays where it is (#722).
     private var inNewTab = false
@@ -4573,7 +4575,8 @@ final class PageView: WKWebView {
     /// How far the fingers travel before letting go means it. It was 110,
     /// and going back took a long reach across the trackpad — "too far",
     /// people said; Safari goes on less.
-    private static let arm: CGFloat = 70
+    /// The disc's ring closes at the same one (Pull.grown).
+    nonisolated static let arm: CGFloat = 70
     /// A quick flick goes too, short of that, as it does in Safari: at least
     /// this far, within `flickTime` of setting off.
     private static let flick: CGFloat = 30
@@ -4742,8 +4745,11 @@ final class PageView: WKWebView {
             // already invisible; it is only taken off the stage so the next
             // one arrives fresh rather than fading back in.
             pulls += 1
-            if going {
+            // One the page never answered for too: it is asked no more, and
+            // its disc would stay, dark, until the next swipe.
+            if going || released {
                 going = false
+                released = false
                 onPull?(nil)
             }
             // Its first event can have moved already.
@@ -4885,7 +4891,7 @@ final class PageView: WKWebView {
     override func flagsChanged(with event: NSEvent) {
         super.flagsChanged(with: event)
         let held = event.modifierFlags.contains(.command)
-        guard showing, !going, held != inNewTab else { return }
+        guard showing, !going, !released, held != inNewTab else { return }
         inNewTab = held
         tell()
     }
@@ -4944,6 +4950,8 @@ final class PageView: WKWebView {
             settle(nil)
             return
         }
+        // The hand is answered first, in the frame it let go in.
+        letGo()
         // The glide is not the page's either way (see `went`).
         went = true
         let gesture = pulls
@@ -4972,8 +4980,33 @@ final class PageView: WKWebView {
         }
     }
 
+    /// Let go, and it counts: the disc turns to ink at once, before the
+    /// page is asked anything. Asked first, the disc stood as it was until
+    /// the page answered, up to a second on a busy one, and people swiped
+    /// again.
+    private func letGo() {
+        released = true
+        settle(Pull(back: back, travel: travel, armed: armedNow, going: false, released: true, stops: stops, picked: picked,
+                    leaves: leaves, newTab: inNewTab && !leaves))
+    }
+
+    /// Out of the window in the middle of a swipe (its tab closed, put
+    /// behind another, torn out): the gesture's end never comes here, and
+    /// its disc would be over the page when it is next shown.
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        super.viewWillMove(toWindow: newWindow)
+        guard newWindow == nil, showing || released, !going else { return }
+        spent = true
+        // After this turn: this one can be SwiftUI's own update of the stage.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.spent, !self.going else { return }
+            self.settle(nil)
+        }
+    }
+
     private func go() {
         going = true
+        released = false
         let elsewhere = inNewTab && !leaves
         settle(Pull(back: back, travel: travel, armed: true, going: true, stops: stops, picked: picked, leaves: leaves,
                     newTab: elsewhere))
@@ -5106,6 +5139,7 @@ final class PageView: WKWebView {
             holding = nil
             stops = nil
             items = []
+            released = false
         }
         showing = pull != nil
         onPull?(pull)

@@ -326,6 +326,10 @@ struct Pull: Equatable {
     var armed: Bool
     /// Let go while armed: the page is on its way, and the disc leaves.
     var going: Bool
+    /// Let go, and counted: the page is being asked whether the swipe was
+    /// its own (PageView.release), which can take a busy one a second. The
+    /// hand is answered meanwhile.
+    var released = false
     /// Held once armed: the pages that way, top to bottom, in place of the
     /// disc, and the one letting go would open (see PageView.openList).
     var stops: [Stop]? = nil
@@ -335,6 +339,15 @@ struct Pull: Equatable {
     var leaves = false
     /// ⌘ held: letting go opens the page in a new tab (#722).
     var newTab = false
+
+    /// How far round the disc's ring is while the fingers are short of
+    /// where letting go counts: never quite closed, however near.
+    var wound: CGFloat { min(0.92, travel / PageView.arm) }
+    /// How far round it is: closed the moment the swipe is armed, with the
+    /// tap, and open again when it no longer is. By how far the fingers had
+    /// come alone, over 110 points where 70 is enough, it stood at 64 % as
+    /// the trackpad tapped, and people pulled on for the rest.
+    var grown: CGFloat { armed ? 1 : wound }
 }
 
 /// A page in the list a held swipe shows.

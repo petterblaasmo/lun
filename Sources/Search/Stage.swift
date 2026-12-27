@@ -213,7 +213,9 @@ struct Swiping: View {
                     // let go. From its own edge, as the list above: grown
                     // from the middle of a frame as wide as the window, it
                     // faded in well inside the page and slid to the edge.
-                    .transition(.pop(from: pull.back ? .leading : .trailing))
+                    // Let go and the page's own after all, it only fades,
+                    // where it stands: the hand had moved nothing back.
+                    .transition(pull.released ? .opacity : .pop(from: pull.back ? .leading : .trailing))
             }
         }
         .animation(Motion.dissolve, value: pull == nil)
@@ -225,7 +227,8 @@ struct Swiping: View {
 /// White, with a hairline, like everything else that floats over a page. A
 /// line of ink winds round it as the fingers go and closes at the point where
 /// letting go would mean it. Turn back and it unwinds. Let go while it is
-/// closed and the disc leaves with the page.
+/// closed and it turns to ink, pressed in a little, for as long as the page
+/// takes to answer; then it leaves with the page.
 ///
 /// It follows the fingers directly, with no spring between: a spring reads
 /// as lag on a quick flick, and a quick flick is how most people swipe.
@@ -235,42 +238,75 @@ private struct Disc: View {
     var body: some View {
         // The fingers can travel as far as they like; the disc stops short.
         let reach = 150 * (1 - exp(-pull.travel / 110))
-        let grown = min(1, pull.travel / 110)
-        let scale: CGFloat = pull.going ? 1.08 : 0.86 + 0.14 * grown
+        let answered = pull.released || pull.going
 
-        ZStack {
-            // How far there is to go, wound round the edge, closed when it
-            // is armed.
-            Circle()
-                .trim(from: 0, to: grown)
-                .stroke(Palette.ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
-                .rotationEffect(.degrees(-90))
-                .padding(0.75)
-            // Back from a small window's first page closes it, and says so.
-            Image(systemName: pull.leaves ? "xmark" : pull.back ? "arrow.left" : "arrow.right")
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(Palette.ink.opacity(0.4 + 0.6 * grown))
-        }
-        .frame(width: 52, height: 52)
-        .elevated(.float, in: Circle())
-        // ⌘ held: the page opens in a new tab, and this one stays (#722).
-        .overlay(alignment: .topTrailing) {
-            if pull.newTab {
-                NewTabMark()
-                    .offset(x: 2, y: -2)
-                    .transition(.scale.combined(with: .opacity))
+        Face(pull: pull, closed: pull.armed ? 1 : 0)
+            // Closing and opening the ring alone; how far it is wound, and
+            // the disc's place, are the fingers' (see Face).
+            .animation(Motion.quick, value: pull.armed)
+            // ⌘ held: the page opens in a new tab, and this one stays (#722).
+            .overlay(alignment: .topTrailing) {
+                if pull.newTab {
+                    NewTabMark()
+                        .offset(x: 2, y: -2)
+                        .transition(.scale.combined(with: .opacity))
+                }
             }
+            .animation(Motion.quick, value: pull.newTab)
+            .scaleEffect(pull.going ? 1.08 : pull.released ? 0.94 : 1)
+            .animation(Motion.quick, value: answered)
+            .opacity(pull.going ? 0 : 1)
+            // Whole from the first point, a little way in from the edge, drawn
+            // further in as the fingers go — and a step further on its way out
+            // with the page.
+            .offset(x: (pull.back ? 1 : -1) * (10 + reach * 0.2 + (pull.going ? 12 : 0)))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: pull.back ? .leading : .trailing)
+            .allowsHitTesting(false)
+            .animation(Motion.dissolve, value: pull.going)
+    }
+
+    /// The disc itself: its ground, the ring and the arrow. `closed`, 0 to
+    /// 1, is how far the last of the ring has come round since the swipe
+    /// was armed, and the only part of the winding that is ever on its way:
+    /// run together with the rest, the ring trailed the fingers for as long
+    /// as it took to close.
+    private struct Face: View, Animatable {
+        let pull: Pull
+        var closed: CGFloat
+
+        var animatableData: CGFloat {
+            get { closed }
+            set { closed = newValue }
         }
-        .animation(Motion.quick, value: pull.newTab)
-        .scaleEffect(scale)
-        .opacity(pull.going ? 0 : 1)
-        // Whole from the first point, a little way in from the edge, drawn
-        // further in as the fingers go — and a step further on its way out
-        // with the page.
-        .offset(x: (pull.back ? 1 : -1) * (10 + reach * 0.2 + (pull.going ? 12 : 0)))
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: pull.back ? .leading : .trailing)
-        .allowsHitTesting(false)
-        .animation(Motion.dissolve, value: pull.going)
+
+        var body: some View {
+            let grown = pull.wound + (1 - pull.wound) * closed
+            let answered = pull.released || pull.going
+            ZStack {
+                // Let go: ink over the ground, whose edge and shadow stay.
+                Circle()
+                    .fill(Palette.ink)
+                    .opacity(answered ? 1 : 0)
+                    .animation(Motion.quick, value: answered)
+                // How far there is to go, wound round the edge, closed when it
+                // is armed.
+                Circle()
+                    .trim(from: 0, to: grown)
+                    .stroke(Palette.ink, style: StrokeStyle(lineWidth: 1.5, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .padding(0.75)
+                // Back from a small window's first page closes it, and says so.
+                Image(systemName: pull.leaves ? "xmark" : pull.back ? "arrow.left" : "arrow.right")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(answered ? Palette.ground : Palette.ink.opacity(0.4 + 0.6 * grown))
+                    .animation(Motion.quick, value: answered)
+            }
+            .frame(width: 52, height: 52)
+            .elevated(.float, in: Circle())
+            .scaleEffect(0.86 + 0.14 * grown)
+            // The fingers', at once.
+            .transaction { $0.animation = nil }
+        }
     }
 }
 
@@ -289,7 +325,8 @@ private struct NewTabMark: View {
 /// A swipe held once armed: the pages that way, in place of the disc, at
 /// the same edge. The one letting go would open is lit, and stays where the
 /// disc was while the list slides under it with the fingers (see
-/// PageView.climb). Let go, it fades where it is.
+/// PageView.climb). Let go, that row turns to ink, as the disc does, and
+/// the list fades where it is.
 private struct HistoryList: View {
     let pull: Pull
 
@@ -299,6 +336,7 @@ private struct HistoryList: View {
     var body: some View {
         let reach = 150 * (1 - exp(-pull.travel / 110))
         let count = pull.stops?.count ?? 0
+        let answered = pull.released || pull.going
         // The lit row's middle on the disc's line, the list around it.
         let slide = -(CGFloat(pull.picked) - CGFloat(count - 1) / 2) * HistoryList.pitch
         VStack(spacing: 2) {
@@ -308,14 +346,14 @@ private struct HistoryList: View {
                         .frame(width: 14, height: 14)
                     Text(stop.title.isEmpty ? (stop.url.host() ?? stop.url.absoluteString) : stop.title)
                         .font(.system(size: 12.5))
-                        .foregroundStyle(index == pull.picked ? Palette.ink : Palette.soft)
+                        .foregroundStyle(index != pull.picked ? Palette.soft : answered ? Palette.ground : Palette.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
                     Spacer(minLength: 0)
                     if pull.newTab, index == pull.picked {
                         Image(systemName: "plus")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Palette.soft)
+                            .foregroundStyle(answered ? Palette.ground : Palette.soft)
                     }
                 }
                 .padding(.horizontal, 9)
@@ -323,7 +361,7 @@ private struct HistoryList: View {
                 .background(
                     // The card's corner less the gap to it (16 − 5).
                     RoundedRectangle(cornerRadius: Radius.card, style: .continuous)
-                        .fill(Palette.ink.opacity(index == pull.picked ? 0.10 : 0))
+                        .fill(Palette.ink.opacity(index != pull.picked ? 0 : answered ? 1 : 0.10))
                 )
             }
         }
@@ -336,6 +374,7 @@ private struct HistoryList: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: pull.back ? .leading : .trailing)
         .allowsHitTesting(false)
         .animation(Motion.settle, value: pull.picked)
+        .animation(Motion.quick, value: answered)
         .animation(Motion.dissolve, value: pull.going)
     }
 
