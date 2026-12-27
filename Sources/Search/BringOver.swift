@@ -45,18 +45,25 @@ extension Browser {
                 group.enter()
                 DispatchQueue.global(qos: .userInitiated).async {
                     let sidebar = source.arcSidebar(profile: profile)
+                    let boosts = source.keepsBoosts ? ArcBoosts.read() : nil
                     DispatchQueue.main.async {
+                        var took = SidebarTook(), trouble: String?
                         if let sidebar {
-                            haul.landed(self.takeSidebar(sidebar, from: source, profile: profile))
+                            took = self.takeSidebar(sidebar, from: source, profile: profile)
                         } else if source.sidebarAsksKey {
                             // Its tile can't be pressed again: it says where to go.
-                            haul.landed(.spaces, trouble: "\(source.name)'s spaces: macOS didn't hand over the key. Allow it, and bring them in from File › Bring Things Over…")
+                            trouble = "\(source.name)'s spaces: macOS didn't hand over the key. Allow it, and bring them in from File › Bring Things Over…"
                         } else if case .mozilla = source {
                             // A Zen with no spaces made has none to bring.
-                            haul.landed(.spaces)
                         } else {
-                            haul.landed(.spaces, trouble: "\(source.name)'s spaces: nothing readable.")
+                            trouble = "\(source.name)'s spaces: nothing readable."
                         }
+                        // Arc's Boosts with them. One of the two that can't
+                        // be read is said, and holds nothing else back.
+                        let worn = boosts.map { self.takeBoosts($0) }
+                        took.boosts = worn?.brought ?? 0
+                        haul.landed(took, trouble: trouble)
+                        if let aside = worn?.trouble { haul.note(aside) }
                         group.leave()
                     }
                 }

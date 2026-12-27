@@ -23,6 +23,9 @@ struct WelcomeFind: Equatable {
     var chosen: String?
     /// By profile, "" for all of them together; absent where there are none.
     private(set) var counts: [String: SidebarCount] = [:]
+    /// Arc's Boosts that Lun can wear. They go with its account, not with a
+    /// profile, and come with the spaces: one switch for all that is Arc's.
+    private(set) var boosts = 0
     /// Whether the reading is over, whatever it found.
     private(set) var known = false
 
@@ -40,9 +43,10 @@ struct WelcomeFind: Equatable {
         var profiles: [ImportSource.Profile] = []
         var usual: String?
         var counts: [String: SidebarCount] = [:]
+        var boosts = 0
 
-        init(profiles: [ImportSource.Profile] = [], usual: String? = nil, counts: [String: SidebarCount] = [:]) {
-            (self.profiles, self.usual, self.counts) = (profiles, usual, counts)
+        init(profiles: [ImportSource.Profile] = [], usual: String? = nil, counts: [String: SidebarCount] = [:], boosts: Int = 0) {
+            (self.profiles, self.usual, self.counts, self.boosts) = (profiles, usual, counts, boosts)
         }
 
         init(_ source: ImportSource) {
@@ -51,11 +55,12 @@ struct WelcomeFind: Equatable {
             guard source.hasSidebar else { return }
             counts[""] = source.arcCounts(profile: nil)
             for profile in profiles { counts[profile.id] = source.arcCounts(profile: profile.id) }
+            if source.keepsBoosts { boosts = ArcBoosts.read().held?.boosts.count ?? 0 }
         }
     }
 
     mutating func took(_ read: Read) {
-        (profiles, usual, counts, known) = (read.profiles, read.usual, read.counts, true)
+        (profiles, usual, counts, boosts, known) = (read.profiles, read.usual, read.counts, read.boosts, true)
     }
 
     // MARK: - what is picked
@@ -68,7 +73,7 @@ struct WelcomeFind: Equatable {
     /// How many spaces its other profiles hold: left behind, and said.
     private var elsewhere: Int { picked.isEmpty ? 0 : max(0, (counts[""]?.spaces ?? 0) - here.spaces) }
     /// Whether the row has anything to bring, as far as is known yet.
-    var bringsSpaces: Bool { keepsSpaces && (!known || !here.isEmpty) }
+    var bringsSpaces: Bool { keepsSpaces && (!known || !here.isEmpty || boosts > 0) }
 
     /// What the pop-up shows closed.
     var shows: String {
@@ -108,13 +113,14 @@ struct WelcomeFind: Equatable {
 
     private static func counted(_ read: [WelcomeFind], alone: Bool) -> String {
         guard read.allSatisfy(\.known) else { return "Counting…" }
+        let boosts = ArcBoosts.also(read.reduce(0) { $0 + $1.boosts }, after: true).map { " \($0)." }.joined()
         let some = read.filter { !$0.here.isEmpty }
         guard !some.isEmpty else {
-            return read.contains { $0.elsewhere > 0 } ? "None in this profile."
-                : "No spaces found in \(ImportSource.listed(read.map(\.name)))."
+            return (read.contains { $0.elsewhere > 0 } ? "None in this profile."
+                : "No spaces found in \(ImportSource.listed(read.map(\.name))).") + boosts
         }
         return some.reduce(SidebarCount()) { $0 + $1.here }.said
-            + (alone ? "." : " from \(ImportSource.listed(some.map(\.name))).")
+            + (alone ? "." : " from \(ImportSource.listed(some.map(\.name))).") + boosts
     }
 
     private static func others(_ several: [WelcomeFind], alone: Bool) -> String {

@@ -297,12 +297,31 @@ extension ArcBoosts {
             if unreadable { return "Arc's Boosts couldn't be read; the rest came over" }
             guard brought + kept + scripts + left > 0 else { return nil }
             if brought == 0, kept > 0 { return "No new Boosts: their sites have one here already" }
-            var parts = [brought == 1 ? "1 Boost" : brought == 0 ? "No Boosts" : "\(brought.formatted()) Boosts"]
+            var parts = [brought == 0 ? "No Boosts" : ArcBoosts.counted(brought)]
             if scripts > 0 { parts.append("\(scripts.formatted()) had a script, which Lun leaves out") }
             if kept > 0 { parts.append(kept == 1 ? "1 site kept the one it has here" : "\(kept.formatted()) sites kept the ones they have here") }
             if left > 0 { parts.append("\(left.formatted()) left behind: Lun has one for each site") }
             return parts.joined(separator: ". ")
         }
+
+        /// In the welcome, where what came is on the spaces' row: only what
+        /// didn't, under the rows with what else went wrong. Brought before,
+        /// it was said then.
+        var trouble: String? {
+            if unreadable { return "Arc's Boosts: nothing readable." }
+            guard brought > 0 || kept == 0, scripts + left > 0 else { return nil }
+            let parts = [scripts > 0 ? "\(scripts.formatted()) had a script, which Lun leaves out" : nil,
+                         left > 0 ? "\(left.formatted()) left behind, as Lun has one for each site" : nil]
+            return "Arc's Boosts: " + parts.compactMap { $0 }.joined(separator: "; ") + "."
+        }
+    }
+
+    static func counted(_ n: Int) -> String { n == 1 ? "1 Boost" : "\(n.formatted()) Boosts" }
+
+    /// Beside the spaces, pins and tabs in the welcome, a sentence of its
+    /// own: nothing when there are none.
+    static func also(_ n: Int, after others: Bool) -> [String] {
+        n == 0 ? [] : [(others ? "And " : "") + counted(n)]
     }
 
     /// What comes and what doesn't, before it does.

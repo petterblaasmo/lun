@@ -441,6 +441,29 @@ final class ImportArcBoostsTests: XCTestCase {
         XCTAssertEqual(take()?.line, "Arc's Boosts couldn't be read; the rest came over")
     }
 
+    /// In the welcome they come with the spaces, and don't wait on them: here
+    /// Arc's sidebar is the one that can't be read.
+    func testTheWelcomeBringsThemThoughTheSpacesCantBeRead() async throws {
+        try MadeUpArc.install(Data("no sidebar".utf8))
+        defer { MadeUpArc.remove() }
+        folders.append(Chromium.base.appendingPathComponent("firestore"))
+        try FileManager.default.createDirectory(at: ArcBoosts.folder, withIntermediateDirectories: true)
+        for (name, data) in Made(table: [.put("boosts/a", boost("example.com", ["css": "a{}", "js": "1"])), .put("boosts/b", boost("two.example", ["css": "b{}"]))]).files {
+            try data.write(to: ArcBoosts.folder.appendingPathComponent(name))
+        }
+        let browser = Browser(record: WindowRecord())
+        defer { browser.closeAll() }
+        let source = try XCTUnwrap(MadeUpArc.source)
+        let over = expectation(description: "brought over")
+        var came: Haul?
+        browser.bringOver([.init(source: source, profile: source.usual)], [.spaces], now: { _ in }, done: { came = $0; over.fulfill() })
+        await fulfillment(of: [over], timeout: 20)
+        XCTAssertEqual(came?.took, SidebarTook(boosts: 2))
+        XCTAssertEqual(came?.lines[.spaces]?.stage, .here)
+        XCTAssertEqual(came?.said, "2 Boosts\nArc's spaces: nothing readable.\nArc's Boosts: 1 had a script, which Lun leaves out.")
+        XCTAssertTrue(SiteStyles.shared.boosted("two.example"))
+    }
+
     func testWhatIsSaid() {
         XCTAssertNil(ArcBoosts.Took().line)
         XCTAssertEqual(ArcBoosts.Took(brought: 7, scripts: 2).line, "7 Boosts. 2 had a script, which Lun leaves out")
@@ -450,6 +473,14 @@ final class ImportArcBoostsTests: XCTestCase {
         var found = ArcBoosts()
         found.scripts = 1
         XCTAssertEqual(found.detail, "None that Lun can wear. 1 has a script, which Lun leaves out")
+
+        // In the welcome, only what didn't come.
+        XCTAssertNil(ArcBoosts.Took().trouble)
+        XCTAssertNil(ArcBoosts.Took(brought: 7).trouble)
+        XCTAssertNil(ArcBoosts.Took(kept: 7, scripts: 2).trouble, "brought before")
+        XCTAssertEqual(ArcBoosts.Took(unreadable: true).trouble, "Arc's Boosts: nothing readable.")
+        XCTAssertEqual(ArcBoosts.Took(brought: 7, scripts: 2, left: 1).trouble,
+                       "Arc's Boosts: 2 had a script, which Lun leaves out; 1 left behind, as Lun has one for each site.")
     }
 
     // MARK: - making a cache

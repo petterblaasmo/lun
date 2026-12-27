@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import arc_boosts as boosts  # noqa: E402
 import split_view as sv  # noqa: E402
 
 PICTURES = sys.argv[1] if len(sys.argv) > 1 and __name__ == "__main__" else None
@@ -107,6 +108,15 @@ def arc(text=None):
     (root / "StorableSidebar.json").write_text(text or sidebar())
 
 
+def boost_cache():
+    """Its Boosts beside it, one of them with a script."""
+    boosts.cache({
+        "boosts/1": boosts.boost("news.example.com", "Quiet news", {"css": "aside { display: none }", "zaps": ["#promo"]}),
+        "boosts/2": boosts.boost("docs.example.com", "Larger", {"textZoom": {"level": 120}}),
+        "boosts/3": boosts.boost("shop.example.com", "Plain shop", {"font": {"family": "Georgia"}, "js": "1"}),
+    })
+
+
 def kept(name): return json.load(open(f"{sv.SUPPORT}/{name}.json"))
 def heard(): return sv.cmd({"do": "welcome"})["heard"]
 def labels(): return [e["label"] or e["value"] for e in heard()]
@@ -166,12 +176,14 @@ def main():
         subprocess.run(["defaults", "delete", sv.SUITE, "welcomed"], capture_output=True)
         subprocess.run(["defaults", "write", sv.SUITE, "look", "-string", "light"])
         arc()
+        boost_cache()
         sv.launch()
         sv.cmd({"do": "resize", "width": 1180, "height": 780, "steps": 1}); time.sleep(1.5)
 
         # What the page says before anything is pressed.
         press("Get Started"); time.sleep(0.8)
         t.ok("it counts what is there", until(lambda: has("2 spaces, 12 pins, and 61 open tabs, the 10 oldest archived.")), labels())
+        t.ok("its Boosts with it", has("archived. And 3 Boosts."), labels())
         t.ok("and says what stays behind", has("1 more space in its other profiles."), labels())
         row = [e["value"] for e in heard() if e["label"] == "Spaces and pins"]
         t.ok("its switch is on", "On" in row, row)
@@ -183,6 +195,9 @@ def main():
         t.ok("then what came", until(lambda: has("2 spaces, 12 pins, and 51 open tabs. 10 older in Archived Tabs.")), labels())
         t.ok("told to VoiceOver on the kind's own line", any(l.startswith("Spaces and pins, 2 spaces") for l in labels()), labels())
         t.ok("and no trouble with it", not has("nothing readable"), labels())
+        t.ok("the Boosts came, and what Lun leaves out is said",
+             has("Archived Tabs. And 3 Boosts.") and has("Arc's Boosts: 1 had a script, which Lun leaves out."), labels())
+        t.ok("each on its site", sv.cmd({"do": "boost", "host": "docs.example.com"})["size"] == 120)
         shot("2-came")
 
         # Set up like Arc, and changed one's mind: the spaces stay.

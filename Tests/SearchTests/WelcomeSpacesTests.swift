@@ -264,6 +264,29 @@ final class WelcomeSpacesTests: XCTestCase {
         XCTAssertEqual(WelcomeFind.lines([find("Arc", counts: ["": many, "Default": many])], alone: true,
                                          took: SidebarTook(spaces: 3, pins: 24, open: 50, archived: 10)),
                        ["3 spaces, 24 pins, and 50 open tabs. 10 older in Archived Tabs."])
+        // And Arc's Boosts, which are no profile's.
+        var arc = find("Arc")
+        arc.took(.init(profiles: [.init(id: "Default", name: "Personal")], usual: "Default", counts: ["": open, "Default": open], boosts: 4))
+        XCTAssertEqual(WelcomeFind.lines([arc], alone: true), ["3 spaces, 24 pins, and 23 open tabs. And 4 Boosts."])
+        XCTAssertEqual(WelcomeFind.lines([arc], alone: true, took: SidebarTook(spaces: 3, pins: 24, open: 23, boosts: 1)),
+                       ["3 spaces, 24 pins, and 23 open tabs. And 1 Boost."])
+        XCTAssertEqual(WelcomeFind.lines([arc], alone: true, took: SidebarTook(boosts: 4)), ["4 Boosts."])
+        arc.took(.init(boosts: 4))
+        XCTAssertTrue(arc.bringsSpaces, "with nothing else to bring")
+        XCTAssertEqual(WelcomeFind.lines([arc], alone: true), ["No spaces found in Arc. And 4 Boosts."])
+    }
+
+    /// Boosts that can't be read are said, and hold nothing back.
+    func testTheSpacesComeThoughTheBoostsCantBeRead() async throws {
+        let source = try arc([.init(name: "Home", pinned: [.tab("Docs")])])
+        try FileManager.default.createDirectory(at: ArcBoosts.folder, withIntermediateDirectories: true)
+        undo.append { try? FileManager.default.removeItem(at: Chromium.base.appendingPathComponent("firestore")) }
+        try Data("no database".utf8).write(to: ArcBoosts.folder.appendingPathComponent("CURRENT"))
+        let browser = makeBrowser()
+        let haul = await bring(browser, source, profile: source.usual)
+        XCTAssertEqual(haul.said, "1 space and 1 pin\nArc's Boosts: nothing readable.")
+        XCTAssertEqual(haul.lines[.spaces]?.stage, .here)
+        XCTAssertEqual(browser.spaces.map(\.name), ["Home"])
     }
 
     /// Nothing is left behind unsaid, and the lines are as many before the

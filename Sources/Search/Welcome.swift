@@ -1100,10 +1100,13 @@ struct Haul: Equatable {
     }
 
     /// One browser's spaces, with their pins and open tabs, brought in.
-    mutating func landed(_ took: SidebarTook) {
+    mutating func landed(_ took: SidebarTook, trouble: String? = nil) {
         self.took = self.took + took
-        landed(.spaces, took.total)
+        landed(.spaces, took.total, trouble: trouble)
     }
+
+    /// Something left behind that isn't a kind of its own.
+    mutating func note(_ trouble: String) { troubles.append(trouble) }
 
     /// One kind in words, for VoiceOver: nil for one not asked for.
     func said(_ kind: Kind) -> String? {
