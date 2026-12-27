@@ -95,8 +95,10 @@ PinFolder     { id: UUID, name: String, parent: UUID?, feed: String?, pinsAbove:
   folders"). A device that clears one on a pin it rewrites, and doesn't
   own the field, writes it as JSON `null`: `null` means cleared, and a
   reader takes it as absent (not a row, in no folder). Left out, it is
-  unchanged, as above. The Mac, which owns both, leaves them out when
-  clear.
+  unchanged, as above. The Mac, which owns both, leaves them out of a pin
+  that never had them, and writes one it clears as `null` too: with the last
+  row made a square the list would otherwise say nothing of rows, and read
+  as one from a device that has none.
 - `PinDef.pair` (optional, from the Mac): a split view pinned as a split.
   The iPhone keeps it untouched on write-back and opens the pin's `home`,
   the split's first page.
@@ -192,8 +194,13 @@ hold rows and other folders. Which folder a pin is in is the pin's own
 
 ## Rules
 
-- **Latest wins, per record**, but for `spaces` and `bookmarks`, which are
-  merged (below). A change sets `at` to now. A record that
+- **Latest wins, per record**, but for `spaces`, `pins.<space>`,
+  `pinfolders.<space>` and `bookmarks`, which are merged (below). A change
+  sets `at` to now or, if that is later, a second after the version it goes
+  over, so a device whose clock is behind is heard. A version of a merged
+  record that iCloud took before the one the device last read or wrote (a
+  fetch that set out before its own save landed) is passed over: what the
+  device just added isn't in it, and nobody deleted it. A record that
   arrives with an older `at` than the local one is ignored and the local
   one is sent again. A `serverRecordChanged` conflict keeps whichever has
   the newer `at`. Not while the device is still joining for that record
@@ -210,6 +217,38 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   now. The record's shape is unchanged; the iPhone never writes `spaces`.
   A deleted space brought back on the Mac (File › Bring Back a Space) is a
   new one: it, its pins and its pin folders have new `id`s.
+- **Pins and pin folders merge one by one (Mac; the iPhone should).** Taking
+  the latest list whole lost a pin made on a device that was offline, and
+  closed its page, when another device changed any pin of that space after
+  it. A `pins.<space>` or `pinfolders.<space>` from another device, fetched
+  or handed back with a `serverRecordChanged` conflict, is met with the
+  device's own by `id`, against its **base**, as bookmarks are (below): the
+  list iCloud last had as far as the device knows, per record.
+  - What either side added stays. What is in the base, missing on one side
+    and unchanged on the other was unpinned or deleted, and goes. A change
+    beats that; a `title` alone is none, nor is a place in the order.
+  - Of a pin, each of these is a change of its own: its page (`home` with
+    `title`; another `home` beats a new title for the old one), its
+    `letter`, its `name`, where it is (`listed` with `folder`), its split
+    (`pair`). Of a folder: its `name`, its `parent`, its `feed`, its
+    `pinsAbove`. One changed on both sides is the newer list's. The order is
+    the newer list's, unless only the other side moved things about; the
+    other side's new ones come after the one they follow there.
+  - The same page pinned on both sides since the base is one pin, the one
+    from iCloud. An open tab of the other goes over to it.
+  - **A lost list takes nothing away**, and **with no base nothing was
+    deleted**, as for bookmarks: at least three, and at least half, of the
+    base missing (pins by `id` and by address, folders by `id`). A Mac
+    updated from 0.6.14 or earlier takes the records it last read or wrote
+    as its base, but for those still unsent. At launch its own list is
+    tested the same way, and a lost one is filled from the last record.
+  - `pinsAbove` that names pins, and none the space has, says nothing about
+    where the folder stands: the device keeps its own place and leaves the
+    record's as it is. (The Mac still names its tabs there, whose ids are
+    new at each launch.) Absent is above every pin.
+  - When the result differs from the list that came it goes up, stamped as
+    any change. The pins of a space the device doesn't have yet are kept,
+    and taken whole when the space comes.
 - **`bookmarks` merges bookmark by bookmark (Mac; the iPhone should).** Taking
   the latest list whole let a phone that had lost its own clear every other
   device's with the one page it bookmarked next (#1743). A list from another
@@ -244,6 +283,13 @@ hold rows and other folders. Which folder a pin is in is the pin's own
     last one read or written: a lost one, or an empty one, is filled from
     that before anything is sent. Fewer missing were deleted just before the
     app ended.
+- **Copied before sync merges (Mac).** Before its first merge (joining, or
+  the first launch of a version that merges pins) and before each one that
+  takes a pin or a pin folder away, the Mac copies its files of spaces, pins
+  and pin folders to `Backups/synced` in its own folder, the last 30 of
+  each, none when the newest is the same. If they can't be copied no pin and
+  no folder is taken away. They are cleared as its other `Backups` are, and
+  never synced.
 - **Kept before sync deletes (Mac).** Before bookmarks are taken from a
   device's list because another device's lacks them, the list as it was is
   written to a file on that device, and if it can't be nothing is deleted.
