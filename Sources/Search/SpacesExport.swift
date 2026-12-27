@@ -381,7 +381,12 @@ extension Browser {
               let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size <= SpacesExport.limit,
               let data = try? Data(contentsOf: url), let bundle = SpacesExport.bundle(data)
         else { return nil }
-        let took = takeArc(SpacesExport.sidebar(bundle))
+        return takeSpaces(SpacesExport.sidebar(bundle))
+    }
+
+    /// The spaces a file held, brought in, and what came of it said.
+    func takeSpaces(_ sidebar: ArcSidebar) -> String {
+        let took = takeArc(sidebar)
         func count(_ n: Int, _ one: String) -> String { n == 1 ? "1 \(one)" : "\(n.formatted()) \(one)s" }
         return took.isEmpty ? "Those spaces were all here already"
             : "\(count(took.spaces, "new space")), \(count(took.pins, "pin")), \(count(took.tabs + took.open, "tab"))"

@@ -2351,11 +2351,11 @@ final class Browser: NSObject, ObservableObject {
     func importFile() {
         guard fileImport == nil else { return }
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.html, .commaSeparatedText, .plainText, .zip, .json]
+        panel.allowedContentTypes = [.html, .commaSeparatedText, .plainText, .zip, .json] + MarkdownFile.types
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.prompt = "Bring In"
-        panel.message = "A file another browser exported: bookmarks (.html), passwords (.csv), Safari's File › Export Browsing Data (.zip), or a Lun spaces file (.json)."
+        panel.message = "A file another browser exported: bookmarks (.html), passwords (.csv), Arc's or Dia's Export Data or any list of links (.md), Safari's File › Export Browsing Data (.zip), or a Lun spaces file (.json)."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         // Lun's own spaces file (File › Export Spaces…): its spaces.
         if let said = takeSpacesFile(url) { announce(said); return }
@@ -2376,8 +2376,9 @@ final class Browser: NSObject, ObservableObject {
         let cancelled: Bool
     }
 
+    /// `answer`: what to make of a list of spaces, asked when nil.
     @discardableResult
-    func takeFile(_ url: URL) async -> FileTake {
+    func takeFile(_ url: URL, as answer: MarkdownFile.Answer? = nil) async -> FileTake {
         guard !Browser.fileImportTerminating, fileImport == nil else { return FileTake(said: "An import is already running", bookmarks: 0, already: 0, places: 0, kept: 0, skipped: 0, cancelled: false) }
         let id = UUID()
         fileImport = FileImportJob(id: id, filename: url.lastPathComponent, message: "Reading…")
@@ -2399,8 +2400,9 @@ final class Browser: NSObject, ObservableObject {
         var safari = false
         var failed = false
         var mergedBookmarks = false
+        var spacesSaid: String?
         do {
-            let found: ImportFile.Found = try await withCheckedThrowingContinuation { continuation in
+            var found: ImportFile.Found = try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
                     do { continuation.resume(returning: try ImportFile.read(url, control: control)) }
                     catch { continuation.resume(throwing: error) }
@@ -2409,6 +2411,26 @@ final class Browser: NSObject, ObservableObject {
             safari = found.fromSafari
             try control.checkCancellation()
             let name = found.fromSafari ? "Safari" : url.deletingPathExtension().lastPathComponent
+            if !found.spaces.isEmpty {
+                // Asked before anything is taken: Cancel changes nothing. The
+                // import isn't running meanwhile, so no card stands behind
+                // the question and a quit doesn't wait for its answer.
+                fileImport = nil
+                Browser.activeFileImports[id] = nil
+                let take = if let answer { answer } else { await askAboutSpaces(found.spaces) }
+                guard take != .nothing, !Browser.fileImportTerminating, fileImport == nil else {
+                    control.cancel()
+                    throw CancellationError()
+                }
+                fileImport = FileImportJob(id: id, filename: url.lastPathComponent, message: "Bringing in…")
+                fileImportControl = control
+                Browser.activeFileImports[id] = control
+                if take == .spaces {
+                    spacesSaid = takeSpaces(ArcSidebar(favorites: [], spaces: found.spaces))
+                } else {
+                    found.bookmarks += found.spacesAsBookmarks
+                }
+            }
             if !found.bookmarks.isEmpty {
                 fileImport?.message = "Merging bookmarks…"
                 fileImport?.completed = 0
@@ -2463,7 +2485,7 @@ final class Browser: NSObject, ObservableObject {
             }
         }
         func count(_ n: Int, _ one: String, _ many: String) -> String { n == 1 ? "1 \(one)" : "\(n) \(many)" }
-        var parts: [String] = []
+        var parts = [spacesSaid].compactMap { $0 }
         if added > 0 || already > 0 {
             parts.append(already == 0 ? count(added, "bookmark", "bookmarks") : "\(count(added, "new bookmark", "new bookmarks")), \(already) already here")
         }
@@ -2476,7 +2498,10 @@ final class Browser: NSObject, ObservableObject {
             said = said.isEmpty ? (mergedBookmarks ? "Import cancelled after merging bookmarks" : "Import cancelled; nothing was changed") : "Import cancelled after " + said
         }
         else if failed { said = said.isEmpty ? "That file couldn't be read" : "Import stopped after " + said }
-        else if said.isEmpty { said = mergedBookmarks ? "Bookmark folders imported" : "Nothing to bring in from that file" }
+        else if said.isEmpty {
+            said = mergedBookmarks ? "Bookmark folders imported"
+                : MarkdownFile.reads(url) ? "No links in that file" : "Nothing to bring in from that file"
+        }
         if safari, kept > 0 {
             said += " — the exported file holds your passwords in the clear: delete it now"
         }

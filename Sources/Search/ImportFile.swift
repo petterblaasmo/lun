@@ -6,8 +6,9 @@ import Darwin
 // whose own files macOS keeps from other apps.
 //
 // One chooser takes all of it. A bookmarks page (.html), a passwords file
-// (.csv), or Safari's own export — File › Export Browsing Data, a ZIP with
-// its bookmarks, its passwords and a history file per profile. The files in
+// (.csv), a list of links (.md, Arc's own export among them: see
+// ImportMarkdown.swift), or Safari's own export — File › Export Browsing
+// Data, a ZIP with its bookmarks, its passwords and a history file per profile. The files in
 // that ZIP are named in the Mac's language, so they are told apart by what
 // they hold, not by their names.
 
@@ -138,11 +139,15 @@ enum ImportFile {
         var places: [Chromium.Place] = []
         /// A passwords file's text, for Vault.take(csv:).
         var passwords: [String] = []
+        /// The spaces Arc's own export lists, and the same pages as
+        /// bookmarks: one or the other is taken, whichever is answered.
+        var spaces: [ArcSidebar.Space] = []
+        var spacesAsBookmarks: [Bookmark] = []
         /// Safari's export holds passwords in the clear; said once brought in.
         /// Known by its history file, which only Safari's export has.
         var fromSafari = false
 
-        var isEmpty: Bool { bookmarks.isEmpty && places.isEmpty && passwords.isEmpty }
+        var isEmpty: Bool { bookmarks.isEmpty && places.isEmpty && passwords.isEmpty && spaces.isEmpty }
         fileprivate var safariHistory = false
     }
 
@@ -245,7 +250,7 @@ enum ImportFile {
     }
 
     private static func isImportFile(_ file: URL) -> Bool {
-        ["html", "htm", "csv", "json"].contains(file.pathExtension.lowercased())
+        ["html", "htm", "csv", "json"].contains(file.pathExtension.lowercased()) || MarkdownFile.reads(file)
     }
 
     private static func label(for file: URL, relativeTo root: URL?) -> String {
@@ -273,6 +278,18 @@ enum ImportFile {
             if let places = try history(in: file, control: control, counter: counter, label: label) {
                 found.safariHistory = true
                 found.places += places
+            }
+        case _ where MarkdownFile.reads(file):
+            // In a folder or a ZIP, only a browser's export (see
+            // MarkdownFile.read): the READMEs beside it stay out.
+            let list = try MarkdownFile.read(file, picked: root == nil, control: control) { stage, completed, total in
+                control.report(Progress(message: "\(label): \(stage)", completed: completed, total: total))
+            }
+            if let list, list.spaces.isEmpty {
+                found.bookmarks += list.bookmarks
+            } else if let list {
+                found.spaces += list.spaces
+                found.spacesAsBookmarks += list.bookmarks
             }
         default:
             break

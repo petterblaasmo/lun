@@ -3754,11 +3754,14 @@ final class Bench {
 
         case "import-file":
             // A file another browser exported, through the same call the
-            // File… buttons make after their chooser. Only on a SEARCH_PROBE run.
+            // File… buttons make after their chooser. "as" answers what to
+            // make of a list of spaces ("spaces", "bookmarks", "nothing");
+            // without it the question is asked. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "import-file only works on a --test run"]); return }
             guard let path = request["path"] as? String else { answer(["error": "import-file needs a path"]); return }
+            let asked = (request["as"] as? String).flatMap(MarkdownFile.Answer.init)
             Task { @MainActor in
-                let took = await browser.takeFile(URL(fileURLWithPath: path))
+                let took = await browser.takeFile(URL(fileURLWithPath: path), as: asked)
                 answer(["said": took.said, "bookmarks": took.bookmarks, "already": took.already, "places": took.places,
                         "kept": took.kept, "skipped": took.skipped, "cancelled": took.cancelled,
                         "total": browser.bookmarks.count, "top": browser.bookmarks.roots.map(\.title), "saved": browser.saved.count])

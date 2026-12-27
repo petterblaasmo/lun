@@ -103,7 +103,7 @@
                                      (the one used most recently, unless a profile is named, or all)
     ./bench import-preview           test run: each browser found, its profiles, the one used most recently, and what
                                      it holds as the Bring things over sheet counts it — without asking for a key
-    ./bench import-file PATH         test run: a bookmarks .html, a passwords .csv or Safari's export .zip, as File… brings it
+    ./bench import-file PATH [spaces|bookmarks|nothing]  test run: a bookmarks .html, a passwords .csv, a list of links .md or Safari's export .zip, as File… brings it; the word answers what a list of spaces becomes, which is asked without it
     ./bench import-file-start PATH   test run: start file import without waiting for completion
     ./bench import-file-status       test run: current filename, stage, counts and cancellation state
     ./bench import-file-cancel       test run: request cancellation of the current file import
@@ -510,6 +510,7 @@ def main(argv):
         request["from"] = args[0]
         request["what"] = args[1:]
     elif verb in ("import-file", "import-file-start"):
+        if len(args) == 2 and verb == "import-file" and args[1] in ("spaces", "bookmarks", "nothing"): request["as"] = args.pop()
         if len(args) != 1: sys.exit(f"usage: bench {verb} PATH")
         request["path"] = os.path.abspath(args[0])
     elif verb == "remove-folder":
