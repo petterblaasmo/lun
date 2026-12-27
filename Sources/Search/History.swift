@@ -973,34 +973,8 @@ final class History: ObservableObject {
         }
     }
 
-    /// Somewhere to start on the first day, before there is any history to go
-    /// on. Ranked below anything actually visited, and dropped from the list
-    /// the moment you have been there yourself.
-    private static let known: [(String, String)] = [
-        ("google.com", "Google"), ("mail.google.com", "Gmail"),
-        ("drive.google.com", "Google Drive"), ("calendar.google.com", "Google Calendar"),
-        ("maps.google.com", "Google Maps"), ("youtube.com", "YouTube"),
-        ("github.com", "GitHub"), ("figma.com", "Figma"), ("vercel.com", "Vercel"),
-        ("notion.so", "Notion"), ("linear.app", "Linear"), ("slack.com", "Slack"),
-        ("discord.com", "Discord"), ("x.com", "X"), ("linkedin.com", "LinkedIn"),
-        ("instagram.com", "Instagram"), ("reddit.com", "Reddit"),
-        ("news.ycombinator.com", "Hacker News"), ("stackoverflow.com", "Stack Overflow"),
-        ("claude.ai", "Claude"), ("chatgpt.com", "ChatGPT"),
-        ("dribbble.com", "Dribbble"), ("behance.net", "Behance"),
-        ("awwwards.com", "Awwwards"), ("mobbin.com", "Mobbin"),
-        ("siteinspire.com", "SiteInspire"), ("are.na", "Are.na"),
-        ("pinterest.com", "Pinterest"), ("framer.com", "Framer"),
-        ("webflow.com", "Webflow"), ("developer.apple.com", "Apple Developer"),
-        ("swift.org", "Swift"), ("npmjs.com", "npm"), ("supabase.com", "Supabase"),
-        ("stripe.com", "Stripe"), ("shopify.com", "Shopify"),
-        ("cloudflare.com", "Cloudflare"), ("netlify.com", "Netlify"),
-        ("apple.com", "Apple"), ("spotify.com", "Spotify"), ("netflix.com", "Netflix"),
-        ("wikipedia.org", "Wikipedia"), ("deepl.com", "DeepL"), ("loom.com", "Loom"),
-        ("amazon.fr", "Amazon"), ("leboncoin.fr", "leboncoin"), ("lemonde.fr", "Le Monde"),
-    ]
-
-    /// The same, prepared once for the looser search.
-    private static let knownText = known.map { host, title in
+    /// The well-known sites, prepared once for the looser search.
+    private static let knownText = KnownSites.list(in: Locale.current.region).map { host, title in
         (host: host, title: title, findable: title.lowercased() + " " + host)
     }
 }
