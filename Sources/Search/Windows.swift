@@ -264,7 +264,7 @@ class WindowSlot: NSView {
     fileprivate var move: (() -> Void)?
 
     /// Whether its browser's live view is still to be made, as the slot
-    /// joins its window (`later`, the scene's below macOS 15: see
+    /// joins its window (`later`, the scene's below macOS 26: see
     /// SceneSlot.viewsAtOnce).
     private var viewDue: Bool
 
@@ -346,10 +346,13 @@ final class SceneSlot: WindowSlot {
     /// with no subgraph for the scene's next attribute: "attempting to
     /// create attribute with no subgraph", a trap at launch (#1370, upstream
     /// Search 659f6d0c). There it is made as the slot joins its window.
-    /// SEARCH_SCENE_VIEW_LATE takes that path on a later macOS, for probes.
+    /// macOS 15.0 traps the same way, in the same place (upstream's crash
+    /// reports, 7ae04f94), and which later 15 stopped doing it nobody
+    /// knows: every macOS before 26 takes the path 14 has run since.
+    /// SEARCH_SCENE_VIEW_LATE takes it on 26 and later too, for probes.
     static var viewsAtOnce: Bool {
         if Store.testing, ProcessInfo.processInfo.environment["SEARCH_SCENE_VIEW_LATE"] != nil { return false }
-        if #available(macOS 15, *) { return true }
+        if #available(macOS 26, *) { return true }
         return false
     }
 
