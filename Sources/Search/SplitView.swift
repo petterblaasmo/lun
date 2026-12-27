@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// The page area while Split View is on: the AppKit stage that holds the
+/// The page area, one page or a split's: the AppKit stage that holds the
 /// pages (see PaneStage.swift), and over each page what SwiftUI draws there —
 /// its cover, its trouble, the field, the find bar — placed from where the
 /// stage says the pages are.

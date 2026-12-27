@@ -1775,7 +1775,7 @@ struct CardClip: ViewModifier, Animatable {
 
         func updateNSView(_ view: NSView, context: Context) {
             guard let unseen = view as? Unseen, let window = view.window else { return }
-            // The window's stage: two pages' (PaneStage), or the one page's.
+            // The window's stage (PaneStage), or a page's own where that isn't up.
             if unseen.stage?.window !== window {
                 unseen.stage = Self.find(in: window.contentView)
             }
