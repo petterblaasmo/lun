@@ -4209,6 +4209,36 @@ final class Bench {
                     "settingsPages": SettingsPanel.Page.allCases.map(\.rawValue),
                     "settingsPage": browser.settingsPage.rawValue])
 
+        case "greyed":
+            // One item of the menu bar ("in" its menu, "title" how it
+            // starts), as it stands: read, with nothing opened or updated,
+            // which would put right what a key would have met. "opened": the
+            // menu bar told it is being used, as a click on it does, and
+            // read once a turn of that has passed. "key": the item's own key
+            // pressed on the menu bar, as AppKit does with one that neither
+            // Lun nor the page took: "fired", whether an item answered it.
+            guard Store.testing else { answer(["error": "greyed only works on a --test run"]); return }
+            guard let main = NSApp.mainMenu, let title = request["title"] as? String,
+                  let item = main.items.first(where: { $0.title == request["in"] as? String })?.submenu?
+                      .items.first(where: { $0.title.hasPrefix(title) })
+            else { answer(["error": "no such item"]); return }
+            var out: [String: Any] = ["item": item.title, "greyed": !item.isEnabled]
+            if request["opened"] as? Bool == true {
+                NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: main)
+                let until = Date().addingTimeInterval(0.05)
+                while Date() < until { RunLoop.main.run(mode: .eventTracking, before: until) }
+                out["opened"] = !item.isEnabled
+                NotificationCenter.default.post(name: NSMenu.didEndTrackingNotification, object: main)
+            }
+            if request["key"] as? Bool == true, let event = NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: item.keyEquivalentModifierMask,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: browser.window?.windowNumber ?? 0, context: nil,
+                characters: item.keyEquivalent, charactersIgnoringModifiers: item.keyEquivalent, isARepeat: false,
+                keyCode: UInt16(request["code"] as? Int ?? 0)) {
+                out["fired"] = main.performKeyEquivalent(with: event)
+            }
+            answer(out)
+
         case "textcheck":
             // Text replacement, smart quotes and smart dashes: what the Mac
             // says, what the page's view says, and Edit › Substitutions as it
