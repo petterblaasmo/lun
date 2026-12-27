@@ -6332,12 +6332,6 @@ final class Bench {
             // "real": put together as the window server does it (LayerPicture),
             // which is the only way to see a corner cut round or left square.
             let real = request["real"] as? Bool == true
-            // "behind": with "real", a picture laid under the window for the
-            // desktop, stretched to it, for glass to have something to blur.
-            let behind = (request["behind"] as? String).flatMap { NSImage(contentsOfFile: $0)?.cgImage(forProposedRect: nil, context: nil, hints: nil) }
-            // "glass": "whole", the glass with no hole under a page for the
-            // first frame, to hold the next against (GlassPanes).
-            if request["glass"] as? String == "whole" { GlassPanes.unsettle(window) }
             var shots: [[String: Any]] = []
             var pictures: [(Int, CGImage)] = []
             // Where the hand was sent for "carry", and when: [ms, x, y].
@@ -6364,8 +6358,7 @@ final class Bench {
                 var shot: [String: Any] = ["t": Int((CACurrentMediaTime() - started) * 1000), "space": browser.space.name]
                 if real {
                     let drawing = CACurrentMediaTime()
-                    if let image = LayerPicture.window(drawn, scale: scale, behind: behind, under: held.contentView?.layer)?
-                        .cropping(to: CGRect(x: 0, y: 0, width: w, height: h)) {
+                    if let image = LayerPicture.window(drawn, scale: scale)?.cropping(to: CGRect(x: 0, y: 0, width: w, height: h)) {
                         pictures.append((index, image))
                     }
                     shot["ms"] = (CACurrentMediaTime() - drawing) * 1000
@@ -6379,7 +6372,6 @@ final class Bench {
                     // Written once the filming is over.
                     if let image = ctx.makeImage() { pictures.append((index, image)) }
                 }
-                shot["glass"] = GlassPanes.report(window)
                 shots.append(shot)
                 // "at": the frame after which the action is taken, so a
                 // few frames picture what came before it.

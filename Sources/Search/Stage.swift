@@ -1156,18 +1156,6 @@ final class StageView: NSView {
         super.layout()
         applyCard()
         settle()
-        GlassPanes.look(window)
-    }
-
-    /// The page on show, in this view, if nothing behind it can be seen
-    /// through or beside it: drawn and faded in, not cut to a card on its
-    /// way nor stretched to one, and on a ground of its own. Nil otherwise.
-    var solid: CGRect? {
-        guard riding == nil, stretched == 1, layer?.mask == nil,
-              let page = wanted as? WKWebView, page.superview === self, !page.isHidden, page.alphaValue == 1,
-              page.layer?.animationKeys()?.isEmpty ?? true, PaneStage.drawsBackground(page) else { return nil }
-        let seen = page.frame.intersection(bounds)
-        return seen.isEmpty ? nil : seen
     }
 
     /// A key the page didn't use, stopped here. WebKit gives such a key back
