@@ -89,7 +89,7 @@ final class Profiles: ObservableObject {
     }
 
     private func write() {
-        guard !Store.held(Profiles.file) else { return }
+        guard Store.mayWrite(Profiles.file) else { return }
         let snapshot = list
         // A list with only Personal, named as it always was, is no file at all.
         if snapshot.count == 1, snapshot[0] == .personal {

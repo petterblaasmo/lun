@@ -91,6 +91,8 @@ enum TestWorld {
     ///   space before the home (ProfilesTests) had the next test's window
     ///   open in that space.
     /// - The copies of all of them (Backups).
+    /// - What is remembered of a list that didn't read: held for the rest of
+    ///   the run (Store.held), and to be told to the sync (Store.misread).
     ///
     /// TEST_LEAKS=1 prints what each test had left changed, by name.
     @MainActor
@@ -108,6 +110,8 @@ enum TestWorld {
             left.append("agents' room")
         }
         Disk.drain()
+        Store.holdNothing()
+        Store.misread = []
         let folder = Store.folder
         for name in (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
         where name.hasPrefix("session") && name.hasSuffix(".json") {

@@ -78,8 +78,8 @@ enum Pins {
 
     /// Read once. Before there is a pins.json, the pins are the oldest
     /// window's, from its session files — every space's. So are they when it
-    /// is there and doesn't read: set aside, those take its place; held where
-    /// it is (Store.held), they are this run's alone, and it is not written.
+    /// is there and doesn't read: those take its place once it is set aside,
+    /// and until then (Store.held) they are not written.
     static func load() {
         guard !loaded else { return }
         loaded = true

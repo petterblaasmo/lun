@@ -353,8 +353,8 @@ final class BackupsTests: XCTestCase {
         XCTAssertFalse(files.fileExists(atPath: file.path), "set aside, with nothing to put in its place")
     }
 
-    /// One that can't be moved is read from its copy for this run, and
-    /// neither it nor the copy is written.
+    /// One that can't be moved is read from its copy, and neither it nor the
+    /// copy is written, until a save can move it.
     func testAHeldFileIsReadFromItsCopyAndLeftAlone() throws {
         try XCTSkipIf(geteuid() == 0, "nothing is closed to root")
         let file = Store.file("pins.json"), decode: (Data) -> [String]? = { try? JSONDecoder().decode([String].self, from: $0) }
@@ -362,12 +362,20 @@ final class BackupsTests: XCTestCase {
         try put("[", "pins.json", in: Store.folder)
         try close(Store.folder)
         XCTAssertEqual(Store.read(file, decode), ["saved"])
+        Disk.write(file, now: true) { Data(#"["new"]"#.utf8) }
         open(Store.folder)
+        let latest = Backups.own.folder.appendingPathComponent("latest/pins.json")
         XCTAssertTrue(Store.held(file))
         XCTAssertEqual(Store.read(file, decode), ["saved"])
-        Disk.write(file, now: true) { Data(#"["new"]"#.utf8) }
         XCTAssertEqual(text(file), "[")
-        XCTAssertEqual(text(Backups.own.folder.appendingPathComponent("latest/pins.json")), #"["saved"]"#)
+        XCTAssertEqual(text(latest), #"["saved"]"#)
+
+        Disk.write(file, now: true) { Data(#"["new"]"#.utf8) }
+        XCTAssertFalse(Store.held(file))
+        XCTAssertEqual(text(file), #"["new"]"#)
+        XCTAssertEqual(text(latest), #"["new"]"#)
+        let aside = try files.contentsOfDirectory(atPath: Store.folder.path).filter { $0.hasPrefix("pins.unreadable-") }
+        XCTAssertEqual(aside.map { text(Store.file($0)) }, ["["])
     }
 
     /// A file that isn't there is one nothing was ever saved in, or that

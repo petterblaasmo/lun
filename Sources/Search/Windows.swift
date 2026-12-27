@@ -1075,7 +1075,6 @@ enum Browsers {
         // window is on screen, and a launch for a small window can end
         // before one ever is.
         if !restored { records = carried(records, over: read()) }
-        guard !Store.held(file) else { return }
         // Frozen before it goes to the Disk queue.
         let snapshot = records
         Disk.write(file, now: now, brisk: true) { try? JSONEncoder().encode(snapshot) }

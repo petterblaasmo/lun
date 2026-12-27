@@ -228,7 +228,7 @@ final class SiteStyles: ObservableObject {
     func writeNow() { Self.write(byHost, to: file) }
 
     nonisolated private static func write(_ boosts: [String: Boost], to file: URL) {
-        guard !Store.held(file) else { return }
+        guard Store.mayWrite(file) else { return }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         guard let data = try? encoder.encode(boosts) else { return }

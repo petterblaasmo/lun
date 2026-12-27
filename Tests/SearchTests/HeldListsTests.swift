@@ -38,7 +38,8 @@ final class HeldListsTests: XCTestCase {
     }
 
     /// None of the lists' files, nor anything set aside from them, nor a
-    /// copy of one to go back to (BackupsTests has those).
+    /// copy of one to go back to (BackupsTests has those), and none held:
+    /// what follows is another launch.
     private func sweep() {
         try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Store.folder.path)
         Disk.drain()
@@ -48,6 +49,7 @@ final class HeldListsTests: XCTestCase {
         where stems.contains(where: { name == $0 + ".json" || name.hasPrefix($0 + ".unreadable-") }) {
             try? files.removeItem(at: Store.file(name))
         }
+        Store.holdNothing()
     }
 
     // MARK: - the lists
@@ -204,25 +206,66 @@ final class HeldListsTests: XCTestCase {
         }
     }
 
+    /// `work` with a folder that takes no rename.
+    private func whileLocked(_ work: () throws -> Void) throws {
+        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: Store.folder.path)
+        defer { try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Store.folder.path) }
+        try work()
+    }
+
     /// The folder takes no rename while the file is first read, and takes
-    /// writes again after: only Lun's own guard is left to keep the file.
-    func testAFileThatCantBeSetAsideIsNeverWrittenOver() throws {
+    /// writes again after: only Lun's own guard is left to keep the file. The
+    /// next save puts it aside whole and is itself on disk, the damaged one
+    /// and the one that had nothing wrong with it but that it didn't open.
+    func testAFileThatCantBeSetAsideIsSoByTheFirstSaveThatCan() throws {
         try XCTSkipIf(geteuid() == 0, "nothing is closed to root")
         for list in lists {
             for (what, data, closed) in [("cut off", half(list), false), ("closed", Data(list.file.utf8), true)] {
                 try put(data, list, closed: closed)
-                try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: Store.folder.path)
-                let opened = list.open()
-                try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Store.folder.path)
-                XCTAssertEqual(opened.count, list.none, "\(list.name) \(what)")
+                var opened: (count: Int, change: @MainActor () -> Void)?
+                try whileLocked { opened = list.open() }
+                XCTAssertEqual(opened?.count, list.none, "\(list.name) \(what)")
                 XCTAssertTrue(Store.held(Store.file(list.name)), "\(list.name) \(what)")
-                opened.change()
-                XCTAssertEqual(onDisk(list), data, "\(list.name) \(what): written over")
                 XCTAssertEqual(try aside(list.name), [], "\(list.name) \(what)")
+                opened?.change()
+                let saved = onDisk(list)
+                XCTAssertNotNil(saved, "\(list.name) \(what): the run saves nothing")
+                XCTAssertNotEqual(saved, data, "\(list.name) \(what): the run saves nothing")
+                XCTAssertEqual(try aside(list.name), [data], "\(list.name) \(what): written over")
+                XCTAssertFalse(Store.held(Store.file(list.name)), "\(list.name) \(what)")
                 sweep()
-                XCTAssertFalse(Store.held(Store.file(list.name)), "\(list.name): one gone since is held no longer")
             }
         }
+    }
+
+    /// Mended while it was held, it reads for whoever asks next; the list in
+    /// memory is still one that was made without it, and doesn't go over it.
+    func testAFileMendedWhileItWasHeldIsNotWrittenOver() throws {
+        let file = Store.file("session.json"), whole = Data(Self.row.utf8)
+        let mine = Session.Shape(tabs: [Session.Entry(url: "https://new.example/", title: "New")], active: 0)
+        try whole.prefix(40).write(to: file)
+        try whileLocked {
+            XCTAssertEqual(Session.read().tabs.count, 0)
+            Session.write(now: true, mine)
+        }
+        XCTAssertEqual(try Data(contentsOf: file), whole.prefix(40), "nothing to be done about it yet")
+        try whole.write(to: file)
+        XCTAssertEqual(Session.read().tabs.count, 2)
+        Session.write(now: true, mine)
+        XCTAssertEqual(try aside("session.json"), [whole])
+        XCTAssertEqual(Session.read().tabs.map(\.url), ["https://new.example/"])
+        Session.write(now: true, Session.Shape(tabs: [], active: 0))
+        XCTAssertEqual(try aside("session.json"), [whole], "once, and then saved as ever")
+    }
+
+    /// One gone since is held no longer.
+    func testAFileGoneWhileItWasHeldLeavesItsPlaceFree() throws {
+        let file = Store.file("session.json")
+        try Data("{".utf8).write(to: file)
+        try whileLocked { _ = Session.read() }
+        XCTAssertTrue(Store.held(file))
+        try files.removeItem(at: file)
+        XCTAssertFalse(Store.held(file))
     }
 
     // MARK: - what is used meanwhile
@@ -236,34 +279,37 @@ final class HeldListsTests: XCTestCase {
         let bad = half(list)
 
         try put(bad, list)
-        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: Store.folder.path)
-        Pins.readAgain()
-        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Store.folder.path)
+        try whileLocked {
+            Pins.readAgain()
+            Disk.drain()
+        }
         XCTAssertEqual(Pins.defs(Space.firstID).map(\.home), ["https://mail.example/"])
         XCTAssertEqual(onDisk(list), bad)
 
         // Set aside, those pins are the ones there are.
-        try files.removeItem(at: Store.file("pins.json"))
-        try put(bad, list)
         Pins.readAgain()
         Disk.drain()
         XCTAssertEqual(try aside("pins.json"), [bad])
         XCTAssertEqual(Pins.decode(try Data(contentsOf: Store.file("pins.json")))?.bySpace[Space.firstID]?.map(\.home), ["https://mail.example/"])
     }
 
-    /// The spaces changed in a run whose spaces.json is held: the change
-    /// holds for the run, and the file is as it was.
-    func testSpacesChangedWhileTheFileIsHeldAreThisRunsAlone() throws {
+    /// The spaces changed while spaces.json is held: the change holds in the
+    /// run, and the file is as it was, until it can be set aside.
+    func testSpacesChangedWhileTheFileIsHeldAreKeptInTheRun() throws {
         let list = try XCTUnwrap(lists.first { $0.name == "spaces.json" })
         let bad = half(list)
         try put(bad, list)
-        try files.setAttributes([.posixPermissions: 0o555], ofItemAtPath: Store.folder.path)
-        XCTAssertEqual(Spaces.read().map(\.id), [Space.firstID])
-        try files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Store.folder.path)
-        let made = Space(id: UUID(), name: "Made", colour: 1)
-        Spaces.write([Space.first(), made])
+        let made = Space(id: UUID(), name: "Made", colour: 1), more = Space(id: UUID(), name: "More", colour: 2)
+        try whileLocked {
+            XCTAssertEqual(Spaces.read().map(\.id), [Space.firstID])
+            Spaces.write([Space.first(), made])
+            XCTAssertEqual(Spaces.read().map(\.id), [Space.firstID, made.id])
+        }
         XCTAssertEqual(Spaces.read().map(\.id), [Space.firstID, made.id])
         XCTAssertEqual(onDisk(list), bad)
+        Spaces.write(Spaces.read() + [more])
+        XCTAssertEqual(try aside("spaces.json"), [bad])
+        XCTAssertEqual(try JSONDecoder().decode([Space].self, from: XCTUnwrap(onDisk(list))).map(\.id), [Space.firstID, made.id, more.id])
     }
 
     // MARK: - a file that wouldn't open for a moment
@@ -300,16 +346,50 @@ final class HeldListsTests: XCTestCase {
         XCTAssertEqual(try aside("session.json"), [])
     }
 
-    /// Still so after that: nothing is wrong with the file, so it is left
-    /// for the next launch, not put aside, and not written over meanwhile.
-    func testAFileThatGoesOnNotOpeningIsLeftWhereItIs() throws {
+    /// Still so after half a second: set aside, whole, and not left where no
+    /// save of the run could land.
+    func testAFileThatGoesOnNotOpeningIsSetAsideAndTheRunIsSaved() throws {
         let file = Store.file("session.json")
         try Data(Self.row.utf8).write(to: file)
         let busy = try tooManyOpen(file)
         XCTAssertNil(Store.read(file, { $0 }, from: { _ in throw busy }))
-        XCTAssertTrue(Store.held(file))
-        Session.write(now: true, Session.Shape(tabs: [], active: 0))
-        XCTAssertEqual(try Data(contentsOf: file), Data(Self.row.utf8))
+        XCTAssertFalse(Store.held(file))
+        Session.write(now: true, Session.Shape(tabs: [Session.Entry(url: "https://new.example/", title: "New")], active: 0))
+        XCTAssertEqual(Session.read().tabs.map(\.url), ["https://new.example/"])
+        XCTAssertEqual(try aside("session.json"), [Data(Self.row.utf8)])
+    }
+
+    /// Every file taken that Lun may have open, and still so at the next
+    /// list: each is read all the same, and saved.
+    func testListsAreReadAndSavedWithEveryFileTaken() throws {
+        let file = Store.file("session.json")
+        try Data(Self.row.utf8).write(to: file)
+        // The launch's first list, with the one kept back.
+        XCTAssertEqual(Session.read().tabs.count, 2)
+
+        var limit = rlimit()
+        getrlimit(RLIMIT_NOFILE, &limit)
+        var fewer = limit
+        fewer.rlim_cur = min(limit.rlim_cur, 1024)
+        setrlimit(RLIMIT_NOFILE, &fewer)
+        var taken: [Int32] = [], full: Int32 = 0
+        while true {
+            let one = Darwin.open("/dev/null", O_RDONLY)
+            guard one >= 0 else {
+                full = errno
+                break
+            }
+            taken.append(one)
+        }
+        let first = Session.read().tabs.count
+        Session.write(now: true, Session.Shape(tabs: [Session.Entry(url: "https://new.example/", title: "New")], active: 0))
+        let second = Session.read().tabs.map(\.url)
+        taken.forEach { close($0) }
+        setrlimit(RLIMIT_NOFILE, &limit)
+
+        XCTAssertEqual(full, EMFILE)
+        XCTAssertEqual(first, 2)
+        XCTAssertEqual(second, ["https://new.example/"])
         XCTAssertEqual(try aside("session.json"), [])
     }
 

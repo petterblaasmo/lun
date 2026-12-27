@@ -177,6 +177,7 @@ enum Spaces {
     /// changed in this run is the one there is.
     private static func saved() -> [Space] {
         if let unwritten, Store.held(file) { return unwritten }
+        unwritten = nil
         return Store.read(file) { try? JSONDecoder().decode([Space].self, from: $0) } ?? []
     }
     /// What `write` was given while spaces.json is held.
@@ -250,8 +251,8 @@ enum Spaces {
         // Read before it is written over, by a caller that hasn't: one that
         // doesn't read is then set aside, or held.
         _ = saved()
-        unwritten = Store.held(file) ? spaces : nil
         Disk.write(file, now: true) { data }
+        unwritten = Store.held(file) ? spaces : nil
         MainActor.assumeIsolated {
             known = Dictionary(spaces.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             lastRead = [:]
