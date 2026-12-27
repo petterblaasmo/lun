@@ -134,10 +134,11 @@ enum Session {
     }
 
     /// A row saved a moment ago and still on its way to the disk, or waiting
-    /// for room on it, is read as saved, not as it was before. A file that's there but doesn't read is
-    /// not the same as no file: something wrote it, and overwriting it on
-    /// the next save without a trace is how yesterday's tabs actually
-    /// disappear (Store.read, for each space's file by itself).
+    /// for room on it, is read as saved, not as it was before. A file that's
+    /// there but doesn't read is not the same as no file: something wrote
+    /// it, and overwriting it on the next save without a trace is how
+    /// yesterday's tabs actually disappear (Store.read, for each space's
+    /// file by itself).
     static func read(space: UUID = Space.firstID) -> Shape {
         Store.read(file(space)) { try? JSONDecoder().decode(Shape.self, from: $0) } ?? Shape(tabs: [], active: 0)
     }

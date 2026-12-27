@@ -607,8 +607,8 @@ enum Disk {
             let folder = file.deletingLastPathComponent()
             let aside = folder.appendingPathComponent(".\(file.lastPathComponent).\(turn).writing")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            let first = lay(data, at: aside)
-            let refused = first == EMFILE || first == ENFILE ? Store.spare.lent { lay(data, at: aside) } : first
+            let first = lay(data, at: aside, barrier: brisk)
+            let refused = first == EMFILE || first == ENFILE ? Store.spare.lent { lay(data, at: aside, barrier: brisk) } : first
             // Its copies, with no lock held: the last runs after the rename.
             if refused == nil { Backups.before(replacing: file, with: data.count) }
             defer { if refused == nil { Backups.wrote(file, data.count) } }
@@ -641,7 +641,15 @@ enum Disk {
 
     /// `data` whole in a file of its own at `aside`: nil, or why not, with
     /// what there was room for still there.
-    private static func lay(_ data: Data, at aside: URL) -> Int32? {
+    ///
+    /// `barrier`: for the rows of tabs and the windows. The bytes are on
+    /// their way to the disk before anything written after them, the rename
+    /// among it: without it, nothing says a power cut can't leave the new
+    /// name on a file whose contents never came. Far cheaper than waiting
+    /// for the disk to have it all (F_FULLFSYNC), and off the main thread but
+    /// for the last save of a quit. A volume that doesn't know it does
+    /// without.
+    private static func lay(_ data: Data, at aside: URL, barrier: Bool) -> Int32? {
         let descriptor = open(aside.path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, mode_t(0o666))
         guard descriptor >= 0 else { return errno }
         var refused: Int32? = data.withUnsafeBytes { bytes in
@@ -652,6 +660,7 @@ enum Disk {
             }
             return nil
         }
+        if refused == nil, barrier, fcntl(descriptor, F_BARRIERFSYNC) != 0, [ENOSPC, EDQUOT, EIO].contains(errno) { refused = errno }
         // Some volumes only say here that there was no room.
         if close(descriptor) != 0, refused == nil, errno != EINTR { refused = errno }
         return refused
