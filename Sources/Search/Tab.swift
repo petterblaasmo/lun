@@ -339,13 +339,17 @@ enum Muter {
     /// sound, the only one a tab's speaker should touch: the others are the
     /// camera and the microphone, someone else's to turn off.
     static func set(_ muted: Bool, on web: WKWebView) {
-        let get = NSSelectorFromString("_mediaMutedState")
         let set = NSSelectorFromString("_setPageMuted:")
-        guard web.responds(to: get), web.responds(to: set) else { return }
-        typealias Read = @convention(c) (AnyObject, Selector) -> UInt
+        guard let state = state(of: web), web.responds(to: set) else { return }
         typealias Write = @convention(c) (AnyObject, Selector, UInt) -> Void
-        let state = unsafeBitCast(web.method(for: get), to: Read.self)(web, get)
         unsafeBitCast(web.method(for: set), to: Write.self)(web, set, muted ? state | 1 : state & ~UInt(1))
+    }
+
+    static func state(of web: WKWebView) -> UInt? {
+        let get = NSSelectorFromString("_mediaMutedState")
+        guard web.responds(to: get) else { return nil }
+        typealias Read = @convention(c) (AnyObject, Selector) -> UInt
+        return unsafeBitCast(web.method(for: get), to: Read.self)(web, get)
     }
 }
 
@@ -514,7 +518,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private var veils = ""
 
     @Published private(set) var title = ""
-    @Published private(set) var address: URL?
+    @Published private(set) var address: URL? { didSet { settleSound() } }
     /// The address of the page that is actually on screen. `address` moves
     /// to where the tab is going as soon as a load starts, while the page
     /// and its certificate are still the old one's: what is said about the
@@ -598,6 +602,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // sending its window there, then writing) is that page's, not the
         // one before it, and is offered nothing that belonged to it.
         if let url = built?.url { committed = url }
+        soundArrived()
         // A link followed out of an article is a page, not an article: ⇧⌘R
         // reads it rather than reloading it, and the article's corner goes.
         reader = false
@@ -953,11 +958,26 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// when that changes. Let go of with the page (see Browser's
     /// decidePolicyFor).
     var duskFrames: [WKFrameInfo] = []
-    /// Silenced by hand from its speaker or its menu: the page plays on and
-    /// is not heard. WebKit keeps the mute on the view from one page to the
-    /// next, so it is set on a view built new before that view begins loading
-    /// the tab's page (see build()).
-    @Published var muted = false
+    /// Silenced by hand from its speaker or its menu, or by its site
+    /// (MutedSites.swift): the page plays on and is not heard. WebKit keeps
+    /// the mute on the view from one page to the next, so it is set on a view
+    /// built new before that view begins loading the tab's page (see build()).
+    @Published private(set) var sound = TabSound() {
+        didSet { if sound.muted != oldValue.muted { tellSound() } }
+    }
+    var muted: Bool { sound.muted }
+    /// The part of it the session keeps.
+    var mutedByHand: Bool {
+        get { sound.byHand }
+        set { sound.byHand = newValue }
+    }
+    /// Where its page is allowed to go and hasn't arrived.
+    private var headed: URL?
+    /// The site whose page opened this tab: a blank window that page writes
+    /// into is as quiet as the site is.
+    var openerSite: String?
+    /// Its view has been muted at some time (see soundArrived).
+    private var silenced = false
     /// An extension is recording from this tab's page (see RecordingIndicator).
     @Published var recording = false
     /// A coding agent is working in this tab now (AgentControl): a dot on
@@ -966,9 +986,52 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     /// Not `web`: a tab asleep is muted without being woken, and hears of
     /// it when its page is built again.
-    func toggleMute() {
-        muted.toggle()
-        if let built { Muter.set(muted, on: built) }
+    func toggleMute() { sound.press() }
+
+    private func tellSound() {
+        guard let built else { return }
+        silenced = true
+        Muter.set(muted, on: built)
+    }
+
+    /// Its site's mute, by the page it is on and the one it is going to.
+    func settleSound() {
+        guard !MutedSites.all.isEmpty || sound.site != nil || sound.letIn != nil else { return }
+        func site(_ url: URL?) -> String? {
+            MutedSites.site(of: url) ?? (["", "about:blank"].contains(url?.absoluteString ?? "") ? openerSite : nil)
+        }
+        var now = sound
+        now.at(built == nil ? nil : site(committed), goingTo: site(headed ?? address), muted: MutedSites.all)
+        if now != sound { sound = now }
+    }
+
+    /// Its page may go to `url`: asked at every step of a redirect too, and
+    /// before WebKit gives the next site a process of its own, which starts
+    /// as muted as the view is then.
+    func heading(to url: URL?) {
+        headed = url
+        settleSound()
+    }
+
+    /// The new page is in. The view is told again, changed or not: Back can
+    /// bring in a page kept in a process of its own, as muted as it was when
+    /// it was left.
+    private func soundArrived() {
+        headed = nil
+        settleSound()
+        if silenced { tellSound() }
+    }
+
+    /// A load that ended with no page, a file or a link stopped, leaves the
+    /// tab where it was. A turn later: a page given up for the next one says
+    /// the same, just before that begins.
+    private func soundStayed() {
+        guard headed != nil, built?.isLoading != true else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.headed != nil, self.built?.isLoading != true else { return }
+            self.headed = nil
+            self.settleSound()
+        }
     }
 
     /// What the page hands back when you point at something and click it.
@@ -1602,7 +1665,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         built = web
         // Set before loadAndVerify gives this view a page: a tab restored or
         // woken muted must not make its first sound while that page boots.
-        if muted { Muter.set(true, on: web) }
+        if muted { tellSound() }
         arm(hiding: veils)
 
         watch = [
@@ -1659,6 +1722,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
                     guard let self else { return }
                     // Or waiting its turn to (see sayLoading).
                     self.loading = self.built?.isLoading == true || self.waitsTurn
+                    self.soundStayed()
                 }
             },
             web.observe(\.canGoBack, options: [.new]) { [weak self] _, _ in
@@ -3384,6 +3448,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // a change: left as it was, a pin put down showed Back lit, and Back
         // did nothing. A tab that slept says it again as its history returns.
         steps()
+        headed = nil
+        settleSound()
         Passkeys.shared.forget(web)
         let controller = web.configuration.userContentController
         Web.release(controller)

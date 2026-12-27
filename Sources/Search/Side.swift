@@ -3917,8 +3917,8 @@ struct Speaker: View {
         // tab's row is the row's own press, and the cross's.
         .buttonStyle(Gives(to: 0.85, dims: false))
         .onHover { hovering = $0 }
-        .accessibilityLabel(tab.muted ? "Unmute Tab" : "Mute Tab")
-        .help(tab.muted ? "Unmute Tab" : "Mute Tab")
+        .accessibilityLabel(tab.sound.says)
+        .help(tab.sound.says)
         .animation(Motion.quick, value: hovering)
     }
 }

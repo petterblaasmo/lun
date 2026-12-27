@@ -5753,7 +5753,7 @@ final class Browser: NSObject, ObservableObject {
                 touched: visible.contains(tab.id) ? Date() : tab.touched,
                 letGo: tab.pin == nil ? tab.letGo : nil,
                 listed: tab.pin != nil && tab.listed ? true : nil,
-                muted: tab.muted,
+                muted: tab.mutedByHand,
                 // Asked for only when the window goes: reading it for every
                 // tab at every save would be work for nothing.
                 keepsake: keeping ? tab.keepsake.map(Keepsake.init) : nil,
@@ -7436,7 +7436,7 @@ final class Browser: NSObject, ObservableObject {
             let group = regroup(ghost)
             tab.groupID = group.id
             regrouped = regrouped || group.back
-            tab.muted = ghost.muted
+            tab.mutedByHand = ghost.muted
             tab.restore(url: ghost.url, title: ghost.title, name: ghost.name, state: ghost.keepsake?.state)
             tabs.insert(tab, at: safeInsertionIndex(ghost.index))
             if let was = ghost.was { back[was] = tab }
@@ -7486,7 +7486,7 @@ final class Browser: NSObject, ObservableObject {
         prepare(tab)
         let group = regroup(ghost)
         tab.groupID = group.id
-        tab.muted = ghost.muted
+        tab.mutedByHand = ghost.muted
         // Named, with or without its history (restore names it as well).
         tab.name = ghost.name
         leaving()
@@ -7550,7 +7550,7 @@ final class Browser: NSObject, ObservableObject {
         guard !tab.shy, let url = tab.address ?? tab.page?.url else { return }
         ghosts.append(Ghost(url: url, title: tab.title, index: index, groupID: tab.groupID,
                             space: Spaces.owner(of: tab.store), partner: partner, onLeft: onLeft, was: tab.id, batch: batching?.id,
-                            kind: batching?.kind ?? .clear, muted: tab.muted,
+                            kind: batching?.kind ?? .clear, muted: tab.mutedByHand,
                             keepsake: tab.keepsake.map(Keepsake.init), name: tab.name))
         // ⌘Z's to undo, while it stays the last thing done. The row is read
         // once the close is through: a tab in front still to be chosen, a
@@ -9730,7 +9730,7 @@ final class Browser: NSObject, ObservableObject {
             // Never later than now: a clock set wrong once would keep the tab forever.
             if let touched = entry.touched { tab.touch(at: min(touched, Date()), looked: entry.unseen != true) }
             tab.letGo = entry.letGo.map { min($0, Date()) }
-            tab.muted = entry.muted
+            tab.mutedByHand = entry.muted
             tab.pin = entry.pin
             tab.pinID = entry.pin == nil ? nil : entry.pinID
             tab.twinID = entry.pin == nil ? entry.twinID : nil
@@ -10625,7 +10625,7 @@ final class Browser: NSObject, ObservableObject {
             .sink { [weak self] _ in self?.rememberSession() }
             .store(in: &bag)
 
-        tab.$muted
+        tab.$sound.map(\.byHand).removeDuplicates()
             .dropFirst()
             .sink { [weak self] _ in self?.rememberSession() }
             .store(in: &bag)
@@ -11774,6 +11774,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         decisionHandler: @escaping (WKNavigationActionPolicy, WKWebpagePreferences) -> Void
     ) {
         decide(webView, action) { [weak self] policy in
+            // To a muted site: silent before its page can begin (MutedSites).
+            if policy == .allow, action.targetFrame?.isMainFrame == true {
+                self?.popupTab(for: webView)?.heading(to: action.request.url)
+            }
             // Revoke before WebKit can run the old document's unload handlers.
             // A nil target is a new window, not this tab leaving its document,
             // and a jump to a #fragment of the same page keeps it: the click
@@ -12381,6 +12385,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         let tab = Tab(shy: opener.shy, configuration: configuration)
         tab.popup = popup
         tab.opener = from
+        tab.openerSite = MutedSites.site(of: page)
         if clicked { opener.popupGesture.opened(tab.id) }
         // A small window's page opening another (X's links out, by way of
         // t.co): a small window of its own, a step down from this one, not a
@@ -13495,7 +13500,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// other spaces', the peek's and the small windows', which are in no
     /// row. Only the small windows this browser looks after, so that two
     /// windows don't both dress one.
-    private var dressed: [Tab] {
+    var dressed: [Tab] {
         tabs + parkedTabs + [peekTab].compactMap { $0 } + LittleWindow.all.map(\.tab).filter { $0.delegate === self }
     }
 

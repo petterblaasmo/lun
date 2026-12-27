@@ -81,7 +81,7 @@ enum IconTiles {
         if tab.shy { marks.append("Private") }
         if tab.recording { marks.append("Recording") }
         marks += CaptureSign.words(tab)
-        if !tab.loading && tab.muted { marks.append("Muted") } else if !tab.loading && tab.noisy { marks.append("Playing sound") }
+        if !tab.loading && tab.muted { marks.append(tab.sound.site == nil ? "Muted" : "Site muted") } else if !tab.loading && tab.noisy { marks.append("Playing sound") }
         if !marks.isEmpty { lines.append(marks.joined(separator: " · ")) }
         return lines.joined(separator: "\n")
     }
@@ -395,8 +395,8 @@ struct CornerSpeaker: View {
         // tab's own press.
         .buttonStyle(Gives(to: 0.85, dims: false))
         .hovers($hovering)
-        .accessibilityLabel(tab.muted ? "Unmute Tab" : "Mute Tab")
-        .help(tab.muted ? "Unmute Tab" : "Mute Tab")
+        .accessibilityLabel(tab.sound.says)
+        .help(tab.sound.says)
         .offset(x: 3, y: 3)
     }
 }

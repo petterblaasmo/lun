@@ -568,10 +568,19 @@ final class Bench {
         case "mute":
             // The tab's speaker turned off, as its button would: for probes,
             // whose media must never be heard. Only on a SEARCH_PROBE run.
+            // "act": "press", the speaker pressed whatever it does; "site",
+            // the site card's Sound with "on"; "look", nothing.
             guard Store.testing else { answer(["error": "mute only works on a --test run"]); return }
-            guard let tab = find(request, in: browser) else { answer(missing(request)); return }
-            if !tab.muted { tab.toggleMute() }
-            answer(["muted": tab.muted])
+            guard let tab = page(request, in: browser) else { answer(missing(request)); return }
+            switch request["act"] as? String {
+            case "press": tab.toggleMute()
+            case "site": if let site = MutedSites.offered(for: tab) { MutedSites.mute(site, request["on"] as? Bool == false) }
+            case "look": break
+            default: if !tab.muted { tab.toggleMute() }
+            }
+            // "view": what WebKit has been told, whatever the tab says.
+            answer(["muted": tab.muted, "hand": tab.mutedByHand, "site": tab.sound.site ?? "", "says": tab.sound.says,
+                    "sites": MutedSites.all.sorted(), "view": tab.built.flatMap(Muter.state(of:)).map { $0 & 1 == 1 } ?? false])
 
         case "sleep":
             // Now rather than after half an hour, but past every other check

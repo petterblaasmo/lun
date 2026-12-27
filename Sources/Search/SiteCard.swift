@@ -433,6 +433,7 @@ struct SiteCard: View {
                     // the rest a step in.
                     ForEach(answered(origin)) { kind in Permission(browser: browser, prefs: prefs, kind: kind, origin: origin) }
                 }
+                heard
                 sound
                 grounded
                 darken
@@ -590,12 +591,19 @@ struct SiteCard: View {
         return browser.curtain.host(of: url)
     }
 
+    /// Whether the site is heard at all (see MutedSites): off, no tab on it
+    /// is. Not in a private tab, which remembers nothing.
+    @ViewBuilder private var heard: some View {
+        if let site = MutedSites.offered(for: tab) { Heard(site: site) }
+    }
+
     /// Whether the site may play sound by itself (see Autoplay), a switch at
     /// the end of its line. Not in a private tab, which remembers nothing,
-    /// and only under Settings › Auto-play's Stop Media with Sound: Never
-    /// lets no site play, and Allow All lets every one.
+    /// nor on a muted site, where it says nothing, and only under Settings ›
+    /// Auto-play's Stop Media with Sound: Never lets no site play, and Allow
+    /// All lets every one.
     @ViewBuilder private var sound: some View {
-        if !tab.shy, !Store.settings.bool(forKey: Preferences.waitsKey),
+        if !tab.shy, !MutedSites.holds(tab.pageAddress), !Store.settings.bool(forKey: Preferences.waitsKey),
            !Store.settings.bool(forKey: Preferences.soundKey),
            let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased()),
            let host = url.host() {
@@ -629,6 +637,25 @@ struct SiteCard: View {
             }
             .padding(2)
             .background(Palette.fill, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+    }
+
+    /// Its line. On is heard; it holds at once, in every tab on the site.
+    private struct Heard: View {
+        let site: String
+        @State private var on: Bool
+
+        init(site: String) {
+            self.site = site
+            _on = State(initialValue: !MutedSites.all.contains(site))
+        }
+
+        var body: some View {
+            Line("Sound") {
+                Switch(on: $on)
+            }
+            .help("Turn off to mute every tab on \(site)")
+            .onChange(of: on) { _, value in MutedSites.mute(site, !value) }
         }
     }
 
