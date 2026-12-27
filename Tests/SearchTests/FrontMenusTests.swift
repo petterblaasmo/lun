@@ -6,8 +6,8 @@ import XCTest
 
 /// The menu bar is drawn again when the page in front changes what greys its
 /// items. A tab says that itself and the window says nothing, so Share and
-/// Boost stayed grey on a page opened in an empty tab, and their keys did
-/// nothing there. It was put right by luck: ⌘ going down drew everything.
+/// Boost stayed grey in the menus on a page opened in an empty tab. It was put
+/// right by luck: ⌘ going down drew everything.
 @MainActor
 final class FrontMenusTests: XCTestCase {
     private var browsers: [Browser] = []
@@ -81,6 +81,25 @@ final class FrontMenusTests: XCTestCase {
         ahead.restore(url: try XCTUnwrap(URL(string: "https://example.invalid/three")), title: "three")
         try await turn()
         XCTAssertGreaterThan(told, 0, "the one picked since")
+    }
+
+    /// A tab that may sleep now says nothing, so Put to Sleep is looked at as
+    /// the menu bar is used.
+    func testTheMenuBarInUseDrawsTheMenusAgain() async throws {
+        let (front, _) = try await makeFront()
+        let was = NSApp.mainMenu
+        let bar = NSMenu()
+        bar.addItem(NSMenuItem(title: "Tabs", action: nil, keyEquivalent: ""))
+        NSApp.mainMenu = bar
+        defer { NSApp.mainMenu = was }
+        try await turn()
+        told = 0
+        withExtendedLifetime(front) {
+            NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: NSMenu())
+            XCTAssertEqual(told, 0, "a page's or a tab's own menu shows nothing of these")
+            NotificationCenter.default.post(name: NSMenu.didBeginTrackingNotification, object: bar)
+            XCTAssertEqual(told, 1)
+        }
     }
 
     /// An empty tab in front, the menus drawn with it, and what they are told
