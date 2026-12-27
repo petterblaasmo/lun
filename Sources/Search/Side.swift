@@ -2990,6 +2990,8 @@ struct SideFoot: View {
                 if !prefs.hidesBookmarksDoor { BookmarkDoor(browser: browser, arrowEdge: prefs.sidePosition == .right ? .leading : .trailing) }
                 SpaceButtons(browser: browser, vertical: true)
                 if browser.isPrivate { PrivateMark() } else if prefs.usesSpaces && !prefs.showsSpaceButtons { SpaceDot(browser: browser) }
+                // Under the spaces, over the profile: the corner the row has it in.
+                LibraryDoor(browser: browser).modifier(LibraryHang(browser: browser, edge: outward))
                 if prefs.showsProfileDoor { ProfileBadge(browser: browser) }
             }
             .frame(maxWidth: .infinity)
@@ -3050,8 +3052,7 @@ struct SideFoot: View {
     /// One of the foot's doors, in a row.
     enum Part: Hashable {
         case profile
-        /// The Library (Library.swift). Not in the column of icons, which
-        /// has no room for it.
+        /// The Library (Library.swift).
         case library
         /// The private window's mark, the space's dot or a button per space.
         case privateMark, spaceDot, spaces
@@ -3100,7 +3101,7 @@ struct SideFoot: View {
 
     /// How many doors the foot has, stacked: what the rows stop short of.
     @MainActor static func doors(_ prefs: TabLayout, _ fetches: Fetches, hanging: Bool = false, spaces: Int = 0) -> Int {
-        var kept = spaces  // a button per space (SpaceButtons)
+        var kept = spaces + 1  // a button per space (SpaceButtons), and the Library
         if prefs.footPuzzle { kept += 1 }  // the puzzle
         if !prefs.hidesBookmarksDoor { kept += 1 }
         if prefs.usesSpaces && !prefs.showsSpaceButtons { kept += 1 }  // the dot

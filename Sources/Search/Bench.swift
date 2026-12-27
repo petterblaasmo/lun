@@ -3412,6 +3412,27 @@ final class Bench {
             // folder's name, that folder opened or closed in it first, as a
             // click on its row does; "close" lets it go. A hidden probe's
             // window never puts a real popover up. Only on a SEARCH_PROBE run.
+            // "library": a PNG at that path of the Library as it hangs off
+            // its door in the column of icons (LibraryHang), drawn the same.
+            if let path = request["library"] as? String {
+                guard Store.testing else { answer(["error": "dropdown library only works on a --test run"]); return }
+                let host = NSHostingView(rootView: LibraryHang.panel(browser).background(Palette.ground))
+                host.frame = NSRect(origin: .zero, size: host.fittingSize)
+                let window = NSWindow(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+                window.appearance = NSApp.effectiveAppearance
+                window.contentView = host
+                host.layoutSubtreeIfNeeded()
+                // The folder is read off the main thread.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                    host.layoutSubtreeIfNeeded()
+                    guard let picture = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "nothing drawn"]); return }
+                    host.cacheDisplay(in: host.bounds, to: picture)
+                    try? picture.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                    window.contentView = nil
+                    answer(["saved": path])
+                }
+                return
+            }
             if let what = request["popover"] as? String {
                 guard Store.testing else { answer(["error": "dropdown popover only works on a --test run"]); return }
                 switch what {

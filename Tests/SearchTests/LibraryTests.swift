@@ -45,6 +45,38 @@ final class LibraryTests: XCTestCase {
         XCTAssertEqual(next.libraryPlace, .archive)
     }
 
+    /// The column of icons is too narrow for it: its door there hangs it over
+    /// the page, and nothing comes in the rows' place.
+    @MainActor
+    func testInTheColumnOfIconsItHangsOffItsDoor() {
+        TestWorld.enter()
+        let browser = Browser(record: WindowRecord())
+        let prefs = browser.prefs
+        let was = prefs.sideIcons
+        Motion.testReduceMotion = true
+        defer {
+            Motion.testReduceMotion = nil
+            prefs.sideIcons = was
+            browser.closeAll()
+        }
+        browser.sidebar = true
+        prefs.sideIcons = true
+        XCTAssertTrue(browser.layout.iconColumn)
+        browser.toggleLibrary()
+        XCTAssertTrue(browser.librarySlide.hangs)
+        XCTAssertFalse(browser.libraryOpen, "the rows stay")
+        XCTAssertEqual(browser.librarySlide.place, .away)
+        browser.toggleLibrary()
+        XCTAssertFalse(browser.librarySlide.hangs, "and a second press puts it away")
+
+        prefs.sideIcons = false
+        browser.toggleLibrary()
+        XCTAssertTrue(browser.libraryOpen, "with titles, in the column's place as before")
+        XCTAssertFalse(browser.librarySlide.hangs)
+        browser.toggleLibrary()
+        XCTAssertFalse(browser.libraryOpen)
+    }
+
     func testAtMostSoMany() {
         let folder = (0..<(Library.most + 20)).map { keep("f\($0).txt", "/d/f\($0).txt", TimeInterval($0)) }
         XCTAssertEqual(Library.files(kept: [], folder: folder, exists: { _ in true }).count, Library.most)
