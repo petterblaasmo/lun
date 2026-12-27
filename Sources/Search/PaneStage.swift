@@ -619,6 +619,7 @@ final class PaneStage: NSView {
         // gives it back once there is room.
         feed()
         if grew { backPages() }
+        GlassPanes.look(window)
         if let bar = findBar {
             let page = focused.flatMap { id in tabs.firstIndex { $0.id == id } }
                 .flatMap { frames.indices.contains($0) ? frames[$0] : nil }
@@ -799,6 +800,40 @@ final class PaneStage: NSView {
         for web in unbacked.allObjects { _ = Self.drawsBackground(web, true) }
         unbacked.removeAllObjects()
         for slot in slots { slot.layer?.backgroundColor = nil }
+    }
+
+    /// The pages that cover what is behind them, where they are in `view`:
+    /// at rest, whole and drawing a ground of their own (StageView.solid).
+    /// None while anything here moves or fades: ⌘S's slide, a divider held,
+    /// the pictures of a move between one page and two, one space's page
+    /// going into another's. For the glass, which has no blur under them
+    /// (GlassPanes).
+    func solid(in view: NSView) -> [CGRect] {
+        guard let window, window === view.window, let into = view.layer,
+              ride == nil, live == nil, pictures.isEmpty else { return [] }
+        // As Core Animation will draw it, not as the views have it: the
+        // stage is moved by a transform as the card slides (PixelOffset),
+        // and faded and cut by what it lies in.
+        var cut = into.bounds
+        var above = layer
+        while let at = above {
+            guard !at.isHidden, at.opacity == 1, at.animationKeys()?.isEmpty ?? true else { return [] }
+            if at.masksToBounds { cut = cut.intersection(into.convert(at.bounds, from: at)) }
+            if let mask = at.mask { cut = cut.intersection(into.convert(mask.frame, from: at)) }
+            above = at.superlayer
+        }
+        return slots.compactMap { slot in
+            guard !slot.isHidden, slot.alphaValue == 1, let own = slot.layer, own.animationKeys()?.isEmpty ?? true,
+                  let page = slot.solid else { return nil }
+            let seen = into.convert(slot.convertToLayer(page), from: own).intersection(cut)
+            return seen.isEmpty ? nil : view.convertFromLayer(seen)
+        }
+    }
+
+    /// Whether a web view draws a ground of its own under its page, asked of
+    /// WebKit's private side; not, where it doesn't answer to that.
+    static func drawsBackground(_ web: WKWebView) -> Bool {
+        web.responds(to: NSSelectorFromString("_drawsBackground")) && web.value(forKey: "drawsBackground") as? Bool == true
     }
 
     /// WebKit's switch for the background a web view draws where its page

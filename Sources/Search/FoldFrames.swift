@@ -264,6 +264,8 @@ enum FoldFrames {
             [Double(r.minX), Double(height - r.maxY), Double(r.width), Double(r.height)].map { ($0 * 10).rounded() / 10 }
         }
         var out: [String: Any] = ["window": flip(top.bounds)]
+        // The glass's holes, which no frame may show past the card.
+        out["holes"] = GlassPanes.holes(window).map { [Double($0.minX), Double($0.minY), Double($0.width), Double($0.height)] }
         // Where the card cuts what is under it: the page's own stage,
         // which stays there while the page in it is kept from its place
         // (PinnedDrawing).
@@ -414,7 +416,7 @@ enum FoldFrames {
         let webs = window.contentView.map(pages) ?? []
         let clearPages = webs.filter { $0.responds(to: NSSelectorFromString("_drawsBackground")) && ($0.value(forKey: "drawsBackground") as? Bool) == false }.count
         let covers = webs.reduce(0) { $0 + $1.subviews.filter { String(describing: type(of: $0)) == "FoldCover" }.count }
-        return ["clearPages": clearPages, "covers": covers,
+        return ["clearPages": clearPages, "covers": covers, "glass": GlassPanes.report(window),
                 "webPids": webs.compactMap { $0.responds(to: NSSelectorFromString("_webProcessIdentifier")) ? ($0.value(forKey: "_webProcessIdentifier") as? Int) : nil },
                 "layers": total, "shown": shown, "masks": masks, "shadows": shadows, "filters": filters,
                 "roundedClips": rounded, "outside": outside, "big": big, "clearBig": clearBig, "kinds": kinds, "apart": apart]

@@ -262,6 +262,10 @@ extension Browser {
     /// `docking`: the slide that takes the page along (Motion.docking), not
     /// the column or the strip out over a page that stays.
     func moveColumn(out: Bool, docking: Bool = false, _ change: @escaping () -> Void) {
+        // The column is about to come onto the glass or leave it: whole at
+        // once, not with the hole of a page that had the window to itself,
+        // which the column would come out over with no blur of its own.
+        GlassPanes.unsettle(window)
         guard layout.sidebar, Motion.fadesColumn else {
             withAnimation(docking ? Motion.docking(out: out) : Motion.folding(out: out)) { change() }
             return
