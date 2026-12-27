@@ -750,6 +750,14 @@ final class PaneStage: NSView {
         return widths
     }
 
+    /// The width of each page's card in a stage this wide, or nil where one
+    /// page has it all: what a peek dims (PeekDimming).
+    static func cards(_ shares: [Double], across width: CGFloat) -> [CGFloat]? {
+        let room = width - CGFloat(max(0, shares.count - 1)) * gutter
+        guard shares.count > 1, room >= CGFloat(shares.count) * narrowest else { return nil }
+        return widths(shares, room: room)
+    }
+
     // MARK: - a divider, held
 
     fileprivate func dividerBegan(_ index: Int) {

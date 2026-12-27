@@ -1174,13 +1174,17 @@ final class StageView: NSView {
     }
 
     /// The page here is about to be another stage's, and this one is on its
-    /// way out: it doesn't put that right at its next layout, which took the
-    /// page back and out of the window with it (Browser.landPeek).
+    /// way out: it doesn't put that right at its next layout, nor when
+    /// SwiftUI feeds it the page again on the way. Either took the page back
+    /// and out of the window with it, and left a blank tab (Browser.landPeek).
     func handOver(_ page: NSView) {
+        gone = page
         if wanted === page { wanted = nil }
     }
+    private weak var gone: NSView?
 
     func show(_ page: NSView?) {
+        let page = page != nil && page === gone ? nil : page
         if let page, page === parting {
             parting = nil
             page.alphaValue = 1
