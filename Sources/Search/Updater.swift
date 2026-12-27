@@ -226,7 +226,7 @@ final class Updater: ObservableObject {
         return now.timeIntervalSince(last) >= fresh || now < last
     }
 
-    /// Search › Check for Updates…: the result is said in the line at the
+    /// Lun › Check for Updates…: the result is said in the line at the
     /// foot of the window, and an available update is offered in the menu.
     func checkByHand() {
         switch stage {
@@ -292,7 +292,7 @@ final class Updater: ObservableObject {
 
     /// The disk image, when the bundle can't be swapped where it is: fetched
     /// by Search itself, never through a web page, and opened only if its
-    /// hash is the signed feed's and its signature is Office Commun's.
+    /// hash is the signed feed's and its signature is Lun's own.
     @Published private(set) var fetchingDisk = false
     /// What a test run decided about a disk image, for the bench.
     static var diskVerdict = ""
@@ -440,7 +440,7 @@ final class Updater: ObservableObject {
         return data
     }
 
-    /// The team that signs Search's releases, and with them its feed.
+    /// The team that signs Lun's releases, and with them its feed.
     nonisolated static let team = "VQL4SPXAL3"
     /// What the feed is signed as: each chip's under an identifier of its
     /// own, so the other's feed, handed over whole and validly signed, fails
@@ -457,7 +457,7 @@ final class Updater: ObservableObject {
         return arch == chip
     }
 
-    /// The feed inside `packed`, if it is Office Commun's: this chip's file with
+    /// The feed inside `packed`, if it is Lun's own: this chip's file with
     /// a code signature (codesign keeps it in the file's extended attributes,
     /// and ditto carries those in the ZIP) that holds up and meets the
     /// Developer ID requirement for the team and the feed's own identifier.

@@ -18,7 +18,7 @@ struct SearchApp: App {
     @ObservedObject private var icloud = ICloudSync.shared
     /// Only for History's Archived Groups (PutAwayGroups.swift).
     @ObservedObject private var putAway = PutAwayGroups.shared
-    /// Only for Help › Search for iPhone…, for now (IPhoneAsk.swift).
+    /// Only for Help › Lun for iPhone…, for now (IPhoneAsk.swift).
     @ObservedObject private var iphoneAsk = IPhoneAskWatch.shared
     /// Links from other apps, and the Dock icon.
     @NSApplicationDelegateAdaptor(Links.self) private var links
@@ -615,7 +615,7 @@ struct SearchApp: App {
                 Button("Clear History…") { HistoryClearing.ask(in: browser) }
                     .shortcut("history.clear")
             }
-            // Search › About Search, our own window with a What's New button
+            // Lun › About Lun, our own window with a What's New button
             // (About.swift); then Check for Updates…, as in any Mac app, and
             // What's New…, this version's card again (idea 968).
             CommandGroup(replacing: .appInfo) {
@@ -645,7 +645,7 @@ private struct QuitAndHelp: Commands {
     /// The window in front's browser. Not observed, as the other menu
     /// toggles' isn't: the menu would be built again on every change of it.
     let browser: Browser
-    /// Whether Help offers Search for iPhone… (IPhoneAsk.swift).
+    /// Whether Help offers Lun for iPhone… (IPhoneAsk.swift).
     let iphoneAsk: Bool
 
     var body: some Commands {
@@ -1478,7 +1478,7 @@ struct ContentView: View {
             WelcomePanel(browser: browser, prefs: browser.prefs)
                 .ignoresSafeArea()
         }
-        // Help › Search for iPhone… (see IPhoneAsk.swift).
+        // Help › Lun for iPhone… (see IPhoneAsk.swift).
         if browser.iphoneAsking {
             sheet {
                 IPhoneAskCard(close: { browser.iphoneAsking = false }, open: { url in

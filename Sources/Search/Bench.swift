@@ -1463,7 +1463,7 @@ final class Bench {
 
         case "iphoneask":
             // The iPhone beta's waitlist places (IPhoneAsk.swift). "state":
-            // what each place would show now. "help": Help › Search for
+            // what each place would show now. "help": Help › Lun for
             // iPhone…, pressed through the menu. "join EMAIL SPOT": the press
             // the line's Join makes (or, with "news", the card's) (OptInForm.send), to SEARCH_OPTIN_URL —
             // a test run's own server, never the site. "dismiss": Not now.
@@ -1554,7 +1554,7 @@ final class Bench {
             // The changelog (see WhatsNew.swift), and "path": the About
             // window, whose button opens it too, drawn off screen to a PNG.
             guard Store.testing else { answer(["error": "news only works on a --test run"]); return }
-            // "again": Search › What's New…, pressed through the menu as a
+            // "again": Lun › What's New…, pressed through the menu as a
             // hand would (idea 968); back come the item's state and the
             // address of the tab it opened.
             if request["again"] as? Bool == true {

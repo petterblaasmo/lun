@@ -411,7 +411,7 @@ enum LighthouseCatalog {
 /// The report as Lighthouse's result JSON (LHR), for tools that read it.
 enum LighthouseJSON {
     static let version = "12.0.0"
-    static let note = "Search Developer Tools Lite's own implementation of a subset of Lighthouse's audits, run on WebKit; not Lighthouse itself."
+    static let note = "Lun's own implementation of a subset of Lighthouse's audits, run on WebKit; not Lighthouse itself."
 
     static func object(_ report: LighthouseReport) -> [String: Any] {
         let iso = ISO8601DateFormatter()

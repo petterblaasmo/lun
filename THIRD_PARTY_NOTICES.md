@@ -1,10 +1,12 @@
 # Third-party notices
 
-Search is MIT licensed (see [LICENSE](LICENSE)), except for one file under
-the Mozilla Public License 2.0, named below. Parts of the optional
-developer tools packages, which Search downloads only when asked (Settings ›
-About › Developer), are adapted from the projects below, under their own
-licenses. Each package carries this file in its bundle
+Lun is MIT licensed (see [LICENSE](LICENSE)), except for one file under the
+Mozilla Public License 2.0, named below. It began in November 2026 as a fork
+of [Search](https://github.com/driceroland/Search) by Office Commun, also
+MIT, and still takes fixes from it. Parts of the optional developer tools
+packages, which Lun downloads only when asked (Settings › About ›
+Developer), are adapted from the projects below, under their own licenses.
+Each package carries this file in its bundle
 (Contents/Resources/THIRD_PARTY_NOTICES.md). One part of the app itself is
 another project's, unchanged, under its own license: autoconsent and
 Mermaid, below; and paintings in the public domain.
@@ -314,7 +316,7 @@ front_end/:
   ConsolePinPane.ts), and the command menu's command names and keys
   (ui/legacy/ActionRegistration.ts and each panel's module.ts).
 
-Changes: rewritten for WebKit and Search; nothing of Chromium's code is
+Changes: rewritten for WebKit and Lun; nothing of Chromium's code is
 included as is.
 
 ### Lighthouse (Performance insights)

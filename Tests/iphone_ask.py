@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Search › What's New… (idea 968) and the iPhone beta's quieter places
+"""Lun › What's New… (idea 968) and the iPhone beta's quieter places
 (IPhoneAsk.swift), in a hidden probe.
 
 Build first (`./build.sh`), then `python3 Tests/iphone_ask.py`. The app is
@@ -66,7 +66,7 @@ t = sv.T()
 sv.setup()
 launch()
 try:
-    # 968: Search › What's New… opens the changelog at this version, in a tab.
+    # 968: Lun › What's New… opens the changelog at this version, in a tab.
     again = sv.cmd({"do": "news", "again": True})
     t.ok("Search menu: About, Check for Updates…, What's New… in that order",
          again["menu"][0] == "About Lun" and again["menu"][1].startswith("Check") and again["menu"][2] == "What's New…", again["menu"])

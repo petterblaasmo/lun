@@ -229,6 +229,18 @@ final class SettingsIndexTests: XCTestCase {
         }
     }
 
+    /// No row speaks as Search, which Lun was forked from: not of its menu,
+    /// nor of its makers' signature, which nothing here is checked against.
+    func testNoTextSpeaksAsSearch() {
+        for item in SettingsIndex.items {
+            for text in [item.title, item.detail, item.more ?? ""] {
+                for old in ["Search ›", "Office Commun"] {
+                    XCTAssertFalse(text.contains(old), "\(item.id): \(text)")
+                }
+            }
+        }
+    }
+
     /// What is always on and has no switch is found by the words someone
     /// would type for it, said to be there, and in no row on a page.
     func testWhatIsAlwaysOnIsFoundByItsWords() throws {

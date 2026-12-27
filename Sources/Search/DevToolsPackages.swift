@@ -23,7 +23,7 @@ import WebKit
 //     links), and only then moved into place in one rename, so a failure
 //     leaves nothing half-installed;
 //   - before every load: the executable's SHA-256 is the feed's, the bundle's
-//     signature holds up, all of it, for Office Commun's Developer ID team
+//     signature holds up, all of it, for Lun's own Developer ID team
 //     and the package's own identifier, and it was built for this Search's
 //     API version. Search never asks for disable-library-validation: the
 //     system refuses a library another team signed anyway.

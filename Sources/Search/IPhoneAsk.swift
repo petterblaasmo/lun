@@ -5,7 +5,7 @@ import SwiftUI
 // few more quiet places, just for now:
 //
 //   · the About window: one line under the version, with an inline field;
-//   · Help › Search for iPhone…: a small card with the same field;
+//   · Help › Lun for iPhone…: a small card with the same field;
 //   · a blank tab: one small line under the field, for the first three days
 //     it is seen.
 //
@@ -255,7 +255,7 @@ struct IPhoneAskCard: View {
     }
 }
 
-/// Whether the waitlist is still offered, for Help › Search for iPhone…
+/// Whether the waitlist is still offered, for Help › Lun for iPhone…
 /// (App.swift): the menus are drawn again only when something the app
 /// watches changes, so this watches the settings for it.
 @MainActor final class IPhoneAskWatch: ObservableObject {

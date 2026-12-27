@@ -334,7 +334,7 @@ final class Browser: NSObject, ObservableObject {
         if overlay != .tabField, editingTab != nil { cancelTabEdit() }
         return true
     }
-    /// Help › Search for iPhone… (see IPhoneAsk.swift).
+    /// Help › Lun for iPhone… (see IPhoneAsk.swift).
     @Published var iphoneAsking = false
 
     // MARK: - bookmarks
