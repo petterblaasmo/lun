@@ -6623,7 +6623,7 @@ final class Browser: NSObject, ObservableObject {
 
     /// A new tab with words typed in it: the field's for the one in front
     /// (not ⌘K's), its draft for the others.
-    private func holdsWords(_ tab: Tab) -> Bool {
+    func holdsWords(_ tab: Tab) -> Bool {
         guard tab.id == activeID else { return !tab.draft.isEmpty }
         return !summoning && !typed.trimmingCharacters(in: .whitespaces).isEmpty
     }

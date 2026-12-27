@@ -2459,7 +2459,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// `batch`: one of many pages asked for together (a folder of bookmarks
     /// opened), which a link opened on its own goes ahead of while they
     /// wait their turn out of sight (LoadTurns).
-    func go(to url: URL, batch: Bool = false) {
+    /// `fromSleep`: a tab asleep takes its history and its sessionStorage
+    /// along, so Back leads to the page it slept on as it would have awake.
+    /// For a script's address (Scripting.send), which you never saw it get.
+    func go(to url: URL, batch: Bool = false, fromSleep: Bool = false) {
         // You going somewhere: a certificate cancelled on the page before
         // may be asked for again (ClientCertificates.swift). Not the page
         // going somewhere by itself, which could ask on and on.
@@ -2489,6 +2492,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // wake(), so it needs the same check. An extension does this when it
         // moves its sleeping pin to another of its own pages.
         if asleep { useExtensionConfiguration(for: url) }
+        // Not a file's: it comes back without the folder it may read.
+        let slept = fromSleep && pending?.isFileURL == false ? memory : nil
+        let session = slept == nil ? nil : sleepingSession
         // Set straight away rather than waiting for the observer: the tab has to
         // stop being blank in the same frame the field disappears, or the empty
         // state flashes back for an instant on its way out.
@@ -2502,23 +2508,34 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         immersed = false
         draft = ""
         // Sent somewhere new, a sleeping tab is simply awake again — with
-        // nothing of where it was before to bring back.
+        // nothing of where it was before to bring back on screen.
         pending = nil
         forgetSleep()
+        sleepingSession = session
         picture = nil
         cover = nil
         adoptIcon()
         loadGeneration &+= 1
         // Not before Shield's list is ready, at launch (see Shield.whenReady).
         let token = loadGeneration
-        Shield.shared.whenReady { [weak self] in
+        let load: @MainActor () -> Void = { [weak self] in
             guard let self, self.loadGeneration == token else { return }
             // Out of sight, in its turn (LoadTurns).
             self.inTurn(batch ? .batch : .asked, token) { [weak self] view in
+                // The history it slept with, and on from there at once: the
+                // page it slept on is only one to go back to.
+                if let slept { view.interactionState = slept }
                 view.open(url)
                 // Back, from a page that came out of one of Search's own, goes there.
                 self?.steps()
             }
+        }
+        // On its way from now, also while WebKit takes the sessionStorage in.
+        if slept != nil { awaiting = token; sayLoading() }
+        Shield.shared.whenReady { [weak self] in
+            guard slept != nil else { return load() }
+            guard let self, self.loadGeneration == token else { return }
+            KeptSession.bringBack(self, into: self.web, then: load)
         }
     }
 
@@ -3122,6 +3139,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if failedAt != nil, failure != nil, let there = committed {
             failure = nil
             address = there
+            // Nothing underneath: the tab slept on it, and was sent on from
+            // there before it had it back (go(to:fromSleep:)).
+            if hollow, let item = built?.backForwardList.currentItem { go(to: item) }
             return
         }
         // At the first web page after one of Search's own: back to it.
