@@ -128,6 +128,59 @@ final class FilterListsTests: XCTestCase {
         XCTAssertEqual(second.state.names.count, 2)
     }
 
+    /// WebKit's copy of the JSON takes no room, and the list still works, in
+    /// this launch and the next.
+    func testTheJSONIsGivenBackToTheDisk() async throws {
+        guard try folder.resourceValues(forKeys: [.volumeSupportsSparseFilesKey]).volumeSupportsSparseFiles == true else {
+            throw XCTSkip("This disk leaves no holes in files")
+        }
+        let many = (0..<3000).map { "||site\($0).example^" }.joined(separator: "\n")
+        let one = try file("one.txt", version: "1", many + "\nexample.invalid##.from-the-lists")
+        let first = FilterLists(files: [one], folder: compiled)
+        _ = await found(first)
+        await first.compile()
+        let name = try XCTUnwrap(first.state.names.first)
+        let sizes = try compiled.appendingPathComponent("ContentRuleList-\(name)")
+            .resourceValues(forKeys: [.fileSizeKey, .fileAllocatedSizeKey])
+        let json = FilterRules.convert([many], own: .init()).parts[0].json.utf8.count
+        XCTAssertLessThan(try XCTUnwrap(sizes.fileAllocatedSize), try XCTUnwrap(sizes.fileSize) - json * 9 / 10)
+
+        let lists = await found(FilterLists(files: [one], folder: compiled))
+        XCTAssertEqual(lists.count, 2)
+        let asked = Asked()
+        let config = WKWebViewConfiguration()
+        config.setURLSchemeHandler(asked, forURLScheme: "probe")
+        let web = WKWebView(frame: .zero, configuration: config)
+        lists.forEach(config.userContentController.add)
+        let seen = try await shown(web)
+        XCTAssertEqual(seen, ["list": "none", "slot": "block"])
+        _ = try await web.callAsyncJavaScript("""
+            const ask = at => new Promise(done => { const i = new Image(); i.onload = i.onerror = done; i.src = at; });
+            await ask('probe://site2999.example/a.png'); await ask('probe://site.example/a.png');
+            """, contentWorld: .page)
+        XCTAssertEqual(asked.sites, ["site.example"], "the last of the list is stopped, one beside it isn't")
+    }
+
+    /// After an update of macOS whose WebKit has another form for them.
+    func testListsWebKitCantReadAnyMoreAreMadeAnew() async throws {
+        let one = try file("one.txt", version: "1", (0..<3000).map { "||site\($0).example^" }.joined(separator: "\n"))
+        let first = FilterLists(files: [one], folder: compiled)
+        _ = await found(first)
+        await first.compile()
+        let old = compiled.appendingPathComponent("ContentRuleList-\(try XCTUnwrap(first.state.names.first))")
+        let handle = try FileHandle(forUpdating: old)
+        handle.write(Data([1, 0, 0, 0])) // The form's number, first in the file.
+        try handle.close()
+
+        let second = FilterLists(files: [one], folder: compiled)
+        let none = await found(second)
+        XCTAssertTrue(none.isEmpty)
+        XCTAssertTrue(second.isWanted)
+        await second.compile()
+        let again = await found(FilterLists(files: [one], folder: compiled))
+        XCTAssertEqual(again.count, 1)
+    }
+
     // MARK: - Failing
 
     func testAVersionThatFailsIsLeftAloneAfterThreeGoes() async throws {
@@ -302,6 +355,16 @@ final class FilterListsTests: XCTestCase {
     }
 
     // MARK: - Pages
+
+    /// Which sites a page got through to.
+    private final class Asked: NSObject, WKURLSchemeHandler {
+        var sites: [String] = []
+        func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
+            sites.append(task.request.url?.host() ?? "")
+            task.didFailWithError(URLError(.fileDoesNotExist))
+        }
+        func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {}
+    }
 
     private func page() -> WKWebView {
         WKWebView(frame: .zero, configuration: WKWebViewConfiguration())

@@ -582,10 +582,12 @@ struct SiteCard: View {
         }
     }
 
-    /// The site the blocker line is about, when the card has that line.
+    /// The site the blocker line is about, when the card has that line: of a
+    /// page the blocker stopped whole, the site it would have been on, not the
+    /// page still underneath.
     static func blockerHost(_ tab: Tab, _ browser: Browser) -> String? {
         guard !tab.shy, browser.prefs.shielded, Shield.shared.trouble == nil,
-              let url = tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased())
+              let url = tab.failure != nil ? tab.shownURL : tab.pageAddress, ["http", "https"].contains(url.scheme?.lowercased())
         else { return nil }
         return browser.curtain.host(of: url)
     }
