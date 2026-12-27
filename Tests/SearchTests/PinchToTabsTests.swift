@@ -291,7 +291,7 @@ final class PinchToTabsTests: XCTestCase {
             let blank = try XCTUnwrap(browser.active)
             XCTAssertTrue(blank.isBlank)
             let pinch = browser.pinch, middle = CGPoint(x: 700, y: 350)
-            func pinched(_ steps: [CGFloat], _ end: NSEvent.Phase) async throws {
+            @MainActor func pinched(_ steps: [CGFloat], _ end: NSEvent.Phase) async throws {
                 XCTAssertTrue(pinch.hears(.began, by: 0, at: middle))
                 XCTAssertTrue(pinch.hears(.changed, by: steps[0], at: middle))
                 try await self.wait("the card has a place") { browser.tabSwitcher.cardFrames[blank.id] != nil }
