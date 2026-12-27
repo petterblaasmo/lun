@@ -497,6 +497,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     }
     let extensionReturn = ExtensionReturnNavigation()
 
+    /// The address typed to get here, until its page is in (TypedVisit.swift).
+    var typedVisit: TypedVisit?
+
     /// Whether its page was made with the extension controller in it — every
     /// ordinary tab, and a private one only when extensions were allowed
     /// there as it was made (a controller can't be added to a page later).
@@ -3352,6 +3355,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     private func discard() {
         DevTabRecorder.shared.forget(id)
         loadGeneration &+= 1
+        typedVisit = nil
         seekingTwin = false
         sent = nil
         popupGesture.clear()
