@@ -376,8 +376,8 @@ struct WelcomePanel: View {
     private var arc: some View {
         HStack(spacing: 12) {
             // With spaces brought over a page ago, it doesn't offer them again.
-            Said("Coming from Arc?", arcSaid ?? (prefs.usesSpaces ? "Your spaces are here. This adds tabs on the left, the same ones in every window, and Arc's habits: tabs that close after 12 hours, peek, the floating video."
-                : "Tabs on the left, the same ones in every window, spaces, pinned rows, and Arc's habits: tabs that close after 12 hours, peek, the floating video."))
+            Said("Coming from Arc?", arcSaid ?? (prefs.usesSpaces ? "Your spaces are here. This adds tabs on the left, the same in every window, and Arc's habits: tabs that close after 12 hours, peek, floating video."
+                : "Tabs on the left, the same in every window, spaces, pinned rows, and Arc's habits: tabs that close after 12 hours, peek, floating video."))
             if arcSaid != nil, likeArc.undoable(prefs) {
                 Pill("Undo", large: true) {
                     withAnimation(Motion.glide) { likeArc.undo(prefs) }
