@@ -87,11 +87,13 @@ final class ClosedWindowsHistoryTests: XCTestCase {
         XCTAssertTrue(again.tabs.filter { !again.visibleTabIDs.contains($0.id) }.allSatisfy(\.asleep), "asleep until looked at")
     }
 
-    /// The file as this version writes it: what a later one has to read.
+    /// The file as this version writes it: what a later one has to read. Of
+    /// a profile with no window open: one whose window has its session files
+    /// already leaves the line out (testAProfilesWindowOpenAtLaunchIsItsLastOneBack).
     func testTheFileIsReadAsItIsWritten() throws {
-        let space = Space.firstID.uuidString
+        let space = Space.firstID.uuidString, profile = UUID()
         try write("""
-        [{"at":\(Date().timeIntervalSinceReferenceDate - 60),"profile":"\(Profile.personalID.uuidString)","inFiles":true,
+        [{"at":\(Date().timeIntervalSinceReferenceDate - 60),"profile":"\(profile.uuidString)","inFiles":true,
           "record":{"id":"00000000-0000-0000-0000-0000000000C1","frame":"{{40, 40}, {900, 700}}","space":"\(space)","rows":{"\(space)":
             {"tabs":[{"url":"https://mail.example/","title":"Mail","pin":"M","muted":false},
                      {"url":"https://one.example/","title":"One","muted":false}],"active":1,"splits":[]}}}}]
@@ -104,7 +106,8 @@ final class ClosedWindowsHistoryTests: XCTestCase {
         XCTAssertEqual(window.record.rows[space]?.tabs.map(\.url), ["https://mail.example/", "https://one.example/"])
         XCTAssertEqual(window.inFiles, true)
         XCTAssertTrue(window.earlier)
-        XCTAssertEqual(list.lines(of: Profile.personalID).map(\.page), [URL(string: "https://one.example/")])
+        XCTAssertEqual(window.profile, profile)
+        XCTAssertEqual(list.lines(of: profile).map(\.page), [URL(string: "https://one.example/")])
     }
 
     /// The version before had no such file: nothing is listed, and none is
