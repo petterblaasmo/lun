@@ -169,16 +169,16 @@ final class AutoconsentTests: XCTestCase {
     private static let says = "<script>function say(a, b) { window.webkit.messageHandlers.frames.postMessage([a, b]); }</script>"
 
     func testAFrameGetsTheScriptOnlyWhereABannerCanBe() async throws {
-        let ad = "<!doctype html><title>ad</title>\(Self.says)<script>say('here', 'ad')</script>"
+        let slot = "<!doctype html><title>ad</title>\(Self.says)<script>say('here', 'ad')</script>"
         let server = try LocalPageServer([
             "/news": .init(type: "text/html", body: """
                 <!doctype html><title>news</title><p>A newspaper.</p>\(Self.says)<script>say('here', 'page')</script>
                 <iframe src="/ad?slot=1"></iframe>
-                <iframe srcdoc="<script>parent.say('here', 'srcdoc')</script>"></iframe>
+                <iframe srcdoc="<script>window.webkit.messageHandlers.frames.postMessage(['here', 'srcdoc'])</script>"></iframe>
                 <iframe src="/index.html?message_id=1&amp;consentUUID=2" style="width:0;height:0;border:0"
                         onload="setTimeout(() => { this.style.cssText = 'width:400px;height:300px' }, 300)"></iframe>
                 """),
-            "/ad": .init(type: "text/html", body: ad),
+            "/ad": .init(type: "text/html", body: slot),
             "/index.html": .init(type: "text/html", body: Self.sourcepoint),
         ])
         defer { server.stop() }
@@ -196,10 +196,12 @@ final class AutoconsentTests: XCTestCase {
             return try await web.evaluateJavaScript("typeof window.autoconsentReceiveMessage === 'function'",
                                                     in: frame, contentWorld: Autoconsent.world) as? Bool == true
         }
-        let page = try await scripted("page"), sourcepoint = try await scripted("sourcepoint"), other = try await scripted("ad")
+        let page = try await scripted("page"), sourcepoint = try await scripted("sourcepoint")
+        let ad = try await scripted("ad"), written = try await scripted("srcdoc")
         XCTAssertTrue(page)
         XCTAssertTrue(sourcepoint)
-        XCTAssertFalse(other, "an ad's frame gets the question alone")
+        XCTAssertFalse(ad, "an ad's frame gets the question alone")
+        XCTAssertFalse(written, "nor one the page wrote itself")
     }
 
     func testRunTwiceItGoesInOnce() async throws {
