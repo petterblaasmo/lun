@@ -37,6 +37,9 @@ final class WelcomeSpacesTests: XCTestCase {
     override func tearDown() async throws {
         for browser in browsers { browser.closeAll() }
         browsers.removeAll()
+        // Favourites left behind are something in the empty space, which
+        // then stays beside those the next test brings.
+        Pins.forgetShared(of: Profile.personalID)
         for back in undo.reversed() { back() }
         undo.removeAll()
         if LikeArc.shared.before != nil { LikeArc.shared.undo(Shared.prefs) }
@@ -220,6 +223,7 @@ final class WelcomeSpacesTests: XCTestCase {
             browser.closeAll()
             browsers.removeAll()
             TestWorld.reset(after: nil)
+            Pins.forgetShared(of: Profile.personalID)
             prefs.listsPins = true
             prefs.pinFolders = true
             Store.settings.removeObject(forKey: "import.records")
