@@ -104,6 +104,12 @@ SAY
   echo "release: no provisioning profile; passkeys, Sync with iCloud and the protected keychain are off in this one"
 fi
 
+# What it is built with, for the foot of the release's page: another Xcode
+# makes other code (docs/BUILD.md).
+XCODE="$(xcodebuild -version | paste -sd ' ' -)"
+SWIFT="$(swift --version 2>/dev/null | sed -n 's/.*\(Apple Swift version [^ ]* ([^)]*)\).*/\1/p')"
+[ -n "$SWIFT" ] || { echo "swift --version doesn't say which Swift this is" >&2; exit 1; }
+
 # The feed names this release's own files, which never move; the feed
 # itself is read from the newest release.
 export SEARCH_DOWNLOAD_URL="https://github.com/$REPO/releases/download/$TAG"
@@ -163,21 +169,33 @@ done
 SAME="$(printf '%s\n' "${FILES[@]##*/}" | sort | uniq -d)"
 [ -z "$SAME" ] || { echo "two files to upload share a name: $SAME" >&2; exit 1; }
 
+# The release's page. What is new, from this version's part of the changelog
+# (for a beta, the part of the release it leads to, once that is written),
+# and at its foot what it was made from, so that anyone can hold a download
+# against it.
+PAGE="build/release-notes.md"
+NOTES="$(awk -v v="## ${VERSION%-beta.*}" '$0 == v { on = 1; next } on && /^## / { exit } on' CHANGELOG.md)"
+{
+  printf '%s\n' "${NOTES:-Lun $VERSION}"
+  printf '\n---\n\nBuilt from %s with %s and %s. [How Lun is built, and how to check a download](https://github.com/%s/blob/main/docs/BUILD.md)\n' \
+    "$COMMIT" "$XCODE" "$SWIFT" "$REPO"
+  printf '\n<details><summary>SHA-256 of each file</summary>\n\n```\n'
+  for FILE in "${FILES[@]}"; do printf '%s  %s\n' "$(shasum -a 256 "$FILE" | cut -d' ' -f1)" "${FILE##*/}"; done
+  printf '```\n\n</details>\n'
+} > "$PAGE"
+
 if [ "$STEP" = "dmg" ]; then
-  echo "tried: ${FILES[*]} — unnotarised, nothing uploaded"
+  echo "tried: ${FILES[*]} — unnotarised, nothing uploaded; the page would say what is in $PAGE"
   exit 0
 fi
 
-# What is new, for the release's page: this version's part of the changelog,
-# or, for a beta, the part of the release it leads to, once that is written.
-NOTES="$(awk -v v="## ${VERSION%-beta.*}" '$0 == v { on = 1; next } on && /^## / { exit } on' CHANGELOG.md)"
 # A beta is never the latest release, whatever its version and its date.
 KIND=(--draft)
 [ -z "$BETA" ] || KIND+=(--prerelease --latest=false)
 # Pinned to the commit it was built from: a draft has no tag until it is
 # published, and "main" by then may be newer than what is in it.
 gh release create "$TAG" -R "$REPO" "${KIND[@]}" --target "$COMMIT" --title "Lun $VERSION" \
-  --notes "${NOTES:-Lun $VERSION}" "${FILES[@]}"
+  --notes-file "$PAGE" "${FILES[@]}"
 if [ -n "$BETA" ]; then
   echo "drafted: $TAG on GitHub, a pre-release — publish the draft, and whoever takes betas gets it"
 else
