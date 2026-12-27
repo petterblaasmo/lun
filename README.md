@@ -180,3 +180,5 @@ Bugs, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md
 ## License
 
 MIT, see [LICENSE](LICENSE). Third-party parts are in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+[![As seen on Open Source Alternatives](https://www.opensourcealternatives.to/badge-osa.svg)](https://www.opensourcealternatives.to)
