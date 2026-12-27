@@ -308,7 +308,9 @@ final class PageLimitTests: XCTestCase {
         XCTAssertEqual(browser.busy(call), "on a call")
         browser.activeID = front.id
         limit(1)
-        await look()
+        // With the camera starting, a slow Mac's page may not say in time that
+        // nothing is typed in it, and stays; the app looks again in a minute.
+        for _ in 0..<3 where !ordinary.asleep { await look() }
         XCTAssertTrue(ordinary.asleep)
         XCTAssertFalse(call.asleep)
         XCTAssertEqual(web.cameraCaptureState, .active)
