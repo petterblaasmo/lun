@@ -98,6 +98,7 @@ final class AgentWatch {
         watch.held = true
         watch.offered = false
         AgentLab.shared.refresh()
+        AgentLab.shared.objectWillChange.send()
         AgentLab.shared.keys(to: watch.tab.web)
         fillFrames(of: watch.tab)
     }
@@ -121,6 +122,8 @@ final class AgentWatch {
         SecureInput.resign(watch.tab.web)
         Self.dropLogins(watch.tab.id)
         AgentLab.shared.refresh()
+        // Its row says no longer that it waits (AgentPageRow).
+        AgentLab.shared.objectWillChange.send()
     }
 
     /// Lun's accounts under a box of a page handed back go with it
@@ -145,6 +148,7 @@ final class AgentWatch {
         }
         AgentNeeds.shared.resolve(page: id)
         AgentLab.shared.refresh()
+        AgentLab.shared.objectWillChange.send()
     }
 
     /// No longer watched, and the page off your stage and back in the room
@@ -237,73 +241,76 @@ final class AgentWatch {
 
 /// The one bar over an agent's page in your stage: the agent, whether it
 /// works, and its Stop (AgentChip, as in the line under a tab of yours);
-/// what it asks of you, or what it is doing; its steps; Don't and Submit
-/// for a step it holds (AgentAsk), Take Over or Hand Back; and back to your
-/// tab. A page no agent has any more (AgentDone) is yours
-/// to use: only the way back.
+/// what it asks of you, still there once you have the page to do it, or what
+/// it is doing; its steps; Take Over or Hand Back; and back to your tab. In
+/// the space's colour while the page is yours, as the page then looks like
+/// any of your own. A step it holds (AgentAsk) is asked about on the page
+/// (LabAskView). A page no agent has any more (AgentDone) is yours to use:
+/// only the way back.
 struct AgentWatchBar: View {
     @ObservedObject var model: LabModel
     @ObservedObject private var asks = AgentAsk.shared
     @State private var steps = false
 
-    /// A step held on the page shown, before it submits.
-    private var question: (Tab, AgentAsk.Question)? {
-        guard let id = model.shownTab, let tab = AgentLab.shared.hosted, tab.id == id,
-              let question = asks.question(for: tab) else { return nil }
-        return (tab, question)
+    /// A step is held on the page shown, before it submits.
+    private var asking: Bool {
+        guard let id = model.shownTab, let tab = AgentLab.shared.hosted, tab.id == id else { return false }
+        return asks.question(for: tab) != nil
+    }
+
+    /// What it asks of you; not the offer that says nothing else, once taken.
+    private var ask: String? {
+        model.held && model.ask == AgentWatch.offered ? nil : model.ask
     }
 
     var body: some View {
         HStack(spacing: 8) {
-            AgentChip(name: model.client ?? "Agent", lit: model.busy && !model.held, stop: model.free ? nil : model.stop)
+            AgentChip(name: name, lit: model.busy && !model.held, stop: model.free ? nil : model.stop)
             line
                 .font(.system(size: 12))
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             if !model.free {
-                Button("Steps") { steps.toggle() }
-                    .buttonStyle(FootChip(on: steps))
-                    .help("What it did on this page")
-                    .popover(isPresented: $steps, arrowEdge: .bottom) {
-                        LabStepsList(model: model)
-                            .frame(width: 320, height: 360)
-                            .environment(\.spaceTint, model.tint)
-                    }
-                if let (tab, _) = question {
-                    Pill("Don’t") { AgentAsk.shared.deny(tab) }
-                    Pill("Submit", filled: true) { AgentAsk.shared.allow(tab) }
-                } else if model.hasPage {
+                // Nothing is done while the page is yours.
+                if !model.held {
+                    Button("Steps") { steps.toggle() }
+                        .buttonStyle(FootChip(on: steps))
+                        .help("What it did on this page")
+                        .popover(isPresented: $steps, arrowEdge: .bottom) {
+                            LabStepsList(model: model)
+                                .frame(width: 320, height: 360)
+                                .environment(\.spaceTint, model.tint)
+                        }
+                }
+                if model.hasPage {
                     Pill(model.held ? "Hand Back" : "Take Over", filled: model.held, action: model.press)
-                        .help(model.held ? "Give the page back to the agent" : "Use the page yourself; the agent waits until you hand it back")
+                        .help(model.held ? "Give the page back to \(name)" : "Use the page yourself; \(name) waits until you hand it back")
                 }
             }
-            IconButton("xmark", label: "Back to your tab", glyph: 11, size: 24, hit: 24, tip: "Back to your tab", action: model.leave)
+            IconButton("xmark", label: "Back to your tab", glyph: 11, size: 24, hit: 24,
+                       tip: model.held ? "Back to your tab; \(name) keeps waiting" : "Back to your tab", action: model.leave)
         }
         .environment(\.spaceTint, model.tint)
         .padding(.leading, 9)
         .padding(.trailing, 8)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.accent(model.tint).opacity(model.held ? 0.14 : 0))
         .background(Palette.ground)
+        .animation(Motion.quick, value: model.held)
         .overlay(alignment: .bottom) { Palette.hairline.frame(height: 1) }
-        // At the top of the window, as with the sidebar on, its host was
-        // given the title bar's inset, and the bar's words and buttons sat
-        // squeezed against its foot with empty room above them.
-        .ignoresSafeArea()
     }
+
+    private var name: String { model.client ?? "Agent" }
 
     /// What it asks of you, the page yours, or the page it is on.
     @ViewBuilder private var line: some View {
-        if let (_, question) = question {
-            // Told to call again: said, so the question left up reads as one
-            // still to answer, not one it is stuck on.
-            (Text("Submit? ").foregroundColor(Palette.muted) + Text(question.what).foregroundColor(Palette.ink)
-                + Text(question.waiting ? "" : " · stopped waiting").foregroundColor(Palette.muted))
-                .help(question.said)
+        if asking {
+            Text("Waiting for you").foregroundStyle(Palette.ink)
+        } else if let ask {
+            (Text("asks: ").foregroundColor(Palette.muted) + Text(ask).foregroundColor(Palette.ink)).help(ask)
         } else if model.held {
-            Text("You have the page. It waits until you hand it back.").foregroundStyle(Palette.ink)
-        } else if let ask = model.ask {
-            Text("asks: ").foregroundColor(Palette.muted) + Text(ask).foregroundColor(Palette.ink)
+            Text("Waiting while you use the page").foregroundStyle(Palette.ink)
         } else if model.busy, let now = model.steps.on(model.shownTab).last, !now.done {
             // What it is doing on the page, said for people (AgentPhrases).
             Text(AgentPhrases.doing(now)).foregroundStyle(Palette.ink)
