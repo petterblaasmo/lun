@@ -116,6 +116,7 @@ def until(what, seconds=20):
 
 
 def click(tab, link):
+    t.ok(f"{link}: a link to click", until(lambda: sv.ev(tab, f"!!document.getElementById('{link}')")))
     sv.ev(tab, f"document.getElementById('{link}').click(); 0")
 
 
