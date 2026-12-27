@@ -509,6 +509,19 @@ final class ICloudSyncTests: XCTestCase {
         XCTAssertTrue(sync.othersHistory.isEmpty)
     }
 
+    /// A Mac from before an address with a last slash and one without were
+    /// one page sends both: one row of them here.
+    func testAPageAnotherDeviceSentTwiceIsOneRow() async {
+        let mac = FakeMac(), engine = FakeEngine()
+        let sync = await joined(mac, engine)
+        let other = DeviceHistory(name: "Studio Mac", at: Date(), places: [
+            place("https://recipes.example/soup/", "Leek soup"),
+            place("https://recipes.example/soup", "Leek soup", ago: 60),
+        ])
+        sync.arrived("history.MAC-2", data: json(other), at: Date(), fields: nil)
+        XCTAssertEqual(sync.historyOffers(for: "soup").map(\.url.absoluteString), ["https://recipes.example/soup/"])
+    }
+
     func testClearingHistoryGoesUpAtOnceAndHidesTheOthersPlacesFromThen() async {
         let mac = FakeMac(), engine = FakeEngine()
         mac.places = [place("https://a.example/", "A")]

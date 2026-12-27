@@ -261,8 +261,10 @@ final class History: ObservableObject {
         Disk.remove(file)
     }
 
-    /// URL identity ignores fragments, normalizes only the scheme and host,
-    /// and keeps the spelling and encoding of the path and query intact.
+    /// URL identity ignores fragments and a path's last slash, normalizes
+    /// only the scheme and host, and keeps the spelling and encoding of the
+    /// rest of the path and the query intact. Never where a page is opened:
+    /// that is the address as visited, with its slash or without.
     nonisolated static func identity(for url: URL) -> String {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
             return url.absoluteString
@@ -272,8 +274,16 @@ final class History: ObservableObject {
         parts.user = nil
         parts.password = nil
         parts.fragment = nil
-        // An absent path and a lone slash have always meant the same home page.
-        if parts.percentEncodedPath.isEmpty { parts.percentEncodedPath = "/" }
+        // An absent path and a lone slash have always meant the same home
+        // page, and team/api and team/api/ are one page too: two lines in
+        // History, and visits split between them in the field (`trail`
+        // already counts them as one).
+        let path = parts.percentEncodedPath
+        if path.isEmpty {
+            parts.percentEncodedPath = "/"
+        } else if path.count > 1, path.hasSuffix("/") {
+            parts.percentEncodedPath = String(path.dropLast())
+        }
         return parts.string ?? url.absoluteString
     }
 
@@ -465,7 +475,8 @@ final class History: ObservableObject {
             if last > seen.last { seen.last = last }
             if seen.title.isEmpty { seen.title = title }
             visits[key] = seen
-            remember(seen, url: url)
+            // By the address kept, which may differ from this one by a slash.
+            remember(seen)
         } else {
             let visit = Visit(url: url.absoluteString, key: key, title: title, count: min(max(count, 0), History.mostVisits), last: last)
             visits[key] = visit
