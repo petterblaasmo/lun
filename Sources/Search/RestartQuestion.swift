@@ -1,0 +1,93 @@
+import AppKit
+import Combine
+
+// Restart to Update, Relaunch now and the update bubble's Restart quit Lun
+// as ⌘Q does, and ⌘Q asks first when a download is coming in
+// (Links.shouldQuit). They didn't: a large download was stopped at once,
+// without a word, and so were a private window's tabs, which never come
+// back. Now they ask too, and can wait: Lun restarts by itself once the
+// downloads are in.
+
+/// What a restart now would take away, and the question about it.
+struct RestartLoss: Equatable {
+    var download = false
+    var privateTabs = false
+
+    var isNone: Bool { self == RestartLoss() }
+
+    @MainActor static var now: RestartLoss {
+        RestartLoss(download: Links.downloading(), privateTabs: Browsers.privateTabsOpen())
+    }
+
+    var detail: String {
+        switch (download, privateTabs) {
+        case (true, true): "A download is still coming in, and a private window is open. Restarting now stops the download, and the private tabs don't come back."
+        case (true, false): "A download is still coming in. Restarting now stops it."
+        case (false, true): "A private window is open. Its tabs don't come back after a restart. Your other windows and tabs do."
+        case (false, false): "Your windows and tabs open again."
+        }
+    }
+
+    /// With a download, Return waits for it: only a click on Restart Now
+    /// stops it, as only a click on Quit does.
+    @MainActor func question() -> Question {
+        download
+            ? Question("Restart Lun?", detail: detail, confirm: "When It's Done", other: "Restart Now")
+            : Question("Restart Lun?", detail: detail, confirm: "Restart", returnCancels: true)
+    }
+}
+
+extension Browsers {
+    /// A private window with a page in it. An empty one has nothing to lose.
+    static var privateTabsOpen: () -> Bool = {
+        all.contains { $0.isPrivate && $0.isOpen && $0.tabs.contains { $0.pageAddress != nil } }
+    }
+}
+
+/// A restart that waits for the downloads: asked for with When It's Done,
+/// and given up when one of them doesn't arrive, because the half that is
+/// there, and Resume, live only as long as this Lun does.
+@MainActor
+final class RestartWhenDone {
+    private let fetches: Fetches
+    /// Paused or failed before: not what is waited for.
+    private let before: Set<UUID>
+    /// What the question said would go. A private window opened since wasn't
+    /// spoken of, so the restart isn't made over it.
+    private let told: RestartLoss
+    private let done: @MainActor (Bool) -> Void
+    private var watch: AnyCancellable?
+
+    /// From the last byte to the restart: the file is put in its place, and
+    /// the list of downloads written.
+    static let after: TimeInterval = 1
+
+    /// `done` once: true to restart now, false when it won't be.
+    init(_ fetches: Fetches, told: RestartLoss, then done: @escaping @MainActor (Bool) -> Void) {
+        self.fetches = fetches
+        self.told = told
+        self.done = done
+        before = Set(fetches.entries.filter { $0.state == .paused || $0.state == .failed }.map(\.id))
+        // Published as it changes, read once it has.
+        watch = fetches.$done.map { _ in }.merge(with: fetches.$showing.map { _ in })
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] in MainActor.assumeIsolated { self?.look() } }
+    }
+
+    private func look() {
+        guard watch != nil, !fetches.downloading else { return }
+        guard fetches.done, !fetches.entries.contains(where: { !before.contains($0.id) }) else { return end(false) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.after) { [weak self] in
+            MainActor.assumeIsolated {
+                // Another one begun meanwhile is waited for too.
+                guard let self, self.watch != nil, !self.fetches.downloading else { return }
+                self.end(!RestartLoss.now.privateTabs || self.told.privateTabs)
+            }
+        }
+    }
+
+    private func end(_ restarts: Bool) {
+        watch = nil
+        done(restarts)
+    }
+}

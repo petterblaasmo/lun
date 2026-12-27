@@ -6616,6 +6616,19 @@ final class Bench {
                 case "fetching": updater.setStageForTest(.fetching(release))
                 default: updater.setStageForTest(.none)
                 }
+            case "question":
+                // What Restart asks when it would stop something, drawn off
+                // screen to "path" and never asked.
+                let question = RestartLoss(download: request["download"] as? Bool ?? true,
+                                           privateTabs: request["private"] as? Bool ?? false).question()
+                let host = NSHostingView(rootView: QuestionCard(question: question))
+                host.appearance = browser.window?.effectiveAppearance
+                host.setFrameSize(host.fittingSize)
+                host.layoutSubtreeIfNeeded()
+                guard let path = request["path"] as? String,
+                      let drawn = host.bitmapImageRepForCachingDisplay(in: host.bounds) else { answer(["error": "question needs a path"]); return }
+                host.cacheDisplay(in: host.bounds, to: drawn)
+                try? drawn.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
             default: break
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {

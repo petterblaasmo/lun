@@ -363,35 +363,45 @@ final class Updater: ObservableObject {
         self.stage = stage
     }
 
-    /// Quit, and come back as the new one. A shell waits for this process
-    /// to be gone before asking macOS to open the bundle again — `open` on a
-    /// running app only brings it forward. Quitting goes through NSApp so
-    /// everything that is written on the way out is written, the same as ⌘Q.
+    /// Quit, and come back as the new one (Relaunch). Quitting goes through
+    /// NSApp so everything that is written on the way out is written, the
+    /// same as ⌘Q. Asked about first when it would stop a download or close
+    /// private tabs (RestartQuestion.swift); the shell that opens Lun again
+    /// is started only once the answer is yes.
     func relaunch() {
-        let waiter = Process()
-        waiter.executableURL = URL(fileURLWithPath: "/bin/sh")
-        waiter.arguments = [
-            "-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; shift; exec \"$@\"",
-            "sh", String(ProcessInfo.processInfo.processIdentifier),
-        ] + Updater.reopen
-        try? waiter.run()
-        NSApp.terminate(nil)
+        guard !askingToRestart else { return }
+        let loss = RestartLoss.now
+        guard !loss.isNone else { return restarts() }
+        askingToRestart = true
+        let question = loss.question()
+        let yes = question.run()
+        askingToRestart = false
+        // Asked again while waiting: this answer is the one that counts.
+        whenDone = nil
+        guard yes else { return }
+        guard loss.download, !question.tookOther, Links.downloading() else { return restarts() }
+        say?("Lun restarts when the download is done")
+        whenDone = RestartWhenDone(Shared.fetches, told: loss) { [weak self] restarts in
+            self?.whenDone = nil
+            if restarts { self?.restarts() } else { self?.say?("Lun didn't restart: choose Restart again when you're ready") }
+        }
     }
 
-    /// `open` and what to give it: the bundle, and — for a test run — the
-    /// variables that made it a test run, since `open` starts from a fresh
-    /// environment and a relaunch must not land on the real data.
-    private static var reopen: [String] {
-        var arguments = ["/usr/bin/open"]
-        for key in ["SEARCH_PROBE", "SEARCH_FEED"] {
-            if let value = ProcessInfo.processInfo.environment[key] {
-                arguments += ["--env", "\(key)=\(value)"]
-            }
-        }
-        arguments.append(Bundle.main.bundleURL.path)
-        // A Lun with a folder of its own comes back to that folder.
-        if let root = Store.userDataDirectory { arguments += ["--args", "--user-data-dir", root.path] }
-        return arguments
+    private var askingToRestart = false
+    private(set) var whenDone: RestartWhenDone?
+
+    /// The restart itself: in a variable, for a test to see it come.
+    var restarts: @MainActor () -> Void = {
+        let bundle = Bundle.main.bundleIdentifier
+        let alone = bundle.map { NSRunningApplication.runningApplications(withBundleIdentifier: $0).count < 2 } ?? true
+        let waiter = Process()
+        waiter.executableURL = URL(fileURLWithPath: "/bin/sh")
+        waiter.arguments = Relaunch.arguments(
+            pid: ProcessInfo.processInfo.processIdentifier, bundleIdentifier: bundle, alone: alone,
+            open: Relaunch.open(bundle: Bundle.main.bundleURL.path, environment: ProcessInfo.processInfo.environment,
+                                root: Store.userDataDirectory?.path, alone: alone, background: !NSApp.isActive))
+        try? waiter.run()
+        NSApp.terminate(nil)
     }
 
     private static func fetch() async -> Release? {
