@@ -284,10 +284,14 @@ final class MediaKeys: NSObject, WKScriptMessageHandler {
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         let frame = message.frameInfo
         guard !frame.isMainFrame else {
+            // Its video scrolled out of sight, or back (see ScrolledPast.swift).
+            let past = (message.body as? [String: Any])?["past"] as? Bool
             let playing = message.body as? String == "playing"
             MainActor.assumeIsolated {
                 guard let tab, let web = tab.built, web === message.webView else { return }
+                if let past { return ScrolledPast.told(tab, past: past) }
                 tab.playingVideo = playing
+                if playing { ScrolledPast.start(tab) }
             }
             return
         }

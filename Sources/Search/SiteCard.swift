@@ -552,7 +552,8 @@ struct SiteCard: View {
         }
     }
 
-    /// Whether the site's videos float out on their own (see Grounded).
+    /// Whether the site's videos float out on their own (see Grounded), and
+    /// whether they do as you scroll past them (ScrolledPast).
     /// Only on a streaming site, or one playing a video now (they float
     /// from any site since idea 1248), with one of Settings › General's
     /// Float the video switches on, and not in a private tab.
@@ -711,21 +712,35 @@ struct SiteCard: View {
     }
 
     /// Its line. Asked each time a video would float, so it holds at once,
-    /// for the page already open too.
+    /// for the page already open too. And under it, unless that is on and
+    /// nothing floats here, the one that has the video come along as you
+    /// scroll past it (ScrolledPast), off until it is asked for.
     private struct Ground: View {
         let host: String
         @State private var on: Bool
+        @State private var scrolls: Bool
 
         init(host: String) {
             self.host = host
             _on = State(initialValue: Grounded.holds(host))
+            _scrolls = State(initialValue: ScrolledPast.holds(host))
         }
 
         var body: some View {
             Line("Don't Float Videos Here") {
                 Switch(on: $on)
             }
-            .onChange(of: on) { _, value in Grounded.set(value, for: host) }
+            .onChange(of: on) { _, value in
+                Grounded.set(value, for: host)
+                ScrolledPast.changed(host)
+            }
+            if !on {
+                Line("Float Videos as You Scroll") {
+                    Switch(on: $scrolls)
+                }
+                .help("Scroll past a video playing on this site and it goes into picture in picture, and back into the page once you scroll to it")
+                .onChange(of: scrolls) { _, value in ScrolledPast.set(value, for: host) }
+            }
         }
     }
 
