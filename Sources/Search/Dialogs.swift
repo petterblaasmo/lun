@@ -40,6 +40,26 @@ final class HeldQuestion {
     deinit { drop?() }
 }
 
+/// A page's file chooser, answered exactly once. WebKit raises, and takes Lun
+/// with it, when the reply it hands over is let go without being called, and
+/// AppKit can let go of a sheet's completion without calling it: that quit
+/// Search on macOS 27.4. Let go unanswered, it answers as cancelled; a second
+/// answer is ignored.
+@MainActor
+final class FileChoice {
+    private var reply: (([URL]?) -> Void)?
+
+    init(_ reply: @escaping ([URL]?) -> Void) { self.reply = reply }
+
+    func answer(_ urls: [URL]?) {
+        let reply = reply
+        self.reply = nil
+        reply?(urls)
+    }
+
+    deinit { reply?(nil) }
+}
+
 /// A question from a page of the pair on screen, drawn over that page alone
 /// (see PaneQuestionCard), so the other page goes on working. Answered
 /// exactly once, whatever happens to it: WebKit wants every one answered,
@@ -216,15 +236,17 @@ extension Browser {
         initiatedByFrame frame: WKFrameInfo,
         completionHandler: @escaping ([URL]?) -> Void
     ) {
+        // Once on every way out of here, whatever becomes of the panel.
+        let choice = FileChoice(completionHandler)
         // A coding agent's page never has a file chosen for it by a panel:
         // only the files its attach names, from the folder you gave it
         // (AgentFiles); otherwise nothing.
         if let tab = tab(for: webView), tab.agent {
             if let files = AgentControl.shared.filesForChooser(in: tab, multiple: parameters.allowsMultipleSelection) {
-                return completionHandler(files)
+                return choice.answer(files)
             }
             AgentControl.log.notice("a file chooser in an agent's tab was refused")
-            return completionHandler(nil)
+            return choice.answer(nil)
         }
         // Over its own page only, as its other questions are (see ask): a
         // page behind, or the other page of a pair, choosing a file would
@@ -233,7 +255,7 @@ extension Browser {
         // working beside it — and is answered as cancelled.
         if Store.testing {
             Dialogs.askedInTest.append("Choose a file (\(frame.securityOrigin.host))")
-            return completionHandler(nil)
+            return choice.answer(nil)
         }
         ask(from: webView, show: {
             let panel = NSOpenPanel()
@@ -245,14 +267,14 @@ extension Browser {
             let host = frame.securityOrigin.host
             panel.message = host.isEmpty ? "Choose a file for this page" : "Choose a file for \(host)"
             let finish: (NSApplication.ModalResponse) -> Void = { answer in
-                completionHandler(answer == .OK ? panel.urls : nil)
+                choice.answer(answer == .OK ? panel.urls : nil)
             }
             if let window = Dialogs.window(for: webView) {
                 panel.beginSheetModal(for: window, completionHandler: finish)
             } else {
                 finish(panel.runModal())
             }
-        }, drop: { completionHandler(nil) })
+        }, drop: { choice.answer(nil) })
     }
 
     // MARK: - a site that asks who you are, or can't prove who it is
