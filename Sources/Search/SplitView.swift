@@ -106,6 +106,8 @@ struct SplitStage: View {
                         // Where a coding agent acts on the page (AgentMarks).
                         AgentMarkLayer(tab: tab, page: frame)
                             .environment(\.spaceTint, browser.washSpace.tint)
+                        // The page as it was before one changed it (BeforeAfter).
+                        BeforeAfterLayer(tab: tab, page: frame, corner: corner)
                         // What you point at for one, and your notes (AgentNotes).
                         AgentNoteLayer(tab: tab, page: frame)
                             .environment(\.spaceTint, browser.washSpace.tint)

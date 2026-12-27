@@ -225,6 +225,7 @@ struct DevStatusLine: View {
     private var tools: some View {
         let url = tab.pageAddress
         return HStack(spacing: 2) {
+            BeforeAfterChip(tab: tab)
             if AgentNotes.can(tab) {
                 AgentNoteChip(tab: tab)
             }

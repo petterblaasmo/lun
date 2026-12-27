@@ -106,6 +106,7 @@ final class AgentNotes: ObservableObject {
     func start(_ tab: Tab, clicked: Bool = false) {
         guard Self.can(tab) else { return NSSound.beep() }
         if pointing != nil, pointing != tab.id { done() }
+        BeforeAfter.shared.done()
         // One pointing mode at a time (see Browser.sole).
         if let browser = Browsers.all.first(where: { $0.tabs.contains { $0 === tab } }) { browser.pointsAtNotes() }
         self.tab = tab
@@ -254,6 +255,7 @@ final class AgentNotes: ObservableObject {
         let taken = notes
         guard !taken.isEmpty else { return [] }
         given = taken
+        if let tab = taken.lazy.compactMap({ [tabs] in tabs[$0.tab]?.tab }).first { BeforeAfter.shared.keep(tab) }
         let tab = pointing.flatMap { tabs[$0]?.tab } ?? taken.lazy.compactMap { [tabs] in tabs[$0.tab]?.tab }.first
         pointing = nil
         hover = nil
