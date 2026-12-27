@@ -56,6 +56,7 @@ import argparse
 import json
 import os
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -226,7 +227,13 @@ class Tall(Grouped):
     def make(self):
         tabs = sv.cmd({"do": "tabs"})["tabs"][-len(NAMES):]
         self.paint = {tab["id"]: n for n, tab in enumerate(tabs)}
-        return list(self.paint)
+        made = list(self.paint)
+        # Each opened once, the one the window came up on last: a tab never
+        # opened is drawn faint, its mark too.
+        for id in made[:5] + made[6:] + [made[5]]:
+            sv.sp("select", id=id)
+            time.sleep(0.3)
+        return made
 
 
 class Strip(Kind):
