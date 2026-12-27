@@ -256,6 +256,8 @@ struct AgentSummaryPanel: View {
                         }
                     }
                 }
+                // A row's own inset, out of the panel's: its icon under the check.
+                .padding(.horizontal, -10)
             }
             if !summary.pages.isEmpty || !summary.fields.isEmpty || !summary.pressed.isEmpty {
                 DisclosureGroup(isExpanded: $detail) {

@@ -56,6 +56,9 @@ final class AgentAsk: ObservableObject {
             return form == nil ? "Let \(who) press \(press)?" : "Let \(who) submit this form?"
         }
 
+        /// On its page's row under its agent, which is named over it.
+        var short: String { form == nil ? "Press \(press)?" : "Submit this form?" }
+
         /// Which button, and where, with it out of sight.
         var place: String { form == nil ? "On \(host)" : "With \(press) on \(host)" }
 

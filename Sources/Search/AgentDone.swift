@@ -172,7 +172,7 @@ struct AgentDoneStatus: View {
     static func height(in browser: Browser, row: CGFloat, gap: CGFloat = 4) -> CGFloat {
         AgentDone.shared.dones(in: browser).reduce(0) { sum, each in
             let pages = each.left.count
-            return sum + cardHeight(row: row) + (pages > 0 ? CGFloat(pages) * AgentStatus.tabRow + 4 : 0) + gap
+            return sum + cardHeight(row: row) + (pages > 0 ? CGFloat(pages) * AgentStatus.tabRow + AgentStatus.foot : 0) + gap
         } - (AgentDone.shared.dones(in: browser).isEmpty ? 0 : gap)
     }
 }
@@ -225,7 +225,7 @@ private struct AgentDoneFace: View {
             HStack(spacing: 8) {
                 Button(action: open) {
                     HStack(spacing: 8) {
-                        check.frame(width: 14)
+                        check.frame(width: AgentPageRow.icon)
                         Text(done.line)
                             .font(.system(size: browser.prefs.sideTitle))
                             .lineLimit(1)
@@ -241,6 +241,8 @@ private struct AgentDoneFace: View {
                 .help("What \(done.name) did")
                 if hovering { cross.transition(.opacity) }
             }
+            .padding(.leading, 10)
+            .padding(.trailing, 6)
             if !pages.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(pages) { tab in
@@ -249,15 +251,11 @@ private struct AgentDoneFace: View {
                         }
                     }
                 }
-                .padding(.bottom, 4)
+                .padding(.bottom, AgentStatus.foot)
             }
         }
-        .padding(.leading, 10)
-        .padding(.trailing, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).fill(hovering ? greys.hover : .clear))
-        .overlay(RoundedRectangle(cornerRadius: Radius.card, style: .continuous).strokeBorder(Palette.hairline, lineWidth: 1))
-        .contentShape(RoundedRectangle(cornerRadius: Radius.card, style: .continuous))
+        .contentShape(Rectangle())
         .hovers($hovering)
         .animation(Motion.quick, value: hovering)
         .contextMenu {
