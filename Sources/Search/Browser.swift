@@ -4580,8 +4580,23 @@ final class Browser: NSObject, ObservableObject {
     /// time Return is pressed, as it did when the page was made a second
     /// after launch. Once: a tab's page is never made twice.
     private func warmBlank() {
-        guard !typed.isEmpty, let tab = active, tab.isBlank, tab.built == nil else { return }
-        _ = tab.web
+        serverAhead.stop()
+        guard !typed.isEmpty, let tab = active, tab.isBlank else { return }
+        if tab.built == nil { _ = tab.web }
+        serverAhead.typed(in: tab, of: self)
+    }
+    let serverAhead = ServerAhead()
+
+    /// The address Return would go to as the field stands: the row picked,
+    /// the one finished in grey, or the one typed out. Nil for words to
+    /// search for, a command and a page already open.
+    var returnPlace: URL? {
+        guard !summoning, siteChip == nil else { return nil }
+        if let picked, offers.indices.contains(picked) {
+            let row = offers[picked]
+            return row.tab == nil && row.kind.isPlace ? row.url : nil
+        }
+        return ending != nil ? endingPlace : Address.url(from: typed)
     }
 
     /// The few settings that something else has to be told about. The rest are
