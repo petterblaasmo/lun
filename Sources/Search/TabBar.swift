@@ -513,44 +513,70 @@ struct TabBar: View {
         // A tab of a group shows nothing as it goes: it lands where it is
         // let go (Carried, GroupDropFrames).
         let places = !(browser.prefs.usesTabGroups && group != nil)
-        return rowItem(tab, in: browser.tabs, splits: browser.splits, activeID: browser.markedID,
-                       width: each, room: strip - lights - leading - 12,
-                       height: stands ? TabBar.band : layout.strip, interactive: true, pill: pill)
-            .background {
-                if browser.prefs.splitView && !isPairRepresentative {
-                    SplitDropZone(browser: browser, tab: tab, kind: .strip)
+        let room = strip - lights - leading - 12
+        let height = stands ? TabBar.band : layout.strip
+        let shift = stripShift(index, run: run)
+        return StripSlot(key: stripKey(tab, pair: pair, index: index, steps: steps, group: group, band: band, last: last,
+                                       each: each, room: room, height: height, shift: shift)) {
+            rowItem(tab, in: browser.tabs, splits: browser.splits, activeID: browser.markedID,
+                    width: each, room: room, height: height, interactive: true, pill: pill)
+                .background {
+                    if browser.prefs.splitView && !isPairRepresentative {
+                        SplitDropZone(browser: browser, tab: tab, kind: .strip)
+                    }
                 }
-            }
-            .offset(x: stripShift(index, run: run))
-            .modifier(Carried(index: index, steps: steps, vertical: false,
-                              space: "strip", onDropTab: { source, point in drop(source, at: point) },
-                              groupDestination: { source, point in destination(source, at: point) },
-                              loose: group == nil && browser.prefs.usesTabGroups && tab.pin == nil ? looseFrames : nil,
-                              outside: { lifted in browser.dragOut(tab, at: TabDrag.shared.pointer(in: browser), tearing: lifted) },
-                              browser: browser, tab: tab,
-                              showPlace: places ? { showStripPlace(tab, run: run, from: index, to: $0, steps: steps) } : nil,
-                              holding: { now in
-                                  carrying = now
-                                  // Called off: the others back where they were.
-                                  if !now, stripPlace != nil { withAnimation(Motion.settle) { stripPlace = nil } }
-                              }) {
-                // In the same move as the run, on the same spring: each tab
-                // given its new place as it gives up the shift that showed
-                // it, and none moves.
-                stripPlace = nil
-                if browser.prefs.usesTabGroups && tab.pin == nil {
-                    browser.move(tab, within: group, to: $0)
-                } else {
-                    browser.moveDisplayedTab(tab, to: $0)
+                .offset(x: shift)
+                .modifier(Carried(index: index, steps: steps, vertical: false,
+                                  space: "strip", onDropTab: { source, point in drop(source, at: point) },
+                                  groupDestination: { source, point in destination(source, at: point) },
+                                  loose: group == nil && browser.prefs.usesTabGroups && tab.pin == nil ? looseFrames : nil,
+                                  outside: { lifted in browser.dragOut(tab, at: TabDrag.shared.pointer(in: browser), tearing: lifted) },
+                                  browser: browser, tab: tab,
+                                  showPlace: places ? { showStripPlace(tab, run: run, from: index, to: $0, steps: steps) } : nil,
+                                  holding: { now in
+                                      carrying = now
+                                      // Called off: the others back where they were.
+                                      if !now, stripPlace != nil { withAnimation(Motion.settle) { stripPlace = nil } }
+                                  }) {
+                    // In the same move as the run, on the same spring: each tab
+                    // given its new place as it gives up the shift that showed
+                    // it, and none moves.
+                    stripPlace = nil
+                    if browser.prefs.usesTabGroups && tab.pin == nil {
+                        browser.move(tab, within: group, to: $0)
+                    } else {
+                        browser.moveDisplayedTab(tab, to: $0)
+                    }
+                })
+                // After Carried: its piece stays where the tab's place is while
+                // the tab itself goes with the hand.
+                .background {
+                    if let band { GroupBand(group: band, piece: tab.id, last: last) }
                 }
-            })
-            // After Carried: its piece stays where the tab's place is while
-            // the tab itself goes with the hand.
-            .background {
-                if let band { GroupBand(group: band, piece: tab.id, last: last) }
-            }
-            .modifier(RecordsItem(id: tab.id))
-            .id(tab.id)
+                .modifier(RecordsItem(id: tab.id))
+        }
+        .id(tab.id)
+    }
+
+    /// What a tab across the top is drawn from that the tab and the settings
+    /// don't tell it themselves (see StripKey).
+    private func stripKey(_ tab: Tab, pair: TabSplit?, index: Int, steps: [CGFloat], group: UUID?, band: TabGroup?,
+                          last: Bool, each: CGFloat, room: CGFloat, height: CGFloat, shift: CGFloat) -> StripKey {
+        let paired = pair?.left == tab.id ? pair : nil
+        let ids = paired?.tabs ?? [tab.id]
+        return StripKey(
+            tab: ObjectIdentifier(tab), index: index, steps: steps, shift: shift,
+            each: each, room: room, height: height, group: group, band: band, last: last,
+            // In the pair's order, not the row's: that is how they are drawn.
+            pages: paired.map { $0.tabs.compactMap { id in browser.tabs.first { $0.id == id } }.map(ObjectIdentifier.init) } ?? [],
+            focused: browser.markedID.flatMap { ids.contains($0) ? $0 : nil },
+            pinned: tab.pin != nil, splitView: browser.prefs.splitView, inPair: pair != nil,
+            grouping: browser.prefs.usesTabGroups,
+            editing: browser.editingTab.map { ids.contains($0) } ?? false,
+            lettering: browser.editingPin == tab.id,
+            selected: browser.selectedTabIDs.contains(tab.id),
+            pickedAmongOthers: browser.isPickedAmongOthers(tab),
+            refusals: browser.refusals, pill: pill)
     }
 
     /// The run a tab is carried along (Carried's steps): across the top
@@ -1044,6 +1070,65 @@ enum Rewind {
 
         @objc private func fire() { run() }
     }
+}
+
+/// A tab's place across the top, made again only when its key changes. The
+/// pill in it was left alone already (TabPill's ==), but what is around it
+/// was not: a pick made the drag (Carried), the drop zone, the group's band
+/// and the layout of every other tab over again, hundreds of them.
+private struct StripSlot<Content: View>: View, Equatable {
+    let key: StripKey
+    @ViewBuilder let content: () -> Content
+
+    static func == (a: StripSlot, b: StripSlot) -> Bool { a.key == b.key }
+
+    var body: some View {
+        let _ = Bench.count("stripSlot")
+        content()
+    }
+}
+
+/// Everything topTab reads of the window to draw a tab and to carry it.
+/// Something new read there has to be here too, or the tab stays as it was.
+/// What it does with a drop holds these and nothing of the row: where the
+/// run stands is asked of the Browser as the tab is let go, and the run's
+/// name (runKey) is made of `grouping`, `pinned` and `group`.
+/// Not here: what the pill, a pair and a group's heading watch for
+/// themselves (the tab, the settings), and what comes with the environment.
+struct StripKey: Equatable {
+    let tab: ObjectIdentifier
+    let index: Int
+    /// Every place in the run, not how many: a pin put down keeps the count
+    /// and moves the rest.
+    let steps: [CGFloat]
+    /// How far over it makes way for the tab carried (stripShift).
+    let shift: CGFloat
+    let each: CGFloat
+    let room: CGFloat
+    /// The band's when the tabs stand on the page's card, else the strip's.
+    let height: CGFloat
+    let group: UUID?
+    /// The group itself, for its colour.
+    let band: TabGroup?
+    let last: Bool
+    let pages: [ObjectIdentifier]
+    /// The page marked as the one on screen when it is this one, or either
+    /// half of this pair: going from one half to the other changes it too.
+    let focused: Tab.ID?
+    let pinned: Bool
+    let splitView: Bool
+    let inPair: Bool
+    let grouping: Bool
+    let editing: Bool
+    let lettering: Bool
+    let selected: Bool
+    /// Turns when another tab is picked beside it, with nothing else about
+    /// this one changed (Browser.isPickedAmongOthers).
+    let pickedAmongOthers: Bool
+    /// For every tab, not the one being edited alone: one kept from before
+    /// would shake the next tab whose address is typed.
+    let refusals: Int
+    let pill: Namespace.ID
 }
 
 /// It doesn't watch the Browser, as a row in the column doesn't (SideRow).
