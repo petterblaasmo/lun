@@ -1354,15 +1354,15 @@ struct SideBar: View {
     /// up the same way, with a few points to spare: what decides whether
     /// they scroll.
     private var rowsHeight: CGFloat {
-        let displayed = browser.displayedTabs
+        // Each of these once: every one walks the whole row.
+        let ungroupedTabs = looseTabs
         let listed = browser.listedPins.count
-        let ungrouped = looseTabs.count
+        let ungrouped = ungroupedTabs.count
         let listBlock = listedHeight(listed)
             + (showsLine(kept: keptCount, listed: listed, loose: ungrouped) ? KeepLine.height + SideBar.gap : 0)
-        let grouped = prefs.usesTabGroups ? browser.shownTabGroups.map { browser.visibleTabs(in: $0) } : []
-        let rows = prefs.usesTabGroups
-            ? displayed.filter { $0.pin == nil && browser.group(of: $0) == nil && !browser.floatsAlone($0) } + grouped.flatMap { $0 }
-            : displayed.filter { $0.pin == nil && !browser.floatsAlone($0) }
+        let groups = prefs.usesTabGroups ? browser.shownTabGroups : []
+        let grouped = groups.map { browser.visibleTabs(in: $0) }
+        let rows = ungroupedTabs + grouped.flatMap { $0 }
         // A split is a line for each page (see SplitTabItem): the lines
         // past the first.
         let pairs = rows.reduce(0) { $0 + max(0, (browser.split(for: $1)?.tabs.count ?? 1) - 1) }
@@ -1371,7 +1371,7 @@ struct SideBar: View {
         // of them under its heading, and the gap after it.
         let headings = CGFloat(grouped.count) * (heading + SideBar.gap)
             + CGFloat(grouped.filter(\.isEmpty).count) * SideBar.gap
-            + (prefs.usesTabGroups ? browser.shownTabGroups.reduce(0) { $0 + washFoot($1, rows: !browser.visibleTabs(in: $1).isEmpty) } : 0)
+            + zip(groups, grouped).reduce(0) { $0 + washFoot($1.0, rows: !$1.1.isEmpty) }
         let loose = CGFloat(rows.count) * (rowHeight + SideBar.gap) + CGFloat(pairs) * rowHeight + headings
         // Without the New Tab row, a double-click where it was opens one
         // (DragStrip), as under it.
