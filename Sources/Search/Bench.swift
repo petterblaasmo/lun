@@ -592,7 +592,8 @@ final class Bench {
             func state() -> [String: Any] {
                 ["lists": Shield.shared.lists.map(\.identifier), "compiled": filters.key != nil && filters.state.key == filters.key,
                  "wanted": filters.isWanted, "working": filters.working, "footprint": Trim.footprint(),
-                 "versions": filters.news?.files.compactMap(FilterLists.version) ?? []]
+                 "versions": filters.news?.files.compactMap(FilterLists.version) ?? [],
+                 "looks": filters.news?.looks?.timeIntervalSinceNow ?? -1, "asking": filters.news?.asking ?? false]
             }
             let ask = request["ask"] as? Bool == true, now = request["now"] as? Bool == true
             guard ask || now else { answer(state()); return }
