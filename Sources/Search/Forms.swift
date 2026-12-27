@@ -1272,8 +1272,12 @@ final class FormRelay: NSObject, WKScriptMessageHandler {
       // a form's data for its own reasons too, and gone in five seconds.
       var taken = null, forgetting = 0;
       if (!framed) document.addEventListener('formdata', function (e) {
+        if (!e.isTrusted) return;
+        // Which form it is, for the question before an agent's goes out
+        // (PageScripts.sending).
+        globalThis.__searchLeaving = new WeakRef(e.target);
         var pass = lastTyped;
-        if (!e.isTrusted || !pass || !pass.value || pass.value.length !== typedLong || formOf(pass) !== e.target) return;
+        if (!pass || !pass.value || pass.value.length !== typedLong || formOf(pass) !== e.target) return;
         taken = { user: typedFor && typedFor.isConnected ? typedFor.value : '', password: pass.value };
         clearTimeout(forgetting);
         forgetting = setTimeout(function () { taken = null; }, 5000);

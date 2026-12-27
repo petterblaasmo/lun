@@ -79,14 +79,19 @@ extension PageScripts {
         call(askedBody, [key, snap, index])
     }
 
+    /// What the form last made ready to go would send (Forms.swift keeps
+    /// which one that is): the one held as it leaves the page (AgentAsk).
+    static let sending = call(askedBody, [])
+
     private static let askedBody = #"""
     (function (key, snap, i) {
       // From an earlier read too, where handles outlive the next one.
       var kept = typeof keptRead === 'function' ? keptRead(key, snap) : globalThis[key];
       var el = kept && kept.snap === snap ? kept.els[i] : null;
+      if (key === undefined) el = globalThis.__searchLeaving && globalThis.__searchLeaving.deref();
       if (!el || !el.isConnected) return JSON.stringify({ gone: true });
       var r = el.getBoundingClientRect(), out = { box: [r.left, r.top, r.width, r.height] };
-      var form = el.form || (el.closest && el.closest('form'));
+      var form = key === undefined ? el : el.form || (el.closest && el.closest('form'));
       if (!form || !visible(el)) return JSON.stringify(out);
       out.fields = [];
       out.count = 0;

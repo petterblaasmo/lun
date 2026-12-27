@@ -6995,6 +6995,7 @@ final class Browser: NSObject, ObservableObject {
         dropQuestions(for: tab.id)
         dropCertificateAsks(for: tab.id)
         forgetCertificates(for: tab.id)
+        AgentAsk.shared.dropForm(in: tab.id)
 
         // A tab whose page is out in the little window takes the window with
         // it. Left alone, the window would go on holding a page belonging to a
@@ -9143,6 +9144,7 @@ final class Browser: NSObject, ObservableObject {
         dropCertificateAsks(for: tab.id)
         forgetCertificates(for: tab.id)
         AgentWatch.shared.forgetFrames(of: tab.id)
+        AgentAsk.shared.dropForm(in: tab.id)
         tab.close()
         agentPages.remove(at: index)
     }
@@ -11833,6 +11835,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     private func decide(
         _ webView: WKWebView,
         _ action: WKNavigationAction,
+        asked: Bool = false,
         decisionHandler: @escaping (WKNavigationActionPolicy) -> Void
     ) {
         // A coding agent's tab stays on the web: no file to download unless
@@ -11870,6 +11873,15 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             decisionHandler(.allow)
             return
         }
+
+        // A form leaving an agent's page, on a site you chose to be asked
+        // about: nothing of it is sent until you say so (AgentAsk). Decided
+        // afresh then, as the page may have changed meanwhile.
+        if !asked, let tab = tab(for: webView), tab.agent,
+           AgentControl.shared.holds(action, in: tab, { [weak self, weak webView] goes in
+               guard goes, let self, let webView else { return decisionHandler(.cancel) }
+               self.decide(webView, action, asked: true, decisionHandler: decisionHandler)
+           }) { return }
 
         // A sign-in sent by the page's own script, which the page's side of
         // Forms.swift never hears about: no submit event, no button. The
