@@ -74,6 +74,7 @@ final class LaunchNotice: ObservableObject {
     /// again at once, Lun can be there before macOS has written the report,
     /// so it is looked for once more a while later.
     func look() {
+        careful = Launch.careful
         guard let folder = Crashes.folder, let since = Launch.mark.since(previous: Launch.previous) else { return }
         Links.onceShown { self.look(in: folder, since: since, after: 2, again: 30) }
     }

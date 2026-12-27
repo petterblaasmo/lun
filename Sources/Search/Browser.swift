@@ -4533,6 +4533,14 @@ final class Browser: NSObject, ObservableObject {
             frontBlank()
             return
         }
+        // After two launches that died as they opened, no page is loaded by
+        // itself: this one waits asleep in the row with the others, and an
+        // empty tab is in front (LaunchMark.swift).
+        if Launch.careful {
+            heldBack = first.id
+            frontBlank()
+            return
+        }
         activeID = first.id
         // Its page loads at once: WebKit's network process is started now,
         // as early as it always was, rather than with the page (Store.network).

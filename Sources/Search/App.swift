@@ -79,9 +79,11 @@ struct SearchApp: App {
         UserDefaults.standard.register(defaults: Self.fieldDefaults)
         // Settings › General › Start with a fresh window: the files are cut
         // down before any window reads its row from them.
-        // Not for a launch about to stop over its arguments.
+        // Not for a launch about to stop over its arguments, nor for one
+        // after two that died as they opened, which leaves every file as it
+        // finds it (LaunchMark.swift).
         if LaunchProfile.error == nil { Launch.begin() }
-        if LaunchProfile.error == nil, Store.settings.bool(forKey: Preferences.freshKey) {
+        if LaunchProfile.error == nil, !Launch.careful, Store.settings.bool(forKey: Preferences.freshKey) {
             Session.startFresh(spaces: Spaces.read().map(\.id))
             Browsers.startFresh()
         }
