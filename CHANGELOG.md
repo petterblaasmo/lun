@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.14
+
+- Write notes on a page for your coding agent. Click something, write what you want of it, and do the same for as many things as you like. Your agent gets them all with your next message, each with its source file and styles. Start from the right-click menu, the line under a page in Developer Mode, or ⌃⌥⌘N. With no agent connected, Copy puts them on the clipboard. Not in private windows.
+- Compare the site you're building with how it looked before your agent changed it. Once the page looks different, Compare shows in the line under it: drag the divider between before and after.
+- Agents work faster in Lun. A click is answered when the page is done, not after a fixed wait, and a screenshot takes a fraction of the time. An agent is told what each step changed, and can fill a whole form in one step.
+- When an agent asks before it submits a form, the question is beside the button it's about and lists what will be sent. A password is only said to be filled in, never shown.
+- An agent's pages in the sidebar line up with your own tabs, and a page you take over from an agent fills the window. What the agent asked you to do stays in view until you hand the page back.
+- Developer Mode and an agent share one line under the page, in the space's colour, so the page no longer gets shorter when an agent connects.
+- If you use the Claude Code plugin, update it with `claude plugin marketplace update lun && claude plugin update lun@lun` to teach Claude the new steps.
+
 ## 0.6.13
 
 - A video you paused keeps the Play/Pause key through a short switch to another app. It used to lose the key the moment you left Lun, once it had been paused for ten seconds, and coming back didn't return it, so the key could open Apple Music. Now it lets go after ten seconds in another app. Until then, Play/Pause there still plays your video, unless that app has started playing something.

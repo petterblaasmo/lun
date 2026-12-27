@@ -1,1 +1,1 @@
-Lun 0.6.13: Play/Pause stays with your paused video through a short switch to another app, and the developer bar's hammer opens the Developer Tools you installed.
+Lun 0.6.14: write notes on a page for your coding agent, compare your dev page with how it was before the agent changed it, and agents that work much faster.
