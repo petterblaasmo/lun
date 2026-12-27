@@ -674,6 +674,7 @@ private struct QuitAndHelp: Commands {
         }
         CommandGroup(replacing: .help) {
             Button("Send Feedback…") { Links.writeFeedback() }
+            Button("\(SlowPage.title)…") { SlowPage.ask() }
             // For now, until the iPhone beta opens (IPhoneAsk.swift).
             if iphoneAsk {
                 Button(IPhoneAsk.menuTitle) { Browsers.frontBrowser.iphoneAsking = true }

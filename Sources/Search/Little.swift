@@ -722,7 +722,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     }
 
     /// A line at its foot, where the browser's window says its own.
-    func say(_ text: String) { note.say(text) }
+    func say(_ text: String, for time: TimeInterval = LittleNote.stay) { note.say(text, for: time) }
+    /// A line no longer true, taken down if it is still up.
+    func takeBack(_ text: String) { note.takeBack(text) }
 
     /// Its page's address on the pasteboard, plain or as a Markdown link,
     /// said at the foot of the window as the browser's window says it.
@@ -1400,12 +1402,20 @@ final class LittleNote: ObservableObject {
     @Published private(set) var text: String?
     private var hush: DispatchWorkItem?
 
-    func say(_ text: String) {
+    nonisolated static let stay: TimeInterval = 1.7
+
+    func say(_ text: String, for time: TimeInterval = stay) {
         self.text = text
         hush?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.text = nil }
         hush = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.7, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + time, execute: work)
+    }
+
+    func takeBack(_ said: String) {
+        guard text == said else { return }
+        hush?.cancel()
+        text = nil
     }
 }
 

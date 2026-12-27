@@ -95,6 +95,9 @@ final class DNSRetry {
         if let tried = self.url, !Self.same(tried, url) { stop() }
     }
 
+    /// Whether that page was only asked for, and sent nothing.
+    var asksByGET: Bool { asked.map { ["GET", "HEAD"].contains(($0.method ?? "GET").uppercased()) } ?? false }
+
     /// The field sent the tab to an address it made from what was typed.
     func typedGuess(_ url: URL) { guessed = url }
 

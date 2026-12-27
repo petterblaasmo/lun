@@ -2820,7 +2820,9 @@ final class Bench {
             // (Webmail.swift). Only on a SEARCH_PROBE run:
             // with no webmail chosen it would open the Mac's mail app.
             guard Store.testing else { answer(["error": "mail only works on a --test run"]); return }
+            // "slow": Help › Report a Slow Page…, whose card is `sheet`'s too.
             if request["action"] as? String == "feedback" { Links.writeFeedback() }
+            if request["action"] as? String == "slow" { SlowPage.ask() }
             answer(["seen": Mail.seen, "webmail": browser.prefs.webmail.rawValue])
 
         case "sheet":
