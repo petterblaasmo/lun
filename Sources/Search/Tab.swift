@@ -174,6 +174,7 @@ enum Web {
         backspaceStays(config.preferences)
         tabLinks(config.preferences)
         NativePiP.allow(config.preferences)
+        SoundBuffer.keepShort(config.preferences)
         return config
     }
 
