@@ -83,7 +83,7 @@ final class SettingsFileTests: XCTestCase {
             XCTAssertNotNil(settings[key], key)
         }
         for key in ["bench", "agents", "welcomed", "downloads", "sidebar.width", "sidepanel.width", "sidebar.narrowed",
-                    "home.theme.image", "links.ask.last", "spaces.links.rules", "update.notice.hidden", "sidebar.settled",
+                    "home.theme.image", "links.ask.last", "panel.recent", "spaces.links.rules", "update.notice.hidden", "sidebar.settled",
                     "passkeys.for", "shortcuts", "icloud.sync", "NSWindow Frame search"] {
             XCTAssertNil(settings[key], key)
         }

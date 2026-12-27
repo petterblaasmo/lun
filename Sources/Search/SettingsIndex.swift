@@ -962,7 +962,7 @@ enum SettingsIndex {
               title: "Tab groups", detail: "Always there: right-click a tab › Move to › New Group",
               keys: ["tabs.groups"], words: ["groups", "folders"], kind: .note, findOnly: true),
         .init(id: "note.panel", group: "links", icon: "sidebar.right",
-              title: "Websites in the side panel", detail: "Always there: View › Side Panel, or right-click a tab",
+              title: "Websites in the side panel", detail: "Always there: View › Side Panel, with the last five you put there, or right-click a tab",
               keys: ["panel.sites"], words: ["side panel", "claude", "chatgpt"], kind: .note, findOnly: true),
         .init(id: "note.translate", group: "pages", icon: "translate",
               title: "Translate pages on this Mac", detail: "Always there: right-click a page › Translate Page",

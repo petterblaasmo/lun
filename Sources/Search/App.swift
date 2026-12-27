@@ -280,13 +280,25 @@ struct SearchApp: App {
                     Menu("Side Panel") {
                         Button(browser.sidePanelShown ? "Close Side Panel" : "Show Side Panel") { browser.toggleSitePanel() }
                             .shortcut("view.sitePanel")
-                        Divider()
-                        ForEach(PanelSites.offered, id: \.name) { site in
-                            Button(site.name) { browser.showSiteInPanel(site.url) }
-                        }
-                        Divider()
+                            .disabled(!browser.canToggleSitePanel)
                         Button("This Page") { if let tab = browser.active { browser.openInSidePanel(tab) } }
-                            .disabled(!(browser.active?.isWeb ?? false) || (browser.active?.shy ?? true))
+                            .disabled(!browser.canPanelPage)
+                        // The last sites you put there (PanelSites), as
+                        // File › Open Recent has files in other apps.
+                        let sites = browser.prefs.panelSites
+                        if !sites.isEmpty {
+                            Divider()
+                            ForEach(sites, id: \.url) { site in
+                                Button {
+                                    browser.showSiteInPanel(site.url)
+                                } label: {
+                                    MenuLine(title: site.name, url: site.url)
+                                }
+                            }
+                            .disabled(browser.isPopup)
+                            Divider()
+                            Button("Clear List") { browser.prefs.forgetPanelSites() }
+                        }
                     }
                 }
                 Divider()

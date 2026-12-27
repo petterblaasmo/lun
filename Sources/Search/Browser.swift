@@ -2665,17 +2665,20 @@ final class Browser: NSObject, ObservableObject {
         let choices = LinkChooser.cleared(prefs.linkChoices, spaces: Set(forgotten))
         if choices != prefs.linkChoices { prefs.linkChoices = choices }
         // The sites' icons are a list of where you have been, too, and so
-        // are the searches learned from sites visited (SiteSearch.swift).
-        // Every space shares them, so they go whichever history does.
+        // are the searches learned from sites visited (SiteSearch.swift) and
+        // the sites last put in the side panel (PanelSites). Every space
+        // shares them, so they go whichever history does.
         Favicons.shared.forgetAll()
         SiteSearch.forget()
+        prefs.forgetPanelSites()
         Shared.forgetDownloadAddresses()
         announce("History cleared")
     }
 
     /// The part of the history from `since` on. Each place's icon goes with
-    /// it (History.forget(since:)); the link choices and learned searches
-    /// say nothing of when, so they stay for the whole clear.
+    /// it (History.forget(since:)); the link choices, the learned searches
+    /// and the side panel's sites say nothing of when, so they stay for the
+    /// whole clear.
     private func clearHistory(in space: UUID?, since: Date) {
         if let space {
             Spaces.history(for: space).forget(since: since)

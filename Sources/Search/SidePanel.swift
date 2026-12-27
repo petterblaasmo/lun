@@ -36,15 +36,55 @@ enum SidePanelContent: Equatable {
     case downloads
 }
 
-/// The sites offered in View › Side Panel, as they are typed: a short list,
-/// plus whatever page you are on.
+/// The sites View › Side Panel lists: the last ones you put there yourself,
+/// newest first, each once. Lun offers none of its own.
 enum PanelSites {
-    static let offered: [(name: String, url: URL)] = [
-        ("Claude", URL(string: "https://claude.ai/new")!),
-        ("ChatGPT", URL(string: "https://chatgpt.com/")!),
-        ("Gemini", URL(string: "https://gemini.google.com/app")!),
-        ("Perplexity", URL(string: "https://www.perplexity.ai/")!),
-    ]
+    /// A site as it was put in the panel: its address then, and its name.
+    struct Site: Equatable {
+        let name: String
+        let url: URL
+
+        /// As it is kept in the settings: a plain dictionary, like a SpaceRoute.
+        var plist: [String: String] { ["name": name, "url": url.absoluteString] }
+
+        init(name: String, url: URL) {
+            self.name = name
+            self.url = url
+        }
+
+        init?(plist: Any) {
+            guard let entry = plist as? [String: String], let name = entry["name"], !name.isEmpty,
+                  let url = entry["url"].flatMap(URL.init(string:)), PanelSites.allowed(url)
+            else { return nil }
+            self.init(name: name, url: url)
+        }
+    }
+
+    static let most = 5
+
+    /// The list with a page first, its site's older line gone and the oldest
+    /// dropped past `most`. Without a title, the site keeps the name it had.
+    static func putting(_ url: URL?, title: String = "", in list: [Site]) -> [Site] {
+        guard let url, allowed(url), let here = host(url) else { return list }
+        let known = title.isEmpty ? list.first { host($0.url) == here }?.name : nil
+        let site = Site(name: known ?? name(for: url, title: title), url: url)
+        return Array(([site] + list.filter { host($0.url) != here }).prefix(most))
+    }
+
+    /// The site's own name where the address field knows it, so a line isn't
+    /// named for one chat or one inbox; else the page's title, else the host.
+    static func name(for url: URL, title: String) -> String {
+        let here = host(url)
+        if let known = KnownSites.list(in: Locale.current.region).first(where: { $0.host == here }) { return known.title }
+        let clean = TileName.clean(title)
+        if clean.isEmpty { return TileAddress.shown(url) }
+        return clean.count < TileName.most ? clean : String(clean.dropLast()) + "…"
+    }
+
+    /// One site, as the list tells them apart: its host, www. or not.
+    private static func host(_ url: URL) -> String? {
+        url.host().map(History.stripped).flatMap { $0.isEmpty ? nil : $0 }
+    }
 
     /// Only the web: never a file, a script or an extension's page.
     static func allowed(_ url: URL?) -> Bool {
@@ -57,6 +97,19 @@ extension Preferences {
     /// The side panel's width, as you last left it, within reason.
     static let sidePanelWidths: ClosedRange<CGFloat> = 300...640
     static let sidePanelStart: CGFloat = 380
+
+    /// What View › Side Panel lists. The site last there was kept before
+    /// there was a list, so it leads: whoever had one finds it here.
+    var panelSites: [PanelSites.Site] {
+        PanelSites.putting(URL(string: panelSite), in: panelRecent)
+    }
+
+    /// The list and the site last there: Clear List, and with the history
+    /// (Browser.clearHistory).
+    func forgetPanelSites() {
+        if !panelRecent.isEmpty { panelRecent = [] }
+        if !panelSite.isEmpty { panelSite = "" }
+    }
 }
 
 /// What came of asking for the panel. `taken`: the panel dealt with it, up
@@ -117,8 +170,9 @@ extension Browser {
     /// A website in this window's side panel, signed in as this space's tabs
     /// are (Settings › General › Websites in the side panel). The same site
     /// again closes it, as a second press on an extension's button does.
+    /// `title`: the page's, for its line in View › Side Panel.
     @discardableResult
-    func showSiteInPanel(_ url: URL) -> Bool {
+    func showSiteInPanel(_ url: URL, title: String = "") -> Bool {
         guard prefs.sitesInPanel, PanelSites.allowed(url), !isPopup else { return false }
         if sidePanelShown, case .site = sidePanel, SidePanelPages.shared.siteArrived(in: self)?.host() == url.host() {
             closeSidePanel()
@@ -128,17 +182,38 @@ extension Browser {
         SidePanelPages.shared.loadSite(url, space: spaceID, in: self)
         sidePanel = .site(url: url, space: spaceID)
         sidePanelShown = true
-        prefs.panelSite = url.absoluteString
+        // Nothing done in a private window is written down. Where no history
+        // is kept, only the last site is, as it was before there was a list.
+        if !isPrivate {
+            if prefs.keepsHistory { prefs.panelRecent = PanelSites.putting(url, title: title, in: prefs.panelSites) }
+            prefs.panelSite = url.absoluteString
+        }
         return true
     }
 
-    /// View › Side Panel › Show Side Panel: the site last there, or Claude,
-    /// and closing whatever is there.
+    /// View › Side Panel › Show Side Panel: the site last there, or the page
+    /// you are on before there has been one, and closing whatever is there.
     func toggleSitePanel() {
         guard prefs.sitesInPanel else { return }
         if sidePanelShown { return closeSidePanel() }
-        let last = URL(string: prefs.panelSite).flatMap { PanelSites.allowed($0) ? $0 : nil }
-        showSiteInPanel(last ?? PanelSites.offered[0].url)
+        if let last = prefs.panelSites.first {
+            showSiteInPanel(last.url)
+        } else if let tab = active {
+            openInSidePanel(tab)
+        }
+    }
+
+    /// Whether that has anything to show or to close.
+    var canToggleSitePanel: Bool {
+        guard prefs.sitesInPanel else { return false }
+        return sidePanelShown || canPanelPage || (!isPopup && !prefs.panelSites.isEmpty)
+    }
+
+    /// Whether the page you are on may go there: a website's, never a
+    /// private tab's, and a popup window has no panel.
+    var canPanelPage: Bool {
+        guard !isPopup, let tab = active, !tab.shy else { return false }
+        return PanelSites.allowed(tab.address)
     }
 
     /// The store this window's tabs use in `space`: that space's, inside the
@@ -167,7 +242,7 @@ extension Browser {
     /// private tab's: the panel is signed in as the space is.
     func openInSidePanel(_ tab: Tab) {
         guard !tab.shy, let url = tab.address else { return }
-        showSiteInPanel(url)
+        showSiteInPanel(url, title: tab.title)
     }
 
     /// The site in the panel, as a tab of its own, and the panel closed.

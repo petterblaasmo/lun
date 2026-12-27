@@ -1335,6 +1335,11 @@ final class Preferences: ObservableObject {
     @Published var panelSite: String {
         didSet { store.set(panelSite, forKey: "panel.site") }
     }
+    /// The last few put there, newest first (PanelSites): one list for every
+    /// profile, as the one above is. The menu reads `panelSites`, both.
+    @Published var panelRecent: [PanelSites.Site] {
+        didSet { store.set(panelRecent.map(\.plist), forKey: "panel.recent") }
+    }
     /// Which window a floating video goes into: Search's own, as it always
     /// was, or macOS's picture in picture (see NativePiP.swift).
     @Published var floatStyle: FloatStyle {
@@ -1858,6 +1863,7 @@ final class Preferences: ObservableObject {
         floatsAway = store.bool(forKey: "float.away")
         floatsOnLeave = store.object(forKey: "float.leave") as? Bool ?? true
         panelSite = store.string(forKey: "panel.site") ?? ""
+        panelRecent = (store.array(forKey: "panel.recent") ?? []).compactMap(PanelSites.Site.init(plist:))
         floatStyle = store.string(forKey: "float.style").flatMap(FloatStyle.init(rawValue:)) ?? .search
         escapeTwice = store.bool(forKey: "fullscreen.escapeTwice")
         keepsWindow = store.bool(forKey: "fullscreen.keepsWindow")
