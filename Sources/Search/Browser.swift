@@ -12077,6 +12077,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didStartProvisionalNavigation navigation: WKNavigation!) {
         if let page = webView as? PageView { page.pendingPage = page.startsNewPage ? navigation : nil }
+        (webView as? PageView)?.arrive { $0.started() }
         cancelDisplay(for: webView)
         // What the page behind asked and is still waiting to ask goes with
         // the page: shown later, it would pass for the next page's question.
@@ -13169,6 +13170,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
 
     func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
         if let page = webView as? PageView, page.pendingPage === navigation { page.pendingPage = nil }
+        (webView as? PageView)?.arrive { $0.came() }
         SessionCookies.activity(in: webView.configuration.websiteDataStore)
         // Another page now: what the one before was asked goes with it.
         // (Not at the start of a load: WebKit opens the connection before
@@ -13258,6 +13260,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
     /// on a view asked to — see `PageView.holdForFirstFrame()`.
     @objc(_webView:renderingProgressDidChange:)
     func webView(_ webView: WKWebView, renderingProgressDidChange events: UInt) {
+        (webView as? PageView)?.arrive { $0.drew(events) }
         guard events & PageView.firstFrame != 0 else { return }
         (webView as? PageView)?.showFirstFrame()
         // Dark pages: a page's first frame is what it looks like. A peek's
@@ -13265,6 +13268,13 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         if let tab = popupTab(for: webView) { duskLook(tab) }
         // And what the row above it may take its colour from (PageColour).
         if let tab = tab(for: webView) { tab.tint.changed(tab.built) }
+    }
+
+    /// The page's document is in, DOMContentLoaded (PageArrival). WebKit
+    /// tells a navigation delegate that has this method.
+    @objc(_webView:navigationDidFinishDocumentLoad:)
+    func webView(_ webView: WKWebView, navigationDidFinishDocumentLoad navigation: WKNavigation?) {
+        (webView as? PageView)?.arrive { $0.documentCame() }
     }
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

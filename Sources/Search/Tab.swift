@@ -1647,6 +1647,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
             web.observe(\.isLoading, options: [.new]) { [weak self] _, _ in
                 MainActor.assumeIsolated {
                     guard let self else { return }
+                    if let page = self.built { page.arrive { $0.loading(page.isLoading) } }
                     // Or waiting its turn to (see sayLoading).
                     self.loading = self.built?.isLoading == true || self.waitsTurn
                 }
@@ -4439,13 +4440,23 @@ final class PageView: WKWebView {
     /// public framework, so it is asked whether it answers to them first. One
     /// that doesn't gets a view shown straight away, as before.
     func holdForFirstFrame() {
-        let observe = NSSelectorFromString("_setObservedRenderingProgressEvents:")
-        guard responds(to: observe) else { return }
-        typealias Setter = @convention(c) (AnyObject, Selector, UInt) -> Void
-        unsafeBitCast(method(for: observe), to: Setter.self)(self, observe, PageView.firstFrame)
+        guard listen(for: PageView.firstFrame) else { return }
         firstFrame = .held
         alphaValue = 0
     }
+
+    /// Which of its rendering progress events WebKit is to tell of.
+    @discardableResult
+    private func listen(for events: UInt) -> Bool {
+        let observe = NSSelectorFromString("_setObservedRenderingProgressEvents:")
+        guard responds(to: observe) else { return false }
+        guard events != observed else { return true }
+        observed = events
+        typealias Setter = @convention(c) (AnyObject, Selector, UInt) -> Void
+        unsafeBitCast(method(for: observe), to: Setter.self)(self, observe, events)
+        return true
+    }
+    private var observed: UInt = 0
 
     /// In, quickly: the page is there, and the fade only covers the frame
     /// between WebKit laying it out and putting it on screen.
@@ -4487,7 +4498,34 @@ final class PageView: WKWebView {
 
     /// _WKRenderingProgressEventFirstVisuallyNonEmptyLayout — the moment
     /// Safari takes down the picture it shows while a page comes back.
-    static let firstFrame: UInt = 1 << 1
+    nonisolated static let firstFrame: UInt = 1 << 1
+
+    // MARK: - there to read
+
+    /// How far the load under way has come, told by the navigation delegate,
+    /// and by Tab as WebKit starts and stops loading.
+    private var arrival = PageArrival()
+    /// What it comes to, for the loading line, which watches both: `dynamic`.
+    @objc dynamic private(set) var readable = false
+    @objc dynamic private(set) var loadNumber = 0
+    /// Where the line was when the tab was left with its page still to come:
+    /// it goes on from there when you are back.
+    var lineLeft = 0.0
+
+    func arrive(_ step: (inout PageArrival) -> Void) {
+        step(&arrival)
+        if loadNumber != arrival.load || !arrival.waits { lineLeft = 0 }
+        if loadNumber != arrival.load { loadNumber = arrival.load }
+        if readable != arrival.readable { readable = arrival.readable }
+        // WebKit measures the page's text and what it has covered only for
+        // who asks, at every layout and drawing: asked only while it counts.
+        listen(for: arrival.waits ? PageView.firstFrame | PageView.filled : PageView.firstFrame)
+    }
+
+    /// _WKRenderingProgressEventFirstPaintWithSignificantArea and
+    /// …DidRenderSignificantAmountOfText: enough drawn in the window's upper
+    /// and its lower half, so not a header alone, or 3000 letters of text.
+    nonisolated static let filled: UInt = 1 << 2 | 1 << 7
 
     // MARK: - two fingers sideways
 

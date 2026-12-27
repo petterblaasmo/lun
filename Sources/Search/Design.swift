@@ -1149,10 +1149,46 @@ enum Motion {
         reduced ? 0 : 0.2
     }
 
-    /// That line fading once the page is in. A fade, so the Mac's Reduce
-    /// Motion keeps it.
+    /// The same line between two steps, going slowly on (LoadingCourse).
+    static var lineCreeps: TimeInterval {
+        reduced ? 0 : 8
+    }
+
+    /// That line fading once the page is there to read. A fade, so the
+    /// Mac's Reduce Motion keeps it.
     static var lineFades: TimeInterval {
         instant ? 0 : 0.3
+    }
+
+    /// The loading line's move through several places, each in its own time
+    /// on an ease-out: one Core Animation move, so no timer and no frame of
+    /// the main thread's. Nil where none of it takes any time.
+    static func through(_ keyPath: String, from start: Double, _ legs: [LoadingCourse.Leg]) -> CAKeyframeAnimation? {
+        let legs = legs.filter { $0.takes > 0 }
+        let whole = legs.reduce(0) { $0 + $1.takes }
+        guard whole > 0 else { return nil }
+        var at = 0.0
+        let move = CAKeyframeAnimation(keyPath: keyPath)
+        move.values = [start] + legs.map(\.to)
+        move.keyTimes = [0] + legs.map { at += $0.takes; return NSNumber(value: at / whole) }
+        move.timingFunctions = legs.map { _ in timing(.quick) }
+        move.duration = whole
+        // Between steps it goes a point or so a frame at 60: a 120 Hz screen
+        // need not run at full pace for it.
+        move.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
+        return move
+    }
+
+    /// How far along an ease-out is, `time` of the way through it: Core
+    /// Animation's own curve, for what has to know where a move of it stands
+    /// (LoadingCourse.place).
+    static func eased(_ time: Double) -> Double {
+        var low = 0.0, high = 1.0
+        for _ in 0..<24 {
+            let s = (low + high) / 2
+            if s * s * (1.74 - 0.74 * s) < time { low = s } else { high = s }
+        }
+        return low * low * (3 - 2 * low)
     }
 
     /// One space's page fading into the next while the rows slide

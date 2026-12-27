@@ -2907,14 +2907,17 @@ final class Bench {
 
         case "loadingline":
             // The line along the page's top while it loads (idea 269, #1650):
-            // each one in the window, whether it shows, how far along, and
-            // where, in the window's points from its top left.
+            // each one in the window, whether it shows, how far along by
+            // WebKit's word, and where, in the window's points from its top
+            // left. "drawn": how far it really is on screen, how much of it
+            // shows, and whether it is moving.
             guard let window = browser.window, let root = window.contentView else { answer(["error": "no window"]); return }
             var lines: [[String: Any]] = []
             func walk(_ view: NSView) {
                 if let line = view as? LoadingLine.LineView {
-                    let f = line.convert(line.bounds, to: nil)
+                    let f = line.convert(line.bounds, to: nil), drawn = line.drawn
                     lines.append(["shown": line.shown, "fraction": line.fraction,
+                                  "drawn": ["at": drawn.at, "opacity": drawn.opacity, "moves": drawn.moves],
                                   "frame": [f.minX, window.frame.height - f.maxY, f.width, f.height]])
                 }
                 view.subviews.forEach(walk)
