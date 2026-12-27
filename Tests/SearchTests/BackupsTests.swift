@@ -384,6 +384,25 @@ final class BackupsTests: XCTestCase {
         XCTAssertEqual(Session.read(space: work.id).tabs.map(\.url), ["https://one.example/"])
     }
 
+    // MARK: - what a sync is told
+
+    func testListsThatDidntReadAreRememberedForTheSync() throws {
+        XCTAssertEqual(Store.misread, [])
+        try put("[", "session.json", in: Store.folder)
+        _ = Session.read()
+        XCTAssertEqual(Store.misread, [], "tabs are never synced this way")
+        for name in ["spaces.json", "pins.json", "pin-folders.json"] { try put("[", name, in: Store.folder) }
+        _ = Spaces.read()
+        _ = Spaces.read()
+        XCTAssertEqual(Store.misread, ["spaces.json"])
+        Pins.readAgain()
+        PinFolders.readAgain()
+        XCTAssertEqual(Set(Store.misread), ["spaces.json", "pins.json", "pin-folders.json"])
+        XCTAssertTrue(MacSide().misread())
+        XCTAssertFalse(MacSide().misread(), "met once")
+        XCTAssertEqual(Store.misread, [])
+    }
+
     // MARK: - a launch
 
     /// The files of someone who has just updated have no copies yet, and

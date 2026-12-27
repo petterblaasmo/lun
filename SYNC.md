@@ -280,7 +280,10 @@ hold rows and other folders. Which folder a pin is in is the pin's own
   that finds nothing of its own where the record, as it last read or wrote
   it, has something (a new install's empty store, a file it couldn't read)
   didn't remove it: it takes the record's before it sends anything, as a
-  device joining does. Nothing is stamped like anything else, so sent by
+  device joining does. So does one whose spaces, pins or folders didn't
+  read and are back as an older copy on it had them (the Mac's
+  `Backups`): that list isn't nothing, and is no more what it last had.
+  Nothing is stamped like anything else, so sent by
   mistake it is the latest and clears that record everywhere, and for
   `spaces` every Mac then deletes the spaces it no longer lists, their tabs
   and sign-ins with them; nothing in the record can tell the devices that
