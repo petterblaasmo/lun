@@ -9,7 +9,7 @@ A copy of build/Lun.app under a bundle id of its own, hidden, in a world of
 its own with split_view.py's harness; the copy, its WebKit folders and the
 world are removed afterwards.
 
-One extension, Later: nothing but storage when installed, with scripting and
+One extension, Later: storage and one site when installed, with scripting and
 every website optional. A press of its button does what its page last told
 its worker to do.
 """
@@ -28,12 +28,15 @@ sv.use("extension-optional-grants")
 BUNDLE = "com.lunbrowser.lun.optionalgrants"
 work = Path(tempfile.mkdtemp(prefix="search-optional-grants-"))
 SITE = f"http://localhost:{sv.srv.server_port}"
+# The one site its manifest asks for from the start: all a click may give.
+OWN = "http://127.0.0.1/*"
 
 FILES = {
     "manifest.json": json.dumps({
         "manifest_version": 3, "name": "Later", "version": "1.0",
         "permissions": ["storage", "tabs"],
         "optional_permissions": ["scripting"],
+        "host_permissions": [OWN],
         "optional_host_permissions": ["<all_urls>"],
         "action": {"default_title": "Later"},
         "background": {"service_worker": "worker.js"},
@@ -109,7 +112,10 @@ def holds(page, which):
 
 def sites(id, **f):
     state = sv.cmd({"do": "ext-sites", "id": id, **f})
-    return [p for p in state["granted"] if "chromiumapp" not in p]
+    return [p for p in state["granted"] if "chromiumapp" not in p and p != OWN]
+
+
+def own(id): return OWN in sv.cmd({"do": "ext-sites", "id": id})["granted"]
 
 
 def again():
@@ -165,13 +171,14 @@ def main():
         t.ok("on click: no site held", sites(id, mode="click") == [], sites(id))
         id, page = again()
         t.ok("after a relaunch: still none", sites(id) == [] and holds(page, EVERY) is False, sites(id))
-        sv.sp("open", url=f"{SITE}/clicked")
+        t.ok("nor the one it asked for from the start", not own(id))
+        sv.sp("open", url=f"{sv.BASE}/clicked")
         time.sleep(1.5)
         sv.cmd({"do": "ext-press", "id": id})
         time.sleep(1)
-        t.ok("a click gives it that tab's site", sites(id) == ["*://localhost/*"], sites(id))
+        t.ok("a click gives it that tab's site", own(id) and sites(id) == [], sites(id))
         id, page = again()
-        t.ok("after a relaunch the click is forgotten", sites(id) == [], sites(id))
+        t.ok("after a relaunch the click is forgotten", not own(id) and sites(id) == [], sites(id))
         t.ok("back on all sites, the older yes stays gone", "*://*/*" not in sites(id, mode="all") and holds(page, EVERY) is False, sites(id))
     finally:
         sv.finish()
