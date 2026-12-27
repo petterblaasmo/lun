@@ -253,11 +253,18 @@ final class AutoconsentTests: XCTestCase {
             // As the script reads it (runContext in its lib/encoding.ts): 1 in the last place is a frame.
             (rule[4] as? Int ?? 0) % 10 == 1 && (rule[1] as? String)?.hasPrefix("auto_") == false
         }
-        XCTAssertEqual(ours.compactMap { $0[3] as? String }, Autoconsent.frameAddresses,
-                       "copy the frame rules' addresses into Autoconsent.frameAddresses")
+        let addresses = ours.compactMap { $0[3] as? String }
+        XCTAssertEqual(addresses, Autoconsent.frameAddresses, """
+            This release has other rules for a frame, and a frame Lun doesn't know of keeps its banner. In \
+            Sources/Search/Autoconsent.swift, make the list in Autoconsent.frameAddresses read:
+            \(addresses.map { "    #\"\($0)\"#," }.joined(separator: "\n"))
+            """)
 
         let library = try String(contentsOf: Self.root.appendingPathComponent("Autoconsent/autoconsent.js"), encoding: .utf8)
-        XCTAssertEqual(library.components(separatedBy: "frame: true").count - 1, 1, "only Sourcepoint looks inside any frame")
+        XCTAssertEqual(library.components(separatedBy: "frame: true").count - 1, 1, """
+            Sourcepoint was the only platform in autoconsent.js itself that runs in a frame. Find the class with the \
+            other "frame: true", and let the addresses its detectCmp() goes by through in Autoconsent.mayHoldABanner.
+            """)
         let start = try XCTUnwrap(library.range(of: #"this.name = "Sourcepoint-frame""#)).upperBound
         let end = try XCTUnwrap(library.range(of: "async detectPopup()", range: start..<library.endIndex)).lowerBound
         let looks = String(library[start..<end])
@@ -266,8 +273,9 @@ final class AutoconsentTests: XCTestCase {
             let found = try NSRegularExpression(pattern: pattern).matches(in: looks, range: NSRange(looks.startIndex..., in: looks))
             return Set(found.compactMap { Range($0.range(at: 1), in: looks).map { String(looks[$0]) } })
         }
-        XCTAssertEqual(try all(#"searchParams\.has\("([^"]+)"\)"#), ["message_id", "requestUUID", "consentUUID"])
-        XCTAssertEqual(try all(#"hostname === "([^"]+)""#), ["ccpa-notice.sp-prod.net", "ccpa-pm.sp-prod.net"])
+        let advice = "Sourcepoint's detectCmp() in autoconsent.js goes by other addresses: let them through in Autoconsent.mayHoldABanner"
+        XCTAssertEqual(try all(#"searchParams\.has\("([^"]+)"\)"#), ["message_id", "requestUUID", "consentUUID"], advice)
+        XCTAssertEqual(try all(#"hostname === "([^"]+)""#), ["ccpa-notice.sp-prod.net", "ccpa-pm.sp-prod.net"], advice)
     }
 
     // MARK: - banners
