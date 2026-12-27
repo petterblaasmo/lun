@@ -162,7 +162,7 @@ final class YouTubeAdsTests: XCTestCase {
         XCTAssertFalse(YouTubeAds.page(hosts: YouTubeAds.hosts).contains("webkit"))
     }
 
-    func testSkipperMutesAndSpeedsAnAdThenPutsTheVideoBack() {
+    func testSkipperMutesAnAdAtItsOwnSpeedThenPutsTheSoundBack() {
         let c = context(host: "www.youtube.com")
         c.evaluateScript("""
         function HTMLVideoElement() { this.muted = false; this.playbackRate = 1.5; this.player = null; }
@@ -177,18 +177,21 @@ final class YouTubeAdsTests: XCTestCase {
         c.evaluateScript(YouTubeAds.skipper(hosts: YouTubeAds.hosts))
         c.evaluateScript("fire('playing', v)")
         XCTAssertEqual(run(c, "v.muted + ' ' + v.playbackRate").toString(), "false 1.5", "no ad: untouched")
-        c.evaluateScript("shown['ad-showing'] = true; fire('timeupdate', v)")
-        XCTAssertEqual(run(c, "v.muted + ' ' + v.playbackRate").toString(), "true 16")
-        c.evaluateScript("v.playbackRate = 1; fire('timeupdate', v)")
-        XCTAssertEqual(run(c, "v.playbackRate").toInt32(), 16, "the player setting it back is undone while the ad lasts")
-        c.evaluateScript("shown['ad-showing'] = false; fire('playing', v)")
-        XCTAssertEqual(run(c, "v.muted + ' ' + v.playbackRate").toString(), "false 1.5", "the video's own sound and speed")
+        // Muted, never sped up: the player counts an ad over in less than
+        // 40% of its length as a blocker's doing.
+        c.evaluateScript("shown['ad-showing'] = true; v.playbackRate = 1; fire('timeupdate', v)")
+        XCTAssertEqual(run(c, "v.muted + ' ' + v.playbackRate").toString(), "true 1")
+        c.evaluateScript("fire('timeupdate', v); fire('durationchange', v)")
+        XCTAssertEqual(run(c, "v.playbackRate").toInt32(), 1, "the player's own speed stands while the ad lasts")
+        c.evaluateScript("shown['ad-showing'] = false; v.playbackRate = 1.5; fire('playing', v)")
+        XCTAssertEqual(run(c, "v.muted + ' ' + v.playbackRate").toString(), "false 1.5", "the video's own sound, the player's own speed")
         // Muted before the ad: still muted after.
         c.evaluateScript("v.muted = true; shown['ad-showing'] = true; fire('playing', v); shown['ad-showing'] = false; fire('playing', v)")
         XCTAssertEqual(run(c, "v.muted").toBool(), true)
         // A video outside YouTube's player is never touched.
         c.evaluateScript("var w = new HTMLVideoElement(); fire('playing', w)")
         XCTAssertEqual(run(c, "w.muted + ' ' + w.playbackRate").toString(), "false 1.5")
+        XCTAssertFalse(YouTubeAds.skipper(hosts: YouTubeAds.hosts).contains("playbackRate"))
     }
 
     /// A video opened inside the page (idea 1487): its player answer loses

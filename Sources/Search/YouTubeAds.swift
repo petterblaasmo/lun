@@ -52,9 +52,14 @@ import WebKit
 //
 // A second script, in Search's own world (pages can't see it), is the
 // fallback when an ad plays all the same: while YouTube's player says
-// `ad-showing`, the video is muted and played at 16×, and its sound and speed
-// are put back the moment the ad is over. It never seeks: an ad stitched into
-// the video itself would make a jump to "the end" the end of the video.
+// `ad-showing`, the video is muted, and its sound is put back the moment the
+// ad is over. It isn't sped up: the player times each ad, and one over in
+// less than 40% of its length counts as a blocker's doing, which at 16× every
+// one was. Nor is Skip pressed for the person: the button asks whether the
+// click was a real one, and one that wasn't skips nothing and counts the same
+// way (both read in YouTube's player e03ac44d, December 2026). It never seeks
+// either: an ad stitched into the video itself would make a jump to "the end"
+// the end of the video.
 //
 // YouTube also tests, on every watch page, whether a blocker is there: did
 // static.doubleclick.net's ad_status.js run (it sets google_ad_status), did
@@ -502,8 +507,8 @@ enum YouTubeAds {
         """
     }
 
-    /// In Search's world: an ad that plays all the same goes by muted and
-    /// fast, and the video comes back as it was.
+    /// In Search's world: an ad that plays all the same goes by muted, at
+    /// its own speed, and the video's sound comes back as it was.
     static func skipper(hosts: [String]) -> String {
         """
         (function () {
@@ -519,14 +524,11 @@ enum YouTubeAds {
             try {
               if (ad) {
                 if (!was) {
-                  was = { muted: video.muted, rate: video.playbackRate };
-                  held.set(video, was);
+                  held.set(video, { muted: video.muted });
                   video.muted = true;
                 }
-                if (video.playbackRate !== 16) video.playbackRate = 16;
               } else if (was) {
                 held.delete(video);
-                video.playbackRate = was.rate;
                 video.muted = was.muted;
               }
             } catch (e) {}
