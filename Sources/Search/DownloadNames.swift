@@ -18,6 +18,74 @@ protocol ComingIn: AnyObject {
 }
 
 enum DownloadNames {
+    // MARK: what it may be called
+
+    /// A name somebody else suggests, as a file may be called: its last part,
+    /// with nothing in it that doesn't show, never hidden, never empty, and
+    /// short enough for the disk with a number to spare. The same name again
+    /// for one that has been through here.
+    static func clean(_ suggested: String?) -> String {
+        let path = (suggested ?? "") as NSString
+        let last = path.lastPathComponent == "/" ? "" : path.lastPathComponent
+        let shown = visible(last)
+        // A dot in front hides a file from the Finder. WebKit drops it from
+        // the names it reads itself.
+        var name = String(shown.unicodeScalars.drop { $0 == "." || $0.properties.isWhitespace })
+            .components(separatedBy: CharacterSet(charactersIn: "/:")).joined(separator: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        // Nothing to read in it, or only the "_" put there just now: "_.pdf"
+        // says less than "download.pdf". One sent as "_.pdf" is that.
+        let (stem, ext) = parts(name)
+        if stem.unicodeScalars.allSatisfy(blank.contains), shown != last || !stem.contains("_") {
+            name = ext.isEmpty ? "download" : "download.\(ext)"
+        }
+        return cut(name)
+    }
+
+    /// `name` with every mark that can't be seen shown as "_", as Chrome
+    /// does. "invoice\u{202E}fdp.app" is written "invoiceppa.pdf" on the
+    /// screen, and is an app; WebKit takes the mark out of no name. Kept: the
+    /// two joiners, which Persian, the Indian scripts and emoji are spelled
+    /// with, and the tags that make England's flag of a black one. A byte
+    /// order mark in front is how the name was sent, not part of it.
+    static func visible(_ name: String) -> String {
+        var shown = String.UnicodeScalarView()
+        var inFlag = false
+        for (index, one) in name.unicodeScalars.enumerated() {
+            if index == 0, one == "\u{FEFF}" { continue }
+            let isTag = ("\u{E0020}"..."\u{E007F}").contains(one)
+            inFlag = one == "\u{1F3F4}" || inFlag && isTag
+            switch one.properties.generalCategory {
+            case .format where one == "\u{200C}" || one == "\u{200D}" || inFlag && isTag: shown.append(one)
+            case .control, .format, .lineSeparator, .paragraphSeparator: shown.append("_")
+            default: shown.append(one)
+            }
+        }
+        return String(shown)
+    }
+
+    private static let blank = CharacterSet(charactersIn: "_. \u{200C}\u{200D}")
+
+    /// A disk takes 255 UTF-16 units, counted as the Finder's names are
+    /// written, an å as two. A longer name fails as "Cannot create file". The
+    /// ending stays, when it is one.
+    private static func cut(_ name: String, to most: Int = 240) -> String {
+        func length(_ text: String) -> Int { text.decomposedStringWithCanonicalMapping.utf16.count }
+        guard length(name) > most else { return name }
+        var (stem, ext) = parts(name)
+        if ext.isEmpty || length(ext) > 40 { (stem, ext) = (name, "") }
+        let room = ext.isEmpty ? most : most - length(ext) - 1
+        var kept = "", used = 0
+        for character in stem {
+            used += length(String(character))
+            if used > room { break }
+            kept.append(character)
+        }
+        while kept.last?.isWhitespace == true { kept.removeLast() }
+        if kept.isEmpty { kept = "download" }
+        return ext.isEmpty ? kept : "\(kept).\(ext)"
+    }
+
     // MARK: a free one
 
     /// `name` in `folder`, with a number where it is taken: by what is there,

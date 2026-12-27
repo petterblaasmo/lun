@@ -1052,7 +1052,7 @@ final class LittleFile: ObservableObject {
     func began(_ download: WKDownload) {
         self.download = download
         let asked = download.originalRequest?.url?.lastPathComponent ?? ""
-        name = asked.isEmpty || asked == "/" ? "A file" : asked
+        name = asked.isEmpty || asked == "/" ? "A file" : DownloadNames.clean(asked)
         state = .coming
     }
 

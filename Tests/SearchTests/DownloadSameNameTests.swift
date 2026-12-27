@@ -164,6 +164,40 @@ final class DownloadSameNameTests: XCTestCase {
         XCTAssertEqual(world.fixture.count("/taken.bin"), 2)
     }
 
+    /// Every way a file comes in: the server's word for it, an extension's,
+    /// a link's, and the bar over a PDF. WebKit leaves the mark in, which
+    /// writes "invoice", "fdp.app" as "invoiceppa.pdf".
+    func testAHiddenDirectionMarkShowsHoweverTheNameComes() async throws {
+        let tab = try await world.page()
+        world.fixture.answer("/server.bin", .init(disposition: "attachment; filename*=UTF-8''invoice%E2%80%AEfdp.app"))
+        await world.start("/server.bin", in: tab)
+        try await world.wait("the server's") { world.quiet && world.saved == ["invoice_fdp.app"] }
+        XCTAssertEqual(browser.loot.kept.first?.name, "invoice_fdp.app")
+
+        browser.namedDownloads[world.fixture.url("/named.bin")] = "for\u{2067}you/bill\u{202E}fdp.app"
+        world.fixture.answer("/named.bin", .init())
+        await world.start("/named.bin", in: tab)
+        let named = world.folder.appendingPathComponent("for_you/bill_fdp.app")
+        try await world.wait("the extension's") { world.quiet && FileManager.default.fileExists(atPath: named.path) }
+
+        for (kind, address) in [("data", "'data:application/octet-stream,hello'"),
+                                ("blob", "URL.createObjectURL(new Blob(['hello'], { type: 'application/octet-stream' }))")] {
+            let click = """
+            const link = document.createElement('a')
+            link.href = \(address)
+            link.download = '\(kind)' + String.fromCharCode(0x202E) + 'fdp.app'
+            document.body.append(link)
+            link.click()
+            """
+            try await world.run(click, in: tab)
+            try await world.wait("the \(kind) link's") { world.quiet && world.size("\(kind)_fdp.app") == 5 }
+        }
+
+        browser.webView(tab.web, saveDataToFile: Data("%PDF".utf8), suggestedFilename: "pdf\u{202E}ppa.pdf",
+                        mimeType: "application/pdf", originatingURL: nil)
+        XCTAssertTrue(world.saved.contains("pdf_ppa.pdf"), "\(world.saved)")
+    }
+
     /// The PDF bar writes its file at once, past a name given out.
     func testThePDFBarsFileGoesPastADownloadsName() async throws {
         let tab = try await world.page()

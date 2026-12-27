@@ -460,9 +460,8 @@ final class Fetches: ObservableObject {
             entry = continuing
         } else {
             let request = download.originalRequest.map { $0 as URLRequest }
-            let suggested = request?.url?.lastPathComponent
-            let name = suggested.flatMap { $0.isEmpty ? nil : $0 } ?? "download"
-            let made = FetchEntry(name: name, request: request, webView: webView)
+            // Until the server says what it is called.
+            let made = FetchEntry(name: DownloadNames.clean(request?.url?.lastPathComponent), request: request, webView: webView)
             made.download = download
             made.listed = listed
             follow(made)

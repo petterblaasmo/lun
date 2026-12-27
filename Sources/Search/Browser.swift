@@ -9580,8 +9580,7 @@ final class Browser: NSObject, ObservableObject {
         let title = tab.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let stem = (title.isEmpty ? tab.pageAddress?.host() ?? "Page" : title)
             .replacingOccurrences(of: "/", with: "-")
-            .replacingOccurrences(of: ":", with: "-")
-        panel.nameFieldStringValue = stem.lowercased().hasSuffix(".\(ending)") ? stem : stem + ".\(ending)"
+        panel.nameFieldStringValue = DownloadNames.clean(stem.lowercased().hasSuffix(".\(ending)") ? stem : stem + ".\(ending)")
         panel.directoryURL = downloadsFolder
         panel.beginSheetModal(for: window) { answer in
             guard answer == .OK, let file = panel.url else { return }
@@ -13526,7 +13525,7 @@ extension Browser: WKDownloadDelegate {
     ) {
         let asked = Browser.takeName(&namedDownloads, asked: download.originalRequest?.url, answered: response.url)
         let chosen = fetches.destination(for: download)
-        let name = Browser.fileName(asked ?? suggestedFilename)
+        let name = DownloadNames.clean(asked ?? suggestedFilename)
         let folders = asked.map(Browser.downloadFolders) ?? []
         let isPrivate = unlisted.contains(ObjectIdentifier(download))
         let entry = fetches.entry(for: download)
@@ -13637,7 +13636,7 @@ extension Browser: WKDownloadDelegate {
         // A private page's file is named once and listed nowhere, as in
         // `downloadDidFinish`: the list is written to disk and outlives it.
         let kept = webView.configuration.websiteDataStore.isPersistent && anyTab(for: webView)?.shy != true
-        guard let data, let file = whereToSave(suggestedFilename ?? "", isPrivate: !kept) else { return }
+        guard let data, let file = whereToSave(DownloadNames.clean(suggestedFilename), isPrivate: !kept) else { return }
         do {
             try data.write(to: file)
             Browser.markDownloaded(file, from: kept ? originatingURL : nil)
@@ -13685,11 +13684,11 @@ extension Browser: WKDownloadDelegate {
 
     /// Where a file goes: the downloads folder, or wherever you say when
     /// Settings says to ask. Nil when the question was cancelled. The name
-    /// comes from the page, so only its last part is taken: never a path
-    /// out of the folder. The question opens where the last file was saved,
-    /// and a folder picked from a private window isn't remembered.
+    /// comes from the page, so it is cleaned first (DownloadNames.clean):
+    /// never a path out of the folder. The question opens where the last file
+    /// was saved, and a folder picked from a private window isn't remembered.
     private func whereToSave(_ name: String, isPrivate: Bool) -> URL? {
-        let name = Browser.fileName(name), downloads = downloadsFolder
+        let downloads = downloadsFolder
         guard prefs.asksWhereToSave else { return DownloadNames.free(name, in: downloads) }
         guard let file = askWhere(name, in: prefs.panelFolder(for: downloads)) else { return nil }
         if !isPrivate { prefs.savedLast(in: file.deletingLastPathComponent(), for: downloads) }
@@ -13706,7 +13705,6 @@ extension Browser: WKDownloadDelegate {
 
     /// The save panel, opened at `folder`. Nil when cancelled.
     private func askWhere(_ name: String, in folder: URL) -> URL? {
-        let name = Browser.fileName(name)
         if let pick = Browser.picksForTest { return pick(name, folder) }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
@@ -13745,7 +13743,7 @@ extension Browser: WKDownloadDelegate {
         guard parts.count > 1, !name.hasPrefix("/"), !name.hasPrefix("~") else { return [] }
         let folders = Array(parts.dropLast())
         guard folders.allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." && !$0.contains(":") }) else { return [] }
-        return folders
+        return folders.map(DownloadNames.clean)
     }
 
     /// In those folders under Downloads, made if missing; Downloads itself
@@ -13756,11 +13754,6 @@ extension Browser: WKDownloadDelegate {
               (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
         else { return DownloadNames.free(name, in: downloadsFolder) }
         return DownloadNames.free(name, in: folder)
-    }
-
-    private static func fileName(_ name: String) -> String {
-        let last = (name as NSString).lastPathComponent
-        return ["", ".", "..", "/"].contains(last) ? "download" : last
     }
 
     /// A file a page gave — a download, the PDF bar's, Save Page As… — marked

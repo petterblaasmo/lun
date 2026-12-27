@@ -55,17 +55,6 @@ enum AgentFiles {
         return nil
     }
 
-    /// A name a page suggests, as a file in the folder may be called: its
-    /// last part, never hidden, never empty.
-    static func name(_ suggested: String?) -> String {
-        var name = ((suggested ?? "") as NSString).lastPathComponent
-            .components(separatedBy: CharacterSet(charactersIn: "/:\0").union(.controlCharacters)).joined(separator: "-")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        while name.hasPrefix(".") { name.removeFirst() }
-        if name.count > 200 { name = String(name.suffix(200)) }
-        return name.isEmpty ? "download" : name
-    }
-
     /// The files named, each straight in the folder: a plain name, not
     /// hidden, a file rather than a link or a folder, not too large.
     static func pick(_ names: [String], in folder: URL) throws -> [URL] {
@@ -129,7 +118,7 @@ final class AgentDownload: NSObject, WKDownloadDelegate, ComingIn {
         self.folder = folder
         self.page = page
         self.changed = changed
-        file = AgentFile(name: AgentFiles.name(download.originalRequest?.url?.lastPathComponent))
+        file = AgentFile(name: DownloadNames.clean(download.originalRequest?.url?.lastPathComponent))
         super.init()
         download.delegate = self
         // Too large is stopped as it goes: a page's word for its size is
@@ -155,7 +144,7 @@ final class AgentDownload: NSObject, WKDownloadDelegate, ComingIn {
             fail()
             return completionHandler(nil)
         }
-        let place = DownloadNames.free(AgentFiles.name(suggestedFilename), in: folder)
+        let place = DownloadNames.free(DownloadNames.clean(suggestedFilename), in: folder)
         saved = place
         Shared.fetches.follow(self)
         file.name = place.lastPathComponent
