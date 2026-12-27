@@ -6,8 +6,9 @@ import WebKit
 // a click beside the panel or its cross puts it away; its other button keeps
 // it, as a tab beside this one, loaded as it is.
 //
-// Settings › General turns peeking off; Settings › Shortcuts chooses the
-// click, Shift-click unless changed.
+// The link's right-click menu says it too, Peek at Link. Shift-click is the
+// click, unless Preferences.peekClick says another; every text that names it
+// reads that.
 //
 // The page is a tab of its own, only not in the row: keeping it is moving
 // it there, with nothing loaded twice.
@@ -114,6 +115,13 @@ extension Browser {
         if #available(macOS 15.4, *) { Extensions.of(profileID).openedAside(page, over: self) }
     }
 
+    /// The tab a link on this page is peeked at from, by the click or by
+    /// Peek at Link in its menu. None within a peek, where a link just goes,
+    /// nor in a small window, whose page is no tab's.
+    func peekOpener(for webView: WKWebView) -> Tab? {
+        prefs.peeksLinks && !peekInFront ? tab(for: webView) : nil
+    }
+
     /// A modified click on a link, from a tab in the row, or its menu's Peek
     /// at Link, with where that menu was opened as `press`.
     func peek(_ url: URL, from tab: Tab, at press: CGPoint? = nil) {
@@ -164,8 +172,9 @@ extension Browser {
         }
     }
 
-    /// What a pin may open in a peek: a web page, never about:blank, data:,
-    /// blob: or anything else a page can name, which take the tab path.
+    /// What a pin may open in a peek, and what a link's menu offers one for:
+    /// a web page, never about:blank, data:, blob: or anything else a page
+    /// can name, which take the tab path.
     static func peekable(_ url: URL) -> Bool {
         ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host() != nil
     }
