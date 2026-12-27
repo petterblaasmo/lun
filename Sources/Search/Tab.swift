@@ -4678,7 +4678,13 @@ final class PageView: WKWebView {
 
     override func scrollWheel(with event: NSEvent) {
         onTouch?()
-        if WheelGlide.on, stops == nil, glider.take(event) { return }
+        if WheelGlide.on {
+            if stops == nil, glider.take(event) { return }
+            // Fingers on a trackpad take over from what is left of a notch,
+            // or the page got both at once. The trackpad's own glide is
+            // no fingers.
+            if event.hasPreciseScrollingDeltas, event.momentumPhase == [] { glider.stop() }
+        }
         if event.phase == .mayBegin || event.phase == .began {
             went = false
             Swipe.calm(self)

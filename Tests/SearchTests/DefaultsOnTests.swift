@@ -1,4 +1,5 @@
 import AppKit
+import WebKit
 import XCTest
 @testable import Search
 
@@ -157,5 +158,53 @@ final class DefaultsOnTests: XCTestCase {
         reversed.add(CGVector(dx: 0, dy: WheelGlide.line))
         XCTAssertEqual(reversed.velocity.dy, 0, "Reversing scroll direction resets momentum immediately")
         XCTAssertEqual(reversed.target.dy, atTurn + WheelGlide.line, accuracy: 0.001)
+    }
+
+    /// A step plays one frame of the screen's, however late it comes: a hitch
+    /// has the glide wait, not catch up in one jump.
+    func testAWheelGlideStepIsOneFrameHoweverLateItComes() {
+        XCTAssertEqual(WheelGlide.stepInterval(nominal: 1.0 / 60), 1.0 / 60)
+        XCTAssertEqual(WheelGlide.stepInterval(nominal: 1.0 / 120), 1.0 / 120)
+        XCTAssertEqual(WheelGlide.stepInterval(nominal: nil), WheelGlide.timerStep, "no screen to keep time with")
+        XCTAssertEqual(WheelGlide.stepInterval(nominal: 0), WheelGlide.timerStep)
+        XCTAssertEqual(WheelGlide.stepInterval(nominal: 1), WheelGlide.maxFrame)
+        XCTAssertEqual(WheelGlide.stepInterval(nominal: 0.001), WheelGlide.minFrame)
+    }
+
+    /// Fingers landing on a trackpad stop what is left of a notch.
+    func testAWheelGlideStopsWhenATrackpadTakesOver() throws {
+        let on = WheelGlide.on
+        defer { WheelGlide.on = on }
+        WheelGlide.on = true
+        try XCTSkipIf(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion, "nothing glides with Reduce Motion")
+        let page = PageView(frame: CGRect(x: 0, y: 0, width: 600, height: 400), configuration: WKWebViewConfiguration())
+        func event(_ units: CGScrollEventUnit, _ change: (CGEvent) -> Void) throws -> NSEvent {
+            let cg = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: units, wheelCount: 1, wheel1: 0, wheel2: 0, wheel3: 0))
+            change(cg)
+            return try XCTUnwrap(NSEvent(cgEvent: cg))
+        }
+        func notch() throws -> NSEvent {
+            try event(.line) {
+                $0.setIntegerValueField(.scrollWheelEventIsContinuous, value: 0)
+                $0.setDoubleValueField(.scrollWheelEventFixedPtDeltaAxis1, value: -1)
+                $0.setIntegerValueField(.scrollWheelEventDeltaAxis1, value: -1)
+            }
+        }
+        func trackpad(phase: Int64, momentum: Int64) throws -> NSEvent {
+            try event(.pixel) {
+                $0.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+                $0.setIntegerValueField(.scrollWheelEventScrollPhase, value: phase)
+                $0.setIntegerValueField(.scrollWheelEventMomentumPhase, value: momentum)
+            }
+        }
+        page.scrollWheel(with: try notch())
+        XCTAssertTrue(page.glider.gliding)
+        page.scrollWheel(with: try trackpad(phase: 0, momentum: 2))
+        XCTAssertTrue(page.glider.gliding, "the end of an earlier glide of the trackpad's isn't fingers")
+        page.scrollWheel(with: try trackpad(phase: 128, momentum: 0))
+        XCTAssertFalse(page.glider.gliding, "fingers resting on it are")
+        page.scrollWheel(with: try notch())
+        XCTAssertTrue(page.glider.gliding, "and the next notch glides again")
+        page.glider.stop()
     }
 }
