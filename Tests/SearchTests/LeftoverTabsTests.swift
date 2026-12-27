@@ -223,7 +223,7 @@ final class LeftoverTabsTests: XCTestCase {
     }
 
     /// ⇧⌘T brings it back, and back, it is an ordinary tab that waits for you.
-    func testBroughtBackItDoesNotHandOverOrCloseAgain() async {
+    func testBroughtBackItDoesNotHandOverOrCloseAgain() async throws {
         let browser = window()
         let home = await add("home", to: browser)
         let page = await add("page", to: browser, from: home)
@@ -234,8 +234,8 @@ final class LeftoverTabsTests: XCTestCase {
         XCTAssertEqual(browser.ghosts.last?.left, true)
 
         browser.reopen()
-        let back = browser.tabs.first { $0.address?.fragment() == "page" }
-        guard let back else { return XCTFail("not brought back") }
+        let back = try XCTUnwrap(browser.active)
+        XCTAssertNotEqual(back.id, home.id, "brought back, and in front")
         XCTAssertTrue(LeftoverTabs.holds(back), "it asks for no app by itself")
         XCTAssertFalse(LeftoverTabs.closes(back))
         back.errand.used = true
