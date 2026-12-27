@@ -3597,51 +3597,6 @@ enum ExtensionShims {
       define("downloads",
         ["download", "search", "pause", "resume", "cancel", "open", "show", "showDefaultFolder", "erase", "removeFile", "getFileIcon"],
         ["onCreated", "onChanged", "onErased", "onDeterminingFilename"]);
-      // A blob URL made in an extension worker belongs to that worker. The
-      // page WebKit uses to perform downloads cannot read it. Hand WebKit a
-      // data URL instead, then tell the extension when Search has saved it.
-      // SingleFile waits for downloads.onChanged before ending its save task.
-      if (chrome.downloads?.onChanged?.listeners) {
-        const downloads = chrome.downloads;
-        const start = downloads.download;
-        const search = downloads.search;
-        put(downloads, "download", (options, ...rest) => {
-          const callback = typeof rest[rest.length - 1] === "function" ? rest.pop() : null;
-          const pending = (async () => {
-            let request = options;
-            if (typeof options?.url === "string" && options.url.startsWith("blob:")) {
-              const blob = await (await fetch(options.url)).blob();
-              // Held whole in the worker as it is turned into a data: address:
-              // past half a gigabyte it is refused, not tried (Security).
-              if (blob.size > 512 * 1024 * 1024) throw new Error("This file is too large to save from an extension's worker (over 512 MB).");
-              const bytes = new Uint8Array(await blob.arrayBuffer());
-              let binary = "";
-              for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-              request = { ...options, url: "data:" + (blob.type || "application/octet-stream") + ";base64," + btoa(binary) };
-            }
-            const id = await start.call(downloads, request, ...rest);
-            const deadline = Date.now() + 120000;
-            const completed = async () => {
-              try {
-                const items = await search.call(downloads, { id });
-                if (items?.some((item) => item.id === id && item.state === "complete" && item.exists)) {
-                  for (const listener of [...downloads.onChanged.listeners]) listener({ id, state: { current: "complete", previous: "in_progress" } });
-                  return;
-                }
-              } catch (e) {}
-              if (Date.now() >= deadline) {
-                for (const listener of [...downloads.onChanged.listeners]) listener({ id, state: { current: "interrupted", previous: "in_progress" }, error: { current: "NETWORK_FAILED" } });
-                return;
-              }
-              setTimeout(completed, 250);
-            };
-            setTimeout(completed, 0);
-            return id;
-          })();
-          if (!callback) return pending;
-          pending.then((id) => callback(id), (error) => withLastError(error, callback));
-        });
-      }
       const ownPanel = !chrome.sidePanel;
       define("sidePanel", ["open", "close", "setOptions", "getOptions", "setPanelBehavior", "getPanelBehavior", "getLayout"],
         ["onOpened", "onClosed"]);
@@ -3688,6 +3643,13 @@ enum ExtensionShims {
           // Read as the worker starts: Claude's lists its colours in a class.
           Color: { GREY: "grey", BLUE: "blue", RED: "red", YELLOW: "yellow", GREEN: "green",
             PINK: "pink", PURPLE: "purple", CYAN: "cyan", ORANGE: "orange" } });
+      // Asked by the background of itself, this counts with WebKit, which
+      // unloads an idle one half a minute after its last message: for one
+      // that waits on something Lun does for it.
+      const awake = () => {
+        try { Promise.resolve(Object.getPrototypeOf(runtime).sendMessage.call(runtime, { __searchPing: true })).catch(() => {}); }
+        catch (e) {}
+      };
       // A port to the browser for as long as something here listens for an
       // event WebKit lacks: the browser speaks on it when there is news
       // (ExtensionWatch.swift), where this used to ask every few seconds.
@@ -3830,6 +3792,90 @@ enum ExtensionShims {
           };
         }
       }
+      // Downloads happen in Lun's hands as well: while an extension listens,
+      // the browser says when one starts, changes and ends (DownloadWatch),
+      // as Chrome tells it. The shim used to ask after the extension's own
+      // for two minutes, and then said they had failed.
+      if (chrome.downloads?.onChanged?.listeners) {
+        const downloads = chrome.downloads, start = downloads.download, told = ["onCreated", "onChanged"];
+        // The downloads asked for here whose end hasn't been heard, and
+        // whether each is under way or paused. SingleFile listens only once
+        // it has its download's number, when a small file is saved already:
+        // so the hello names them, and the browser says the end of each
+        // again ("again"), which is news only while it is waited for.
+        const own = new Map();
+        // What is heard while a download is asked for is told once the one
+        // asking has its number, to know its own by.
+        let asking = 0, early = [], beating = 0;
+        // A background that listens is kept up while one of its own is on
+        // its way: it is unloaded after half a minute otherwise (`awake`),
+        // and would never hear the end of a longer one.
+        const beat = () => {
+          const on = background && downloads.onChanged.listeners.size > 0 && [...own.values()].includes(true);
+          if (on && !beating) beating = setInterval(awake, 20000);
+          else if (!on && beating) { clearInterval(beating); beating = 0; }
+        };
+        const tell = (m) => {
+          const name = m.created ? "onCreated" : m.changed ? "onChanged" : null;
+          if (!name) return;
+          const said = m.created || m.changed;
+          if (m.again && !own.has(said.id)) return;
+          if (m.changed && own.has(said.id)) {
+            if (said.paused) own.set(said.id, !said.paused.current);
+            if (said.state && said.state.current !== "in_progress") own.delete(said.id);
+            beat();
+          }
+          for (const f of [...downloads[name].listeners]) try { f(said); } catch (e) { setTimeout(() => { throw e; }); }
+        };
+        const line = watching("search.downloads", () => ({ listen: true, worker, own: [...own.keys()] }),
+          (m) => { if (asking) early.push(m); else tell(m); });
+        for (const name of told) {
+          const { addListener: add, removeListener: remove } = downloads[name];
+          downloads[name].addListener = (f) => { add(f); line.start(); beat(); };
+          downloads[name].removeListener = (f) => {
+            remove(f);
+            if (!told.some((n) => downloads[n].listeners.size)) line.stop();
+            beat();
+          };
+        }
+        const settled = () => {
+          beat();
+          if (--asking) return;
+          const heard = early;
+          early = [];
+          heard.forEach(tell);
+        };
+        put(downloads, "download", (options, ...rest) => {
+          const callback = typeof rest[rest.length - 1] === "function" ? rest.pop() : null;
+          const pending = (async () => {
+            let request = options;
+            // A blob URL made in an extension worker belongs to that worker.
+            // The page WebKit uses to perform downloads cannot read it. Hand
+            // WebKit a data URL instead.
+            if (typeof options?.url === "string" && options.url.startsWith("blob:")) {
+              const blob = await (await fetch(options.url)).blob();
+              // Held whole in the worker as it is turned into a data: address:
+              // past half a gigabyte it is refused, not tried (Security).
+              if (blob.size > 512 * 1024 * 1024) throw new Error("This file is too large to save from an extension's worker (over 512 MB).");
+              const bytes = new Uint8Array(await blob.arrayBuffer());
+              let binary = "";
+              for (let i = 0; i < bytes.length; i += 8192) binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
+              request = { ...options, url: "data:" + (blob.type || "application/octet-stream") + ";base64," + btoa(binary) };
+            }
+            asking++;
+            try {
+              const id = await start.call(downloads, request, ...rest);
+              own.set(id, true);
+              return id;
+            } finally {
+              // After the one asking has gone on with it.
+              setTimeout(settled, 0);
+            }
+          })();
+          if (!callback) return pending;
+          pending.then((id) => callback(id), (error) => withLastError(error, callback));
+        });
+      }
       define("fontSettings",
         ["getFontList", "getFont", "setFont", "clearFont", "getDefaultFontSize", "setDefaultFontSize",
          "clearDefaultFontSize", "getDefaultFixedFontSize", "setDefaultFixedFontSize", "clearDefaultFixedFontSize",
@@ -3862,10 +3908,6 @@ enum ExtensionShims {
       if (background && chrome.identity) {
         const identity = chrome.identity, launch = identity.launchWebAuthFlow;
         let out = 0, beat = 0;
-        const awake = () => {
-          try { Promise.resolve(Object.getPrototypeOf(runtime).sendMessage.call(runtime, { __searchPing: true })).catch(() => {}); }
-          catch (e) {}
-        };
         const over = () => setTimeout(() => { if (!--out) clearInterval(beat); }, 30000);
         identity.launchWebAuthFlow = (...args) => {
           const callback = typeof args[args.length - 1] === "function" ? args.pop() : null;
@@ -7478,16 +7520,12 @@ enum ExtensionShims {
             owner.askedDownloads[url] = id
             let download = await web.startDownload(using: URLRequest(url: url))
             browser.keep(download)
-            return browser.loot.kept.count + 1
+            // Never a private tab's (downloadPage), so it has one.
+            return browser.fetches.entry(for: download)?.number ?? Loot.nextNumber()
         case "downloads.search":
-            return browser.loot.kept.enumerated().map { index, keep in
-                ["id": index + 1, "url": keep.url.absoluteString, "finalUrl": keep.url.absoluteString,
-                 "filename": keep.path, "state": "complete", "exists": keep.stillThere,
-                 "startTime": ISO8601DateFormatter().string(from: keep.date), "mime": ""] as [String: Any]
-            }
+            return ExtensionDownload.matching(first as? [String: Any] ?? [:], in: ExtensionDownload.all(for: owner)).map { $0.described }
         case "downloads.open", "downloads.show":
-            guard let index = first as? Int, browser.loot.kept.indices.contains(index - 1) else { return nil }
-            let keep = browser.loot.kept[index - 1]
+            guard let number = first as? Int, let keep = browser.loot.kept.first(where: { $0.number == number }) else { return nil }
             if api == "downloads.open" {
                 // As in Chrome, opening asks for its own permission; and only
                 // a file this extension downloaded itself, not any of yours.
@@ -7511,7 +7549,13 @@ enum ExtensionShims {
             NSWorkspace.shared.open(browser.prefs.downloads)
             return nil
         case "downloads.erase":
-            return []
+            // Off the list, as in Chrome: the files stay. As with open, only
+            // those this extension downloaded itself, not any of yours.
+            let mine = owner.ownDownloads[id] ?? []
+            let kept = browser.loot.kept.filter { mine.contains($0.path) }
+            let gone = Set(ExtensionDownload.matching(first as? [String: Any] ?? [:], in: kept.compactMap { ExtensionDownload($0) }).map(\.id))
+            for keep in kept where keep.number.map(gone.contains) == true { browser.loot.forget(keep) }
+            return gone.sorted()
         case "downloads.pause", "downloads.resume", "downloads.cancel", "downloads.removeFile", "downloads.getFileIcon":
             throw Unsupported(what: "\(api) isn't available in Lun yet")
 

@@ -127,6 +127,12 @@ final class Extensions: NSObject, ObservableObject {
             })
         },
         soon: { work in DispatchQueue.main.async { MainActor.assumeIsolated { work() } } })
+    /// This profile's downloads, for its extensions that listen.
+    lazy var downloadWatch = DownloadWatch(
+        read: { [weak self] in self.map { ExtensionDownload.going(for: $0) } ?? [] },
+        kept: { ExtensionDownload.kept($0) },
+        soon: { work in DispatchQueue.main.async { MainActor.assumeIsolated { work() } } },
+        signals: { DownloadWatch.signals($0) })
     var askedDownloads: [URL: String] = [:]
     var ownDownloads: [String: Set<String>] = [:]
     private var startingUp = false
@@ -3295,7 +3301,7 @@ extension Extensions: WKWebExtensionControllerDelegate {
             ExtensionSocket.connect(port, from: extensionContext)
             return
         }
-        if [ExtensionWatch.groupsPort, ExtensionWatch.idlePort, ExtensionWatch.panelPort].contains(port.applicationIdentifier) {
+        if [ExtensionWatch.groupsPort, ExtensionWatch.idlePort, ExtensionWatch.panelPort, ExtensionWatch.downloadsPort].contains(port.applicationIdentifier) {
             try ExtensionWatch.connect(port, from: extensionContext, owner: self)
             return
         }
