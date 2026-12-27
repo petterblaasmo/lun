@@ -358,6 +358,10 @@ enum FilterRules {
                 // third-party,domain=…" is most of what stops a streaming
                 // site's pop-ups. Never of every kind everywhere.
                 guard !kinds.isEmpty || !pages.isEmpty || sites?.on.isEmpty == false else { return skip(.malformed) }
+                // "$ping,third-party" is every beacon there is. To WebKit that
+                // is "other", and so are a page's live updates (EventSource)
+                // from another host: a link's own ping is all it can mean here.
+                if !excepts, !options.contains(where: { $0.lowercased() == "other" }) { kinds.remove("other") }
                 patterns = [".*"]
             } else if FilterRules.isExpression(filter) {
                 guard let some = FilterRules.expressions(filter.dropFirst().dropLast()) else { return skip(.expression) }
@@ -407,6 +411,10 @@ enum FilterRules {
             // Not the page itself, nor a window: only what is said of those,
             // below, is about them.
             after.add(Rule(pattern: ".*", action: .allow, kinds: ["popup", "top-document"]))
+            // Nor what a page made itself. WebKit asks about those too, as if
+            // another site's, and the lists are written for blockers that
+            // never see them: a page that can't read its own file breaks.
+            for own in ["^blob:", "^data:"] { after.add(Rule(pattern: own, action: .allow)) }
             after.add(pages)
             after.add(pageExceptions)
             if !allowedPages.isEmpty { FilterRules.allow(allowedPages, in: &after) }

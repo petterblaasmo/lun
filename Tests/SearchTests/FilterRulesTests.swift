@@ -89,12 +89,13 @@ final class FilterRulesTests: XCTestCase {
             case "style": return "<link rel=stylesheet href='\(ask.url)'>"
             case "frame": return "<iframe src='\(ask.url)'></iframe>"
             case "fetch": return "<script>fetch('\(ask.url)').catch(() => 0)</script>"
+            case "events": return "<script>new EventSource('\(ask.url)')</script>"
             default: return "<img src='\(ask.url)'>"
             }
         }.joined()
         let opened = try await open(page, html, filters: filters, blocksPerPart: blocksPerPart)
         // A fetch isn't waited for by the page's load.
-        for _ in 0..<20 where asks.contains(where: { $0.kind == "fetch" && !opened.got($0.url) }) { try await Task.sleep(for: .milliseconds(10)) }
+        for _ in 0..<20 where asks.contains(where: { ["fetch", "events"].contains($0.kind) && !opened.got($0.url) }) { try await Task.sleep(for: .milliseconds(10)) }
         XCTAssertTrue(opened.got(page), "the page itself loads")
         return Set(asks.map(\.url).filter { !opened.got($0) })
     }
@@ -139,6 +140,39 @@ final class FilterRulesTests: XCTestCase {
         XCTAssertEqual(two, ["probe://ads.invalid/a.html", "probe://ads.invalid/a.json"])
         let others = try await blocked("||ads.invalid^$~script,~image", asks)
         XCTAssertEqual(others, ["probe://ads.invalid/a.css", "probe://ads.invalid/a.html", "probe://ads.invalid/a.json"])
+    }
+
+    /// EasyPrivacy's `*$ping,third-party`, every beacon to somebody else. To
+    /// WebKit those are of the same kind as a page's live updates.
+    func testARuleForEveryBeaconLeavesLiveUpdatesAlone() async throws {
+        let asks = [("events", "probe://live.invalid/news")]
+        let every = try await blocked("*$ping,third-party\n$beacon,domain=site.invalid", asks)
+        XCTAssertEqual(every, [])
+        let named = try await blocked("||live.invalid^$ping", asks)
+        XCTAssertEqual(named, ["probe://live.invalid/news"], "a host that is named is stopped, whichever of them it is")
+        let excepted = try await blocked("||live.invalid^$ping\n@@*$ping,domain=site.invalid", asks)
+        XCTAssertEqual(excepted, [], "and an exception lets both through")
+    }
+
+    /// Lun's own script for YouTube reads the page's requests as blobs, and so
+    /// do plenty of sites their own files. Every rule here would stop one.
+    func testAPageReadsWhatItMadeItself() async throws {
+        let filters = "*$ping,third-party\n*$other,third-party\n$xmlhttprequest,image,other,domain=site.invalid\nblob:\ndata:"
+        let opened = try await open("probe://site.invalid/", "<p>a page</p>", filters: filters)
+        let read = try await opened.web.callAsyncJavaScript("""
+            const blob = new Blob(["mine"]), said = {};
+            const tries = {
+                stream: () => new Response(blob.stream()).text(),
+                text: () => blob.text(),
+                fetched: async () => (await fetch(URL.createObjectURL(blob))).text(),
+                file: () => new Promise((yes, no) => { const f = new FileReader(); f.onload = () => yes(f.result); f.onerror = () => no(f.error); f.readAsText(blob); }),
+                data: async () => (await fetch("data:text/plain,mine")).text(),
+                picture: async () => { const i = new Image(); i.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"; await i.decode(); return "mine"; },
+            };
+            for (const [name, read] of Object.entries(tries)) { try { said[name] = await read(); } catch (e) { said[name] = String(e); } }
+            return said;
+            """, contentWorld: .page) as? [String: String]
+        XCTAssertEqual(read, ["stream": "mine", "text": "mine", "fetched": "mine", "file": "mine", "data": "mine", "picture": "mine"])
     }
 
     func testARuleForOtherSitesOrForTheSitesOwn() async throws {
