@@ -13436,6 +13436,10 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             return "The site refused the connection."
         case NSURLErrorSecureConnectionFailed, NSURLErrorServerCertificateUntrusted:
             return "The connection isn't secure."
+        case 104:
+            // WebKit's word for a content rule: EasyList has some hundred
+            // sites that are nothing but ads, and an extension may have more.
+            return "An ad blocker stopped this page."
         default:
             return "The page didn't load."
         }

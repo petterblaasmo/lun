@@ -50,7 +50,7 @@ final class FilterRulesTests: XCTestCase {
         let web: WKWebView
         let pages: Pages
         let windows: Windows
-        func got(_ url: String) -> Bool { pages.seen.contains(url) }
+        @MainActor func got(_ url: String) -> Bool { pages.seen.contains(url) }
         func display(_ selector: String) async -> String? {
             try? await web.evaluateJavaScript("(e => e && getComputedStyle(e).display)(document.querySelector('\(selector)'))") as? String
         }
