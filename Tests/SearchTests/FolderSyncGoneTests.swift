@@ -5,7 +5,7 @@ import XCTest
 /// they would look, and nothing it left is touched (FolderSyncGone.swift).
 @MainActor
 final class FolderSyncGoneTests: XCTestCase {
-    private var name = ""
+    private var suite = ""
     private var store = UserDefaults()
 
     override class func setUp() {
@@ -15,12 +15,12 @@ final class FolderSyncGoneTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        name = "folder-sync-\(UUID().uuidString)"
-        store = try XCTUnwrap(UserDefaults(suiteName: name))
+        suite = "folder-sync-\(UUID().uuidString)"
+        store = try XCTUnwrap(UserDefaults(suiteName: suite))
     }
 
     override func tearDown() async throws {
-        store.removePersistentDomain(forName: name)
+        store.removePersistentDomain(forName: suite)
         try await super.tearDown()
     }
 
