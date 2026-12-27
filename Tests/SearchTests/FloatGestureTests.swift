@@ -104,6 +104,43 @@ final class FloatGestureTests: XCTestCase {
         }
     }
 
+    /// Pulled far enough at the side that letting go puts it in there, the
+    /// hand is told, and told again if it comes back from there.
+    func testThePullAtASideTapsWhereItWouldGoIn() throws {
+        try withFloat(flicks: true) { _, panel, controls in
+            var taps: [Touch] = []
+            Touch.listener = { taps.append($0) }
+            defer { Touch.listener = nil }
+            panel.setFrameOrigin(NSPoint(x: screen.maxX - 12 - panel.frame.width, y: screen.midY))
+            let fingers = Fingers()
+            func go(_ dx: CGFloat, times: Int = 1) {
+                fingers.move(dx: dx, dy: 0)
+                for _ in 0..<times { controls.scrollWheel(with: fingers) }
+            }
+            fingers.part = .began
+            go(0)
+            fingers.part = .changed
+            go(8, times: 11)
+            XCTAssertEqual(taps, [], "88 points: not yet")
+            go(8, times: 3)
+            XCTAssertEqual(taps, [.latch], "once, at 90")
+            go(-8, times: 4)
+            XCTAssertEqual(taps, [.latch, .unlatch], "back from there")
+            fingers.part = .ended
+            go(0)
+            XCTAssertNil(controls.docked, "let go short of it")
+            XCTAssertEqual(taps, [.latch, .unlatch], "and springing back out says nothing")
+
+            taps = []
+            swipe(controls, by: CGVector(dx: 120, dy: 0), steps: 12)
+            XCTAssertEqual(controls.docked, .right)
+            XCTAssertEqual(taps, [.latch], "gone in: letting go is what it said")
+            swipe(controls, by: CGVector(dx: -60, dy: 0), steps: 6)
+            XCTAssertNil(controls.docked)
+            XCTAssertEqual(taps, [.latch], "brought out again by a swipe that waits for nothing")
+        }
+    }
+
     func testWithFlicksOffASwipeMovesItAsItDid() throws {
         try withFloat(flicks: false) { _, panel, controls in
             let from = panel.frame

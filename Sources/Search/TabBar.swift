@@ -1663,6 +1663,10 @@ struct Carried: ViewModifier {
                             return
                         }
                         let target = Carried.slot(at: start + travel, carrying: index, in: steps)
+                        // Once for each place passed, whether the rows show
+                        // it or move for it, not for each move of the hand.
+                        // Off its row (lifted) it passes nobody.
+                        if !lifted, target != (shown ?? index) { Touch.tap(.notch) }
                         if let showPlace {
                             shown = target == index ? nil : target
                             showPlace(target)

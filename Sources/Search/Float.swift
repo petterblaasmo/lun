@@ -1116,6 +1116,7 @@ final class Float {
                 swipe = .zero
                 flicked = false
                 pulling = nil
+                sinking = false
                 pullFrom = window?.frame.origin ?? .zero
                 placing = docked == nil && gliding == nil && ticking == nil
                 pointerFrom = NSEvent.mouseLocation
@@ -1152,6 +1153,11 @@ final class Float {
             }
             if pulling != nil {
                 window?.setFrameOrigin(NSPoint(x: pullFrom.x + swipe.dx * Controls.give, y: pullFrom.y))
+                // It gives so heavily that far enough can't be seen.
+                if docks != sinking {
+                    sinking = docks
+                    Touch.tap(sinking ? .latch : .unlatch)
+                }
                 // The window moves out from under the pointer as it gives, and
                 // the fingers lifting can then be told to whatever is under
                 // it instead: if nothing more comes, the pull is over anyway.
@@ -1197,6 +1203,12 @@ final class Float {
         /// Where it was before it docked: where it goes back to.
         private(set) var dockedFrom: NSPoint?
         private var pulling: Side?
+        /// Whether the hand has been told that letting go docks it.
+        private var sinking = false
+        /// Pulled far enough at the side that letting go puts it in there.
+        private var docks: Bool {
+            pulling.map { outward(swipe, from: $0) && abs(swipe.dx) >= Controls.dockAt } ?? false
+        }
         private var pullFrom: NSPoint = .zero
         private var ignoringDrag = false
         /// How much of it stays on screen, docked.
@@ -1245,12 +1257,13 @@ final class Float {
             settling?.cancel()
             settling = nil
             guard let side = pulling else { return }
-            if outward(swipe, from: side), abs(swipe.dx) >= Controls.dockAt {
+            if docks {
                 dock(side, from: pullFrom)
             } else {
                 glide(to: pullFrom, bouncing: true)
             }
             pulling = nil
+            sinking = false
             swipe = .zero
             flicked = false
         }
