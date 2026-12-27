@@ -321,7 +321,13 @@ extension Browser {
         dropCertificateAsks(for: page.id)
         settleCapture(for: page)
         if let web = page.built { cancelDisplay(for: web) }
-        page.close()
+        guard (page.built?.superview as? StageView)?.window != nil else { return page.close() }
+        // Heard and asking no more, and closed once the panel is gone: closed
+        // at once, what drew in to the link was an empty card.
+        hush(page, true)
+        page.built?.navigationDelegate = nil
+        page.built?.uiDelegate = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + Motion.duration(.quick)) { page.close() }
     }
 
     /// Kept, by ⌘O, ⌘↩, its button or a pinch: the panel grows to the place
@@ -439,7 +445,8 @@ struct PeekLayer: View {
                 // Kept, it is gone by the time the panel is the page: left up
                 // until then, the whole window lit up at once at the end.
                 if browser.peekInFront {
-                    PeekDimming(corner: corner, squareTop: squareTop, gap: gap, panel: panel, farLeft: farLeft)
+                    PeekDimming(corner: corner, squareTop: squareTop, gap: gap, panel: panel, farLeft: farLeft,
+                                across: geo.size.width, shares: browser.activeSplit?.sizes ?? [])
                         .contentShape(Rectangle())
                         .onTapGesture { browser.closePeek() }
                         .opacity(browser.peekGrowth == nil ? 1 : 0)
@@ -465,7 +472,7 @@ struct PeekLayer: View {
     }
 }
 
-/// The page's card dimmed, and the side panel's beside it. The window's
+/// Each page's card dimmed, and the side panel's beside them. The window's
 /// ground round them is left as it is on every side: it was darker past the
 /// page and under it, and not above it or by the tabs.
 struct PeekDimming: View {
@@ -474,15 +481,31 @@ struct PeekDimming: View {
     let gap: CGFloat
     let panel: CGFloat
     let farLeft: Bool
+    /// All the room there is, `gap` and `panel` with it.
+    let across: CGFloat
+    /// Each page's share in Split View, empty with one page.
+    let shares: [Double]
+
+    private var spacing: CGFloat { gap > 0 ? gap : 1 }
 
     var body: some View {
-        HStack(spacing: gap > 0 ? gap : 1) {
+        HStack(spacing: spacing) {
             if panel > 0, farLeft { card.frame(width: panel) }
-            card
+            pages
             if panel > 0, !farLeft { card.frame(width: panel) }
         }
         .padding(.bottom, gap)
         .padding(farLeft ? .leading : .trailing, gap)
+    }
+
+    @ViewBuilder private var pages: some View {
+        if corner > 0, let widths = PaneStage.cards(shares, across: across - gap - (panel > 0 ? panel + spacing : 0)) {
+            HStack(spacing: PaneStage.gutter) {
+                ForEach(widths.indices, id: \.self) { card.frame(width: widths[$0]) }
+            }
+        } else {
+            card
+        }
     }
 
     private var card: some View {
