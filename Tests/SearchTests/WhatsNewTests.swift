@@ -240,6 +240,32 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertFalse(WhatsNew.lists("0.6.10", status: 404, body: page))
     }
 
+    /// Whether the site has the version is asked without saying who asks: no
+    /// cookies, no build, no languages, and nothing of it kept here.
+    func testTheSiteIsAskedInFixedWordsWithNothingKept() async throws {
+        let config = WhatsNew.session.configuration
+        XCTAssertNil(config.httpCookieStorage)
+        XCTAssertFalse(config.httpShouldSetCookies)
+        XCTAssertNil(config.urlCache)
+        XCTAssertNil(config.urlCredentialStorage)
+
+        // The same session, answered by a stand-in for the site.
+        config.protocolClasses = [Site.self]
+        Site.seen = []
+        let out = await WhatsNew.isOut("0.6.10", session: URLSession(configuration: config))
+        XCTAssertTrue(out)
+        XCTAssertEqual(Site.seen.count, 1, "asked once")
+        let request = try XCTUnwrap(Site.seen.first)
+        XCTAssertEqual(request.httpMethod, "GET")
+        XCTAssertEqual(request.url?.host, "lunbrowser.com")
+        XCTAssertEqual(request.url?.path, "/changelog")
+        XCTAssertNil(request.url?.query)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "User-Agent"), "Lun")
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Accept-Language"), "en")
+        XCTAssertNil(request.value(forHTTPHeaderField: "Cookie"))
+        XCTAssertFalse(request.httpShouldHandleCookies)
+    }
+
     private func address(_ tab: Search.Tab?) -> String? { (tab?.pending ?? tab?.address)?.absoluteString }
 
     // MARK: - the pictures
@@ -323,4 +349,23 @@ final class WhatsNewTests: XCTestCase {
         XCTAssertFalse(due("0.1.6", seen: nil, testing: true), "nor a test world")
         XCTAssertNil(store.string(forKey: WhatsNew.seenKey))
     }
+}
+
+/// lunbrowser.com, as far as these tests go: it notes what it was asked and
+/// answers with a changelog that ends at 0.6.10.
+private final class Site: URLProtocol {
+    nonisolated(unsafe) static var seen: [URLRequest] = []
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    override func startLoading() {
+        Site.seen.append(request)
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "text/html"])!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data("<article class=\"cl-rel\" id=\"0.6.10\">".utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
 }
