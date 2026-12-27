@@ -72,12 +72,13 @@ new Response(made, { status: 200 }).json().then(function (o) { window.__yt.madeR
 // The player's own way to open a video, recorded.
 var player = document.createElement('div'); player.id = 'movie_player';
 player.loadVideoById = function (id, at) { (window.__yt.loads = window.__yt.loads || []).push([id.videoId || id, at]); };
-player.getVideoData = function () { return { video_id: (/[?&]v=([a-z]+)/.exec(location.search) || /shorts.([a-z]+)/.exec(location.pathname) || [])[1] }; };
 if (location.search.indexOf('list=') > 0) {
   player.getPlaylist = function () { return ['before', 'fixture']; }; player.getPlaylistIndex = function () { return 1; };
   player.playVideoAt = function (at) { (window.__yt.places = window.__yt.places || []).push(at); };
 }
-if (location.pathname.indexOf('/shorts/') === 0) player.id = 'shorts-player';
+if (location.pathname.indexOf('/shorts/') === 0) {
+  player.id = 'shorts-player'; player.getVideoData = function () { return { video_id: 'fixture' }; };
+}
 document.documentElement.appendChild(player);
 if (parent !== window) setTimeout(function () { parent.postMessage(window.__yt, '*'); }, 800);
 </script>""".replace("DECOY", json.dumps(dict(PLAYER, videoDetails={"videoId": "made-up"})))
@@ -111,7 +112,7 @@ window.__wall.beacon = navigator.sendBeacon('https://www.youtube.com/api/stats/a
 # The player asking for videos, as YouTube's does. Each is recorded by the
 # server under its video id; the page keeps when each answer was handed to it
 # and what it read.
-ASK = """<!doctype html><title>ask</title><script>
+ASK = """<!doctype html><meta charset="utf-8"><title>ask</title><script>
 window.__ask = {};
 function wants(id, client) {
   return { context: { client: { clientName: client || 'WEB', clientVersion: '2.2' } }, videoId: id, params: '8gEDYWJj',
