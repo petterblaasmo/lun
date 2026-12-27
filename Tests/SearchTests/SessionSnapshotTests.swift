@@ -110,7 +110,7 @@ final class SessionSnapshotTests: XCTestCase {
         let shape = browser.session(tabs, active: tabs[1].id, splits: [split])
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(shape.tabs[0].touched), before)
         XCTAssertGreaterThanOrEqual(try XCTUnwrap(shape.tabs[1].touched), before)
-        XCTAssertNotEqual(shape.tabs[2].touched.map { $0 >= before }, true)
+        XCTAssertEqual(shape.tabs[2].touched, old)
 
         let away = page("away")
         away.pin = "A"
