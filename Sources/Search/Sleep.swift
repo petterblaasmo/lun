@@ -19,7 +19,8 @@ import WebKit
 // sleeps after the same wait as the tabs beside it, unless its site may send
 // notifications, which a page asleep couldn't (#569). Five spaces of five
 // pins was twenty-five pages that never let go. Put to Sleep reaches one in
-// the space on screen too (#399); the clock never does.
+// the space on screen too (#399), and so does the ceiling below; the clock
+// never does.
 //
 // With the last window closed and the app still running, there is nothing
 // on screen to wait for: the tabs the same rules let go sleep at once (see
@@ -39,6 +40,12 @@ import WebKit
 // it says so (Pressure), and the pages holding most go first. A page holding
 // a great deal waits five minutes at any time (Heavy).
 //
+// None of that bounds what they hold together: enough pages used within the
+// wait, or pinned in the space on screen, are more than the Mac has. So all
+// of them share a ceiling, half of the Mac's memory or a quarter with 8 GB or
+// less, and past it the page used longest ago sleeps, pins too, until the
+// rest fit (PageLimit). What never sleeps for any other reason doesn't then.
+//
 // A page an agent left open signed in as you (AgentDone) is a tab out of
 // sight too, in no row: it sleeps by the same clock, counted from when the
 // agent went or you last looked at it in the stage, and wakes when you pick
@@ -48,7 +55,8 @@ import WebKit
 // A page that played sound and was paused, a track on SoundCloud or a
 // podcast, waits at least Later's two hours from when it was last heard:
 // woken, its page starts again and the player is back at the start of the
-// track. Memory running short doesn't wait for it.
+// track. Memory running short doesn't wait for it, and past the ceiling it
+// goes after every other page.
 
 /// How soon tabs sleep, as chosen in Settings. Three levels rather than
 /// numbers: what someone decides is how much a waking tab bothers them, not
@@ -128,6 +136,9 @@ extension Browser {
         }
         source.resume()
         pressure = source
+
+        // What all the pages hold together, one look for every window.
+        PageLimit.watch()
     }
 
     /// Every tab that has gone long enough without being looked at, the one
@@ -274,9 +285,9 @@ extension Browser {
     /// Why a tab has to stay awake — nil when nothing keeps it. The clock is
     /// the caller's business; this is everything else. `leaving`: the tab is
     /// about to be gone from, and being on screen doesn't count. `byHand`,
-    /// for Put to Sleep: a pin in the space on screen goes to sleep too, in
-    /// its place in the row, as a pin in another space does (#399); the
-    /// clock still leaves it alone.
+    /// for Put to Sleep and the ceiling (PageLimit): a pin in the space on
+    /// screen goes to sleep too, in its place in the row, as a pin in another
+    /// space does (#399); the clock still leaves it alone.
     func awake(because tab: Tab, leaving: Bool = false, byHand: Bool = false) -> String? {
         // With the last window closed (`shut`) nothing is on screen.
         if !shut, !leaving, visibleTabIDs.contains(tab.id) { return "on screen" }
