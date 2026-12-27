@@ -177,6 +177,35 @@ final class PeekKeepTests: XCTestCase {
         panel.needsLayout = true
         panel.layoutSubtreeIfNeeded()
         XCTAssertTrue(page.built?.superview?.superview === stage, "and still")
+        // SwiftUI feeding the panel its page again on its way out (WebStage).
+        panel.show(page.built)
+        XCTAssertTrue(page.built?.superview?.superview === stage, "and then")
+    }
+
+    /// The card that draws in to its link has the page on it: closed at once,
+    /// it was an empty one.
+    func testPutAwayThePageGoesOnceThePanelHas() async throws {
+        let stage = self.stage()
+        let page = try peek()
+        let web = page.web
+        let panel = StageView(frame: CGRect(x: 300, y: 60, width: 700, height: 500))
+        stage.superview?.addSubview(panel)
+        panel.show(web)
+
+        browser.closePeek()
+        XCTAssertNil(browser.peekTab)
+        XCTAssertTrue(page.built === web, "still there to be seen going")
+        XCTAssertTrue(web.superview === panel)
+        XCTAssertNil(web.uiDelegate, "and asks nothing more")
+        try await wait { page.built == nil }
+        XCTAssertNil(page.built, "gone with the panel")
+    }
+
+    func testPutAwayUnseenThePageGoesAtOnce() throws {
+        let page = try peek()
+        _ = page.web
+        browser.closePeek()
+        XCTAssertNil(page.built)
     }
 
     // MARK: - where it grows to
