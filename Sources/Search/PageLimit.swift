@@ -35,6 +35,8 @@ import WebKit
 // Counted by the page each tab shows. A tab gone on to another site can keep
 // the page before it in a process of its own, for Back, and WebKit doesn't
 // say which: that one isn't counted until its tab sleeps, and then both go.
+// The side panel's website counts too, up or kept since it closed; kept, it
+// takes its turn with the tabs, by when the panel closed.
 enum PageLimit {
     /// What open pages may hold together on a Mac with this much memory.
     static func share(of memory: UInt64 = ProcessInfo.processInfo.physicalMemory) -> UInt64 {
@@ -147,9 +149,21 @@ extension PageLimit {
     /// Not a view its tab let go of (Tab.discard takes its delegate): it
     /// stays in memory two seconds more (Web.heldGrace), and its process ends
     /// with it. Counted until then, one page more than needed would sleep.
+    ///
+    /// And the websites of the side panels, which are in no tab: one up
+    /// beside the page keeps its process, one kept since its panel closed may
+    /// go like a tab, used when the panel closed (SidePanelPages.putAway).
     private static func open(_ weigh: @MainActor (pid_t) -> UInt64) -> [Page] {
-        let tabs = self.tabs
-        return Web.pages.allObjects.compactMap { web in
+        let tabs = self.tabs, panels = SidePanelPages.shared
+        let websites = Browsers.all.flatMap { browser in
+            panels.sites(in: browser).compactMap { web -> Page? in
+                guard let pid = Stuck.process(of: web) else { return nil }
+                let closed = panels.kept(in: browser).flatMap { $0.web === web ? $0.since : nil }
+                return Page(pid: pid, bytes: weigh(pid), used: closed ?? .distantFuture,
+                            kept: closed == nil || browser.busy(web) != nil)
+            }
+        }
+        return websites + Web.pages.allObjects.compactMap { web in
             guard web.navigationDelegate != nil, let pid = Stuck.process(of: web) else { return nil }
             guard let (browser, tab) = tabs[ObjectIdentifier(web)] else {
                 return Page(pid: pid, bytes: weigh(pid), used: .distantFuture, kept: true)
@@ -191,6 +205,11 @@ extension PageLimit {
     /// Every tab of a process put to sleep, the one used longest ago first,
     /// up to one that stays awake after all.
     private static func sleep(_ pid: pid_t) async {
+        // A side panel's website, with a process of its own and no tab.
+        if let browser = Browsers.all.first(where: { SidePanelPages.shared.kept(in: $0).flatMap { Stuck.process(of: $0.web) } == pid }) {
+            _ = await answer { SidePanelPages.shared.letKeptGo(in: browser, done: $0) }
+            return
+        }
         let going = tabs.values
             .filter { $0.tab.built.flatMap(Stuck.process(of:)) == pid }
             .sorted { used($0.tab) < used($1.tab) }

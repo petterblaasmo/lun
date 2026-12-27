@@ -3670,7 +3670,7 @@ final class MiddleRelay: NSObject, WKScriptMessageHandler {
 }
 
 /// A web view that reads the two-finger swipe for itself.
-final class PageView: WKWebView {
+final class PageView: WKWebView, DraftHolder {
     /// Before WebKit can load anything into its store (Store.network).
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         Store.network()

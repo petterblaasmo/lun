@@ -2535,6 +2535,7 @@ final class Browser: NSObject, ObservableObject {
     /// in every space. Clearing it signs you out of everything, which is
     /// the point.
     func clearSites(then done: @escaping () -> Void = {}) {
+        SidePanelPages.shared.forgetKept()
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let cleared = DispatchGroup()
         // This profile's: another profile is another browser.
@@ -2626,6 +2627,7 @@ final class Browser: NSObject, ObservableObject {
     /// Every kind of data WebKit keeps for the host's site, gone from the
     /// store. WebKit files it by site (example.com), not by host.
     static func clearSite(_ host: String, in store: WKWebsiteDataStore) async {
+        SidePanelPages.shared.forgetKept(on: [host], in: store)
         let types = WKWebsiteDataStore.allWebsiteDataTypes()
         let records = await store.dataRecords(ofTypes: types)
         let hits = records.filter { siteOwns($0.displayName, host: host) }
@@ -2675,8 +2677,10 @@ final class Browser: NSObject, ObservableObject {
         Favicons.shared.forgetAll()
         SiteSearch.forget()
         Shared.forgetDownloadAddresses()
-        // Sleeping tabs' pictures show where you have been.
+        // Sleeping tabs' pictures show where you have been, and so does the
+        // website kept since the side panel closed.
         KeptPicture.clear()
+        SidePanelPages.shared.forgetKept()
         announce("History cleared")
     }
 
@@ -2694,6 +2698,7 @@ final class Browser: NSObject, ObservableObject {
         Shared.forgetDownloadAddresses(since: since)
         // All of them, though some may be older: a tab wakes as well without.
         KeptPicture.clear()
+        SidePanelPages.shared.forgetKept()
         announce("History cleared")
     }
 
@@ -4724,8 +4729,8 @@ final class Browser: NSObject, ObservableObject {
                 guard let self else { return }
                 Shield.shared.enabled = on
                 // The website in the side panel too, which is no tab (#1686).
-                let panel = SidePanelPages.shared.site(in: self)?.configuration.userContentController
-                Shield.shared.apply(to: tabs.compactMap { $0.built?.configuration.userContentController } + [panel].compactMap { $0 })
+                let panel = SidePanelPages.shared.sites(in: self).map { $0.configuration.userContentController }
+                Shield.shared.apply(to: tabs.compactMap { $0.built?.configuration.userContentController } + panel)
                 announce(on ? "Ads and trackers blocked" : "Blocking off — reload to see the difference")
             }
             .store(in: &bag)
@@ -5733,7 +5738,7 @@ final class Browser: NSObject, ObservableObject {
         if floating != nil { land(covering: false) }
         if pictured != nil { unpicture() }
         if peekTab != nil { closePeek() }
-        closeSidePanel()
+        closeSidePanel(keeping: false)
         SidePanelPages.shared.forget(in: self)
         for tab in tabs + parkedTabs { tab.close() }
         parked = [:]

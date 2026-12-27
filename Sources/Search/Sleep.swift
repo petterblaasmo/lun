@@ -112,13 +112,15 @@ extension Browser {
     }
 
     /// Started once, at launch. The same look closes the tabs left alone
-    /// longest, when tabs close themselves (see Closing.swift).
+    /// longest, when tabs close themselves (see Closing.swift), and lets go
+    /// of the website kept since the side panel closed (SidePanel.swift).
     func watchForSleep() {
         let every = min(60, max(5, Browser.sleepAfter / 4))
         let timer = Timer(timeInterval: every, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.sleepIdle()
                 self?.closeLeftAlone()
+                self?.letPanelPageGo()
             }
         }
         timer.tolerance = every / 4
@@ -131,7 +133,9 @@ extension Browser {
                 // At once, rather than at the next look: the look after it
                 // asks the kernel itself (Pressure.now).
                 guard let self, let event = self.pressure?.data else { return }
-                self.sleepIdle(pressure: event.contains(.critical) ? .critical : .warning)
+                let pressure: Pressure = event.contains(.critical) ? .critical : .warning
+                self.sleepIdle(pressure: pressure)
+                self.letPanelPageGo(pressure: pressure)
             }
         }
         source.resume()
@@ -405,11 +409,7 @@ extension Browser {
         if keepsAwake(tab) { return "kept awake for this site" }
         if tab.noisy { return "playing sound" }
         if tab.floating || floating == tab.id || pictured == tab.id { return "its video is out" }
-        if let web = tab.built {
-            if web.cameraCaptureState != .none || web.microphoneCaptureState != .none { return "on a call" }
-            if #available(macOS 15.4, *), ExtensionCapture.screen(web) { return "recording the screen" }
-            if downloading.contains(where: { $0.webView === web }) { return "downloading" }
-        }
+        if let web = tab.built, let reason = busy(web) { return reason }
         if heldDialogs[tab.id]?.isEmpty == false || paneQuestions.contains(where: { $0.tab == tab.id }) {
             return "a question waiting"
         }
@@ -430,6 +430,15 @@ extension Browser {
         if Browsers.all.contains(where: { !$0.shut && ($0.tabs.contains(where: waits) || $0.parkedTabs.contains(where: waits)) }) {
             return "its pop-up is open"
         }
+        return nil
+    }
+
+    /// The part of `busy` a page's view can say for itself, for one in no tab
+    /// too: the side panel's website, kept since the panel closed.
+    func busy(_ web: WKWebView) -> String? {
+        if web.cameraCaptureState != .none || web.microphoneCaptureState != .none { return "on a call" }
+        if #available(macOS 15.4, *), ExtensionCapture.screen(web) { return "recording the screen" }
+        if downloading.contains(where: { $0.webView === web }) { return "downloading" }
         return nil
     }
 

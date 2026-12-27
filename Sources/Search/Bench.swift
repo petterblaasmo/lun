@@ -7843,12 +7843,19 @@ final class Bench {
             state["frame"] = spot(web)
             state["pages"] = all.filter { $0 !== web }.map(spot)
             state["cards"] = browser.asCards
+            // The website kept since the panel closed, and its process.
+            let kept = SidePanelPages.shared.kept(in: browser)?.web
+            state["kept"] = kept?.url?.absoluteString ?? ""
+            state["keptProcess"] = kept.flatMap(Stuck.process(of:)).map(Int.init) ?? 0
+            state["process"] = web.flatMap(Stuck.process(of:)).map(Int.init) ?? 0
             state["windowWidth"] = Int((browser.window ?? Links.window)?.frame.width ?? 0)
             state["tabs"] = browser.tabs.count
             switch request["action"] as? String ?? "state" {
             case "eval":
                 guard Store.testing else { answer(["error": "sidepanel eval only works on a --test run"]); return }
-                guard let web, let js = request["js"] as? String else { answer(["error": "no panel page"]); return }
+                // "kept": in the page kept since the panel closed.
+                guard let web = request["kept"] as? Bool == true ? kept : web,
+                      let js = request["js"] as? String else { answer(["error": "no panel page"]); return }
                 guard request["search"] as? Bool == true else {
                     web.evaluateJavaScript(js) { value, error in
                         if let error { answer(["error": error.localizedDescription]) } else { answer(["value": Bench.plain(value)]) }
@@ -7856,6 +7863,19 @@ final class Bench {
                     return
                 }
                 web.evaluateInSearch(js) { value in answer(["value": Bench.plain(value)]) }
+            case "toggle":
+                // View › Side Panel › Show Side Panel. Test runs only.
+                guard Store.testing else { answer(["error": "sidepanel toggle only works on a --test run"]); return }
+                browser.toggleSitePanel()
+                answer(["shown": browser.sidePanelShown])
+            case "age":
+                // The panel closed "seconds" earlier than it did; with
+                // "pressure", then looked at as with memory that short
+                // (Pressure). Test runs only.
+                guard Store.testing else { answer(["error": "sidepanel age only works on a --test run"]); return }
+                SidePanelPages.shared.age(request["seconds"] as? Double ?? 0, in: browser)
+                if let level = request["pressure"] as? Int { browser.letPanelPageGo(pressure: Pressure(rawValue: Int32(level)) ?? .normal) }
+                answer(["ok": true])
             case "touch":
                 // A real click in the panel's page, as the event watcher
                 // records one (Extensions.touched). Test runs only.

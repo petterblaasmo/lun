@@ -1,5 +1,12 @@
 import WebKit
 
+/// A page that can hold something typed: a tab's, and the website's in the
+/// side panel (PanelSiteView).
+@MainActor
+protocol DraftHolder: WKWebView {
+    var draftFrames: [WKFrameInfo] { get set }
+}
+
 /// Only a frame with a hand-edited field registers. WebKit supplies its identity;
 /// the only thing Search asks that document for is whether it still holds a draft.
 @MainActor
@@ -8,7 +15,7 @@ final class PageDrafts: NSObject, WKScriptMessageHandler {
     static let shared = PageDrafts()
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
-        guard let web = message.webView as? PageView, message.body as? Bool == true else { return }
+        guard let web = message.webView as? any DraftHolder, message.body as? Bool == true else { return }
         web.draftFrames.append(message.frameInfo)
     }
 
@@ -18,7 +25,7 @@ final class PageDrafts: NSObject, WKScriptMessageHandler {
     /// clock lets that count, and leaves the tab awake; a question put to a
     /// person counts only what is `onPage`, or it would ask about a comment
     /// already posted.
-    static func unsaved(in web: PageView?, onPage: Bool = false, _ done: @escaping (Bool) -> Void) {
+    static func unsaved(in web: (any DraftHolder)?, onPage: Bool = false, _ done: @escaping (Bool) -> Void) {
         guard let web, !web.draftFrames.isEmpty else { return done(false) }
         let asked = DispatchGroup()
         let check = "globalThis.__officeDrafts ? globalThis.__officeDrafts() : false"
