@@ -102,24 +102,42 @@ enum PinTree {
     /// The folders as they can be trusted: a parent that is gone, or a
     /// folder that would hold itself, puts the folder at the top.
     static func sanitized(_ folders: [PinFolder]) -> [PinFolder] {
-        var out = folders
-        var seen = Set<UUID>()
-        out = out.filter { seen.insert($0.id).inserted }
-        let ids = Set(out.map(\.id))
-        let live = Set(out.filter(\.isLive).map(\.id))
+        // Each folder's place, found once: the list was gone through again
+        // for every step up from every folder, every time the column drew
+        // them. The first of a repeated id is the one kept.
+        var place: [UUID: Int] = [:]
+        place.reserveCapacity(folders.count)
+        var out: [PinFolder] = []
+        out.reserveCapacity(folders.count)
+        for folder in folders where place[folder.id] == nil {
+            place[folder.id] = out.count
+            out.append(folder)
+        }
         for index in out.indices {
-            if let parent = out[index].parent, !ids.contains(parent) || parent == out[index].id || live.contains(parent) {
-                out[index].parent = nil
-            }
+            guard let parent = out[index].parent else { continue }
+            if let at = place[parent], at != index, !out[at].isLive { continue }
+            out[index].parent = nil
         }
         // Cycles: walk up from each; a folder met twice is cut loose there.
+        // A folder known to lead to the top ends the walk: nothing above it
+        // goes round, and folders nest as deep as anyone likes, so walking
+        // all the way up from each was the square of the depth again.
+        var rooted = [Bool](repeating: false, count: out.count)
+        var met = [Int](repeating: -1, count: out.count)
         for index in out.indices {
-            var visited: Set<UUID> = [out[index].id]
-            var current = out[index].parent
-            while let id = current, let at = out.firstIndex(where: { $0.id == id }) {
-                guard visited.insert(id).inserted else { out[index].parent = nil; break }
-                current = out[at].parent
+            var walked: [Int] = []
+            var next: Int? = index
+            while let at = next, !rooted[at] {
+                guard met[at] != index else {
+                    out[index].parent = nil
+                    walked = [index]
+                    break
+                }
+                met[at] = index
+                walked.append(at)
+                next = out[at].parent.flatMap { place[$0] }
             }
+            for at in walked { rooted[at] = true }
         }
         return out
     }
@@ -187,6 +205,7 @@ enum PinTree {
     /// away what rests in it, not the pages still in use (#461).
     static func lines(pins: [(id: UUID, folder: UUID?)], folders: [PinFolder], showing: UUID? = nil,
                       open: Set<UUID> = []) -> [Line] {
+        if folders.isEmpty { return pins.map { .pin($0.id, depth: 0) } }
         let folders = sanitized(folders)
         let home = homes(folders)
         // Each level's folders and pins sorted out once, in their order:
@@ -269,10 +288,12 @@ enum PinTree {
     static func levels(pins: [(id: UUID, folder: UUID?)], folders: [PinFolder]) -> [UUID?: [Entry]] {
         let folders = sanitized(folders)
         let home = homes(folders)
+        // Sorted out once, as in `lines`.
+        let within = Dictionary(grouping: folders, by: \.parent)
+        let homed = Dictionary(grouping: pins, by: { home($0.folder) }).mapValues { $0.map(\.id) }
         var out: [UUID?: [Entry]] = [:]
         for parent in [nil] + folders.filter({ !$0.isLive }).map({ Optional($0.id) }) {
-            out[parent] = interleaved(pins: pins.filter { home($0.folder) == parent }.map(\.id),
-                                      folders: folders.filter { $0.parent == parent })
+            out[parent] = interleaved(pins: homed[parent] ?? [], folders: within[parent] ?? [])
         }
         return out
     }
