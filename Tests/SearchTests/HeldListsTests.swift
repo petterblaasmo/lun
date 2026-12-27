@@ -37,10 +37,12 @@ final class HeldListsTests: XCTestCase {
         try await super.tearDown()
     }
 
-    /// None of the lists' files, nor anything set aside from them.
+    /// None of the lists' files, nor anything set aside from them, nor a
+    /// copy of one to go back to (BackupsTests has those).
     private func sweep() {
         try? files.setAttributes([.posixPermissions: 0o755], ofItemAtPath: Store.folder.path)
         Disk.drain()
+        try? files.removeItem(at: Backups.own.folder)
         let stems = lists.map { String($0.name.dropLast(5)) }
         for name in (try? files.contentsOfDirectory(atPath: Store.folder.path)) ?? []
         where stems.contains(where: { name == $0 + ".json" || name.hasPrefix($0 + ".unreadable-") }) {

@@ -93,12 +93,10 @@ final class Profiles: ObservableObject {
         let snapshot = list
         // A list with only Personal, named as it always was, is no file at all.
         if snapshot.count == 1, snapshot[0] == .personal {
-            try? FileManager.default.removeItem(at: Profiles.file)
+            Disk.remove(Profiles.file, now: true)
             return
         }
-        guard let data = try? JSONEncoder().encode(snapshot) else { return }
-        try? FileManager.default.createDirectory(at: Profiles.file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: Profiles.file, options: .atomic)
+        Disk.write(Profiles.file, now: true) { try? JSONEncoder().encode(snapshot) }
     }
 
     // MARK: - what each holds

@@ -4285,6 +4285,7 @@ final class Browser: NSObject, ObservableObject {
             }
             // What a deleted space left behind, if WebKit wouldn't let it go then.
             Spaces.sweep()
+            Backups.tidy()
         }
         // Asked to stay out of the way: it starts that way (see Fold.swift).
         folded = sidebar && prefs.sideHides

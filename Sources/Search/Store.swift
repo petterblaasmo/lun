@@ -302,6 +302,10 @@ enum Store {
     /// everything it held with it. If it can't be set aside it is `held`.
     /// An empty file has nothing to keep, and is as good as none.
     ///
+    /// For one of the files that hold the shape of the browser there are
+    /// copies (Backups): the newest that reads takes its place, and is what
+    /// is read. Held, it is what is read all the same, for this run.
+    ///
     /// A file that wouldn't open is not a file that is damaged. With too
     /// many files open in Lun or on the Mac, nothing opens for a moment, so
     /// it is tried twice more within a twentieth of a second: a launch waits
@@ -335,20 +339,31 @@ enum Store {
         case .missing:
             stuck.remove(file)
             return nil
-        case .empty: return nil
-        case .damaged: break
+        case .empty, .damaged: break
         case .shut(let error): why = error
         }
-        // Read again and again in a run, and tried once: it is set aside at
-        // the next launch that can, with nothing of this run in its place.
-        guard !stuck.contains(file) else { return nil }
-        let waits = passing(why)
-        if !waits { quarantine(file) }
-        let moved = !FileManager.default.fileExists(atPath: file.path)
-        if !moved { stuck.insert(file) }
-        NSLog("Lun: %@ didn't read; %@", file.lastPathComponent,
-              moved ? "set aside" : waits ? "it is left for the next launch, and isn't written over" : "it couldn't be set aside, and isn't written over")
-        return nil
+        // Found before the file is moved, so there is no moment with neither.
+        let copy = Backups.newest(of: file, decode)
+        if case .empty = found {
+            if copy == nil { return nil }
+        } else {
+            // Read again and again in a run, and tried once: it is set aside
+            // at the next launch that can, with nothing of this run in its
+            // place.
+            guard !stuck.contains(file) else { return copy?.value }
+            let waits = passing(why)
+            if !waits { quarantine(file) }
+            let moved = !FileManager.default.fileExists(atPath: file.path)
+            if !moved { stuck.insert(file) }
+            NSLog("Lun: %@ didn't read; %@", file.lastPathComponent,
+                  moved ? "set aside" : waits ? "it is left for the next launch, and isn't written over" : "it couldn't be set aside, and isn't written over")
+        }
+        if let copy, !stuck.contains(file) {
+            let data = copy.data
+            Disk.write(file, now: true) { data }
+            NSLog("Lun: %@ is back as its newest copy has it", file.lastPathComponent)
+        }
+        return copy?.value
     }
 
     private enum Found<T> {
@@ -488,6 +503,9 @@ enum Disk {
             let aside = folder.appendingPathComponent(".\(file.lastPathComponent).\(turn).writing")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             guard (try? data.write(to: aside)) != nil else { return }
+            // Its copies, with no lock held: the last runs after the rename.
+            Backups.before(replacing: file, with: data.count)
+            defer { Backups.wrote(file, data.count) }
             lock.lock()
             defer { lock.unlock() }
             if newest[file] == turn, rename(aside.path, file.path) == 0 { return }

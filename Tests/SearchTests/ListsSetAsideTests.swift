@@ -179,6 +179,8 @@ final class ListsSetAsideTests: XCTestCase {
         let browser = window()
         defer { close(browser) }
         Disk.drain()
+        // No copy of it to go back to (BackupsTests has that).
+        try? files.removeItem(at: Backups.own.folder)
         let bad = try damage("windows.json", cutWindows)
         try whileLocked { XCTAssertTrue(Browsers.read().isEmpty) }
 

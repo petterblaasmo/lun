@@ -90,6 +90,7 @@ enum TestWorld {
     /// - The spaces: spaces.json and Spaces.known. A test that wrote a
     ///   space before the home (ProfilesTests) had the next test's window
     ///   open in that space.
+    /// - The copies of all of them (Backups).
     ///
     /// TEST_LEAKS=1 prints what each test had left changed, by name.
     @MainActor
@@ -124,6 +125,10 @@ enum TestWorld {
             left.append("spaces")
         }
         Disk.drain()
+        // And the copies of all of these, which a file that doesn't read
+        // goes back to: another test's lists.
+        Backups.tidying.sync {}
+        try? FileManager.default.removeItem(at: Backups.own.folder)
         if let last, !left.isEmpty, ProcessInfo.processInfo.environment["TEST_LEAKS"] != nil {
             print("LEFT by \(last): \(left.joined(separator: ", "))")
         }
