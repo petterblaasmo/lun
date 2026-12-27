@@ -81,7 +81,7 @@ import time
 import traceback
 import uuid
 import zipfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -314,15 +314,27 @@ class Try:
             # The bench refused, was silent for 30 s, or is gone.
             ok, said = (False, str(error)) if sv.pids() else (False, "Lun quit")
         if ok is False:
-            # A report comes a few seconds after the crash.
+            # A report comes a few seconds after the crash, or a minute (late).
             until(5, lambda: len(crashes(self.bundle)) > self.crashed, 1)
-            reports = crashes(self.bundle)
-            said += "".join(f"; {each}" for each in reports[self.crashed:])
-            self.crashed = len(reports)
+            said += self.reported()
         self.steps.append(Step(name, slept, ok, said))
         mark = {True: "ok   ", False: "FAIL ", None: "  -  "}[ok]
         print(f"  {mark}{name + (' (slept)' if slept else ''):18}{said}  [{time.time() - begun:.1f} s]", flush=True)
         return ok is not False
+
+    def reported(self) -> str:
+        """Its crash reports not told of yet, to end a step's words with."""
+        reports, before = crashes(self.bundle), self.crashed
+        self.crashed = len(reports)
+        return "".join(f"; {each}" for each in reports[before:])
+
+    def late(self) -> None:
+        """Reports that came after their step, on the first that failed and
+        names none."""
+        for n, step in enumerate(self.steps):
+            if step.ok is False and " crashed: " not in step.said:
+                self.steps[n] = replace(step, said=step.said + self.reported())
+                return
 
     def mentions(self, words: dict) -> bool:
         """Whether its package still has the question `words`."""
@@ -620,6 +632,7 @@ def main() -> int:
     summary = {"when": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "lun": info["CFBundleShortVersionString"],
                "commit": commit, "macos": platform.mac_ver()[0], "managers": []}
     packages = Path(tempfile.mkdtemp(prefix="lun-password-managers-store-"))
+    tried: dict = {}
     try:
         print("An extension made here, first")
         works = False
@@ -648,19 +661,22 @@ def main() -> int:
                 print(f"  not checked, {told_of['why']}")
                 continue
             print(f"  {found.version} in the store")
-            tries = []
+            tries = tried[manager.key] = []
             for turn in (1, 2):
                 if turn == 2:
                     print("  once more, from nothing")
                 one = Try(manager.key, KNOWN[manager.key], out, package, manager.id, found.version)
                 told_of["why"] = attempt(one)
                 tries.append(one)
-                told_of["attempts"].append(told(one))
                 told_of["result"] = verdict([t.steps for t in tries])
                 if told_of["result"] == "passed":
                     break
     finally:
         shutil.rmtree(packages, ignore_errors=True)
+        for told_of in summary["managers"]:
+            for one in tried.get(told_of["key"], []):
+                one.late()
+                told_of["attempts"].append(told(one))
         (out / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
     print("\n" + table(summary["managers"]) + f"\n\n{out}")
     results = [manager["result"] for manager in summary["managers"]]
