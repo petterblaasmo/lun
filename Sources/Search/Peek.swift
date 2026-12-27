@@ -422,6 +422,12 @@ struct PeekLayer: View {
     /// The page's own corners in the window, which a kept peek ends with.
     let corner: CGFloat
     let squareTop: Bool
+    /// The window's own ground past the page, at its far side and its foot.
+    let gap: CGFloat
+    /// The side panel's width beside the page, 0 without it.
+    let panel: CGFloat
+    /// The tabs are at the right, and the far side is the left.
+    let farLeft: Bool
 
     var body: some View {
         // The room there is for a peek, always here though empty without
@@ -433,7 +439,7 @@ struct PeekLayer: View {
                 // Kept, it is gone by the time the panel is the page: left up
                 // until then, the whole window lit up at once at the end.
                 if browser.peekInFront {
-                    Palette.scrimDeep
+                    PeekDimming(corner: corner, squareTop: squareTop, gap: gap, panel: panel, farLeft: farLeft)
                         .contentShape(Rectangle())
                         .onTapGesture { browser.closePeek() }
                         .opacity(browser.peekGrowth == nil ? 1 : 0)
@@ -456,6 +462,31 @@ struct PeekLayer: View {
         let share = origin.anchor(in: panel.offsetBy(dx: room.minX, dy: room.minY))
         return UnitPoint(x: (panel.minX + share.x * panel.width) / room.width,
                          y: (panel.minY + share.y * panel.height) / room.height)
+    }
+}
+
+/// The page's card dimmed, and the side panel's beside it. The window's
+/// ground round them is left as it is on every side: it was darker past the
+/// page and under it, and not above it or by the tabs.
+struct PeekDimming: View {
+    let corner: CGFloat
+    let squareTop: Bool
+    let gap: CGFloat
+    let panel: CGFloat
+    let farLeft: Bool
+
+    var body: some View {
+        HStack(spacing: gap > 0 ? gap : 1) {
+            if panel > 0, farLeft { card.frame(width: panel) }
+            card
+            if panel > 0, !farLeft { card.frame(width: panel) }
+        }
+        .padding(.bottom, gap)
+        .padding(farLeft ? .leading : .trailing, gap)
+    }
+
+    private var card: some View {
+        Metrics.cardOutline(corner, squareTop: squareTop).fill(Palette.scrimDeep)
     }
 }
 
