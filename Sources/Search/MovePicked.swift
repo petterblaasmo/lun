@@ -9,7 +9,8 @@ import Foundation
 //
 // Tabs put side by side, however it was done, and a divider let go are one
 // step back the same way (#1569): apart again where they were, every one
-// still open, or the sizes there were.
+// still open, or the sizes there were. So is a tab group kept as a folder
+// (Browser.keepAsFolder): the group again, its pages loose tabs in it.
 
 extension Browser {
     /// What makes a tab the pin it is, to make it that pin again.
@@ -40,7 +41,8 @@ extension Browser {
     /// folder, the space's groups and folders, its splits and its pins.
     struct MoveUndo {
         /// `split`: tabs put side by side. `resize`: a divider moved.
-        enum Kind { case move, split, resize }
+        /// `folder`: a tab group kept as a pin folder.
+        enum Kind { case move, split, resize, folder }
         let id = UUID()
         let kind: Kind
         weak var browser: Browser?
@@ -63,9 +65,9 @@ extension Browser {
     static var lastMove: MoveUndo?
     private static var moving = false
 
-    /// The row as compared for ⌘Z: order, groups, folders and splits; for a
-    /// split or its sizes the tab in front too, as for a close (closeScene),
-    /// whichever page of a split has the keys.
+    /// The row as compared for ⌘Z: order, groups, folders and splits; for
+    /// anything but a move the tab in front too, as for a close
+    /// (closeScene), whichever page of a split has the keys.
     private func moveScene(_ kind: MoveUndo.Kind) -> [String] {
         [spaceID.uuidString] + tabs.map { "\($0.id)/\($0.groupID?.uuidString ?? "")/\($0.pinFolder?.uuidString ?? "")" }
             + tabGroups.map { "\($0.id)/\($0.collapsed)" } + pinFolders.map { "\($0.id)/\($0.parent?.uuidString ?? "")" }
@@ -125,6 +127,13 @@ extension Browser {
         if last.kind == .split {
             takeBackPins(last.pins, standIns: Set(tabs.filter { $0.pin != nil && !were.contains($0.id) }.map(\.id)))
         }
+        if last.kind == .folder {
+            // The pages pinned for the folder: loose tabs again.
+            for tab in tabs where tab.pin != nil && were.contains(tab.id) && last.pins[tab.id] == nil {
+                clearPin(tab)
+                armSwipeClose(tab)
+            }
+        }
         restoreSplits(last.splits)
         let place = Dictionary(last.row.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { a, _ in a })
         // A tab opened since the move (none while it can be undone) keeps
@@ -150,6 +159,7 @@ extension Browser {
         case .move: announce("Move undone")
         case .split: announce("Split undone")
         case .resize: announce("Resize undone")
+        case .folder: announce("Folder undone")
         }
     }
 

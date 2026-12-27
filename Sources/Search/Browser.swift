@@ -3329,8 +3329,8 @@ final class Browser: NSObject, ObservableObject {
     }
 
     /// A tab's pin bits dropped; it stays where it is in the row, so a pair
-    /// taken out together keeps its order (see unpin).
-    private func clearPin(_ tab: Tab) {
+    /// taken out together keeps its order (see unpin, undoMove).
+    func clearPin(_ tab: Tab) {
         if editingPin == tab.id { editingPin = nil }
         if tab.everywhere, let id = tab.pinID {
             // One every space shows: out of them all, as unpinning in one

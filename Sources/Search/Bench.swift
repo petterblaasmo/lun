@@ -5080,6 +5080,10 @@ final class Bench {
             } else if request["fold"] as? Bool == true {
                 guard let group else { answer(["error": "no group “\(named)”"]); return }
                 browser.toggleTabGroup(group.id)
+            } else if request["keep"] as? Bool == true {
+                // Keep as Folder, from its heading's menu.
+                guard let group, browser.canKeepAsFolder(group.id) else { answer(["error": "no group “\(named)” to keep"]); return }
+                browser.keepAsFolder(group.id)
             } else if request["newTab"] as? Bool == true {
                 // New Tab in Group, from its heading's menu.
                 guard let group else { answer(["error": "no group “\(named)”"]); return }

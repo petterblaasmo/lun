@@ -151,6 +151,59 @@ extension Browser {
         return made.id
     }
 
+    // MARK: - a tab group kept as a folder
+
+    /// Whether a group's menu offers Keep as Folder: where the rows show
+    /// folders, and with a page in it, or in a group inside it, that can be
+    /// a pin.
+    func canKeepAsFolder(_ id: UUID) -> Bool {
+        layout.showsPinFolders && !isPrivate && !isPopup
+            && GroupTree.subtree(of: id, in: tabGroups).contains { !keepable(in: $0).isEmpty }
+    }
+
+    /// The pages of a group, not of the groups inside it, that can be pins:
+    /// no empty tab, none of Search's own pages, and no agent's tab, which
+    /// stays the agent's.
+    private func keepable(in group: UUID) -> [Tab] {
+        tabs(in: group).filter { $0.isWeb && !$0.shy && !$0.bench && $0.page == nil }
+    }
+
+    /// Keep as Folder, in a group's menu: a pin folder of its name, folded
+    /// if the group was, its pages pinned rows in it in their order, and the
+    /// groups inside it folders inside that one. No page is loaded again:
+    /// each tab stays the tab it is. A tab that can't be a pin stays behind,
+    /// loose or in the group that held this one. The colour goes, as a
+    /// folder has none, and pages side by side come apart, as a folder's
+    /// lines hold one page each (takesFolder). One step for ⌘Z.
+    func keepAsFolder(_ id: UUID) {
+        guard canKeepAsFolder(id) else { return }
+        // As it all is now: a group goes with its last tab (pin). The one
+        // holding another comes before it.
+        let groups = tabGroups
+        let inside = GroupTree.subtree(of: id, in: groups)
+        let pages = Dictionary(uniqueKeysWithValues: inside.map { ($0, keepable(in: $0)) })
+        undoableMove(.folder) {
+            var made: [UUID: UUID] = [:]
+            for member in inside {
+                // One with nothing to keep, in it or further in: no folder.
+                guard let group = groups.first(where: { $0.id == member }),
+                      GroupTree.subtree(of: member, in: groups).contains(where: { pages[$0]?.isEmpty == false }),
+                      let folder = newPinFolder(named: group.name, in: group.parent.flatMap { made[$0] }, rename: false)
+                else { continue }
+                made[member] = folder
+                let rows = pages[member] ?? []
+                for tab in rows {
+                    leaveSplit(tab)
+                    pin(tab, listed: true)
+                }
+                movePins(rows, into: folder)
+                setPinFolderFolded(folder, group.collapsed)
+            }
+            // What is left of them, the innermost first.
+            for member in inside.reversed() { removeTabGroup(member) }
+        }
+    }
+
     func renamePinFolder(_ id: UUID, to name: String) {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         var folders = pinFolders
