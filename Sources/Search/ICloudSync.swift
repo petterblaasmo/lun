@@ -9,8 +9,8 @@ import IOKit
 // person's own iCloud. On for a new install once the welcome is left, off
 // for anyone who had Search before until they turn it on (SyncDefault.swift;
 // Settings › General › Sync with iCloud, or the What's New card). The rules
-// are SYNC.md, here and in the Search-iOS repository, followed to the
-// letter: change it there and here, or not at all.
+// are SYNC.md, followed to the letter. It is the only copy, for the iPhone's
+// app too: a rule changes there first, then in both apps.
 //
 //   - CloudKit container iCloud.com.lunbrowser.lun, the private
 //     database, one zone "Search", one record type "Item". CKSyncEngine.

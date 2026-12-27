@@ -4,7 +4,7 @@ import AppKit
 import CloudKit
 @testable import Search
 
-/// Sync with iCloud (ICloudSync.swift), against SYNC.md in Search-iOS: the
+/// Sync with iCloud (ICloudSync.swift), against SYNC.md: the
 /// JSON both apps read, latest wins, joining merges, no echo, what never
 /// goes up. CloudKit itself never runs here: the engine is a stand-in that
 /// keeps what would be sent and hands over what iCloud "has", and this Mac
