@@ -6,7 +6,8 @@ import QuartzCore
 // a few frames. A trackpad or a mouse that scrolls in points is smooth
 // already and is left alone.
 //
-// On unless turned off in Settings › Keyboard & Mouse. Each notch is taken
+// Off for everyone (RetiredSettings.fixed): a glided notch cost three to five
+// times the processor time of a plain one. With it on, each notch is taken
 // from the page and given back as small steps in points, driven on display
 // vsync with a critically-damped spring so velocity ramps smoothly from zero,
 // chains seamlessly across rapid notches, clamps frame-drop spikes on heavy

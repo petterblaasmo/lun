@@ -46,7 +46,9 @@ enum RetiredSettings {
         "tabs.pinCounts", "tabs.give", "motion.light", "tabs.frontBeside", "tabs.swipeBackCloses",
         "tabs.undoReopens", "tabs.popupWindows", "links.little.tabs", "reader.follows", "video.keys",
         "pins.folders", "field.window", "newtab.arc", "commandbar", "privacy.httpsFirst",
-        "links.peek.stays", "links.optionSplit", "wheel.smooth", "pages.bounce",
+        "links.peek.stays", "links.optionSplit", "pages.bounce",
+        // Always off (see `fixed`).
+        "wheel.smooth",
         // The downloads button, always there (29 Nov 2026): off, it showed
         // only while a file came in, and with no row to turn it on the list
         // was behind ⇧⌘J, the History menu and a typed command alone.
@@ -128,8 +130,14 @@ enum RetiredSettings {
         ("tabs.popupWindows", true), ("links.little.tabs", true), ("reader.follows", true),
         ("video.keys", true), ("pins.folders", true), ("field.window", true),
         ("newtab.arc", true), ("commandbar", true),
-        ("links.peek.stays", true), ("links.optionSplit", true), ("wheel.smooth", true), ("pages.bounce", true),
+        ("links.peek.stays", true), ("links.optionSplit", true), ("pages.bounce", true),
         ("downloads.button", true),
+        // A mouse wheel's notches gliding: fixed on, then off (28 Dec 2026).
+        // Each notch is played as up to thirty scroll events, and cost three
+        // to five times the processor time of a plain one, measured in Lun
+        // (Tests/scroll_cost.py --glide). Written off, so the "on" from
+        // before goes too.
+        ("wheel.smooth", false),
         // Appearance (1 Dec 2026): the loading line, animated downloads and
         // the Liquid Glass tab wherever the Mac has it on; the sidebar
         // button and the Home bookmarks on a new tab off.

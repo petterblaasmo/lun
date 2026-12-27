@@ -137,6 +137,23 @@ final class RetiredSettingsTests: XCTestCase {
         XCTAssertEqual(store.object(forKey: "tabs.sleep.dim") as? Bool, false)
     }
 
+    /// A mouse wheel's notches go to the page as they come: Smooth scrolling
+    /// with a mouse wheel, fixed on before, is fixed off for what it cost,
+    /// and the "on" written then is turned off.
+    func testAMouseWheelDoesNotGlide() throws {
+        XCTAssertNil(SettingsIndex.item("wheel.smooth"))
+        XCTAssertTrue(RetiredSettings.fixed.contains { $0.key == "wheel.smooth" && $0.value as? Bool == false })
+
+        let name = "wheel-\(UUID().uuidString)"
+        let store = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { store.removePersistentDomain(forName: name) }
+        store.set(true, forKey: "wheel.smooth")
+        RetiredSettings.settle(store)
+        XCTAssertEqual(store.object(forKey: "wheel.smooth") as? Bool, false)
+        RetiredSettings.settle(store)
+        XCTAssertEqual(store.object(forKey: "wheel.smooth") as? Bool, false)
+    }
+
     /// Your own style for a site is Boost, which has no switch (1 Dec 2026):
     /// fixed on, an "off" from before put aside, and pages wear their Boost.
     func testSiteStylesAreFixedOnForBoost() throws {
