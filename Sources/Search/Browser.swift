@@ -5763,7 +5763,7 @@ final class Browser: NSObject, ObservableObject {
                 // what it always was.
                 twinID: mirrors && twinnable(tab) ? tab.twinID : nil,
                 lifted: liftedIDs.contains(tab.id) ? tab.id : nil,
-                unseen: tab.pin != nil && !tab.looked && !visibleTabIDs.contains(tab.id) ? true : nil
+                unseen: tab.pin != nil && !tab.looked && !visible.contains(tab.id) ? true : nil
             ))
         }
         // The tab you were on isn't kept — a private one: the one kept just
