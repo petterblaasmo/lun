@@ -354,9 +354,9 @@ struct IconTile: View, Equatable {
             LiveGround()
                 .modifier(LiveTurn())
         } else if selected {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash)
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.wash).transition(.resting)
         } else if hovering {
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.hover)
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(greys.hover).transition(.resting)
         }
     }
 }

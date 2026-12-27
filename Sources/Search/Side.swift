@@ -3452,15 +3452,7 @@ private struct PinSquare: View, Equatable {
                      icon: glyph, ring: squareGround, under: browser.tabNumbers, of: tab.id)
         .frame(width: width, height: height)
         .background {
-            ZStack {
-                // At once under the live ground's fade, and out from under
-                // it at once: cross-faded, the square went pale on its way.
-                if !live {
-                    RoundedRectangle(cornerRadius: corner, style: .continuous)
-                        .fill(selected ? greys.wash :
-                              hovering ? greys.tileHover : greys.tile)
-                        .transition(.identity)
-                }
+            Group {
                 if live {
                     // Darker than the resting squares' grey by as much as a live
                     // row is darker than the white it sits on (Drice: the live
@@ -3474,6 +3466,11 @@ private struct PinSquare: View, Equatable {
                         }
                     }
                     .modifier(LiveTurn())
+                } else {
+                    RoundedRectangle(cornerRadius: corner, style: .continuous)
+                        .fill(selected ? greys.wash :
+                              hovering ? greys.tileHover : greys.tile)
+                        .transition(.resting)
                 }
             }
             .animation(Motion.quick, value: live)
@@ -3928,9 +3925,11 @@ private struct SideRow: View, Equatable {
         } else if selected {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(greys.wash)
+                .transition(.resting)
         } else if hovering {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(greys.hover)
+                .transition(.resting)
         }
     }
 

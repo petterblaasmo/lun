@@ -1412,6 +1412,12 @@ extension AnyTransition {
     /// under the tab picked, faded where it was.
     static var ground: AnyTransition { .asymmetric(insertion: .identity, removal: .opacity) }
 
+    /// What a tab wears under it when it isn't in front, a tile's grey or
+    /// the one under the pointer: gone as the tab's ground comes, and back
+    /// as that fades. The greys let what is under them through, and two at
+    /// once were darker than either.
+    static var resting: AnyTransition { .asymmetric(insertion: .opacity, removal: .identity) }
+
     /// A small sign: a badge, a tick, a count.
     static var pop: AnyTransition { pop(from: .center) }
 

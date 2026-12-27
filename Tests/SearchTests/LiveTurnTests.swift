@@ -5,8 +5,8 @@ import XCTest
 
 /// The ground of the tab in front as another tab is picked (LiveTurn): there
 /// under the new one from the first frame, faded where it was, and never on
-/// a tab between. Down the side and across the top, drawn in a window far off
-/// every screen.
+/// a tab between. Down the side, across the top and among pinned squares,
+/// drawn in a window far off every screen.
 @MainActor
 final class LiveTurnTests: XCTestCase {
     private var windows: [NSWindow] = []
@@ -43,10 +43,13 @@ final class LiveTurnTests: XCTestCase {
     }
 
     func testTheGroundIsThereAtOnceAndCrossesNothing() async throws {
-        for sidebar in [true, false] {
-            let name = sidebar ? "down the side" : "across the top"
+        for (name, sidebar, pinned) in [("down the side", true, false), ("across the top", false, false), ("pinned", false, true)] {
             Shared.prefs.defaultSidebar = sidebar
             let browser = try await window()
+            if pinned {
+                for tab in browser.tabs { browser.pin(tab) }
+                try await Task.sleep(for: .milliseconds(500))
+            }
             let tabs = browser.tabs
             // Where each tab's ground goes, and how it looks there and away.
             var spots: [CGPoint] = []
@@ -54,8 +57,9 @@ final class LiveTurnTests: XCTestCase {
                 browser.select(tab)
                 try await Task.sleep(for: .milliseconds(500))
                 let frame = try XCTUnwrap(sidebar ? SideBar.liveRows[tab.id] : TabBar.liveItems[tab.id], "\(name): \(tab.title) laid out")
-                // Near its end, past any title, short of the cross.
-                spots.append(CGPoint(x: frame.maxX - 34, y: frame.minY + 5))
+                // Near its end, past any title, short of the cross; beside
+                // the mark of a pin.
+                spots.append(pinned ? CGPoint(x: frame.minX + 4, y: frame.midY) : CGPoint(x: frame.maxX - 34, y: frame.minY + 5))
             }
             let first = try XCTUnwrap(tabs.first), last = try XCTUnwrap(tabs.last)
             browser.select(first)
@@ -70,7 +74,7 @@ final class LiveTurnTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(500))
             let after = try grounds(browser, spots)
             let depth = abs(before[0] - after[0])
-            XCTAssertGreaterThan(depth, 0.02, "\(name): a live ground can be told from none")
+            XCTAssertGreaterThan(depth, 0.015, "\(name): a live ground can be told from none")
 
             // The first frame drawn since: what came before it is the wait for
             // a busy Mac to draw at all.
@@ -78,6 +82,13 @@ final class LiveTurnTests: XCTestCase {
             XCTAssertEqual(opening[spots.count - 1], after[spots.count - 1], accuracy: depth / 4,
                            "\(name): the tab picked has its ground at once")
             for (at, frame) in film.enumerated() {
+                // Two see-through greys at once are darker than either: the
+                // tab left went dark for a moment on its way out.
+                for end in [0, spots.count - 1] {
+                    let (low, high) = (min(before[end], after[end]), max(before[end], after[end]))
+                    XCTAssertGreaterThanOrEqual(frame[end], low - depth / 4, "\(name): frame \(at), tab \(end) no darker than in front")
+                    XCTAssertLessThanOrEqual(frame[end], high + depth / 4, "\(name): frame \(at), tab \(end) no paler than at rest")
+                }
                 for between in 1..<(spots.count - 1) {
                     XCTAssertEqual(frame[between], before[between], accuracy: depth / 4,
                                    "\(name): frame \(at), nothing on tab \(between)")

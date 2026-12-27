@@ -1533,14 +1533,17 @@ private struct TabPill: View, Equatable {
         } else if selected {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(greys.wash)
+                .transition(.resting)
         } else if hovering, stands {
             StandingTab(flares: false).fill(greys.hover)
+                .transition(.resting)
         } else if hovering {
             // A pin or a mark rests on the tile grey, which the plain hover
             // is fainter than: it takes the step above it instead.
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill((pinned || compact) && !stands ? greys.tileHover : greys.hover)
-        } else if (pinned || compact) && !stands || rowCarrying {
+                .transition(.resting)
+        } else if (pinned || compact) && !stands {
             // A letter with nothing behind it reads as debris. A pinned tab
             // keeps a faint ground of its own so the block of them reads as
             // one thing, and a tab down to its mark stands in the same place:
@@ -1548,7 +1551,10 @@ private struct TabPill: View, Equatable {
             // grey says it for the mark. The live, selected and hovered
             // grounds above are unchanged, so a mark wears this one only
             // while it is none of those.
-            //
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(greys.tile)
+                .transition(.resting)
+        } else if rowCarrying {
             // So does every tab of the run while one is carried along it: a
             // tab just passed lies half under the one carried, its title at
             // its left under it too, and the half left showing was nothing,

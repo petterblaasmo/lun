@@ -292,9 +292,9 @@ private struct SplitTabHalf: View {
             .clipShape(shape)
             .modifier(LiveTurn())
         } else if browser.selectedTabIDs.contains(tab.id) {
-            shape.fill(greys.washOnTile)
+            shape.fill(greys.washOnTile).transition(.resting)
         } else if hovering {
-            shape.fill(greys.hoverOnTile)
+            shape.fill(greys.hoverOnTile).transition(.resting)
         }
     }
 
