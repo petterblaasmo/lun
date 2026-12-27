@@ -3,8 +3,8 @@ import AppKit
 /// A right-click on the column where there is no tab, pin or button of its
 /// own to answer it — the space under the tabs, the gaps between groups,
 /// the band at the top, the foot round its buttons — as Arc's sidebar
-/// answers one: a new tab, a new folder, what is on the clipboard, and the
-/// column's own settings. Right-clicks on a tab, a pin, a group or a
+/// answers one: a new tab, a new folder or space, what is on the clipboard,
+/// and the column's own settings. Right-clicks on a tab, a pin, a group or a
 /// folder keep their own menus. With the tabs across the top, the empty
 /// run after them answers with the same menu, less what only the column
 /// has (#1318, upstream Search #2293).
@@ -63,6 +63,9 @@ enum ColumnMenu {
                 LiveFolders.ask(for: browser, in: nil)
             }
         }
+        if browser.canMakeSpace {
+            add("New Space…") { [weak browser] in browser?.askForSpace() }
+        }
         if let url = pasted(for: browser) {
             menu.addItem(.separator())
             add("Paste and Go") { [weak browser] in browser?.open(url, foreground: true) }
@@ -82,7 +85,7 @@ enum ColumnMenu {
     static func making(for browser: Browser) -> NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        if browser.prefs.usesSpaces, !browser.isPrivate {
+        if browser.canMakeSpace {
             menu.addItem(item("New Space…") { [weak browser] in browser?.askForSpace() })
         }
         if browser.layout.showsPinFolders, !browser.isPrivate, !browser.websitePopup {

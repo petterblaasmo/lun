@@ -81,7 +81,7 @@ enum AddressCommand: Equatable {
     /// Some only mean something once the feature behind them is even on.
     func available(in browser: Browser) -> Bool {
         switch self {
-        case .newSpace: return browser.showsSpaces
+        case .newSpace: return browser.canMakeSpace
         case .menu(let id): return Self.offers(id, in: browser)
         default: return true
         }

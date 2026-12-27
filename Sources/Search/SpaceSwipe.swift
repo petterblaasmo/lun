@@ -787,6 +787,7 @@ final class SpaceSwipe {
     /// the last space is the card for a new one.
     func slide(_ browser: Browser, to target: Int, from here: Int) {
         let width = SpaceSwipe.page(browser)
+        var target = target
         if browser.makingSpace, target != browser.spaces.count {
             browser.cancelSpaceCreation()
             // Off the card now, the rows where they are: left on it until
@@ -794,6 +795,10 @@ final class SpaceSwipe {
             // stopped, the next stroke back started from the card again,
             // and brought that same space back.
             browser.makingSpace = false
+            // Spaces are off, and the card was only looked at: back to the
+            // space it came over, not to the last of those kept from when
+            // they were on.
+            if !browser.showsSpaces { target = taken(browser) }
             let shift = CGFloat(browser.spaces.count - taken(browser)) * width
             browser.spaceSwipe -= shift
             SwipeGlide.rebase(by: -shift)
