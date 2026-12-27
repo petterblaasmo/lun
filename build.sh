@@ -288,10 +288,16 @@ cp Mermaid/mermaid.js Mermaid/LICENSE "$APP/Contents/Resources/Mermaid/"
 # what the app weighed (6.5 MB of binary, 2.7 without them), and nothing the
 # app reads while it runs. They are kept beside the build instead, as a dSYM
 # that turns the addresses in a crash report back into names (Console, or
-# atos -o build/Lun.app.dSYM/Contents/Resources/DWARF/Search).
+# atos -o build/Lun.app.dSYM/Contents/Resources/DWARF/Search). A release's go
+# up with it (release.sh): the next build here deletes them.
 if [ "$CONFIG" = "release" ]; then
   rm -rf "$APP.dSYM"
-  dsymutil "$BINARY" -o "$APP.dSYM" 2>/dev/null || echo "no dSYM this time" >&2
+  if ! dsymutil "$BINARY" -o "$APP.dSYM" 2>/dev/null; then
+    # A plain build goes on without. One people get stops here, before
+    # Apple is asked for anything: its crash reports could never be read.
+    [ "$STEP" = "app" ] || { echo "no dSYM: a release's crash reports can't be read without one" >&2; exit 1; }
+    echo "no dSYM this time" >&2
+  fi
   strip -x "$APP/Contents/MacOS/$NAME"
   strip -x "$APP/Contents/Helpers/lun"
   strip -x "$TILE/Contents/MacOS/LunDockTile"

@@ -13,7 +13,8 @@
 #      Apple silicon: Lun.dmg for people; Lun.zip, appcast.json and
 #      appcast.json.zip for the updater. Intel: Lun-Intel.dmg, Lun-Intel.zip,
 #      appcast-intel.json and appcast-intel.json.zip. And the developer tools
-#      packages each feed offers, named for their chip.
+#      packages each feed offers, named for their chip, and each chip's crash
+#      symbols, Lun-<version>-dSYM-<chip>.zip.
 #
 # A release is both builds or neither: nothing is uploaded until both are
 # made, so a failure in the second leaves GitHub as it was.
@@ -75,18 +76,46 @@ export SEARCH_BUILD="$(date +%Y%m%d%H%M)"
 ./build.sh release "$STEP"
 SEARCH_ARCH=x86_64 ./build.sh release "$STEP"
 
-# Each app carries its Dock tile plug-in, built for its own chip and signed
-# inside it: the Dock on an Intel Mac loads only an Intel plug-in.
-for PAIR in "build/Lun.app arm64" "build/intel/Lun.app x86_64"; do
-  set -- $PAIR
-  TILE="$1/Contents/PlugIns/LunDockTile.docktileplugin"
-  [ "$(lipo -archs "$TILE/Contents/MacOS/LunDockTile")" = "$2" ] || { echo "$TILE is not a $2 plug-in" >&2; exit 1; }
-  codesign --verify --strict "$TILE" || { echo "$TILE is not signed" >&2; exit 1; }
-done
+# The UUID a binary and its dSYM share, or nothing.
+uuid() { dwarfdump --uuid "$1" 2>/dev/null | awk '{ print $2 }'; }
 
-FILES=(build/Lun.dmg build/Lun.zip build/appcast.json build/appcast.json.zip build/devtools/*.zip
-       build/intel/Lun-Intel.dmg build/intel/Lun-Intel.zip build/intel/appcast-intel.json build/intel/appcast-intel.json.zip
-       build/intel/devtools/*.zip)
+# What each build left, looked over and added to what is uploaded: its chip,
+# its folder, and what its files and its feed are called (build.sh).
+FILES=()
+gather() {
+  local CHIP="$1" OUT="$2" PACK="$3" FEED="$4" BUNDLE BINARY ID
+  # Each app carries its Dock tile plug-in, built for its own chip and signed
+  # inside it: the Dock on an Intel Mac loads only an Intel plug-in.
+  local TILE="$OUT/Lun.app/Contents/PlugIns/LunDockTile.docktileplugin"
+  [ "$(lipo -archs "$TILE/Contents/MacOS/LunDockTile")" = "$CHIP" ] || { echo "$TILE is not a $CHIP plug-in" >&2; exit 1; }
+  codesign --verify --strict "$TILE" || { echo "$TILE is not signed" >&2; exit 1; }
+
+  # The names a crash report's addresses stand for. What people run is
+  # stripped, so these are the only copy, and the next build deletes them.
+  # The app's and the developer tools packages' in one ZIP, named for the
+  # version and the chip (docs/RELEASES.md says how to read a report).
+  local SYMBOLS="build/symbols/Lun-$VERSION-dSYM-$CHIP"
+  rm -rf "$SYMBOLS" "$SYMBOLS.zip"
+  mkdir -p "$SYMBOLS"
+  for BUNDLE in "$OUT/Lun.app" "$OUT"/devtools/*.bundle; do
+    BINARY="$(basename "${BUNDLE%.*}")"
+    ID="$(uuid "$BUNDLE/Contents/MacOS/$BINARY" || true)"
+    { [ -n "$ID" ] && [ "$ID" = "$(uuid "$BUNDLE.dSYM")" ]; } || { echo "$BUNDLE.dSYM is missing, or another build's" >&2; exit 1; }
+    ditto "$BUNDLE.dSYM" "$SYMBOLS/$(basename "$BUNDLE").dSYM"
+    # Only dsymutil reads these, to join two dSYMs.
+    rm -rf "$SYMBOLS/$(basename "$BUNDLE").dSYM/Contents/Resources/Relocations"
+  done
+  # Every source file is in there by its full path. The home folder's name is
+  # blanked, at the same length: the rest is found by counting bytes.
+  find "$SYMBOLS" -type f -exec perl -pi -e 's/\Q$ENV{HOME}\E/"\/" . "_" x (length($ENV{HOME}) - 1)/ge' {} +
+  ditto -c -k --norsrc --noextattr --noacl --keepParent "$SYMBOLS" "$SYMBOLS.zip"
+  rm -rf "$SYMBOLS"
+
+  FILES+=("$OUT/$PACK.dmg" "$OUT/$PACK.zip" "$OUT/$FEED" "$OUT/$FEED.zip" "$OUT"/devtools/*.zip "$SYMBOLS.zip")
+}
+gather arm64 build Lun appcast.json
+gather x86_64 build/intel Lun-Intel appcast-intel.json
+
 for FILE in "${FILES[@]}"; do
   [ -f "$FILE" ] || { echo "$FILE is missing" >&2; exit 1; }
 done
