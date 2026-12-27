@@ -3124,7 +3124,7 @@ extension Extensions: WKWebExtensionControllerDelegate {
             return
         }
         if port.applicationIdentifier == ExtensionSocket.name {
-            ExtensionSocket.connect(port, from: extensionContext.uniqueIdentifier)
+            ExtensionSocket.connect(port, from: extensionContext)
             return
         }
         if [ExtensionWatch.groupsPort, ExtensionWatch.idlePort, ExtensionWatch.panelPort].contains(port.applicationIdentifier) {
