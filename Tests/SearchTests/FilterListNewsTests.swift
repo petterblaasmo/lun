@@ -32,7 +32,7 @@ final class FilterListNewsTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
-    private static let old = "202612271202", new = "202701031202", newer = "202701101202"
+    private nonisolated static let old = "202612271202", new = "202701031202", newer = "202701101202"
     private static let titles = ["easylist.txt": "EasyList", "easyprivacy.txt": "EasyPrivacy"]
 
     private func text(_ name: String, _ version: String, _ rules: String = "||ads.example^") -> String {
