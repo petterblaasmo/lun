@@ -48,7 +48,6 @@ enum KeptSettings {
         guard kept.isEmpty else { return }
         keep("refusesCookieBanners", \.refusesCookieBanners)
         keep("copiesCapturesOnly", \.copiesCapturesOnly)
-        keep("homeTiles", \.homeTiles)
         keep("animatesDownloads", \.animatesDownloads)
         keep("tabClickRenames", \.tabClickRenames)
         keep("clearKeepsFront", \.clearKeepsFront)

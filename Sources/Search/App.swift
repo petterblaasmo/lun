@@ -531,11 +531,6 @@ struct SearchApp: App {
                 Button("Bookmark All Tabs\u{2026}") { browser.bookmarkAllTabs() }
                     .shortcut("bookmarks.addAll")
                     .disabled(!browser.canBookmarkAllTabs)
-                if browser.prefs.homeTiles {
-                    // Settings › Site tiles on a new tab (HomeTiles.swift).
-                    Button("Add This Page to New Tabs") { browser.active.map { browser.addTile(from: $0) } }
-                        .disabled(!(browser.active.map(browser.offersTile) ?? false))
-                }
                 // An address you aren't on: one you were given (#848).
                 Button("New Bookmark…") { browser.bookmarks.askNew() }
                 Button("Show Bookmarks…") { browser.bookmarking = true }

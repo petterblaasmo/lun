@@ -360,12 +360,6 @@ final class Browser: NSObject, ObservableObject {
         didSet { if libraryPlace != oldValue { LibraryPlace.kept = libraryPlace } }
     }
 
-    /// The keys back to the address field, as a new tab gives them: from
-    /// a new tab's tiles, on Escape (HomeTiles.swift).
-    func giveFieldTheKeys() {
-        focusRequest += 1
-    }
-
     /// The page you are on is kept, wherever it is filed.
     var pageKept: Bool {
         active?.address.map(bookmarks.contains) ?? false
@@ -9152,30 +9146,6 @@ final class Browser: NSObject, ObservableObject {
         }
     }
 
-    /// A bookmark, from the bar, the Bookmarks menu or a list of them: in a
-    /// tab of its own, never in place of the one you are on (Drice: opened
-    /// from a pin, it took the pin's place). An empty new tab is the one
-    /// exception, since nothing is lost by using it. With ⌘ it opens behind.
-    /// A new tab's site tile whose page is pinned in this space: that pin,
-    /// rather than the page a second time in a tab of its own (#374). Its
-    /// home address, or the page it is on now. ⌘-click still opens a tab.
-    func openTile(_ url: URL, behind: Bool = NSApp.currentEvent?.modifierFlags.contains(.command) ?? false) {
-        if !behind, let pin = pinned(at: url) {
-            editing = false
-            typed = ""
-            select(entry(pin))
-        } else {
-            openBookmark(url)
-        }
-    }
-
-    /// The pin of this space kept for `url`, or on it.
-    func pinned(at url: URL) -> Tab? {
-        let pins = tabs.filter { $0.pin != nil && !$0.shy && !$0.bench }
-        return pins.first { $0.home.map { Browser.samePage(url, $0) } ?? false }
-            ?? pins.first { Browser.samePage(url, $0.address) }
-    }
-
     /// A bookmark clicked in the column, or in a folder's menu opened from
     /// it: the tab already on its address in this space, and a new one only
     /// when there is none (#1746). The bookmark has its row there already,
@@ -9201,6 +9171,10 @@ final class Browser: NSObject, ObservableObject {
         return open.first { $0.id == activeID } ?? open.first { $0.pin != nil } ?? open.first
     }
 
+    /// A bookmark, from the bar, the Bookmarks menu or a list of them: in a
+    /// tab of its own, never in place of the one you are on (Drice: opened
+    /// from a pin, it took the pin's place). An empty new tab is the one
+    /// exception, since nothing is lost by using it. With ⌘ it opens behind.
     func openBookmark(_ url: URL) {
         openBookmark(url, behind: NSApp.currentEvent?.modifierFlags.contains(.command) ?? false)
     }

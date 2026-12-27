@@ -34,8 +34,7 @@ final class HomeGridTests: XCTestCase {
 
     /// The Home grid's tiles get a backing of their own over a theme only
     /// (idea 881): a light picture with the Mac in dark mode left their ink
-    /// on near white. A chosen picture that can't be read is no theme. The
-    /// site chips lie on the field's card, which is theirs.
+    /// on near white. A chosen picture that can't be read is no theme.
     func testABackingGoesUnderTheTilesOverATheme() throws {
         _ = NSApplication.shared
         let prefs = Shared.prefs
