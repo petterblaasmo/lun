@@ -281,6 +281,43 @@ final class BackupsTests: XCTestCase {
         window?.close()
     }
 
+    // MARK: - before sync merges
+
+    /// The three lists, once for each time they differ, and the last 30.
+    func testTheListsAreCopiedBeforeAMergeUnlessTheyAre() throws {
+        XCTAssertTrue(backups.beforeSync(now: noon(1)), "nothing there is nothing to lose")
+        XCTAssertEqual(names("synced"), [])
+        try put("spaces", "spaces.json", at: noon(1))
+        try put("pins", "pins.json", at: noon(1))
+        try put("tabs", "session.json", at: noon(1))
+        XCTAssertTrue(backups.beforeSync(now: noon(2)))
+        XCTAssertTrue(backups.beforeSync(now: noon(3)))
+        let stamp = Int(noon(2).timeIntervalSince1970 * 1000)
+        XCTAssertEqual(names("synced"), ["pins.\(stamp).json", "spaces.\(stamp).json"], "each once, and no tabs")
+        XCTAssertEqual(backups.copies(of: "pins.json").map { text($0) }, ["pins"], "found when pins.json doesn't read")
+
+        for n in 1...35 {
+            try put("pins \(n)", "pins.json", at: noon(3))
+            XCTAssertTrue(backups.beforeSync(now: noon(3).addingTimeInterval(Double(n))))
+        }
+        let pins = names("synced").filter { $0.hasPrefix("pins.") }
+        XCTAssertEqual(pins.count, 30)
+        XCTAssertEqual(copy("synced/\(pins.last!)"), "pins 35")
+        XCTAssertEqual(names("synced").filter { $0.hasPrefix("spaces.") }.count, 1, "one list's don't push out another's")
+
+        backups.wipe()
+        XCTAssertEqual(names("synced"), [], "cleared with the rest")
+    }
+
+    func testACopyBeforeAMergeThatFailsSaysSo() throws {
+        try XCTSkipIf(geteuid() == 0, "nothing is closed to root")
+        try put("pins", "pins.json")
+        try files.createDirectory(at: backups.folder, withIntermediateDirectories: true)
+        try close(backups.folder)
+        defer { open(backups.folder) }
+        XCTAssertFalse(backups.beforeSync())
+    }
+
     // MARK: - what comes back
 
     func testTheNewestCopyThatReadsIsTheOneTaken() throws {

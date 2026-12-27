@@ -12,6 +12,9 @@ import Foundation
 ///   - Backups/shrunk/<stem>.<stamp>.json: the file as it was before one
 ///     under a quarter of its size took its place, a full row by an empty
 ///     one; the last 30 are kept.
+///   - Backups/synced/<stem>.<stamp>.json: the spaces, pins and pin folders
+///     as they were before Sync with iCloud first merged another Mac's into
+///     them, and before each time it takes some away; the last 30 of each.
 ///   - Backups/deleted/<space>.<stamp>.json: a space deleted, whole, for File
 ///     › Bring Back a Space (BringBackSpace.swift). Kept a week.
 ///   - Backups/removed/<space>.<stamp>.json: one deleted on another Mac, and
@@ -58,6 +61,9 @@ struct Backups: Sendable {
     /// The lists there is one of, for every profile.
     static let lists = ["spaces.json", "pins.json", "pin-folders.json", "windows.json", "profiles.json", "put-away-groups.json"]
 
+    /// The lists Sync with iCloud merges another Mac's into, item by item.
+    static let mergedLists = ["spaces.json", "pins.json", "pin-folders.json"]
+
     /// The files kept, by name. Not the bookmarks, which hold no tabs and
     /// aren't cleared with them, nor what is history: the archive, the
     /// downloads. A space's row is session-<its id>.json: session-cookies-…
@@ -83,6 +89,7 @@ struct Backups: Sendable {
     var folder: URL { home.appendingPathComponent("Backups", isDirectory: true) }
     private var latest: URL { folder.appendingPathComponent("latest", isDirectory: true) }
     private var shrunk: URL { folder.appendingPathComponent("shrunk", isDirectory: true) }
+    private var synced: URL { folder.appendingPathComponent("synced", isDirectory: true) }
     private var deleted: URL { folder.appendingPathComponent("deleted", isDirectory: true) }
     private var removed: URL { folder.appendingPathComponent("removed", isDirectory: true) }
 
@@ -143,6 +150,24 @@ struct Backups: Sendable {
         Self.copy(live, to: latest.appendingPathComponent(name))
     }
 
+    /// The lists as they are, before a merge (ICloudSync): true once every
+    /// one there is has a copy. None is made of a file the newest copy of
+    /// which is the same.
+    func beforeSync(now: Date = Date()) -> Bool {
+        Self.lock.lock()
+        defer { Self.lock.unlock() }
+        var all = true
+        for name in Self.mergedLists {
+            let live = home.appendingPathComponent(name), stem = Self.stem(name)
+            let kept = stamped(synced).filter { $0.stem == stem }.map(\.url)
+            guard let size = Self.size(live), size > 0 else { continue }
+            if let last = kept.first, FileManager.default.contentsEqual(atPath: last.path, andPath: live.path) { continue }
+            guard Self.copy(live, to: synced.appendingPathComponent("\(stem).\(Self.stamp(now)).json")) else { all = false; continue }
+            for extra in kept.dropFirst(Self.most - 1) { Self.remove(extra) }
+        }
+        return all
+    }
+
     // MARK: - as one is read
 
     /// Every copy of a file, the newest first.
@@ -151,7 +176,7 @@ struct Backups: Sendable {
         var found = [latest.appendingPathComponent(name)]
         found += dayFolders().reversed().map { $0.appendingPathComponent(name) }
         found = found.filter { Self.exists($0) }
-        found += stamped(shrunk).filter { $0.stem == stem }.map { $0.url }
+        found += (stamped(shrunk) + stamped(synced)).filter { $0.stem == stem }.map { $0.url }
         // The latest first among those of one date.
         let dated = found.enumerated().map { (at: $0.offset, url: $0.element, date: Self.date($0.element)) }
         return dated.sorted { $0.date == $1.date ? $0.at < $1.at : $0.date > $1.date }.map { $0.url }
@@ -363,7 +388,7 @@ struct Backups: Sendable {
 
     /// Every copy of a file, half made ones included.
     private func everything() -> [URL] {
-        ([latest, shrunk] + dayFolders()).flatMap { Self.list($0, hidden: true) }
+        ([latest, shrunk, synced] + dayFolders()).flatMap { Self.list($0, hidden: true) }
     }
 
     // MARK: - what is let go of
