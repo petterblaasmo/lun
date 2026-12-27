@@ -2,8 +2,9 @@ import CryptoKit
 import WebKit
 
 // EasyList and EasyPrivacy, for Shield: the two files that come with Lun
-// (FilterLists/), read into WebKit's rules (FilterRules.swift) and compiled by
-// WebKit, which keeps the compiled form on disk and enforces it itself.
+// (FilterLists/), or newer ones (FilterListNews.swift), read into WebKit's
+// rules (FilterRules.swift) and compiled by WebKit, which keeps the compiled
+// form on disk and enforces it itself.
 //
 // Compiling takes some seconds of one core and a couple of hundred megabytes,
 // for a hundred and forty thousand rules. So it is done once for each version
@@ -17,7 +18,7 @@ import WebKit
 // backup, and what is left of an older version is Lun's to remove.
 @MainActor
 final class FilterLists {
-    static let shared = FilterLists(files: bundled, folder: Store.file("Filter Lists"))
+    static let shared = FilterLists(files: bundled, folder: Store.file("Filter Lists"), news: true)
 
     /// In the app, where build.sh puts them. None in a unit test, which names
     /// files of its own.
@@ -45,8 +46,12 @@ final class FilterLists {
         var system: String?
     }
 
-    private let files: [URL]
+    private var files: [URL]
     private let folder: URL
+    /// Newer files, for the ones that come with Lun.
+    let news: FilterListNews?
+    /// Whether Shield is on, as it was last said.
+    private var on = false
     private let system: String
     private let store: WKContentRuleListStore?
     private(set) var state: State
@@ -59,7 +64,10 @@ final class FilterLists {
     /// Told the compiled lists when they come later than the launch.
     var ready: (([WKContentRuleList]) -> Void)?
 
-    init(files: [URL], folder: URL, system: String = ProcessInfo.processInfo.operatingSystemVersionString) {
+    init(files bundled: [URL], folder: URL, news wantsNews: Bool = false,
+         system: String = ProcessInfo.processInfo.operatingSystemVersionString) {
+        news = wantsNews ? FilterListNews(bundled: bundled, folder: folder.appendingPathComponent("Fetched")) : nil
+        let files = news?.files ?? bundled
         self.files = files
         self.folder = folder
         self.system = system
@@ -75,6 +83,7 @@ final class FilterLists {
         try? kept.setResourceValues(values)
         store = WKContentRuleListStore(url: folder)
         state = (try? Data(contentsOf: folder.appendingPathComponent("state.json"))).flatMap { try? JSONDecoder().decode(State.self, from: $0) } ?? State()
+        news?.fresh = { [weak self] in self?.use($0) }
     }
 
     private func save() {
@@ -95,6 +104,12 @@ final class FilterLists {
         self.own = own
         key = Self.key(files: files, own: own)
         if state.system != system { state = State(system: system) }
+        // Fetched ones that WebKit won't have, and none from before them to go
+        // on with: the ones that came with Lun, which it is known to take.
+        if state.names.isEmpty, state.next == key, state.begun >= Self.goes, let news, news.forget() {
+            files = news.files
+            key = Self.key(files: files, own: own)
+        }
         guard let store, key != nil, !state.names.isEmpty else { return done([]) }
         var found: [String: WKContentRuleList] = [:]
         var left = state.names.count
@@ -119,18 +134,30 @@ final class FilterLists {
         }
     }
 
+    /// What a list says of itself in its first lines, and how long it is. Nil
+    /// when the file isn't a filter list.
+    nonisolated static func head(of file: URL) -> (title: String, version: String, size: UInt64)? {
+        guard let handle = try? FileHandle(forReadingFrom: file) else { return nil }
+        defer { try? handle.close() }
+        guard let head = try? handle.read(upToCount: 1024), let size = try? handle.seekToEnd() else { return nil }
+        let lines = String(decoding: head, as: UTF8.self).split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        func said(_ what: String) -> String? {
+            lines.first { $0.hasPrefix("! \(what): ") }.map { String($0.dropFirst(what.count + 4)) }
+        }
+        guard lines.first?.hasPrefix("[Adblock") == true, let version = said("Version") else { return nil }
+        return (said("Title") ?? "", version, size)
+    }
+
+    nonisolated static func version(of file: URL) -> String? { head(of: file)?.version }
+
     /// Each file's version and size, how they are read, and Lun's own rules.
     /// Nil when a file isn't a filter list.
     static func key(files: [URL], own: FilterRules.Own) -> String? {
         var hash = SHA256()
         hash.update(data: Data("\(FilterRules.version)".utf8))
         for file in files {
-            guard let handle = try? FileHandle(forReadingFrom: file), let head = try? handle.read(upToCount: 1024),
-                  let size = try? handle.seekToEnd() else { return nil }
-            try? handle.close()
-            let lines = String(decoding: head, as: UTF8.self).split(separator: "\n")
-            guard lines.first?.hasPrefix("[Adblock") == true, let version = lines.first(where: { $0.hasPrefix("! Version:") }) else { return nil }
-            hash.update(data: Data("\n\(version) \(size)".utf8))
+            guard let (_, version, size) = head(of: file) else { return nil }
+            hash.update(data: Data("\n! Version: \(version) \(size)".utf8))
         }
         for rules in [own.first, own.last] {
             guard let data = try? JSONSerialization.data(withJSONObject: rules, options: [.sortedKeys]) else { return nil }
@@ -180,8 +207,11 @@ final class FilterLists {
     }
 
     /// With Shield on: this version compiled at the next good moment, if it
-    /// isn't yet. With it off, nothing is waited for.
+    /// isn't yet. With it off, nothing is waited for, and nobody is asked for
+    /// a newer one.
     func want(_ on: Bool) {
+        self.on = on
+        news?.want(on)
         guard on, isWanted, !working, !Self.onWord else {
             watch?.invalidate()
             watch = nil
@@ -199,6 +229,14 @@ final class FilterLists {
         timer.tolerance = 10
         RunLoop.main.add(timer, forMode: .default)
         watch = timer
+    }
+
+    /// Newer files, come while Lun was running: these from now on. What is
+    /// compiled stays at work until they are.
+    private func use(_ files: [URL]) {
+        self.files = files
+        key = Self.key(files: files, own: own)
+        want(on)
     }
 
     private func note() {
@@ -225,6 +263,8 @@ final class FilterLists {
             working = false
             // What building them took, given back (Trim.swift).
             Trim.rulesBuilt()
+            // Newer files came meanwhile.
+            if self.key != key { want(on) }
         }
         var done = false
         let files = files, own = own

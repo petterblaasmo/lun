@@ -5,7 +5,9 @@
 # they come, headers and all, with credit. Never edit them; what Lun does with
 # a rule is in Sources/Search/FilterRules.swift.
 #
-# Run by hand, before a release, never by the app. Afterwards run
+# Run by hand, before a release, so a new Lun starts with fresh ones; between
+# releases each Lun asks for newer ones itself (FilterListNews.swift), and goes
+# by whichever is newest. Afterwards run
 # `swift test --filter "SearchTests\.FilterRulesTests"`, which reads the new
 # files and says so if they hold a kind of rule Lun hasn't met, and say the
 # new version in THIRD_PARTY_NOTICES.md.
