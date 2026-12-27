@@ -479,6 +479,16 @@ final class MCPServer {
         }
         if let after = arguments["after"] { request["after"] = after }
         var answer = try server.lun.ask(request, patience: wait + 30)
+        // Notes: a picture of each, by its number, and what they say.
+        if let pictures = answer.removeValue(forKey: "pngs") as? [String] {
+            var said: [[String: Any]] = []
+            for (index, text) in pictures.enumerated() {
+                guard let png = Data(base64Encoded: text), !png.isEmpty else { continue }
+                said.append(["type": "text", "text": "Note \(index + 1):"])
+                said.append(["type": "image", "data": Pictures.smaller(png, edge: sentEdge).base64EncodedString(), "mimeType": "image/png"])
+            }
+            return said + [["type": "text", "text": json(answer)]]
+        }
         guard let png = (answer.removeValue(forKey: "png") as? String).flatMap({ Data(base64Encoded: $0) }), !png.isEmpty else {
             return answer
         }
@@ -955,7 +965,8 @@ final class MCPServer {
                  + "looking at (or page, a tab of yours shown in their window): they point, ↑ ↓ for the parent, and "
                  + "click; it returns what they picked, or cancelled if they press Esc. Use it when they mean something "
                  + "on a page (\"this button\"), after telling them the picker is coming. They can also right-click it "
-                 + "and choose Send to <you>: something you haven't had comes at once; with nothing new, wait is how "
+                 + "and choose Send to <you>, or write notes on several things (Notes for Agent), which come with their next "
+                 + "message or your next answer as person_notes, and here with a picture of each: something you haven't had comes at once; with nothing new, wait is how "
                  + "many seconds to wait for the next, and without it the last comes again with seenBefore. Lun can't "
                  + "tell you when something is sent. Returns a picture of it, where it is (address, a CSS selector, a "
                  + "Playwright locator, and an element handle when it is in a tab of yours you have read), what it is "

@@ -1000,6 +1000,25 @@ final class Bench {
                 if let profile = AgentProfiles.shared.named(request["name"] as? String ?? "") {
                     Task { @MainActor in await AgentProfiles.shared.delete(profile.id) }
                 }
+            // Notes for an agent (AgentNotes) on the page in front: "point"
+            // at X Y of it, "up" that many holders; "choose"; "write" its
+            // text; "keep", "cancel", "done", "copy", "edit" the Nth.
+            case "notes":
+                let notes = AgentNotes.shared
+                switch request["step"] as? String ?? "" {
+                case "start": browser.toggleNotes()
+                case "point":
+                    notes.point(CGPoint(x: request["x"] as? Double ?? 0, y: request["y"] as? Double ?? 0))
+                case "step": notes.step(request["by"] as? Int ?? 1)
+                case "choose": notes.choose()
+                case "write": notes.draft?.text = request["text"] as? String ?? ""
+                case "keep": notes.save()
+                case "cancel": notes.cancel()
+                case "done": notes.done()
+                case "copy": notes.copy()
+                case "edit": if let n = request["n"] as? Int, notes.notes.indices.contains(n - 1) { notes.edit(notes.notes[n - 1].id) }
+                default: break
+                }
             // Send to Agent in an agent's own tab (the bench never right-clicks
             // one): the element a right-click there would have found, by
             // selector, sent to the connected agent.
@@ -1029,6 +1048,7 @@ final class Bench {
             out["turnsOnDrawn"] = agents.dormant && agents.allowButton?.window != nil
             // What Copy for Agent last put on this run's own clipboard.
             out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
+            out["notes"] = AgentNotes.shared.state
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
             // The stage watching an agent's page in your window (AgentLab).
             out["stage"] = ["open": AgentLab.shared.isOpen, "watching": AgentLab.shared.hosted.map { Bench.short($0) } ?? "",

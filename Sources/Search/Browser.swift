@@ -139,6 +139,7 @@ final class Browser: NSObject, ObservableObject {
             }
             if veiling { stopHiding() }
             if snapping { stopSnapping() }
+            if AgentNotes.shared.pointing == oldValue, oldValue != nil { AgentNotes.shared.done() }
             if boosting != nil { boosting = nil }
             if displayTab?.id == oldValue { cancelDisplay() }
             if decideTab?.id == oldValue { settleCapture() }
@@ -1206,6 +1207,7 @@ final class Browser: NSObject, ObservableObject {
     /// ⌘⇧H. Point at anything on the page and it goes, for good, on this site.
     func toggleHiding() {
         if veiling { return stopHiding() }
+        AgentNotes.shared.done()
         guard let tab = active, tab.isWeb else { return }
         if snapping { stopSnapping() }
         // One overlay at a time (see `sole`).
@@ -1218,6 +1220,19 @@ final class Browser: NSObject, ObservableObject {
         if let web = tab.built, let window = web.window, window.firstResponder !== web {
             window.makeFirstResponder(web)
         }
+    }
+
+    /// Notes for an agent, on the page in front; again, and you are done.
+    func toggleNotes() {
+        guard let tab = active, AgentNotes.can(tab) else { return }
+        AgentNotes.shared.toggle(tab)
+    }
+
+    /// The pointer is about to be the notes' (AgentNotes.start).
+    func pointsAtNotes() {
+        sole(.picker)
+        if veiling { stopHiding() }
+        if snapping { stopSnapping() }
     }
 
     private func stopHiding() {
