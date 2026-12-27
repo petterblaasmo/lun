@@ -865,6 +865,7 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // Browser.writeSession). Taking it off the list here would forget it.
         if Browsers.quitting { return }
         if LittleWindow.switcher.home == tab.id { LittleWindow.switcher.cancel() }
+        LittleWindow.switcher.forget(tab.id)
         tab.leave = nil
         let owner = browser
         let from = owner.flatMap { self.space(in: $0) }
