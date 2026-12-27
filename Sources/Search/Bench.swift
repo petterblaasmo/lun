@@ -4917,13 +4917,13 @@ final class Bench {
             }
             let sent = every * Double(max(0, steps.count - 1)), after = (request["after"] as? Double ?? 60) / 1000
             for n in 0..<Int(after * 60) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + sent + Double(n) / 60) { felt.way.append(Double(browser.pinch.shown)) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + sent + Double(n) / 60) { felt.way.append(Double(browser.pinch.progress)) }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + sent + after) {
                 Touch.listener = told
                 let pinch = browser.pinch
                 func box(_ r: CGRect) -> [Double] { [r.minX, r.minY, r.width, r.height].map { Double($0) } }
-                answer(["progress": Double(pinch.progress), "shown": Double(pinch.shown), "flying": pinch.flight != nil,
+                answer(["progress": Double(pinch.progress), "flying": pinch.flight != nil,
                         "pages": pinch.flight?.pages.map { ["place": box($0.place), "card": box($0.card)] } ?? [],
                         "owner": pinch.pinch.map { "\($0.owner)" } ?? "", "armed": pinch.pinch?.armed ?? false,
                         "grid": browser.tabSwitcher.overview, "taps": felt.taps, "way": felt.way,

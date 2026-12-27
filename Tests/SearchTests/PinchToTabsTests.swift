@@ -123,6 +123,29 @@ final class PinchToTabsTests: XCTestCase {
         XCTAssertEqual(home.goal, .grid)
     }
 
+    /// The rest of the way: from where the fingers let go, at their speed,
+    /// and there once it reaches the end.
+    func testTheRestOfTheWayNeverPassesItsEnd() throws {
+        XCTAssertEqual(try XCTUnwrap(Motion.left(of: -0.6, after: 0)), -0.6, accuracy: 0.0001)
+        for speed: CGFloat in [0, 1, 6] {
+            var last: CGFloat = -0.6
+            var time = 0.0
+            while let left = Motion.left(of: -0.6, speed: speed, after: time) {
+                XCTAssertGreaterThanOrEqual(left, last, "ever nearer")
+                XCTAssertLessThan(left, 0)
+                last = left
+                time += 1.0 / 120
+                if time > 1 { break }
+            }
+            XCTAssertLessThan(time, 0.4)
+            XCTAssertGreaterThan(last, -0.05, "no leap at the end")
+        }
+        let slow = try XCTUnwrap(Motion.left(of: 0.6, after: 0.05)), fast = try XCTUnwrap(Motion.left(of: 0.6, speed: -3, after: 0.05))
+        XCTAssertLessThan(fast, slow)
+        Motion.testReduceMotion = true
+        XCTAssertNil(Motion.left(of: 0.6, after: 0), "there at once")
+    }
+
     // MARK: - the way
 
     func testThePageCoversItsCardAllTheWay() {
@@ -280,6 +303,20 @@ final class PinchToTabsTests: XCTestCase {
             try await wait("let go too soon: the page again") { !browser.tabSwitcher.overview }
             XCTAssertNil(pinch.flight)
             XCTAssertEqual(taps, [])
+
+            // Taken hold of again on its way back, it stays under the fingers.
+            try await pinched([-0.05, -0.01, -0.2], .ended)
+            XCTAssertTrue(pinch.hears(.began, by: 0, at: middle))
+            let caught = pinch.progress
+            XCTAssertGreaterThan(caught, 0)
+            for _ in 0..<10 {
+                try await Task.sleep(for: .milliseconds(20))
+                XCTAssertEqual(pinch.progress, caught)
+            }
+            XCTAssertTrue(pinch.hears(.changed, by: 0.01, at: middle))
+            XCTAssertLessThan(pinch.progress, caught)
+            XCTAssertTrue(pinch.hears(.ended, by: 0, at: middle))
+            try await wait("the page again") { !browser.tabSwitcher.overview }
 
             try await pinched([-0.05, -0.01, -0.3, -0.1], .cancelled)
             try await wait("cancelled: the page again, however far") { !browser.tabSwitcher.overview }

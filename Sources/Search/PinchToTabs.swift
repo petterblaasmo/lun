@@ -216,8 +216,6 @@ final class PinchToTabs: ObservableObject {
     /// How far the page has come, which is how much is seen of the grid too:
     /// all of it whenever nothing is on its way.
     @Published private(set) var progress: CGFloat = 1
-    /// The same as it is seen, in the middle of a motion (PinchFlight).
-    var shown: CGFloat = 1
     var stage = Stage()
 
     private weak var browser: Browser?
@@ -233,6 +231,11 @@ final class PinchToTabs: ObservableObject {
     /// Where the page on its way is going.
     private var bound: TabsPinch.Place = .page
     private var turn = 0
+    /// The rest of the way, once the fingers are gone.
+    private var glide: PinchGlide?
+    /// Where the page was a moment ago, for the speed it is let go at.
+    private var mark: (at: CGFloat, when: CFTimeInterval)?
+    private var speed: CGFloat = 0
     private var putAway: AnyCancellable?
 
     init(browser: Browser) {
@@ -279,8 +282,8 @@ final class PinchToTabs: ObservableObject {
                 // In the middle of its way: held there, and it goes on from
                 // there with the fingers.
                 turn += 1
-                put(shown)
-                pinch = TabsPinch(catching: shown, to: bound)
+                glide?.stop()
+                pinch = TabsPinch(catching: progress, to: bound)
             } else if let browser, browser.tabSwitcher.overview {
                 over = point
                 pinch = TabsPinch(from: .grid)
@@ -327,6 +330,8 @@ final class PinchToTabs: ObservableObject {
         held = nil
         waiting = false
         fingers = true
+        mark = nil
+        speed = 0
     }
 
     /// The front page, or one of the pair in front, at its own size and with
@@ -419,6 +424,12 @@ final class PinchToTabs: ObservableObject {
         }
         aim()
         put(pinch.progress)
+        // Over a hundredth of a second and more: steps can come two at once.
+        let now = CACurrentMediaTime()
+        guard let mark else { return self.mark = (progress, now) }
+        guard now - mark.when > 0.01 else { return }
+        speed = (progress - mark.at) / (now - mark.when)
+        self.mark = (progress, now)
     }
 
     /// Spread past where they began: the page is back in its place, and it is
@@ -460,7 +471,7 @@ final class PinchToTabs: ObservableObject {
             browser?.showAllTabs()
             guard browser?.tabSwitcher.overview == true, let fade = Motion.dissolve else { return }
             put(0)
-            DispatchQueue.main.async { withAnimation(fade) { self.progress = 1; self.shown = 1 } }
+            DispatchQueue.main.async { withAnimation(fade) { self.progress = 1 } }
         } else if pinch.origin == .grid, place == .page {
             browser?.commitTabSwitch(picking: picked)
         }
@@ -610,29 +621,36 @@ final class PinchToTabs: ObservableObject {
         withTransaction(still, change)
     }
 
-    /// Exactly there, with nothing between it and the fingers.
-    private func put(_ at: CGFloat) {
-        still { progress = at }
-        shown = at
-    }
+    private func put(_ at: CGFloat) { still { progress = min(1, max(0, at)) } }
 
-    /// Let go of: the rest of the way by itself.
+    /// Let go of: the rest of the way by itself, at the speed the fingers had.
+    /// A frame at a time here and not in SwiftUI, which goes on with its own
+    /// motion under fingers that take hold of the page again.
     private func settle(at place: TabsPinch.Place) {
         aim()
         bound = place
         turn += 1
         let turn = turn
         let end: CGFloat = place == .grid ? 1 : 0
-        guard let settle = Motion.settle, abs(end - shown) > 0.001 else {
+        let way = progress - end
+        // Held still before they went, and there is no speed left.
+        let speed = mark.map { CACurrentMediaTime() - $0.when < 0.05 } == true ? speed : 0
+        glide?.stop()
+        guard abs(way) > 0.001, let view = browser?.window?.contentView else {
             put(end)
             return landed(place, turn)
         }
-        // To the last of it: cut off where it only looks settled, a page as
-        // wide as the window is still some points out.
-        withAnimation(settle, completionCriteria: .removed) {
-            progress = end
-        } completion: { [weak self] in
-            self?.landed(place, turn)
+        glide = PinchGlide(on: view) { [weak self] time in
+            guard let self, self.turn == turn else { return false }
+            guard let left = Motion.left(of: way, speed: speed, after: time) else {
+                self.aim()
+                self.put(end)
+                self.landed(place, turn)
+                return false
+            }
+            self.aim()
+            self.put(end + left)
+            return true
         }
     }
 
@@ -675,11 +693,11 @@ final class PinchToTabs: ObservableObject {
         if let flight, flight.arrived, !flight.fades, Motion.dissolve != nil { return }
         guard flight != nil || progress != 1 else { return }
         turn += 1
+        glide?.stop()
         still {
             flight = nil
             progress = 1
         }
-        shown = 1
         if fingers, pinch?.owner == .ours { pinch?.drop() }
     }
 }
@@ -699,11 +717,11 @@ struct PinchedGrid: ViewModifier {
         let progress = flight?.arrived == true ? 0 : pinch.progress
         ZStack {
             if let flight, !flight.arrived {
-                PinchFlight(pinch: pinch, pages: flight.pages, stage: stage, progress: progress, under: true)
+                PinchFlight(pages: flight.pages, stage: stage, progress: progress, under: true)
             }
             content.opacity(pinch.progress)
             if let flight {
-                PinchFlight(pinch: pinch, pages: flight.pages, stage: stage, progress: progress)
+                PinchFlight(pages: flight.pages, stage: stage, progress: progress)
                     .opacity(flight.fades ? 0 : 1)
             }
         }
@@ -713,21 +731,11 @@ struct PinchedGrid: ViewModifier {
 
 /// The pages between their place and their card, or with `under` the places
 /// they left.
-private struct PinchFlight: View, Animatable {
-    let pinch: PinchToTabs
+private struct PinchFlight: View {
     let pages: [PinchToTabs.Flight.Page]
     let stage: PinchToTabs.Stage
-    var progress: CGFloat
+    let progress: CGFloat
     var under = false
-
-    var animatableData: CGFloat {
-        get { progress }
-        set {
-            progress = newValue
-            // Where a second pinch takes hold of it.
-            if !under { pinch.shown = newValue }
-        }
-    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -797,6 +805,54 @@ private struct PinchedLayers: NSViewRepresentable {
     let ghost: PageGhost
     func makeNSView(context: Context) -> PageGhost { ghost }
     func updateNSView(_ view: PageGhost, context: Context) {}
+}
+
+/// Frames, for as long as `step` wants another. It is told the time since just
+/// before the first one, not since the call: a frame that comes late then
+/// doesn't jump, and none stands still.
+@MainActor
+private final class PinchGlide: NSObject {
+    private let step: (TimeInterval) -> Bool
+    private var began: CFTimeInterval?
+    private var stepped = CACurrentMediaTime()
+    private var link: CADisplayLink?
+    /// Steps it on when no frame comes: a window that isn't drawn gets none.
+    private var watch: Timer?
+
+    init(on view: NSView, step: @escaping (TimeInterval) -> Bool) {
+        self.step = step
+        super.init()
+        let link = view.displayLink(target: self, selector: #selector(frame))
+        // Left to choose, the system can step it at 60 on a 120 Hz screen.
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 80, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        self.link = link
+        let watch = Timer(timeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, CACurrentMediaTime() - self.stepped > 0.05 else { return }
+                self.go(at: CACurrentMediaTime())
+            }
+        }
+        RunLoop.main.add(watch, forMode: .common)
+        self.watch = watch
+    }
+
+    func stop() {
+        link?.invalidate()
+        link = nil
+        watch?.invalidate()
+        watch = nil
+    }
+
+    @objc private func frame(_ link: CADisplayLink) { go(at: link.timestamp, after: link.targetTimestamp - link.timestamp) }
+
+    private func go(at now: CFTimeInterval, after frame: CFTimeInterval = 1.0 / 60) {
+        guard link != nil else { return }
+        stepped = CACurrentMediaTime()
+        let began = began ?? now - frame
+        self.began = began
+        if !step(max(0, now - began)) { stop() }
+    }
 }
 
 // MARK: - WebKit's side

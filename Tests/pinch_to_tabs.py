@@ -60,14 +60,22 @@ def main():
         time.sleep(0.5)
 
         for name, (script, keeps) in PAGES.items():
+            if keeps:
+                # After one that was taken from the same view: left without
+                # its end, it cost the next page its own pinch.
+                fresh(here)
+                t.ok("a pinch taken just before", pinch(IN, after=900)["grid"])
+                sv.cmd({"do": "switcher", "all": True})
             fresh(here, script)
             r = pinch(IN, after=900)
-            heard = int(sv.ev(here, "heard") or 0)
+            # Nothing at all from a page whose process WebKit has ended.
+            heard = int(sv.ev(here, "heard") or -1)
             if keeps:
                 t.ok(f"a page {name} keeps it", not r["grid"] and not r["flying"] and heard >= 8, (r, heard))
                 t.ok("…and isn't stretched", abs(r["magnification"] - 1) < 0.001, r["magnification"])
             else:
                 t.ok(f"a page {name} goes to its card", r["grid"] and not r["flying"] and r["taps"] == ["latch"], (r, heard))
+                t.ok("…and lives on", heard > 0, heard)
                 t.ok("…carried from its place, and never back", r["way"][0] > 0.3 and all(b >= a - 0.02 for a, b in zip(r["way"], r["way"][1:])), r["way"])
                 pinched = grid()
                 sv.cmd({"do": "switcher", "all": True})
@@ -105,8 +113,8 @@ def main():
         # Let go, and caught on its way back.
         r = pinch(IN[:5], after=33)
         caught = pinch([], end="hold", after=17)
-        t.ok("a page on its way is held where it is", caught["flying"] and 0 < caught["shown"] < r["way"][0], (r["way"], caught["shown"]))
-        t.ok("…still, under still fingers", abs(caught["way"][0] - caught["shown"]) < 0.001, caught)
+        t.ok("a page on its way is held where it is", caught["flying"] and 0 < caught["progress"] < r["way"][0], (r["way"], caught["progress"]))
+        t.ok("…still, under still fingers", abs(caught["way"][0] - caught["progress"]) < 0.001, caught)
         r = pinch([-0.06] * 3, more=True, after=700)
         t.ok("…and goes the other way with them", r["grid"] and not r["flying"], r)
 

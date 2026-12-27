@@ -978,6 +978,23 @@ enum Motion {
         return move
     }
 
+    /// settle, worked out a frame at a time: for what fingers can take hold of
+    /// in the middle of it, which SwiftUI's own animation doesn't let go of
+    /// (PinchToTabs). What is left of `way` after `time`, set off at `speed`
+    /// a second; nil once it is there, and never past it.
+    static func left(of way: CGFloat, speed: CGFloat = 0, after time: TimeInterval) -> CGFloat? {
+        let length = duration(.settle)
+        guard way != 0, length > 0 else { return nil }
+        if light {
+            return time < length ? way * (1 - UnitCurve.easeOut.value(at: time / length)) : nil
+        }
+        let spring = Spring(response: settleSpring.response, dampingRatio: settleSpring.damping)
+        // From `way` to nothing is `way` on top of the road from nothing to
+        // its opposite.
+        let left = way + spring.value(target: -way, initialVelocity: speed, time: time)
+        return left * way > 0 && abs(left) > abs(way) * 0.001 ? left : nil
+    }
+
     /// The curve AppKit runs a kind on. A spring has no bezier; the one the
     /// two springs get was fitted by eye to glide for the Split View's
     /// panes (PaneStage), and reads the same.
