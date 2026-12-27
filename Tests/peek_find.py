@@ -63,7 +63,10 @@ try:
     sv.cmd({"do": "select", "id": under}); time.sleep(0.4)
 
     t.ok("a peek over the page", peek())
+    # Twice: the page has ⌘F first, and WebKit never hands it back unused in
+    # a window that is hidden (PressAgain).
     press(3, "f", "cmd")
+    if not state().get("finding"): press(3, "f", "cmd")
     t.ok("⌘F opens the find bar", state().get("finding") is True)
     t.ok("the words are counted in the peek", sv.cmd({"do": "find", "text": "orchid"}).get("status") == "1 of 3", state().get("findStatus"))
     esc()
