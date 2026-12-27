@@ -467,10 +467,12 @@ enum ICloudMerge {
     /// on both is the newer list's. Taking the newer list whole lost a space
     /// made on one Mac, and a colour changed there, to a list the other Mac
     /// wrote without them. The order is the one of the side that changed
-    /// it. With no base nothing is taken for deleted.
+    /// it. With no base nothing is taken for deleted, nor from a lost list
+    /// (`isLost`): what it adds and changes is taken, in our order.
     static func merge(spaces theirs: [Space], ours: [Space], base: [Space]?, theirsNewer: Bool) -> [Space] {
         func byID(_ list: [Space]) -> [UUID: Space] { Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
         let was = byID(base ?? []), mine = byID(ours), their = byID(theirs)
+        let lost = isLost(spaces: theirs, ours: ours, base: base)
         func kept(_ id: UUID) -> Space? {
             switch (mine[id], their[id]) {
             case let (m?, t?):
@@ -478,7 +480,7 @@ enum ICloudMerge {
                 let ourChange = forCloud(m) != before, theirChange = forCloud(t) != before
                 if ourChange != theirChange { return ourChange ? m : t }
                 return theirsNewer ? t : m
-            case let (m?, nil): return was[id] == nil ? m : nil
+            case let (m?, nil): return was[id] == nil || lost ? m : nil
             case let (nil, t?): return was[id] == nil ? t : nil
             case (nil, nil): return nil
             }
@@ -487,7 +489,7 @@ enum ICloudMerge {
         func order(_ list: [Space]) -> [UUID] {
             list.map(\.id).filter { was[$0] != nil && mine[$0] != nil && their[$0] != nil }
         }
-        let oursLead = order(ours) != order(base ?? []) && order(theirs) == order(base ?? [])
+        let oursLead = lost || (order(ours) != order(base ?? []) && order(theirs) == order(base ?? []))
         let lead = oursLead ? ours : theirs, other = oursLead ? theirs : ours
         var ids = lead.map(\.id)
         // The other side's new ones after the space they follow there.
@@ -496,6 +498,19 @@ enum ICloudMerge {
             ids.insert(space.id, at: after.map { $0 + 1 } ?? 0)
         }
         return ids.compactMap(kept)
+    }
+
+    /// Whether a list of spaces from another device was lost rather than
+    /// changed: two or more of the spaces here that iCloud had are missing
+    /// from it at once, or it has none at all, when there is always one.
+    /// The first never counts, as it is never taken away. Each space it
+    /// lacks would go from this Mac with its tabs, its pins and its
+    /// sign-ins, and spaces are deleted one at a time. The price: two
+    /// deleted while this Mac was away come back (SYNC.md).
+    static func isLost(spaces theirs: [Space], ours: [Space], base: [Space]?) -> Bool {
+        if theirs.isEmpty { return true }
+        let was = Set((base ?? []).map(\.id)), there = Set(theirs.map(\.id))
+        return ours.filter { !$0.isFirst && was.contains($0.id) && !there.contains($0.id) }.count >= 2
     }
 
     // MARK: pin folders
