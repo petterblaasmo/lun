@@ -3191,6 +3191,8 @@ final class Bench {
             let sw = browser.tabSwitcher
             // "keys": Settings › Tabs › Keys in the tab switcher, on or off.
             if let on = request["keys"] as? Bool { browser.prefs.switcherKeys = on }
+            // "all": Show All Tabs, as its menu item: up, or away again.
+            if request["all"] as? Bool == true { browser.showAllTabs() }
             // A moon (a small window's tab) by its address.
             func short(_ id: Tab.ID?) -> String {
                 guard let id else { return "" }
