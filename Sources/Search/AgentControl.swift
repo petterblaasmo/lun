@@ -3415,14 +3415,14 @@ final class AgentControl: ObservableObject {
         }
         func look() {
             guard live(session) else { return done(AgentRefusal(code: "stopped", message: "Stopped in Lun").said) }
+            if let pick = picks.sent[session.id], pick.id > after {
+                picks.given[session.id] = max(picks.given[session.id] ?? 0, pick.id)
+                return done(selected(pick, session))
+            }
             let notes = AgentNotes.shared.takeForStep(session)
             if !notes.isEmpty {
                 if wait > 0 { picks.stopListening(id) }
                 return noted(notes, again: false)
-            }
-            if let pick = picks.sent[session.id], pick.id > after {
-                picks.given[session.id] = max(picks.given[session.id] ?? 0, pick.id)
-                return done(selected(pick, session))
             }
             guard Date().timeIntervalSince(started) < wait else {
                 let said = wait > 0 ? "Nothing was sent to you within \(Int(wait)) s" : "Nothing has been sent to you yet"
