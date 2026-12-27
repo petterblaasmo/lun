@@ -179,7 +179,7 @@ The main things Lun asks for by itself:
 
 | What | From | When |
 |---|---|---|
-| A newer Lun | GitHub, this repository's releases | When Lun opens, every 15 minutes while it is open, and when you come back to it or the Mac wakes, if it has been a few minutes |
+| A newer Lun | GitHub, this repository's releases | When Lun opens, every 6 hours while it is open, and when you come back to it or the Mac wakes, if the last look was over an hour ago |
 | The changelog | lunbrowser.com | When Lun opens after an update, until the changelog has your version. Then it opens once, in a tab |
 | Newer versions of your extensions | The Chrome Web Store | About once a day, once you have one from there |
 

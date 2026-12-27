@@ -108,15 +108,15 @@ final class VaultAndUpdaterTests: XCTestCase {
         XCTAssertEqual(Updater.nothingNewer(after: .offered(next)), .none)
     }
 
-    /// Looked at a moment ago, not again: past five minutes, or with the
-    /// clock set back, again.
-    func testALookHoldsForFiveMinutes() {
+    /// Looked at within the hour, not again: past it, or with the clock set
+    /// back, again.
+    func testALookHoldsForAnHour() {
         let now = Date()
         XCTAssertTrue(Updater.due(last: nil, now: now))
         XCTAssertFalse(Updater.due(last: now, now: now))
-        XCTAssertFalse(Updater.due(last: now.addingTimeInterval(-4 * 60), now: now))
-        XCTAssertTrue(Updater.due(last: now.addingTimeInterval(-5 * 60), now: now))
+        XCTAssertFalse(Updater.due(last: now.addingTimeInterval(-59 * 60), now: now))
         XCTAssertTrue(Updater.due(last: now.addingTimeInterval(-60 * 60), now: now))
+        XCTAssertTrue(Updater.due(last: now.addingTimeInterval(-6 * 60 * 60), now: now))
         XCTAssertTrue(Updater.due(last: now.addingTimeInterval(60), now: now))
         XCTAssertLessThan(Updater.fresh, Updater.beat)
     }

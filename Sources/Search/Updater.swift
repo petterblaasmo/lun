@@ -168,19 +168,20 @@ final class Updater: ObservableObject {
     }
 
     /// A look at the feed holds this long: a chance to look within it is
-    /// let go. A new version is wanted the moment it is out, and a look is
-    /// one small signed file.
-    nonisolated static let fresh: TimeInterval = 5 * 60
+    /// let go. A look is one small signed file, but each tells GitHub that a
+    /// Mac with Lun is awake, so a browser that says it asks for little
+    /// doesn't ask all day.
+    nonisolated static let fresh: TimeInterval = 60 * 60
     /// How often a Lun left open looks on its own.
-    nonisolated static let beat: TimeInterval = 15 * 60
+    nonisolated static let beat: TimeInterval = 6 * 60 * 60
     /// `beat` in words. Settings says it, and the README's row for a newer
     /// Lun is held to it (UpdatePaceTests).
-    nonisolated static var pace: String { "every \(Int(beat / 60)) minutes" }
+    nonisolated static var pace: String { "every \(Int(beat / 3600)) hours" }
     /// After the Mac wakes, a moment for the network to come back first.
     nonisolated static let afterWake: TimeInterval = 10
 
     /// At launch, then when you come back to Lun, when the Mac wakes and
-    /// every quarter of an hour, quietly. A test run, pointed at its own
+    /// every few hours (`beat`), quietly. A test run, pointed at its own
     /// feed, checks every time.
     func checkIfDue(then say: @escaping (String) -> Void) {
         self.say = say
