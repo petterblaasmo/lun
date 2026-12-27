@@ -190,7 +190,10 @@ final class Extensions: NSObject, ObservableObject {
         if let front = Browsers.front, !Self.separate || front.profileID == profile { return front }
         return browsers.first { !$0.isPrivate } ?? browsers.first
     }
-    private var adapters: [Tab.ID: ExtensionTab] = [:]
+    private var adapters: [Tab.ID: ExtensionTab] = [:] {
+        // A tab's adapter came, went or was replaced: lists of them are old.
+        didSet { for kept in shown.values { kept.adapters = nil } }
+    }
     /// Each window's row as WebKit last heard it, by browser.
     private var orders: [ObjectIdentifier: [Tab.ID]] = [:]
     private var watching: [Tab.ID: [AnyCancellable]] = [:]
@@ -556,6 +559,57 @@ final class Extensions: NSObject, ObservableObject {
         seen(tab) && (!tab.shy || context.hasAccessToPrivateData)
     }
 
+    /// A window's row looked up once for as long as the turn of the run loop
+    /// lasts. For every port an extension opens and every message it sends,
+    /// WebKit asks which tab that was, and goes through all of them each
+    /// time, each asked for its window and its place: with 200 tabs, most of
+    /// what a connection cost Lun (#1785).
+    ///
+    /// It is never out of date, whatever changes in the same turn. `row` is
+    /// the browser's own array, held here: a change to the row can then only
+    /// make another array, and every read looks whether it is still this one
+    /// (`same`). A row with a private tab is worked out each time, as who
+    /// may see that one differs, and so is one with a page over it.
+    @MainActor private final class Shown {
+        let row: [Tab]
+        private(set) lazy var places = Dictionary(row.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
+        /// No private tab in it: the same to every extension.
+        private(set) lazy var open = !row.contains(where: \.shy)
+        var adapters: [any WKWebExtensionTab]?
+        init(_ row: [Tab]) { self.row = row }
+    }
+    private var shown: [ObjectIdentifier: Shown] = [:]
+
+    private func shown(in browser: Browser) -> Shown {
+        let key = ObjectIdentifier(browser), row = browser.tabs
+        if let kept = shown[key], Self.same(kept.row, row) { return kept }
+        let made = Shown(row)
+        // Let go when the turn is over: it would keep a closed tab alive.
+        if shown.isEmpty { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.shown = [:] } } }
+        shown[key] = made
+        return made
+    }
+
+    /// Whether two rows are one array, without looking at a tab: not merely
+    /// equal, but the same storage, which can't have changed while held.
+    nonisolated static func same(_ one: [Tab], _ other: [Tab]) -> Bool {
+        one.count == other.count && one.withUnsafeBufferPointer { a in
+            other.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
+        }
+    }
+
+    /// The same tabs, as WebKit takes them.
+    func visibleAdapters(of browser: Browser, for context: WKWebExtensionContext) -> [any WKWebExtensionTab] {
+        let kept = shown(in: browser)
+        guard kept.open, broughtForward(in: browser) == nil else {
+            return visibleTabs(of: browser, for: context).map(adapter(for:))
+        }
+        if let adapters = kept.adapters { return adapters }
+        let made: [any WKWebExtensionTab] = kept.row.map(adapter(for:))
+        kept.adapters = made
+        return made
+    }
+
     /// A window's tabs as this extension sees them, after them the page over
     /// them, if one is (see settle). WebKit's indices and the shim's places
     /// both count in this list.
@@ -569,7 +623,8 @@ final class Extensions: NSObject, ObservableObject {
 
     /// Only those in its row.
     func rowTabs(of browser: Browser, for context: WKWebExtensionContext) -> [Tab] {
-        browser.tabs.filter { seen($0, for: context) }
+        let kept = shown(in: browser)
+        return kept.open ? kept.row : kept.row.filter { seen($0, for: context) }
     }
 
     /// The first window's: what a bare tab index means.
@@ -624,7 +679,7 @@ final class Extensions: NSObject, ObservableObject {
             }
             return batch?.homes?[tab.id]
         }
-        return browsers.first { $0.tabs.contains { $0.id == tab.id } }
+        return browsers.first { shown(in: $0).places[tab.id] != nil }
     }
 
     /// While follow() tells WebKit of a whole row at once, what WebKit asks
@@ -641,6 +696,8 @@ final class Extensions: NSObject, ObservableObject {
     /// The tab's place among those an extension sees in its window.
     func visibleIndex(of tab: Tab, in browser: Browser, for context: WKWebExtensionContext) -> Int {
         guard batch != nil else {
+            let kept = shown(in: browser)
+            if kept.open, let place = kept.places[tab.id] { return place }
             return visibleTabs(of: browser, for: context).firstIndex { $0.id == tab.id } ?? NSNotFound
         }
         let window = ObjectIdentifier(browser), name = context.uniqueIdentifier
@@ -3601,7 +3658,7 @@ final class ExtensionWindow: NSObject, WKWebExtensionWindow {
 
     func tabs(for context: WKWebExtensionContext) -> [any WKWebExtensionTab] {
         guard let browser else { return littlePage(for: context).map { [$0] } ?? [] }
-        return owner.visibleTabs(of: browser, for: context).map(owner.adapter(for:))
+        return owner.visibleAdapters(of: browser, for: context)
     }
 
     func activeTab(for context: WKWebExtensionContext) -> (any WKWebExtensionTab)? {
