@@ -62,6 +62,12 @@ final class DesignTokensTests: XCTestCase {
         }
     }
 
+    /// The hand is told things in three taps, and Touch gives them all:
+    /// that is where they are kept apart and from coming too close.
+    func testATapIsTouchs() throws {
+        XCTAssertEqual(try lines(matching: "NSHapticFeedback"), [], "Touch.tap(.notch, .latch or .unlatch)")
+    }
+
     func testRedIsThePalettes() throws {
         XCTAssertEqual(try lines(matching: #"Color\.red\b|[(: ]\.red\b|Color\(nsColor: \.systemRed\)"#, except: ["Bench.swift"]), [],
                        "Palette.danger, .dangerRing or .recording")

@@ -1872,7 +1872,7 @@ struct SpaceButtons: View {
                 next.across = vertical ? value.translation.width : value.translation.height
                 let passed = next.over != (carry?.over ?? index)
                 // One tap for each button it passes, as a dragged tab gives.
-                if passed, next.onRow { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+                if passed, next.onRow { Touch.tap(.notch) }
                 withAnimation(passed || next.onRow != carry?.onRow ? Motion.settle : nil) { carry = next }
             }
             .onEnded { _ in

@@ -768,7 +768,7 @@ final class PaneStage: NSView {
         } else if abs(left - even) <= Self.snap {
             snapped = true
             left = even
-            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+            Touch.tap(.notch)
         }
         let first = Double(left / room)
         let second = Double((both - left) / room)

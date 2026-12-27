@@ -1319,6 +1319,96 @@ enum Motion {
     }
 }
 
+/// What the hand is told while it has hold of something: three taps of the
+/// trackpad, for the places it can't see coming. Said here and nowhere
+/// else, as what moves is in Motion: with every view picking a tap of its
+/// own, a split shown felt like a button passed, and a tab carried past
+/// another said nothing. Only for what the hand has just done itself, at the
+/// moment it does it: a key, a menu, an animation or a script moving the
+/// same thing taps nobody.
+@MainActor
+enum Touch {
+    /// A place passed: a tab past another, a space's button, a line of the
+    /// history list, a divider at half, the column at its usual width.
+    case notch
+    /// Letting go now does something: a swipe or a pinch armed, a split
+    /// shown, the column down to icons, the floating video off into the side.
+    case latch
+    /// The same, taken back: letting go does nothing any more.
+    case unlatch
+
+    static func tap(_ touch: Touch) {
+        listener?(touch)
+        guard let wait = pace.wait(for: touch, at: ProcessInfo.processInfo.systemUptime) else {
+            if pace.waiting == nil { later?.cancel() }
+            return
+        }
+        guard wait > 0 else { return give(touch) }
+        let work = DispatchWorkItem {
+            guard let touch = pace.due(at: ProcessInfo.processInfo.systemUptime) else { return }
+            give(touch)
+        }
+        later = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
+    }
+
+    /// Told of every tap asked for, given or not: how a test, which has no
+    /// hand on a trackpad, counts them.
+    static var listener: ((Touch) -> Void)?
+
+    private static var pace = Pace()
+    /// The one waiting out the pace, if one is.
+    private static var later: DispatchWorkItem?
+
+    private static func give(_ touch: Touch) {
+        // A hidden test run carries its own tabs about: the hand on this
+        // Mac's trackpad is somebody else's.
+        guard !(Store.testing && NSApp?.isHidden == true) else { return }
+        NSHapticFeedbackManager.defaultPerformer.perform(touch == .latch ? .levelChange : .alignment, performanceTime: .now)
+    }
+
+    /// At most one tap in `least`, by the clock handed in. Closer than that
+    /// two run together into a buzz, and neither says anything.
+    ///
+    /// Of two that come too close, the latch matters: it is the one you act
+    /// on. So a notch gives way, being a place already behind the hand, with
+    /// the next one to say itself; and a latch waits out the rest of the
+    /// time rather than being lost, or played over the notch. An unlatch
+    /// waits the same, since a latch felt and not taken back would be wrong.
+    /// If the one is taken back by the other while it waits, both are
+    /// dropped: the hand was told nothing, and nothing has changed for it.
+    struct Pace {
+        static let least: TimeInterval = 0.04
+
+        private var last = -TimeInterval.infinity
+        private(set) var waiting: Touch?
+
+        /// How long until `touch` is to be given: 0 for now, nil for never.
+        mutating func wait(for touch: Touch, at now: TimeInterval) -> TimeInterval? {
+            if let waiting {
+                if touch != .notch, touch != waiting { self.waiting = nil }
+                return nil
+            }
+            let left = last + Pace.least - now
+            if left > 0 {
+                guard touch != .notch else { return nil }
+                waiting = touch
+                return left
+            }
+            last = now
+            return 0
+        }
+
+        /// The wait is over: the one that waited, unless it was taken back.
+        mutating func due(at now: TimeInterval) -> Touch? {
+            guard let touch = waiting else { return nil }
+            waiting = nil
+            last = now
+            return touch
+        }
+    }
+}
+
 /// Lun's wordmark: three letters from one round-ended stroke, drawn for Lun
 /// with no typeface inside it, so it is ours to use anywhere. The logo is
 /// always "lun"; in sentences the name stays "Lun". Filled with the non-zero

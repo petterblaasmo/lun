@@ -1822,7 +1822,7 @@ struct SideBar: View {
         let over = spaceButton(at: columnPoint(point, from: .listed))
             .flatMap { browser.takesPinFolderToSpace(folder.id, $0) ? $0 : nil }
         if over != folderSpace {
-            if folderSpace == nil { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+            if folderSpace == nil { Touch.tap(.notch) }
             withAnimation(Motion.settle) { folderSpace = over }
         }
         if over != nil { place = nil }
@@ -2794,7 +2794,7 @@ struct SideBar: View {
         if now == nil, crossing?.tab == tab.id, ownPlace(tab) { return false }
         if now != crossing {
             if crossing == nil, now != nil {
-                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                Touch.tap(.notch)
             }
             withAnimation(Motion.settle) { crossing = now }
         }

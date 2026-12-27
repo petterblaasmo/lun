@@ -105,9 +105,9 @@ final class SpaceSwipe {
 
     /// Whether the stroke toward the card has closed, for one tap as it does.
     private var arming = CardArming()
-    /// The tap: the one a dragged tab gives as it crosses into place. A
-    /// test counts them here.
-    var tap: () -> Void = { NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now) }
+    /// The tap: letting go now brings the card, said as firmly as a page's
+    /// swipe says it. A test counts them here.
+    var tap: () -> Void = { Touch.tap(.latch) }
 
     /// How far the stroke has come toward the card, told to the disc, with
     /// a tap as it closes. Told only as it changes: nothing is drawn for a
@@ -607,8 +607,11 @@ final class SpaceSwipe {
             base = browser.spaceSwipe == 0 ? 0 : browser.spaceSwipe - resisted(gathered.width, in: browser)
         }
         carry(browser, to: base + resisted(gathered.width, in: browser))
+        let armed = arming.armed
         pull(browser, toCard(gathered.width, in: browser)
              ? SpaceSwipe.cardProgress(travel: gathered.width, enough: SpaceSwipe.enough(for: browser)) : 0)
+        // Turned back by the fingers. Not in pull: they lift there too.
+        if armed, !arming.armed { Touch.tap(.unlatch) }
         let now = CACurrentMediaTime()
         trail.append((now, browser.spaceSwipe))
         trail.removeAll { now - $0.at > 0.08 }

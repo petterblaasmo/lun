@@ -210,14 +210,14 @@ final class TabDrag: ObservableObject {
         let matched = match(browser: browser, source: sourceTab, at: point)
         target = matched
         if case .strip(let place) = matched {
-            if preview != nil { preview = nil }
+            if preview != nil { preview = nil; Touch.tap(.unlatch) }
             separate(sourceTab, before: place, browser: browser, at: point)
             return false
         }
-        if separation != nil { showSeparation(nil) }
+        if separation != nil { showSeparation(nil); Touch.tap(.unlatch) }
         guard case .stage(let page, let onLeft) = matched else {
             recheck?.cancel()
-            if preview != nil { preview = nil }
+            if preview != nil { preview = nil; Touch.tap(.unlatch) }
             return false
         }
         let wanted = Preview(browserID: ObjectIdentifier(browser), targetID: page.id, side: onLeft ? .left : .right, sourceID: sourceTab.id)
@@ -235,7 +235,7 @@ final class TabDrag: ObservableObject {
             return true
         }
         preview = wanted
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Touch.tap(.latch)
         return true
     }
 
@@ -246,7 +246,7 @@ final class TabDrag: ObservableObject {
     /// nothing, and the pair is let go of as one (#883).
     private func separate(_ half: Tab, before place: Tab?, browser: Browser, at point: NSPoint) {
         if let separation, separation.leaving == half.id, separation.before == place?.id { return }
-        if separation != nil { showSeparation(nil) }
+        if separation != nil { showSeparation(nil); Touch.tap(.unlatch) }
         // Known for less than that, the hand has only just set off: a
         // single point isn't a hand at rest.
         let now = ProcessInfo.processInfo.systemUptime
@@ -262,7 +262,7 @@ final class TabDrag: ObservableObject {
             return
         }
         showSeparation((half.id, place?.id))
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Touch.tap(.latch)
     }
 
     /// Told at every move of a tab carried down the column, after `update`:
@@ -274,9 +274,9 @@ final class TabDrag: ObservableObject {
     func lies(across target: Tab?, browser: Browser, tab: Tab) {
         guard sourceBrowser === browser, gestureTab === tab, cancelledID != tab.id, let source = sourceTab,
               let target, joins(source, target, in: browser) else {
-            return join(nil)
+            return moveOff()
         }
-        if across != target.id { join(nil) }
+        if across != target.id { moveOff() }
         across = target.id
         let wanted = TabJoin.Shown(browserID: ObjectIdentifier(browser), targetID: target.id, sourceID: source.id)
         guard TabJoin.shared.shown != wanted else { return }
@@ -295,7 +295,7 @@ final class TabDrag: ObservableObject {
         }
         joinCheck?.cancel()
         TabJoin.shared.shown = wanted
-        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        Touch.tap(.latch)
     }
 
     /// Whether `source`, carried, may become a split with `target` by being
@@ -305,6 +305,13 @@ final class TabDrag: ObservableObject {
     private func joins(_ source: Tab, _ target: Tab, in browser: Browser) -> Bool {
         preview == nil && source.pin == nil && target.pin == nil
             && browser.split(for: source) == nil && browser.canJoin(source, beside: target)
+    }
+
+    /// The hand carried on from the tab it lay across: a split shown there is
+    /// taken back, by touch too. Let go or called off, it just goes (join).
+    private func moveOff() {
+        if TabJoin.shared.shown != nil { Touch.tap(.unlatch) }
+        join(nil)
     }
 
     private func join(_ shown: TabJoin.Shown?) {
