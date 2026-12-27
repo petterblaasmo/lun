@@ -1010,6 +1010,28 @@ final class Bench {
                 case "point":
                     notes.point(CGPoint(x: request["x"] as? Double ?? 0, y: request["y"] as? Double ?? 0))
                 case "step": notes.step(request["by"] as? Int ?? 1)
+                // A hand's: the pointer moved to X Y of the page, and with
+                // "click" pressed there, on whatever view is under it; a
+                // key by its code, to whatever has the keyboard.
+                case "hand":
+                    if let web = browser.active?.built, let window = web.window, let frame = window.contentView?.superview {
+                        let x = request["x"] as? Double ?? 0, y = request["y"] as? Double ?? 0
+                        let at = web.convert(NSPoint(x: x, y: web.isFlipped ? y : web.bounds.height - y), to: nil)
+                        let under = frame.hitTest(frame.convert(at, from: nil))
+                        for type in [NSEvent.EventType.mouseMoved] + (request["click"] as? Bool == true ? [.leftMouseDown] : []) {
+                            guard let event = NSEvent.mouseEvent(with: type, location: at, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                                 windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+                            else { continue }
+                            if type == .mouseMoved { under?.mouseMoved(with: event) } else { under?.mouseDown(with: event) }
+                        }
+                    }
+                case "press":
+                    if let window = browser.window, let code = request["code"] as? Int,
+                       let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                                    windowNumber: window.windowNumber, context: nil, characters: request["characters"] as? String ?? "",
+                                                    charactersIgnoringModifiers: request["characters"] as? String ?? "", isARepeat: false, keyCode: UInt16(code)) {
+                        window.firstResponder?.keyDown(with: event)
+                    }
                 case "choose": notes.choose()
                 case "write": notes.draft?.text = request["text"] as? String ?? ""
                 case "keep": notes.save()

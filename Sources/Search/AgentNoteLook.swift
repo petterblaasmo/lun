@@ -149,7 +149,7 @@ private struct AgentNotePin: View {
                                 .font(.system(size: 12))
                                 .foregroundStyle(Palette.soft)
                                 .truncationMode(.tail)
-                                .frame(maxWidth: 200, alignment: .leading)
+                                .frame(maxWidth: 280, alignment: .leading)
                         }
                     }
                     .contentShape(Rectangle())
@@ -261,11 +261,11 @@ struct AgentNoteBar: View {
         HStack(spacing: 14) {
             HStack(spacing: 9) {
                 AgentDot(lit: true)
-                Text(count == 0 ? "Click what you mean" : count == 1 ? "1 note" : "\(count) notes")
+                Text(count == 0 ? "Click what you want changed" : count == 1 ? "1 note" : "\(count) notes")
                     .fontWeight(.medium)
                     .foregroundStyle(Palette.ink)
                 if page.width >= 560 {
-                    Text(count == 0 ? "↑ takes what holds it" : goes ?? "Copy them into your agent’s chat")
+                    Text(count == 0 ? "Press ↑ for the box around it" : goes ?? "Copy them into your agent’s chat")
                         .foregroundStyle(Palette.muted)
                 }
             }

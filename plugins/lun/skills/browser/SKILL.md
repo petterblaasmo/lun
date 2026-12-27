@@ -57,6 +57,8 @@ A device is its size and user agent only: WebKit has no public way to change the
 
 When they mean an element on a page ("this button", "the card that's off"), call `get_selection` with `pick: true`: Lun puts a picker on the page they're looking at, they point at it (↑ for what holds it) and click, and you get it. Tell them first that the picker is coming. They can also right-click it in Lun and choose **Send to** you; then call `get_selection` with `wait` (say 60). You get a picture of it, its selector and Playwright locator, its text, box, styles and parents, and its source file, line and components when the page's framework says (React, Vue, Svelte). In a tab of yours you have read, you also get an element handle to click or type into straight away. Go to the source file it names before you search the codebase.
 
+They can also write notes on several things at once (**Notes for Agent**). Those come by themselves: with their next message, through the plugin's hook, or as `person_notes` in your next answer from Lun while you work. Each `note` is their words, a request to you; do all of them, in order, and say which are done. `get_selection` gives a picture of each.
+
 ## Where the person is
 
 When the person keeps the Agent Lab open (Keep Open), it's a hub: its tabs, cookies and storage last between connections, and you're given its tabs when you connect (`list_tabs`). They may have been browsing in it themselves. Call `view_state` on a tab before you act: its address, viewport and device, scroll, and `you`: what they last clicked, what they selected and what has the keys. Carry on from there rather than starting over.
