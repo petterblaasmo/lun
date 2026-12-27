@@ -1840,6 +1840,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // Pages that wait for their fonts don't wait for the whole page too
         // (see EarlyFonts.swift).
         add(EarlyFonts.script, .atDocumentStart, mainFrameOnly: false, in: .page)
+        // The Return that picks a word in an input method isn't a page's
+        // "send" (see CompositionReturn.swift).
+        add(CompositionReturn.script, .atDocumentStart, mainFrameOnly: false, in: .page)
         // Only on Meet, with Settings › Videos › Google Meet's own mini
         // window on: Chrome's little window for a call (see MeetPiP.swift).
         if MeetPiP.applies(url ?? pageAddress) {
