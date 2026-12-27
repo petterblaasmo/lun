@@ -1507,6 +1507,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.onOpenStep = { [weak self] url, front in if let self { self.onOpenStep?(self, url, front) } }
         web.leave = leave
         web.wheelZoom.tab = self
+        web.pullToRefresh.tab = self
         web.onTouch = { [weak self] in self?.uncover() }
         web.onMenuClosed = { [weak self] in self?.popupGesture.menuClosed() }
         web.onKeys = { [weak self] in if let self { self.onKeys?(self) } }
@@ -1732,6 +1733,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     func notePDF() {
         let now = showsPDF
         if showingPDF != now { showingPDF = now }
+        built?.pullToRefresh.offer()
     }
 
     /// Whether the page is a PDF that WebKit draws itself (PageView.showsPDF).
@@ -4254,6 +4256,7 @@ final class PageView: WKWebView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        pullToRefresh.offer()
         gateTrackingAreas()
         // An agent's page out of the room, in your window as a tab of
         // yours: hidden again when that window is covered, as any page, so
@@ -4717,6 +4720,9 @@ final class PageView: WKWebView {
 
     /// ⌘ and a notch of the wheel zoom the page (WheelZoom.swift).
     private(set) lazy var wheelZoom = WheelZoom(self)
+
+    /// Pulled down past its top, the page is loaded again (PullToRefresh.swift).
+    private(set) lazy var pullToRefresh = PullToRefresh(self)
 
     /// A step of a glided notch, straight to WebKit: it is no swipe.
     func glide(_ event: NSEvent) {
