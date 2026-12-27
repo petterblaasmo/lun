@@ -12655,10 +12655,11 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         let webView = suppliedWebView ?? download.webView
         // Find privacy before publishing the entry. A private transfer is
         // still tracked internally so its delegate and Finder progress clean
-        // up correctly, but it never enters the shared Downloads panel.
-        let isPrivate = entry == nil && webView.map {
+        // up correctly, but it never enters the shared Downloads panel. Asked
+        // for again, it is what it was the first time.
+        let isPrivate = entry.map { !$0.listed } ?? webView.map {
             !$0.configuration.websiteDataStore.isPersistent || anyTab(for: $0)?.shy == true
-        } == true
+        } ?? false
         download.delegate = self
         if !downloading.contains(where: { $0 === download }) { downloading.append(download) }
         if isPrivate { unlisted.insert(ObjectIdentifier(download)) }

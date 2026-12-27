@@ -91,6 +91,8 @@ final class FetchEntry: ObservableObject, Identifiable, ComingIn {
     var claim: URL? { state == .failed ? nil : destination }
     /// The name asked for, before " 2" and so on: a retry is numbered afresh.
     var retryName: String
+    /// False for a private window's, which no list ever shows.
+    fileprivate(set) var listed = true
     /// Going to the downloads folder of its own accord, not to one you
     /// picked: a refusal there is the folder's, and is asked about once.
     var inDefaultFolder = false
@@ -457,13 +459,14 @@ final class Fetches: ObservableObject {
             let name = suggested.flatMap { $0.isEmpty ? nil : $0 } ?? "download"
             let made = FetchEntry(name: name, request: request, webView: webView)
             made.download = download
+            made.listed = listed
             follow(made)
             if listed { entries.append(made) }
             entry = made
             started += 1
         }
 
-        let item = Running(download, entry: entry, owner: owner, helper: helper, listed: listed || continuing != nil)
+        let item = Running(download, entry: entry, owner: owner, helper: helper, listed: listed)
         running[ObjectIdentifier(download)] = item
         leaving?.cancel()
         leaving = nil

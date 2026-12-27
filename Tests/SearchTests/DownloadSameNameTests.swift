@@ -115,6 +115,29 @@ final class DownloadSameNameTests: XCTestCase {
         XCTAssertEqual(claimed(), [])
     }
 
+    /// Asked for again by Lun itself, after the downloads folder refused it,
+    /// a private window's download came back as anyone's: listed in
+    /// downloads.json, with its address, and saying on the file where it was
+    /// from.
+    func testAPrivateDownloadAskedForAgainIsStillPrivate() async throws {
+        let shy = try await world.page(shy: true)
+        let picked = FileManager.default.temporaryDirectory.appendingPathComponent("picked-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: picked) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: world.folder.path)
+        Browser.checksFolderForTest = { _ in true }
+        Browser.picksForTest = { name, _ in picked.appendingPathComponent(name) }
+        world.fixture.answer("/private.bin", .init())
+
+        await world.start("/private.bin", in: shy)
+        let file = picked.appendingPathComponent("fixture.bin")
+        try await world.wait { FileManager.default.fileExists(atPath: file.path) && browser.downloading.isEmpty }
+
+        XCTAssertTrue(browser.fetches.entries.isEmpty)
+        XCTAssertTrue(browser.loot.kept.isEmpty, "a private download was listed")
+        XCTAssertNil(MarkDownloadedTests.whereFrom(file), "a private download said where it was from")
+    }
+
     /// The PDF bar writes its file at once, past a name given out.
     func testThePDFBarsFileGoesPastADownloadsName() async throws {
         let tab = try await world.page()
