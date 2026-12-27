@@ -4331,6 +4331,8 @@ final class Browser: NSObject, ObservableObject {
         if !folded, !websitePopup, !privately {
             folded = (record ?? Browsers.read().first)?.folded == true
         }
+        // Lived with already: nobody to tell what ⌘S does (sayFolded).
+        if folded { Store.settings.set(true, forKey: Browser.foldTold) }
 
         // The History menu lists the last few places: a change to those is
         // passed on to the menu, from the history of whichever space is on
