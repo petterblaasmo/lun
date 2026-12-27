@@ -182,6 +182,7 @@ The main things Lun asks for by itself:
 | A newer Lun | GitHub, this repository's releases | When Lun opens, every 15 minutes while it is open, and when you come back to it or the Mac wakes, if it has been a few minutes |
 | The changelog | lunbrowser.com | When Lun opens after an update, until the changelog has your version. Then it opens once, in a tab |
 | Newer versions of your extensions | The Chrome Web Store | About once a day, once you have one from there |
+| Newer lists of ads and trackers | easylist.to | Once a week, while Block ads and trackers is on |
 
 There is a little more, such as sites' icons, Handoff and live folders. The [privacy page](https://lunbrowser.com/privacy) has the whole list, which of them you can turn off, and what WebKit and macOS do underneath, such as the check for fraudulent sites.
 

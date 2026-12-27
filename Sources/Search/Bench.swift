@@ -585,15 +585,22 @@ final class Bench {
             // EasyList and EasyPrivacy (FilterLists.swift): how many lists
             // Shield has at work, and whether these are compiled. "now": them
             // compiled at once, not when the Mac is quiet, which a probe
-            // never waits for. Only on a SEARCH_PROBE run.
+            // never waits for. "ask": newer ones asked for first, of the
+            // stand-in in `test.filterLists`. Only on a SEARCH_PROBE run.
             guard Store.testing else { answer(["error": "filterlists only works on a --test run"]); return }
             let filters = FilterLists.shared
             func state() -> [String: Any] {
                 ["lists": Shield.shared.lists.map(\.identifier), "compiled": filters.key != nil && filters.state.key == filters.key,
-                 "wanted": filters.isWanted, "working": filters.working, "footprint": Trim.footprint()]
+                 "wanted": filters.isWanted, "working": filters.working, "footprint": Trim.footprint(),
+                 "versions": filters.news?.files.compactMap(FilterLists.version) ?? []]
             }
-            guard request["now"] as? Bool == true else { answer(state()); return }
-            Task { await filters.compile(); answer(state()) }
+            let ask = request["ask"] as? Bool == true, now = request["now"] as? Bool == true
+            guard ask || now else { answer(state()); return }
+            Task {
+                if ask { await filters.news?.ask() }
+                if now { await filters.compile() }
+                answer(state())
+            }
 
         case "mute":
             // The tab's speaker turned off, as its button would: for probes,
