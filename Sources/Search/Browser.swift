@@ -3863,8 +3863,9 @@ final class Browser: NSObject, ObservableObject {
         reopen()
     }
 
-    /// Groups closed with Close Group, kept while a tab they held can still
-    /// come back with ⌘⇧T: the first one back brings its group back too,
+    /// Groups closed with Close Group, or with every tab they held in some
+    /// other bulk close, kept while a tab they held can still come back
+    /// with ⌘⇧T: the first one back brings its group back too,
     /// named as it was and where it was among the others.
     private var closedGroups: [UUID: (group: TabGroup, at: Int)] = [:]
 
@@ -7250,25 +7251,21 @@ final class Browser: NSObject, ObservableObject {
 
     /// Everything but this one. Pinned tabs are put down rather than removed —
     /// they are not open pages so much as places kept.
-    func closeOthers(but keep: Tab) {
-        select(keep)
-        // The list is read once: closing walks the row and can add to it.
-        let kept = split(for: keep)?.tabs ?? [keep.id]
-        for tab in tabs.filter({ !kept.contains($0.id) }) {
-            close(tab)
-        }
-        select(keep)
-    }
+    func closeOthers(but keep: Tab) { closeOthers(but: [keep]) }
 
     /// Everything but the tabs picked in the column, and the pages paired
-    /// with them, as Close Other Tabs leaves one.
+    /// with them, as Close Other Tabs leaves one. Remembered as one, as
+    /// Close Tabs Below is: one ⇧⌘T brings every tab back, in its group.
     func closeOthers(but keep: [Tab]) {
         guard let first = keep.first else { return }
         let kept = Set(keep.flatMap { split(for: $0)?.tabs ?? [$0.id] })
         let front = keep.first { $0.id == activeID } ?? first
-        select(front)
-        for tab in tabs.filter({ !kept.contains($0.id) }) {
-            close(tab)
+        closingTogether(.tabs) { _ in
+            // In here, so the tab you were on, if it goes, comes back in front.
+            select(front)
+            // The list is read once: closing walks the row and can add to
+            // it. From the bottom, as Close Tabs Below, for the way back.
+            for tab in tabs.filter({ !kept.contains($0.id) }).reversed() { close(tab) }
         }
         select(front)
     }
@@ -7291,13 +7288,7 @@ final class Browser: NSObject, ObservableObject {
             if going.contains(where: { $0.id == activeID }) { select(tab) }
             // Undo inserts in reverse closing order. Closing from the bottom
             // brings them back in order even if tabs above have since gone.
-            for page in going.reversed() {
-                // A whole group below goes too. Remember it just before its
-                // last member leaves, at its place among the groups still
-                // here, and each group around it that goes with it.
-                rememberGroupsEmptied(by: page)
-                close(page)
-            }
+            for page in going.reversed() { close(page) }
         }
     }
 
@@ -7566,6 +7557,10 @@ final class Browser: NSObject, ObservableObject {
     }
 
     private func remember(_ tab: Tab, at index: Int, partner: Tab.ID? = nil, onLeft: Bool = false) {
+        // Closed with others, whichever command closes them, a group left
+        // with nothing goes too: remembered as its last tab leaves, an empty
+        // one as well, at its place among the groups still here.
+        if batching != nil { rememberGroupsEmptied(by: tab) }
         // Search's own pages have no address, only their search:// one: kept
         // by that, so ⇧⌘T after closing History brings History back rather
         // than the tab closed before it.
@@ -8293,6 +8288,9 @@ final class Browser: NSObject, ObservableObject {
         // The window stays, on a new tab, when these were its only tabs.
         if !tabs.contains(where: { tab in tab.pin == nil && !going.contains { $0 === tab } }) { newTab() }
         var batch: UUID?
+        // Not for ⇧⌘T either: the groups are in the list's keeping, and a
+        // tab of one closed before it would bring that one back beside them.
+        let closed = closedGroups
         closingTogether(.group) { closing in
             batch = closing
             for tab in going where !visibleTabIDs.contains(tab.id) { close(tab) }
@@ -8302,6 +8300,7 @@ final class Browser: NSObject, ObservableObject {
         if let last = Browser.lastClose, !ghosts.contains(where: { $0.id == last.ghost }) { Browser.lastClose = nil }
         for member in inside.reversed() where tabGroups.contains(where: { $0.id == member }) { removeTabGroup(member) }
         removeEmptyGroup(group.parent)
+        closedGroups = closed
         dropClosedGroups()
         writeSession(now: true)
         announce("Put \(group.name) Away")
@@ -8340,9 +8339,9 @@ final class Browser: NSObject, ObservableObject {
         writeSession(now: true)
     }
 
-    /// Before a tab closes: its group, if this is its last tab, and each
-    /// group around that one left holding nothing, remembered for ⇧⌘T at
-    /// their places (closedGroups).
+    /// Before a tab closes with others: its group, if this is its last tab,
+    /// and each group around that one left holding nothing, remembered for
+    /// ⇧⌘T at their places (closedGroups).
     private func rememberGroupsEmptied(by page: Tab) {
         var current = group(of: page)
         while let id = current, let at = tabGroups.firstIndex(where: { $0.id == id }) {
