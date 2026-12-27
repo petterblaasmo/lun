@@ -20,6 +20,9 @@ struct SplitStage: View {
     /// told with the rest of the chrome, in the same pass (see
     /// ContentView.immersing), never on the stage's own.
     var immersed: Tab.ID? = nil
+    /// Told as a page starts to lean under a swipe and once it is back
+    /// (PaneStage.onLeans), for the ground the window has behind it.
+    var leans: (Bool) -> Void = { _ in }
     @ObservedObject private var drag = TabDrag.shared
     /// Where each page on screen is, as the stage last said.
     @State private var frames: [Tab.ID: CGRect] = [:]
@@ -84,7 +87,8 @@ struct SplitStage: View {
             pairing: browser.applePairing.map { (browser, $0) },
             corner: corner,
             joined: joined,
-            immersed: immersed
+            immersed: immersed,
+            leans: leans
         )
         .overlay(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {

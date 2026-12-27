@@ -36,6 +36,8 @@ struct PaneStageView: NSViewRepresentable {
     var joined = false
     /// The page filling the screen, if one is (see SplitStage.immersed).
     var immersed: Tab.ID? = nil
+    /// Told as a page starts to lean under a swipe, and once it is back.
+    var leans: (Bool) -> Void = { _ in }
 
     func makeNSView(context: Context) -> PaneStage { PaneStage() }
 
@@ -48,6 +50,7 @@ struct PaneStageView: NSViewRepresentable {
         stage.onFrames = frames
         stage.onAction = action
         stage.onHover = hover
+        stage.onLeans = leans
         stage.show(tabs, split: split, focused: focused)
         stage.showFind(find)
         stage.showAccounts(accounts)
@@ -191,10 +194,10 @@ final class PaneStage: NSView {
             slot.clip(short: short, corner: corner, from: seen.isNull ? 0 : seen.minX - slot.frame.minX, cut: cut)
             // The edge would be cut on the card's far sides: none while
             // the card is short of the page.
-            slot.layer?.borderWidth = corner > 0 && whole ? hairline : 0
+            slot.hairline = corner > 0 && whole ? hairline : 0
             if index < shadows.count {
                 let shadow = shadows[index]
-                if !seen.isNull { shadow.frame = seen }
+                if !seen.isNull { lay(shadow, under: slot, seen: seen) }
                 shadow.cornerRadius = corner
             }
         }
@@ -209,6 +212,8 @@ final class PaneStage: NSView {
     var onAction: ((Action) -> Void)?
     /// The page under the pointer, as it changes; nil off the stage.
     var onHover: ((Tab.ID?) -> Void)?
+    /// A page leans under a swipe, or none does any more (StageView.lean).
+    var onLeans: ((Bool) -> Void)?
     private var hovered: Tab.ID?
 
     enum Action { case swap, even, separate, closeBoth, scrollTogether }
@@ -434,6 +439,7 @@ final class PaneStage: NSView {
             let slot = StageView()
             slot.corner = corner
             slot.joined = joined
+            slot.onLeans = { [weak self] in self?.leansChanged() }
             addSubview(slot, positioned: .below, relativeTo: divider)
             slots.append(slot)
             let shadow = CALayer()
@@ -471,19 +477,44 @@ final class PaneStage: NSView {
         effectiveAppearance.performAsCurrentDrawingAppearance {
             let edge = NSColor.labelColor.withAlphaComponent(CardEdge.edge).cgColor
             let ground = Palette.NS.ground.cgColor
-            layer?.backgroundColor = card ? NSColor.clear.cgColor : ground
+            // Edge to edge the ground is the whole stage's, but while a page
+            // leans: behind that one is the window's, and the pages beside
+            // it and what parts them have theirs each.
+            layer?.backgroundColor = card || leaning ? NSColor.clear.cgColor : ground
+            for line in dividers { line.layer?.backgroundColor = !card && leaning ? ground : nil }
             let hairline = 1 / max(1, window?.backingScaleFactor ?? 2)
             for slot in slots {
-                slot.layer?.borderWidth = card ? hairline : 0
                 slot.layer?.borderColor = edge
+                slot.hairline = card ? hairline : 0
             }
-            for shadow in shadows {
-                shadow.isHidden = !card
+            for (index, shadow) in shadows.enumerated() {
+                lay(shadow, under: slots[index], seen: slots[index].frame)
                 shadow.backgroundColor = ground
                 shadow.cornerRadius = corner
                 shadow.cornerCurve = .continuous
             }
         }
+    }
+
+    /// A page's ground where it is seen of the stage. One that leans has
+    /// its own with it (StageView.lean); edge to edge, what is left of the
+    /// stage's is under the line at that page's foot (DevFoot).
+    private func lay(_ ground: CALayer, under slot: StageView, seen: CGRect) {
+        let foot = CGRect(x: slot.frame.minX, y: slot.frame.maxY, width: slot.frame.width,
+                          height: max(0, bounds.maxY - slot.frame.maxY))
+        ground.frame = slot.leans ? foot : seen
+        ground.isHidden = slot.isHidden || (slot.leans ? corner > 0 || foot.height == 0 : corner == 0 && !leaning)
+    }
+
+    /// A page leans, or the last one is still on its way back.
+    private var leaning = false
+    private func leansChanged() {
+        let was = leaning
+        leaning = slots.contains { $0.leans }
+        paint()
+        // Cut to the card as ⌘S has it, if it has.
+        if ride != nil { needsLayout = true }
+        if leaning != was { onLeans?(leaning) }
     }
 
     /// What each slot was last told to show.
@@ -606,9 +637,7 @@ final class PaneStage: NSView {
             if slot.frame != frame { slot.frame = frame }
             if index < shadows.count {
                 // Pages run the stage's full height, so its flip is no matter.
-                let shadow = shadows[index]
-                shadow.frame = frame
-                shadow.isHidden = corner == 0 || !visible
+                lay(shadows[index], under: slot, seen: frame)
             }
             // No line round the page the keys go to: as a card or edge to
             // edge, it read as a stray frame on one page of two (Drice,

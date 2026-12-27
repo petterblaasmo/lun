@@ -38,6 +38,8 @@ struct Page: View {
     /// The window, for a tab showing one of Search's own pages, which are
     /// drawn here in the web page's place (see InternalPages.swift).
     var browser: Browser?
+    /// The page leans under a swipe (StageView.lean).
+    var leans = true
 
     var body: some View {
         ZStack {
@@ -58,7 +60,7 @@ struct Page: View {
             // the stage was never told to take it back when it landed, and
             // the tab stayed empty. Nothing, then the page, is a change.
             if holdsPage {
-                WebStage(page: !tab.isWeb || tab.asleep || tab.floating ? nil : tab.web, corner: corner)
+                WebStage(page: !tab.isWeb || tab.asleep || tab.floating ? nil : tab.web, corner: corner, leans: leans)
             }
 
             if let page = tab.page, let browser {
@@ -396,6 +398,9 @@ private struct HistoryList: View {
 struct WebStage: NSViewRepresentable {
     let page: NSView?
     var corner: CGFloat = 0
+    /// The stage has a ground of its own (StageView.grounded).
+    var grounded = false
+    var leans = true
 
     // The hosted page's previous bounds are not an ideal size for this layout.
     // Accept the offered room so a window can shrink around its browser chrome.
@@ -409,6 +414,8 @@ struct WebStage: NSViewRepresentable {
 
     func updateNSView(_ view: StageView, context: Context) {
         view.corner = corner
+        view.grounded = grounded
+        view.steady = !leans
         view.show(page)
     }
 }
@@ -1056,6 +1063,7 @@ final class StageView: NSView {
     var corner: CGFloat = 0 {
         didSet {
             guard corner != oldValue, !cardDriven else { return }
+            if leans { return applyCard() }
             wantsLayer = true
             layer?.cornerRadius = corner
             layer?.maskedCorners = roundCorners
@@ -1155,20 +1163,21 @@ final class StageView: NSView {
     }
 
     private func applyCard() {
-        guard cardDriven else { return }
+        guard cardDriven || leaned else { return }
         if let card = cardSize?() {
             cardShort = CGSize(width: max(0, bounds.width - card.width), height: max(0, bounds.height - card.height))
         }
         wantsLayer = true
         guard let layer else { return }
+        let corner = cardDriven ? cardCorner : self.corner
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        if cardShort.width < 0.25, cardShort.height < 0.25, cardCut < 0.25, abs(cardFrom ?? 0) < 0.25, abs(cardDown) < 0.25 {
+        if !leans, cardShort.width < 0.25, cardShort.height < 0.25, cardCut < 0.25, abs(cardFrom ?? 0) < 0.25, abs(cardDown) < 0.25 {
             if layer.mask != nil { layer.mask = nil }
-            layer.cornerRadius = cardCorner
+            layer.cornerRadius = corner
             layer.maskedCorners = roundCorners
             layer.cornerCurve = .continuous
-            layer.masksToBounds = cardCorner > 0 || pinned.clipsStage
+            layer.masksToBounds = corner > 0 || pinned.clipsStage
         } else {
             layer.cornerRadius = 0
             layer.masksToBounds = false
@@ -1177,16 +1186,21 @@ final class StageView: NSView {
             // Held by ⌘S, the card's top is where it is, down from the
             // page's (cardDown), not at it.
             let top = cardDown + cardCut
-            cardMask.cornerRadius = cardCorner
-            cardMask.maskedCorners = roundCorners
+            cardMask.cornerRadius = leanCorner(corner, at: lean)
+            cardMask.maskedCorners = leanCorners(corner)
             // In the page's middle across: that is where the card is, the
             // page wider than it carried to stay centred in it (ContentView's
             // offsets). At its top down, as the page's top is the card's,
             // less what the bars cover.
-            cardMask.frame = CGRect(x: cardFrom ?? (cardCentred ? cardShort.width / 2 : 0),
-                                    y: isFlipped ? top : bounds.height - top - size.height,
-                                    width: size.width, height: size.height)
+            // The page leaning takes its own share of the card's near side.
+            let card = CGRect(x: cardFrom ?? (cardCentred ? cardShort.width / 2 : 0),
+                              y: isFlipped ? top : bounds.height - top - size.height,
+                              width: size.width, height: size.height)
+            // Said where the page is, not where it is seen: what moves a
+            // layer's sublayers (stretch) moves its mask as well.
+            cardMask.frame = leant(card).offsetBy(dx: -lean, dy: 0)
             if layer.mask !== cardMask { layer.mask = cardMask }
+            if leans { leanEdge.frame = cardMask.frame }
         }
         CATransaction.commit()
     }
@@ -1227,6 +1241,7 @@ final class StageView: NSView {
             dock.removeFromSuperview()
         }
         let chosen = page !== wanted
+        if chosen { standUp() }
         if chosen, let leaving = wanted as? WKWebView, leaving.fullscreenState != .notInFullscreen,
            subviews.contains(where: Self.isPlaceholder) {
             leftFullScreen = leaving
@@ -1310,6 +1325,7 @@ final class StageView: NSView {
         if let web = wanted as? WKWebView, web.fullscreenState != .notInFullscreen {
             // ⌘S's slide has no more to do with a page WebKit has taken:
             // its clip and its place are WebKit's until it is back.
+            standUp()
             let clipped = pinned.clipsStage
             pinned.letGo(rest: nil)
             if clipped { applyCard() }
@@ -1490,12 +1506,214 @@ final class StageView: NSView {
             // About the layer's anchor, so back to its leading edge.
             fit.m41 = layer.anchorPoint.x * layer.bounds.width * (across - 1)
         }
+        // And as far as a swipe has it leaning.
+        fit.m41 += lean
         guard !CATransform3DEqualToTransform(fit, layer.sublayerTransform) else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         layer.sublayerTransform = fit
         CATransaction.commit()
     }
+
+    // MARK: - leaning under a swipe
+
+    /// How far the page is moved from its place by a sideways swipe over it
+    /// (Pull.lean): right going back, left going forward, nought upright.
+    ///
+    /// The page's layers are moved under this view's own, which stays, so
+    /// nothing is laid out, WebKit draws nothing again and a click lands
+    /// where it did. What is seen of the card is cut to match (`cardMask`):
+    /// its near side goes with the page, corners and hairline and all, with
+    /// the window's ground behind it, and its far side stays where it is,
+    /// the page sliding under it. Nothing reaches the window's edge, or the
+    /// page beside it.
+    ///
+    /// It is always where the fingers have it. What must not be seen to
+    /// jump (the first step, by when they can be thirty points on their way,
+    /// and letting go) is laid over that and runs down to nothing by itself
+    /// (Motion.leftover), so a swipe in the middle of a page's way back
+    /// takes it up from where it is.
+    private(set) var lean: CGFloat = 0
+    /// Which way it leans, or last did.
+    private var leansRight = true
+    /// How many moves back to its place, or out of it, are still running,
+    /// and how many times it was put upright without one: a move of before
+    /// that ends unheard.
+    private var leaning = 0
+    private var leanRound = 0
+    /// Out of its place, or still on its way back.
+    var leans: Bool { lean != 0 || leaning > 0 }
+    /// It has leaned at least once: this view's corners are then put back
+    /// by applyCard, whoever set them first.
+    private var leaned = false
+    /// Told as it starts to lean, and once it is back: what is behind the
+    /// page is its stage's and the window's.
+    var onLeans: (() -> Void)?
+    /// The ground behind a page yet to draw is this view's meanwhile, cut
+    /// with it: the stage's own is as large as the whole card.
+    private var groundedForLean = false
+
+    /// The ground under the page is this view's own, at rest too, where
+    /// nothing else gives it one (a small window's).
+    var grounded = false {
+        didSet { if grounded != oldValue { drawGround() } }
+    }
+    private func drawGround() {
+        wantsLayer = true
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            layer?.backgroundColor = grounded || groundedForLean ? Palette.NS.ground.cgColor : nil
+        }
+    }
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        if grounded || groundedForLean { drawGround() }
+    }
+
+    /// The hairline round the page's card, its stage's to say (PaneStage):
+    /// this view's border, or while the page leans a layer's that goes along.
+    var hairline: CGFloat = 0 {
+        didSet { drawHairline() }
+    }
+    private lazy var leanEdge: CALayer = {
+        let edge = CALayer()
+        edge.cornerCurve = .continuous
+        edge.zPosition = 1
+        return edge
+    }()
+
+    private func drawHairline() {
+        layer?.borderWidth = leans ? 0 : hairline
+        guard leans, let layer else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        leanEdge.borderWidth = hairline
+        leanEdge.borderColor = layer.borderColor
+        leanEdge.cornerRadius = cardMask.cornerRadius
+        leanEdge.maskedCorners = cardMask.maskedCorners
+        if leanEdge.superlayer !== layer { layer.addSublayer(leanEdge) }
+        CATransaction.commit()
+    }
+
+    /// What is seen of `card` with the page leaning: less on the side it
+    /// leans from.
+    private func leant(_ card: CGRect) -> CGRect {
+        CGRect(x: card.minX + max(0, lean), y: card.minY, width: max(0, card.width - abs(lean)), height: card.height)
+    }
+
+    /// The card's corners. Edge to edge the page has none, and is given
+    /// some as it comes in from the window's side, on that side alone.
+    private func leanCorner(_ corner: CGFloat, at lean: CGFloat) -> CGFloat {
+        corner > 0 || !leans ? corner : min(Metrics.cardRadius, abs(lean))
+    }
+    private func leanCorners(_ corner: CGFloat) -> CACornerMask {
+        guard corner == 0, leans else { return roundCorners }
+        return roundCorners.intersection(leansRight ? [.layerMinXMinYCorner, .layerMinXMaxYCorner]
+                                                    : [.layerMaxXMinYCorner, .layerMaxXMaxYCorner])
+    }
+
+    /// The page here doesn't lean: its card lies on another page, not on
+    /// the window's ground, and would only show a strip of itself (Peek).
+    var steady = false
+
+    /// Whether `page` is the one on show, not one kept here unseen.
+    func shows(_ page: NSView) -> Bool { page === wanted }
+
+    func lean(by asked: CGFloat) {
+        // On whole pixels, as the column's slide is: between them the page
+        // is resampled, its text soft for as long as it is held there.
+        let scale = window?.backingScaleFactor ?? 2
+        // ⌘S has the page (PageRide): it goes along standing up.
+        let to = riding == nil && window != nil && !steady ? (asked * scale).rounded() / scale : 0
+        guard to != lean else { return }
+        let from = lean, starts = !leans
+        // The fingers' own, with nothing between, but for the first step
+        // and the last.
+        let kind: Motion.Kind? = to == 0 ? .settle : from == 0 ? .quick : nil
+        let eased = kind.map { Motion.duration($0) > 0 } ?? false
+        lean = to
+        leaned = true
+        if to != 0 { leansRight = to > 0 }
+        // Counted before anything is put in its place: on its way back it
+        // still leans, and is cut as it does.
+        if eased { leaning += 1 }
+        if starts { startLeaning() }
+        applyCard()
+        stretch(stretched)
+        drawHairline()
+        if eased, let kind { ease(from: from, kind) } else if !leans { stopLeaning() }
+    }
+
+    /// Upright at once, with no way back to see: another page here, or this
+    /// one on its way to another window.
+    private func standUp() {
+        guard leans else { return }
+        lean = 0
+        leaning = 0
+        leanRound += 1
+        for part in [layer, cardMask, leanEdge] {
+            for key in part?.animationKeys() ?? [] where key.hasPrefix("lean ") { part?.removeAnimation(forKey: key) }
+        }
+        stopLeaning()
+    }
+
+    private func startLeaning() {
+        // Unless it has one already (PaneStage.backPages).
+        if layer?.backgroundColor == nil {
+            groundedForLean = true
+            drawGround()
+        }
+        onLeans?()
+    }
+
+    private func stopLeaning() {
+        if groundedForLean {
+            groundedForLean = false
+            drawGround()
+        }
+        leanEdge.removeFromSuperlayer()
+        applyCard()
+        stretch(stretched)
+        drawHairline()
+        onLeans?()
+    }
+
+    /// What is left of the way from `from` to where the page is put now,
+    /// laid over all that moves with it.
+    private func ease(from: CGFloat, _ kind: Motion.Kind) {
+        // Each side by itself: set off one way while still on its way back
+        // from the other, the page is cut a little on both.
+        let left = max(0, from) - max(0, lean), right = min(0, from) - min(0, lean)
+        let corner = cardDriven ? cardCorner : self.corner
+        let round = leanCorner(corner, at: from) - leanCorner(corner, at: lean)
+        // The page, and with it its cut and its hairline (applyCard).
+        let parts: [(CALayer?, String, CGFloat)] = [
+            (layer, "sublayerTransform.translation.x", left + right),
+            (cardMask, "position.x", -(left + right) / 2),
+            (cardMask, "bounds.size.width", right - left),
+            (cardMask, "cornerRadius", round),
+            (leanEdge, "position.x", -(left + right) / 2),
+            (leanEdge, "bounds.size.width", right - left),
+            (leanEdge, "cornerRadius", round),
+        ]
+        leanMoves += 1
+        let turn = leanRound
+        CATransaction.begin()
+        CATransaction.setCompletionBlock { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.leanRound == turn else { return }
+                self.leaning -= 1
+                if !self.leans { self.stopLeaning() }
+            }
+        }
+        for (part, path, left) in parts {
+            guard let move = Motion.leftover(left, of: path, kind) else { continue }
+            part?.add(move, forKey: "lean \(leanMoves) \(path)")
+        }
+        CATransaction.commit()
+    }
+    /// Counts them, so that each has a key of its own and none takes
+    /// another's place.
+    private var leanMoves = 0
 
     /// How much the page is stretched across just now.
     var stretched: CGFloat { layer?.sublayerTransform.m11 ?? 1 }
@@ -1518,6 +1736,7 @@ final class StageView: NSView {
 
     func ride(_ ride: PageRide?) {
         if let ride {
+            if lean != 0 { lean(by: 0) }
             // Turned back on the way, laid out whole: the pointer left the
             // window's edge before the column was out, or came back to it.
             if riding == nil || landed != nil || (ride.whole && riding?.goal != ride.goal) {
@@ -1600,6 +1819,8 @@ final class StageView: NSView {
     /// WebKit's placeholder gone: the page that came home is put away.
     override func willRemoveSubview(_ subview: NSView) {
         super.willRemoveSubview(subview)
+        // Taken from here in the middle of a swipe: it leaves upright.
+        if subview === wanted { standUp() }
         // Not while this stage itself goes: a view being let go of takes its
         // subviews out, and can't be referred to, even weakly, any more.
         guard window != nil, Self.isPlaceholder(subview) else { return }

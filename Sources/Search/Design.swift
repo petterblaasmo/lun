@@ -828,8 +828,13 @@ enum Motion {
     }
 
     static var settle: Animation? {
-        reduced ? nil : light ? .easeOut(duration: 0.16) : .spring(response: 0.30, dampingFraction: 0.86)
+        reduced ? nil : light ? .easeOut(duration: 0.16)
+            : .spring(response: settleSpring.response, dampingFraction: settleSpring.damping)
     }
+
+    /// settle's own numbers, for what moves on it in Core Animation's terms
+    /// (`leftover`).
+    static let settleSpring: (response: Double, damping: Double) = (0.30, 0.86)
 
     static var quick: Animation? {
         reduced ? nil : .easeOut(duration: 0.14)
@@ -936,6 +941,35 @@ enum Motion {
         case .slow: return reduced ? 0 : light ? 0.16 : 0.45
         case .reveal: return instant ? 0 : 0.12
         }
+    }
+
+    /// What is left of a move once the thing is already put where it goes:
+    /// `left` laid on top of it, running down to nothing in a kind's own
+    /// motion. Core Animation's, on a layer. Several can run on one layer at
+    /// a time and add up, so a move begun in the middle of another goes on
+    /// from where the thing is seen, at the speed it has. nil where it is
+    /// simply there: nothing left, or nothing should move.
+    static func leftover(_ left: CGFloat, of keyPath: String, _ kind: Kind) -> CABasicAnimation? {
+        let length = duration(kind)
+        guard left != 0, length > 0 else { return nil }
+        let move: CABasicAnimation
+        if kind == .settle, !light {
+            let spring = CASpringAnimation(keyPath: keyPath)
+            spring.mass = 1
+            spring.stiffness = pow(2 * .pi / settleSpring.response, 2)
+            spring.damping = 4 * .pi * settleSpring.damping / settleSpring.response
+            spring.duration = spring.settlingDuration
+            move = spring
+        } else {
+            move = CABasicAnimation(keyPath: keyPath)
+            move.duration = length
+            // Short of power, settle and glide are an ease-out (`light`).
+            move.timingFunction = light ? timing(.quick) : timing(kind)
+        }
+        move.fromValue = left
+        move.toValue = 0
+        move.isAdditive = true
+        return move
     }
 
     /// The curve AppKit runs a kind on. A spring has no bezier; the one the
@@ -1262,6 +1296,14 @@ enum Motion {
     /// The same let back out from a side: underdamped (`damping` is the
     /// ratio), a little past its place and back to it.
     static let flingBack: (pull: CGFloat, damping: CGFloat, within: CGFloat) = (16, 0.5, 0.9)
+
+    /// How far the page leans when the fingers have gone `travel` points
+    /// across it, a door on the latch: it gives at once, 8.5 points where
+    /// the swipe is armed, less and less after that, never more than 18.
+    /// Not under Reduce Motion, where the disc alone says it.
+    static func lean(_ travel: CGFloat) -> CGFloat {
+        reduced ? 0 : 18 * (1 - exp(-max(0, travel) / 110))
+    }
 
     // MARK: what the system moves
 
@@ -1625,6 +1667,10 @@ struct CardEdge: ViewModifier {
     /// The window whose page this is, for the deep ground under the rows
     /// above a page that lies on it (DeepUnder). None for other cards.
     var page: Browser? = nil
+    /// Whether the window's page leans, and how far down the view it starts
+    /// (AbovePage). Never, for other cards.
+    var leans: PageLeans = .never
+    var pageTop: CGFloat = 0
 
     // One shape of view, on or off: a page whose view were rebuilt as the
     // card comes and goes (the tabs across the top, a video taking the
@@ -1637,26 +1683,62 @@ struct CardEdge: ViewModifier {
         content
             .clipShape(shape)
             .background {
-                if crisp {
-                    shape.fill(on ? Palette.ground : .clear)
-                } else {
-                    shape
-                        .fill(on ? Palette.ground : .clear)
-                        .shadow(color: .black.opacity(on ? CardEdge.shadow : 0), radius: 6, y: 1)
+                ZStack {
+                    if crisp {
+                        shape.fill(on ? Palette.ground : .clear)
+                    } else {
+                        shape
+                            .fill(on ? Palette.ground : .clear)
+                            .shadow(color: .black.opacity(on ? CardEdge.shadow : 0), radius: 6, y: 1)
+                    }
+                    if on, let page { DeepUnder(browser: page).clipShape(shape) }
                 }
-                if on, let page { DeepUnder(browser: page).clipShape(shape) }
+                .modifier(AbovePage(leans: leans, top: pageTop))
             }
             .overlay {
                 shape
                     .strokeBorder(Color.primary.opacity(on && corner > 0 ? CardEdge.edge : 0),
                                   lineWidth: crisp ? 1 / scale : 1)
                     .allowsHitTesting(false)
+                    .modifier(AbovePage(leans: leans, top: pageTop))
             }
     }
 
     /// How dark the shadow and the edge are, for the stage's own cards too.
     static let shadow: Double = 0.07
     static let edge: Double = 0.08
+}
+
+/// Whether a page in the window leans under a swipe (StageView.lean): said
+/// as it starts and once it is back, and watched only by what stands behind
+/// it, so that nothing of SwiftUI's is run for a step in between.
+final class PageLeans: ObservableObject {
+    @Published var on = false
+    static let never = PageLeans()
+}
+
+/// The ground and edge of a card with rows of the window's own above the
+/// page in it, while that page leans: those of the rows alone. The page has
+/// its own with it, and left whole, the card's would be a white strip behind
+/// it with a hairline standing where the page was.
+private struct AbovePage: ViewModifier {
+    @ObservedObject var leans: PageLeans
+    let top: CGFloat
+
+    func body(content: Content) -> some View {
+        content.clipShape(Rows(foot: leans.on ? top : nil))
+    }
+
+    /// Down to `foot`, and far past the card every other way.
+    private struct Rows: Shape {
+        let foot: CGFloat?
+
+        func path(in rect: CGRect) -> Path {
+            var all = rect.insetBy(dx: -10_000, dy: -10_000)
+            if let foot { all.size.height = 10_000 + foot }
+            return Path(all)
+        }
+    }
 }
 
 /// The card's outline: round at its corners, or, off, a rectangle reaching

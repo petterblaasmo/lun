@@ -569,6 +569,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         if showingPDF { showingPDF = false }
         lastHeard = nil
         built?.draftFrames.removeAll()
+        built?.standUp()
         popupGesture.clear()
         // A woken page has its sessionStorage and its place back; later
         // ones don't get them.
@@ -1497,7 +1498,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.allowsMagnification = true
         // WebKit's own two-finger swipe stays off. It drags the page across
         // the window with a picture of the last one behind it; ours is in
-        // PageView, and it moves nothing but a disc.
+        // PageView, and it moves a disc, and the page a few points.
         web.allowsBackForwardNavigationGestures = false
         Swipe.calm(web)
         web.onPull = { [weak self] pull in self?.pull = pull }
@@ -4535,6 +4536,9 @@ final class PageView: WKWebView {
     private var going = false
     /// Let go and counted, the page yet to say whether it was its own.
     private var released = false
+    /// Another page came under the fingers: it stands upright for the rest
+    /// of this gesture (`standUp`).
+    private var upright = false
     /// ⌘ held while swiping: letting go opens that page in a new tab and
     /// this one stays where it is (#722).
     private var inNewTab = false
@@ -4745,6 +4749,7 @@ final class PageView: WKWebView {
             // already invisible; it is only taken off the stage so the next
             // one arrives fresh rather than fading back in.
             pulls += 1
+            upright = false
             // One the page never answered for too: it is asked no more, and
             // its disc would stay, dark, until the next swipe.
             if going || released {
@@ -4980,15 +4985,26 @@ final class PageView: WKWebView {
         }
     }
 
-    /// Let go, and it counts: the disc turns to ink at once, before the
-    /// page is asked anything. Asked first, the disc stood as it was until
-    /// the page answered, up to a second on a busy one, and people swiped
-    /// again.
+    /// Let go, and it counts: the disc turns to ink and the page stands up
+    /// at once, before the page is asked anything. Asked first, the disc
+    /// stood as it was until the page answered, up to a second on a busy
+    /// one, and people swiped again.
     private func letGo() {
         released = true
         settle(Pull(back: back, travel: travel, armed: armedNow, going: false, released: true, stops: stops, picked: picked,
                     leaves: leaves, newTab: inNewTab && !leaves))
     }
+
+    /// Another page has come under the fingers: it isn't the one they were
+    /// leaning on, and arrives standing still.
+    func standUp() {
+        upright = true
+        stage?.lean(by: 0)
+    }
+
+    /// Where this page is on show. Kept unseen there, on a call behind
+    /// another tab, it isn't its to move.
+    private var stage: StageView? { (superview as? StageView).flatMap { $0.shows(self) ? $0 : nil } }
 
     /// Out of the window in the middle of a swipe (its tab closed, put
     /// behind another, torn out): the gesture's end never comes here, and
@@ -4997,7 +5013,8 @@ final class PageView: WKWebView {
         super.viewWillMove(toWindow: newWindow)
         guard newWindow == nil, showing || released, !going else { return }
         spent = true
-        // After this turn: this one can be SwiftUI's own update of the stage.
+        // The stage has put the page upright itself. The disc after this
+        // turn: this one can be SwiftUI's own update of the stage.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.spent, !self.going else { return }
             self.settle(nil)
@@ -5143,6 +5160,8 @@ final class PageView: WKWebView {
         }
         showing = pull != nil
         onPull?(pull)
+        // The page with the disc, in the same frame.
+        stage?.lean(by: upright ? 0 : pull?.lean ?? 0)
     }
 
 }
