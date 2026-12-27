@@ -133,6 +133,32 @@ final class TabMenuTests: XCTestCase {
         XCTAssertEqual(browser.activeID, tabs[0].id, "and it stays behind")
     }
 
+    // MARK: - keys
+
+    /// A key beside a line is true: it does that to this tab. So the tab in
+    /// front has them, and any other only Reopen's, which is about no tab.
+    func testOnlyTheTabInFrontHasKeysBesideItsLines() throws {
+        guard #available(macOS 14.4, *) else { throw XCTSkip("NSHostingMenu needs macOS 14.4") }
+        let tabs = row("a", "b", "c")
+        let front = keys(menu(tabs[0]))
+        for (line, id) in [("Reload", "view.reload"), ("Duplicate", "tabs.duplicate"), ("Add to Bookmarks", "bookmarks.add"),
+                           ("Open in Split View", "tabs.split"), ("Copy › Address", "tabs.copyAddress"),
+                           ("Copy › Clean Link", "edit.copyCleanLink"), ("Close Tab", "file.closeTab"),
+                           ("Close More › Reopen Closed Tab", "file.reopen")] {
+            XCTAssertEqual(front[line], ShortcutStore.shared.key(for: id)?.display, line)
+        }
+        XCTAssertNotNil(front["Reload"], "\(front)")
+        XCTAssertEqual(Array(keys(menu(tabs[1])).keys), ["Close More › Reopen Closed Tab"])
+
+        // Two others picked: ⌘W and ⌘R are theirs, not the front tab's.
+        browser.extendTabSelection(to: tabs[1], modifiers: .command)
+        browser.extendTabSelection(to: tabs[2], modifiers: .command)
+        browser.extendTabSelection(to: tabs[0], modifiers: .command)
+        XCTAssertEqual(Set(browser.pickedTabs.map(\.title)), ["b", "c"])
+        XCTAssertNil(keys(menu(tabs[0]))["Reload"])
+        XCTAssertEqual(keys(menu(tabs[1]))["Reload 2 Tabs"], ShortcutStore.shared.key(for: "view.reload")?.display)
+    }
+
     // MARK: - set up
 
     private func url(_ name: String) -> URL { URL(string: "https://\(name).example/")! }
@@ -158,6 +184,18 @@ final class TabMenuTests: XCTestCase {
 
     private func titles(_ menu: NSMenu) -> [String] {
         menu.items.filter { !$0.isSeparatorItem }.map(\.title)
+    }
+
+    /// The key beside each line that has one, by the line's name.
+    private func keys(_ menu: NSMenu, in path: String = "") -> [String: String] {
+        var found: [String: String] = [:]
+        for item in menu.items {
+            if let key = KeyCombo(activation: item.keyEquivalent, flags: item.keyEquivalentModifierMask) {
+                found[path + item.title] = key.display
+            }
+            if let sub = item.submenu { found.merge(keys(sub, in: path + item.title + " › ")) { one, _ in one } }
+        }
+        return found
     }
 
     private func sub(_ title: String, _ menu: NSMenu) throws -> NSMenu {

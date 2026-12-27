@@ -2218,6 +2218,7 @@ struct TabMenu: View {
     let close: () -> Void
 
     var body: some View {
+        let _ = Bench.count("tabmenu")
         // Right-clicked among tabs picked in the column: only what can be
         // done to all of them, and done to all of them. Rename, a pin's
         // letter or Site Information… name one tab, so they wait for one.
@@ -2358,8 +2359,12 @@ struct TabMenu: View {
     private var manyMenu: some View {
         let picked = browser.pickedTabs
         let count = picked.count
+        // ⌘R, ⇧⌘C and ⌘W are about the picked tabs, whichever is in front,
+        // unless a peek is over them.
+        let keyed = !browser.peekInFront
         // One asleep stays asleep, as for ⌘R (Browser.reloadTargets).
         Button("Reload \(count) Tabs") { for each in picked where !each.asleep { each.reload() } }
+            .shortcut(keyed ? "view.reload" : nil)
             .disabled(picked.allSatisfy { $0.asleep || !$0.isWeb })
         Divider()
         let loose = picked.allSatisfy { $0.pin == nil && $0.isWeb && !$0.shy }
@@ -2376,12 +2381,14 @@ struct TabMenu: View {
         let splits = browser.prefs.splitView && !browser.pickedTabsArePaired
         if splits {
             Button("Open \(count) Tabs in Split View") { browser.pairPickedTabs(focus: tab) }
+                .shortcut(browser.pickedSplit != nil ? "tabs.split" : nil)
                 .disabled(browser.pickedSplit == nil)
         }
         // Not a second divider with nothing after the first, as for a pin and
         // a tab side by side already.
         if loose || pinned || splits || !places.isEmpty { Divider() }
         Button("Copy Addresses") { browser.copySelectedTabLinks() }
+            .shortcut(keyed ? "tabs.copyAddress" : nil)
             .disabled(browser.selectedTabLinkCount == 0)
         Divider()
         // Unmute when every one is muted; otherwise the ones still playing
@@ -2396,6 +2403,7 @@ struct TabMenu: View {
         .disabled(picked.allSatisfy { browser.awake(because: $0, byHand: true) != nil })
         Divider()
         Button("Close \(count) Tabs") { browser.closePickedTabs() }
+            .shortcut(keyed ? "file.closeTab" : nil)
             .disabled(!picked.contains { browser.canClose($0) })
         Button("Close Other Tabs") { browser.closeOthers(but: picked) }
             .disabled(browser.tabs.count <= count)
@@ -2438,6 +2446,13 @@ struct TabMenu: View {
 
     // MARK: - one tab
 
+    /// A command's id, for its key beside the line, while the key would do
+    /// that very thing to this tab: it is the one in front, no peek over it
+    /// and no other tab picked. On another tab's menu it would be untrue.
+    private func key(_ id: String) -> String? {
+        browser.tabInFront === tab && browser.pickedTabs.allSatisfy { $0 === tab } ? id : nil
+    }
+
     @ViewBuilder
     private var singleMenu: some View {
         // A favourite's tile has no title: its menu starts with its name,
@@ -2447,10 +2462,13 @@ struct TabMenu: View {
             Divider()
         }
         Button("Reload") { tab.reload() }
+            .shortcut(key("view.reload"))
             .disabled(!tab.isWeb)
         Button("Duplicate") { browser.duplicate(tab) }
+            .shortcut(key("tabs.duplicate"))
             .disabled(!tab.isWeb)
         Button("Rename") { browser.beginTabRename(tab) }
+            .shortcut(key("tabs.rename"))
         Divider()
         if tab.pin == nil { pinLines } else { pinnedLines }
         Divider()
@@ -2506,10 +2524,12 @@ struct TabMenu: View {
         // rows (see Browser.pin).
         if browser.pinnableSplit(tab) != nil {
             Button("Pin Split View") { browser.pin(tab) }
+                .shortcut(key("tabs.pin"))
         } else {
             // A row or a square, as the space keeps them: one item, and
             // Show as Row or Show as Square on the pin for the other (#714).
             Button("Pin") { browser.pin(tab) }
+                .shortcut(key("tabs.pin"))
                 .disabled(!tab.isWeb || tab.shy)
         }
         // As in Arc: Pin keeps it in this space, this puts it in every one.
@@ -2525,6 +2545,7 @@ struct TabMenu: View {
         // This tab's page, without going to it; the card to name and file
         // it, as ⇧⌘B on the tab in front.
         Button(tab.address.map(browser.bookmarks.contains) == true ? "Edit Bookmark…" : "Add to Bookmarks") { browser.bookmark(tab) }
+            .shortcut(key("bookmarks.add"))
             .disabled(!tab.isWeb)
         // Settings › Site tiles on a new tab: this page as one (HomeTiles.swift).
         if browser.offersTile(tab) {
@@ -2579,6 +2600,7 @@ struct TabMenu: View {
         }
         bookmarkLines
         Button("Unpin") { browser.unpin(tab) }
+            .shortcut(key(rows && tab.listed ? "tabs.pinRow" : "tabs.pin"))
         // Away for good in one go, where Unpin, finding the row and its
         // × took three (#834); ⇧⌘T brings it back as a tab. A pinned
         // pair goes together, so Delete on either is Close Both Pages
@@ -2638,6 +2660,7 @@ struct TabMenu: View {
                         browser.focusPane(tab)
                         browser.swapSplit()
                     }
+                    .shortcut(key("tabs.swapSplit"))
                     // The divider's line, here too: the divider is three points
                     // wide, and not everyone thinks to click it.
                     Toggle("Scroll Together", isOn: Binding(
@@ -2651,7 +2674,9 @@ struct TabMenu: View {
                         // This page alone out of it; the others stay together.
                         Button("Remove from Split View") { browser.leaveSplit(tab) }
                     }
+                    // The key that makes a split takes it apart (splitKey).
                     Button("Separate Split Tabs") { browser.detachSplit(tab) }
+                        .shortcut(key("tabs.split"))
                     Button(pair.tabs.count > 2 ? "Close All Pages" : "Close Both Pages") {
                         browser.focusPane(tab)
                         browser.closeSplit()
@@ -2663,6 +2688,7 @@ struct TabMenu: View {
                 let current = browser.active
                 let adding = browser.activeSplit != nil && current?.id != tab.id
                 Button(adding ? "Add to Split View" : "Open in Split View") { browser.openInSplit(tab) }
+                    .shortcut(key("tabs.split"))
                     .disabled(tab.bench || (adding && current.map { !browser.canJoin(tab, beside: $0) } ?? true))
             }
         }
@@ -2671,10 +2697,13 @@ struct TabMenu: View {
     private var copyMenu: some View {
         Menu("Copy") {
             Button("Address") { browser.copyAddress(of: tab) }
+                .shortcut(key("tabs.copyAddress"))
                 .disabled(!tab.isWeb)
             Button("Clean Link") { browser.copyCleanLink(of: tab) }
+                .shortcut(key("edit.copyCleanLink"))
                 .disabled(!tab.isWeb)
             Button("Markdown Link") { browser.copyMarkdownLink(of: tab) }
+                .shortcut(key("tabs.copyMarkdown"))
                 .disabled(!tab.isWeb)
         }
     }
@@ -2682,23 +2711,28 @@ struct TabMenu: View {
     @ViewBuilder
     private var closeLines: some View {
         if browser.putsAway(tab) {
-            // A grouped tab's page: put away, as its minus does, or closed
-            // for real, out of the group (idea 1189).
+            // A grouped tab's page: put away, as its minus and ⌘W do, or
+            // closed for real, out of the group (idea 1189).
             Button("Put Away") { browser.putAway(tab) }
+                .shortcut(key("file.closeTab"))
             Button("Close Tab") { browser.close(tab) }
         } else {
             Button("Close Tab", action: close)
+                .shortcut(key("file.closeTab"))
                 .disabled(!browser.canClose(tab))
         }
         Menu("Close More") {
             Button("Other Tabs") { browser.closeOthers(but: tab) }
+                .shortcut(key("tabs.closeOthers"))
                 .disabled(browser.tabs.count < 2)
             Button(browser.sidebar ? "Tabs Below" : "Tabs to the Right") { browser.closeTabsBelow(tab) }
                 .disabled(browser.tabsBelow(tab).isEmpty)
             Divider()
             // ⇧⌘T, and the History menu's Recently Closed, where few think to
-            // look for it: here too, where tabs are closed.
+            // look for it: here too, where tabs are closed. Its key is true on
+            // any tab's menu: it isn't about the tab.
             Button(browser.reopenTitle) { browser.reopen() }
+                .shortcut("file.reopen")
                 .disabled(browser.ghosts.isEmpty && Browsers.lastClosedAt == nil)
         }
     }
