@@ -1133,7 +1133,6 @@ struct StripKey: Equatable {
 
 /// It doesn't watch the Browser, as a row in the column doesn't (SideRow).
 private struct TabPill: View, Equatable {
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     /// Black or white with alpha, so on a space's colour the pills take its
     /// tint rather than sit on it as grey patches (see Greys).
     @Environment(\.liquidTabs) private var liquid
@@ -1266,8 +1265,6 @@ private struct TabPill: View, Equatable {
                 Group {
                     if lettering {
                         PinField(browser: browser, tab: tab)
-                    } else if let number = shortcutNumbers[tab.id] {
-                        TabShortcutNumber(number: number)
                     } else if tab.loading {
                         // Its page on the way, as a tab's ring says; the
                         // letter or icon comes back once it is there.
@@ -1280,11 +1277,13 @@ private struct TabPill: View, Equatable {
                             .foregroundStyle(colour)
                     }
                 }
+                .modifier(NumberInPlace(numbers: browser.tabNumbers, id: tab.id, on: !lettering))
                 .frame(width: 16, height: 16)
                 // What its page counts as waiting (UnreadBadge): a pin shows
                 // no title to say it in.
-                .unreadBadge(prefs.showsPinCounts && !lettering && shortcutNumbers[tab.id] == nil ? tab.unread : nil, icon: 16,
-                             ring: live ? greys.pinLive : selected ? greys.wash : hovering ? greys.tileHover : greys.tile)
+                .unreadBadge(prefs.showsPinCounts && !lettering ? tab.unread : nil, icon: 16,
+                             ring: live ? greys.pinLive : selected ? greys.wash : hovering ? greys.tileHover : greys.tile,
+                             under: browser.tabNumbers, of: tab.id)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 6)
                 .frame(width: span)
@@ -1367,8 +1366,6 @@ private struct TabPill: View, Equatable {
                 if live && hovering {
                     // The cross, drawn over this with what takes its press.
                     Color.clear
-                } else if let number = shortcutNumbers[tab.id] {
-                    TabShortcutNumber(number: number)
                 } else if tab.loading {
                     Ring()
                 } else {
@@ -1377,6 +1374,7 @@ private struct TabPill: View, Equatable {
                         .overlay(alignment: .bottomTrailing) { AgentMark(tab: tab) }
                 }
             }
+            .modifier(NumberInPlace(numbers: browser.tabNumbers, id: tab.id, on: !(live && hovering)))
             .frame(width: 16, height: 16)
             // The cross alone; the rest of the tab still edits its address.
             .overlay {
@@ -1442,9 +1440,7 @@ private struct TabPill: View, Equatable {
 
             Spacer(minLength: Metrics.tabSpring)
 
-            if !editing, let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
-            }
+            if !editing { TabNumber(numbers: browser.tabNumbers, id: tab.id) }
 
             // The speaker, which can be pressed, is at the end of the pill on
             // its own, and one place in under the pointer, beside the cross

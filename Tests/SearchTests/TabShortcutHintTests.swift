@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import XCTest
 @testable import Search
@@ -33,7 +34,7 @@ final class TabShortcutHintTests: XCTestCase {
         }
         prefs.showsTabShortcuts = true
         prefs.usesTabGroups = false
-        browser.commandHeld = true
+        browser.tabNumbers.hold(true, after: 0)
         for count in 1...11 {
             if count > 1 { browser.newTab() }
             browser.tabs.last?.restore(url: URL(string: "about:blank#\(count)")!, title: "Tab \(count)")
@@ -57,9 +58,9 @@ final class TabShortcutHintTests: XCTestCase {
         assertNumbers(browser)
         browser.move(browser.tabs.last!, to: 1)
         assertNumbers(browser)
-        browser.commandHeld = false
+        browser.tabNumbers.hold(false)
         XCTAssertTrue(browser.tabShortcutNumbers.isEmpty)
-        browser.commandHeld = true
+        browser.tabNumbers.hold(true, after: 0)
         prefs.showsTabShortcuts = false
         XCTAssertTrue(browser.tabShortcutNumbers.isEmpty)
     }
@@ -79,7 +80,7 @@ final class TabShortcutHintTests: XCTestCase {
         }
         prefs.showsTabShortcuts = true
         prefs.usesTabGroups = true
-        browser.commandHeld = true
+        browser.tabNumbers.hold(true, after: 0)
         for count in 1...4 {
             if count > 1 { browser.newTab() }
             browser.tabs.last?.restore(url: URL(string: "about:blank#\(count)")!, title: "Tab \(count)")
@@ -104,6 +105,54 @@ final class TabShortcutHintTests: XCTestCase {
         XCTAssertTrue(browser.tabShortcutTargets.contains { $0.id == group }, "One open tab: one place again")
         XCTAssertEqual(browser.tabShortcutNumbers[group], 1, "Groups come before the ungrouped tabs")
         assertNumbers(browser)
+    }
+
+    /// ⌘C and ⌘V are let go of before anybody could read a number: none
+    /// comes, and nothing in the window is told. Held, they come, and follow
+    /// the tabs as ⌘W closes them.
+    func testNumbersComeOnlyWhileCommandIsHeld() async throws {
+        _ = NSApplication.shared
+        let browser = Browser(record: WindowRecord())
+        let prefs = browser.prefs
+        let saved = (prefs.showsTabShortcuts, prefs.usesTabGroups)
+        defer {
+            browser.closeAll()
+            prefs.showsTabShortcuts = saved.0
+            prefs.usesTabGroups = saved.1
+        }
+        prefs.showsTabShortcuts = true
+        prefs.usesTabGroups = false
+        for count in 1...3 {
+            if count > 1 { browser.newTab() }
+            browser.tabs.last?.restore(url: URL(string: "about:blank#\(count)")!, title: "Tab \(count)")
+        }
+        try await settle()
+        let numbers = browser.tabNumbers
+        var told = 0, windowTold = 0
+        let watches = [numbers.objectWillChange.sink { _ in told += 1 },
+                       browser.objectWillChange.sink { _ in windowTold += 1 }]
+        defer { watches.forEach { $0.cancel() } }
+        for _ in 0..<10 {
+            numbers.hold(true)
+            numbers.hold(false)
+        }
+        XCTAssertEqual(windowTold, 0, "⌘ is no change of the window's")
+        try await settle()
+        XCTAssertEqual(told, 0, "ten quick presses draw no number")
+        XCTAssertTrue(numbers.shown.isEmpty)
+
+        numbers.hold(true)
+        XCTAssertTrue(numbers.shown.isEmpty, "not at once")
+        try await settle()
+        XCTAssertEqual(numbers.shown.count, 3)
+        XCTAssertEqual(numbers.shown, browser.tabShortcutNumbers)
+        let last = browser.tabs[2]
+        browser.close(browser.tabs[0])
+        try await settle()
+        XCTAssertEqual(numbers.shown.count, 2, "one closed with ⌘ still down")
+        XCTAssertEqual(numbers.shown[last.id], 2)
+        numbers.hold(false)
+        XCTAssertTrue(numbers.shown.isEmpty, "gone the moment ⌘ is let go of")
     }
 
     func testCommandEventsAndFocusLoss() async throws {
@@ -139,7 +188,7 @@ final class TabShortcutHintTests: XCTestCase {
         }
         try await settle()
         try await flags(.command, in: window)
-        XCTAssertTrue(browser.commandHeld)
+        XCTAssertTrue(browser.tabNumbers.up)
         XCTAssertEqual(browser.tabShortcutNumbers.count, 9)
         for number in [2, 9] {
             let hinted = try XCTUnwrap(browser.tabShortcutNumbers.first { $0.value == number }?.key)
@@ -152,9 +201,9 @@ final class TabShortcutHintTests: XCTestCase {
         let numbered = browser.tabShortcutNumbers
         XCTAssertEqual(numbered[tabs[4].id], 1)
         try await flags([.command, .shift], in: window, keyCode: 56)
-        XCTAssertFalse(browser.commandHeld, "Adding Shift clears the numbers before a screenshot")
+        XCTAssertFalse(browser.tabNumbers.up, "Adding Shift clears the numbers before a screenshot")
         try await flags(.command, in: window, keyCode: 56)
-        XCTAssertTrue(browser.commandHeld)
+        XCTAssertTrue(browser.tabNumbers.up)
         XCTAssertEqual(browser.tabShortcutNumbers, numbered, "Letting go of Shift brings the numbers back while ⌘ is held")
         browser.pair(tabs[1], with: tabs[0], onLeft: false)
         prefs.usesTabGroups = true
@@ -217,18 +266,18 @@ final class TabShortcutHintTests: XCTestCase {
         XCTAssertEqual(browser.activeID, tabs.last?.id, "Command 9 can select a folded heading at the end")
         XCTAssertTrue(browser.tabGroups.first { $0.id == splitGroup }?.collapsed == true)
         try await flags([], in: window)
-        XCTAssertFalse(browser.commandHeld)
+        XCTAssertFalse(browser.tabNumbers.up)
         try await flags(.command, in: window)
         NotificationCenter.default.post(name: NSWindow.didResignKeyNotification, object: window)
-        XCTAssertFalse(browser.commandHeld)
+        XCTAssertFalse(browser.tabNumbers.up)
         try await flags(.command, in: window)
         NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
-        XCTAssertFalse(browser.commandHeld)
+        XCTAssertFalse(browser.tabNumbers.up)
         try await flags(.command, in: window)
         prefs.showsTabShortcuts = false
         XCTAssertTrue(browser.tabShortcutNumbers.isEmpty)
         try await flags(.command, in: window)
-        XCTAssertFalse(browser.commandHeld)
+        XCTAssertFalse(browser.tabNumbers.up)
     }
 
     private func assertNumbers(_ browser: Browser, file: StaticString = #filePath, line: UInt = #line) {
@@ -261,5 +310,6 @@ final class TabShortcutHintTests: XCTestCase {
         try await settle()
     }
 
-    private func settle() async throws { try await Task.sleep(for: .milliseconds(250)) }
+    /// Past the moment ⌘ is held before the numbers come (TabNumbers.delay).
+    private func settle() async throws { try await Task.sleep(for: .milliseconds(450)) }
 }

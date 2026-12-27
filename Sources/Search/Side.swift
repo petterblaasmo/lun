@@ -3366,7 +3366,6 @@ extension EnvironmentValues {
 /// With Favorites on, a larger tile of the same greys (Metrics.favoriteTile).
 private struct PinSquare: View, Equatable {
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     /// Drawn in the map of every space's rows, not the column (see SideRow's
     /// editing): its letter is never changed there.
     @Environment(\.inSpaceMap) private var inMap
@@ -3450,8 +3449,6 @@ private struct PinSquare: View, Equatable {
         Group {
             if lettering, !inMap {
                 PinField(browser: browser, tab: tab)
-            } else if let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
             } else if tab.loading {
                 // Its page on the way, as a row's ring says.
                 Ring(size: glyph * 11 / 16)
@@ -3463,11 +3460,12 @@ private struct PinSquare: View, Equatable {
                     .foregroundStyle(pinLetter)
             }
         }
+        .modifier(NumberInPlace(numbers: browser.tabNumbers, id: tab.id, on: !lettering || inMap))
         .frame(width: glyph, height: glyph)
         // What its page counts as waiting, as a row's title would have said
         // it: from the icon, not the square (UnreadBadge).
-        .unreadBadge(prefs.showsPinCounts && peek == nil && !lettering && shortcutNumbers[tab.id] == nil ? tab.unread : nil,
-                     icon: glyph, ring: squareGround)
+        .unreadBadge(prefs.showsPinCounts && peek == nil && !lettering ? tab.unread : nil,
+                     icon: glyph, ring: squareGround, under: browser.tabNumbers, of: tab.id)
         .frame(width: width, height: height)
         .background {
             Group {
@@ -3584,7 +3582,6 @@ enum PutAwayDim {
 private struct SideRow: View, Equatable {
     @Environment(\.liquidTabs) private var liquid
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     let browser: Browser
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
@@ -3783,9 +3780,8 @@ private struct SideRow: View, Equatable {
                     .opacity(hovering && !status ? 0 : 1)
             }
 
-            if interactive, !editing, let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
-                    .padding(.trailing, status ? 0 : 28)
+            if interactive, !editing {
+                TabNumber(numbers: browser.tabNumbers, id: tab.id, trailing: status ? 0 : 28)
             }
 
             if status {

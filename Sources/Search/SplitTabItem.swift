@@ -157,7 +157,6 @@ private struct SplitTabHalf: View {
     static let fixed: CGFloat = 9 + 13 + 5 + 4
 
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     @ObservedObject var browser: Browser
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
@@ -313,9 +312,7 @@ private struct SplitTabHalf: View {
                     browser.focusPane(tab)
                 })
             if !editing {
-                if interactive, let number = shortcutNumbers[tab.id] {
-                    TabShortcutNumber(number: number)
-                }
+                if interactive { TabNumber(numbers: browser.tabNumbers, id: tab.id) }
                 status
                 // In the column each line has its own cross at its own end,
                 // one under the other. Across the top the half under the

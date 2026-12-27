@@ -92,7 +92,6 @@ enum IconTiles {
 /// built again for a change none of them showed.
 struct IconTile: View, Equatable {
     @Environment(\.greys) private var greys
-    @Environment(\.tabShortcutNumbers) private var shortcutNumbers
     let browser: Browser
     /// Where this window has its tabs (#502).
     private var layout: TabLayout { browser.layout }
@@ -193,8 +192,6 @@ struct IconTile: View, Equatable {
             if middleCrossShows {
                 // The cross, drawn over this with what takes its press.
                 Color.clear
-            } else if interactive, let number = shortcutNumbers[tab.id] {
-                TabShortcutNumber(number: number)
             } else if tab.loading {
                 Ring()
             } else if tab.isBlank {
@@ -209,6 +206,7 @@ struct IconTile: View, Equatable {
                     .stepsBack(pointsAtCross && crossShows)
             }
         }
+        .modifier(NumberInPlace(numbers: browser.tabNumbers, id: tab.id, on: interactive && !middleCrossShows))
         .frame(width: Metrics.iconTile, height: Metrics.iconTile)
         .overlay {
             if closable && middle {

@@ -8661,11 +8661,15 @@ final class Browser: NSObject, ObservableObject {
         prefs.tabKeyPins.includes(isPin: tab.pin != nil, shownAsRow: tab.listed && layout.showsPinRows)
     }
 
-    @Published var commandHeld = false
+    /// ⌘ held, and the numbers it brings to the tabs: an object of its own,
+    /// so holding it is no change of the window's.
+    private(set) lazy var tabNumbers = TabNumbers(of: self)
 
-    /// Only nine hints, worked out once for the window rather than by each tab.
+    /// Only nine hints, worked out once for the window rather than by each
+    /// tab: none until ⌘ has been held (TabNumbers, which the tabs' numbers
+    /// watch; reading them here draws nothing again).
     var tabShortcutNumbers: [UUID: Int] {
-        guard prefs.showsTabShortcuts, commandHeld else { return [:] }
+        guard prefs.showsTabShortcuts, tabNumbers.up else { return [:] }
         let shown = tabShortcutTargets
         var numbers = Dictionary(uniqueKeysWithValues: shown.prefix(8).enumerated().map { ($0.element.id, $0.offset + 1) })
         if shown.count > 8, let last = shown.last { numbers[last.id] = 9 }
