@@ -398,7 +398,12 @@ final class Browser: NSObject, ObservableObject {
             bookmark(url, title: url.host() ?? url.absoluteString)
             return
         }
-        guard let tab = active, let url = tab.address else { return }
+        if let tab = active { bookmark(tab) }
+    }
+
+    /// A tab's right-click menu: its page, the tab left where it is.
+    func bookmark(_ tab: Tab) {
+        guard let url = tab.address else { return }
         bookmark(url, title: tab.title)
     }
 

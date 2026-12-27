@@ -181,14 +181,14 @@ extension Browser {
     }
 
     /// Tabs into a group (nil: out of their groups) together, as the tab
-    /// menu's Move to Group does: each keeps its place among the others.
+    /// menu's Move to › Group does: each keeps its place among the others.
     func move(_ several: [Tab], toGroup id: UUID?) {
         undoableMove {
             for tab in several { move(tab, toGroup: id) }
         }
     }
 
-    /// The tab menu's Move to Group › New Group: a group holding these, in
+    /// The tab menu's Move to › New Group: a group holding these, in
     /// their order, named for its editing.
     @discardableResult
     func addTabGroup(containing several: [Tab]) -> UUID? {

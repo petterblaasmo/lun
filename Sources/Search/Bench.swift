@@ -1770,8 +1770,10 @@ final class Bench {
             // comes up there — the column's own (ColumnMenu), a row's, or
             // none. "paste": text put on a pasteboard of the bench's own,
             // which Paste and Go reads instead of the Mac's clipboard.
-            // "pick": that item chosen. Only on a SEARCH_PROBE run; nothing
-            // is drawn and no menu is shown.
+            // "pick": that item chosen, "Copy › Address" one in a submenu.
+            // "deep": every line with its key, its submenus' too (see
+            // `lines`). Only on a SEARCH_PROBE run; nothing is drawn and no
+            // menu is shown.
             guard Store.testing else { answer(["error": "columnmenu only works on a --test run"]); return }
             guard let window = browser.window, let frame = window.contentView?.superview,
                   let x = request["x"] as? Double, let y = request["y"] as? Double
@@ -1792,13 +1794,18 @@ final class Bench {
             // The items greyed out (Reopen Closed Tab with nothing closed).
             let off = menu?.items.filter { !$0.isSeparatorItem && !$0.isHidden && !$0.isEnabled }.map(\.title) ?? []
             let before = browser.tabs.count
-            if let pick = request["pick"] as? String, let menu,
-               let index = menu.items.firstIndex(where: { $0.title == pick }) {
-                menu.performActionForItem(at: index)
+            let deep = request["deep"] as? Bool == true ? menu.map(Bench.lines(of:)) ?? [] : []
+            if let pick = request["pick"] as? String, let menu {
+                var path = pick.components(separatedBy: " › ")
+                let last = path.removeLast()
+                let holding = path.reduce(menu as NSMenu?) { menu, title in menu?.items.first { $0.title == title }?.submenu }
+                if let holding, let index = holding.items.firstIndex(where: { $0.title == last }) {
+                    holding.performActionForItem(at: index)
+                }
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + (request["pick"] == nil ? 0 : 0.6)) {
                 ColumnMenu.board = .general
-                answer(["hit": hit.map { String(describing: type(of: $0)) } ?? "", "items": titles, "off": off,
+                answer(["hit": hit.map { String(describing: type(of: $0)) } ?? "", "items": titles, "off": off, "lines": deep,
                         "tabsBefore": before, "tabsAfter": browser.tabs.count,
                         "urls": browser.tabs.map { $0.address?.absoluteString ?? "" },
                         "tuning": browser.tuning, "settingsPage": browser.settingsPage.rawValue,

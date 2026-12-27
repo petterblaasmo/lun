@@ -59,7 +59,7 @@ try:
 
     # A row keeps its own menu.
     rowmenus = [menu(x, y)["items"] for y in range(40, 200, 4)]
-    t.ok("a row keeps its own menu", any("Move to Group" in m for m in rowmenus), rowmenus[:3])
+    t.ok("a row keeps its own menu", any("Move to" in m for m in rowmenus), rowmenus[:3])
 
     # What its items do.
     m = menu(x, bottom - 120, pick="New Tab")

@@ -2208,7 +2208,10 @@ struct TabAddressField: NSViewRepresentable {
     }
 }
 
-/// What a right-click on any tab offers, wherever the tab is drawn.
+/// What a right-click on any tab offers, wherever the tab is drawn: the
+/// page, keeping it, where it is, its link, its sound and sleep, and closing
+/// it, a divider between. The rarer half of each is a step in (Move to,
+/// Copy, Close More), and a submenu with one line in it is that line.
 struct TabMenu: View {
     @ObservedObject var browser: Browser
     @ObservedObject var tab: Tab
@@ -2221,16 +2224,53 @@ struct TabMenu: View {
         if browser.isPickedAmongOthers(tab) { manyMenu } else { singleMenu }
     }
 
+    // MARK: - Move to
+
+    /// Somewhere else a tab can be, in the order Move to lists them.
+    private enum Place { case group, space, window, small, panel }
+
+    /// "Move to" with a line for each place, or the one there is by itself.
     @ViewBuilder
-    private var groupMenu: some View {
-        if browser.prefs.usesTabGroups && tab.pin == nil && !tab.shy && !tab.bench {
-            // Right-clicked among tabs picked in the column: all of them, as
-            // a drag onto a group takes them (see carried).
-            let moving = browser.carried(with: tab)
-            Menu("Move to Group") {
-                // All of them at once, in their order: one step for ⌘Z.
-                Button("New Group") { browser.addTabGroup(containing: [tab] + moving.filter { $0 !== tab }) }
-                if !browser.tabGroups.isEmpty { Divider() }
+    private func moveMenu(_ places: [Place], _ moving: [Tab]) -> some View {
+        if places.count > 1 {
+            Menu("Move to") {
+                ForEach(places, id: \.self) { move(moving, to: $0, within: true) }
+            }
+        } else if let only = places.first {
+            move(moving, to: only, within: false)
+        }
+    }
+
+    /// `within`: inside Move to, whose name says the first half.
+    @ViewBuilder
+    private func move(_ moving: [Tab], to place: Place, within: Bool) -> some View {
+        switch place {
+        case .group: groupMenu(within: within)
+        case .space: spaceMenu(moving, within: within)
+        case .window: windowMenu(moving, within: within)
+        case .small:
+            Button(within ? "Small Window" : "Open in Small Window") { browser.openInLittleWindow(tab) }
+                .disabled(!browser.liftable(tab))
+        case .panel:
+            Button(within ? "Side Panel" : "Open in Side Panel") { browser.openInSidePanel(tab) }
+                .disabled(!tab.isWeb || tab.shy)
+        }
+    }
+
+    /// A new one alone while there is none to go to, as windowMenu has it.
+    @ViewBuilder
+    private func groupMenu(within: Bool) -> some View {
+        // Right-clicked among tabs picked in the column: all of them, as
+        // a drag onto a group takes them (see carried).
+        let moving = browser.carried(with: tab)
+        // All of them at once, in their order: one step for ⌘Z.
+        let make: () -> Void = { browser.addTabGroup(containing: [tab] + moving.filter { $0 !== tab }) }
+        if browser.tabGroups.isEmpty {
+            Button(within ? "New Group" : "Move to New Group") { make() }
+        } else {
+            Menu(within ? "Group" : "Move to Group") {
+                Button("New Group") { make() }
+                Divider()
                 // Set in under the group holding it, as Move Folder To has it.
                 ForEach(browser.tabGroups) { group in
                     Button(String(repeating: "    ", count: min(browser.groupDepth(group.id), Metrics.nestDeepest)) + group.name) {
@@ -2246,58 +2286,104 @@ struct TabMenu: View {
         }
     }
 
-    /// The menu for several picked tabs. An action shows only when every
-    /// one of them can take it: three tabs and a pin get no Pin, rather
-    /// than a Pin that leaves one out.
     @ViewBuilder
-    private var manyMenu: some View {
-        let picked = browser.pickedTabs
-        let count = picked.count
-        if picked.allSatisfy({ $0.pin == nil && !$0.shy && !$0.bench }) { groupMenu }
-        if picked.allSatisfy({ $0.pin == nil && $0.isWeb && !$0.shy }) {
-            // Rows or squares, as the space keeps them (Browser.pinMakesRow).
-            Button("Pin \(count) Tabs") { for each in picked { browser.pin(each) } }
-        } else if picked.allSatisfy({ $0.pin != nil }) {
-            Button("Unpin \(count) Tabs") { for each in picked { browser.unpin(each) } }
-            pickedFolderMenu(picked)
+    private func spaceMenu(_ moving: [Tab], within: Bool) -> some View {
+        let make: () -> Void = {
+            browser.askForSpace { space in
+                send(moving, to: space.id) { browser.switchSpace(to: space.id) }
+            }
         }
-        if browser.showsSpaces, picked.allSatisfy({ !$0.bench && !$0.everywhere
-               && $0.address.flatMap({ Browser.extensionHost(of: $0) }) == nil }) {
-            Menu("Move to Space") {
+        if browser.spaces.count < 2 {
+            Button(within ? "New Space…" : "Move to New Space…") { make() }
+        } else {
+            Menu(within ? "Space" : "Move to Space") {
                 ForEach(browser.spaces.filter { $0.id != browser.spaceID }) { space in
                     Button {
-                        browser.move(picked, toSpace: space.id)
+                        send(moving, to: space.id)
                     } label: {
                         Label(space.name, systemImage: space.symbol)
                     }
                 }
-                if browser.spaces.count > 1 { Divider() }
-                Button("New Space…") {
-                    browser.askForSpace { space in
-                        browser.move(picked, toSpace: space.id) {
-                            browser.switchSpace(to: space.id)
-                        }
-                    }
-                }
+                Divider()
+                Button("New Space…") { make() }
             }
             .help("Pages moved to a Space with different sign-ins reopen there.")
         }
-        if browser.prefs.splitView && !browser.pickedTabsArePaired {
-            Button("Open \(count) Tabs in Split View") { browser.pairPickedTabs(focus: tab) }
-                .disabled(browser.pickedSplit == nil)
+    }
+
+    /// One goes under its own name; several are counted, and asked about once.
+    private func send(_ moving: [Tab], to space: UUID, then: (() -> Void)? = nil) {
+        if moving.count == 1 {
+            browser.move(moving[0], toSpace: space, then: then)
+        } else {
+            browser.move(moving, toSpace: space, then: then)
         }
-        // Into a window already open, as Move to Window lists them.
+    }
+
+    /// Another window, or a new one (see Browser.moveToWindow). Several
+    /// picked go only to a window there is.
+    @ViewBuilder
+    private func windowMenu(_ moving: [Tab], within: Bool) -> some View {
         let others = browser.movesTo
-        if !others.isEmpty, picked.allSatisfy({ $0.pin == nil && !$0.bench }) {
-            Menu("Move to Window") {
+        if others.isEmpty {
+            Button(within ? "New Window" : "Move to New Window") { browser.moveToWindow(moving, nil) }
+                .disabled(browser.tabs.count < 2)
+        } else {
+            Menu(within ? "Window" : "Move to Window") {
+                if moving.count == 1 {
+                    Button("New Window") { browser.moveToWindow(moving, nil) }
+                        .disabled(browser.tabs.count < 2)
+                    Divider()
+                }
                 ForEach(Array(others.enumerated()), id: \.offset) { _, other in
-                    Button(other.windowName) { browser.moveToWindow(picked, other) }
+                    Button(other.windowName) { browser.moveToWindow(moving, other) }
                 }
             }
         }
+    }
+
+    /// Whether Move to can offer a space: a shared pin is in every one
+    /// already, and an extension's page belongs to where it is.
+    private func movesToSpace(_ tab: Tab) -> Bool {
+        browser.showsSpaces && !tab.bench && !tab.everywhere
+            && tab.address.flatMap { Browser.extensionHost(of: $0) } == nil
+    }
+
+    // MARK: - several tabs
+
+    /// The menu for several picked tabs, in the shape and words of one's. An
+    /// action shows only when every one of them can take it: three tabs and
+    /// a pin get no Pin, rather than a Pin that leaves one out.
+    @ViewBuilder
+    private var manyMenu: some View {
+        let picked = browser.pickedTabs
+        let count = picked.count
+        // One asleep stays asleep, as for ⌘R (Browser.reloadTargets).
+        Button("Reload \(count) Tabs") { for each in picked where !each.asleep { each.reload() } }
+            .disabled(picked.allSatisfy { $0.asleep || !$0.isWeb })
         Divider()
+        let loose = picked.allSatisfy { $0.pin == nil && $0.isWeb && !$0.shy }
+        let pinned = picked.allSatisfy { $0.pin != nil }
+        if loose {
+            // Rows or squares, as the space keeps them (Browser.pinMakesRow).
+            Button("Pin \(count) Tabs") { for each in picked { browser.pin(each) } }
+        } else if pinned {
+            Button("Unpin \(count) Tabs") { for each in picked { browser.unpin(each) } }
+            pickedFolderMenu(picked)
+        }
+        let places = placesForPicked(picked)
+        moveMenu(places, picked)
+        let splits = browser.prefs.splitView && !browser.pickedTabsArePaired
+        if splits {
+            Button("Open \(count) Tabs in Split View") { browser.pairPickedTabs(focus: tab) }
+                .disabled(browser.pickedSplit == nil)
+        }
+        // Not a second divider with nothing after the first, as for a pin and
+        // a tab side by side already.
+        if loose || pinned || splits || !places.isEmpty { Divider() }
         Button("Copy Addresses") { browser.copySelectedTabLinks() }
             .disabled(browser.selectedTabLinkCount == 0)
+        Divider()
         // Unmute when every one is muted; otherwise the ones still playing
         // are muted and the rest left as they are.
         let muted = picked.allSatisfy(\.muted)
@@ -2313,6 +2399,15 @@ struct TabMenu: View {
             .disabled(!picked.contains { browser.canClose($0) })
         Button("Close Other Tabs") { browser.closeOthers(but: picked) }
             .disabled(browser.tabs.count <= count)
+    }
+
+    private func placesForPicked(_ picked: [Tab]) -> [Place] {
+        var places: [Place] = []
+        if browser.prefs.usesTabGroups, picked.allSatisfy({ $0.pin == nil && !$0.shy && !$0.bench }) { places.append(.group) }
+        if picked.allSatisfy({ movesToSpace($0) }) { places.append(.space) }
+        // Into a window already open.
+        if !browser.movesTo.isEmpty, picked.allSatisfy({ $0.pin == nil && !$0.bench }) { places.append(.window) }
+        return places
     }
 
     /// Picked pinned rows, all of them into a folder, in their order (idea
@@ -2341,220 +2436,40 @@ struct TabMenu: View {
         }
     }
 
+    // MARK: - one tab
+
     @ViewBuilder
     private var singleMenu: some View {
-        let rows = browser.layout.showsPinRows
         // A favourite's tile has no title: its menu starts with its name,
         // the one it was given or its page's.
-        if tab.pin != nil, browser.layout.showsFavoriteTiles, !(tab.listed && rows) {
+        if tab.pin != nil, browser.layout.showsFavoriteTiles, !(tab.listed && browser.layout.showsPinRows) {
             Text(PinPreviewCard.heading(tab))
             Divider()
         }
-        groupMenu
-        if tab.pin == nil {
-            // A page in Split View pins the whole split, kept together, as
-            // rows (see Browser.pin).
-            if browser.pinnableSplit(tab) != nil {
-                Button("Pin Split View") { browser.pin(tab) }
-            } else {
-                // A row or a square, as the space keeps them: one item, and
-                // Show as Row or Show as Square on the pin for the other (#714).
-                Button("Pin") { browser.pin(tab) }
-                    .disabled(!tab.isWeb || tab.shy)
-            }
-            // As in Arc: Pin keeps it in this space, this puts it in every one.
-            if browser.prefs.sharesSquares && browser.pinnableSplit(tab) == nil {
-                Button("Add to Favorites") { browser.addToFavorites(tab) }
-                    .disabled(!browser.favourable(tab))
-            }
-        } else {
-            // A split pinned whole is rows only. With Favorites on, a row of
-            // the space's own becomes a square by Add to Favorites, below:
-            // the squares are the favourites.
-            if rows && browser.pinnedPair(of: tab) == nil
-                && !(browser.pinsAsRows && tab.listed && !tab.everywhere) {
-                Button(tab.listed ? "Show as Square" : "Show as Row") { browser.setListed(tab, !tab.listed) }
-            }
-            // Settings › Tabs › Folders in pinned rows: a row of this
-            // space's own into a folder, a new one or one there is.
-            // New Live Folder… on a square too, where it lands at the top
-            // of the rows: it holds a feed, not this pin.
-            if browser.layout.showsPinFolders && !browser.takesFolder(tab) {
-                Button("New Live Folder…") { LiveFolders.ask(for: browser, in: nil) }
-            }
-            if browser.layout.showsPinFolders && browser.takesFolder(tab) {
-                Button("New Folder") { browser.undoableMove { browser.newPinFolder(holding: tab) } }
-                Button("New Live Folder…") { LiveFolders.ask(for: browser, in: tab.pinFolder) }
-                let folders = browser.pinFolders
-                if !folders.isEmpty {
-                    Menu("Move to Folder") {
-                        ForEach(PinFolderMenu.entries(folders), id: \.folder.id) { entry in
-                            Button(entry.title) { browser.movePin(tab, into: entry.folder.id) }
-                                .disabled(tab.pinFolder == entry.folder.id)
-                        }
-                        if tab.pinFolder != nil {
-                            Divider()
-                            Button("Remove from Folder") { browser.movePin(tab, into: nil) }
-                        }
-                    }
-                }
-            }
-            // A row wears its title, not its letter; and a click on it is
-            // the address, so the way home a square's double-click is
-            // (Browser.goHome) is here instead, while it has wandered.
-            if rows && tab.listed {
-                Button("Back to Pinned Page") { browser.goHome(tab) }
-                    .disabled(tab.home.map { Browser.samePage($0, tab.address) } ?? true)
-            } else {
-                Button("Change Letter") { browser.editLetter(tab) }
-            }
-            Button("Replace Pinned Page with Current URL") { browser.rehome(tab) }
-                .disabled(!tab.isWeb || tab.home.map { Browser.samePage($0, tab.address) } ?? false)
-            // With Favorites on, sharing is Arc's Add to Favorites, a square
-            // in every space; off, Keep in Every Space, as it always was. A
-            // pinned pair goes to every space whole, as rows: not as a
-            // favourite, a square with room for one page, but one shared
-            // before Favorites came on can still come back.
-            let paired = browser.pinnedPair(of: tab) != nil
-            if browser.prefs.showsSharedPins, !paired || !browser.prefs.sharesSquares || tab.everywhere {
-                if browser.prefs.sharesSquares && !paired {
-                    if !tab.everywhere {
-                        Button("Add to Favorites") { browser.addToFavorites(tab) }
-                    } else if tab.listed && rows {
-                        Button("Only in This Space") { browser.keepHere(tab) }
-                    } else {
-                        Button("Remove from Favorites") { browser.removeFromFavorites(tab) }
-                    }
-                } else {
-                    Button(tab.everywhere ? "Only in This Space" : "Keep in Every Space") {
-                        if tab.everywhere { browser.keepHere(tab) } else { browser.shareEverywhere(tab) }
-                    }
-                }
-            }
-            Button("Unpin") { browser.unpin(tab) }
-            // Away for good in one go, where Unpin, finding the row and its
-            // × took three (#834); ⇧⌘T brings it back as a tab. A pinned
-            // pair goes together, so Delete on either is Close Both Pages
-            // with its pins taken off (see unpin).
-            Button("Delete") { browser.deletePin(tab) }
-        }
-        // A shared pin is in every space already: nowhere to move it.
-        if browser.showsSpaces, !tab.bench, !tab.everywhere,
-           tab.address.flatMap({ Browser.extensionHost(of: $0) }) == nil {
-            Menu("Move to Space") {
-                ForEach(browser.spaces.filter { $0.id != browser.spaceID }) { space in
-                    Button {
-                        browser.move(tab, toSpace: space.id)
-                    } label: {
-                        Label(space.name, systemImage: space.symbol)
-                    }
-                }
-                if browser.spaces.count > 1 { Divider() }
-                Button("New Space…") {
-                    browser.askForSpace { space in
-                        browser.move(tab, toSpace: space.id) {
-                            browser.switchSpace(to: space.id)
-                        }
-                    }
-                }
-            }
-            .help("Pages moved to a Space with different sign-ins reopen there.")
-        }
-        // Settings › Spaces & Pins › Send links to a space, from here: the
-        // tab's site to the space it is in, or back out of it.
-        if browser.prefs.usesSpaces, browser.prefs.sendsLinksToSpaces, !tab.shy, !tab.bench,
-           let site = tab.address.flatMap(SpaceRoutes.site(of:)) {
-            let space = browser.space
-            if browser.prefs.spaceRoutes.contains(SpaceRoute(site: site, space: space.id)) {
-                Button("Stop Opening \(site) in \(space.name)") { SpaceRoutes.remove(site) }
-            } else {
-                Button("Always Open \(site) in \(space.name)") { SpaceRoutes.set(site, to: space.id) }
-            }
-        }
-        if browser.prefs.splitView {
-            if let pair = browser.split(for: tab) {
-                Button("Swap Pages") {
-                    browser.focusPane(tab)
-                    browser.swapSplit()
-                }
-                if pair.tabs.count > 2 {
-                    // This page alone out of it; the others stay together.
-                    Button("Remove from Split View") { browser.leaveSplit(tab) }
-                }
-                Button("Separate Split Tabs") { browser.detachSplit(tab) }
-                Button(pair.tabs.count > 2 ? "Close All Pages" : "Close Both Pages") {
-                    browser.focusPane(tab)
-                    browser.closeSplit()
-                }
-                // The divider's line, here too: the divider is three points
-                // wide, and not everyone thinks to click it.
-                Toggle("Scroll Together", isOn: Binding(
-                    get: { pair.scrollsTogether },
-                    set: { _ in
-                        browser.focusPane(tab)
-                        browser.toggleScrollTogether()
-                    }))
-            } else {
-                // Beside the page on screen; on that page itself, an empty
-                // page beside it. On a split with room, one more page in it.
-                let current = browser.active
-                let adding = browser.activeSplit != nil && current?.id != tab.id
-                Button(adding ? "Add to Split View" : "Open in Split View") { browser.openInSplit(tab) }
-                    .disabled(tab.bench || (adding && current.map { !browser.canJoin(tab, beside: $0) } ?? true))
-            }
-        }
-        if tab.pin == nil, !tab.bench {
-            // Another window, or a new one (see Browser.moveToWindow).
-            let others = browser.movesTo
-            if others.isEmpty {
-                Button("Move to New Window") { browser.moveToWindow(tab, nil) }
-                    .disabled(browser.tabs.count < 2)
-            } else {
-                Menu("Move to Window") {
-                    Button("New Window") { browser.moveToWindow(tab, nil) }
-                        .disabled(browser.tabs.count < 2)
-                    Divider()
-                    ForEach(Array(others.enumerated()), id: \.offset) { _, other in
-                        Button(other.windowName) { browser.moveToWindow(tab, other) }
-                    }
-                }
-            }
-            Button("Open in Small Window") { browser.openInLittleWindow(tab) }
-                .disabled(!browser.liftable(tab))
-        }
-        Divider()
-        Button("Rename") { browser.beginTabRename(tab) }
+        Button("Reload") { tab.reload() }
+            .disabled(!tab.isWeb)
         Button("Duplicate") { browser.duplicate(tab) }
-        .disabled(!tab.isWeb)
-        // Settings › Site tiles on a new tab: this page as one (HomeTiles.swift).
-        if browser.offersTile(tab) {
-            Button("Add to New Tabs") { browser.addTile(from: tab) }
-        }
-        // The card a click on the tab you are on shows under its address.
-        Button("Site Information…") { browser.showSiteInformation(tab) }
-            .disabled(!Browser.offersSiteInformation(tab))
-        Button("Copy Address") {
-            browser.copyAddress(of: tab)
-        }
-        .disabled(!tab.isWeb)
-        Button("Copy as Markdown Link") {
-            browser.copyMarkdownLink(of: tab)
-        }
-        .disabled(!tab.isWeb)
-        Button("Copy Clean Link") {
-            browser.copyCleanLink(of: tab)
-        }
-        .disabled(!tab.isWeb)
+            .disabled(!tab.isWeb)
+        Button("Rename") { browser.beginTabRename(tab) }
+        Divider()
+        if tab.pin == nil { pinLines } else { pinnedLines }
+        Divider()
+        if tab.pin != nil { folderLines }
+        moveMenu(places, [tab])
+        routeLine
+        splitLines
+        Divider()
+        copyMenu
         // The Mac's own share picker, AirDrop in it (Sharing.swift).
         if let link = tab.shareLink {
             ShareLink(item: link) { Text("Share…") }
         } else {
             Button("Share…") {}.disabled(true)
         }
-        if browser.prefs.sitesInPanel {
-            Button("Open in Side Panel") { browser.openInSidePanel(tab) }
-                .disabled(!tab.isWeb || tab.shy)
-        }
+        // The card a click on the tab you are on shows under its address.
+        Button("Site Information…") { browser.showSiteInformation(tab) }
+            .disabled(!Browser.offersSiteInformation(tab))
+        Divider()
         Button(tab.muted ? "Unmute Tab" : "Mute Tab") { tab.toggleMute() }
         CaptureMenuItems(tab: tab)
         // Its page let go of now, as it would be after half an hour unseen:
@@ -2573,6 +2488,199 @@ struct TabMenu: View {
                 .disabled(true)
         }
         Divider()
+        closeLines
+    }
+
+    private var places: [Place] {
+        var places: [Place] = []
+        if browser.prefs.usesTabGroups && tab.pin == nil && !tab.shy && !tab.bench { places.append(.group) }
+        if movesToSpace(tab) { places.append(.space) }
+        if tab.pin == nil, !tab.bench { places += [.window, .small] }
+        if browser.prefs.sitesInPanel { places.append(.panel) }
+        return places
+    }
+
+    @ViewBuilder
+    private var pinLines: some View {
+        // A page in Split View pins the whole split, kept together, as
+        // rows (see Browser.pin).
+        if browser.pinnableSplit(tab) != nil {
+            Button("Pin Split View") { browser.pin(tab) }
+        } else {
+            // A row or a square, as the space keeps them: one item, and
+            // Show as Row or Show as Square on the pin for the other (#714).
+            Button("Pin") { browser.pin(tab) }
+                .disabled(!tab.isWeb || tab.shy)
+        }
+        // As in Arc: Pin keeps it in this space, this puts it in every one.
+        if browser.prefs.sharesSquares && browser.pinnableSplit(tab) == nil {
+            Button("Add to Favorites") { browser.addToFavorites(tab) }
+                .disabled(!browser.favourable(tab))
+        }
+        bookmarkLines
+    }
+
+    @ViewBuilder
+    private var bookmarkLines: some View {
+        // This tab's page, without going to it; the card to name and file
+        // it, as ⇧⌘B on the tab in front.
+        Button(tab.address.map(browser.bookmarks.contains) == true ? "Edit Bookmark…" : "Add to Bookmarks") { browser.bookmark(tab) }
+            .disabled(!tab.isWeb)
+        // Settings › Site tiles on a new tab: this page as one (HomeTiles.swift).
+        if browser.offersTile(tab) {
+            Button("Add to New Tabs") { browser.addTile(from: tab) }
+        }
+    }
+
+    @ViewBuilder
+    private var pinnedLines: some View {
+        let rows = browser.layout.showsPinRows
+        // Only while it has wandered from the page it was pinned at. A
+        // click on a row is the address, so the way home a square's
+        // double-click is (Browser.goHome) is here instead.
+        let home = tab.home.map { Browser.samePage($0, tab.address) }
+        if rows && tab.listed && home == false {
+            Button("Back to Pinned Page") { browser.goHome(tab) }
+        }
+        if tab.isWeb && home != true {
+            Button("Replace Pinned Page with Current URL") { browser.rehome(tab) }
+        }
+        // A row wears its title, not its letter.
+        if !(rows && tab.listed) {
+            Button("Change Letter") { browser.editLetter(tab) }
+        }
+        // A split pinned whole is rows only. With Favorites on, a row of
+        // the space's own becomes a square by Add to Favorites, below:
+        // the squares are the favourites.
+        if rows && browser.pinnedPair(of: tab) == nil
+            && !(browser.pinsAsRows && tab.listed && !tab.everywhere) {
+            Button(tab.listed ? "Show as Square" : "Show as Row") { browser.setListed(tab, !tab.listed) }
+        }
+        // With Favorites on, sharing is Arc's Add to Favorites, a square
+        // in every space; off, Keep in Every Space, as it always was. A
+        // pinned pair goes to every space whole, as rows: not as a
+        // favourite, a square with room for one page, but one shared
+        // before Favorites came on can still come back.
+        let paired = browser.pinnedPair(of: tab) != nil
+        if browser.prefs.showsSharedPins, !paired || !browser.prefs.sharesSquares || tab.everywhere {
+            if browser.prefs.sharesSquares && !paired {
+                if !tab.everywhere {
+                    Button("Add to Favorites") { browser.addToFavorites(tab) }
+                } else if tab.listed && rows {
+                    Button("Only in This Space") { browser.keepHere(tab) }
+                } else {
+                    Button("Remove from Favorites") { browser.removeFromFavorites(tab) }
+                }
+            } else {
+                Button(tab.everywhere ? "Only in This Space" : "Keep in Every Space") {
+                    if tab.everywhere { browser.keepHere(tab) } else { browser.shareEverywhere(tab) }
+                }
+            }
+        }
+        bookmarkLines
+        Button("Unpin") { browser.unpin(tab) }
+        // Away for good in one go, where Unpin, finding the row and its
+        // × took three (#834); ⇧⌘T brings it back as a tab. A pinned
+        // pair goes together, so Delete on either is Close Both Pages
+        // with its pins taken off (see unpin).
+        Button("Delete") { browser.deletePin(tab) }
+    }
+
+    /// Settings › Tabs › Folders in pinned rows: a row of this space's own
+    /// into a folder, a new one or one there is. New Live Folder… on a
+    /// square too, where it lands at the top of the rows: it holds a feed,
+    /// not this pin.
+    @ViewBuilder
+    private var folderLines: some View {
+        if browser.layout.showsPinFolders && !browser.takesFolder(tab) {
+            Button("New Live Folder…") { LiveFolders.ask(for: browser, in: nil) }
+        }
+        if browser.layout.showsPinFolders && browser.takesFolder(tab) {
+            Button("New Folder") { browser.undoableMove { browser.newPinFolder(holding: tab) } }
+            Button("New Live Folder…") { LiveFolders.ask(for: browser, in: tab.pinFolder) }
+            let folders = browser.pinFolders
+            if !folders.isEmpty {
+                Menu("Move to Folder") {
+                    ForEach(PinFolderMenu.entries(folders), id: \.folder.id) { entry in
+                        Button(entry.title) { browser.movePin(tab, into: entry.folder.id) }
+                            .disabled(tab.pinFolder == entry.folder.id)
+                    }
+                    if tab.pinFolder != nil {
+                        Divider()
+                        Button("Remove from Folder") { browser.movePin(tab, into: nil) }
+                    }
+                }
+            }
+        }
+    }
+
+    /// Settings › Spaces & Pins › Send links to a space, from here: the
+    /// tab's site to the space it is in, or back out of it.
+    @ViewBuilder
+    private var routeLine: some View {
+        if browser.prefs.usesSpaces, browser.prefs.sendsLinksToSpaces, !tab.shy, !tab.bench,
+           let site = tab.address.flatMap(SpaceRoutes.site(of:)) {
+            let space = browser.space
+            if browser.prefs.spaceRoutes.contains(SpaceRoute(site: site, space: space.id)) {
+                Button("Stop Opening \(site) in \(space.name)") { SpaceRoutes.remove(site) }
+            } else {
+                Button("Always Open \(site) in \(space.name)") { SpaceRoutes.set(site, to: space.id) }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var splitLines: some View {
+        if browser.prefs.splitView {
+            if let pair = browser.split(for: tab) {
+                Menu("Split View") {
+                    Button("Swap Pages") {
+                        browser.focusPane(tab)
+                        browser.swapSplit()
+                    }
+                    // The divider's line, here too: the divider is three points
+                    // wide, and not everyone thinks to click it.
+                    Toggle("Scroll Together", isOn: Binding(
+                        get: { pair.scrollsTogether },
+                        set: { _ in
+                            browser.focusPane(tab)
+                            browser.toggleScrollTogether()
+                        }))
+                    Divider()
+                    if pair.tabs.count > 2 {
+                        // This page alone out of it; the others stay together.
+                        Button("Remove from Split View") { browser.leaveSplit(tab) }
+                    }
+                    Button("Separate Split Tabs") { browser.detachSplit(tab) }
+                    Button(pair.tabs.count > 2 ? "Close All Pages" : "Close Both Pages") {
+                        browser.focusPane(tab)
+                        browser.closeSplit()
+                    }
+                }
+            } else {
+                // Beside the page on screen; on that page itself, an empty
+                // page beside it. On a split with room, one more page in it.
+                let current = browser.active
+                let adding = browser.activeSplit != nil && current?.id != tab.id
+                Button(adding ? "Add to Split View" : "Open in Split View") { browser.openInSplit(tab) }
+                    .disabled(tab.bench || (adding && current.map { !browser.canJoin(tab, beside: $0) } ?? true))
+            }
+        }
+    }
+
+    private var copyMenu: some View {
+        Menu("Copy") {
+            Button("Address") { browser.copyAddress(of: tab) }
+                .disabled(!tab.isWeb)
+            Button("Clean Link") { browser.copyCleanLink(of: tab) }
+                .disabled(!tab.isWeb)
+            Button("Markdown Link") { browser.copyMarkdownLink(of: tab) }
+                .disabled(!tab.isWeb)
+        }
+    }
+
+    @ViewBuilder
+    private var closeLines: some View {
         if browser.putsAway(tab) {
             // A grouped tab's page: put away, as its minus does, or closed
             // for real, out of the group (idea 1189).
@@ -2582,14 +2690,17 @@ struct TabMenu: View {
             Button("Close Tab", action: close)
                 .disabled(!browser.canClose(tab))
         }
-        Button("Close Other Tabs") { browser.closeOthers(but: tab) }
-            .disabled(browser.tabs.count < 2)
-        Button(browser.sidebar ? "Close Tabs Below" : "Close Tabs to the Right") { browser.closeTabsBelow(tab) }
-            .disabled(browser.tabsBelow(tab).isEmpty)
-        // ⌘⇧T, and the History menu's Recently Closed, where few think to
-        // look for it: here too, where tabs are closed.
-        Button(browser.reopenTitle) { browser.reopen() }
-            .disabled(browser.ghosts.isEmpty && Browsers.lastClosedAt == nil)
+        Menu("Close More") {
+            Button("Other Tabs") { browser.closeOthers(but: tab) }
+                .disabled(browser.tabs.count < 2)
+            Button(browser.sidebar ? "Tabs Below" : "Tabs to the Right") { browser.closeTabsBelow(tab) }
+                .disabled(browser.tabsBelow(tab).isEmpty)
+            Divider()
+            // ⇧⌘T, and the History menu's Recently Closed, where few think to
+            // look for it: here too, where tabs are closed.
+            Button(browser.reopenTitle) { browser.reopen() }
+                .disabled(browser.ghosts.isEmpty && Browsers.lastClosedAt == nil)
+        }
     }
 }
 
