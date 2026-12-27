@@ -287,67 +287,6 @@ final class SpaceFieldTests: XCTestCase {
 
     // MARK: - sync and the spaces file
 
-    /// The grain and the appearance each an item beside the space's: only
-    /// when there is one, back as they were, gone everywhere when gone.
-    func testTheGrainAndTheAppearanceSyncAsItemsOfTheirOwn() throws {
-        var studio = Space(id: UUID(), name: "Studio", colour: 2, sharesSignIns: true)
-        let plain = SyncItems.spaces([Space.first(), studio])
-        XCTAssertFalse(plain.keys.contains { $0.hasPrefix("grain:") || $0.hasPrefix("appearance:") })
-
-        studio.gradient = SpaceGradient(colours: ["#4285F5", "#F59E33"])
-        studio.wearGrain(0.7)
-        studio.appearance = .dark
-        let items = SyncItems.spaces([Space.first(), studio])
-        XCTAssertEqual(items[SyncItems.grainKey(studio.id)], "0.7")
-        XCTAssertEqual(items[SyncItems.appearanceKey(studio.id)], #""dark""#)
-        let back = try XCTUnwrap(SyncItems.applySpaces(items, to: [], profile: Profile.personalID, home: Space.firstID)
-            .first { $0.id == studio.id })
-        XCTAssertEqual(back.washGrain, 0.7)
-        XCTAssertEqual(back.windowAppearance, .dark)
-        XCTAssertEqual(SyncItems.spaces([Space.first(), back]), items)
-
-        let gone = try XCTUnwrap(SyncItems.applySpaces(plain, to: [back], profile: Profile.personalID, home: Space.firstID)
-            .first { $0.id == studio.id })
-        XCTAssertNil(gone.grain)
-        XCTAssertEqual(gone.windowAppearance, .auto)
-
-        XCTAssertTrue(SyncItems.understood(SyncItems.grainKey(studio.id), "0.4"))
-        XCTAssertFalse(SyncItems.understood(SyncItems.grainKey(studio.id), "0"))
-        XCTAssertFalse(SyncItems.understood(SyncItems.grainKey(studio.id), "3"))
-        XCTAssertTrue(SyncItems.understood(SyncItems.appearanceKey(studio.id), #""light""#))
-        XCTAssertFalse(SyncItems.understood(SyncItems.appearanceKey(studio.id), #""sepia""#), "a newer Search's, carried along")
-        XCTAssertFalse(SyncItems.understood(SyncItems.appearanceKey(studio.id), #""auto""#))
-    }
-
-    /// A Search from before carries both items along untouched; when it
-    /// turns the gradient's grain off, the amount gives way here.
-    func testAnOlderSearchCarriesThemAlong() throws {
-        var studio = Space(id: UUID(), name: "Studio", colour: 2, sharesSignIns: true)
-        studio.gradient = SpaceGradient(colours: ["#4285F5", "#F59E33"])
-        studio.wearGrain(0.9)
-        studio.appearance = .light
-        let newer = SyncMerge.pass(current: SyncItems.spaces([Space.first(), studio]), base: nil, theirs: [],
-                                   device: "new", now: 1000)
-        var older = studio
-        older.grain = nil
-        older.appearance = nil
-        let olderUnderstood: (String, String) -> Bool = { key, text in
-            key.hasPrefix("grain:") || key.hasPrefix("appearance:") ? false : SyncItems.understood(key, text)
-        }
-        let after = SyncMerge.pass(current: SyncItems.spaces([Space.first(), older]), base: newer, theirs: [newer],
-                                   device: "old", now: 2000, understood: olderUnderstood)
-        XCTAssertEqual(after[SyncItems.grainKey(studio.id)]?.v, newer[SyncItems.grainKey(studio.id)]?.v)
-        XCTAssertEqual(after[SyncItems.appearanceKey(studio.id)]?.v, newer[SyncItems.appearanceKey(studio.id)]?.v)
-
-        older.gradient?.grain = false
-        let changed = SyncMerge.pass(current: SyncItems.spaces([Space.first(), older]), base: after, theirs: [after],
-                                     device: "old", now: 3000, understood: olderUnderstood)
-        let here = try XCTUnwrap(SyncItems.applySpaces(changed.compactMapValues(\.v), to: [studio], profile: Profile.personalID,
-                                                       home: Space.firstID).first { $0.id == studio.id })
-        XCTAssertEqual(here.washGrain, 0, "the switch turned off there")
-        XCTAssertEqual(here.windowAppearance, .light)
-    }
-
     func testTheyGoToICloudAndTheSpacesFile() throws {
         var studio = Space(id: UUID(), name: "Studio", colour: 2, sharesSignIns: true)
         studio.wearGrain(0.45)

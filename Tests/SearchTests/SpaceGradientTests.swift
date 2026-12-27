@@ -5,7 +5,7 @@ import XCTest
 /// A space's gradient (SpaceGradient.swift): kept beside its colour, read
 /// from lists that never had one, mixed in OKLab, held to the wash's
 /// lightness so the chrome stays as legible as with a colour, and synced
-/// as an item a Search from before gradients carries along untouched.
+/// with its space.
 @MainActor
 final class SpaceGradientTests: XCTestCase {
     override class func setUp() {
@@ -491,76 +491,23 @@ final class SpaceGradientTests: XCTestCase {
 
     // MARK: - sync
 
-    func testAGradientSyncsAsAnItemOfItsOwn() {
-        var studio = Space(id: UUID(), name: "Studio", colour: 2, sharesSignIns: true)
-        let plain = SyncItems.spaces([Space.first(), studio])
-        XCTAssertFalse(plain.keys.contains { $0.hasPrefix("gradient:") }, "no gradient, no new item")
+    /// iCloud keeps the space as its JSON: the gradient and the strength go
+    /// up with it and come back as they were, and taken off on another
+    /// device they are gone here.
+    func testTheGradientAndTheStrengthGoToICloudWithTheSpace() throws {
+        let plain = Space(id: UUID(), name: "Studio", colour: 2, sharesSignIns: true)
+        var studio = plain
         studio.gradient = SpaceGradient(colours: [blue, orange], angle: 45, grain: true)
-        let items = SyncItems.spaces([Space.first(), studio])
-        XCTAssertEqual(items[SyncItems.spaceKey(studio.id)], plain[SyncItems.spaceKey(studio.id)],
-                       "the space's own item reads as an older Search writes it")
-        XCTAssertNotNil(items[SyncItems.gradientKey(studio.id)])
-        let back = SyncItems.applySpaces(items, to: [], profile: Profile.personalID, home: Space.firstID)
-        XCTAssertEqual(back.first { $0.id == studio.id }?.gradient, studio.gradient)
-        XCTAssertEqual(SyncItems.spaces(back), items)
-        // Removed on one Mac: gone from the other.
-        let gone = SyncItems.applySpaces(plain, to: back, profile: Profile.personalID, home: Space.firstID)
-        XCTAssertNil(gone.first { $0.id == studio.id }?.gradient)
-        XCTAssertEqual(gone.first { $0.id == studio.id }?.colour, 2)
-    }
-
-    func testAStrengthSyncsAsAnItemOfItsOwn() {
-        var studio = Space(id: UUID(), name: "Studio", colour: 2, sharesSignIns: true)
-        let plain = SyncItems.spaces([Space.first(), studio])
-        studio.strength = .subtle
-        XCTAssertEqual(SyncItems.spaces([Space.first(), studio]), plain, "Subtle is no item")
         studio.strength = .vivid
-        let items = SyncItems.spaces([Space.first(), studio])
-        XCTAssertEqual(items[SyncItems.spaceKey(studio.id)], plain[SyncItems.spaceKey(studio.id)])
-        XCTAssertEqual(items[SyncItems.strengthKey(studio.id)], #""vivid""#)
-        let back = SyncItems.applySpaces(items, to: [], profile: Profile.personalID, home: Space.firstID)
-        XCTAssertEqual(back.first { $0.id == studio.id }?.strength, .vivid)
-        let gone = SyncItems.applySpaces(plain, to: back, profile: Profile.personalID, home: Space.firstID)
-        XCTAssertNil(gone.first { $0.id == studio.id }?.strength, "back to Subtle on one Mac: on the other too")
-        XCTAssertTrue(SyncItems.understood(SyncItems.strengthKey(studio.id), #""rich""#))
-        XCTAssertFalse(SyncItems.understood(SyncItems.strengthKey(studio.id), #""ultra""#), "a newer Search's, carried along")
-    }
+        let up = try XCTUnwrap(ICloudMerge.encode(ICloudMerge.forCloud(studio)))
+        let down = try JSONDecoder().decode(Space.self, from: up)
+        XCTAssertEqual(down.gradient, studio.gradient)
+        XCTAssertEqual(down.strength, .vivid)
+        XCTAssertEqual(down.colour, 2, "the colour is kept beside it")
 
-    /// A Search from before strengths carries the item along untouched.
-    func testAnOlderSearchCarriesTheStrengthAlong() {
-        var studio = Space(id: UUID(), name: "Studio", colour: 2, sharesSignIns: true)
-        studio.strength = .rich
-        let newer = SyncMerge.pass(current: SyncItems.spaces([Space.first(), studio]), base: nil, theirs: [],
-                                   device: "new", now: 1000)
-        var older = studio
-        older.strength = nil
-        let olderUnderstood: (String, String) -> Bool = { key, text in
-            key.hasPrefix("strength:") ? false : SyncItems.understood(key, text)
-        }
-        let after = SyncMerge.pass(current: SyncItems.spaces([Space.first(), older]), base: newer, theirs: [newer],
-                                   device: "old", now: 2000, understood: olderUnderstood)
-        XCTAssertEqual(after[SyncItems.strengthKey(studio.id)]?.v, newer[SyncItems.strengthKey(studio.id)]?.v)
-        XCTAssertEqual(after[SyncItems.spaceKey(studio.id)], newer[SyncItems.spaceKey(studio.id)], "nothing restamped")
-    }
-
-    /// A Search from before gradients doesn't read the item: it neither
-    /// deletes it nor writes the space back without it, so the gradient
-    /// outlives a pass there.
-    func testAnOlderSearchCarriesTheGradientAlong() {
-        var studio = Space(id: UUID(), name: "Studio", colour: 2, sharesSignIns: true)
-        studio.gradient = SpaceGradient(colours: [blue, orange])
-        let newer = SyncMerge.pass(current: SyncItems.spaces([Space.first(), studio]), base: nil, theirs: [],
-                                   device: "new", now: 1000)
-        // The older one's items: the same space, no gradient item at all.
-        var older = studio
-        older.gradient = nil
-        let olderUnderstood: (String, String) -> Bool = { key, text in
-            key.hasPrefix("gradient:") ? false : SyncItems.understood(key, text)
-        }
-        let after = SyncMerge.pass(current: SyncItems.spaces([Space.first(), older]), base: newer, theirs: [newer],
-                                   device: "old", now: 2000, understood: olderUnderstood)
-        XCTAssertEqual(after[SyncItems.gradientKey(studio.id)]?.v, newer[SyncItems.gradientKey(studio.id)]?.v)
-        XCTAssertEqual(after[SyncItems.spaceKey(studio.id)], newer[SyncItems.spaceKey(studio.id)], "nothing restamped")
-        XCTAssertTrue(SyncItems.understood(SyncItems.gradientKey(studio.id), newer[SyncItems.gradientKey(studio.id)]!.v!))
+        let here = ICloudMerge.adopt(spaces: [Space.first(), down], local: [Space.first()])
+        XCTAssertEqual(here.last, studio, "made on this Mac as it is on the other")
+        let gone = ICloudMerge.adopt(spaces: [Space.first(), plain], local: here)
+        XCTAssertEqual(gone.last, plain, "neither, once the other has neither")
     }
 }
