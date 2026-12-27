@@ -227,9 +227,6 @@ struct IconTile: View, Equatable {
                 PeekBadge(page: page, size: 12).padding(1)
             }
         }
-        .overlay(alignment: .bottomTrailing) {
-            if speaker { CornerSpeaker(tab: tab) }
-        }
         .background { if !half { ground.animation(Motion.quick, value: live) } }
         .overlay {
             if selected {
@@ -262,6 +259,7 @@ struct IconTile: View, Equatable {
         })
         .modifier(ModifiedTabClick { if interactive { browser.extendTabSelection(to: tab, modifiers: $0) } })
         .modifier(OptionClick { if interactive { browser.optionClick(tab) } })
+        .cornerSpeaker(tab)
         .overlay { if interactive { MiddleClick(tap: true, act: close) } }
         .onHover { over in hovering = over }
         // Begun again for another tab in this tile, and for one just picked:
@@ -358,11 +356,25 @@ struct IconTile: View, Equatable {
     }
 }
 
+extension View {
+    /// `tab`'s speaker in the corner of its square or tile. Goes on after the
+    /// square's own gestures, as the tile's cross does: under them a press on
+    /// the speaker was the square's as well, and took you to the page.
+    func cornerSpeaker(_ tab: Tab, shown: Bool = true) -> some View {
+        let shown = shown && CornerSpeaker.shows(for: tab)
+        return overlay(alignment: .bottomTrailing) { if shown { CornerSpeaker(tab: tab) } }
+            .animation(Motion.quick, value: shown)
+    }
+}
+
 /// The speaker of a tile: small, in its bottom corner, on a disc of the
-/// column's ground so it reads over any mark. A press mutes or unmutes.
-/// A pinned square wears it too, in the column and across the top (idea 1328).
+/// column's ground so it reads over any mark. A press mutes or unmutes, and
+/// does nothing else: it answers the pointer itself, a button on a square
+/// that is one too. A pinned square wears it as well, in the column and
+/// across the top (idea 1328).
 struct CornerSpeaker: View {
     @ObservedObject var tab: Tab
+    @State private var hovering = false
 
     /// Whether a tile or a square of `tab` wears it: its page plays sound,
     /// or was muted, and isn't on its way (the ring has the place then).
@@ -372,8 +384,9 @@ struct CornerSpeaker: View {
         Button(action: tab.toggleMute) {
             Image(systemName: tab.muted ? "speaker.slash.fill" : "speaker.wave.2.fill")
                 .font(.system(size: 6.5))
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(hovering ? Palette.ink : Palette.muted)
                 .frame(width: 13, height: 13)
+                .background(hovering ? Palette.fillHover : .clear, in: Circle())
                 .background(Palette.ground, in: Circle())
                 .overlay(Circle().strokeBorder(Palette.hairline, lineWidth: 0.5))
                 .contentShape(Circle())
@@ -381,6 +394,7 @@ struct CornerSpeaker: View {
         // As small to land on as it is drawn: the tile around it is the
         // tab's own press.
         .buttonStyle(Gives(to: 0.85, dims: false))
+        .hovers($hovering)
         .accessibilityLabel(tab.muted ? "Unmute Tab" : "Mute Tab")
         .help(tab.muted ? "Unmute Tab" : "Mute Tab")
         .offset(x: 3, y: 3)
