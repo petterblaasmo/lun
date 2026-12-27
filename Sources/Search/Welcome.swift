@@ -155,8 +155,9 @@ struct WelcomePanel: View {
             .offset(y: said ? 0 : 8)
         }
         .onAppear {
-            // After the mark, which takes about a second to write.
-            withAnimation(Motion.slow?.delay(0.85)) { said = true }
+            // Under the mark while it is still being written: nobody waits
+            // for it to be done.
+            withAnimation(Motion.words) { said = true }
         }
     }
 

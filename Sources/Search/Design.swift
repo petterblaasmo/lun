@@ -857,7 +857,7 @@ enum Motion {
     }
 
     /// Something meant to be watched arrive, not just to be there: the
-    /// welcome's words under its mark, the column's buttons changing ends.
+    /// column's buttons changing ends.
     static var slow: Animation? {
         reduced ? nil : light ? .easeOut(duration: 0.16) : .easeInOut(duration: 0.45)
     }
@@ -865,6 +865,12 @@ enum Motion {
     /// The wordmark being written, l then u then n (LogomarkWritten).
     static var drawn: Animation? {
         reduced ? nil : .easeInOut(duration: 0.9)
+    }
+
+    /// The welcome's words under that mark, coming while it is still being
+    /// written: after it, there was nothing to choose for 1.3 s.
+    static var words: Animation? {
+        reduced ? nil : .easeOut(duration: light ? 0.16 : 0.3).delay(0.35)
     }
 
     /// The space's sign at the column's foot, turning over as a space comes.
