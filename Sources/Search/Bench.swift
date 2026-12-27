@@ -1000,6 +1000,15 @@ final class Bench {
                 if let profile = AgentProfiles.shared.named(request["name"] as? String ?? "") {
                     Task { @MainActor in await AgentProfiles.shared.delete(profile.id) }
                 }
+            // Before and after (BeforeAfter) on the page in front: "keep"
+            // it as your message's going does, "toggle" comparing, "split".
+            case "before":
+                switch request["step"] as? String ?? "" {
+                case "keep": BeforeAfter.shared.sent()
+                case "toggle": browser.toggleBefore()
+                case "split": BeforeAfter.shared.split = request["at"] as? Double ?? 0.5
+                default: break
+                }
             // Notes for an agent (AgentNotes) on the page in front: "point"
             // at X Y of it, "up" that many holders; "choose"; "write" its
             // text; "keep", "cancel", "done", "copy", "edit" the Nth.
@@ -1071,6 +1080,7 @@ final class Bench {
             // What Copy for Agent last put on this run's own clipboard.
             out["copied"] = AgentPicks.board.string(forType: .string) ?? ""
             out["notes"] = AgentNotes.shared.state
+            out["before"] = BeforeAfter.shared.state
             out["profiles"] = AgentProfiles.shared.profiles.map(\.name)
             // The stage watching an agent's page in your window (AgentLab).
             out["stage"] = ["open": AgentLab.shared.isOpen, "watching": AgentLab.shared.hosted.map { Bench.short($0) } ?? "",

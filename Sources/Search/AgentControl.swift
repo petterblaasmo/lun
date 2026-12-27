@@ -1857,7 +1857,12 @@ final class AgentControl: ObservableObject {
                 if let self, let session { self.end(session, "looked") }
             }
         }
-        if entry.devServers == true { devContext(nil, say) } else { say([:]) }
+        if entry.devServers == true {
+            BeforeAfter.shared.sent()
+            devContext(nil, say)
+        } else {
+            say([:])
+        }
     }
 
     /// The verbs whose answers an agent has as they are: your notes go with

@@ -140,6 +140,7 @@ final class Browser: NSObject, ObservableObject {
             if veiling { stopHiding() }
             if snapping { stopSnapping() }
             if AgentNotes.shared.pointing == oldValue, oldValue != nil { AgentNotes.shared.done() }
+            if BeforeAfter.shared.comparing == oldValue, oldValue != nil { BeforeAfter.shared.done() }
             if boosting != nil { boosting = nil }
             if displayTab?.id == oldValue { cancelDisplay() }
             if decideTab?.id == oldValue { settleCapture() }
@@ -1226,6 +1227,12 @@ final class Browser: NSObject, ObservableObject {
     func toggleNotes() {
         guard let tab = active, AgentNotes.can(tab) else { return }
         AgentNotes.shared.toggle(tab)
+    }
+
+    /// The page as it was before an agent changed it, or away again.
+    func toggleBefore() {
+        guard let tab = active else { return }
+        BeforeAfter.shared.toggle(tab)
     }
 
     /// The pointer is about to be the notes' (AgentNotes.start).

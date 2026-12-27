@@ -367,6 +367,9 @@ struct SearchApp: App {
                     Button("Notes for Agent") { browser.toggleNotes() }
                         .shortcut("view.agentNotes")
                         .disabled(!AgentNotes.can(browser.active))
+                    Button("Compare With Before") { browser.toggleBefore() }
+                        .shortcut("view.agentCompare")
+                        .disabled(browser.active.map { BeforeAfter.shared.can($0) } != true)
                 }
                 // Only with a developer tools package installed (Settings ›
                 // About › Developer, see DevToolsPackages.swift).
@@ -2581,6 +2584,10 @@ struct ContentView: View {
             }
             if browser.snapping {
                 browser.stopSnapping()
+                return true
+            }
+            if let tab = browser.activeID, BeforeAfter.shared.comparing == tab {
+                BeforeAfter.shared.done()
                 return true
             }
             if let tab = browser.activeID, AgentNotes.shared.pointing == tab {

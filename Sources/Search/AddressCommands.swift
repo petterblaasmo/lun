@@ -141,7 +141,7 @@ enum AddressCommand: Equatable {
     private static let needsPage: Set<String> = [
         "file.share", "file.savePage", "file.exportPDF", "file.print", "edit.copyCleanLink", "view.reader",
         "tabs.duplicate", "tabs.copyMarkdown", "bookmarks.add",
-        "view.style", "view.developerMode", "view.agentNotes",
+        "view.style", "view.developerMode", "view.agentNotes", "view.agentCompare",
     ]
     /// More words for a few, the ones other browsers use.
     private static let alsoCalled: [String: String] = [
