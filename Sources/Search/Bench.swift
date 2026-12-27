@@ -6804,7 +6804,7 @@ final class Bench {
                 owner.openInLittleWindow(tab)
             default:
                 guard let text = request["what"] as? String, let url = URL(string: text) else { answer(["error": "little needs a url, keep or close"]); return }
-                LittleWindow.show(url, for: browser, front: false)
+                LittleWindow.show(url, for: browser, front: false, over: StayBehind.over)
             }
             // Its own switcher (⌃Tab in a small window): the moons by
             // address, the planet's tabs as the bench names them.

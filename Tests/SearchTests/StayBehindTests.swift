@@ -89,7 +89,7 @@ final class StayBehindTests: XCTestCase {
     /// As a link clicked in Mail opens one (Links.openLittle), and an address
     /// typed in the field from any app.
     private func link(front: Bool = true) throws -> (LittleWindow, NSWindow) {
-        LittleWindow.show(page, for: browser, front: front, from: Self.mail)
+        LittleWindow.show(page, for: browser, front: front, from: Self.mail, over: StayBehind.over)
         return try newest()
     }
 

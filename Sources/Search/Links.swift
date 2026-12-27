@@ -738,7 +738,7 @@ final class Links: NSObject, NSApplicationDelegate {
         keepWindowsAway()
         // The space and sign-ins of the window in front, on screen or not.
         let browser = asked.flatMap { !$0.isPopup ? $0 : nil } ?? Browsers.frontBrowser
-        LittleWindow.show(url, for: browser, from: pid)
+        LittleWindow.show(url, for: browser, from: pid, over: StayBehind.over)
     }
 
     /// The browser's windows kept away for a link that launched the app, as

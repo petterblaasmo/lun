@@ -83,9 +83,10 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// A link from another app, in a small window in front of it.
     /// `front: false` makes it without showing it — for the bench, which
     /// must never put a window on screen. `from`: the app it came from,
-    /// where it is known. `over`: the app you are in, while it isn't Lun.
+    /// where it is known. `over`: the app you are in, while it isn't Lun
+    /// (StayBehind.over); none, and it is a window of Lun's own.
     static func show(_ url: URL, for browser: Browser, front: Bool = true, space: UUID? = nil, from: pid_t? = nil,
-                     over: StayBehind.Over? = StayBehind.over) {
+                     over: StayBehind.Over? = nil) {
         let tab = Tab(configuration: Web.configuration(space: space ?? browser.spaceID))
         browser.prepare(tab)
         tab.go(to: url)
