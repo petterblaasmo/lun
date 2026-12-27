@@ -4181,8 +4181,9 @@ final class Bench {
 
         case "menus":
             // Every menu of the menu bar, by title, after SwiftUI has filled
-            // it. "deep": one of them by name, with its submenus' lines and
-            // the keys beside them. Reads only.
+            // it, and the Dock icon's. "deep": one of them by name, with its
+            // submenus' lines and the keys beside them. "dock": that line of
+            // the Dock's menu chosen. Reads only, otherwise.
             guard Store.testing else { answer(["error": "menus only works on a --test run"]); return }
             var menus: [String: [String]] = [:]
             // Items that put a window in full screen, wherever they are,
@@ -4202,7 +4203,12 @@ final class Bench {
                 }
             }
             let deep = NSApp.mainMenu?.items.first { $0.title == request["deep"] as? String }?.submenu
+            let dock = NSApp.delegate?.applicationDockMenu?(NSApp)
+            if let pick = request["dock"] as? String, let at = dock?.items.firstIndex(where: { $0.title == pick }) {
+                dock?.performActionForItem(at: at)
+            }
             answer(["menus": menus, "fullScreenItems": fullScreen, "lines": deep.map(Bench.lines(of:)) ?? [],
+                    "dock": dock?.items.map(\.title) ?? [],
                     "settingsPages": SettingsPanel.Page.allCases.map(\.rawValue),
                     "settingsPage": browser.settingsPage.rawValue])
 
