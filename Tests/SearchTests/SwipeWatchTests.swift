@@ -178,6 +178,21 @@ final class SwipeWatchTests: XCTestCase {
         XCTAssertEqual(try said(overscrollX: "auto", overscrollY: "auto", pagePansItself: true), ["taken"])
     }
 
+    /// The outer page doesn't know what goes on in a frame, and is heard
+    /// first: it says nothing for it. What it takes itself, it still does.
+    func testAFrameAnswersForItself() throws {
+        let context = try page("""
+        var root = { nodeType: 1, nodeName: 'HTML', parentElement: null, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
+        var frame = { nodeType: 1, nodeName: 'IFRAME', parentElement: root, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
+        var box = { nodeType: 1, nodeName: 'DIV', parentElement: root, scrollWidth: 800, clientWidth: 800, scrollLeft: 0 };
+        var document = { documentElement: root, body: null };
+        function getComputedStyle() { return { overflowX: 'visible', overscrollBehaviorX: 'auto', overscrollBehaviorY: 'auto' }; }
+        """)
+        XCTAssertEqual(context.evaluateScript("swipe(frame, -40)")?.toString(), "")
+        XCTAssertEqual(context.evaluateScript("swipe(frame, -40, true)")?.toString(), "taken")
+        XCTAssertEqual(context.evaluateScript("swipe(box, -40)")?.toString(), "free")
+    }
+
     /// A spreadsheet's word: sideways held, up and down left alone.
     func testARootHoldingSidewaysOnlyKeepsTheSwipe() throws {
         XCTAssertEqual(try said(overscrollX: "none", overscrollY: "auto"), ["taken"])

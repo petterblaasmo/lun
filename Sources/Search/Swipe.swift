@@ -293,7 +293,13 @@ enum Swipe {
         var from = moves && moves.getBoundingClientRect && moves !== document.documentElement ? within() : null;
         setTimeout(function () {
           var panned = from !== null && moves.isConnected && Math.abs(within() - from) > 0.5;
-          say(e.defaultPrevented || panned || !resting(edges));
+          var takes = e.defaultPrevented || panned || !resting(edges);
+          // Over a frame the frame answers for itself. This page can't see
+          // what moves in there, and it hears of the swipe a little before
+          // the frame does: its "free" had the disc out for a moment over a
+          // board being panned. A frame that says nothing is asked about as
+          // a silent page is (PageView.tell, release).
+          if (takes || !/^I?FRAME$/.test(target && target.nodeName || '')) say(takes);
         }, 50);
       }
     })();
