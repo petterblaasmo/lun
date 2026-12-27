@@ -446,6 +446,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         built = view
         return view
     }
+    /// Closed for good. What still draws it on its way out, a peek fading,
+    /// asks for no page: that built an empty one in the place of the one
+    /// that had just gone.
+    private(set) var closed = false
     /// The web view if there is one yet, for the callers that must not be
     /// the reason there is.
     private(set) var built: PageView? {
@@ -3118,6 +3122,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// Called when the tab is thrown away. Without it the view keeps running
     /// whatever the page left behind — timers, video, sockets.
     func close() {
+        closed = true
         onZoom = nil
         onScrollBy = nil
         onLink = nil
