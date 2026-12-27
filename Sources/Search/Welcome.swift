@@ -378,10 +378,17 @@ struct WelcomePanel: View {
                     .foregroundStyle(Palette.muted)
                     .padding(.leading, 4)
                 Box(spacing: 11) {
-                    Key("⌘T", "A new tab. Type a place, or words to search.")
-                    Key("⌘K", "Every open tab, by name.")
-                    Key("⌥⌘N", "Two pages side by side.")
-                    Key("⌘,", "Settings. ⌘F there finds any of them.")
+                    // What nobody finds alone: ⌘T and ⌘, are every Mac
+                    // browser's, and these are Lun's. A command's key as it
+                    // stands, and no line for one without.
+                    if let key = ShortcutStore.shared.display("view.fold") {
+                        Key(key, "Hides the tabs, and brings them back.")
+                    }
+                    Key("⇧-click", "A link, to look at it without leaving the page.")
+                    Key("⌥-click", "A tab, to see two pages side by side.")
+                    if let key = ShortcutStore.shared.display("tabs.search") {
+                        Key(key, "Every open tab, by name.")
+                    }
                 }
             }
             .padding(.top, 6)
@@ -1032,7 +1039,9 @@ struct WelcomePanel: View {
                 Text(keys)
                     .font(.system(size: 12.5, weight: .medium, design: .rounded))
                     .foregroundStyle(Palette.ink)
-                    .frame(minWidth: 34)
+                    // As wide as "⇧-click", so what each does lines up.
+                    .frame(minWidth: 50)
+                    .accessibilityLabel(FirstWeek.read(keys))
                     .padding(.horizontal, 6)
                     .padding(.vertical, 3)
                     .background(Palette.fillHover, in: RoundedRectangle(cornerRadius: 6, style: .continuous))

@@ -66,10 +66,12 @@ final class FirstWeek {
         }
 
         /// The same, read out.
-        @MainActor var spoken: String {
-            let how = how.replacingOccurrences(of: "⇧-", with: "Shift-").replacingOccurrences(of: "⌥-", with: "Option-")
-            return "\(words). \(how)"
-        }
+        @MainActor var spoken: String { "\(words). \(FirstWeek.read(how))" }
+    }
+
+    /// A click's sign as a word, for VoiceOver, which reads ⇧ as an arrow.
+    nonisolated static func read(_ how: String) -> String {
+        how.replacingOccurrences(of: "⇧-", with: "Shift-").replacingOccurrences(of: "⌥-", with: "Option-")
     }
 
     nonisolated static let sinceKey = "firstweek.since"
