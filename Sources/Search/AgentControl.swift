@@ -1800,7 +1800,7 @@ final class AgentControl: ObservableObject {
     /// the next of them (AgentNotes.takeForStep).
     private static let carriesNotes: Set<String> = ["read", "outline", "click", "type", "press", "scroll", "wait_for", "go", "back", "forward",
                                                     "tabs", "open", "console", "network", "evaluate", "dev_context", "view_state", "hover",
-                                                    "select", "drag"]
+                                                    "select", "drag", "fill"]
 
     /// Your dev tabs, the one you are looking at first, each with what its
     /// recording says went wrong since its last load: console errors and
