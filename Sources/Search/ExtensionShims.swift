@@ -1575,22 +1575,28 @@ enum ExtensionShims {
             this.#connect();
           }
           // WebKit drops what a worker posts on a port it has only just
-          // opened, without a word either way. So the opening is said again,
-          // on the same port, until the browser answers anything at all.
+          // opened, or sends it back to the worker's own listeners. So the
+          // opening is said again, on the same port, until the browser
+          // answers it: "starting", or how it went. Its own opening sent
+          // back is no answer, and neither is "ready", which only says that
+          // the port has arrived. Both were taken for one, and the socket
+          // then stayed connecting for good, about every other time.
           #connect() {
             const port = connectNative("search.socket");
-            let ready = false, tries = 0;
+            let answered = false, tries = 0;
             this.#port = port;
+            const ask = () => { try { port.postMessage(this.#hello); } catch (e) {} };
             const again = () => {
-              if (ready || this.#state === 3) return;
+              if (answered || this.#state === 3) return;
               if (tries++ >= 20) { this.#fire("error"); this.#closed(1006, "", false); return; }
-              try { port.postMessage(this.#hello); } catch (e) {}
+              ask();
               setTimeout(again, 100 * Math.min(tries, 5));
             };
             port.onMessage.addListener((m) => {
-              if (!ready) ready = true;
-              if (m && m.ready === true) return;
-              this.#take(m);
+              if (!m || "open" in m) return;
+              if (m.ready === true) { if (!answered) ask(); return; }
+              answered = true;
+              if (m.starting !== true) this.#take(m);
             });
             port.onDisconnect.addListener(() => {
               if (this.#state === 3) return;

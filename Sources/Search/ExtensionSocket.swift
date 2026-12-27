@@ -75,8 +75,8 @@ enum ExtensionSocket {
             port.disconnectHandler = { [weak self] _ in
                 MainActor.assumeIsolated { self?.end(tellingPort: false) }
             }
-            // WebKit loses a port a worker opens in its first moments; the
-            // shim takes this for the sign that this one arrived.
+            // What a worker posts in a port's first moments can be lost: the
+            // shim says its opening again when it hears that this one arrived.
             post(["ready": true])
         }
 
@@ -90,11 +90,9 @@ enum ExtensionSocket {
                 return
             }
             if let address = message["open"] as? String {
-                // Said again now that the worker is surely listening: the
-                // first one, sent as the port opened, is often lost. The
-                // worker says "open" until it hears back, so a repeat is
+                // The worker says "open" until it hears this, so a repeat is
                 // only answered.
-                post(["ready": true])
+                post(["starting": true])
                 guard task == nil, !ended else { return }
                 start(address, protocols: message["protocols"] as? [String] ?? [], userAgent: message["userAgent"] as? String)
             } else if let text = message["send"] as? String {

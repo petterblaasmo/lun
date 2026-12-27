@@ -190,7 +190,8 @@ final class ExtensionWorkerPortTests: XCTestCase {
         XCTAssertEqual(other.count, 1)
     }
 
-    func testWorkerSocketClosedWhileConnectingNeverOpens() throws {
+    /// The shim in a worker, with `sockets`: every port it opens.
+    private func workerWithSockets() throws -> JSContext {
         let fixture = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .deletingLastPathComponent().appendingPathComponent("ExtensionWorkerRecovery/shim-harness.js")
         let harness = try String(contentsOf: fixture, encoding: .utf8)
@@ -214,6 +215,41 @@ final class ExtensionWorkerPortTests: XCTestCase {
         """)
         js.evaluateScript(ExtensionShims.script.replacingOccurrences(of: "__SEARCH_WORKER_GENERATION__", with: "0"))
         XCTAssertNil(js.exception?.toString())
+        return js
+    }
+
+    /// What a worker posts in a port's first moments can come back to its own
+    /// listeners instead of reaching the browser. Taken for an answer, the
+    /// opening was never said again, and the socket stayed connecting.
+    func testWorkerSocketAsksUntilTheBrowserItselfAnswers() throws {
+        let js = try workerWithSockets()
+        js.evaluateScript("""
+        globalThis.seen = [];
+        const ws = new WebSocket("wss://socket.test/");
+        ws.onopen = () => seen.push("open"); ws.onmessage = (e) => seen.push(e.data); ws.onerror = () => seen.push("error");
+        const port = sockets.find((port) => port.posts.some((m) => m && m.open));
+        const asked = () => port.posts.filter((m) => m.open).length;
+        const tick = () => fixture.timers.splice(0).forEach((timer) => timer.callback());
+        port.onMessage.fire(port.posts.find((m) => m.open)); tick();
+        globalThis.afterItsOwn = asked();
+        port.onMessage.fire({ ready: true });
+        globalThis.afterReady = asked();
+        port.onMessage.fire({ starting: true }); tick(); tick();
+        globalThis.afterAnswer = asked();
+        port.onMessage.fire({ ready: true });
+        port.onMessage.fire({ opened: "" }); port.onMessage.fire({ text: "hello" });
+        """)
+        drain(js)
+        XCTAssertNil(js.exception?.toString())
+        XCTAssertEqual(js.evaluateScript("afterItsOwn")?.toInt32(), 2, "its own word back is no answer")
+        XCTAssertEqual(js.evaluateScript("afterReady")?.toInt32(), 3, "the port has arrived: at once")
+        XCTAssertEqual(js.evaluateScript("afterAnswer")?.toInt32(), 3, "answered, it stops")
+        XCTAssertEqual(js.evaluateScript("asked()")?.toInt32(), 3)
+        XCTAssertEqual(js.evaluateScript("JSON.stringify(seen)")?.toString(), #"["open","hello"]"#)
+    }
+
+    func testWorkerSocketClosedWhileConnectingNeverOpens() throws {
+        let js = try workerWithSockets()
         js.evaluateScript("""
         globalThis.seen = [];
         const watch = (ws, name) => { ws.onopen = () => seen.push(name + ":open"); ws.onclose = (e) => seen.push(name + ":close " + e.code); };
