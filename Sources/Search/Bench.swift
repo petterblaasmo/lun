@@ -6640,6 +6640,28 @@ final class Bench {
             }
             answer(["before": before, "after": Consent.given])
 
+        case "applescript":
+            // What a script reads of each window, and "set": the URL of
+            // "tab" N of this "window", as a script counts them, set as
+            // AppleScript sets it (BenchScript); or that tab's Back, pressed.
+            // Answered "wait" seconds later, once the page has had time to
+            // come, with the pages behind it, nearest first.
+            guard Store.testing else { answer(["error": "applescript only works on a --test run"]); return }
+            let shown = browser.window.map(Scripting.shown(in:)) ?? []
+            let named = (request["tab"] as? Int).flatMap { shown.indices.contains($0 - 1) ? shown[$0 - 1] : nil }
+            var said: [String: Any] = [:]
+            if let url = request["set"] as? String {
+                guard let window = browser.window, let n = request["tab"] as? Int
+                else { answer(["error": "applescript set needs a url and a tab's number"]); return }
+                said = BenchScript.set(url: url, tab: n, of: window)
+            }
+            if request["back"] as? Bool == true { named?.back() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (request["wait"] as? Double ?? 0)) {
+                said["windows"] = Browsers.all.map { BenchScript.read($0.window) }
+                said["behind"] = named?.pages(back: true).map(\.url.absoluteString) ?? []
+                answer(said)
+            }
+
         case "agree":
             // The questions a test run answers with their confirm button
             // rather than as cancelled, by title, each once (Dialogs.show):
