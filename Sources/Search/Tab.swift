@@ -4833,9 +4833,11 @@ final class PageView: WKWebView {
     private func tell() {
         let travel = travel
         peak = max(peak, travel)
-        if free == nil, let asked, Date().timeIntervalSince(asked) > 0.18 {
+        if free == nil, magnification <= 1, let asked, Date().timeIntervalSince(asked) > 0.18 {
             // A page that never answers — a PDF, a page that failed to load —
-            // still has to be leavable by hand.
+            // still has to be leavable by hand. Pinched in, silence says
+            // nothing of that: a busy page is panned all the same, and the
+            // disc came out over it. Letting go still asks (Search #2850).
             free = true
         }
         guard free == true else { return }
@@ -5168,7 +5170,14 @@ final class ScrollRelay: NSObject, WKScriptMessageHandler {
     ) {
         guard let body = message.body as? [String: Any] else { return }
         if let side = body["side"] as? String {
-            MainActor.assumeIsolated { tab?.built?.answer(free: side == "free") }
+            MainActor.assumeIsolated {
+                guard let page = tab?.built else { return }
+                // A frame in a page pinched in knows its own boxes, not how
+                // far the page can still be panned: it can keep a swipe,
+                // but only the page can let one go.
+                if side == "free", page.magnification > 1, !message.frameInfo.isMainFrame { return }
+                page.answer(free: side == "free")
+            }
             return
         }
         MainActor.assumeIsolated {
