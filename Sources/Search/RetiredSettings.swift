@@ -13,7 +13,9 @@ import Foundation
 // Retired, not deleted: the code behind each switch, its property on
 // Preferences and its tests are left as they were, so what comes from
 // upstream still fits. Lun's difference is this one file, and the few
-// lines that read it (SettingsIndex.offered, Preferences.init).
+// lines that read it (SettingsIndex.offered, Preferences.init). Where the
+// code has gone since, so has its line here: a choice someone had stored
+// lies where it was, and nothing reads it (SavedFilesTests).
 // A switch brought back (`returned`, 27 Nov 2026) gets its row again and
 // the choice that was put aside.
 
