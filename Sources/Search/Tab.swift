@@ -1382,10 +1382,15 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         guard let built else { return memory }
         return built.isLoading || unloaded ? nil : built.interactionState
     }
-    /// The last picture of that page, compressed, for the moment it wakes.
-    private var picture: Data?
-    /// For the bench.
-    var keptPicture: Data? { picture }
+    /// The last picture of that page, compressed, for the moment it wakes:
+    /// in a file, so the hundreds a long run leaves cost Lun none of its
+    /// memory (KeptPicture).
+    private var picture: KeptPicture?
+    /// Whether there is one, without reading it: asked for every card the
+    /// tab switcher draws.
+    var hasKeptPicture: Bool { picture != nil }
+    /// The picture itself, for the bench.
+    var keptPicture: Data? { picture?.bytes }
     /// That picture, over the stage while the page is rebuilt underneath it:
     /// coming back to a tab that slept starts from what you left, not white.
     @Published private(set) var cover: NSImage?
@@ -2598,7 +2603,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         memory = unloaded ? nil : built.interactionState
         sleepingSession = session
         sleepingPlace = place
-        self.picture = picture
+        // A private tab's stays in memory: nothing of one is written down.
+        self.picture = picture.map { KeptPicture($0, inMemory: shy) }
         pending = url
         stale = false
         pull = nil
@@ -2670,7 +2676,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     func preview(width: CGFloat, _ done: @escaping (NSImage?) -> Void) {
         if let picture {
             DispatchQueue.global(qos: .userInitiated).async {
-                let source = CGImageSourceCreateWithData(picture as CFData, nil)
+                let source = picture.bytes.flatMap { CGImageSourceCreateWithData($0 as CFData, nil) }
                 let options = [
                     kCGImageSourceCreateThumbnailFromImageAlways: true,
                     kCGImageSourceThumbnailMaxPixelSize: Int(width * 2)
@@ -3000,7 +3006,7 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         immersed = false
         let state = memory
         memory = nil
-        if let picture, let image = NSImage(data: picture) {
+        if let image = picture?.bytes.flatMap(NSImage.init(data:)) {
             cover = image
             // Whatever happens to the page, the picture doesn't outstay it.
             uncover(after: 4)
@@ -3175,6 +3181,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         // A peek or a small window put away: gone for the extensions too.
         if #available(macOS 15.4, *) { extensionOwner.closedAside(self) }
         discard()
+        // Its file goes now, however long something still holds the tab.
+        picture = nil
         // The last private tab gone, in every window: what its pages wore
         // goes with it.
         guard shy else { return }

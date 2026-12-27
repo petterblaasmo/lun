@@ -2547,6 +2547,8 @@ final class Browser: NSObject, ObservableObject {
                 cleared.leave()
             }
         }
+        // Pictures of pages as you were signed in to them.
+        KeptPicture.clear()
         cleared.notify(queue: .main, execute: done)
         announce("Signed out of everything")
     }
@@ -2570,6 +2572,8 @@ final class Browser: NSObject, ObservableObject {
             cleared.enter()
             store.removeData(ofTypes: types, modifiedSince: .distantPast) { cleared.leave() }
         }
+        // Sleeping tabs' pictures are only for drawing pages, too.
+        KeptPicture.clear()
         cleared.notify(queue: .main, execute: done)
         announce("Cache cleared")
     }
@@ -2671,6 +2675,8 @@ final class Browser: NSObject, ObservableObject {
         Favicons.shared.forgetAll()
         SiteSearch.forget()
         Shared.forgetDownloadAddresses()
+        // Sleeping tabs' pictures show where you have been.
+        KeptPicture.clear()
         announce("History cleared")
     }
 
@@ -2686,6 +2692,8 @@ final class Browser: NSObject, ObservableObject {
         }
         forgetClosed(with: space, since: since)
         Shared.forgetDownloadAddresses(since: since)
+        // All of them, though some may be older: a tab wakes as well without.
+        KeptPicture.clear()
         announce("History cleared")
     }
 
