@@ -320,12 +320,6 @@ struct WelcomePanel: View {
                 }
             }
             Box {
-                HStack(spacing: 12) {
-                    Said("Tabs wear", "A site's own icon, or its first letter.")
-                    Segmented(options: Glyph.allCases.map { ($0, $0.title) }, selection: $prefs.glyph)
-                        .fixedSize()
-                }
-                Rule(inset: 0)
                 arc
             }
             .frame(maxWidth: WelcomePanel.column)

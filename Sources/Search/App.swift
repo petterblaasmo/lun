@@ -261,14 +261,6 @@ struct SearchApp: App {
                     .disabled(!browser.canPeekColumn)
                 Button("Toggle Dark Mode") { browser.prefs.toggleLook() }
                     .shortcut("view.look")
-                Picker("Tabs Wear", selection: Binding(
-                    get: { browser.prefs.glyph },
-                    set: { browser.prefs.glyph = $0 }
-                )) {
-                    ForEach(Glyph.allCases) { glyph in
-                        Text(glyph.title).tag(glyph)
-                    }
-                }
                 // Every group of the space on screen, folded or opened at once.
                 Button("Fold All Groups") { browser.foldAllGroups(true) }
                     .shortcut("view.foldGroups")
