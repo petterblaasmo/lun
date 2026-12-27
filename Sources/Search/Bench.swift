@@ -1157,6 +1157,59 @@ final class Bench {
                 "started": browser.fetches.started,
             ])
 
+        case "downloads-again":
+            // A file asked for when it is here already (SameDownload.swift,
+            // Tests/download_twice.py). "answer": what the question gets
+            // from here on, "again", "show" or "cancel"; or "card": it goes
+            // up as the sheet it is, hidden with its window. "keep": a
+            // made-up file put in Downloads and listed, "name", "from",
+            // "address", "bytes" and "days" ago. "light": that row of what
+            // is coming in, lit. "path": the card that is up, drawn there;
+            // "press": "return", "escape" or "other" on it. Always the
+            // question that is up, those asked, the files Show in Finder
+            // would have shown, and which rows are lit. Hidden runs only.
+            guard Store.testing, NSApp.isHidden else { answer(["error": "downloads-again is for hidden test runs"]); return }
+            switch request["answer"] as? String {
+            case "card": SameDownload.asksInTest = { question, done in question.ask(over: browser.window, then: done) }
+            case "again": SameDownload.asksInTest = { question, done in question.pressOther(); done(true) }
+            case "show": SameDownload.asksInTest = { question, done in question.pressReturn(); done(true) }
+            case "cancel": SameDownload.asksInTest = nil
+            default: break
+            }
+            if let made = request["keep"] as? [String: Any], let name = made["name"] as? String, !name.isEmpty {
+                let file = browser.downloadsFolder.appendingPathComponent(name)
+                try? FileManager.default.createDirectory(at: browser.downloadsFolder, withIntermediateDirectories: true)
+                try? Data(count: made["bytes"] as? Int ?? 5).write(to: file)
+                browser.loot.add(Keep(name: name, from: made["from"] as? String ?? "", path: file.path,
+                                      date: Date(timeIntervalSinceNow: -86_400 * (made["days"] as? Double ?? 0)),
+                                      address: made["address"] as? String))
+            }
+            if let index = request["light"] as? Int, browser.fetches.entries.indices.contains(index) {
+                browser.fetches.entries[index].light()
+            }
+            var said: [String: Any] = ["up": false, "asked": Dialogs.askedInTest, "shown": SameDownload.shownInTest,
+                                       "lit": browser.fetches.entries.map(\.lit), "hanging": browser.downloadsHanging,
+                                       "line": browser.announcement ?? ""]
+            if let sheet = browser.window?.attachedSheet as? QuestionSheet, let card = sheet.contentView {
+                let question = sheet.question
+                said.merge(["up": true, "title": question.title, "detail": question.detail ?? "", "confirm": question.confirm,
+                            "other": question.other ?? "", "cancel": question.cancel ?? ""]) { _, new in new }
+                if let path = request["path"] as? String {
+                    sheet.appearance = browser.window?.effectiveAppearance
+                    card.layoutSubtreeIfNeeded()
+                    guard let drawn = card.bitmapImageRepForCachingDisplay(in: card.bounds) else { answer(["error": "nothing drawn"]); return }
+                    card.cacheDisplay(in: card.bounds, to: drawn)
+                    try? drawn.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                }
+                switch request["press"] as? String {
+                case "return": question.pressReturn()
+                case "escape": question.pressEscape()
+                case "other": question.pressOther()
+                default: break
+                }
+            }
+            answer(said)
+
         case "downloads-hover":
             // The pointer resting on the downloads button and going onto its
             // card (DownloadsHover), as AppKit tells their views: a hidden
