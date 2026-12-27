@@ -191,6 +191,36 @@ final class DiskFailureTests: XCTestCase {
         XCTAssertFalse(files.fileExists(atPath: file.path))
     }
 
+    /// iCloud's ledger says which bookmarks were read, and one beside a
+    /// bookmarks file from before them would send their deletion at the next
+    /// launch: it isn't written until the lists it speaks of are, not even
+    /// on the way out, when it would fit and they don't.
+    func testTheLedgerWaitsForTheListsItSpeaksOf() throws {
+        let lists = folder.appendingPathComponent("lists")
+        try files.createDirectory(at: lists, withIntermediateDirectories: true)
+        let list = lists.appendingPathComponent("bookmarks.json")
+        asked.insert(list)
+        try Data("yesterday".utf8).write(to: list)
+        let ledger = try file("icloud.json")
+        shut(lists)
+        Disk.write(list) { Data("today".utf8) }
+        Disk.write(ledger, behind: true) { Data("read today's".utf8) }
+        Disk.settle(ledger)
+        XCTAssertEqual(text(ledger), "yesterday")
+        XCTAssertEqual(Disk.contents(of: ledger), Data("read today's".utf8), "This run knows what it said")
+        Disk.drain()
+        Disk.write(ledger, now: true, behind: true) { Data("read today's, quitting".utf8) }
+        XCTAssertEqual(text(ledger), "yesterday")
+        reopen(lists)
+        Disk.write(list) { Data("this evening".utf8) }
+        eventually("Right after the list") { self.text(ledger) == "read today's, quitting" }
+        XCTAssertEqual(text(list), "this evening")
+        // And with nothing in its way, as any other.
+        Disk.write(ledger, behind: true) { Data("later".utf8) }
+        Disk.settle(ledger)
+        XCTAssertEqual(text(ledger), "later")
+    }
+
     // MARK: - read as saved
 
     func testAReadFindsTheSaveThatWaits() throws {

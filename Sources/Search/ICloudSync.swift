@@ -1707,12 +1707,13 @@ final class ICloudSync: ObservableObject {
     /// The ledger on disk. After the lists it speaks of, on the queue that
     /// writes them: one that says a bookmark was read, beside a
     /// bookmarks.json from before it, would send that bookmark's deletion
-    /// at the next launch. `now`: quitting, once that queue is empty.
+    /// at the next launch. Nor while the disk is full and one of the lists
+    /// didn't fit (`behind`). `now`: quitting, once that queue is empty.
     private func write(now: Bool = false) {
         saving = false
         guard let file else { return }
         let ledger = ledger
-        Disk.write(file, now: now) { try? JSONEncoder().encode(ledger) }
+        Disk.write(file, now: now, behind: true) { try? JSONEncoder().encode(ledger) }
     }
 
     private func load() -> ICloudLedger? {

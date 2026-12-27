@@ -539,6 +539,7 @@ enum Disk {
     private struct Owed {
         let turn: Int
         let brisk: Bool
+        let behind: Bool
         let encode: @Sendable () -> Data?
         let put: @Sendable () -> Void
     }
@@ -580,8 +581,10 @@ enum Disk {
 
     /// `encode` runs where the write does. `now` writes on the calling
     /// thread: quitting doesn't wait for a queue. `brisk`, for a small file
-    /// wanted on disk within the moment (see the queue).
-    static func write(_ file: URL, now: Bool = false, brisk: Bool = false, _ encode: @escaping @Sendable () -> Data?) {
+    /// wanted on disk within the moment (see the queue). `behind`, for one
+    /// that speaks of what is in the others: it isn't written while a save of
+    /// any of those has failed and waits, but after them.
+    static func write(_ file: URL, now: Bool = false, brisk: Bool = false, behind: Bool = false, _ encode: @escaping @Sendable () -> Data?) {
         // One that is there and didn't read, nor could be set aside: here,
         // for every list there is, rather than remembered by each of them.
         guard Store.mayWrite(file) else { return }
@@ -599,7 +602,10 @@ enum Disk {
             return newest[file] == turn
         }
         @Sendable func put() {
-            guard current(), let data = encode() else { return }
+            guard current() else { return }
+            let owing = Owed(turn: turn, brisk: brisk, behind: behind, encode: encode, put: put)
+            if behind, waits(file, owing) { return }
+            guard let data = encode() else { return }
             // Written beside it with no lock held, and only put in its place
             // under the lock: held for the whole write, a write at once on the
             // main thread waited for whatever was being written in the
@@ -624,7 +630,7 @@ enum Disk {
             try? FileManager.default.removeItem(at: aside)
             if newest[file] == turn {
                 // Failed.
-                missed(file, Owed(turn: turn, brisk: brisk, encode: encode, put: put), code, now: now)
+                missed(file, owing, code, now: now)
             }
         }
         if now {
@@ -664,6 +670,16 @@ enum Disk {
         // Some volumes only say here that there was no room.
         if close(descriptor) != 0, refused == nil, errno != EINTR { refused = errno }
         return refused
+    }
+
+    /// Whether a write that goes `behind` the others has to wait for one:
+    /// it is then tried as soon as that one has landed.
+    private static func waits(_ file: URL, _ write: Owed) -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard newest[file] == write.turn, owed.contains(where: { $0.key != file && !$0.value.behind }) else { return false }
+        owed[file] = write
+        return true
     }
 
     // MARK: writes that failed (all with the lock held)
