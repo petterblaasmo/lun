@@ -2370,10 +2370,13 @@ struct ContentView: View {
     /// panel's, or a text box on the page. The page's own word on typing
     /// misses a click straight into a frame and never reaches into another
     /// site's, such as an embedded comment box; the web view has an input
-    /// context while the caret is in something editable, in any frame.
+    /// context while the caret is in something editable, in any frame. The
+    /// page is a peek's while one is in front: asked of the tab under it,
+    /// ⌘← in a peek's text box took that tab back a page.
     private func caretIn(_ event: NSEvent) -> Bool {
-        event.window?.firstResponder is NSTextView || browser.active?.typing == true
-            || browser.active?.built?.inputContext != nil
+        let page = browser.tabInFront
+        return event.window?.firstResponder is NSTextView || page?.typing == true
+            || page?.built?.inputContext != nil
     }
 
     /// Menu items wearing a caret key — ⌘ or ⌥ with an arrow — set aside for
