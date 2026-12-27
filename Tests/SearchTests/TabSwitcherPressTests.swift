@@ -252,10 +252,14 @@ final class TabSwitcherPressTests: XCTestCase {
             switcher.cancel()
             try await pause(16)
             let onPanel = reachesThePage(panel.midX, panel.midY), beside = reachesThePage(12, 12)
-            let going = try drawn()
             if switcher.fading {
                 XCTAssertTrue(onPanel && beside, "Fading, a click is the page's: \(onPanel), \(beside)")
-                if differs(going, up, in: panel) > 0 { seen.going = true }
+            }
+            // The first frame of the fade is still whole, and a busy Mac may
+            // draw no other for a while: looked at until one is seen going.
+            // Once it has been, the next time round raises it sooner.
+            while switcher.fading, !seen.going {
+                if differs(try drawn(), up, in: panel) > 0 { seen.going = true } else { try await pause(8) }
             }
 
             let fading = switcher.fading
