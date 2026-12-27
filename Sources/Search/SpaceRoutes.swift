@@ -425,10 +425,10 @@ extension Browser {
         }
         prefs.spaceRoutes = SpaceRoutes.putting(SpaceRoute(site: offer.site, space: offer.space), in: prefs.spaceRoutes)
         if prefs.sendsLinksToSpaces {
-            announce("\(offer.site) opens in \(offer.name) from now on")
+            announce("\(offer.site) opens in \(offer.name) from now on", about: "space rule")
         } else {
             prefs.sendsLinksToSpaces = true
-            announce("Send links to a space is on: \(offer.site) opens in \(offer.name)")
+            announce("Send links to a space is on: \(offer.site) opens in \(offer.name)", about: "space rule")
         }
     }
 

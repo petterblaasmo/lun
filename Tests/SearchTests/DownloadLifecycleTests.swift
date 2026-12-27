@@ -628,7 +628,8 @@ final class DownloadLifecycleTests: XCTestCase {
         let shy = try privateTab()
         browser.webView(shy.web, saveDataToFile: pdf, suggestedFilename: "shy.pdf",
                         mimeType: "application/pdf", originatingURL: address)
-        XCTAssertEqual(browser.announcement, "Saved shy.pdf")
+        // Another file's line, so it waits until "Saved kept.pdf" has been read.
+        try await waitUntil { browser.announcement == "Saved shy.pdf" }
         XCTAssertNil(MarkDownloadedTests.whereFrom(downloadFolder.appendingPathComponent("shy.pdf")), "a private tab's PDF said where it was from")
         XCTAssertEqual(MarkDownloadedTests.whereFrom(downloadFolder.appendingPathComponent("kept.pdf")), address.map { [$0.absoluteString] })
         XCTAssertTrue(FileManager.default.fileExists(atPath: downloadFolder.appendingPathComponent("shy.pdf").path))
@@ -641,7 +642,7 @@ final class DownloadLifecycleTests: XCTestCase {
         configuration.websiteDataStore = .nonPersistent()
         browser.webView(WKWebView(frame: .zero, configuration: configuration), saveDataToFile: pdf,
                         suggestedFilename: "unkept.pdf", mimeType: "application/pdf", originatingURL: address)
-        XCTAssertEqual(browser.announcement, "Saved unkept.pdf")
+        try await waitUntil { browser.announcement == "Saved unkept.pdf" }
         XCTAssertTrue(browser.loot.kept.isEmpty, "a PDF from a store that isn't kept was listed")
     }
 

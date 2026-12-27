@@ -2334,6 +2334,8 @@ struct ContentView: View {
     private func pageFirst(_ event: NSEvent, key: String, shifted: Bool) -> PressAgain.Turn {
         let reserved = ContentView.keptFromPage(key, shifted: shifted, option: event.modifierFlags.contains(.option))
             || (key == "z" && browser.veiling)
+            // A line on screen says ⌘Z brings the tabs back.
+            || (key == "z" && !shifted && browser.offersUndo)
             || (!shifted && (event.keyCode == 123 || event.keyCode == 124) && !caretIn(event))
         guard !reserved, event.window?.firstResponder is PageView else { return .search }
         let combo = KeyCombo(event: event)
@@ -2348,7 +2350,7 @@ struct ContentView: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + PressAgain.answer) { [weak browser] in
                 guard let browser, presses.holds(event) else { return }
                 presses.said(line)
-                browser.announce(line)
+                browser.announce(line, about: "press again")
             }
         }
         return turn

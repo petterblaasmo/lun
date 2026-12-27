@@ -721,7 +721,7 @@ extension Browser {
         // With a button per space there is no dot to say it: at the bottom.
         if !arrivedQuietly(at: id), prefs.showsSpaceButtons || folded && !peeking
             || SideBar.doorsUp(layout, width: layout.columnWidth, fullScreen: fullScreen, spaces: SpaceButtons.count(prefs, everySpace)) {
-            announce(space.name)
+            announce(space.name, about: "space")
         }
     }
 

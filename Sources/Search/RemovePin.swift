@@ -63,7 +63,7 @@ extension Browser {
         let name = tab.name, listed = tab.listed, folder = tab.pinFolder, everywhere = tab.everywhere
         unpin(tab)
         close(tab)
-        announce("Pin removed")
+        announce("Pin removed", undo: true)
         guard let last = Browser.lastClose, last.browser === self, let ghost = ghosts.last, ghost.id == last.ghost else { return }
         Browser.removedPin = RemovedPin(ghost: ghost.id, at: at, letter: letter, page: page, home: home, pinID: pinID,
                                         pinTitle: pinTitle, title: title, name: name, listed: listed,
