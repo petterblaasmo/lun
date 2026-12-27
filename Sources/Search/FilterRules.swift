@@ -592,7 +592,11 @@ enum FilterRules {
                 pattern.append(character)
             }
         }
-        if separates, inHost { return [pattern + (exact ? "(:[0-9]+)?/" : "[/:]")] }
+        // An exception's site ends at its path, never at a colon: before an @
+        // it would be a name and not a site. With a port the exception is not
+        // said: an optional part gives each such rule a state machine of its
+        // own in WebKit, run for every request, and there are two hundred.
+        if separates, inHost { return [pattern + (exact ? "/" : "[/:]")] }
         // WebKit reads no alternation: a separator, or the end of the address.
         return separates ? [pattern + separator + (ends ? "$" : ""), pattern + "$"] : [pattern + (ends ? "$" : "")]
     }
