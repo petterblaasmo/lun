@@ -53,7 +53,8 @@ WORKFLOW = "https://github.com/" + REPO + "/blob/main/.github/workflows/password
 STEPS = {
     "installs": ("doesn't install", "Installs"),
     "answers": ("its worker doesn't answer", "Its worker answers"),
-    "popup": ("its popup doesn't come up", "Its popup opens and is drawn"),
+    # Its popup, or for 1Password with no account a page in a tab.
+    "popup": ("what its button opens doesn't come up", "What its button opens"),
     "page": ("its script doesn't run in a page", "Its script runs in a sign-in page"),
     "menu": ("its menu isn't under the sign-in box", "What it shows at the sign-in box"),
 }

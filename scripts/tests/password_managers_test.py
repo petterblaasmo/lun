@@ -104,7 +104,7 @@ class TheIssue(unittest.TestCase):
     def test_a_first_failure_opens_one(self):
         (action,) = after(night())
         self.assertEqual((action.do, action.labels), ("open", pm.LABELS))
-        self.assertEqual(action.title, "Bitwarden 2026.11.2: its popup doesn't come up once its worker has slept")
+        self.assertEqual(action.title, "Bitwarden 2026.11.2: what its button opens doesn't come up once its worker has slept")
         self.assertTrue(action.text.startswith(pm.marker(BITWARDEN)))
         for said in ("2026.11.2", "Lun 0.6.14 (6fd36bc79)", "macOS 26.6.1", RUN, "`nothing was drawn`", "| yes | **no** |"):
             self.assertIn(said, action.text)
