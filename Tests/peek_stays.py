@@ -249,7 +249,12 @@ try:
     # comes back with its own tab.
     first_page = probe()["peek"]
     select(away)
-    t.ok("on: hidden with no other peek, it isn't parked", probe()["parkedPeeks"] == [], probe()["parkedPeeks"])
+    # One from further up may still wait on its own tab, which is as it
+    # should be while that tab is here.
+    st = probe()
+    t.ok("on: hidden with no other peek here, it isn't parked", not parked(st, home) and not parked(st, away), st["parkedPeeks"])
+    t.ok("on: no peek waits on a tab that has gone",
+         all(any(e["from"].lower().startswith(x) for x in tabs()) for e in st["parkedPeeks"]), (st["parkedPeeks"], tabs()))
     sv.cmd({"do": "peek", "url": f"{sv.BASE}/second-peek"}); until(lambda: probe()["peekShown"])
     st = probe()
     t.ok("on: a new peek opens over this tab",
@@ -265,7 +270,7 @@ try:
     sv.cmd({"do": "peek", "url": "close"}); time.sleep(0.4)
     select(home)
     st = probe()
-    t.ok("on: that one closed leaves this one", st["peekShown"] and st["peek"] == first_page and st["parkedPeeks"] == [], st["peek"])
+    t.ok("on: that one closed leaves this one", st["peekShown"] and st["peek"] == first_page and not parked(st, away), st)
     select(away)
     sv.cmd({"do": "peek", "url": f"{sv.BASE}/second-peek"}); until(lambda: probe()["peekShown"])
     select(home)
