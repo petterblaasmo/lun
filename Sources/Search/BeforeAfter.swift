@@ -272,11 +272,14 @@ private struct BeforeAfterView: View {
                 .frame(width: x, height: page.height, alignment: .topLeading)
                 .clipped()
                 .allowsHitTesting(false)
+            // White with a hairline down each side: seen on a page of any
+            // colour, where a shadow would tint what is being compared.
             Rectangle()
                 .fill(.white)
                 .frame(width: 2, height: page.height)
-                .shadow(color: .black.opacity(0.35), radius: 3)
-                .offset(x: x - 1)
+                .padding(.horizontal, 0.5)
+                .background(.black.opacity(0.35))
+                .offset(x: x - 1.5)
                 .allowsHitTesting(false)
             // Which side is which, on the divider's own handle.
             HStack(spacing: 8) {
