@@ -5,7 +5,11 @@ extension, the calling one included, and get(id) finds any of them; without
 it, getSelf() still answers but getAll() and get() of another are refused.
 With it, setEnabled(id, false) turns another one off as Settings ›
 Extensions does, and setEnabled(id, true) back on (#1218, Extension
-Manager's switches); without it, setEnabled is refused.
+Manager's switches); without it, setEnabled is refused. Switching another
+takes a press of yours: refused from a page or the worker on its own, done
+from the popup you opened (its worker making the call, as Extension Manager
+does) or after a click in one of the extension's pages, and said in the
+window.
 
 Build first (`./build.sh`), then `python3 Tests/extension_management.py`. A
 copy of build/Lun.app under a bundle id of its own, hidden, in a world of
@@ -31,13 +35,21 @@ BUNDLE = "com.lunbrowser.lun.extmanagement"
 work = Path(tempfile.mkdtemp(prefix="search-ext-management-"))
 
 
+# The worker makes the call for whichever page asks it to.
+WORKER = """chrome.runtime.onMessage.addListener((m, from, reply) => {
+  chrome.management.setEnabled(m.id, m.on).then(() => reply('done'), (e) => reply('threw: ' + (e && e.message || e)));
+  return true; });"""
+
+
 def extension(name, permissions):
     return {
         "manifest.json": json.dumps({
             "manifest_version": 3, "name": name, "version": "1.2", "description": name + " test",
             "permissions": permissions, "background": {"service_worker": "sw.js"},
+            "action": {"default_popup": "popup.html"},
         }),
-        "sw.js": "",
+        "sw.js": WORKER,
+        "popup.html": "<!doctype html><title>popup</title><body style='width:200px;height:120px'>popup",
         "page.html": "<!doctype html><title>" + name + "</title><p>page</p>",
     }
 
@@ -90,15 +102,43 @@ SWITCH = """(async () => { let r;
   window.__switched = r; })(); 1"""
 
 
-def switch(ext_id, other_id, on):
+# The same, asked of the worker.
+SEND = """(async () => { window.__switched = await chrome.runtime.sendMessage({ id: %s, on: %s }); })(); 1"""
+
+
+def page_of(ext_id):
     page = sv.cmd({"do": "ext-page", "id": ext_id, "path": "page.html"})["id"]
     time.sleep(2)
-    sv.ev(page, SWITCH % (json.dumps(other_id), json.dumps(on)))
-    for _ in range(30):
-        got = sv.ev(page, "window.__switched || null")
+    return page
+
+
+def run(ev, call, other_id, on):
+    ev("window.__switched = null; 1")
+    ev(call % (json.dumps(other_id), json.dumps(on)))
+    for _ in range(50):
+        got = ev("window.__switched || null")
         if got: return got
-        time.sleep(0.3)
+        time.sleep(0.1)
     return None
+
+
+def switch(page, other_id, on, call=SWITCH):
+    return run(lambda js: sv.ev(page, js), call, other_id, on)
+
+
+def switch_in_popup(ext_id, other_id, on, call=SEND):
+    return run(lambda js: sv.cmd({"do": "ext-popup", "id": ext_id, "js": js}).get("value"), call, other_id, on)
+
+
+def announced(page):
+    return sv.cmd({"do": "popups", "id": page})["announced"]
+
+
+def loaded(name):
+    for _ in range(20):
+        if state(name).get("loaded"): return True
+        time.sleep(0.5)
+    return False
 
 
 def state(name):
@@ -145,19 +185,47 @@ def main():
         t.ok("…while get() of its own id answers", isinstance(got.get("mine"), dict) and got["mine"].get("id") == plain["id"],
              got.get("mine"))
 
-        said = switch(plain["id"], manager["id"], False)
+        said = switch(page_of(plain["id"]), manager["id"], False)
         t.ok("without management, setEnabled() is refused", str(said).startswith("threw"), said)
         t.ok("…and the other stays on", state("Manager").get("enabled") is True, state("Manager"))
-        said = switch(manager["id"], plain["id"], False)
+
+        # With it, and nobody having pressed anything.
+        page = page_of(manager["id"])
+        said = switch(page, plain["id"], False)
+        t.ok("with management but no press, setEnabled() is refused", "requires a user gesture" in str(said), said)
+        said = switch(page, plain["id"], False, SEND)
+        t.ok("…from the worker as well", "requires a user gesture" in str(said), said)
+        t.ok("…and the other stays on", state("Plain").get("enabled") is True and state("Plain").get("loaded") is True, state("Plain"))
+        t.ok("…with nothing said", "turned" not in announced(page), announced(page))
+
+        # From its popup, the worker making the call.
+        sv.cmd({"do": "ext-press", "id": manager["id"]})
+        time.sleep(1.5)
+        said = switch_in_popup(manager["id"], plain["id"], False)
+        line = announced(page)
+        t.ok("from its popup, through its worker, setEnabled(id, false) answers", said == "done", said)
+        t.ok("…and the window says so", line == "Manager turned off Plain", line)
         time.sleep(1)
-        t.ok("with management, setEnabled(id, false) answers", said == "done", said)
         t.ok("…and turns that one off", state("Plain").get("enabled") is False and not state("Plain").get("loaded"), state("Plain"))
-        said = switch(manager["id"], sleeper["id"], True)
-        for _ in range(20):
-            if state("Sleeper").get("loaded"): break
-            time.sleep(0.5)
-        t.ok("setEnabled(id, true) turns a turned-off one on and loads it",
-             said == "done" and state("Sleeper").get("enabled") is True and state("Sleeper").get("loaded") is True, (said, state("Sleeper")))
+        time.sleep(11)
+        said = switch_in_popup(manager["id"], sleeper["id"], True)
+        t.ok("the popup still up a while later: setEnabled(id, true) turns a turned-off one on and loads it",
+             said == "done" and loaded("Sleeper") and state("Sleeper").get("enabled") is True, (said, state("Sleeper")))
+
+        # The popup closed, and the press long gone.
+        sv.cmd({"do": "ext-popup", "id": manager["id"], "js": "setTimeout(() => window.close(), 100); 1"})
+        time.sleep(11)
+        said = switch(page, plain["id"], True, SEND)
+        t.ok("its popup closed a while ago: refused again", "requires a user gesture" in str(said), said)
+
+        # A click in one of its own pages, as an options page's switch is.
+        frame = sv.frames(sv.sp("select", id=page)).get(page) or {}
+        x = frame.get("x", 0) + frame.get("width", 800) / 2
+        y = frame.get("y", 52) + frame.get("height", 600) / 2
+        sv.sp("mouse", points=[[x, y], [x, y]])
+        time.sleep(0.5)
+        said = switch(page, plain["id"], True)
+        t.ok("after a click in its page: done", said == "done" and loaded("Plain"), (said, state("Plain")))
     finally:
         sv.finish()
         for kind in ("WebKit", "Caches", "HTTPStorages"):

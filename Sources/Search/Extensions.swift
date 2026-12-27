@@ -2714,9 +2714,9 @@ final class Extensions: NSObject, ObservableObject {
     }
 
     /// When you last clicked each extension's button or its line in the
-    /// menu: a permissions.request made from that click is one you asked
-    /// for, even once WebKit no longer sees the click (see
-    /// ExtensionShims, "permissions.afterClick").
+    /// menu, or pressed a key it registered: a permissions.request made from
+    /// that click is one you asked for, even once WebKit no longer sees the
+    /// click (see ExtensionShims, "permissions.afterClick").
     static var clicked: [String: Date] = [:]
     /// The same, kept: permissions.request uses up `clicked`, and a
     /// recording started from the button counts it for a minute (see
@@ -2845,7 +2845,9 @@ final class Extensions: NSObject, ObservableObject {
 
     /// A keystroke an extension registered for.
     func take(_ event: NSEvent) -> Bool {
-        for context in contexts.values where context.command(for: event) != nil {
+        for (id, context) in contexts where context.command(for: event) != nil {
+            // As much a press as one of its button, and as Chrome counts it.
+            Extensions.clicked[scoped(id)] = Date()
             return context.performCommand(for: event)
         }
         return false

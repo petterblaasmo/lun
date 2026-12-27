@@ -7122,6 +7122,55 @@ enum ExtensionShims {
         return (target, on)
     }
 
+    /// Whether it is you who has one extension turn another on or off: with
+    /// its popup open, which you opened (ExtensionPopup.byHand), or having
+    /// used it within the last seconds — its button, a key of its, a click
+    /// or a key in one of its pages — whichever of its pages, or its worker,
+    /// then makes the call. A long list switched from one press goes on for
+    /// as long as it keeps coming, a minute at most. Never on its own: an
+    /// ad blocker would be off without a word. Chrome lets it, and says it
+    /// asks for a user gesture in most cases.
+    static func maySwitch(popupOpen: Bool, used: Date?, last: Date?, now: Date = Date()) -> Bool {
+        if popupOpen { return true }
+        guard let used else { return false }
+        let since = now.timeIntervalSince(used)
+        return since < 10 || (since < 60 && last.map { now.timeIntervalSince($0) < Switched.apart } == true)
+    }
+
+    /// What an extension just turned on and off, said in one line however
+    /// many there were.
+    struct Switched {
+        /// The most there is between two of one press.
+        static let apart: TimeInterval = 2
+        private(set) var at: Date
+        private var on: Set<String> = []
+        private var off: Set<String> = []
+
+        init(at: Date) { self.at = at }
+
+        /// One more, counted with those just before it.
+        func and(_ id: String, _ isOn: Bool, at now: Date = Date()) -> Switched {
+            var next = now.timeIntervalSince(at) < Switched.apart ? self : Switched(at: now)
+            next.at = now
+            next.on.remove(id)
+            next.off.remove(id)
+            if isOn { next.on.insert(id) } else { next.off.insert(id) }
+            return next
+        }
+
+        /// `name`: the extension that did it; `other`: the last it did it to.
+        func said(_ name: String, _ other: String) -> String {
+            switch (on.count, off.count) {
+            case (1, 0): return "\(name) turned on \(other)"
+            case (0, 1): return "\(name) turned off \(other)"
+            case (let on, 0): return "\(name) turned on \(on) extensions"
+            case (0, let off): return "\(name) turned off \(off) extensions"
+            case (let on, let off): return "\(name) turned \(on) on and \(off) off"
+            }
+        }
+    }
+    private static var switched: [String: Switched] = [:]
+
     static func allowed(_ id: String, context: WKWebExtensionContext) -> Set<String> {
         let asked = (context.webExtension.manifest["permissions"] as? [Any] ?? []).compactMap { $0 as? String }
         // No owner, no grants kept: never another profile's (Personal's).
@@ -7467,7 +7516,23 @@ enum ExtensionShims {
             // popup (#1218): the same switch as Settings › Extensions, kept
             // across launches. As in Chrome, only with "management".
             let (target, on) = try managementSwitch(args, granted: allowed(id, context: context), installed: owner.installed.map(\.id))
-            if owner.installed.first(where: { $0.id == target })?.enabled != on { owner.setEnabled(target, on) }
+            guard let other = owner.installed.first(where: { $0.id == target }), other.enabled != on else { return nil }
+            let name = owner.installed.first(where: { $0.id == id })?.name ?? context.webExtension.displayName ?? "An extension"
+            // Itself it may turn off whenever it likes.
+            guard target != id else {
+                owner.setEnabled(target, on)
+                browser.announce("\(name) turned itself off")
+                return nil
+            }
+            let popup = ExtensionPopup.shared
+            let used = [Extensions.clicked[scope], Extensions.pressed[scope], Extensions.touched[scope]].compactMap { $0 }.max()
+            guard maySwitch(popupOpen: popup.owner === owner && popup.extensionID == id && popup.byHand, used: used, last: switched[scope]?.at) else {
+                throw Unsupported(what: "chrome.management.setEnabled requires a user gesture.")
+            }
+            owner.setEnabled(target, on)
+            let said = (switched[scope] ?? Switched(at: Date())).and(target, on)
+            switched[scope] = said
+            browser.announce(said.said(name, other.name))
             return nil
         case "management.uninstallSelf":
             throw Unsupported(what: "Extensions are removed in Settings › Extensions")

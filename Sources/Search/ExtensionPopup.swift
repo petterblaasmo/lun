@@ -30,6 +30,9 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
     private var page: PopupPage?
     private var measuring: Timer?
     private(set) var extensionID: String?
+    /// You opened it, from its button or a key, not the extension itself
+    /// (action.openPopup): while it is up, you are using that extension.
+    private(set) var byHand = false
     /// The extension's own button, when the popup hangs from it.
     private weak var button: NSView?
     /// The popup a click on its own button just closed: the popover can go
@@ -115,6 +118,7 @@ final class ExtensionPopup: NSObject, WKUIDelegate, WKNavigationDelegate, NSPopo
         self.web = web
         self.popover = popover
         extensionID = context.uniqueIdentifier
+        byHand = Extensions.clicked[owner.scoped(context.uniqueIdentifier)].map { Date().timeIntervalSince($0) < 1 } ?? false
         button = anchor != nil && owner.isOwnButton(anchor, for: context.uniqueIdentifier) ? anchor : nil
         let targetBrowser = browser ?? anchor?.window.flatMap(Browsers.browser(for:))
         let page = PopupPage(web: web, browser: targetBrowser)
