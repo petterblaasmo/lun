@@ -131,6 +131,26 @@ final class BackupsTests: XCTestCase {
         XCTAssertEqual(names("shrunk").count, 1)
     }
 
+    /// With no history kept, no tab closed since is to be found in a copy:
+    /// of a file with tabs there is only the latest, the pins' as ever.
+    func testWithNoHistoryKeptOnlyTheLatestOfTheTabsIs() throws {
+        let row = "session-\(UUID().uuidString).json"
+        let backups = Backups(home: home, keepsHistory: false)
+        for name in [row, "windows.json", "pins.json"] {
+            try put(String(repeating: "a", count: 4_000), name, at: noon(1))
+            backups.before(replacing: name, with: 2, now: noon(2))
+            try put("[]", name, at: noon(2))
+            backups.wrote(name, 2)
+            XCTAssertEqual(copy("latest/\(name)"), "[]")
+        }
+        XCTAssertEqual(names("2026-12-02"), ["pins.json"])
+        XCTAssertEqual(names("shrunk"), [])
+        try files.removeItem(at: home.appendingPathComponent(row))
+        backups.tidy(now: noon(3))
+        XCTAssertNil(copy("latest/\(row)"))
+        XCTAssertEqual(names("2026-12-03"), [])
+    }
+
     /// The day's first save is one that empties it: the day has it, once.
     func testAFileEmptiedByTheFirstSaveOfADayIsKeptOnce() throws {
         let full = String(repeating: "x", count: 5_000)

@@ -20,6 +20,9 @@ import Foundation
 /// They hold the addresses of tabs, so they go with what they record: when
 /// history is cleared (`wipe`), when you sign out of everything
 /// (`signedOut`), and when a profile is deleted (`forget`).
+/// With no history kept (Preferences.keepsHistory) there is only the latest
+/// of a file with tabs in it, which holds what is open: a tab closed since
+/// would be in the day's.
 /// Neither sync ever reads the folder: Sync.swift writes files of its own in
 /// the folder chosen, ICloudSync sends records. Time Machine keeps it, as it
 /// keeps the files themselves.
@@ -37,8 +40,11 @@ import Foundation
 struct Backups: Sendable {
     /// Where the files are: Lun's own folder, or a test's.
     let home: URL
+    var keepsHistory = true
 
-    static var own: Backups { Backups(home: Store.folder) }
+    static var own: Backups {
+        Backups(home: Store.folder, keepsHistory: Store.settings.object(forKey: "history.keep") as? Bool ?? true)
+    }
 
     /// The days kept, each a day something was saved.
     static let days = 14
@@ -60,6 +66,11 @@ struct Backups: Sendable {
         if lists.contains(name) || name == "session.json" { return true }
         guard name.hasPrefix("session-"), name.hasSuffix(".json") else { return false }
         return UUID(uuidString: String(name.dropFirst(8).dropLast(5))) != nil
+    }
+
+    /// Whether a file kept has tabs in it, not only what they are kept in.
+    private static func holdsTabs(_ name: String) -> Bool {
+        !["spaces.json", "pins.json", "pin-folders.json", "profiles.json"].contains(name)
     }
 
     /// Held while copies are made or taken away. Nothing under it waits for
@@ -101,6 +112,7 @@ struct Backups: Sendable {
     @discardableResult
     func before(replacing name: String, with size: Int, now: Date = Date()) -> Bool {
         let live = home.appendingPathComponent(name)
+        guard keepsHistory || !Self.holdsTabs(name) else { return false }
         // Nothing there, or nothing in it: nothing to copy.
         guard let old = Self.size(live), old > 0 else { return false }
         Self.lock.lock()
@@ -372,7 +384,10 @@ struct Backups: Sendable {
             Self.lock.lock()
             defer { Self.lock.unlock() }
             let name = copy.lastPathComponent, to = day.appendingPathComponent(name)
-            guard !Self.exists(home.appendingPathComponent(name)), !Self.exists(to), Self.copy(copy, to: to) else { continue }
+            guard !Self.exists(home.appendingPathComponent(name)) else { continue }
+            if keepsHistory || !Self.holdsTabs(name) {
+                guard !Self.exists(to), Self.copy(copy, to: to) else { continue }
+            }
             Self.remove(copy)
         }
         renew()
