@@ -23,8 +23,10 @@ sv.launch()
 try:
     # 968: Search › What's New… opens the changelog at this version, in a tab.
     again = sv.cmd({"do": "news", "again": True})
-    t.ok("Search menu: About, Check for Updates…, What's New… in that order",
-         again["menu"][0] == "About Lun" and again["menu"][1].startswith("Check") and again["menu"][2] == "What's New…", again["menu"])
+    # Check for Updates… stands between them only where a build can update
+    # itself, which a dev build can't.
+    first = [name for name in again["menu"][:3] if not name.startswith("Check for Updates")]
+    t.ok("Search menu: About, then What's New…", first[:2] == ["About Lun", "What's New…"], again["menu"])
     t.ok("What's New… is enabled and opens lunbrowser.com/changelog",
          again["enabled"] and (again["opened"] or "").startswith("https://lunbrowser.com/changelog#"), again)
     about = f"{SHOTS or sv.SUPPORT}/about.png"
