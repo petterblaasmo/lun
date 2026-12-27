@@ -10,8 +10,8 @@ here touches the pasteboard.
 
 A test run never touches the screen: what it would have asked of it is
 written down instead (`did`), so what is checked is that Lun is not asked in
-front. The front really staying with Mail, over its full screen too, is
-checked by hand on a release candidate.
+front. The front really staying with Mail, over its full screen too, and
+typing in the panel are checked by hand on a release candidate.
 
 The sign-in form is made up and served from this Mac.
 """
@@ -70,21 +70,19 @@ try:
     t.ok("a launch's link: a window of Lun's", st["behind"] == [False] and st["did"] == ["forward"], (st["behind"], st["did"]))
     sv.quit()
 
-    sv.setup(**{"links.little": True}); sv.launch()
+    # "links.little.tabs": a link to a page already open goes to it.
+    sv.setup(**{"links.little": True, "links.little.tabs": True}); sv.launch()
     link("/sign-in")
     t.ok("a link while another app is in front", until(lambda: paths() == ["/sign-in"]), paths())
     st = little()
     t.ok("opens in a panel over it", st["behind"] == [True], st["behind"])
     t.ok("and Lun is not asked in front", st["did"] == ["raise"], st["did"])
 
-    # Drawn off every screen, and typed in as its keys would come.
+    # Drawn off every screen. Its form is filled by script: no page in a
+    # hidden window has the keyboard, on main's small windows either, so that
+    # typing lands in the panel is checked by hand too.
     little("stage")
-    js("user.focus(); 0")
-    for letter in "anna": press(letter)
-    t.ok("what you type goes in the form", until(lambda: js("user.value") == "anna"), js("user.value"))
-    js("pass.focus(); 0")
-    for letter in "made": press(letter)
-    t.ok("in the password too", until(lambda: js("pass.value.length") == 4), js("pass.value.length"))
+    js("user.value = 'anna'; pass.value = 'made'; 0")
     press("f", "cmd")
     t.ok("⌘F opens no find bar behind", not sv.sp("state")["finding"])
 
@@ -98,7 +96,7 @@ try:
 
     tap("#go")
     t.ok("signed in, in the same panel", until(lambda: paths() == ["/hello"]), paths())
-    t.ok("with what was typed", little()["pages"][0].endswith("?anna-made"), little()["pages"])
+    t.ok("with what was filled in", little()["pages"][0].endswith("?anna-made"), little()["pages"])
 
     # The same page's link again: that one comes forward, no second.
     link("/hello?anna-made")
@@ -117,6 +115,7 @@ try:
     little("close"); time.sleep(0.5)
 
     # The address field from any app, with its small window.
+    sv.cmd({"do": "launcher", "action": "on", "on": True})
     sv.cmd({"do": "launcher", "action": "little", "on": True})
     sv.cmd({"do": "launcher", "action": "fire"})
     sv.cmd({"do": "launcher", "action": "type", "text": f"{sv.BASE}/typed"})
