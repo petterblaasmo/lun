@@ -282,6 +282,10 @@ cp Autoconsent/autoconsent.js Autoconsent/rules.json Autoconsent/LICENSE "$APP/C
 # with a diagram in it, in reading mode.
 mkdir -p "$APP/Contents/Resources/Mermaid"
 cp Mermaid/mermaid.js Mermaid/LICENSE "$APP/Contents/Resources/Mermaid/"
+# EasyList and EasyPrivacy, whole and unchanged, and their own licence
+# (FilterLists.swift): what Block ads and trackers blocks.
+mkdir -p "$APP/Contents/Resources/FilterLists"
+cp FilterLists/easylist.txt FilterLists/easyprivacy.txt FilterLists/LICENSE FilterLists/README.md "$APP/Contents/Resources/FilterLists/"
 
 # Symbols stay out of the app. The linker leaves every function's name and a
 # map back to the source in the binary — 15,000 entries, more than half of
