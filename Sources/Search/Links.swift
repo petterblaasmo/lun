@@ -147,6 +147,8 @@ final class Links: NSObject, NSApplicationDelegate {
         // And the bookmarks or downloads list saved a moment ago, still on
         // their way to the disk.
         Disk.drain()
+        // A quit is no launch that died, however soon it came (LaunchMark.swift).
+        Launch.arrived(now: true)
         // And a change iCloud hasn't been offered yet (see ICloudSync.flush).
         ICloudSync.shared.flush()
         // No app an extension started stays running once Lun has gone,
@@ -157,7 +159,8 @@ final class Links: NSObject, NSApplicationDelegate {
     /// The nearest thing to a crash reporter a browser with no server can
     /// have: nothing is sent anywhere, but a beta with no record of what
     /// went wrong is a beta nobody can fix. One line, appended, so it
-    /// survives the crash that is about to end the process.
+    /// survives the crash that is about to end the process. The next launch
+    /// offers it with macOS's own report (CrashReport.swift).
     static func watchForTrouble() {
         NSSetUncaughtExceptionHandler { exception in
             let line = "\(Date()) — \(exception.name.rawValue): \(exception.reason ?? "?")\n"
@@ -234,6 +237,8 @@ final class Links: NSObject, NSApplicationDelegate {
                 Browsers.putAway()
                 Links.launched = true
                 LinkChooserPanel.shared.launched()
+                // This launch got here, and what the last ones came to (LaunchMark.swift).
+                Launch.finished()
                 // Web addresses after --profile: in that profile's window,
                 // the one this launch opened (LaunchProfile.swift).
                 if let profile = LaunchProfile.profileID {

@@ -80,6 +80,7 @@ struct SearchApp: App {
         // Settings › General › Start with a fresh window: the files are cut
         // down before any window reads its row from them.
         // Not for a launch about to stop over its arguments.
+        if LaunchProfile.error == nil { Launch.begin() }
         if LaunchProfile.error == nil, Store.settings.bool(forKey: Preferences.freshKey) {
             Session.startFresh(spaces: Spaces.read().map(\.id))
             Browsers.startFresh()

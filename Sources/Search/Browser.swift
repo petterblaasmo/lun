@@ -336,6 +336,8 @@ final class Browser: NSObject, ObservableObject {
     }
     /// Help › Search for iPhone… (see IPhoneAsk.swift).
     @Published var iphoneAsking = false
+    /// The tab left asleep that would have been in front (LaunchMark.swift).
+    var heldBack: Tab.ID?
 
     // MARK: - bookmarks
 

@@ -2851,6 +2851,19 @@ final class Bench {
                     "cancel": asked.cancel ?? "", "other": asked.other?.title ?? "", "reading": asked.reading?.text ?? "",
                     "size": [Int(sheet.frame.width), Int(sheet.frame.height)], "copied": Question.board.string(forType: .string) ?? ""])
 
+        case "launch":
+            // How the last launches went, as this one took it: its mark, and
+            // the line about it (LaunchNotice.swift). "act" presses its
+            // button, "away" its ×. Test runs only.
+            guard Store.testing else { answer(["error": "launch only works on a --test run"]); return }
+            switch request["action"] as? String {
+            case "act": LaunchNotice.shared.act()
+            case "away": LaunchNotice.shared.putAway()
+            default: break
+            }
+            answer(["careful": Launch.careful, "unfinished": Launch.mark.unfinished, "line": LaunchNotice.shared.shown?.line ?? "",
+                    "offered": Launch.mark.offered.map(\.timeIntervalSinceReferenceDate) ?? 0])
+
         case "keeppage":
             // The page on screen kept, or let go ("keep": false), on the
             // bookmarks alone, as the Bookmarks panel does it: nothing else
