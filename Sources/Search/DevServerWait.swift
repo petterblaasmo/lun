@@ -53,7 +53,7 @@ final class DevServerWait {
     /// Whether the server answers; how the page is loaded once it does. The
     /// tests put their own in.
     var answers: @Sendable (URL) async -> Bool = { await DevServerWait.answers($0) }
-    var load: (Tab) -> Void = { $0.reload() }
+    var load: (Tab) -> Void = { $0.reload(byHand: false) }
 
     init(tab: Tab) { self.tab = tab }
 

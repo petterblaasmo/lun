@@ -191,6 +191,7 @@ extension Browser {
         // in front: kept, it goes beside that one, in its group.
         let from = peekFrom.flatMap { id in tabs.first { $0.id == id } } ?? active
         let place = placeForNew()
+        page.errand.used = true
         // Kept from a grouped tab, it joins that group, as a link opened
         // from there does (see open).
         if prefs.usesTabGroups, !page.shy, let from { page.groupID = from.groupID }

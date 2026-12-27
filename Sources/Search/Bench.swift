@@ -2110,6 +2110,17 @@ final class Bench {
             out["passkeyLast"] = Passkeys.last
             answer(out)
 
+        case "leftover":
+            // The page a link to another app leaves behind (LeftoverTabs):
+            // how long it is left, in seconds, whether you say yes to opening
+            // the app where that is asked, and whether the app takes the
+            // link, on a test run, where none is opened.
+            guard Store.testing else { answer(["error": "leftover only works on a --test run"]); return }
+            if let wait = request["wait"] as? Double { LeftoverTabs.wait = wait }
+            if let takes = request["takes"] as? Bool { LeftoverTabs.appTakes = takes }
+            if let yes = request["yes"] as? Bool { LeftoverTabs.saysYesInTest = yes }
+            answer(["wait": LeftoverTabs.wait, "takes": LeftoverTabs.appTakes, "failure": browser.active?.failure ?? ""])
+
         case "press":
             // A key pressed on the app as a whole, through its event queue —
             // so its own shortcuts see it first, as they do a real press;

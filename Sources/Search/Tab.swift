@@ -1271,6 +1271,8 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
     /// The tab whose page opened this one, when a script did. Sign-in flows
     /// hand you back to it when they are done.
     var opener: Tab.ID?
+    /// The link it was opened for, if it was (LeftoverTabs.swift).
+    var errand = Errand()
 
     /// The pin ⌘T was pressed on to make this tab, for closing it to go
     /// back to (see Browser.close). Kept while the window is, not in the
@@ -1539,7 +1541,10 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
         web.onPull = { [weak self] pull in self?.pull = pull }
         web.onOpenStep = { [weak self] url, front in if let self { self.onOpenStep?(self, url, front) } }
         web.leave = leave
-        web.onTouch = { [weak self] in self?.uncover() }
+        web.onTouch = { [weak self] in
+            self?.errand.used = true
+            self?.uncover()
+        }
         web.onMenuClosed = { [weak self] in self?.popupGesture.menuClosed() }
         web.onKeys = { [weak self] in if let self { self.onKeys?(self) } }
         web.searchName = { [weak self] in self?.searchName?() }
@@ -3049,7 +3054,9 @@ final class Tab: ObservableObject, Identifiable, HandsKeysBack {
 
     /// A view that has lost its document is given the address back instead:
     /// there is nothing else for it to reload.
-    func reload(fromOrigin: Bool = false) {
+    /// `byHand` false for a load Lun tries again by itself.
+    func reload(fromOrigin: Bool = false, byHand: Bool = true) {
+        if byHand { errand.used = true }
         // Developer Mode's cache turned off for the site (DevMode.swift).
         let fromOrigin = fromOrigin || DevMode.shared.skipsCache(pageAddress)
         (delegate as? Browser)?.certificateDeclined.remove(id)

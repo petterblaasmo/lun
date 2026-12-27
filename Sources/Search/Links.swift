@@ -331,7 +331,7 @@ final class Links: NSObject, NSApplicationDelegate {
         Store.network()
         let browser = Browsers.outOfSight(profile: id)
         let seen = browser.window.map { $0.isVisible && !$0.isMiniaturized } ?? false
-        browser.open(url, foreground: !seen, atEnd: true)
+        browser.open(url, foreground: !seen, atEnd: true).errand.link = true
         log.notice("link for a profile lands \(seen ? "behind" : "in front", privacy: .public); window \(describe(browser), privacy: .public)")
     }
 
@@ -468,9 +468,9 @@ final class Links: NSObject, NSApplicationDelegate {
                     guard let browser else { return }
                     // One a rule sends to a space opens there, in front.
                     if let routed = browser.routed(url, from: app) {
-                        routed.open(url, foreground: true)
+                        routed.open(url, foreground: true).errand.link = true
                     } else {
-                        browser.open(url, foreground: false, atEnd: true, mayWait: true)
+                        browser.open(url, foreground: false, atEnd: true, mayWait: true).errand.link = true
                     }
                 }
             }
@@ -487,10 +487,10 @@ final class Links: NSObject, NSApplicationDelegate {
     /// caller to bring the app forward to.
     @MainActor
     @discardableResult
-    static func land(_ url: URL, from app: String? = nil) -> Browser {
+    static func land(_ url: URL, from app: String? = nil, typed: Bool = false) -> Browser {
         let front = landing()
         let browser = front.routed(url, from: app) ?? front
-        arrive(url, in: browser)
+        arrive(url, in: browser, typed: typed)
         return browser
     }
 
@@ -535,13 +535,13 @@ final class Links: NSObject, NSApplicationDelegate {
 
     /// In a tab of `browser`, with its window in front.
     @MainActor
-    private static func arrive(_ url: URL, in browser: Browser) {
+    private static func arrive(_ url: URL, in browser: Browser, typed: Bool = false) {
         let reuses = browser.active.map { $0.isBlank && !$0.floating } == true && browser.typed.isEmpty
         log.notice("""
             link lands in \(reuses ? "the blank tab" : "a new tab", privacy: .public); \
             window \(describe(browser), privacy: .public); of \(Browsers.all.count) windows
             """)
-        browser.arrive(url)
+        browser.arrive(url, typed: typed)
         if let tab = browser.activeID { check(tab, in: browser) }
         stage.present(browser)
     }
@@ -730,7 +730,7 @@ final class Links: NSObject, NSApplicationDelegate {
         keepWindowsAway()
         // The space and sign-ins of the window in front, on screen or not.
         let browser = asked.flatMap { !$0.isPopup ? $0 : nil } ?? Browsers.frontBrowser
-        LittleWindow.show(url, for: browser, from: pid)
+        LittleWindow.show(url, for: browser, from: pid, typed: asked != nil)
     }
 
     /// The browser's windows kept away for a link that launched the app, as

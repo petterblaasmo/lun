@@ -3893,6 +3893,9 @@ final class Browser: NSObject, ObservableObject {
         /// The name you gave the tab: ⇧⌘T brings it back named, and the
         /// closed list calls it what its tab did.
         var name: String? = nil
+        /// It closed by itself, its link handed to another app: back, it
+        /// doesn't hand it over again (LeftoverTabs.swift).
+        var left = false
 
         var label: String { name ?? (title.isEmpty ? Address.pretty(url) : title) }
     }
@@ -5766,7 +5769,8 @@ final class Browser: NSObject, ObservableObject {
                 // what it always was.
                 twinID: mirrors && twinnable(tab) ? tab.twinID : nil,
                 lifted: liftedIDs.contains(tab.id) ? tab.id : nil,
-                unseen: tab.pin != nil && !tab.looked && !visibleTabIDs.contains(tab.id) ? true : nil
+                unseen: tab.pin != nil && !tab.looked && !visibleTabIDs.contains(tab.id) ? true : nil,
+                left: LeftoverTabs.holds(tab) ? true : nil
             ))
         }
         // The tab you were on isn't kept — a private one: the one kept just
@@ -7443,6 +7447,7 @@ final class Browser: NSObject, ObservableObject {
             tab.groupID = group.id
             regrouped = regrouped || group.back
             tab.muted = ghost.muted
+            tab.errand.left = ghost.left
             tab.restore(url: ghost.url, title: ghost.title, name: ghost.name, state: ghost.keepsake?.state)
             tabs.insert(tab, at: safeInsertionIndex(ghost.index))
             if let was = ghost.was { back[was] = tab }
@@ -7493,6 +7498,7 @@ final class Browser: NSObject, ObservableObject {
         let group = regroup(ghost)
         tab.groupID = group.id
         tab.muted = ghost.muted
+        tab.errand.left = ghost.left
         // Named, with or without its history (restore names it as well).
         tab.name = ghost.name
         leaving()
@@ -7557,7 +7563,7 @@ final class Browser: NSObject, ObservableObject {
         ghosts.append(Ghost(url: url, title: tab.title, index: index, groupID: tab.groupID,
                             space: Spaces.owner(of: tab.store), partner: partner, onLeft: onLeft, was: tab.id, batch: batching?.id,
                             kind: batching?.kind ?? .clear, muted: tab.muted,
-                            keepsake: tab.keepsake.map(Keepsake.init), name: tab.name))
+                            keepsake: tab.keepsake.map(Keepsake.init), name: tab.name, left: tab.errand.left))
         // ⌘Z's to undo, while it stays the last thing done. The row is read
         // once the close is through: a tab in front still to be chosen, a
         // bulk close's other tabs still to go.
@@ -7889,6 +7895,7 @@ final class Browser: NSObject, ObservableObject {
         if tabs.isEmpty { adopt(Tab(configuration: Web.configuration(space: spaceID))) }
 
         tab.rehome(in: id)
+        tab.errand.used = true
         // Its group stays behind: the space it goes to has groups of its own
         // — unless the whole group is going (Move Group to Space).
         tab.groupID = group?.id
@@ -8159,6 +8166,7 @@ final class Browser: NSObject, ObservableObject {
     /// starts with makes way for it.
     func receive(_ tab: Tab) {
         prepare(tab)
+        tab.errand.used = true
         if !tab.shy { tab.rehome(in: spaceID) }
         let blanks = tabs.filter { $0.isBlank && !$0.bench && split(for: $0) == nil }
         tabs.insert(tab, at: placeForNew())
@@ -8976,6 +8984,7 @@ final class Browser: NSObject, ObservableObject {
             Tab(configuration: page ?? Web.configuration(space: spaceID))
         }
         prepare(tab)
+        tab.errand.link = link
         // The floating field's tab is ⌘T's: raised over a pin, closed it
         // goes back there, as an empty ⌘T's tab does (see close).
         if loose, let source, source.pin != nil { tab.overPin = source.id }
@@ -9033,6 +9042,7 @@ final class Browser: NSObject, ObservableObject {
         // and, since a website can now start the swap, what you made of the
         // tab: a pinned one stays pinned, a named one keeps its name.
         fresh.opener = tab.opener
+        fresh.errand = tab.errand
         fresh.overPin = tab.overPin
         fresh.popup = tab.popup
         fresh.pin = tab.pin
@@ -9151,13 +9161,15 @@ final class Browser: NSObject, ObservableObject {
 
     /// A link from another app. A blank tab with nothing typed in it takes
     /// the page rather than staying behind as an empty one; otherwise the
-    /// page gets a tab of its own, in front.
-    func arrive(_ url: URL) {
+    /// page gets a tab of its own, in front. `typed`: an address typed over
+    /// that app instead, in the field that comes up there (Launcher).
+    func arrive(_ url: URL, typed byHand: Bool = false) {
         if let active, active.isBlank, typed.isEmpty, !active.floating {
+            active.errand = Errand(link: !byHand)
             active.go(to: url)
             editing = false
         } else {
-            open(url, foreground: true)
+            open(url, foreground: true).errand.link = !byHand
         }
     }
 
@@ -9738,6 +9750,7 @@ final class Browser: NSObject, ObservableObject {
             if let touched = entry.touched { tab.touch(at: min(touched, Date()), looked: entry.unseen != true) }
             tab.letGo = entry.letGo.map { min($0, Date()) }
             tab.muted = entry.muted
+            tab.errand.left = entry.left == true
             tab.pin = entry.pin
             tab.pinID = entry.pin == nil ? nil : entry.pinID
             tab.twinID = entry.pin == nil ? entry.twinID : nil
@@ -12145,6 +12158,17 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             if Store.testing { Browser.handedOff.append("\(scheme): ignored") }
             return
         }
+        let page = popupTab(for: webView)
+        if let page, LeftoverTabs.leaves(scheme: scheme) {
+            // Closed by itself once and brought back: not for this again.
+            guard !LeftoverTabs.holds(page) else {
+                if Store.testing { Browser.handedOff.append("\(scheme): held") }
+                // All its address was: said, or it stays white.
+                if webView.backForwardList.currentItem == nil { page.failure = "This link opens another app." }
+                return
+            }
+            page.errand.asked += 1
+        }
         // An email link, with a webmail chosen (Settings › General): its
         // compose page beside the page, clicked, or once you've said so when
         // the page's script asked (see Webmail.swift).
@@ -12178,21 +12202,19 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
         // The site and the app, for Always allow (AppSites.swift): a web
         // page's registrable domain, and the app's bundle id. Either missing,
         // the question is asked as before, with no box.
-        let page = popupTab(for: webView)
         let site = BlockedPopups.site(of: webView.url)
         let appID = AppSites.id(of: app)
+        let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
         if appAllowed(appID, site: site, in: page) {
-            if Store.testing {
-                Browser.handedOff.append("\(scheme): allowed")
-            } else {
-                NSWorkspace.shared.open(url)
-            }
+            if Store.testing { Browser.handedOff.append("\(scheme): allowed") }
+            openApp(url, name: name, from: webView)
             LittleWindow.handedOff(webView)
             return
         }
         // A test run can't show the question (see Dialogs): it says it would.
         if Store.testing {
             Browser.handedOff.append("\(scheme): asked")
+            if LeftoverTabs.saysYesInTest { openApp(url, name: name, from: webView) }
             LittleWindow.handedOff(webView)
             return
         }
@@ -12203,7 +12225,6 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
             LittleWindow.handedOff(webView)
             return
         }
-        let name = FileManager.default.displayName(atPath: app.path).replacingOccurrences(of: ".app", with: "")
         // Over its own tab only, as a page's own questions are (see ask).
         // The box, only where there is a pair to keep. Unticked each time:
         // a yes for this link is not a yes for every one after.
@@ -12218,7 +12239,7 @@ extension Browser: WKNavigationDelegate, WKUIDelegate {
                 if let offered, question.checked {
                     self?.allowApp(offered.app, site: offered.site, in: page)
                 }
-                NSWorkspace.shared.open(url)
+                self?.openApp(url, name: name, from: webView)
             }
         }, drop: {})
     }

@@ -454,7 +454,7 @@ final class Launcher: NSObject, ObservableObject, NSWindowDelegate {
             // lower than the open pages reach: that tab, not a second one.
             go(to: open.id, in: open.owner)
         } else {
-            Links.land(url)
+            Links.land(url, typed: true)
         }
         comeForward()
     }

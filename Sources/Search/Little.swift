@@ -73,8 +73,11 @@ final class LittleWindow: NSObject, NSWindowDelegate {
     /// `front: false` makes it without showing it — for the bench, which
     /// must never put a window on screen. `from`: the app it came from,
     /// where it is known.
-    static func show(_ url: URL, for browser: Browser, front: Bool = true, space: UUID? = nil, from: pid_t? = nil) {
+    /// `typed`: an address typed in the field raised over that app instead.
+    static func show(_ url: URL, for browser: Browser, front: Bool = true, space: UUID? = nil, from: pid_t? = nil,
+                     typed: Bool = false) {
         let tab = Tab(configuration: Web.configuration(space: space ?? browser.spaceID))
+        tab.errand.link = !typed
         browser.prepare(tab)
         tab.go(to: url)
         show(tab, for: browser, front: front, space: space, from: from)
@@ -90,7 +93,10 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         little.liftedSpace = lifted ? browser.spaceID : nil
         // A tab from the row has its own history: back from its first page
         // goes nowhere, as in the row, rather than closing the window.
-        if lifted { tab.leave = nil }
+        if lifted {
+            tab.leave = nil
+            tab.errand.used = true
+        }
         // A step down and in from the newest one on screen, so that five
         // links from Mail are five windows you can see are there, not one
         // on top of four.
@@ -872,8 +878,9 @@ final class LittleWindow: NSObject, NSWindowDelegate {
         // isn't put back into the row.
         LittleWindow.open.removeAll { $0 === self }
         if LittleWindow.inFront === self { LittleWindow.wentBehind() }
-        // Closed, a lifted tab is a tab closed: ⇧⌘T brings it back.
-        if lifted, !kept { owner?.rememberLifted(tab) }
+        // Closed, a lifted tab is a tab closed: ⇧⌘T brings it back. A link's
+        // page that closed by itself too (LeftoverTabs.swift).
+        if lifted || tab.errand.left, !kept { owner?.rememberLifted(tab) }
         if !kept { tab.close() }
         // Kept, it is in the row on screen, maybe another space's: the one
         // it came from still forgets it, or a relaunch would bring it twice.
