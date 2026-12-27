@@ -48,7 +48,9 @@ class Files(BaseHTTPRequestHandler):
         with LOCK:
             ASKED.append(self.path)
         if self.path == "/page":
-            links = "".join(f"<p><a id='{p.strip('/').split('.')[0]}' href='{p}'>{p}</a>" for p in FILES)
+            # The two of one name as downloads from the start: a page on its way
+            # is let go of for the next one clicked.
+            links = "".join(f"<p><a id='{p.strip('/').split('.')[0]}' href='{p}'{' download' if p in ('/one', '/two') else ''}>{p}</a>" for p in FILES)
             body = f"<!doctype html><title>Fjordkart</title>{links}".encode()
             self.send_response(200)
             self.send_header("Content-Type", "text/html")
